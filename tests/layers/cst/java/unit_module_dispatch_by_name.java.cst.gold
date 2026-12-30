@@ -1,0 +1,178 @@
+## Source
+//! cst: both
+// ===== file: Module.java =====
+module m { } class A { }
+// ===== file: src/package-info.java =====
+module m { } class A { }
+// ===== file: module-info.java =====
+module m { } class A { }
+
+## CST Full [Module.java]
+SOURCE_FILE
+  MODULE_DECL
+    MODIFIER_LIST
+    IDENT "module"
+    NAME_REF
+      WHITESPACE " "
+      IDENT "m"
+    MODULE_BODY
+      WHITESPACE " "
+      L_BRACE "{"
+      WHITESPACE " "
+      R_BRACE "}"
+  CLASS_DECL
+    MODIFIER_LIST
+    WHITESPACE " "
+    CLASS_KW "class"
+    NAME
+      WHITESPACE " "
+      IDENT "A"
+    CLASS_BODY
+      WHITESPACE " "
+      L_BRACE "{"
+      WHITESPACE " "
+      R_BRACE "}"
+  NEWLINE "\n"
+
+## CST Full [Module.java] diagnostics (count: 0)
+
+## CST Diet [Module.java]
+SOURCE_FILE
+  MODULE_DECL
+    MODIFIER_LIST
+    IDENT "module"
+    NAME_REF
+      WHITESPACE " "
+      IDENT "m"
+    MODULE_BODY
+      WHITESPACE " "
+      L_BRACE "{"
+      WHITESPACE " "
+      R_BRACE "}"
+  CLASS_DECL
+    MODIFIER_LIST
+    WHITESPACE " "
+    CLASS_KW "class"
+    NAME
+      WHITESPACE " "
+      IDENT "A"
+    CLASS_BODY
+      WHITESPACE " "
+      L_BRACE "{"
+      WHITESPACE " "
+      R_BRACE "}"
+  NEWLINE "\n"
+
+## CST Diet [Module.java] diagnostics (count: 0)
+
+## CST Full [src/package-info.java]
+SOURCE_FILE
+  MODULE_DECL
+    MODIFIER_LIST
+    IDENT "module"
+    NAME_REF
+      WHITESPACE " "
+      IDENT "m"
+    MODULE_BODY
+      WHITESPACE " "
+      L_BRACE "{"
+      WHITESPACE " "
+      R_BRACE "}"
+  CLASS_DECL
+    MODIFIER_LIST
+    WHITESPACE " "
+    CLASS_KW "class"
+    NAME
+      WHITESPACE " "
+      IDENT "A"
+    CLASS_BODY
+      WHITESPACE " "
+      L_BRACE "{"
+      WHITESPACE " "
+      R_BRACE "}"
+  NEWLINE "\n"
+
+## CST Full [src/package-info.java] diagnostics (count: 0)
+
+## CST Diet [src/package-info.java]
+SOURCE_FILE
+  MODULE_DECL
+    MODIFIER_LIST
+    IDENT "module"
+    NAME_REF
+      WHITESPACE " "
+      IDENT "m"
+    MODULE_BODY
+      WHITESPACE " "
+      L_BRACE "{"
+      WHITESPACE " "
+      R_BRACE "}"
+  CLASS_DECL
+    MODIFIER_LIST
+    WHITESPACE " "
+    CLASS_KW "class"
+    NAME
+      WHITESPACE " "
+      IDENT "A"
+    CLASS_BODY
+      WHITESPACE " "
+      L_BRACE "{"
+      WHITESPACE " "
+      R_BRACE "}"
+  NEWLINE "\n"
+
+## CST Diet [src/package-info.java] diagnostics (count: 0)
+
+## CST Full [module-info.java]
+SOURCE_FILE
+  MODULE_DECL
+    MODIFIER_LIST
+    IDENT "module"
+    NAME_REF
+      WHITESPACE " "
+      IDENT "m"
+    MODULE_BODY
+      WHITESPACE " "
+      L_BRACE "{"
+      WHITESPACE " "
+      R_BRACE "}"
+  ERROR
+    WHITESPACE " "
+    CLASS_KW "class"
+    WHITESPACE " "
+    IDENT "A"
+    WHITESPACE " "
+    L_BRACE "{"
+    WHITESPACE " "
+    R_BRACE "}"
+  NEWLINE "\n"
+
+## CST Full [module-info.java] diagnostics (count: 1)
+J01039 JUnexpectedInModule 13..18 reported_at: 12
+
+## CST Diet [module-info.java]
+SOURCE_FILE
+  MODULE_DECL
+    MODIFIER_LIST
+    IDENT "module"
+    NAME_REF
+      WHITESPACE " "
+      IDENT "m"
+    MODULE_BODY
+      WHITESPACE " "
+      L_BRACE "{"
+      WHITESPACE " "
+      R_BRACE "}"
+  ERROR
+    WHITESPACE " "
+    CLASS_KW "class"
+    WHITESPACE " "
+    IDENT "A"
+    WHITESPACE " "
+    L_BRACE "{"
+    WHITESPACE " "
+    R_BRACE "}"
+  NEWLINE "\n"
+
+## CST Diet [module-info.java] diagnostics (count: 1)
+J01039 JUnexpectedInModule 13..18 reported_at: 12

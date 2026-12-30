@@ -1,0 +1,46 @@
+## Source
+//! cst: full
+val x = {a: (Int) -> Unit -> a}
+
+## CST Full
+KT_SOURCE_FILE
+  KT_PROPERTY_DECL
+    KT_VAL_KW "val"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "x"
+    WHITESPACE " "
+    EQ "="
+    KT_LAMBDA_EXPR
+      WHITESPACE " "
+      L_BRACE "{"
+      KT_LAMBDA_PARAM_LIST
+        KT_LAMBDA_PARAM
+          KT_NAME
+            IDENT "a"
+          COLON ":"
+          KT_FUNCTION_TYPE
+            KT_PARAM_LIST
+              WHITESPACE " "
+              L_PAREN "("
+              KT_PARAM
+                KT_USER_TYPE
+                  KT_NAME_REF
+                    IDENT "Int"
+              R_PAREN ")"
+            WHITESPACE " "
+            ARROW "->"
+            KT_USER_TYPE
+              KT_NAME_REF
+                WHITESPACE " "
+                IDENT "Unit"
+      WHITESPACE " "
+      ARROW "->"
+      KT_BLOCK
+        KT_NAME_EXPR
+          KT_NAME_REF
+            WHITESPACE " "
+            IDENT "a"
+      R_BRACE "}"
+
+## CST Full diagnostics (count: 0)

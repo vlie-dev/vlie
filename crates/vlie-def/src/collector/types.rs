@@ -4,6 +4,7 @@
 //! Type reference extraction from Java and Kotlin CST type nodes.
 
 use rowan::NodeOrToken;
+use rustc_hash::FxHashMap;
 use vlie_common::SyntaxKind;
 use vlie_parser::ast::{java, kotlin};
 use vlie_parser::{AstNode, SyntaxNode, SyntaxToken};
@@ -422,31 +423,50 @@ pub(crate) fn java_type_bound_types(node: &SyntaxNode) -> Vec<TypeRef> {
 /// Extract a `TypeRef` from a Kotlin type node.
 pub fn kotlin_type_ref(node: &SyntaxNode) -> TypeRef {
     let inner = kotlin_unannotated_type(node);
-    // A projection owns its annotations outside the variance wrapper.
-    if node
-        .parent()
-        .is_some_and(|p| p.kind() == SyntaxKind::KT_TYPE_PROJECTION)
-    {
-        return inner;
-    }
-    let mut preceding: Vec<_> =
-        std::iter::successors(node.prev_sibling(), SyntaxNode::prev_sibling)
-            .take_while(|n| n.kind() == SyntaxKind::KT_ANNOTATION)
-            .collect();
-    preceding.reverse();
-    let annotations: Box<[_]> = preceding
-        .iter()
-        .flat_map(super::kotlin::annot::kt_annotation_entries)
-        .collect();
-    if annotations.is_empty() {
-        inner
-    } else {
-        TypeRef::Annotated {
-            annotations,
-            outward: 0,
-            inner: Box::new(inner),
+    let parent = node.parent().map(|p| p.kind());
+    let mut annotations = Vec::new();
+    // A projection owns its preceding annotations outside the variance
+    // wrapper. A parenthesized type owns its modifier lists directly.
+    if parent != Some(SyntaxKind::KT_TYPE_PROJECTION) {
+        // The type's own annotations are adjacent to it, apart from
+        // trivia. A declaration's name and colon can be bare tokens,
+        // as in a context parameter or explicit backing field.
+        let mut preceding: Vec<_> =
+            std::iter::successors(node.prev_sibling_or_token(), |e| e.prev_sibling_or_token())
+                .filter(|e| !e.kind().is_trivia())
+                .map_while(|e| {
+                    let n = e.into_node()?;
+                    (n.kind() == SyntaxKind::KT_ANNOTATION
+                        || (n.kind() == SyntaxKind::KT_MODIFIER_LIST
+                            && parent != Some(SyntaxKind::KT_PAREN_TYPE)))
+                    .then_some(n)
+                })
+                .collect();
+        preceding.reverse();
+        for syntax in preceding {
+            if syntax.kind() == SyntaxKind::KT_MODIFIER_LIST {
+                annotations.extend(kotlin_type_modifier_annotations(&syntax));
+            } else {
+                annotations.extend(super::kotlin::annot::kt_annotation_entries(&syntax));
+            }
         }
     }
+    // The parser groups annotations inside and immediately before a plain
+    // parenthesized type into its modifier-list children. Read every list,
+    // including the inner one's annotations when both positions are written.
+    for list in node
+        .children()
+        .filter(|n| n.kind() == SyntaxKind::KT_MODIFIER_LIST)
+    {
+        annotations.extend(kotlin_type_modifier_annotations(&list));
+    }
+    annotated(inner, annotations, 0)
+}
+
+fn kotlin_type_modifier_annotations(list: &SyntaxNode) -> impl Iterator<Item = Annotation> + use<> {
+    list.children()
+        .filter(|n| n.kind() == SyntaxKind::KT_ANNOTATION)
+        .flat_map(|n| super::kotlin::annot::kt_annotation_entries(&n))
 }
 
 fn kotlin_unannotated_type(node: &SyntaxNode) -> TypeRef {
@@ -488,42 +508,11 @@ fn is_kt_type_kind(kind: SyntaxKind) -> bool {
 }
 
 fn kotlin_nullable_type(node: &SyntaxNode) -> TypeRef {
-    // Inner type is the first child that is a type node
-    if let Some(inner) = node.children().find(|c| is_kt_type_kind(c.kind())) {
-        match kotlin_type_ref(&inner) {
-            TypeRef::Named {
-                qualifier,
-                name,
-                type_args,
-                qualifier_args,
-                ..
-            } => TypeRef::Named {
-                qualifier,
-                name,
-                type_args,
-                qualifier_args,
-                nullable: Nullability::Nullable,
-            },
-            TypeRef::Function {
-                context,
-                receiver,
-                params,
-                ret,
-                suspend,
-                ..
-            } => TypeRef::Function {
-                context,
-                receiver,
-                params,
-                ret,
-                suspend,
-                nullable: Nullability::Nullable,
-            },
-            other => other,
-        }
-    } else {
-        TypeRef::Error
-    }
+    node.children()
+        .find(|c| is_kt_type_kind(c.kind()))
+        .map_or(TypeRef::Error, |inner| {
+            kotlin_type_ref(&inner).or_nullable(Nullability::Nullable)
+        })
 }
 
 /// Extract `KT_USER_TYPE`: `com.example.List<T>`.
@@ -633,7 +622,11 @@ pub fn kotlin_type_arg_list(node: &SyntaxNode) -> Vec<TypeRef> {
                 .children()
                 .filter(|node| node.kind() == SyntaxKind::KT_ANNOTATION)
                 .flat_map(|node| super::kotlin::annot::kt_annotation_entries(&node))
-                .chain(super::kotlin::annot::kt_annotations(c))
+                .chain(
+                    c.children()
+                        .filter(|n| n.kind() == SyntaxKind::KT_MODIFIER_LIST)
+                        .flat_map(|list| kotlin_type_modifier_annotations(&list)),
+                )
                 .collect();
             if annotations.is_empty() {
                 projected
@@ -689,6 +682,9 @@ fn kotlin_function_type(node: &SyntaxNode, force_suspend: bool) -> TypeRef {
         .filter_map(|p| {
             if is_kt_type_kind(p.kind()) {
                 return Some(kotlin_type_ref(&p));
+            }
+            if p.kind() != SyntaxKind::KT_PARAM {
+                return None;
             }
             p.children()
                 .find(|n| is_kt_type_kind(n.kind()))
@@ -750,14 +746,8 @@ fn kotlin_function_type(node: &SyntaxNode, force_suspend: bool) -> TypeRef {
 }
 
 fn has_suspend_in_modifier_list(node: &SyntaxNode) -> bool {
-    if let Some(ml) = node
-        .children()
-        .find(|n| n.kind() == SyntaxKind::KT_MODIFIER_LIST)
-    {
-        has_ident_token(&ml, "suspend")
-    } else {
-        false
-    }
+    node.children()
+        .any(|n| n.kind() == SyntaxKind::KT_MODIFIER_LIST && has_ident_token(&n, "suspend"))
 }
 
 // ── Kotlin type parameter extraction ─────────────────────────────────────────
@@ -787,6 +777,13 @@ pub fn kotlin_merge_where_constraints(
     let Some(list) = KtTypeConstraintList::cast(constraint_list.clone()) else {
         return params;
     };
+    let mut by_name = FxHashMap::default();
+    for (index, param) in params.iter().enumerate() {
+        // Recovery can preserve duplicate names. Constraints belong to the
+        // first parameter with that name, as in the header's source order.
+        by_name.entry(param.name.as_str()).or_insert(index);
+    }
+    let mut added = vec![Vec::new(); params.len()];
     for c in list.type_constraints() {
         // The constrained name is parsed as a `KT_NAME_REF` (it references a
         // type parameter declared earlier), so read it from that child rather
@@ -799,14 +796,19 @@ pub fn kotlin_merge_where_constraints(
         else {
             continue;
         };
+        let Some(&index) = by_name.get(name.as_str()) else {
+            continue;
+        };
         let Some(ty) = c.type_() else {
             continue;
         };
-        let bound = kotlin_type_ref(ty.syntax());
-        if let Some(tp) = params.iter_mut().find(|p| p.name.as_str() == name) {
-            let mut bounds = tp.bounds.to_vec();
-            bounds.push(bound);
-            tp.bounds = bounds.into_boxed_slice();
+        added[index].push(kotlin_type_ref(ty.syntax()));
+    }
+    for (param, added) in params.iter_mut().zip(added) {
+        if !added.is_empty() {
+            let mut bounds = std::mem::take(&mut param.bounds).into_vec();
+            bounds.extend(added);
+            param.bounds = bounds.into_boxed_slice();
         }
     }
     params

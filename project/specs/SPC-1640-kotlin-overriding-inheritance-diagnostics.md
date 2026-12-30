@@ -356,10 +356,14 @@ Every descriptor in theme `13` has severity `Error`.
   call's arguments by leaving defaults out, and no function that takes
   exactly that many; an incomplete table or a `vararg` silences it. The
   type `super` names in an unqualified call is the one candidate
-  supertype `K07003` selects (`SPC-1580`); with none or several, nothing
-  is reported here. Trailing lambdas fill the last parameters; a named
-  argument can fill any parameter, so a call that uses one is reported
-  when it leaves no more parameters out than have defaults.
+  supertype `K07003` selects (`SPC-1580`), including the anonymous
+  object's own supertypes when its body is the innermost receiver scope.
+  A labeled access selects its named enclosing classifier; an access in
+  a supertype list uses the enclosing receiver scope. With none or
+  several candidates, nothing is reported here. Trailing lambdas fill
+  the last parameters; a named argument can fill any parameter, so a
+  call that uses one is reported when it leaves no more parameters out
+  than have defaults.
 - **Message template**:
   `"The 'super' call to '{0}' relies on default parameter values, which are not available through 'super'. Supply every argument explicitly."`
 - **Counterpart**: `kotlinc["SUPER_CALL_WITH_DEFAULT_PARAMETERS"]` in
@@ -392,12 +396,14 @@ The conditions of each rule (`REQ-9433`).
 | `K13001` | -                                                  | gate      | no language version changes the result                                                                                             |
 | `K13001` | -                                                  | binary    | a compiled class cannot name the source declaration that would close a cycle                                                       |
 | `K13001` | `recovery`                                         | recovery  | one report, with the later declarations still checked                                                                              |
+| `K13001` | -                                                  | gate      | no supported language version changes the result                                                                                   |
 | `K13002` | `class-initialized`                                | fires     | a constructor call in an interface's supertype list                                                                                |
 | `K13002` | `class-supertype-call`                             | near-miss | a class that calls its superclass constructor                                                                                      |
 | `K13002` | `unresolved-supertype`                             | unknown   | an unresolved type that is initialized                                                                                             |
 | `K13002` | -                                                  | gate      | no language version changes the result                                                                                             |
 | `K13002` | -                                                  | binary    | the syntax alone decides; no declaration is read                                                                                   |
 | `K13002` | `recovery`                                         | recovery  | one report, with the later declarations still checked                                                                              |
+| `K13002` | -                                                  | gate      | no supported language version changes the result                                                                                   |
 | `K13013` | `written-type`                                     | fires     | a nullable interface                                                                                                               |
 | `K13013` | `constructor-call`                                 | fires     | a nullable superclass with a constructor call                                                                                      |
 | `K13013` | `nullable-type-argument`                           | near-miss | a nullable type argument                                                                                                           |
@@ -405,6 +411,7 @@ The conditions of each rule (`REQ-9433`).
 | `K13013` | -                                                  | gate      | no language version changes the result                                                                                             |
 | `K13013` | -                                                  | binary    | the syntax alone decides; no declaration is read                                                                                   |
 | `K13013` | `recovery`                                         | recovery  | one report, with the later declarations still checked                                                                              |
+| `K13013` | -                                                  | gate      | no supported language version changes the result                                                                                   |
 | `K13014` | `object`                                           | fires     | an object                                                                                                                          |
 | `K13014` | `companion-object`                                 | fires     | a companion object named through its class                                                                                         |
 | `K13014` | `object-with-supertype`                            | near-miss | an object that implements an interface                                                                                             |
@@ -419,6 +426,7 @@ The conditions of each rule (`REQ-9433`).
 | `K13015` | -                                                  | gate      | no language version changes the result                                                                                             |
 | `K13015` | -                                                  | binary    | a type parameter is declared by the source class itself                                                                            |
 | `K13015` | `recovery`                                         | recovery  | one report, with the later declarations still checked                                                                              |
+| `K13015` | -                                                  | gate      | no supported language version changes the result                                                                                   |
 | `K13016` | `final-class`                                      | fires     | a class that is not `open`                                                                                                         |
 | `K13016` | `enum-class`                                       | fires     | an enum class                                                                                                                      |
 | `K13016` | `annotation-class`                                 | fires     | an annotation class                                                                                                                |
@@ -429,6 +437,7 @@ The conditions of each rule (`REQ-9433`).
 | `K13016` | -                                                  | gate      | no language version changes the result                                                                                             |
 | `K13016` | `binary`                                           | binary    | final classes, an enum and an annotation from the JDK and the standard library                                                     |
 | `K13016` | `recovery`                                         | recovery  | one report, with the later declarations still checked                                                                              |
+| `K13016` | `supertype-beside-nested-namesake`                 | fires     | a supertype in a header sharing its name with a nested declaration                                                                 |
 | `K13017` | `second-class`                                     | fires     | two open classes                                                                                                                   |
 | `K13017` | `final-second-class`                               | fires     | a final second class, reported as final as well                                                                                    |
 | `K13017` | `one-class-and-interfaces`                         | near-miss | one class beside interfaces                                                                                                        |
@@ -537,6 +546,7 @@ The conditions of each rule (`REQ-9433`).
 | `K13009` | -                                                  | gate      | no language version changes the result                                                                                             |
 | `K13009` | -                                                  | binary    | neither the JDK nor the standard library declares a `var` a subclass can override                                                  |
 | `K13009` | `recovery`                                         | recovery  | one report, with the later members still read                                                                                      |
+| `K13009` | -                                                  | gate      | no supported language version changes the result                                                                                   |
 | `K13010` | `suspend-over-plain`                               | fires     | a `suspend` override of a plain function                                                                                           |
 | `K13010` | `plain-over-suspend`                               | fires     | a plain override of a `suspend` function                                                                                           |
 | `K13010` | `near-miss`                                        | near-miss | matching `suspend` modifiers                                                                                                       |
@@ -577,6 +587,7 @@ The conditions of each rule (`REQ-9433`).
 | `K13019` | -                                                  | gate      | no language version changes the result                                                                                             |
 | `K13019` | -                                                  | binary    | the syntax alone decides; no declaration is read                                                                                   |
 | `K13019` | `recovery`                                         | recovery  | one report, with the later declarations still checked                                                                              |
+| `K13019` | -                                                  | gate      | no supported language version changes the result                                                                                   |
 
 ## Failure paths
 

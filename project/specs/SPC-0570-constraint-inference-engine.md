@@ -125,15 +125,16 @@ large solver dependency into the hottest analysis path.
   `solve_until_first_lambda` (runs K2's
   `KotlinCompletionMode::UntilFirstLambda` for Kotlin phase-1 callback
   scheduling), `solve_for_applicability` (sets
-  `capture_star_arguments = true` and `Minimize::ToReturn`), and
-  `solve_as_subtyping` (uses `Rel::Subtype` and
-  `uncaptured_wildcards = true` for JLS §18.5.4).
+  `capture_star_arguments = true` and `Minimize::ToReturn`),
+  `solve_for_kotlin_applicability` (runs Kotlin applicability under
+  `KotlinCompletionMode::Partial`), and `solve_as_subtyping` (uses
+  `Rel::Subtype` and `uncaptured_wildcards = true` for JLS §18.5.4).
 - **`Solution<'db>`** returns `types`, `informed`, `inconsistent`,
   `violates_declared_bound` (`J10003`/`K10005` vs. `J10002`/`K10004`,
   `REQ-2411`), `denotable`, `mismatched_argument`, `unsettled`,
   `nested`, `inputs`, `resolutions`, `influence`, `target_irreducible`,
   `target_contradicted`, `completed_partially`, `unchecked_conversion`,
-  `nested_unchecked`, and `nested_late_unchecked`.
+  and `nested_unchecked`.
 
 ## Behaviour
 
@@ -195,7 +196,9 @@ flowchart LR
 
 - **`InferenceSession<'db>`**: Owns `vars: Vec<InferVar<'db>>`,
   `queue: Vec<(InferVarId, Bound<'db>)>`, a deduplication memo
-  `seen: FxHashSet<(InferVarId, BoundKind, Type<'db>)>`,
+  `seen: FxHashSet<(InferVarId, BoundKind, Type<'db>, u8)>` (keyed
+  including bound attribution class so call-site bounds are never
+  dropped by matching declared bounds),
   `fork_points: Vec<ForkPoint<'db>>`, `return_type: Option<Type<'db>>`,
   `postponed_outputs: FxHashSet<InferVarId>`, `stuck: Vec<Stuck<'db>>`
   (waiting callback constraints, each tagged with its invocation owner
@@ -216,13 +219,13 @@ flowchart LR
   writes). Sessions never outlive one `inference` query run
   (`REQ-2410`).
 - **Structural variable operations (`infer/substitution.rs`)**:
-  `mentions` supplies the occurs check and ground-bound test. It
-  examines all compound type children, including enclosing types, both
-  captured and flexible bounds, and alias expansions. `substitute`
-  rewrites fixed variables and `replace_var` rewrites occurrences of the
-  selected variable for incorporation across the same structure
-  (SPC-0500). Both preserve occurrence nullability in Java and Kotlin
-  (SPC-0510).
+  `mentions`, `is_ground`, `vars_in`, `substitute`, and `replace_var`
+  use iterative, DAG-memoized traversals with Salsa cancellation checks
+  over all compound type children—including enclosing types, both
+  captured and flexible bounds, alias expansions, and
+  `warning_enhancement` payloads (`SPC-0500`)—preserving occurrence
+  nullability in Java and Kotlin (`SPC-0510`) and following chained
+  variable instantiations.
 - **`InferVar<'db>` and `Bound<'db>`**:
 - `Bound<'db>` holds
   `{ kind: BoundKind, ty: Type<'db>, source: BoundSource }` with

@@ -1,0 +1,15 @@
+## Source
+//! verdict: kotlinc 2.4.20 reject h=7bd5c2d2513f397e UNRESOLVED_REFERENCE@6:35 UNRESOLVED_REFERENCE@8:37
+//! varies: annotation on a plain parameter type
+@Target(AnnotationTarget.TYPE)
+annotation class A
+
+fun unresolvedParameter(value: @A Missing3) {} //~ K06001
+
+fun unresolvedNested(value: List<@A Missing4>) {} //~ K06001
+fun clean(value: @A String) {}
+
+## Diagnostics
+  (count: 2)
+K06001    KUnresolvedTypeRef                   Unresolved reference 'Missing3' in type position. Import the type, add the dependency, or correct the name.  6:35..6:43    "Missing3"
+K06001    KUnresolvedTypeRef                   Unresolved reference 'Missing4' in type position. Import the type, add the dependency, or correct the name.  8:37..8:45    "Missing4"

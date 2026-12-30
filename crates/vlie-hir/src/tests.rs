@@ -594,6 +594,39 @@ fn kotlin_annotation_values_are_in_a_body() {
     assert_eq!(inside, [14, 15, 16, 17, 18, 22, 23, 24]);
 }
 
+/// REQ-6891: an annotation after a Java method's type parameters gives its
+/// values to the method's annotation body, and one on a module declaration to
+/// the body of the module's annotations.
+#[test]
+fn java_module_and_result_annotation_values_are_in_a_body() {
+    use vlie_salsa::TestDb;
+    let count = |source: &str| -> Vec<(bool, Annotated, usize)> {
+        let (mut db, sf) = TestDb::single_java(source);
+        db.seal_workspace();
+        let db = db.db();
+        file_annotation_bodies(db, sf)
+            .into_iter()
+            .map(|func| {
+                let body = &function_body(db, func).body;
+                let values = match body.body_expr.map(|e| &body.exprs[e]) {
+                    Some(Expr::Block { stmts, .. }) => stmts.len(),
+                    _ => 0,
+                };
+                (func.in_file_scope(db), func.annotated(db).unwrap(), values)
+            })
+            .collect()
+    };
+    assert_eq!(
+        count("class C { @A(1) <T> @A(2) String[] m() { return null; } }"),
+        [(false, Annotated::Member(0), 2)]
+    );
+    assert_eq!(
+        count("@A(1) @A(2) module m {}"),
+        [(true, Annotated::Member(0), 2)]
+    );
+    assert_eq!(count("@A module m {}"), []);
+}
+
 /// The annotations on what a Java body declares give their values to it,
 /// and an inner class member's to the member's body.
 #[test]
@@ -758,8 +791,8 @@ fn kotlin_whens_used_as_expressions(body: &str) -> Vec<bool> {
         .iter()
         .filter_map(|(id, e)| match e {
             Expr::Match { is_expression, .. } => {
-                let ptr = bwsm.source_map.expr_map_back.get(id)?.as_ref()?;
-                Some((ptr.range.start(), *is_expression))
+                let ptr = bwsm.source_map.expr_source(id)?.as_ref()?;
+                Some((ptr.start_in_body(), *is_expression))
             }
             _ => None,
         })
@@ -940,7 +973,12 @@ fn class_init_body_keeps_each_init_block_a_block() {
                 panic!("an expression statement");
             };
             assert!(matches!(result.body.exprs[*block], Expr::Block { .. }));
-            result.source_map.block_braces[block].into()
+            (*result
+                .source_map
+                .block_brace(block)
+                .expect("the block brace")
+                + body_base_offset(db.db(), func))
+            .into()
         })
         .collect();
     let expected: Vec<usize> = text
@@ -1147,7 +1185,7 @@ fn java_sites_record_selections_creations_and_catch_alternatives() {
     let func = FunctionLoc::of_member(db.db(), sf.file_id(db.db()), ItemLoc::top_level(0), 0);
     let bwsm = function_body(db.db(), func);
     let body_sites = body_sites(db.db(), func);
-    let sites = &body_sites.java;
+    let sites = body_sites.java();
 
     let (call, _) = bwsm
         .body
@@ -1155,7 +1193,8 @@ fn java_sites_record_selections_creations_and_catch_alternatives() {
         .iter()
         .find(|(_, e)| matches!(e, Expr::Call { method_name, .. } if method_name == "toString"))
         .expect("the call of toString");
-    let selection = sites.member_selections[&call];
+    let base = body_base_offset(db.db(), func);
+    let selection = *sites.member_selection(&call).expect("the member selection") + base;
     assert_eq!(text_at(source, selection), ". toString");
 
     let (creation, _) = bwsm
@@ -1164,25 +1203,32 @@ fn java_sites_record_selections_creations_and_catch_alternatives() {
         .iter()
         .find(|(_, e)| matches!(e, Expr::NewAnonymous { .. }))
         .expect("the anonymous creation");
-    let site = &sites.creations[&creation];
-    assert_eq!(text_at(source, site.new_keyword.expect("new")), "new");
-    assert_eq!(text_at(source, site.class_body_brace.expect("{")), "{");
+    let site = sites.creation(&creation).expect("the creation site");
+    assert_eq!(
+        text_at(source, site.new_keyword_in_body().expect("new") + base),
+        "new"
+    );
+    assert_eq!(
+        text_at(source, site.class_body_brace_in_body().expect("{") + base),
+        "{"
+    );
 
-    let catch = sites
-        .catch_clauses
-        .values()
-        .next()
+    let catch = bwsm
+        .body
+        .exprs
+        .iter()
+        .find_map(|(id, _)| sites.catch_clause(&id))
         .expect("the catch clause");
     let alternatives: Vec<&str> = catch
-        .alternatives
+        .alternatives_in_body()
         .iter()
-        .map(|r| text_at(source, *r).trim())
+        .map(|r| text_at(source, *r + base).trim())
         .collect();
     assert_eq!(
         alternatives,
         ["IllegalStateException", "IllegalArgumentException"]
     );
-    assert!(catch.header.is_some());
+    assert!(catch.header_in_body().is_some());
 }
 
 /// A creation's constructor type arguments, written after the `new`, are
@@ -1232,7 +1278,7 @@ fn kotlin_sites_record_qualifiers_and_implicit_it() {
     let func = FunctionLoc::of_member(db.db(), sf.file_id(db.db()), ItemLoc::top_level(0), 0);
     let bwsm = function_body(db.db(), func);
     let body_sites = body_sites(db.db(), func);
-    let sites = &body_sites.kotlin;
+    let sites = body_sites.kotlin();
     let path_named = |name: &str| {
         bwsm.body
             .exprs
@@ -1245,10 +1291,12 @@ fn kotlin_sites_record_qualifiers_and_implicit_it() {
     };
     let xs = path_named("xs");
     let it = path_named("it");
-    assert!(sites.qualifier_names.contains(&xs));
-    assert!(!sites.qualifier_names.contains(&it));
-    assert!(sites.implicit_it.contains_key(&it));
-    let names: Vec<&str> = sites.dotted_names[&xs]
+    assert!(sites.is_qualifier_name(&xs));
+    assert!(!sites.is_qualifier_name(&it));
+    assert!(sites.implicit_it(&it).is_some());
+    let names: Vec<&str> = sites
+        .dotted_names(&xs)
+        .expect("the dotted names of xs")
         .iter()
         .map(|(name, _)| name.as_str())
         .collect();
@@ -1271,7 +1319,7 @@ fn kotlin_sites_record_every_implicit_it_of_a_lambda() {
         .exprs
         .iter()
         .filter(|(_, e)| matches!(e, Expr::Path(p) if p.segments.last().is_some_and(|s| s == "it")))
-        .map(|(id, _)| sites.kotlin.implicit_it.contains_key(&id))
+        .map(|(id, _)| sites.kotlin().implicit_it(&id).is_some())
         .collect();
     assert_eq!(its, [true, true, false]);
 }
@@ -1286,7 +1334,8 @@ fn kotlin_sites_link_each_it_to_its_innermost_parameterless_lambda() {
     db.seal_workspace();
     let func = FunctionLoc::of_member(db.db(), sf.file_id(db.db()), ItemLoc::top_level(0), 0);
     let bwsm = function_body(db.db(), func);
-    let sites = &body_sites(db.db(), func).kotlin;
+    let body_sites = body_sites(db.db(), func);
+    let sites = body_sites.kotlin();
     let lambda_of = |call: &str| {
         let argument = bwsm.body.exprs.iter().find_map(|(_, e)| match e {
             Expr::Call {
@@ -1308,7 +1357,7 @@ fn kotlin_sites_link_each_it_to_its_innermost_parameterless_lambda() {
         })
         .map(|(id, _)| {
             let start = bwsm.source_map.expr_range(id).start();
-            (start, sites.implicit_it.get(&id).copied())
+            (start, sites.implicit_it(&id).copied())
         })
         .collect();
     links.sort_by_key(|(start, _)| *start);
@@ -1336,7 +1385,8 @@ fn kotlin_sites_link_an_it_of_a_nested_body_to_the_enclosing_one() {
             member: InnerMember::Method(0),
         },
     );
-    let sites = &body_sites(db.db(), member).kotlin;
+    let member_sites = body_sites(db.db(), member);
+    let sites = member_sites.kotlin();
     let links: Vec<_> = sites.implicit_it.values().copied().collect();
     assert_eq!(links, [ParameterlessLambda::Enclosing]);
 
@@ -1349,8 +1399,8 @@ fn kotlin_sites_link_an_it_of_a_nested_body_to_the_enclosing_one() {
         _ => None,
     });
     let around = Some(ParameterlessLambda::Own(lambda.expect("the lambda of a")));
-    let classes = &body_sites(db.db(), outer).kotlin.class_lambdas;
-    let around_class = |class| classes.get(&class).copied();
+    let outer_sites = body_sites(db.db(), outer);
+    let around_class = |class| outer_sites.kotlin().class_lambda(&class).copied();
     assert_eq!(around_class(InnerClass::Anonymous(0)), around);
     assert_eq!(around_class(InnerClass::Local(0)), around);
     assert_eq!(around_class(InnerClass::Local(1)), around);
@@ -1373,7 +1423,7 @@ fn kotlin_sites_record_lambdas_without_a_parameter_list() {
         .exprs
         .iter()
         .filter(|(_, e)| matches!(e, Expr::Lambda { .. }))
-        .map(|(id, _)| sites.kotlin.is_parameterless_lambda(id))
+        .map(|(id, _)| sites.kotlin().is_parameterless_lambda(id))
         .collect();
     assert_eq!(lambdas, [true, false, false, false]);
 }
@@ -1389,15 +1439,17 @@ fn kotlin_class_init_body_records_sites_of_a_qualified_delegate() {
     let func = FunctionLoc::class_init(db.db(), sf.file_id(db.db()), ItemLoc::top_level(0));
     let bwsm = function_body(db.db(), func);
     let body_sites = body_sites(db.db(), func);
-    let sites = &body_sites.kotlin;
+    let sites = body_sites.kotlin();
     let (a, _) = bwsm
         .body
         .exprs
         .iter()
         .find(|(_, e)| matches!(e, Expr::Path(p) if p.segments.last().is_some_and(|s| s == "a")))
         .expect("the delegate's receiver `a`");
-    assert!(sites.qualifier_names.contains(&a));
-    let names: Vec<&str> = sites.dotted_names[&a]
+    assert!(sites.is_qualifier_name(&a));
+    let names: Vec<&str> = sites
+        .dotted_names(&a)
+        .expect("the dotted names of a")
         .iter()
         .map(|(name, _)| name.as_str())
         .collect();
@@ -1415,7 +1467,7 @@ fn java_qualified_names_cover_pure_name_chains_only() {
     let func = FunctionLoc::of_member(db.db(), sf.file_id(db.db()), ItemLoc::top_level(0), 0);
     let bwsm = function_body(db.db(), func);
     let body_sites = body_sites(db.db(), func);
-    let sites = &body_sites.java;
+    let sites = body_sites.java();
     let access = |name: &str| {
         bwsm.body
             .exprs
@@ -1507,15 +1559,9 @@ fn java_annotated_class_literals_names_method_refs_and_recovery_lower_cleanly() 
         (receiver, SyntaxKind::NAME_REF),
         (field, SyntaxKind::NAME_EXPR),
     ] {
-        let ptr = bwsm
-            .source_map
-            .expr_map_back
-            .get(id)
-            .unwrap()
-            .as_ref()
-            .unwrap();
-        assert_eq!(bwsm.source_map.expr_map.get(ptr), Some(&id));
-        assert_eq!(ptr.kind, kind);
+        let ptr = bwsm.source_map.expr_source(id).unwrap().as_ref().unwrap();
+        assert_eq!(bwsm.source_map.expr_for_source(ptr), Some(&id));
+        assert_eq!(ptr.kind(), kind);
     }
     let has_prim_ctor_ref = bwsm.body.exprs.iter().any(|(_, e)| {
         matches!(
@@ -1546,15 +1592,14 @@ fn java_annotated_class_literals_names_method_refs_and_recovery_lower_cleanly() 
             saw_missing = true;
             let ptr = bwsm
                 .source_map
-                .expr_map_back
-                .get(expr_id)
+                .expr_source(expr_id)
                 .and_then(|p| p.as_ref())
                 .expect("Expr::Missing must have a source map pointer");
             assert_eq!(
-                ptr.kind,
+                ptr.kind(),
                 SyntaxKind::ERROR,
                 "Expr::Missing must map to SyntaxKind::ERROR, got {:?}",
-                ptr.kind
+                ptr.kind()
             );
         }
     }
@@ -1574,9 +1619,8 @@ fn script_statement_body_maps_expressions_without_relowering_declarations() {
     assert!(
         lowered
             .source_map
-            .expr_map
-            .keys()
-            .any(|ptr| ptr.kind == vlie_common::SyntaxKind::KT_BINARY_EXPR)
+            .expr_sources()
+            .any(|(ptr, _)| ptr.kind() == vlie_common::SyntaxKind::KT_BINARY_EXPR)
     );
     assert_eq!(file_functions(db.db(), file).len(), 1);
 }

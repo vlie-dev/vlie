@@ -89,8 +89,9 @@ KT_SOURCE_FILE
         KT_FUN_DECL
           WHITESPACE " "
           KT_FUN_KW "fun"
-          WHITESPACE " "
-          IDENT "test"
+          KT_NAME
+            WHITESPACE " "
+            IDENT "test"
           KT_PARAM_LIST
             L_PAREN "("
             R_PAREN ")"
@@ -104,9 +105,8 @@ KT_SOURCE_FILE
                 KT_FUN_KW "fun"
                 KT_RECEIVER_TYPE
                   KT_USER_TYPE
-                    KT_NAME_REF
-                      WHITESPACE " "
-                      IDENT "Foo"
+                    WHITESPACE " "
+                    IDENT "Foo"
                 DOT "."
                 KT_PARAM_LIST
                   L_PAREN "("

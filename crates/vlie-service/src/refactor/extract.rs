@@ -262,14 +262,14 @@ fn expression_site<'db>(
     ) {
         node = node.first_child()?;
     }
-    let ptr = vlie_hir::CstPtr::new(node.text_range(), node.kind());
     let mut owners = crate::cursor_scope::bodies_at(db, file, &node);
     if owners.is_empty() {
         owners = crate::navigation::file_bodies(db, file);
     }
     owners.into_iter().find_map(|func| {
         let body = vlie_hir::function_body(db, func);
-        Some((func, *body.source_map.expr_map.get(&ptr)?))
+        let base = vlie_hir::body_base_offset(db, func);
+        Some((func, body.source_map.expr_for_node(&node, base)?))
     })
 }
 

@@ -1,0 +1,85 @@
+## Source
+//! cst: both
+val n = 1u
+val o = 2uL
+fun p() {}
+
+## CST Full
+KT_SOURCE_FILE
+  KT_PROPERTY_DECL
+    KT_VAL_KW "val"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "n"
+    WHITESPACE " "
+    EQ "="
+    KT_LITERAL_EXPR
+      WHITESPACE " "
+      UINT_LITERAL "1u"
+  KT_PROPERTY_DECL
+    NEWLINE "\n"
+    KT_VAL_KW "val"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "o"
+    WHITESPACE " "
+    EQ "="
+    KT_LITERAL_EXPR
+      WHITESPACE " "
+      ULONG_LITERAL "2uL"
+  KT_FUN_DECL
+    NEWLINE "\n"
+    KT_FUN_KW "fun"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "p"
+    KT_PARAM_LIST
+      L_PAREN "("
+      R_PAREN ")"
+    KT_BLOCK
+      WHITESPACE " "
+      L_BRACE "{"
+      R_BRACE "}"
+  NEWLINE "\n"
+
+## CST Full diagnostics (count: 0)
+
+## CST Diet
+KT_SOURCE_FILE
+  KT_PROPERTY_DECL
+    KT_VAL_KW "val"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "n"
+    EXPRESSION_BODY_STUB
+      WHITESPACE " "
+      EQ "="
+      WHITESPACE " "
+      UINT_LITERAL "1u"
+  KT_PROPERTY_DECL
+    NEWLINE "\n"
+    KT_VAL_KW "val"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "o"
+    EXPRESSION_BODY_STUB
+      WHITESPACE " "
+      EQ "="
+      WHITESPACE " "
+      ULONG_LITERAL "2uL"
+  KT_FUN_DECL
+    NEWLINE "\n"
+    KT_FUN_KW "fun"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "p"
+    KT_PARAM_LIST
+      L_PAREN "("
+      R_PAREN ")"
+    BLOCK_STUB
+      WHITESPACE " "
+      L_BRACE "{"
+      R_BRACE "}"
+  NEWLINE "\n"
+
+## CST Diet diagnostics (count: 0)

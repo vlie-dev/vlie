@@ -1,0 +1,107 @@
+## Source
+//! cst: both
+inline fun foo(block: () -> Int): Int { return block() }
+
+## CST Full
+KT_SOURCE_FILE
+  KT_FUN_DECL
+    KT_MODIFIER_LIST
+      IDENT "inline"
+    WHITESPACE " "
+    KT_FUN_KW "fun"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "foo"
+    KT_PARAM_LIST
+      L_PAREN "("
+      KT_PARAM
+        KT_NAME
+          IDENT "block"
+        COLON ":"
+        KT_FUNCTION_TYPE
+          KT_PARAM_LIST
+            WHITESPACE " "
+            L_PAREN "("
+            R_PAREN ")"
+          WHITESPACE " "
+          ARROW "->"
+          KT_USER_TYPE
+            KT_NAME_REF
+              WHITESPACE " "
+              IDENT "Int"
+      R_PAREN ")"
+    COLON ":"
+    KT_USER_TYPE
+      KT_NAME_REF
+        WHITESPACE " "
+        IDENT "Int"
+    KT_BLOCK
+      WHITESPACE " "
+      L_BRACE "{"
+      KT_JUMP_EXPR
+        WHITESPACE " "
+        KT_RETURN_KW "return"
+        KT_CALL_EXPR
+          KT_NAME_EXPR
+            KT_NAME_REF
+              WHITESPACE " "
+              IDENT "block"
+          KT_VALUE_ARG_LIST
+            L_PAREN "("
+            R_PAREN ")"
+      WHITESPACE " "
+      R_BRACE "}"
+
+## CST Full diagnostics (count: 0)
+
+## CST Diet
+KT_SOURCE_FILE
+  KT_FUN_DECL
+    KT_MODIFIER_LIST
+      IDENT "inline"
+    WHITESPACE " "
+    KT_FUN_KW "fun"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "foo"
+    KT_PARAM_LIST
+      L_PAREN "("
+      KT_PARAM
+        KT_NAME
+          IDENT "block"
+        COLON ":"
+        KT_FUNCTION_TYPE
+          KT_PARAM_LIST
+            WHITESPACE " "
+            L_PAREN "("
+            R_PAREN ")"
+          WHITESPACE " "
+          ARROW "->"
+          KT_USER_TYPE
+            KT_NAME_REF
+              WHITESPACE " "
+              IDENT "Int"
+      R_PAREN ")"
+    COLON ":"
+    KT_USER_TYPE
+      KT_NAME_REF
+        WHITESPACE " "
+        IDENT "Int"
+    KT_BLOCK
+      WHITESPACE " "
+      L_BRACE "{"
+      KT_JUMP_EXPR
+        WHITESPACE " "
+        KT_RETURN_KW "return"
+        KT_CALL_EXPR
+          KT_NAME_EXPR
+            KT_NAME_REF
+              WHITESPACE " "
+              IDENT "block"
+          KT_VALUE_ARG_LIST
+            L_PAREN "("
+            R_PAREN ")"
+      WHITESPACE " "
+      R_BRACE "}"
+
+## CST Diet diagnostics (count: 0)

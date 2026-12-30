@@ -112,7 +112,8 @@ SOURCE_FILE
                       L_PAREN "("
                       R_PAREN ")"
             BLOCK
-              COMMA ","
+              ERROR
+                COMMA ","
               EXPR_STMT
                 ASSIGN_EXPR
                   NAME_EXPR

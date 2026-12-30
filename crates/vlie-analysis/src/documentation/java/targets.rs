@@ -120,7 +120,7 @@ pub fn doc_reference_targets<'db>(
         let scope = JavaDocScope::new(&cx, &declaration);
         targets
             .declarations
-            .entry(CstPtr::new(declaration.text_range(), declaration.kind()))
+            .entry(CstPtr::from_node(&declaration, TextSize::default()))
             .or_default()
             .extend(references.map(|(reference, range)| ReferenceTarget {
                 range,

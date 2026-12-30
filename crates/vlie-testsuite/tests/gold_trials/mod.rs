@@ -11,7 +11,8 @@ use std::path::{Path, PathBuf};
 use vlie_common::Language;
 use vlie_gold::annotations::AFTER_EDIT;
 use vlie_gold::layer::{
-    Selection, TreeLayout, discover_fixtures, fixture_language, trial_name, workspace_root,
+    Selection, TreeDepth, TreeLayout, discover_fixtures, fixture_language, trial_name,
+    workspace_root,
 };
 
 /// The two gold trees and how each renders its fixtures.
@@ -45,7 +46,7 @@ impl Tree {
         let fixtures = discover_fixtures(
             &root,
             TreeLayout {
-                depth: 2,
+                depth: TreeDepth::Grouped,
                 sidecar_suffixes: &[".gold"],
                 cross_language_exceptions,
             },

@@ -930,7 +930,7 @@ diagnostics! {
     /// A receiver parameter written as variable arity or with brackets.
     JReceiverArrayOrVarargs = "J01086" => javac["array.and.receiver", "varargs.and.receiver"], "A receiver parameter is the enclosing type itself, never an array or variable arity. Remove the brackets or '...'.", stage = Parser;
     /// `var`, `yield`, `record`, `sealed` or `permits` used as a type name where the language restricts it.
-    JRestrictedTypeNotAllowed = "J01087" => javac["restricted.type.not.allowed", "restricted.type.not.allowed.here", "restricted.type.not.allowed.array"], "'{0}' is a restricted identifier and cannot be used as a type here. Choose another name, or write the type out.", stage = Syntax;
+    JRestrictedTypeNotAllowed = "J01087" => javac["restricted.type.not.allowed", "restricted.type.not.allowed.here", "restricted.type.not.allowed.array", "expected"], "'{0}' is a restricted identifier and cannot be used as a type here. Choose another name, or write the type out.", stage = Syntax;
     /// An annotation on the type of a class literal.
     JAnnotationOnClassLiteral = "J01088" => javac["no.annotations.on.dot.class"], "A class literal's type cannot be annotated. Remove the annotation.", stage = Parser;
     /// A primitive type or `void` used as an expression without `.class`.
@@ -1060,7 +1060,7 @@ diagnostics! {
     KValWithSetter = "K02012" => kotlinc["VAL_WITH_SETTER"], "A 'val' property is read-only and cannot have a 'set' accessor. Change 'val' to 'var', or remove the setter.";
     KConstWithoutInitializer = "K02013" => kotlinc["CONST_VAL_WITHOUT_INITIALIZER"], "A 'const val' must have an initializer. Add '= <constant expression>'.";
     KConstInWrongScope = "K02014" => kotlinc["CONST_VAL_NOT_TOP_LEVEL_OR_OBJECT"], "'const val' is only allowed at the top level, in an 'object', or in a 'companion object'. Move the declaration, or use plain 'val'.";
-    KAbstractPropertyWithInitializer = "K02015" => kotlinc["ABSTRACT_PROPERTY_WITH_INITIALIZER", "ABSTRACT_DELEGATED_PROPERTY", "ABSTRACT_PROPERTY_WITH_GETTER", "ABSTRACT_PROPERTY_WITH_SETTER"], "An 'abstract' property cannot have an initializer, a delegate, or accessor bodies. Remove them, or drop 'abstract'.";
+    KAbstractPropertyWithInitializer = "K02015" => kotlinc["ABSTRACT_PROPERTY_WITH_INITIALIZER", "ABSTRACT_PROPERTY_WITH_GETTER", "ABSTRACT_PROPERTY_WITH_SETTER"], "An 'abstract' property cannot have an initializer or accessor bodies. Remove them, or drop 'abstract'.";
     KLateinitOnVal = "K02016" => kotlinc["INAPPLICABLE_LATEINIT_MODIFIER"], "'lateinit' can only be applied to a 'var'. Change 'val' to 'var', or remove 'lateinit'.";
     KLateinitWithInitializer = "K02017" => kotlinc["INAPPLICABLE_LATEINIT_MODIFIER"], "A 'lateinit' property defers initialization and cannot have an initializer. Remove the initializer, or drop 'lateinit'.";
     KGetterWithExplicitParameters = "K02018" => kotlinc["SYNTAX"], "A property getter never takes parameters — it is called implicitly when the property is read. Remove the parameter list.";
@@ -1236,8 +1236,9 @@ diagnostics! {
     KFloatUnderflow = "K00019" => kotlinc["FLOAT_LITERAL_OUT_OF_RANGE"], "floating-point number too small";
     KDuplicateLabel = "K19008" => kotlinc["LABEL_NAME_CLASH"], "duplicate label", level = Warning;
     KUndefinedLabel = "K19004" => kotlinc["NOT_A_LOOP_LABEL"], "The label is not defined in any enclosing scope. Add a matching 'label@' before the enclosing loop, or remove the label from the jump.";
-    /// A Kotlin `when` subject declares destructured bindings.
-    KDestructuringInWhenSubject = "K22005" => kotlinc["ILLEGAL_DECLARATION_IN_WHEN_SUBJECT"], "Declare the 'when' subject as a simple 'val' with an initializer.";
+    /// A Kotlin `when` subject declares something other than one `val` with an
+    /// initializer.
+    KIllegalDeclarationInWhenSubject = "K22005" => kotlinc["ILLEGAL_DECLARATION_IN_WHEN_SUBJECT"], "The subject of a 'when' can only declare one named 'val' with an '=' initializer. Declare it that way, or move the declaration before the 'when'.";
     /// A destructuring declaration has neither `= expr` nor a valid initializer.
     /// `by` delegation does not count — Kotlin destructuring cannot be delegated.
     KInitializerRequiredForDestructuringDeclaration = "K02025" => kotlinc["INITIALIZER_REQUIRED_FOR_DESTRUCTURING_DECLARATION"], "Add an '= expr' initializer; destructuring declarations cannot use 'by' delegation.";
@@ -1331,7 +1332,7 @@ diagnostics! {
     // Imports & Packages
     // ════════════════════════════════════════════════════════════
     /// An explicit import path could not be resolved to any known type.
-    UnresolvedImport = "J03001" => javac["cant.resolve.location", "doesnt.exist"], "Cannot resolve import '{0}'. Check the name and spelling, add the dependency that provides it, or remove the import.";
+    UnresolvedImport = "J03001" => javac["cant.resolve.location", "cant.resolve.location[variable]", "doesnt.exist"], "Cannot resolve import '{0}'. Check the name and spelling, add the dependency that provides it, or remove the import.";
     /// Two single imports, single-type or single-static, bring in different
     /// types under the same simple name.
     DuplicateSingleTypeImport = "J03003" => javac["already.defined.single.import", "already.defined.static.single.import"], "The simple name '{0}' is already imported from another type. Remove one import, or fully qualify one of the uses.";
@@ -1341,7 +1342,7 @@ diagnostics! {
     /// A star import or qualified reference names a package that has no types.
     PackageDoesNotExist = "J03002" => javac["doesnt.exist"], "Package '{0}' does not exist. Add the dependency that provides it, or correct the package name.";
     /// A static import targets a package rather than a class or interface.
-    StaticImportNotFromClassOrInterface = "J03006" => javac["cant.resolve.location", "cant.resolve", "doesnt.exist", "static.imp.only.classes.and.interfaces"], "Static imports may only reference classes and interfaces, and '{0}' names neither. Use a regular import, or static-import from a type.";
+    StaticImportNotFromClassOrInterface = "J03006" => javac["cant.resolve.location", "cant.resolve.location[variable]", "cant.resolve", "cant.resolve[variable]", "doesnt.exist", "static.imp.only.classes.and.interfaces"], "Static imports may only reference classes and interfaces, and '{0}' names neither. Use a regular import, or static-import from a type.";
     /// A single-type import names a nested type through a subtype that inherits
     /// it rather than through the type that declares it (canonical name).
     ImportRequiresCanonical = "J03005" => javac["import.requires.canonical"], "Imports must use the canonical name. Import this type by its canonical fully-qualified name, '{0}'.";
@@ -1424,7 +1425,7 @@ diagnostics! {
     // Resolution
     // ════════════════════════════════════════════════════════════
     /// A package- or type-qualifier segment of a use-site name fails to resolve.
-    UnresolvedQualifierSegment = "J06001" => javac["doesnt.exist", "cant.resolve.location"], "Cannot resolve the qualifier '{0}'. Check the package or type name, add the dependency, or import the type.";
+    UnresolvedQualifierSegment = "J06001" => javac["doesnt.exist", "cant.resolve.location", "cant.resolve.location[variable]"], "Cannot resolve the qualifier '{0}'. Check the package or type name, add the dependency, or import the type.";
     /// A simple name matches two unrelated declarations visible at the same level.
     /// `var` given type arguments, `var<String>`, a reference to a type that
     /// can't exist from Java 10 on (JLS 3.9, 14.4).
@@ -1495,7 +1496,7 @@ diagnostics! {
     /// `==`/`!=` compares two reference types that can never share a value.
     IncomparableTypes = "J08005" => javac["incomparable.types"], "Incomparable types: '{0}' and '{1}' can never be equal with '=='. Use '.equals(...)', or compare compatible types.";
     /// A value appears where a type, variable, or package was required.
-    UnexpectedType = "J08006" => javac["cant.resolve.location", "unexpected.type"], "Unexpected type: '{0}' is a type, but a value is required here. Reference a static member, or use '.class'.";
+    UnexpectedType = "J08006" => javac["cant.resolve.location", "cant.resolve.location[variable]", "unexpected.type"], "Unexpected type: '{0}' is a type, but a value is required here. Reference a static member, or use '.class'.";
     /// A cast is written between two types with no casting conversion.
     InconvertibleCast = "J08007" => javac["prob.found.req"], "Inconvertible types: '{0}' cannot be cast to '{1}'. Cast to a related type, or convert the value.";
     /// A unary, binary, compound assignment or increment operator is applied
@@ -1605,7 +1606,7 @@ diagnostics! {
     // Generics & Type Arguments
     // ════════════════════════════════════════════════════════════
     /// A member is selected from a type variable, e.g. `T.member`.
-    CannotSelectFromTypeVariable = "J09001" => javac["type.var.cant.be.deref", "cant.resolve.location", "cant.resolve.location.args", "report.access"], "Cannot select from the type variable '{0}'. Type variables are erased at runtime — pass a 'Class<T>' instead.";
+    CannotSelectFromTypeVariable = "J09001" => javac["type.var.cant.be.deref", "cant.resolve.location", "cant.resolve.location[variable]", "cant.resolve.location.args", "report.access"], "Cannot select from the type variable '{0}'. Type variables are erased at runtime — pass a 'Class<T>' instead.";
     /// A static member type is selected through a parameterized outer type.
     StaticClassFromParameterizedType = "J09002" => javac["cant.select.static.class.from.param.type"], "Cannot select the static nested type '{0}' from a parameterized type. Drop the type arguments on the outer type and use the raw form.";
     /// An explicit type argument violates a type variable's declared bound.
@@ -1660,11 +1661,11 @@ diagnostics! {
     // Type Inference  (E4xxx)
     // ════════════════════════════════════════════════════════════
     /// A name in expression position could not be resolved to any declaration.
-    UnresolvedName = "J06004" => javac["cant.resolve.location", "cant.resolve"], "Cannot find symbol '{0}'. Check the spelling, import the type, or declare the variable.";
+    UnresolvedName = "J06004" => javac["cant.resolve.location", "cant.resolve.location[variable]", "cant.resolve", "cant.resolve[variable]"], "Cannot find symbol '{0}'. Check the spelling, import the type, or declare the variable.";
     /// A method call could not be resolved to any candidate with the given name.
     UnresolvedMethod = "J06005" => javac["cant.resolve.location.args", "cant.resolve.args", "cant.resolve.args.params", "cant.resolve.location.args.params"], "Cannot find method '{0}'. Check the name, the argument types, or the receiver's type.";
     /// A field access could not be resolved on the receiver type.
-    UnresolvedField = "J06006" => javac["cant.resolve.location"], "Cannot resolve field '{0}' on type '{1}'. Check the spelling or the receiver's type.";
+    UnresolvedField = "J06006" => javac["cant.resolve.location", "cant.resolve.location[variable]"], "Cannot resolve field '{0}' on type '{1}'. Check the spelling or the receiver's type.";
     /// The inferred type of an expression is incompatible with the expected type.
     TypeMismatch = "J08001" => javac["prob.found.req"], "Incompatible types: '{0}' cannot be converted to '{1}'. Convert the value, or change the declared type.";
     /// A call site provides the wrong number of arguments for a target that
@@ -2335,7 +2336,7 @@ diagnostics! {
     /// requiring module.
     CyclicRequires = "J25002" => javac["cyclic.requires"], "Cyclic module dependency involving '{0}'. Restructure the 'requires' directives to break the cycle.", stage = Modules;
     /// A package is readable from more than one required module.
-    PackageClashFromRequires = "J25007" => javac["package.clash.from.requires"], "Package '{0}' is read from both '{1}' and '{2}'. A module may read a package from only one source — drop one 'requires', or restructure the exports.", stage = Modules;
+    PackageClashFromRequires = "J25007" => javac["package.clash.from.requires"], "Module '{3}' reads package '{0}' from both '{1}' and '{2}'. A module may read a package from only one source — drop one 'requires', or restructure the exports.", stage = Modules;
     /// A `provides ... with` implementation is not a valid service provider.
     InvalidServiceImplementation = "J25010" => javac["service.implementation.must.be.subtype.of.service.interface", "service.implementation.is.abstract"], "Service implementation '{0}' is invalid: it must be a non-abstract, non-inner subtype of '{1}' (or expose a public static no-args 'provider()' method) with a public no-args constructor.";
     /// A source file in a named module has no package (the unnamed package).

@@ -107,6 +107,32 @@ impl<'db> KotlinInputs<'db> {
     }
 }
 
+/// Build the control-flow graph of `func`'s lowered body `bwsm` in `file`
+/// using the same language-specific inputs as `flow_diagnostics`.
+pub fn body_cfg<'db>(
+    db: &'db dyn Db,
+    func: FunctionLoc<'db>,
+    file: SourceFile,
+    bwsm: &BodyWithSourceMap<'db>,
+    infer: &InferenceResult<'db>,
+) -> Cfg<'db> {
+    match file.language(db) {
+        vlie_common::Language::Java => {
+            JavaInputs::gather(db, func, file, bwsm, infer).graph(&bwsm.body)
+        }
+        vlie_common::Language::Kotlin | vlie_common::Language::KotlinScript => {
+            let inputs = KotlinInputs::gather(db, func, bwsm, infer);
+            kotlin_body_cfg(bwsm, infer, &inputs)
+        }
+        _ => crate::cfg(
+            &bwsm.body,
+            &bwsm.scopes,
+            &BodyConstants::default(),
+            &SwitchCoverage::default(),
+        ),
+    }
+}
+
 /// The Kotlin graph of a lowered body. A compound assignment writes its local
 /// unless inference selects an assignment operator, as it does for a plain
 /// assignment that a compiler plugin turns into a call; when inference leaves the
@@ -132,7 +158,7 @@ pub(crate) fn kotlin_body_cfg<'db>(
         &|lambda| infer.is_called_in_place(lambda),
         &|lambda| infer.nonlocal_loop_jumps(lambda).to_vec(),
         inputs,
-        &|jump| bwsm.source_map.unresolved_jump_labels.contains_key(&jump),
+        &|jump| bwsm.source_map.unresolved_jump_label(&jump).is_some(),
     )
 }
 
@@ -226,6 +252,7 @@ fn loop_escaping_lambdas<'db>(
 
 /// One function body with the inputs its flow passes read.
 pub struct FlowBody<'db> {
+    body_base: rowan::TextSize,
     bwsm: Arc<BodyWithSourceMap<'db>>,
     infer: Arc<InferenceResult<'db>>,
     /// `None` for a Kotlin body.
@@ -255,6 +282,7 @@ impl<'db> FlowBody<'db> {
             KotlinInputs::default()
         };
         Some(Self {
+            body_base: vlie_hir::body_base_offset(db, func),
             bwsm,
             infer,
             java,
@@ -313,6 +341,9 @@ impl<'db> FlowBody<'db> {
             );
         }
         diagnostics
+            .into_iter()
+            .map(|d| vlie_hir::diagnostic_at(d, self.body_base))
+            .collect()
     }
 
     /// Liveness over `graph` for every local.

@@ -47,10 +47,10 @@ states:
 
 ## Status
 
-| Dimension            | Current state                                                                                                                                    |
-| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Implementation state | **Implemented** — production database, `Db` trait, inputs, interned IDs, VFS bridge, `AvailabilityLevel`, and `TestDb` are live on `salsa` 0.28  |
-| Owning crate         | `crates/vlie-salsa` (`src/{lib,db,inputs,interned,declaring,refinement,rule_params,core_types,javac_options,text_source,vfs_bridge,test_db}.rs`) |
+| Dimension            | Current state                                                                                                                                                                                                                   |
+| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Implementation state | **Implemented** — production database, `Db` trait, inputs, interned IDs, VFS bridge, `AvailabilityLevel`, and `TestDb` are live on `salsa` 0.28                                                                                 |
+| Owning crate         | `crates/vlie-salsa` (`src/{lib,db,db/rebuild,inputs,interned,declaring,refinement,rule_params,core_types,javac_options,kotlinc_options,baseline,cancellation,parse_observations,text_source,vfs_bridge,well_known,test_db}.rs`) |
 
 ## Scope
 
@@ -113,42 +113,48 @@ database-backed parses must depend on `vlie-parser` rather than
 
 `VlieDatabase` holds per-file `SourceFile` handles in a shared
 `Arc<DashMap<FileId, SourceFile>>`, availability in an `Arc<AtomicU8>`,
-a shared `Arc<IncrementalParseCache>`, and all singleton input handles
-inside a private `HIGH`-durability `#[salsa::input] struct Handles`
-(`crates/vlie-salsa/src/db.rs`). Storing singleton handles inside
-`Handles` guarantees that any query reading a singleton — including
-observing `None` before workspace bootstrap — records a Salsa dependency
-and re-runs when the handle is set or updated (`REQ-0400`).
+observational `Arc<FullParseObservations>`, and all singleton input
+handles inside a private `HIGH`-durability
+`#[salsa::input] struct Handles` (`crates/vlie-salsa/src/db.rs`).
+Storing singleton handles inside `Handles` guarantees that any query
+reading a singleton — including observing `None` before workspace
+bootstrap — records a Salsa dependency and re-runs when the handle is
+set or updated (`REQ-0400`).
+
+The shared-source index depends on workspace membership and nonempty
+logical source paths, so text-only edits retain it. It records only
+paths with more than one compilation view. Physical edit planning and
+the declaring-file query both use it (SPC-0700).
 
 - **Per-file input (`crates/vlie-salsa/src/inputs.rs`,
   `crates/vlie-salsa/src/text_source.rs`)**: `SourceFile` (`file_id`,
   `text: SourceText`, `content_hash`, `language`, `path`, plus defaulted
   `reparse_base: Option<Arc<ReparseBase>>`,
   `persisted: Option<Persisted>`,
-  `raw_undecodable: Option<Arc<Undecodable>>`, and
-  `shared: Option<SharedContent>`). `SourceText` is a two-variant enum:
-  `Loaded(Arc<str>)` for eager text and `Lazy(LazyText)` for unloaded
-  text behind a known `content_hash`. `LazyText::try_new` and
-  `SourceText::try_lazy` reject `ContentHash::UNKNOWN` with
-  `LazyTextError::UnknownHash`. `SourceFile::content` and
-  `SourceFile::undecodable` read `SourceFile::text` directly so every
-  caller records a Salsa input dependency at the input's durability. For
-  `Loaded`, they return the stored `&Arc<str>` and `raw_undecodable`
-  without I/O; for `Lazy`, they read `content_hash` and invoke the
-  attached `TextLoader` on first use. A per-slot `parking_lot::Mutex`
-  serializes cold loads across concurrent snapshots and compilation
-  views (after a lock-free `OnceLock::get` fast path), verifying the
-  decoded hash against `content_hash` and caching
-  `(Arc<str>, Option<Arc<Undecodable>>)` in a shared `OnceLock` so
-  repeated reads, snapshots, multi-compilation views, and rebuilt
-  databases read the disk at most once. Even if a caller's input
-  `content_hash` diverges from the slot's expected hash, the loader is
-  still invoked so the pipeline receives the mismatch event. On a hash
-  mismatch or load failure (`HashMismatch`, `Deleted`, `TooLarge`,
-  `Unreadable`), `LazyText` leaves the slot uninitialized, marks the
-  current Salsa revision stale via `Db::mark_stale_load`, and unwinds
-  with `salsa::Cancelled::Local` so no query ever observes text that
-  does not match its hash. `LazyText` checks
+  `raw_undecodable: Option<Arc<Undecodable>>`,
+  `shared: Option<SharedContent>`, and `collect_lowering_facts: bool`).
+  `SourceText` is a two-variant enum: `Loaded(Arc<str>)` for eager text
+  and `Lazy(LazyText)` for unloaded text behind a known `content_hash`.
+  `LazyText::try_new` and `SourceText::try_lazy` reject
+  `ContentHash::UNKNOWN` with `LazyTextError::UnknownHash`.
+  `SourceFile::content` and `SourceFile::undecodable` read
+  `SourceFile::text` directly so every caller records a Salsa input
+  dependency at the input's durability. For `Loaded`, they return the
+  stored `&Arc<str>` and `raw_undecodable` without I/O; for `Lazy`, they
+  read `content_hash` and invoke the attached `TextLoader` on first use.
+  A per-slot `parking_lot::Mutex` serializes cold loads across
+  concurrent snapshots and compilation views (after a lock-free
+  `OnceLock::get` fast path), verifying the decoded hash against
+  `content_hash` and caching `(Arc<str>, Option<Arc<Undecodable>>)` in a
+  shared `OnceLock` so repeated reads, snapshots, multi-compilation
+  views, and rebuilt databases read the disk at most once. Even if a
+  caller's input `content_hash` diverges from the slot's expected hash,
+  the loader is still invoked so the pipeline receives the mismatch
+  event. On a hash mismatch or load failure (`HashMismatch`, `Deleted`,
+  `TooLarge`, `Unreadable`), `LazyText` leaves the slot uninitialized,
+  marks the current Salsa revision stale via `Db::mark_stale_load`, and
+  unwinds with `salsa::Cancelled::Local` so no query ever observes text
+  that does not match its hash. `LazyText` checks
   `db.unwind_if_revision_cancelled()` and `db.call_cancelled()` before
   and after loading (releasing its load lock automatically on unwind) so
   cancellation leaves the input consistent. `SourceFile::is_loaded`
@@ -178,11 +184,13 @@ and re-runs when the handle is set or updated (`REQ-0400`).
   `CompilerOptions`, the ordered folder `DiagnosticsConfig` handles,
   `ClasspathCompleteness`, `DefaultBuild`, `ModulePlacements`,
   `SourcePaths`, `ExternalDiagnostics`, `CompletionStats`,
-  `ActiveExtensions`, `ExtensionConfigFiles`, workspace-wide
-  `RenameOptions` and `ExtractLocalOptions` (`SPC-0770`), and
-  `ProjectConfig` (defined in `inputs.rs` without a production
-  populator). `SourceRoot` is also defined in `inputs.rs` without a
-  production populator.
+  `ActiveExtensions`, `ExtensionConfigFiles`, and workspace-wide
+  `RenameOptions` and `ExtractLocalOptions` (`SPC-0770`). Production
+  bootstrap and database rebuilds construct workspace, classpath, and
+  build-model singletons at `HIGH` durability, and `DiagnosticsConfig`,
+  `ExtensionConfigFiles`, and `CompletionStats` at `MEDIUM` durability,
+  so `LOW`-durability editor writes take Salsa's durability fast path
+  (`REQ-1033`).
 - **Folder diagnostic configuration and per-rule parameters**: `Handles`
   stores an ordered list of canonical slash-separated workspace folder
   paths and `DiagnosticsConfig` handles.
@@ -243,8 +251,8 @@ and re-runs when the handle is set or updated (`REQ-0400`).
   including these fields, so `gc_sweep` preserves option checks and
   archive selection across analysis waves.
 - **Interned handles (`crates/vlie-salsa/src/interned.rs`)**: `Name`,
-  `InternedPath`, `JarId`, `TypeId`, and `ScopeId` (plus value struct
-  `MemberId`). `TypeId::new` names the declaring file of a shared Kotlin
+  `InternedPath`, `JarId`, and `TypeId` (plus value struct `MemberId`).
+  `TypeId::new` names the declaring file of a shared Kotlin
   multiplatform source in the origin it interns (`SPC-0700`), and
   `clippy.toml` bans the generated `TypeId::new_raw`.
 - **Thread-safe handles**: Input handles (`SourceFile`,
@@ -302,6 +310,19 @@ bootstrap, and project reloads); read-only request handlers clone
 `REQ-1230` at compile time while only the LSP main loop or CLI main
 thread holds `&mut VlieDatabase`.
 
+Because a Salsa write waits until every other handle on the same
+database drops, a writer thread never holds a cloned `VlieDatabase`
+handle across a `&mut VlieDatabase` mutation. In `vlie-lsp`, every
+cloned snapshot is either moved immediately into a `SnapshotGuard`
+`Claim` for an analysis worker thread (which drops its handle on
+cancellation) or sent to an off-main-loop command thread; when
+`command_snapshot` temporarily switches to disk text or a severity
+floor, it rebuilds an isolated database via `rebuild_into` so the
+post-closure restore write never shares storage with the returned
+snapshot. Parallel query drivers (`vlie-analysis`) clone one handle per
+worker inside a scoped thread pool and join all workers before
+returning.
+
 Each registered `FileId` has one live `SourceFile` (`REQ-1032`). In
 `crates/vlie-salsa/src/vfs_bridge.rs`, `VfsChange::Create` and
 `VfsChange::CreateLazy` register a fresh input or update the registered
@@ -324,9 +345,11 @@ changes, and retain an incremental reparse base (see `SPC-0470`).
 `VfsChange::Create` and `VfsChange::Modify` apply the change's
 durability to each field they write (`REQ-1033`). A modification with
 the same hash and undecodable record, no explicit language, and no
-increase in recorded durability leaves the Salsa revision unchanged; a
-durability increase rewrites all fields, including `shared`, at the
-raised durability.
+increase in recorded durability leaves the Salsa revision unchanged;
+lowering `raw_undecodable` durability updates the recorded file
+durability, and a durability increase on either `Create` (for a held
+file) or `Modify` rewrites all fields, including `file_id`, `persisted`,
+`reparse_base`, and `shared`, at the raised durability.
 
 `VfsChange::Delete` empties the content, resets its hash to
 `ContentHash::UNKNOWN`, and clears the undecodable record, reparse base,
@@ -334,23 +357,34 @@ persisted reader, and shared artifact handle at `LOW` before removing
 the file from the lookup map (`REQ-1097`). A subsequent create registers
 a fresh input for that `FileId`.
 
-| Input or operation                            | Durability of written fields                                                                                                                   |
-| --------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
-| Singleton handles in `Handles`                | `HIGH`, with `MEDIUM` for `set_extension_config_files`                                                                                         |
-| Fresh `SourceFile`                            | All fields take the source durability, including `MEDIUM` for scanned disk files and `LOW` for editor overlays. Library inputs can use `HIGH`. |
-| VFS create of a held file or VFS modification | Each written field takes the change's durability. A modification that raises the recorded durability rewrites every field.                     |
-| Single ranged editor edit                     | `LOW` on content, hash, and reparse base, and on the undecodable record when it is cleared.                                                    |
-| File deletion                                 | `LOW` on the cleared fields.                                                                                                                   |
+| Input or operation                            | Durability of written fields                                                                                                                                                                                                     |
+| --------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Singleton handles in `Handles`                | `HIGH`, with `MEDIUM` for `set_extension_config_files`.                                                                                                                                                                          |
+| Workspace and build-model singletons          | `HIGH` for `Workspace`, `ClasspathInput`, `LanguageVersions`, `ModuleAssignments`, `FileCompilations`, `CompilerOptions`, `ClasspathCompleteness`, `DefaultBuild`, `ModulePlacements`, `SourcePaths`, and `ExternalDiagnostics`. |
+| Configuration and usage singletons            | `MEDIUM` for `DiagnosticsConfig`, `ExtensionConfigFiles`, and `CompletionStats`.                                                                                                                                                 |
+| Fresh `SourceFile`                            | All fields take the source durability, including `MEDIUM` for scanned disk files and `LOW` for editor overlays. Library inputs can use `HIGH`.                                                                                   |
+| VFS create of a held file or VFS modification | Each written field takes the change's durability. A create or modification that raises the conservative recorded tier rewrites every field.                                                                                      |
+| Single ranged editor edit                     | `LOW` on content, hash, and reparse base, and on the undecodable record when it is cleared.                                                                                                                                      |
+| File deletion                                 | `LOW` on the cleared fields.                                                                                                                                                                                                     |
 
-The file lookup entry records the text's durability through
-`set_file_durability`. On a `VfsChange::Modify` that raises this
-durability, such as closing an editor overlay onto saved text, the
-bridge rewrites every field even when the text matches. It keeps the
-file identity, path, persisted reader, and language, applying an
-explicit language if supplied. It clears the reparse base even when it
-is already empty. Salsa reports each write at the field's old
-durability, so readers can observe the transition before taking the fast
-path at the new durability (`REQ-8388`, `REQ-8389`).
+The file lookup entry records the conservative minimum durability across
+the `SourceFile`'s fields through `set_file_durability`. Writing any
+field at a lower durability — including updating only `raw_undecodable`
+at `LOW` — lowers the recorded tier so later raises know a field sits
+below the target tier. On a `VfsChange::Create` for a held file or a
+`VfsChange::Modify` that raises this conservative tier, such as closing
+an editor overlay onto saved text, the bridge rewrites every field even
+when the text matches. It keeps the file identity, path, persisted
+reader, and language, applying an explicit language if supplied, and
+clears the reparse base even when it is already empty. Salsa reports
+each write at the field's old durability, so readers can observe the
+transition before taking the fast path at the new durability
+(`REQ-8388`, `REQ-8389`). Salsa cannot backdate an equal memo whose
+result becomes less durable, because its readers must observe the lower
+durability. For a saved file opened with identical text, the first real
+editor edit lowers the text's durability to `LOW` and can re-execute
+dependent queries even if their values are equal. Subsequent body-only
+edits at `LOW` can backdate equal declaration results.
 
 ### Extension host
 
@@ -380,18 +414,18 @@ and Wasmtime host during extension discovery (`SPC-0330`, `SPC-0333`).
   red nodes and wrappers are `Rc`-backed (`!Send + !Sync`) and unstable
   across revisions; Salsa 0.28's `Send + Sync` storage bounds enforce
   this transitively at compile time. Queries instead return owned data
-  and stable pointers — `CstPtr`
-  (`{ range: TextRange, kind: SyntaxKind }` in `vlie-hir`, resolved in
-  `O(depth)` via `CstPtr::to_node`), `FileAstId` (`vlie-def`, resolved
-  via `declaration_node`), `Arc<rowan::GreenNode>` (re-rooted via
-  `ParseResult::cst`), and `TextRange`/`SyntaxKind` — paying the cost of
-  re-resolving nodes in consuming queries. Consumers materialize a
-  transient `SyntaxNode` view on demand (via `ParseResult::cst`) for
-  short operations such as lowering, formatting, or cursor lookup,
-  paying the small view-construction cost in exchange for `Send + Sync`,
-  revision-safe `GreenNode` sharing. No `AstPtr` type exists in the
-  codebase. No type reaching a Salsa query, input, or `VlieDatabase`
-  contains `Rc`, `RefCell`, or `Cell` (`REQ-3513`).
+  and stable pointers — `CstPtr` (owned identity in `vlie-hir`, resolved
+  in `O(depth)` via `CstPtr::node_in_file` with the owning body's base
+  offset), `FileAstId` (`vlie-def`, resolved via `declaration_node`),
+  `Arc<rowan::GreenNode>` (re-rooted via `ParseResult::cst`), and
+  `TextRange`/`SyntaxKind` — paying the cost of re-resolving nodes in
+  consuming queries. Consumers materialize a transient `SyntaxNode` view
+  on demand (via `ParseResult::cst`) for short operations such as
+  lowering, formatting, or cursor lookup, paying the small
+  view-construction cost in exchange for `Send + Sync`, revision-safe
+  `GreenNode` sharing. No `AstPtr` type exists in the codebase. No type
+  reaching a Salsa query, input, or `VlieDatabase` contains `Rc`,
+  `RefCell`, or `Cell` (`REQ-3513`).
 - **Full-parse observations**: `FullParseObservations` holds the latest
   slow full parse per file and its content hash outside Salsa, shared by
   database clones and preserved across input rebuilds. Observation reads
@@ -529,15 +563,17 @@ and Wasmtime host during extension discovery (`SPC-0330`, `SPC-0333`).
   carries `#[salsa_value(unsafe(prove(...)))]`, whose bound on the
   field's `'db` part keeps that part compiler-checked.
   `unsafe(non_salsa_values)`, which removes the check for a whole query,
-  is limited to seventeen tracked queries whose values hold foreign
-  types throughout: `function_body` (`la_arena::Arena<T>`,
+  is limited to eighteen tracked queries whose values hold foreign types
+  throughout: `function_body` (`la_arena::Arena<T>`,
   `la_arena::ArenaMap` and `la_arena::Idx<T>` ids in the body, source
   map and scopes) and `body_sites` (`la_arena::Idx<T>` keys beside
   `TextRange`, `TextSize` and `SmolStr` values) in `vlie-hir`;
-  `inference_acyclic`, `inference_cyclic`, and `inference_complete`
-  (`ExprId`, `PatId` and `BindingId` keys of `InferenceResult` and its
-  boxed `InferenceExtras`, and the `BindingId` of a local's `DefId`,
-  whose other parts are interned handles and indices), and
+  `inference_acyclic`, `inference_cyclic_inner` (behind
+  `inference_cyclic`), `inference_complete_inner` (behind
+  `inference_complete`), `body_inference_with_facts` (behind
+  `body_lowering_facts`, storing `ExprId`, `PatId`, `BindingId`, and
+  `ScopeIdx` keys of `InferenceResult`, `InferenceExtras`, and
+  `BodyLoweringFacts`, plus the `BindingId` of a local's `DefId`), and
   `completed_capture_relation` (owned capture relations with
   `BindingId`, `ExprId`, and `ScopeIdx` indices) in `vlie-infer`;
   `body_constants` (`ExprId` and `BindingId` keys),
@@ -647,15 +683,22 @@ state to the worker.
   queries, and the thread that watches a script repeats `cancel` until
   the run ends (`SPC-0330`).
 - **Cycle recovery**: The untracked `inference` dispatcher selects
-  bounded `inference_acyclic` or uncapped `inference_cyclic` for the
-  first stage. Kotlin bodies with candidate capturing writes and their
-  class members use uncapped `inference_complete` to consume grounded
-  assignment types from that stage. It also supplies omitted types to
-  the inference graph. Revalidation of member values receives an owned
-  lexical environment and does not read the enclosing completing query.
-  Completed members share their ancestor's `completed_capture_relation`,
-  which also participates in the fixpoint graph. Potentially cyclic
-  queries (`inference_cyclic`, `inference_complete`,
+  bounded `inference_acyclic` or uncapped `inference_cyclic` (backed by
+  `inference_cyclic_inner`) for the first stage when
+  `SourceFile::collect_lowering_facts` is `false`, and routes opted-in
+  files through bounded `body_inference_with_facts`. Opted-in bodies
+  that may participate in a cycle retain `BodyLoweringFacts` inside
+  their uncapped `inference_cyclic_inner` and `inference_complete_inner`
+  memos, and `body_inference_with_facts` projects from those memos
+  without entering any cycle or running a second walk. Kotlin bodies
+  with candidate capturing writes and their class members use uncapped
+  `inference_complete` to consume grounded assignment types from that
+  stage. It also supplies omitted types to the inference graph.
+  Revalidation of member values receives an owned lexical environment
+  and does not read the enclosing completing query. Completed members
+  share their ancestor's `completed_capture_relation`, which also
+  participates in the fixpoint graph. Potentially cyclic queries
+  (`inference_cyclic_inner`, `inference_complete_inner`,
   `completed_capture_relation`, `implicit_return`,
   `source_field_constant`, `view_matters`, `supertypes_in_view`) recover
   via fixpoint iteration from a `cycle_initial` seed (such as an empty
@@ -695,9 +738,9 @@ shared `Arc<Zalsa>` state. Internal synchronization locks across
 `vlie-salsa` and all workspace crates use `parking_lot::{Mutex, RwLock}`
 (enforced via `clippy.toml` `disallowed-types`) so Salsa cancellation
 unwinds never poison locks (`REQ-1013`). Parallel APIs bound the
-database on `D: Db + Clone + Send` and never `+ Sync` (`REQ-1042`).
-Callers clone one handle per worker on the spawning thread before
-entering the worker scope and move each clone onto its worker
+database on `D: Db + Clone + Send + 'static` and never `+ Sync`
+(`REQ-1042`). Callers clone one handle per worker on the spawning thread
+before entering the worker scope and move each clone onto its worker
 (`REQ-1043`), as `fan_out` in `crates/vlie-analysis/src/driver.rs` does
 (`SPC-0130`). Rayon's `map_init(|| db.clone, ...)` cannot compile
 because its closure captures `&D` across threads (requiring `D: Sync`),
@@ -732,11 +775,14 @@ at a specified level for startup tests.
 
 `VlieDatabase::rebuild_into` copies every input from the current
 database into a caller-constructed empty database: every `SourceFile`
-under its `FileId` (with caller-supplied per-file durability), every
-singleton input (copied in one exhaustive call so adding a handle
-without copying fails to compile), with every folder configuration
-handle recreated in order and every field of each `DiagnosticsConfig`
-including `lint_generated`, `rule_params` and `path_lints`, and the
+under its `FileId` (preserving its recorded per-file durability and
+editor text), every singleton input (copied in one exhaustive call so
+adding a handle without copying fails to compile, with `HIGH` durability
+for workspace/build-model/classpath inputs and `MEDIUM` durability for
+`DiagnosticsConfig`, `ExtensionConfigFiles`, and `CompletionStats`),
+with every folder configuration handle recreated in order and every
+field of each `DiagnosticsConfig` including `lint_generated`,
+`rule_params`, `group_overrides`, `baseline`, and `path_lints`, and the
 availability level. Dropping the old database releases intern tables and
 fixpoint memos that LRU eviction never frees.
 

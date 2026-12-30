@@ -26,7 +26,7 @@ fun unknown(a: V, b: Missing) { //~ K06001 type
     a[1] = b
     a[1] += b
     v += b
-    a + absent //~ K06004 value
+    a + absent //~ K06004 unresolved-operand
 }
 
 ## Diagnostics

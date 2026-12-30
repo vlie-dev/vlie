@@ -12,7 +12,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
-use rustc_hash::FxHashSet;
+use rustc_hash::{FxHashMap, FxHashSet};
 use smol_str::SmolStr;
 use vlie_common::{Counterpart, Diagnostic, DiagnosticKind, Severity};
 use vlie_salsa::{CheckedFiles, Db, JavacOptions, OptionsOwner, is_java_name};
@@ -174,6 +174,7 @@ pub fn compilation_diagnostics(db: &dyn Db) -> Arc<[CompilationDiagnostic]> {
     // it on the module's descriptor.
     for module in &modules {
         let mut reported = Vec::new();
+        let mut totals = FindingCounts::default();
         for group in option_groups(
             db,
             options,
@@ -184,7 +185,7 @@ pub fn compilation_diagnostics(db: &dyn Db) -> Arc<[CompilationDiagnostic]> {
         ) {
             let mut found = Vec::new();
             run(Some(module.clone()), &group, &mut found, &mut decided);
-            merge_findings(&mut reported, found);
+            merge_findings(&mut reported, &mut totals, found);
         }
         out.extend(reported);
     }
@@ -316,24 +317,51 @@ fn option_groups<'db>(
     groups
 }
 
-/// Adds to `reported` what `found` holds beyond it, counting repeats, so a
+/// Positions of live, positionless findings, by code and message arguments.
+type FindingCounts = FxHashMap<&'static str, FxHashMap<Box<[SmolStr]>, Vec<usize>>>;
+
+/// Merge each group's findings by multiplicity and discovery order. A
 /// diagnostic two option groups both find is reported once, at the most
 /// severe level either gives it, and one a single group finds twice keeps
-/// both.
-fn merge_findings(reported: &mut Vec<CompilationDiagnostic>, found: Vec<CompilationDiagnostic>) {
-    let mut earlier: Vec<usize> = (0..reported.len()).collect();
-    for finding in found {
-        let known = earlier
-            .iter()
-            .position(|&at| same_finding(&reported[at], &finding));
-        match known {
-            Some(at) => {
-                let known = &mut reported[earlier.remove(at)];
-                known.severity = known.severity.min(finding.severity);
+/// both. The occurrence index avoids scanning earlier findings for each
+/// new diagnostic.
+fn merge_findings(
+    reported: &mut Vec<CompilationDiagnostic>,
+    totals: &mut FindingCounts,
+    found: Vec<CompilationDiagnostic>,
+) {
+    let mut group_counts = FxHashMap::<(&str, &[SmolStr]), usize>::default();
+    let mut next = reported.len();
+    let excess: Vec<_> = found
+        .iter()
+        .map(|finding| {
+            let code = finding.diagnostic.code();
+            let args = finding.diagnostic.args.as_ref();
+            let count = group_counts.entry((code, args)).or_default();
+            let slot = *count;
+            *count += 1;
+            let indices = totals
+                .entry(code)
+                .or_default()
+                .entry(args.into())
+                .or_default();
+            if let Some(&known) = indices.get(slot) {
+                reported[known].severity = reported[known].severity.min(finding.severity);
+                false
+            } else {
+                indices.push(next);
+                next += 1;
+                true
             }
-            None => reported.push(finding),
-        }
-    }
+        })
+        .collect();
+    drop(group_counts);
+    reported.extend(
+        found
+            .into_iter()
+            .zip(excess)
+            .filter_map(|(finding, keep)| keep.then_some(finding)),
+    );
 }
 
 /// A processing answer the live checks decided: the compilation's module,
@@ -481,10 +509,7 @@ fn diagnose_options(
         _ => 8,
     };
     let min_label = SmolStr::new(min_level.to_string());
-    let below_min = |value: &str| {
-        let level = value.strip_prefix("1.").unwrap_or(value);
-        level.parse::<u32>().is_ok_and(|n| n < min_level)
-    };
+    let below_min = |value: &str| level_number(value).is_some_and(|n| n < min_level);
     // The model's level is the `-source` the build passes. javac's target is
     // `-target`, which the build's own setting puts among the arguments,
     // else `Target.DEFAULT`, raised to the source's `requiredTarget`, which
@@ -495,16 +520,9 @@ fn diagnose_options(
         .filter(|v| !v.java_release && v.java.0 < OBSOLETE_LEVEL.0)
         .map(|v| SmolStr::new(format!("1.{}", v.java.0)));
     let source = javac.source.clone().or_else(|| model_level.clone());
-    let level = |value: &str| {
-        value
-            .strip_prefix("1.")
-            .unwrap_or(value)
-            .parse::<u32>()
-            .ok()
-    };
     let source_number = source
         .as_deref()
-        .and_then(level)
+        .and_then(level_number)
         .or_else(|| facts.versions.map(|v| u32::from(v.java.0)));
     if let Some(source) = source.filter(|s| below_min(s)) {
         push(
@@ -515,7 +533,7 @@ fn diagnose_options(
     let target = javac
         .target
         .clone()
-        .filter(|t| level(t).is_some_and(|t| source_number.is_none_or(|s| t >= s)));
+        .filter(|t| level_number(t).is_some_and(|t| source_number.is_none_or(|s| t >= s)));
     if let Some(target) = target.filter(|t| below_min(t)) {
         push(DiagnosticKind::OptionRemovedTarget, vec![target, min_label]);
     }
@@ -726,20 +744,13 @@ fn source_target_conflict(
     javac: &JavacOptions,
     versions: Option<&vlie_common::TargetVersions>,
 ) -> Option<(SmolStr, SmolStr)> {
-    let level = |value: &str| {
-        value
-            .strip_prefix("1.")
-            .unwrap_or(value)
-            .parse::<u32>()
-            .ok()
-    };
     if versions.is_some_and(|v| v.java_release) {
         return None;
     }
     let target = javac.target.as_ref()?;
-    let t = level(target)?;
+    let t = level_number(target)?;
     let (written, s) = match &javac.source {
-        Some(source) => (source.clone(), level(source)?),
+        Some(source) => (source.clone(), level_number(source)?),
         None => {
             let java = versions?.java.0;
             (SmolStr::new(java.to_string()), u32::from(java))
@@ -766,6 +777,7 @@ const OPTION_KINDS: &[DiagnosticKind] = &[
     DiagnosticKind::AddReadsWithRelease,
     DiagnosticKind::ModuleForOptionNotFound,
     DiagnosticKind::AllModulePathInvalid,
+    DiagnosticKind::PackageClashFromRequires,
     DiagnosticKind::PackageClashFromRequiresInUnnamed,
     DiagnosticKind::PluginNotFound,
     DiagnosticKind::ProcessorWrongType,
@@ -782,6 +794,15 @@ const OPTION_KINDS: &[DiagnosticKind] = &[
     DiagnosticKind::GeneratedClassFileUnreadable,
 ];
 
+/// A numeric source or target option, accepting javac's `1.N` spelling.
+fn level_number(value: &str) -> Option<u32> {
+    value
+        .strip_prefix("1.")
+        .unwrap_or(value)
+        .parse::<u32>()
+        .ok()
+}
+
 /// The source level javac compiles at: `-source`, else the level the model
 /// gives the compilation, which the build passes as `-source` or
 /// `--release`.
@@ -789,7 +810,7 @@ fn source_level(javac: &JavacOptions, facts: &OptionFacts<'_>) -> Option<u32> {
     javac
         .source
         .as_deref()
-        .and_then(|s| s.strip_prefix("1.").unwrap_or(s).parse().ok())
+        .and_then(level_number)
         .or_else(|| facts.versions.map(|v| u32::from(v.java.0)))
 }
 
@@ -855,17 +876,16 @@ fn diagnose_module_options(
         release_number,
         facts.versions.copied().unwrap_or_default().java,
     );
-    if modules.system.is_empty() {
-        // No platform modules were read, so no module can be told unknown.
-        return;
-    }
+    // A missing JDK catalog prevents proving an unknown module, but known
+    // path exporters can still establish a visible-package conflict.
+    let knows_system = !modules.system.is_empty();
     let release = facts.versions.is_some_and(|v| v.java_release);
     let mut unknown_reported: std::collections::BTreeSet<(&str, SmolStr)> = Default::default();
     let mut not_found =
         |option: &'static str,
          name: &SmolStr,
          push: &mut dyn FnMut(DiagnosticKind, Vec<SmolStr>)| {
-            if unknown_reported.insert((option, name.clone())) {
+            if knows_system && unknown_reported.insert((option, name.clone())) {
                 push(
                     DiagnosticKind::ModuleForOptionNotFound,
                     vec![SmolStr::new(option), name.clone()],
@@ -925,6 +945,17 @@ fn diagnose_module_options(
     }
     // REQ-6926: `Modules.addVisiblePackages` for the unnamed module.
     if !facts.compiles_named {
+        for (package, first, second, reader) in &modules.automatic_clashes {
+            push(
+                DiagnosticKind::PackageClashFromRequires,
+                vec![
+                    package.clone(),
+                    first.clone(),
+                    second.clone(),
+                    reader.clone(),
+                ],
+            );
+        }
         for (package, first, second) in &modules.unnamed_clashes {
             push(
                 DiagnosticKind::PackageClashFromRequiresInUnnamed,
@@ -994,9 +1025,8 @@ fn java_files(db: &dyn Db) -> Vec<vlie_common::FileId> {
 /// of 8 or older without `--release` or a boot class path compiles against
 /// the running JDK's classes, and a source level from 9 below javac's own
 /// without `--release` or `--system` compiles against the running JDK's
-/// modules. Vlie keeps one level a compilation, so
-/// its target is its
-/// source level, as javac's is when no `-target` is given.
+/// modules. The project model's level supplies the source and, unless
+/// overridden by `-target`, the target.
 fn diagnose_level(
     db: &dyn Db,
     module: &Option<SmolStr>,
@@ -1040,9 +1070,20 @@ fn diagnose_level(
             vec![level.clone()],
         );
     }
-    if versions.java == OBSOLETE_LEVEL {
-        push(DiagnosticKind::ObsoleteSourceLevel, vec![level.clone()]);
-        push(DiagnosticKind::ObsoleteTargetLevel, vec![level]);
+    let obsolete_source = versions.java == OBSOLETE_LEVEL;
+    let obsolete_target = javac.target.as_deref().map_or(obsolete_source, |target| {
+        level_number(target) == Some(u32::from(OBSOLETE_LEVEL.0))
+    });
+    if obsolete_source {
+        push(DiagnosticKind::ObsoleteSourceLevel, vec![level]);
+    }
+    if obsolete_target {
+        push(
+            DiagnosticKind::ObsoleteTargetLevel,
+            vec![SmolStr::new(OBSOLETE_LEVEL.0.to_string())],
+        );
+    }
+    if obsolete_source || obsolete_target {
         push(DiagnosticKind::ObsoleteLevelSuppression, Vec::new());
     }
 }
@@ -1252,6 +1293,51 @@ mod tests {
             .map(|found| found.module.clone())
             .collect();
         assert_eq!(obsolete, [None]);
+    }
+
+    #[test]
+    fn merge_findings_preserves_multiset_maximum_and_discovery_order() {
+        let finding = |kind, argument: &str| CompilationDiagnostic {
+            module: Some(SmolStr::new(":m")),
+            diagnostic: Diagnostic::of_compilation(kind, [SmolStr::new(argument)]),
+            severity: kind.default_severity(),
+        };
+        let path = |argument| finding(DiagnosticKind::PathElementNotFound, argument);
+        let elevated = |argument| CompilationDiagnostic {
+            severity: Severity::Error,
+            ..path(argument)
+        };
+        let mut reported = Vec::new();
+        let mut totals = FindingCounts::default();
+        for group in [
+            vec![path("x"), path("y"), path("x")],
+            vec![
+                path("y"),
+                path("z"),
+                elevated("x"),
+                path("y"),
+                path("x"),
+                path("x"),
+                path("z"),
+            ],
+            vec![path("x"), path("z"), path("y"), path("z"), path("x")],
+            vec![finding(DiagnosticKind::PluginNotFound, "x")],
+        ] {
+            merge_findings(&mut reported, &mut totals, group);
+        }
+        assert_eq!(
+            reported,
+            [
+                elevated("x"),
+                path("y"),
+                path("x"),
+                path("z"),
+                path("y"),
+                path("x"),
+                path("z"),
+                finding(DiagnosticKind::PluginNotFound, "x"),
+            ]
+        );
     }
 
     #[test]

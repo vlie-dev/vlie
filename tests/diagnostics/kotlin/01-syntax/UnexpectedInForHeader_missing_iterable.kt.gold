@@ -1,0 +1,14 @@
+## Source
+//! verdict: kotlinc 2.4.20 reject h=8fd8bee234da11ff ITERATOR_AMBIGUITY@3:15 SYNTAX@3:15 ITERATOR_AMBIGUITY@7:20 SYNTAX@7:20
+fun noIterable() {
+    for (x in ) {} //~ K01034 missing-iterable
+}
+
+fun typedNoIterable() {
+    for (x: Int in ) {} //~ K01034 missing-iterable
+}
+
+## Diagnostics
+  (count: 2)
+K01034    KUnexpectedInForHeader               This token is not valid in a for-loop header. Use 'for (val? name in iterable)' or 'for ((a, b) in iterable)'.  3:15..3:16    ")"
+K01034    KUnexpectedInForHeader               This token is not valid in a for-loop header. Use 'for (val? name in iterable)' or 'for ((a, b) in iterable)'.  7:20..7:21    ")"

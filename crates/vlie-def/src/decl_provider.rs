@@ -33,7 +33,7 @@ use smol_str::SmolStr;
 use vlie_common::FileId;
 use vlie_salsa::{Db, DeclOrigin, FqName, TypeId};
 
-use crate::declaration_resolver::{DirectSupertypes, class_named};
+use crate::declaration_resolver::{DirectSupertypes, TypeParameterScope, TypeScope, class_named};
 use crate::item_tree::{
     Annotation, ClassItem, ClassKind, FileHeader, Item, ItemTree, Modifiers, Name, TypeRef,
     Visibility,
@@ -984,6 +984,18 @@ impl SourceTypeDecl {
             .map(|outer| TypeId::new(db, DeclOrigin::Source(self.file), outer.fqn.clone()))
             .collect()
     }
+
+    /// The lexical header scope of this declaration, excluding its own
+    /// classifiers and including only capturable type parameters.
+    fn header_scope<'a, 'db>(
+        &self,
+        db: &'db dyn Db,
+        enclosing: &'a [TypeId<'db>],
+        own_parameters: &'a [&'a str],
+    ) -> TypeScope<'a, 'db> {
+        let owner = TypeId::new(db, DeclOrigin::Source(self.file), self.fqn.clone());
+        TypeScope::for_header(db, self.file, owner, enclosing, own_parameters)
+    }
 }
 
 /// [`navigate_class_item`], as the shared item the tree holds.
@@ -1039,6 +1051,70 @@ pub fn function_item<'a>(
     match class_member(tree, loc, member_index)? {
         crate::item_tree::MemberItem::Method(m) => Some(m),
         _ => None,
+    }
+}
+
+/// One step of an iterative depth-first walk over a [`ClassItem`] and its
+/// nested classes in declaration order, yielded by [`walk_class`].
+#[derive(Debug)]
+pub enum ClassWalkEvent<'a> {
+    /// Entering `class` at `loc`, before any of its members.
+    EnterClass(&'a ClassItem, ItemLoc),
+    /// One member of `class` at `loc` and raw member `index`. When `member` is
+    /// [`crate::MemberItem::Nested`], the walk descends into that
+    /// nested class immediately on the next step.
+    Member {
+        /// The class declaring `member`.
+        class: &'a ClassItem,
+        /// The location of `class` in its [`ItemTree`].
+        loc: ItemLoc,
+        /// Raw index of `member` in `class.members`.
+        index: u32,
+        /// The member declaration.
+        member: &'a crate::item_tree::MemberItem,
+    },
+    /// Leaving `class` at `loc`, after all of its members and nested classes.
+    LeaveClass(&'a ClassItem, ItemLoc),
+}
+
+/// Iterative depth-first iterator over a [`ClassItem`] and its nested classes.
+pub struct ClassWalk<'a> {
+    stack: Vec<(&'a ClassItem, ItemLoc, Option<usize>)>,
+}
+
+impl<'a> Iterator for ClassWalk<'a> {
+    type Item = ClassWalkEvent<'a>;
+
+    fn next(&mut self) -> Option<Self::Item> {
+        let (class, loc, next_member) = self.stack.last_mut()?;
+        let Some(index) = *next_member else {
+            *next_member = Some(0);
+            return Some(ClassWalkEvent::EnterClass(class, loc.clone()));
+        };
+        if let Some(member) = class.members.get(index) {
+            *next_member = Some(index + 1);
+            let event = ClassWalkEvent::Member {
+                class,
+                loc: loc.clone(),
+                index: index as u32,
+                member,
+            };
+            if let crate::item_tree::MemberItem::Nested(inner) = member {
+                let inner_loc = loc.clone().nested(index as u32);
+                self.stack.push((inner, inner_loc, None));
+            }
+            return Some(event);
+        }
+        let (class, loc, _) = self.stack.pop()?;
+        Some(ClassWalkEvent::LeaveClass(class, loc))
+    }
+}
+
+/// Walk `class` at `loc` and every nested class under it in declaration order
+/// using an explicit stack, without call recursion (`REQ-9889`).
+pub fn walk_class<'a>(class: &'a ClassItem, loc: ItemLoc) -> ClassWalk<'a> {
+    ClassWalk {
+        stack: vec![(class, loc, None)],
     }
 }
 
@@ -1238,16 +1314,16 @@ impl DeclProvider for SourceTypeDecl {
             return Arc::from([]);
         };
         let enclosing = self.enclosing_type_ids(db);
+        let own: Vec<&str> = self
+            .class
+            .type_params
+            .iter()
+            .map(|p| p.name.as_str())
+            .collect();
+        let scope = self.header_scope(db, &enclosing, &own);
         let mut ids: Vec<TypeId<'db>> = Vec::new();
         for type_ref in tp.bounds.iter() {
-            push_bound_ids(
-                db,
-                self.file,
-                type_ref,
-                &self.class.type_params,
-                &enclosing,
-                &mut ids,
-            );
+            push_bound_ids(db, scope, type_ref, &mut ids);
         }
         ids.into_iter()
             .map(|tid| self.canonicalize(db, tid))
@@ -1294,6 +1370,7 @@ impl DeclProvider for SourceTypeDecl {
             .map(|tp| tp.name.as_str())
             .collect();
         let enclosing = self.enclosing_type_ids(db);
+        let scope = self.header_scope(db, &enclosing, &own_param_names);
         // JLS §8.9 and the Kotlin specification: an `enum E` implicitly
         // extends `Enum<E>` — parameterized by the enum type itself.
         // `superclass()` synthesizes the edge, but an enum declaration has no
@@ -1324,26 +1401,20 @@ impl DeclProvider for SourceTypeDecl {
             .iter()
             .chain(class_item.interfaces.iter());
         for written in refs {
-            let aliased = expand_alias_in(db, self.file, written, &enclosing);
+            let aliased = expand_alias_in(db, scope, written);
             let type_ref = aliased.as_ref().unwrap_or(written).unannotated();
             let function = type_ref.function_class();
             let type_ref = function.as_ref().unwrap_or(type_ref);
             let TypeRef::Named { type_args, .. } = type_ref else {
                 continue;
             };
-            let Some(resolved) = class_named(db, self.file, &enclosing, type_ref) else {
+            let Some(resolved) = class_named(db, scope, type_ref) else {
                 continue;
             };
             if self.canonicalize(db, resolved) != supertype {
                 continue;
             }
-            return supertype_type_args_from_refs(
-                db,
-                self,
-                &own_param_names,
-                &enclosing,
-                type_args,
-            );
+            return supertype_type_args_from_refs(db, self, scope, type_args);
         }
         Arc::from([])
     }
@@ -1364,12 +1435,13 @@ impl DeclProvider for SourceTypeDecl {
             .map(|tp| tp.name.as_str())
             .collect();
         let enclosing = self.enclosing_type_ids(db);
+        let scope = self.header_scope(db, &enclosing, &own_param_names);
         let refs = class_item
             .superclass
             .iter()
             .chain(class_item.interfaces.iter());
         for written in refs {
-            let aliased = expand_alias_in(db, self.file, written, &enclosing);
+            let aliased = expand_alias_in(db, scope, written);
             let type_ref = aliased.as_ref().unwrap_or(written).unannotated();
             let function = type_ref.function_class();
             let type_ref = function.as_ref().unwrap_or(type_ref);
@@ -1381,7 +1453,7 @@ impl DeclProvider for SourceTypeDecl {
             else {
                 continue;
             };
-            let Some(resolved) = class_named(db, self.file, &enclosing, type_ref) else {
+            let Some(resolved) = class_named(db, scope, type_ref) else {
                 continue;
             };
             if self.canonicalize(db, resolved) != supertype {
@@ -1396,15 +1468,7 @@ impl DeclProvider for SourceTypeDecl {
                         .len()
                         .checked_sub(1 + depth)
                         .and_then(|idx| qualifier_args.get(idx))
-                        .map(|refs| {
-                            supertype_type_args_from_refs(
-                                db,
-                                self,
-                                &own_param_names,
-                                &enclosing,
-                                refs,
-                            )
-                        })
+                        .map(|refs| supertype_type_args_from_refs(db, self, scope, refs))
                         .unwrap_or_else(|| Arc::from([]))
                 })
                 .collect();
@@ -1634,30 +1698,18 @@ impl DeclProvider for SourceTypeDecl {
 /// nominal type (e.g. a bound naming another type parameter) is skipped.
 fn push_bound_ids<'db>(
     db: &'db dyn Db,
-    file: FileId,
+    scope: TypeScope<'_, 'db>,
     type_ref: &TypeRef,
-    own: &[crate::TypeParam],
-    enclosing: &[TypeId<'db>],
     out: &mut Vec<TypeId<'db>>,
 ) {
     match type_ref {
         TypeRef::Intersection(parts) => {
             for part in parts.iter() {
-                push_bound_ids(db, file, part, own, enclosing, out);
+                push_bound_ids(db, scope, part, out);
             }
         }
         other => {
-            // The declaration's own type parameter hides every class of
-            // its name.
-            if let TypeRef::Named {
-                qualifier, name, ..
-            } = other.unannotated()
-                && qualifier.is_empty()
-                && own.iter().any(|tp| tp.name == *name)
-            {
-                return;
-            }
-            if let Some(id) = class_named(db, file, enclosing, other) {
+            if let Some(id) = class_named(db, scope, other) {
                 out.push(id);
             }
         }
@@ -1697,13 +1749,12 @@ fn push_bound_var_indices(type_ref: &TypeRef, param_names: &[&str], out: &mut Ve
 fn supertype_type_args_from_refs<'db>(
     db: &'db dyn Db,
     owner: &SourceTypeDecl,
-    own_param_names: &[&str],
-    enclosing: &[TypeId<'db>],
+    scope: TypeScope<'_, 'db>,
     type_args: &[TypeRef],
 ) -> Arc<[SupertypeTypeArg<'db>]> {
     type_args
         .iter()
-        .map(|arg| supertype_type_arg_from_ref(db, owner, own_param_names, enclosing, arg))
+        .map(|arg| supertype_type_arg_from_ref(db, owner, scope, arg))
         .collect()
 }
 
@@ -1712,11 +1763,10 @@ fn supertype_type_args_from_refs<'db>(
 fn supertype_type_arg_from_ref<'db>(
     db: &'db dyn Db,
     owner: &SourceTypeDecl,
-    own_param_names: &[&str],
-    enclosing: &[TypeId<'db>],
+    scope: TypeScope<'_, 'db>,
     arg: &TypeRef,
 ) -> SupertypeTypeArg<'db> {
-    let resolved = resolve_supertype_type_arg(db, owner, own_param_names, enclosing, arg);
+    let resolved = resolve_supertype_type_arg(db, owner, scope, arg);
     let (TypeRef::Named { nullable, .. } | TypeRef::Function { nullable, .. }) = arg.unannotated()
     else {
         return resolved;
@@ -1736,19 +1786,14 @@ fn supertype_type_arg_from_ref<'db>(
 fn resolve_supertype_type_arg<'db>(
     db: &'db dyn Db,
     owner: &SourceTypeDecl,
-    own_param_names: &[&str],
-    enclosing: &[TypeId<'db>],
+    scope: TypeScope<'_, 'db>,
     arg: &TypeRef,
 ) -> SupertypeTypeArg<'db> {
     let arg = arg.unannotated();
     match arg {
         TypeRef::Array { element, .. } => {
             return SupertypeTypeArg::Array(Arc::new(supertype_type_arg_from_ref(
-                db,
-                owner,
-                own_param_names,
-                enclosing,
-                element,
+                db, owner, scope, element,
             )));
         }
         TypeRef::Primitive(p) => return SupertypeTypeArg::Primitive(*p),
@@ -1756,13 +1801,7 @@ fn resolve_supertype_type_arg<'db>(
         TypeRef::Wildcard {
             bound: Some((direction, bound)),
         } => {
-            let bound = Arc::new(supertype_type_arg_from_ref(
-                db,
-                owner,
-                own_param_names,
-                enclosing,
-                bound,
-            ));
+            let bound = Arc::new(supertype_type_arg_from_ref(db, owner, scope, bound));
             return match direction {
                 crate::item_tree::WildcardBound::Extends => SupertypeTypeArg::Extends(bound),
                 crate::item_tree::WildcardBound::Super => SupertypeTypeArg::Super(bound),
@@ -1776,27 +1815,15 @@ fn resolve_supertype_type_arg<'db>(
             suspend,
             ..
         } => {
-            let receiver = receiver.as_deref().map(|r| {
-                Arc::new(supertype_type_arg_from_ref(
-                    db,
-                    owner,
-                    own_param_names,
-                    enclosing,
-                    r,
-                ))
-            });
+            let receiver = receiver
+                .as_deref()
+                .map(|r| Arc::new(supertype_type_arg_from_ref(db, owner, scope, r)));
             let params: Arc<[SupertypeTypeArg<'db>]> = context
                 .iter()
                 .chain(params.iter())
-                .map(|p| supertype_type_arg_from_ref(db, owner, own_param_names, enclosing, p))
+                .map(|p| supertype_type_arg_from_ref(db, owner, scope, p))
                 .collect();
-            let ret = Arc::new(supertype_type_arg_from_ref(
-                db,
-                owner,
-                own_param_names,
-                enclosing,
-                ret,
-            ));
+            let ret = Arc::new(supertype_type_arg_from_ref(db, owner, scope, ret));
             return SupertypeTypeArg::Function {
                 receiver,
                 params,
@@ -1814,7 +1841,10 @@ fn resolve_supertype_type_arg<'db>(
     } = arg
         && qualifier.is_empty()
         && type_args.is_empty()
-        && let Some(idx) = own_param_names.iter().position(|n| *n == name.as_str())
+        && let Some(idx) = scope
+            .own_parameters
+            .iter()
+            .position(|n| *n == name.as_str())
     {
         return SupertypeTypeArg::OwnTypeParam(idx as u16);
     }
@@ -1826,16 +1856,20 @@ fn resolve_supertype_type_arg<'db>(
     } = arg
         && qualifier.is_empty()
         && type_args.is_empty()
-        && let Some(found) = enclosing_type_param(db, owner.view(db), enclosing, name.as_str())
+        && let Some(found) = enclosing_type_param(
+            db,
+            owner.view(db),
+            scope.type_parameters,
+            scope.enclosing,
+            name.as_str(),
+        )
     {
         return found;
     }
-    if let Some(ty) =
-        expand_alias_in(db, owner.file, arg, enclosing).or_else(|| arg.function_class())
-    {
-        return supertype_type_arg_from_ref(db, owner, own_param_names, enclosing, &ty);
+    if let Some(ty) = expand_alias_in(db, scope, arg).or_else(|| arg.function_class()) {
+        return supertype_type_arg_from_ref(db, owner, scope, &ty);
     }
-    match class_named(db, owner.file, enclosing, arg) {
+    match class_named(db, scope, arg) {
         Some(tid) => {
             let tid = owner.canonicalize(db, tid);
             let nested_refs: &[TypeRef] = match arg {
@@ -1844,13 +1878,13 @@ fn resolve_supertype_type_arg<'db>(
             };
             let nested: Arc<[SupertypeTypeArg<'db>]> = nested_refs
                 .iter()
-                .map(|a| supertype_type_arg_from_ref(db, owner, own_param_names, enclosing, a))
+                .map(|a| supertype_type_arg_from_ref(db, owner, scope, a))
                 .collect();
             // A qualifier that names no class, as a package does, writes no
             // enclosing type.
             let written_enclosing = crate::enclosing_instance_class_in(db, owner.view(db), tid)
                 .and_then(|_| arg.qualifier_type_ref())
-                .map(|q| resolve_supertype_type_arg(db, owner, own_param_names, enclosing, &q))
+                .map(|q| resolve_supertype_type_arg(db, owner, scope, &q))
                 .filter(|q| matches!(q, SupertypeTypeArg::Concrete(..)))
                 .map(Arc::new);
             SupertypeTypeArg::Concrete(tid, nested, written_enclosing)
@@ -1865,32 +1899,35 @@ fn resolve_supertype_type_arg<'db>(
 fn enclosing_type_param<'db>(
     db: &'db dyn Db,
     view: crate::ClassViewKey<'db>,
+    parameters: TypeParameterScope,
     enclosing: &[TypeId<'db>],
     name: &str,
 ) -> Option<SupertypeTypeArg<'db>> {
-    enclosing.iter().find_map(|owner| {
-        let index = crate::type_decl_in(db, view, *owner)
-            .type_params(db)
-            .iter()
-            .position(|tp| tp.name.as_str() == name)?;
-        Some(SupertypeTypeArg::EnclosingTypeParam {
-            owner: *owner,
-            index: index as u16,
+    parameters
+        .classes(db, view, enclosing)
+        .take_while(|(_, scope)| scope.includes())
+        .find_map(|(owner, _)| {
+            let index = crate::type_decl_in(db, view, owner)
+                .type_params(db)
+                .iter()
+                .position(|tp| tp.name.as_str() == name)?;
+            Some(SupertypeTypeArg::EnclosingTypeParam {
+                owner,
+                index: index as u16,
+            })
         })
-    })
 }
 
-/// The type `ty` stands for when it names a typealias in `file`, with
+/// The type `ty` stands for when it names a typealias in `scope`, with
 /// enclosing classes shadowing the file's aliases through the shared
-/// classifier lookup.
-pub(crate) fn expand_alias_in(
-    db: &dyn Db,
-    file: FileId,
+/// classifier lookup and the declaration's type parameter scope.
+pub(crate) fn expand_alias_in<'db>(
+    db: &'db dyn Db,
+    scope: TypeScope<'_, 'db>,
     ty: &TypeRef,
-    enclosing: &[TypeId<'_>],
 ) -> Option<TypeRef> {
-    let loc = crate::type_alias_in_scope(db, file, enclosing, ty)?;
-    crate::expand_type_alias_loc(db, file, loc, ty)
+    let alias = crate::type_alias_in_declaration_scope(db, scope, ty)?;
+    crate::expand_type_alias_loc(db, scope.file, alias, ty)
 }
 
 /// Compute the fully-qualified name of the class at `loc` within `tree`: the
@@ -2287,16 +2324,14 @@ impl DeclProvider for MethodTypeParamsDecl {
             return Arc::from([]);
         };
         let enclosing = self.enclosing_type_ids(db);
+        let own: Vec<&str> = self.type_params.iter().map(|p| p.name.as_str()).collect();
+        let scope = TypeScope {
+            own_parameters: &own,
+            ..TypeScope::in_classes(db, self.file, &enclosing)
+        };
         let mut ids: Vec<TypeId<'db>> = Vec::new();
         for type_ref in tp.bounds.iter() {
-            push_bound_ids(
-                db,
-                self.file,
-                type_ref,
-                &self.type_params,
-                &enclosing,
-                &mut ids,
-            );
+            push_bound_ids(db, scope, type_ref, &mut ids);
         }
         if let Some(comp) = &self.compilation {
             let view = crate::ClassViewKey::of_compilation_view(db, comp.clone());
@@ -3060,7 +3095,9 @@ impl BytecodeTypeDecl {
                     crate::enclosing_class_type_id_in(db, view, *c)
                 })
                 .collect();
-            if let Some(found) = enclosing_type_param(db, view, &enclosing, name.as_str()) {
+            if let Some(found) =
+                enclosing_type_param(db, view, TypeParameterScope::All, &enclosing, name.as_str())
+            {
                 return found;
             }
         }
@@ -4701,21 +4738,23 @@ impl TypeDecl {
                     }
                     // Resolve in the declaring scope, including imports that the
                     // caller cannot see. Preserve a named import on incomplete classpaths.
-                    let resolved = class_named(db, decl.file, &decl.enclosing_type_ids(db), ty)
-                        .map(|id| id.fqn(db).display())
-                        .or_else(|| {
-                            decl.header.imports.iter().find_map(|i| {
-                                let crate::item_tree::ImportItem::Named { path, alias, .. } = i
-                                else {
-                                    return None;
-                                };
-                                (qualifier.is_empty()
-                                    && alias.as_ref().or(path.last()) == Some(name))
+                    let resolved = class_named(
+                        db,
+                        TypeScope::in_classes(db, decl.file, &decl.enclosing_type_ids(db)),
+                        ty,
+                    )
+                    .map(|id| id.fqn(db).display())
+                    .or_else(|| {
+                        decl.header.imports.iter().find_map(|i| {
+                            let crate::item_tree::ImportItem::Named { path, alias, .. } = i else {
+                                return None;
+                            };
+                            (qualifier.is_empty() && alias.as_ref().or(path.last()) == Some(name))
                                 .then(|| {
                                     path.iter().map(Name::as_str).collect::<Vec<_>>().join(".")
                                 })
-                            })
-                        });
+                        })
+                    });
                     if let Some(path) = resolved {
                         return Some(named_type_ref(&path, type_args.clone(), *nullable));
                     }

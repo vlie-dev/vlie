@@ -1,0 +1,37 @@
+## Source
+//! cst: full
+fun f() { class L {} g() }
+
+## CST Full
+KT_SOURCE_FILE
+  KT_FUN_DECL
+    KT_FUN_KW "fun"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "f"
+    KT_PARAM_LIST
+      L_PAREN "("
+      R_PAREN ")"
+    KT_BLOCK
+      WHITESPACE " "
+      L_BRACE "{"
+      KT_CLASS_DECL
+        WHITESPACE " "
+        KT_CLASS_KW "class"
+        KT_NAME
+          WHITESPACE " "
+          IDENT "L"
+        KT_CLASS_BODY
+          WHITESPACE " "
+          L_BRACE "{"
+          R_BRACE "}"
+      ERROR
+        WHITESPACE " "
+        IDENT "g"
+        L_PAREN "("
+        R_PAREN ")"
+      WHITESPACE " "
+      R_BRACE "}"
+
+## CST Full diagnostics (count: 1)
+K01073 KMissingStatementSeparator 21..22

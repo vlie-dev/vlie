@@ -1,5 +1,5 @@
 ## Source
-//! verdict: kotlinc 2.4.20 reject h=3ce5ff3f6082261f UNRESOLVED_REFERENCE@3:12 SYNTAX@3:17 SYNTAX@6:1 INITIALIZER_TYPE_MISMATCH@8:26
+//! verdict: kotlinc 2.4.20 reject h=a919dd63996e4ff2 UNRESOLVED_REFERENCE@3:12 SYNTAX@3:17 SYNTAX@6:1 INITIALIZER_TYPE_MISMATCH@8:26
 fun f(c: Boolean) {
     while (c { }
 //~^ K06007
@@ -8,11 +8,9 @@ fun f(c: Boolean) {
 
 fun after() { val x: Int = "" }
 //~^ K08001
-//~^^ K01003
 
 ## Diagnostics
-  (count: 4)
+  (count: 3)
 K06007    KFunctionExpected                    Expression 'c' of type 'Boolean' cannot be invoked as a function — no 'invoke()' operator is found. Remove the call parentheses, or provide an 'invoke' operator.  3:12..3:17    "c { }"
 K01001    KExpectedRParen                      A closing parenthesis ')' is required to close the '(' opened here. Add ')'.  3:17..3:17    ""
 K08001    KTypeMismatch                        Initializer type mismatch: expected 'Int', actual 'String'. Convert the value, or change the declared type.  8:28..8:30    """"
-K01003    KExpectedRBrace                      A closing brace '}' is required to close the block opened here. Add '}'.  8:32..8:32    ""

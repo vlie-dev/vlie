@@ -2,12 +2,15 @@
 class Tree<T>(T element, Tree<T> left, Tree<T> right) {}
 
 ## Diagnostics
-  (count: 5)
-K01028    KUnexpectedInClassParameterList      This token is not valid in a primary constructor parameter list. Class parameters take the form '(val/var)? name: Type (= default)?'.  1:16..1:16    ""
-K01028    KUnexpectedInClassParameterList      This token is not valid in a primary constructor parameter list. Class parameters take the form '(val/var)? name: Type (= default)?'.  1:30..1:30    ""
-K01028    KUnexpectedInClassParameterList      This token is not valid in a primary constructor parameter list. Class parameters take the form '(val/var)? name: Type (= default)?'.  1:32..1:32    ""
-K01028    KUnexpectedInClassParameterList      This token is not valid in a primary constructor parameter list. Class parameters take the form '(val/var)? name: Type (= default)?'.  1:44..1:44    ""
-K01028    KUnexpectedInClassParameterList      This token is not valid in a primary constructor parameter list. Class parameters take the form '(val/var)? name: Type (= default)?'.  1:46..1:46    ""
+  (count: 8)
+K01010    KExpectedType                        A type is required here. Provide a type name, a nullable type 'T?', or a function type '(T) -> U'.  1:16..1:16    ""
+K01010    KExpectedType                        A type is required here. Provide a type name, a nullable type 'T?', or a function type '(T) -> U'.  1:24..1:24    ""
+K01010    KExpectedType                        A type is required here. Provide a type name, a nullable type 'T?', or a function type '(T) -> U'.  1:30..1:30    ""
+K01010    KExpectedType                        A type is required here. Provide a type name, a nullable type 'T?', or a function type '(T) -> U'.  1:32..1:32    ""
+K01010    KExpectedType                        A type is required here. Provide a type name, a nullable type 'T?', or a function type '(T) -> U'.  1:38..1:38    ""
+K01010    KExpectedType                        A type is required here. Provide a type name, a nullable type 'T?', or a function type '(T) -> U'.  1:44..1:44    ""
+K01010    KExpectedType                        A type is required here. Provide a type name, a nullable type 'T?', or a function type '(T) -> U'.  1:46..1:46    ""
+K01010    KExpectedType                        A type is required here. Provide a type name, a nullable type 'T?', or a function type '(T) -> U'.  1:53..1:53    ""
 
 ## Lexer
 KT_CLASS_KW                  5  "class"

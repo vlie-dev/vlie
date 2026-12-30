@@ -35,8 +35,7 @@ pub(crate) enum Event {
     /// Parse error with typed diagnostic kind.
     Error {
         /// Byte offset in source where the error occurred.
-        /// None means use the current text_pos in TreeSink.
-        offset: Option<u32>,
+        offset: u32,
         /// Typed diagnostic kind — carries all info needed to reconstruct the message.
         kind: DiagnosticKind,
         /// Token kinds that would have been valid here, for `vlie check`'s

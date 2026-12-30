@@ -152,6 +152,7 @@ pub fn call_labels<'db>(
     inference: &InferenceResult<'db>,
     expr: ExprId<'db>,
     root: &SyntaxNode,
+    body_base: rowan::TextSize,
 ) -> Vec<(SyntaxToken, DefKind<'db>)> {
     let expr = crate::spelling::naming_expr(&body.body, expr);
     let Expr::Call {
@@ -177,11 +178,18 @@ pub fn call_labels<'db>(
         // A local function is in the same file as its calls.
         Some(local @ DefKind::Local { .. }) => {
             let declared = declared_parameters(db, &local);
-            return labels(&declared, body, args, arg_names, root);
+            return labels(&declared, body, args, arg_names, root, body_base);
         }
         _ => return Vec::new(),
     };
-    labels(&parameters(db, callee), body, args, arg_names, root)
+    labels(
+        &parameters(db, callee),
+        body,
+        args,
+        arg_names,
+        root,
+        body_base,
+    )
 }
 
 /// The label of each named argument of `args` that names one of `declared`.
@@ -191,6 +199,7 @@ fn labels<'db>(
     args: &[ExprId<'db>],
     arg_names: &[Option<SmolStr>],
     root: &SyntaxNode,
+    body_base: rowan::TextSize,
 ) -> Vec<(SyntaxToken, DefKind<'db>)> {
     args.iter()
         .zip(arg_names)
@@ -198,7 +207,7 @@ fn labels<'db>(
             let name = name.as_deref()?;
             let symbol = named(declared, name)?;
             // The argument is the nearest one around where its value starts.
-            let start = body.source_map.expr_range(arg).start();
+            let start = body.source_map.expr_range_at(arg, body_base).start();
             let token = vlie_parser::positioning::token_at_offset(root, start)
                 .right_biased()?
                 .parent_ancestors()

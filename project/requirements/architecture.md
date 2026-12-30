@@ -410,12 +410,18 @@ hashes from `~/.gradle/caches` and `~/.m2/repository`.
 - verification: behavioural
 - tests: [crates/vlie-bench/src/bench/edit.rs,
   crates/vlie-project/src/resolve.rs,
-  crates/vlie-project/src/sync/gradle.rs,
   crates/vlie-project/src/sync/gradle/failure_tests.rs,
+  crates/vlie-project/src/sync/gradle/generation_failure_tests.rs,
+  crates/vlie-project/src/sync/gradle/generation_integration_tests.rs,
+  crates/vlie-project/src/sync/gradle/java_classpath_tests.rs,
   crates/vlie-project/src/sync/gradle/kmp_export_tests.rs,
+  crates/vlie-project/src/sync/gradle/output_tests.rs,
+  crates/vlie-project/src/sync/gradle/resolution_generation_tests.rs,
+  crates/vlie-project/src/sync/gradle/resolution_output_tests.rs,
   crates/vlie-project/src/sync/gradle/resolution_tests.rs,
-  crates/vlie-project/src/sync/nested/wire.rs,
-  crates/vlie-workspace/src/bootstrap.rs,
+  crates/vlie-project/src/sync/nested/wire/tests.rs,
+  crates/vlie-workspace/src/bootstrap/classpath/tests.rs,
+  crates/vlie-workspace/src/bootstrap/model/tests.rs,
   crates/vlied/src/load/tests.rs, crates/vlied/src/watch/tests.rs,
   tests/it/lsp_process.rs, tests/it/smoke.rs, tests/it/sync_cli.rs]
 
@@ -466,7 +472,8 @@ pass.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-def/src/decl_queries.rs]
+- tests: [crates/vlie-def/src/decl_queries/tests.rs,
+  crates/vlie-def/src/decl_queries/tests/classpath.rs]
 
 Every JAR listed in `.vlie/project.json` MUST be on the classpath when
 `vlie check` starts, with its types resolving lazily through
@@ -491,9 +498,6 @@ and Kotlin classes.
 - status: approved
 - revised: 2026-12-28
 - verification: static
-- tests:
-  [crates/vlie-parser/tests/it/java_lexer_error_recovery_basic.rs,
-  crates/vlie-parser/tests/it/kotlin_lexer_errors.rs,
-  crates/vlie-common/src/token.rs]
+- tests: [crates/vlie-common/src/token.rs]
 
 A lexer token MUST occupy 8 bytes: a 16-bit kind and a 32-bit length.

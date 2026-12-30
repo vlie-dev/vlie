@@ -698,12 +698,18 @@ pub fn set_overlay(db: &mut VlieDatabase, views: &[FileId], text: &Arc<str>) {
     }
 }
 
+/// Whether the syntax diagnostic `d` is an error in `file`, at the level its
+/// language version gives it.
+fn is_syntax_error(db: &dyn Db, file: FileId, d: &Diagnostic) -> bool {
+    vlie_salsa::diagnostic_level(db, file, d.kind) == Severity::Error
+}
+
 fn has_syntax_errors_in_views(db: &dyn Db, views: &[FileId]) -> bool {
     views.iter().any(|&view_id| {
         db.lookup_file(view_id).is_some_and(|sf| {
             vlie_parser::queries::syntax_diagnostics(db, sf)
                 .iter()
-                .any(|d| d.kind.default_severity() == Severity::Error)
+                .any(|d| is_syntax_error(db, view_id, d))
         })
     })
 }
@@ -715,7 +721,7 @@ fn parse_error_findings(db: &dyn Db, views: &[FileId]) -> Vec<Finding> {
             continue;
         };
         for d in vlie_parser::queries::syntax_diagnostics(db, sf).iter() {
-            if d.kind.default_severity() == Severity::Error {
+            if is_syntax_error(db, view_id, d) {
                 out.push(Finding {
                     file: view_idx,
                     code: d.code(),

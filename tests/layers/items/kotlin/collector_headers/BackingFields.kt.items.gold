@@ -1,0 +1,619 @@
+## Source
+val typed: List<Int>
+    field: MutableList<Int> = mutableListOf()
+val inferred: List<Int>
+    field = mutableListOf()
+val ordinary: Int = 0
+    get() = field
+
+abstract class Properties {
+    val uninitialized: Int
+    var uninitializedVar: Int
+    val initialized: Int = 0
+    val delegated: Int by lazy { 0 }
+    lateinit var deferred: String
+    abstract val abstractValue: Int
+    val computed: Int get() = 0
+    val Int.extension: Int get() = 0
+    val explicit: List<Int>
+        field = mutableListOf()
+}
+
+## ItemTree
+ItemTree {
+    file: FileId(
+        0,
+    ),
+    items: [
+        Property(
+            PropertyItem {
+                ast_id: FileAstId(
+                    0,
+                ),
+                name: Name(
+                    "typed",
+                ),
+                visibility: Public,
+                modifiers: Modifiers(
+                    0,
+                ),
+                type_ref: Some(
+                    Named {
+                        qualifier: [],
+                        name: Name(
+                            "List",
+                        ),
+                        type_args: [
+                            Named {
+                                qualifier: [],
+                                name: Name(
+                                    "Int",
+                                ),
+                                type_args: [],
+                                qualifier_args: [],
+                                nullable: NotNull,
+                            },
+                        ],
+                        qualifier_args: [],
+                        nullable: NotNull,
+                    },
+                ),
+                is_var: false,
+                has_getter: false,
+                has_setter: false,
+                accessors: [],
+                type_params: [],
+                setter_visibility: None,
+                has_delegate: false,
+                has_initializer: false,
+                explicit_field: Some(
+                    ExplicitBackingField {
+                        type_ref: Some(
+                            Named {
+                                qualifier: [],
+                                name: Name(
+                                    "MutableList",
+                                ),
+                                type_args: [
+                                    Named {
+                                        qualifier: [],
+                                        name: Name(
+                                            "Int",
+                                        ),
+                                        type_args: [],
+                                        qualifier_args: [],
+                                        nullable: NotNull,
+                                    },
+                                ],
+                                qualifier_args: [],
+                                nullable: NotNull,
+                            },
+                        ),
+                        has_initializer: true,
+                    },
+                ),
+                annotations: [],
+                receiver_type: None,
+                context_params: [],
+            },
+        ),
+        Property(
+            PropertyItem {
+                ast_id: FileAstId(
+                    1,
+                ),
+                name: Name(
+                    "inferred",
+                ),
+                visibility: Public,
+                modifiers: Modifiers(
+                    0,
+                ),
+                type_ref: Some(
+                    Named {
+                        qualifier: [],
+                        name: Name(
+                            "List",
+                        ),
+                        type_args: [
+                            Named {
+                                qualifier: [],
+                                name: Name(
+                                    "Int",
+                                ),
+                                type_args: [],
+                                qualifier_args: [],
+                                nullable: NotNull,
+                            },
+                        ],
+                        qualifier_args: [],
+                        nullable: NotNull,
+                    },
+                ),
+                is_var: false,
+                has_getter: false,
+                has_setter: false,
+                accessors: [],
+                type_params: [],
+                setter_visibility: None,
+                has_delegate: false,
+                has_initializer: false,
+                explicit_field: Some(
+                    ExplicitBackingField {
+                        type_ref: None,
+                        has_initializer: true,
+                    },
+                ),
+                annotations: [],
+                receiver_type: None,
+                context_params: [],
+            },
+        ),
+        Property(
+            PropertyItem {
+                ast_id: FileAstId(
+                    2,
+                ),
+                name: Name(
+                    "ordinary",
+                ),
+                visibility: Public,
+                modifiers: Modifiers(
+                    0,
+                ),
+                type_ref: Some(
+                    Named {
+                        qualifier: [],
+                        name: Name(
+                            "Int",
+                        ),
+                        type_args: [],
+                        qualifier_args: [],
+                        nullable: NotNull,
+                    },
+                ),
+                is_var: false,
+                has_getter: true,
+                has_setter: false,
+                accessors: [
+                    PropertyAccessor {
+                        ast_id: FileAstId(
+                            3,
+                        ),
+                        setter: false,
+                        has_body: true,
+                        return_type: None,
+                        visibility: Public,
+                        modifiers: Modifiers(
+                            0,
+                        ),
+                        annotations: [],
+                    },
+                ],
+                type_params: [],
+                setter_visibility: None,
+                has_delegate: false,
+                has_initializer: true,
+                explicit_field: None,
+                annotations: [],
+                receiver_type: None,
+                context_params: [],
+            },
+        ),
+        Class(
+            ClassItem {
+                ast_id: FileAstId(
+                    4,
+                ),
+                name: Some(
+                    Name(
+                        "Properties",
+                    ),
+                ),
+                kind: Class,
+                visibility: Public,
+                modifiers: Modifiers(
+                    1,
+                ),
+                type_params: [],
+                superclass: None,
+                interfaces: [],
+                permits: [],
+                delegates: [],
+                record_components: [],
+                members: [
+                    Property(
+                        PropertyItem {
+                            ast_id: FileAstId(
+                                5,
+                            ),
+                            name: Name(
+                                "uninitialized",
+                            ),
+                            visibility: Public,
+                            modifiers: Modifiers(
+                                0,
+                            ),
+                            type_ref: Some(
+                                Named {
+                                    qualifier: [],
+                                    name: Name(
+                                        "Int",
+                                    ),
+                                    type_args: [],
+                                    qualifier_args: [],
+                                    nullable: NotNull,
+                                },
+                            ),
+                            is_var: false,
+                            has_getter: false,
+                            has_setter: false,
+                            accessors: [],
+                            type_params: [],
+                            setter_visibility: None,
+                            has_delegate: false,
+                            has_initializer: false,
+                            explicit_field: None,
+                            annotations: [],
+                            receiver_type: None,
+                            context_params: [],
+                        },
+                    ),
+                    Property(
+                        PropertyItem {
+                            ast_id: FileAstId(
+                                6,
+                            ),
+                            name: Name(
+                                "uninitializedVar",
+                            ),
+                            visibility: Public,
+                            modifiers: Modifiers(
+                                0,
+                            ),
+                            type_ref: Some(
+                                Named {
+                                    qualifier: [],
+                                    name: Name(
+                                        "Int",
+                                    ),
+                                    type_args: [],
+                                    qualifier_args: [],
+                                    nullable: NotNull,
+                                },
+                            ),
+                            is_var: true,
+                            has_getter: false,
+                            has_setter: true,
+                            accessors: [],
+                            type_params: [],
+                            setter_visibility: None,
+                            has_delegate: false,
+                            has_initializer: false,
+                            explicit_field: None,
+                            annotations: [],
+                            receiver_type: None,
+                            context_params: [],
+                        },
+                    ),
+                    Property(
+                        PropertyItem {
+                            ast_id: FileAstId(
+                                7,
+                            ),
+                            name: Name(
+                                "initialized",
+                            ),
+                            visibility: Public,
+                            modifiers: Modifiers(
+                                0,
+                            ),
+                            type_ref: Some(
+                                Named {
+                                    qualifier: [],
+                                    name: Name(
+                                        "Int",
+                                    ),
+                                    type_args: [],
+                                    qualifier_args: [],
+                                    nullable: NotNull,
+                                },
+                            ),
+                            is_var: false,
+                            has_getter: false,
+                            has_setter: false,
+                            accessors: [],
+                            type_params: [],
+                            setter_visibility: None,
+                            has_delegate: false,
+                            has_initializer: true,
+                            explicit_field: None,
+                            annotations: [],
+                            receiver_type: None,
+                            context_params: [],
+                        },
+                    ),
+                    Property(
+                        PropertyItem {
+                            ast_id: FileAstId(
+                                8,
+                            ),
+                            name: Name(
+                                "delegated",
+                            ),
+                            visibility: Public,
+                            modifiers: Modifiers(
+                                0,
+                            ),
+                            type_ref: Some(
+                                Named {
+                                    qualifier: [],
+                                    name: Name(
+                                        "Int",
+                                    ),
+                                    type_args: [],
+                                    qualifier_args: [],
+                                    nullable: NotNull,
+                                },
+                            ),
+                            is_var: false,
+                            has_getter: false,
+                            has_setter: false,
+                            accessors: [],
+                            type_params: [],
+                            setter_visibility: None,
+                            has_delegate: true,
+                            has_initializer: false,
+                            explicit_field: None,
+                            annotations: [],
+                            receiver_type: None,
+                            context_params: [],
+                        },
+                    ),
+                    Property(
+                        PropertyItem {
+                            ast_id: FileAstId(
+                                9,
+                            ),
+                            name: Name(
+                                "deferred",
+                            ),
+                            visibility: Public,
+                            modifiers: Modifiers(
+                                512,
+                            ),
+                            type_ref: Some(
+                                Named {
+                                    qualifier: [],
+                                    name: Name(
+                                        "String",
+                                    ),
+                                    type_args: [],
+                                    qualifier_args: [],
+                                    nullable: NotNull,
+                                },
+                            ),
+                            is_var: true,
+                            has_getter: false,
+                            has_setter: true,
+                            accessors: [],
+                            type_params: [],
+                            setter_visibility: None,
+                            has_delegate: false,
+                            has_initializer: false,
+                            explicit_field: None,
+                            annotations: [],
+                            receiver_type: None,
+                            context_params: [],
+                        },
+                    ),
+                    Property(
+                        PropertyItem {
+                            ast_id: FileAstId(
+                                10,
+                            ),
+                            name: Name(
+                                "abstractValue",
+                            ),
+                            visibility: Public,
+                            modifiers: Modifiers(
+                                1,
+                            ),
+                            type_ref: Some(
+                                Named {
+                                    qualifier: [],
+                                    name: Name(
+                                        "Int",
+                                    ),
+                                    type_args: [],
+                                    qualifier_args: [],
+                                    nullable: NotNull,
+                                },
+                            ),
+                            is_var: false,
+                            has_getter: false,
+                            has_setter: false,
+                            accessors: [],
+                            type_params: [],
+                            setter_visibility: None,
+                            has_delegate: false,
+                            has_initializer: false,
+                            explicit_field: None,
+                            annotations: [],
+                            receiver_type: None,
+                            context_params: [],
+                        },
+                    ),
+                    Property(
+                        PropertyItem {
+                            ast_id: FileAstId(
+                                11,
+                            ),
+                            name: Name(
+                                "computed",
+                            ),
+                            visibility: Public,
+                            modifiers: Modifiers(
+                                0,
+                            ),
+                            type_ref: Some(
+                                Named {
+                                    qualifier: [],
+                                    name: Name(
+                                        "Int",
+                                    ),
+                                    type_args: [],
+                                    qualifier_args: [],
+                                    nullable: NotNull,
+                                },
+                            ),
+                            is_var: false,
+                            has_getter: true,
+                            has_setter: false,
+                            accessors: [
+                                PropertyAccessor {
+                                    ast_id: FileAstId(
+                                        12,
+                                    ),
+                                    setter: false,
+                                    has_body: true,
+                                    return_type: None,
+                                    visibility: Public,
+                                    modifiers: Modifiers(
+                                        0,
+                                    ),
+                                    annotations: [],
+                                },
+                            ],
+                            type_params: [],
+                            setter_visibility: None,
+                            has_delegate: false,
+                            has_initializer: false,
+                            explicit_field: None,
+                            annotations: [],
+                            receiver_type: None,
+                            context_params: [],
+                        },
+                    ),
+                    Property(
+                        PropertyItem {
+                            ast_id: FileAstId(
+                                13,
+                            ),
+                            name: Name(
+                                "extension",
+                            ),
+                            visibility: Public,
+                            modifiers: Modifiers(
+                                0,
+                            ),
+                            type_ref: Some(
+                                Named {
+                                    qualifier: [],
+                                    name: Name(
+                                        "Int",
+                                    ),
+                                    type_args: [],
+                                    qualifier_args: [],
+                                    nullable: NotNull,
+                                },
+                            ),
+                            is_var: false,
+                            has_getter: true,
+                            has_setter: false,
+                            accessors: [
+                                PropertyAccessor {
+                                    ast_id: FileAstId(
+                                        14,
+                                    ),
+                                    setter: false,
+                                    has_body: true,
+                                    return_type: None,
+                                    visibility: Public,
+                                    modifiers: Modifiers(
+                                        0,
+                                    ),
+                                    annotations: [],
+                                },
+                            ],
+                            type_params: [],
+                            setter_visibility: None,
+                            has_delegate: false,
+                            has_initializer: false,
+                            explicit_field: None,
+                            annotations: [],
+                            receiver_type: Some(
+                                Named {
+                                    qualifier: [],
+                                    name: Name(
+                                        "Int",
+                                    ),
+                                    type_args: [],
+                                    qualifier_args: [],
+                                    nullable: NotNull,
+                                },
+                            ),
+                            context_params: [],
+                        },
+                    ),
+                    Property(
+                        PropertyItem {
+                            ast_id: FileAstId(
+                                15,
+                            ),
+                            name: Name(
+                                "explicit",
+                            ),
+                            visibility: Public,
+                            modifiers: Modifiers(
+                                0,
+                            ),
+                            type_ref: Some(
+                                Named {
+                                    qualifier: [],
+                                    name: Name(
+                                        "List",
+                                    ),
+                                    type_args: [
+                                        Named {
+                                            qualifier: [],
+                                            name: Name(
+                                                "Int",
+                                            ),
+                                            type_args: [],
+                                            qualifier_args: [],
+                                            nullable: NotNull,
+                                        },
+                                    ],
+                                    qualifier_args: [],
+                                    nullable: NotNull,
+                                },
+                            ),
+                            is_var: false,
+                            has_getter: false,
+                            has_setter: false,
+                            accessors: [],
+                            type_params: [],
+                            setter_visibility: None,
+                            has_delegate: false,
+                            has_initializer: false,
+                            explicit_field: Some(
+                                ExplicitBackingField {
+                                    type_ref: None,
+                                    has_initializer: true,
+                                },
+                            ),
+                            annotations: [],
+                            receiver_type: None,
+                            context_params: [],
+                        },
+                    ),
+                ],
+                annotations: [],
+            },
+        ),
+    ],
+    imports: [],
+    package: None,
+    file_annotations: [],
+}

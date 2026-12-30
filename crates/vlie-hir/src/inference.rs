@@ -375,12 +375,25 @@ pub struct InferenceResult<'db> {
     /// The type inferred for each local of the body, so a body that captures
     /// one (e.g. an anonymous class's method) reads it from the declaring body.
     pub binding_types: SparseMap<BindingId<'db>, Type<'db>>,
-    /// Diagnostics emitted during type inference.
+    /// Diagnostics in the body's coordinate system. Related locations
+    /// retain their own file coordinates. Use `diagnostics_at` at the
+    /// file boundary.
     pub diagnostics: Box<[Diagnostic]>,
     extras: Option<Box<InferenceExtras<'db>>>,
 }
 
 impl<'db> InferenceResult<'db> {
+    /// Diagnostics materialized at the current file position of this body.
+    pub fn diagnostics_at(
+        &self,
+        body_base: rowan::TextSize,
+    ) -> impl Iterator<Item = Diagnostic> + '_ {
+        self.diagnostics
+            .iter()
+            .cloned()
+            .map(move |d| crate::diagnostic_at(d, body_base))
+    }
+
     /// Returns an empty `InferenceResult` with zero heap allocations.
     pub fn empty() -> Self {
         Self {
@@ -675,24 +688,24 @@ impl<'db> InferenceResult<'db> {
     pub fn same_capture_environment(&self, other: &Self) -> bool {
         self.binding_types == other.binding_types
             && self.capture_in_place_closures() == other.capture_in_place_closures()
-            && self.extras.as_deref().map(|extras| &extras.class_facts)
-                == other.extras.as_deref().map(|extras| &extras.class_facts)
+            && self.extras.as_deref().map_or(&[][..], |e| &e.class_facts)
+                == other.extras.as_deref().map_or(&[][..], |e| &e.class_facts)
             && self
                 .extras
                 .as_deref()
-                .map(|extras| &extras.class_implicit_params)
+                .map_or(&[][..], |e| &e.class_implicit_params)
                 == other
                     .extras
                     .as_deref()
-                    .map(|extras| &extras.class_implicit_params)
+                    .map_or(&[][..], |e| &e.class_implicit_params)
             && self
                 .extras
                 .as_deref()
-                .map(|extras| &extras.assignment_value_types)
+                .map_or(&[][..], |e| e.assignment_value_types.as_slice())
                 == other
                     .extras
                     .as_deref()
-                    .map(|extras| &extras.assignment_value_types)
+                    .map_or(&[][..], |e| e.assignment_value_types.as_slice())
     }
 
     /// Grounded values of capturing writes, including writes in member bodies.

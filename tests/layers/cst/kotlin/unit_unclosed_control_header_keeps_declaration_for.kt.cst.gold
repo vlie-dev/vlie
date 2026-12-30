@@ -1,0 +1,118 @@
+## Source
+//! cst: both
+fun broken() = for (item in items
+fun next() { }
+fun last() { }
+
+## CST Full
+KT_SOURCE_FILE
+  KT_FUN_DECL
+    KT_FUN_KW "fun"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "broken"
+    KT_PARAM_LIST
+      L_PAREN "("
+      R_PAREN ")"
+    WHITESPACE " "
+    EQ "="
+    KT_FOR_STMT
+      WHITESPACE " "
+      KT_FOR_KW "for"
+      WHITESPACE " "
+      L_PAREN "("
+      KT_PARAM
+        KT_NAME
+          IDENT "item"
+      WHITESPACE " "
+      KT_IN_KW "in"
+      KT_NAME_EXPR
+        KT_NAME_REF
+          WHITESPACE " "
+          IDENT "items"
+  KT_FUN_DECL
+    NEWLINE "\n"
+    KT_FUN_KW "fun"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "next"
+    KT_PARAM_LIST
+      L_PAREN "("
+      R_PAREN ")"
+    KT_BLOCK
+      WHITESPACE " "
+      L_BRACE "{"
+      WHITESPACE " "
+      R_BRACE "}"
+  KT_FUN_DECL
+    NEWLINE "\n"
+    KT_FUN_KW "fun"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "last"
+    KT_PARAM_LIST
+      L_PAREN "("
+      R_PAREN ")"
+    KT_BLOCK
+      WHITESPACE " "
+      L_BRACE "{"
+      WHITESPACE " "
+      R_BRACE "}"
+  NEWLINE "\n"
+
+## CST Full diagnostics (count: 1)
+K01001 KExpectedRParen 33..33
+
+## CST Diet
+KT_SOURCE_FILE
+  KT_FUN_DECL
+    KT_FUN_KW "fun"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "broken"
+    KT_PARAM_LIST
+      L_PAREN "("
+      R_PAREN ")"
+    EXPRESSION_BODY_STUB
+      WHITESPACE " "
+      EQ "="
+      WHITESPACE " "
+      KT_FOR_KW "for"
+      WHITESPACE " "
+      L_PAREN "("
+      IDENT "item"
+      WHITESPACE " "
+      KT_IN_KW "in"
+      WHITESPACE " "
+      IDENT "items"
+  KT_FUN_DECL
+    NEWLINE "\n"
+    KT_FUN_KW "fun"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "next"
+    KT_PARAM_LIST
+      L_PAREN "("
+      R_PAREN ")"
+    BLOCK_STUB
+      WHITESPACE " "
+      L_BRACE "{"
+      WHITESPACE " "
+      R_BRACE "}"
+  KT_FUN_DECL
+    NEWLINE "\n"
+    KT_FUN_KW "fun"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "last"
+    KT_PARAM_LIST
+      L_PAREN "("
+      R_PAREN ")"
+    BLOCK_STUB
+      WHITESPACE " "
+      L_BRACE "{"
+      WHITESPACE " "
+      R_BRACE "}"
+  NEWLINE "\n"
+
+## CST Diet diagnostics (count: 0)

@@ -22,6 +22,7 @@ impl<'a, 'db> Scope<'a, 'db> {
     /// `super(...)` invocation anywhere in its top-level statements (JLS 8.8.7).
     pub(super) fn has_explicit_ctor_invocation(
         &self,
+        func: vlie_hir::FunctionLoc<'db>,
         bwsm: &vlie_hir::BodyWithSourceMap<'db>,
     ) -> bool {
         let Some(root) = bwsm.body.body_expr else {
@@ -29,10 +30,9 @@ impl<'a, 'db> Scope<'a, 'db> {
         };
         let Some(block) = bwsm
             .source_map
-            .expr_map_back
-            .get(root)
+            .expr_source(root)
             .and_then(|p| p.as_ref())
-            .and_then(|p| p.to_node(self.root))
+            .and_then(|p| p.node_in_file(self.root, vlie_hir::body_base_offset(self.db, func)))
         else {
             return false;
         };
@@ -406,10 +406,9 @@ impl<'a, 'db> Scope<'a, 'db> {
         id: ExprId<'db>,
     ) -> bool {
         bwsm.source_map
-            .expr_map_back
-            .get(id)
+            .expr_source(id)
             .and_then(|p| p.as_ref())
-            .is_some_and(|p| p.kind == SyntaxKind::FOR_STMT)
+            .is_some_and(|p| p.kind() == SyntaxKind::FOR_STMT)
     }
 
     pub(super) fn is_ternary(
@@ -418,32 +417,28 @@ impl<'a, 'db> Scope<'a, 'db> {
         id: ExprId<'db>,
     ) -> bool {
         bwsm.source_map
-            .expr_map_back
-            .get(id)
+            .expr_source(id)
             .and_then(|p| p.as_ref())
-            .is_some_and(|p| p.kind == SyntaxKind::TERNARY_EXPR)
+            .is_some_and(|p| p.kind() == SyntaxKind::TERNARY_EXPR)
     }
 
-    pub(super) fn expr_range(
-        &self,
-        bwsm: &vlie_hir::BodyWithSourceMap<'db>,
-        id: ExprId<'db>,
-    ) -> Option<rowan::TextRange> {
-        bwsm.source_map
-            .expr_map_back
-            .get(id)?
+    pub(super) fn expr_range(&self, id: ExprId<'db>) -> Option<rowan::TextRange> {
+        let frame = self.frames.last()?;
+        let body_base = vlie_hir::body_base_offset(self.db, frame.func);
+        frame
+            .bwsm
+            .source_map
+            .expr_source(id)?
             .as_ref()
-            .map(|p| p.range)
+            .map(|p| p.file_range(body_base))
     }
 
     /// javac's position of a call: the `(` of its argument list.
-    pub(super) fn paren(
-        &self,
-        bwsm: &vlie_hir::BodyWithSourceMap<'db>,
-        id: ExprId<'db>,
-    ) -> Option<rowan::TextRange> {
-        let ptr = bwsm.source_map.expr_map_back.get(id)?.as_ref()?;
-        let call = ptr.to_node(self.root)?;
+    pub(super) fn paren(&self, id: ExprId<'db>) -> Option<rowan::TextRange> {
+        let frame = self.frames.last()?;
+        let body_base = vlie_hir::body_base_offset(self.db, frame.func);
+        let ptr = frame.bwsm.source_map.expr_source(id)?.as_ref()?;
+        let call = ptr.node_in_file(self.root, body_base)?;
         let args = call.children().find(|c| c.kind() == SyntaxKind::ARG_LIST)?;
         args.children_with_tokens()
             .filter_map(|e| e.into_token())
@@ -453,21 +448,19 @@ impl<'a, 'db> Scope<'a, 'db> {
 
     /// javac's position of a passed argument: the `?` of a conditional, and
     /// the argument itself otherwise.
-    pub(super) fn argument(
-        &self,
-        bwsm: &vlie_hir::BodyWithSourceMap<'db>,
-        id: ExprId<'db>,
-    ) -> Option<rowan::TextRange> {
-        let ptr = bwsm.source_map.expr_map_back.get(id)?.as_ref()?;
-        if ptr.kind == SyntaxKind::TERNARY_EXPR {
-            let node = ptr.to_node(self.root)?;
+    pub(super) fn argument(&self, id: ExprId<'db>) -> Option<rowan::TextRange> {
+        let frame = self.frames.last()?;
+        let body_base = vlie_hir::body_base_offset(self.db, frame.func);
+        let ptr = frame.bwsm.source_map.expr_source(id)?.as_ref()?;
+        if ptr.kind() == SyntaxKind::TERNARY_EXPR {
+            let node = ptr.node_in_file(self.root, body_base)?;
             return node
                 .children_with_tokens()
                 .filter_map(|e| e.into_token())
                 .find(|t| t.kind() == SyntaxKind::QUESTION)
                 .map(|t| t.text_range());
         }
-        Some(ptr.range)
+        Some(ptr.file_range(body_base))
     }
 
     pub(super) fn class_range(&self, class: &ClassItem) -> rowan::TextRange {

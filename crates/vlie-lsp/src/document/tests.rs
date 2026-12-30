@@ -696,6 +696,63 @@ async fn an_unchanged_or_empty_batch_writes_nothing() {
     }
 }
 
+#[tokio::test]
+async fn stale_document_changes_do_not_replace_newer_text() {
+    for name in ["A.java", "A.kt"] {
+        let path = PathBuf::from("/w").join(name);
+        let mut state = ServerState::for_test();
+        open(&mut state, path.to_str().unwrap(), "class A {}");
+        let change = |state: &mut ServerState, version, changes| {
+            state.did_change(DidChangeTextDocumentParams {
+                text_document: gen_lsp_types::VersionedTextDocumentIdentifier {
+                    text_document_identifier: TextDocumentIdentifier {
+                        uri: uri::from_path(&path),
+                    },
+                    version,
+                },
+                content_changes: changes,
+            });
+        };
+        let whole = |text: &str| {
+            TextDocumentContentChangeEvent::TextDocumentContentChangeWholeDocument(
+                gen_lsp_types::TextDocumentContentChangeWholeDocument {
+                    text: text.to_owned(),
+                },
+            )
+        };
+        change(&mut state, 3, vec![whole("class Edited {}")]);
+        let file = state.open[&path].file;
+        let before = state.workspace.db_mutations;
+        // The capture wire has no job-result handlers. Install it after
+        // the accepted edit so only the stale-change errors reach it.
+        let (client, mut wire) = crate::guard::tests::Wire::capture();
+        state.client = client;
+        change(&mut state, 2, vec![whole("class Old {}")]);
+        change(&mut state, 3, vec![partial(6, 12, "Duplicate")]);
+        assert_eq!(state.open[&path].version, 3);
+        assert_eq!(state.workspace.db_mutations, before);
+        let source = state.workspace.db.lookup_file(file).unwrap();
+        assert_eq!(
+            source.content(&state.workspace.db).as_ref(),
+            "class Edited {}"
+        );
+        for version in [2, 3] {
+            let logged = wire
+                .until(|message| {
+                    message["method"] == "window/logMessage"
+                        && message["params"]["message"]
+                            .as_str()
+                            .is_some_and(|text| text.contains("ignored a document change"))
+                })
+                .await;
+            assert_eq!(logged["params"]["type"], 1);
+            let message = logged["params"]["message"].as_str().unwrap();
+            assert!(message.contains(&format!("version {version} (current version 3)")));
+            assert!(message.contains("close and reopen the document"));
+        }
+    }
+}
+
 #[test]
 fn an_empty_batch_or_a_whole_document_change_has_no_single_edit() {
     let empty = coalesce_changes(Encoding::Utf8, "ab", Vec::new());

@@ -14,8 +14,8 @@ use rustc_hash::FxHashMap;
 use vlie_common::Language;
 use vlie_def::queries::item_tree;
 use vlie_def::{
-    ContractCond, ContractEffect, ContractParam, ContractReturn, ImportItem, InvocationKind, Item,
-    ItemTree, Name,
+    ClassWalkEvent, ContractCond, ContractEffect, ContractParam, ContractReturn, ImportItem,
+    InvocationKind, Item, ItemTree, Name, walk_class,
 };
 use vlie_salsa::BodyOwner;
 
@@ -70,7 +70,7 @@ pub fn file_contracts(
                 contracts.push(function_contract(db, getter));
             }
             Item::Class(class) => {
-                collect_class_contracts(db, file_id, class, &loc, &mut contracts);
+                collect_class_contracts(db, file_id, class, loc, &mut contracts);
             }
             _ => {}
         }
@@ -81,28 +81,30 @@ pub fn file_contracts(
 fn collect_class_contracts(
     db: &dyn vlie_salsa::Db,
     file_id: vlie_salsa::FileId,
-    class: &vlie_def::ClassItem,
-    loc: &vlie_def::ItemLoc,
+    root_class: &vlie_def::ClassItem,
+    root_loc: vlie_def::ItemLoc,
     out: &mut Vec<Arc<[ContractEffect]>>,
 ) {
-    for (index, member) in class.members.iter().enumerate() {
-        let index = index as u32;
+    for event in walk_class(root_class, root_loc) {
+        let ClassWalkEvent::Member {
+            loc, index, member, ..
+        } = event
+        else {
+            continue;
+        };
         if member.is_generated() {
             continue;
         }
         match member {
             vlie_def::MemberItem::Method(f) if f.has_body && !f.has_expression_body => {
-                let func = FunctionLoc::of_member(db, file_id, loc.clone(), index);
+                let func = FunctionLoc::of_member(db, file_id, loc, index);
                 out.push(function_contract(db, func));
             }
             vlie_def::MemberItem::Property(p)
                 if p.accessors.iter().any(|a| !a.setter && a.has_body) =>
             {
-                let getter = FunctionLoc::accessor(db, file_id, loc.clone(), index, false);
+                let getter = FunctionLoc::accessor(db, file_id, loc, index, false);
                 out.push(function_contract(db, getter));
-            }
-            vlie_def::MemberItem::Nested(inner) => {
-                collect_class_contracts(db, file_id, inner, &loc.clone().nested(index), out);
             }
             _ => {}
         }
@@ -168,10 +170,10 @@ pub fn function_contract<'db>(
     let Some(body_expr) = body.body_expr else {
         return Arc::from([]);
     };
-    let Some(first_expr) = first_block_expr(body, body_expr) else {
+    let Some(first_expr) = first_block_expr(body, body_expr).and_then(|e| body.unannotated(e))
+    else {
         return Arc::from([]);
     };
-    let first_expr = unwrap_annotated(body, first_expr);
     let Expr::Call {
         receiver,
         method_name,
@@ -200,7 +202,9 @@ pub fn function_contract<'db>(
         return Arc::from([]);
     }
 
-    let lambda_expr = unwrap_annotated(body, args[0]);
+    let Some(lambda_expr) = body.unannotated(args[0]) else {
+        return Arc::from([]);
+    };
     let Expr::Lambda {
         params: lambda_params,
         body: lambda_body,
@@ -311,21 +315,19 @@ fn first_block_expr<'db>(body: &Body<'db>, expr: ExprId<'db>) -> Option<ExprId<'
     }
 }
 
-fn unwrap_annotated<'db>(body: &Body<'db>, mut expr: ExprId<'db>) -> ExprId<'db> {
-    while let Expr::Annotated { expr: inner, .. } = &body.exprs[expr] {
-        expr = *inner;
-    }
-    expr
-}
-
 fn path_matches<'db>(body: &Body<'db>, expr: ExprId<'db>, expected: &[&str]) -> bool {
     let mut parts = Vec::new();
-    let mut cur = unwrap_annotated(body, expr);
+    let Some(mut cur) = body.unannotated(expr) else {
+        return false;
+    };
     loop {
         match &body.exprs[cur] {
             Expr::FieldAccess { receiver, name } => {
                 parts.push(name.as_str());
-                cur = unwrap_annotated(body, *receiver);
+                let Some(next) = body.unannotated(*receiver) else {
+                    return false;
+                };
+                cur = next;
             }
             Expr::Path(path) => {
                 for seg in path.segments.iter().rev() {
@@ -350,7 +352,9 @@ fn path_matches<'db>(body: &Body<'db>, expr: ExprId<'db>, expected: &[&str]) -> 
 fn is_none_or_this<'db>(body: &Body<'db>, receiver: Option<ExprId<'db>>) -> bool {
     match receiver {
         None => true,
-        Some(recv) => matches!(body.exprs[unwrap_annotated(body, recv)], Expr::This { .. }),
+        Some(recv) => body
+            .unannotated(recv)
+            .is_some_and(|inner| matches!(body.exprs[inner], Expr::This { .. })),
     }
 }
 
@@ -365,7 +369,7 @@ struct ContractReader<'a, 'db> {
 
 impl<'a, 'db> ContractReader<'a, 'db> {
     fn parse_effect(&self, expr: ExprId<'db>) -> Option<ContractEffect> {
-        let expr = unwrap_annotated(self.body, expr);
+        let expr = self.body.unannotated(expr)?;
         let Expr::Call {
             receiver,
             method_name,
@@ -405,11 +409,27 @@ impl<'a, 'db> ContractReader<'a, 'db> {
         let mut kind_expr = None;
         for (idx, &arg) in args.iter().enumerate() {
             match arg_names.get(idx).and_then(|n| n.as_deref()) {
-                Some("lambda") => lambda_expr = Some(arg),
-                Some("kind") => kind_expr = Some(arg),
+                Some("lambda") => {
+                    if lambda_expr.replace(arg).is_some() {
+                        return None;
+                    }
+                }
+                Some("kind") => {
+                    if kind_expr.replace(arg).is_some() {
+                        return None;
+                    }
+                }
                 Some(_) => return None,
-                None if idx == 0 => lambda_expr = Some(arg),
-                None if idx == 1 => kind_expr = Some(arg),
+                None if idx == 0 => {
+                    if lambda_expr.replace(arg).is_some() {
+                        return None;
+                    }
+                }
+                None if idx == 1 => {
+                    if kind_expr.replace(arg).is_some() {
+                        return None;
+                    }
+                }
                 None => return None,
             }
         }
@@ -424,7 +444,7 @@ impl<'a, 'db> ContractReader<'a, 'db> {
     /// Returns `Some(Some(kind))` for `EXACTLY_ONCE`/`AT_LEAST_ONCE`/`AT_MOST_ONCE`,
     /// `Some(None)` for `UNKNOWN`, and `None` for any unrecognized expression.
     fn parse_invocation_kind(&self, expr: ExprId<'db>) -> Option<Option<InvocationKind>> {
-        let expr = unwrap_annotated(self.body, expr);
+        let expr = self.body.unannotated(expr)?;
         let name = match &self.body.exprs[expr] {
             Expr::FieldAccess { name, .. } => name.as_str(),
             Expr::Path(path) => path.segments.last()?.as_str(),
@@ -440,7 +460,7 @@ impl<'a, 'db> ContractReader<'a, 'db> {
     }
 
     fn parse_returns(&self, expr: ExprId<'db>) -> Option<ContractReturn> {
-        let expr = unwrap_annotated(self.body, expr);
+        let expr = self.body.unannotated(expr)?;
         let Expr::Call {
             receiver,
             method_name,
@@ -457,7 +477,7 @@ impl<'a, 'db> ContractReader<'a, 'db> {
             "returns" => match &args[..] {
                 [] => Some(ContractReturn::Normal),
                 [arg] => {
-                    let arg = unwrap_annotated(self.body, *arg);
+                    let arg = self.body.unannotated(*arg)?;
                     match &self.body.exprs[arg] {
                         Expr::Literal(lit) => match lit.kind {
                             LiteralKind::Bool(true) => Some(ContractReturn::True),
@@ -479,7 +499,7 @@ impl<'a, 'db> ContractReader<'a, 'db> {
         if depth >= MAX_CONTRACT_DEPTH {
             return None;
         }
-        let expr = unwrap_annotated(self.body, expr);
+        let expr = self.body.unannotated(expr)?;
         match &self.body.exprs[expr] {
             Expr::BinaryOp {
                 lhs,
@@ -559,15 +579,16 @@ impl<'a, 'db> ContractReader<'a, 'db> {
     }
 
     fn is_null(&self, expr: ExprId<'db>) -> bool {
-        let expr = unwrap_annotated(self.body, expr);
-        matches!(
-            &self.body.exprs[expr],
-            Expr::Literal(lit) if matches!(lit.kind, LiteralKind::Null)
-        )
+        self.body.unannotated(expr).is_some_and(|expr| {
+            matches!(
+                &self.body.exprs[expr],
+                Expr::Literal(lit) if matches!(lit.kind, LiteralKind::Null)
+            )
+        })
     }
 
     fn parse_param(&self, expr: ExprId<'db>) -> Option<ContractParam> {
-        let expr = unwrap_annotated(self.body, expr);
+        let expr = self.body.unannotated(expr)?;
         match &self.body.exprs[expr] {
             Expr::LocalRef(binding) => self
                 .param_map

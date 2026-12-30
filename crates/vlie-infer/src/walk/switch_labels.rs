@@ -457,7 +457,7 @@ pub(crate) fn check_switch_labels(ctx: &mut InferenceContext<'_>) {
         let Expr::Match { scrutinee, .. } = e else {
             continue;
         };
-        let Some(cases) = sites.java.switch_cases.get(&switch) else {
+        let Some(cases) = sites.java().switch_cases(&switch) else {
             continue;
         };
         let selector_ty = ctx.expr_ty(*scrutinee);
@@ -521,10 +521,11 @@ fn check_switch<'db>(
                 ctx.expr_diagnostic_range(guard_expr),
             ));
         }
-        let case_kw = case.case_keyword;
+        let case_kw = case.case_keyword_in_body();
         for label in case.labels.iter() {
             match *label {
                 CaseLabelSite::Default(range) => {
+                    let range = range.range_in_body();
                     if booleans_seen == [true, true] {
                         found.push(Diagnostic::new(
                             DiagnosticKind::DefaultAndBothBooleanValues,
@@ -540,6 +541,7 @@ fn check_switch<'db>(
                     default_seen = true;
                 }
                 CaseLabelSite::TypePattern(pat, range) => {
+                    let range = range.range_in_body();
                     let Pat::TypeTest { type_ref, .. } = &ctx.bwsm.body.pats[pat] else {
                         continue;
                     };

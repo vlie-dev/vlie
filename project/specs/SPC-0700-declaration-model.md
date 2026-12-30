@@ -20,10 +20,10 @@ states:
 
 ## Status
 
-| Aspect                    | State                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
-| ------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Implementation status     | **Implemented**                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
-| Owning crates and modules | `vlie-salsa` (`core_types.rs`, `interned.rs`), `vlie-def` (`item_tree.rs`, `ast_ids.rs`, `decl_provider.rs`, `decl_queries.rs`, `jvm_projection.rs`, `jvm_names.rs`, `extensions.rs`, `serialization.rs`, `source_nullability.rs`, `persist.rs`), `vlie-hir` (`def_id.rs`, `lib.rs`), `vlie-stubs` (`class_stub.rs`, `queries.rs`, `disk_cache.rs`), `vlie-store` (`lib.rs`), `vlie-ext-abi`, `vlie-starlark`, `vlie-workspace`, `vlie-service` (`symbol.rs`, `library.rs`, `workspace_symbols.rs`) |
+| Aspect                    | State                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| ------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Implementation status     | **Implemented**                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| Owning crates and modules | `vlie-salsa` (`core_types.rs`, `interned.rs`), `vlie-def` (`item_tree.rs`, `ast_ids.rs`, `decl_provider.rs`, `decl_queries.rs`, `decl_queries/{source_index.rs, visibility.rs, facades.rs, method_owners.rs, nested_types.rs, archive_views.rs}`, `jvm_projection.rs`, `jvm_names.rs`, `extensions.rs`, `serialization.rs`, `source_nullability.rs`, `persist.rs`), `vlie-hir` (`def_id.rs`, `lib.rs`), `vlie-stubs` (`class_stub.rs`, `queries.rs`, `disk_cache.rs`), `vlie-store` (`lib.rs`), `vlie-ext-abi`, `vlie-starlark`, `vlie-workspace`, `vlie-service` (`symbol.rs`, `library.rs`, `workspace_symbols.rs`) |
 
 ## Scope
 
@@ -72,7 +72,13 @@ rather than inspecting raw source trees or `.class` files directly
   declaring file, so definition, references, highlights and rename work
   from any view. A workspace with no refinement edges returns each
   file's own identifier directly. In a workspace with refinement, the
-  file-compilation input keys the memoized declaring-file map.
+  file-compilation input keys the memoized declaring-file map. The
+  shared-source index groups nonempty logical paths in workspace order
+  independently of declaration ownership. The
+  `vlie_salsa::physical_views` lookup returns all views of a physical
+  source, including unrelated compilations, and a singleton for a file
+  without shared views. The declaring-file map reads this same index
+  before applying the refinement relation.
 - **Providers (`TypeDecl`):** `vlie-def` wraps one provider in
   `TypeDeclKind` alongside a shared, lazily initialized
   `OnceLock<MemberIndex>` (`all`, `by_index`, `by_name`,
@@ -195,8 +201,9 @@ Kotlin type aliases have a `TypeAliasLoc` identity, which holds a source
 file and item slot, a source class and member slot, or a library class
 and metadata slot. The definition kind `TypeAlias` carries this
 location. Source aliases in refining views use the declaring file; the
-script declaration model exposes a library alias’s recorded `Deprecated`
-annotation.
+declaration model and script declaration model both expose the library
+alias's recorded visibility, and the script declaration model exposes
+its recorded `Deprecated` annotation.
 
 Declaration lookup keys on `TypeId` (`REQ-3007`), and single-request
 navigation, references, and rename identify definitions by `DefId` /
@@ -368,7 +375,7 @@ transactions; `SPC-0175`):
 | --------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Library `ClassStub`                                                                                                         | Persisted in the library LMDB store (`Table::Stubs`, format v66) keyed by archive hash + class path via `vlie-stubs::disk_cache`                                                                                                                    |
 | Library archive class index (`JarClassIndex`), symbol index (`LibrarySymbolIndex`) and class references (`ClassReferences`) | Persisted in the library LMDB store (`Table::DeclIndex`) keyed by content hash, optional target release and, for the last two, source set                                                                                                           |
-| Source `ItemTree`                                                                                                           | Persisted in the salted workspace LMDB store (SPC-0175, `Table::ItemTree`, format v21) via `vlie-def::persist::ItemTreeIndex`; probed in one read transaction on startup and decoded lazily in `item_tree(db, file)` only when content hash matches |
+| Source `ItemTree`                                                                                                           | Persisted in the salted workspace LMDB store (SPC-0175, `Table::ItemTree`, format v26) via `vlie-def::persist::ItemTreeIndex`; probed in one read transaction on startup and decoded lazily in `item_tree(db, file)` only when content hash matches |
 | Per-file IDE indexes (`FileSymbols`, `WordFilter`, `TrigramSet`, `DeclarationHash`, `SubtypeEdges`, `FileUsages`)           | Persisted in the workspace LMDB store (`Table::Symbols`, `Table::WordIndex`, `Table::Trigrams`, `Table::DeclarationHash`, `Table::SubtypeEdges`, `Table::Usage`) via `vlie-def::persist::PerFileIndex`                                              |
 | Workspace type index (`workspace_type_index`)                                                                               | Interns names from `Table::TypeIndex` after dropping the read transaction. A miss derives the names from the item tree.                                                                                                                             |
 | Workspace symbol FST (`UnitIndex`)                                                                                          | Built per module (`SymbolUnit`) in memory from persisted `file_symbols` (`vlie-service::workspace_symbols`)                                                                                                                                         |
@@ -410,6 +417,61 @@ transactions; `SPC-0175`):
   relocated JVM names. The lookup returns the whole matching range, so
   every compilation reads the same declaration facts; use sites filter
   it by the reader's Kotlin API version (`SPC-0720`).
+  `package_type_alias` uses that same package existence predicate before
+  interning a package name for the library alias table. A source match
+  is resolved first.
+
+### Opt-in per-body lowering facts (`body_lowering_facts`)
+
+Code generators, Java/Kotlin converters, and rich IDE services read
+per-body lowering facts through
+`vlie_infer::body_lowering_facts(db, body)` (backed by the LRU-bounded,
+non-cyclic tracked query `vlie_infer::body_inference_with_facts`).
+Default batch checking leaves `SourceFile::collect_lowering_facts` at
+`false`, never executes `body_inference_with_facts`, and collects no
+lowering facts. Opted-in files share a single pass between
+`type_diagnostics`, `inference`, `implicit_return`, and
+`body_lowering_facts`—via `body_inference_with_facts` for acyclic bodies
+and via optional retention inside the cycle-safe
+`inference_cyclic_inner` and `inference_complete_inner` memos for bodies
+that may participate in a cycle—without entering any Salsa cycle through
+an LRU query (`SPC-0110`, `SPC-0120`, `SPC-0540`).
+
+Every type stored in `BodyLoweringFacts` is grounded and every table has
+deterministic order:
+
+- **Kept inference tables**: `invocations` (selected function or
+  constructor `DefId`, signature polymorphism, substituted varargs
+  element type, unchecked arguments and bound flag, and polymorphic cast
+  target, cleared and replaced when a call is retyped),
+  `method_type_args` (`SolvedTypeArgs`), `assignment_targets`,
+  `functional_targets` (validated functional/SAM interface targets),
+  `lambda_targets` (expected lambda result types), `reference_sites`
+  (`Option<Type>` qualifier—`None` for unqualified Kotlin top-level
+  references—bound vs. unbound, member name, raw qualifier, and Kotlin
+  callable-reference adaptation/mutability), `lambda_receiver_scopes`
+  (literal `ExprId`, receiver type, and effective label), and
+  `captured_mutable_locals` (mutated bindings with sorted closure/member
+  write sites and grounded value types).
+- **Recorded coercions (`coercions: Box<[(ExprId, Coercion)]>`)**:
+  Sorted by expression ID and `CoercionKind`, emitted only from
+  validated conversion decisions (never invented for incompatible
+  assignments, wrapper reference equality, or empty/already-`Unit`
+  lambdas), pairing each grounded `(from, to)` transition:
+  `PrimitiveWidening` (Java JLS 5.1.2 assignments, call arguments, and
+  validated binary/unary/shift/XOR operator promotions),
+  `PrimitiveNarrowing` (Java JLS 5.2 verified constant narrowing and
+  Kotlin contextual integer constant adaptation), `Boxing` and
+  `Unboxing` (Java JLS 5.1.7/5.1.8 and validated Java operator/boolean
+  unboxing, plus Kotlin primitive/reference/platform transitions),
+  `SamConversion` (Java and Kotlin validated SAM attribution carrying
+  the pre-conversion function type), `UncheckedErasure` (Java JLS 5.1.9
+  raw-to-parameterized unchecked conversions), `SmartCast` (Kotlin
+  narrowed reads), `NullCheck` (Kotlin validated platform-to-non-null
+  checks across assignments, calls, and expression-bodied returns),
+  `SuspendConversion` (Kotlin plain function to `suspend` target), and
+  `UnitCoercion` (recorded on the discarded non-`Unit` tail expression
+  of a Kotlin `Unit`-returning lambda).
 
 ## Failure paths
 

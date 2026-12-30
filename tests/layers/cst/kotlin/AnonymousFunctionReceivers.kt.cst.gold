@@ -1,0 +1,214 @@
+## Source
+val named = fun name(): Int = 1
+val plain = fun String.(): Int = 1
+val qualified = fun kotlin.String.(): Int = 1
+val parenthesized = fun (Int).(y: Int): Int = y
+val nullable = fun String?.(): Int = 1
+val function = fun ((Int) -> Int).(): Int = 1
+
+## CST
+KT_SOURCE_FILE
+  KT_PROPERTY_DECL
+    KT_VAL_KW "val"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "named"
+    WHITESPACE " "
+    EQ "="
+    KT_FUN_DECL
+      WHITESPACE " "
+      KT_FUN_KW "fun"
+      KT_NAME
+        WHITESPACE " "
+        IDENT "name"
+      KT_PARAM_LIST
+        L_PAREN "("
+        R_PAREN ")"
+      COLON ":"
+      KT_USER_TYPE
+        KT_NAME_REF
+          WHITESPACE " "
+          IDENT "Int"
+      WHITESPACE " "
+      EQ "="
+      KT_LITERAL_EXPR
+        WHITESPACE " "
+        INT_LITERAL "1"
+  KT_PROPERTY_DECL
+    NEWLINE "\n"
+    KT_VAL_KW "val"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "plain"
+    WHITESPACE " "
+    EQ "="
+    KT_ANONYMOUS_FUN_EXPR
+      WHITESPACE " "
+      KT_FUN_KW "fun"
+      KT_RECEIVER_TYPE
+        KT_USER_TYPE
+          WHITESPACE " "
+          IDENT "String"
+      DOT "."
+      KT_PARAM_LIST
+        L_PAREN "("
+        R_PAREN ")"
+      COLON ":"
+      KT_USER_TYPE
+        KT_NAME_REF
+          WHITESPACE " "
+          IDENT "Int"
+      WHITESPACE " "
+      EQ "="
+      KT_LITERAL_EXPR
+        WHITESPACE " "
+        INT_LITERAL "1"
+  KT_PROPERTY_DECL
+    NEWLINE "\n"
+    KT_VAL_KW "val"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "qualified"
+    WHITESPACE " "
+    EQ "="
+    KT_ANONYMOUS_FUN_EXPR
+      WHITESPACE " "
+      KT_FUN_KW "fun"
+      KT_RECEIVER_TYPE
+        KT_USER_TYPE
+          WHITESPACE " "
+          IDENT "kotlin"
+          DOT "."
+          IDENT "String"
+      DOT "."
+      KT_PARAM_LIST
+        L_PAREN "("
+        R_PAREN ")"
+      COLON ":"
+      KT_USER_TYPE
+        KT_NAME_REF
+          WHITESPACE " "
+          IDENT "Int"
+      WHITESPACE " "
+      EQ "="
+      KT_LITERAL_EXPR
+        WHITESPACE " "
+        INT_LITERAL "1"
+  KT_PROPERTY_DECL
+    NEWLINE "\n"
+    KT_VAL_KW "val"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "parenthesized"
+    WHITESPACE " "
+    EQ "="
+    KT_ANONYMOUS_FUN_EXPR
+      WHITESPACE " "
+      KT_FUN_KW "fun"
+      KT_RECEIVER_TYPE
+        KT_PAREN_TYPE
+          WHITESPACE " "
+          L_PAREN "("
+          KT_USER_TYPE
+            KT_NAME_REF
+              IDENT "Int"
+          R_PAREN ")"
+      DOT "."
+      KT_PARAM_LIST
+        L_PAREN "("
+        KT_PARAM
+          KT_NAME
+            IDENT "y"
+          COLON ":"
+          KT_USER_TYPE
+            KT_NAME_REF
+              WHITESPACE " "
+              IDENT "Int"
+        R_PAREN ")"
+      COLON ":"
+      KT_USER_TYPE
+        KT_NAME_REF
+          WHITESPACE " "
+          IDENT "Int"
+      WHITESPACE " "
+      EQ "="
+      KT_NAME_EXPR
+        KT_NAME_REF
+          WHITESPACE " "
+          IDENT "y"
+  KT_PROPERTY_DECL
+    NEWLINE "\n"
+    KT_VAL_KW "val"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "nullable"
+    WHITESPACE " "
+    EQ "="
+    KT_ANONYMOUS_FUN_EXPR
+      WHITESPACE " "
+      KT_FUN_KW "fun"
+      KT_RECEIVER_TYPE
+        KT_NULLABLE_TYPE
+          KT_USER_TYPE
+            WHITESPACE " "
+            IDENT "String"
+          QUESTION "?"
+      DOT "."
+      KT_PARAM_LIST
+        L_PAREN "("
+        R_PAREN ")"
+      COLON ":"
+      KT_USER_TYPE
+        KT_NAME_REF
+          WHITESPACE " "
+          IDENT "Int"
+      WHITESPACE " "
+      EQ "="
+      KT_LITERAL_EXPR
+        WHITESPACE " "
+        INT_LITERAL "1"
+  KT_PROPERTY_DECL
+    NEWLINE "\n"
+    KT_VAL_KW "val"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "function"
+    WHITESPACE " "
+    EQ "="
+    KT_ANONYMOUS_FUN_EXPR
+      WHITESPACE " "
+      KT_FUN_KW "fun"
+      KT_RECEIVER_TYPE
+        KT_PAREN_TYPE
+          WHITESPACE " "
+          L_PAREN "("
+          KT_FUNCTION_TYPE
+            KT_PARAM_LIST
+              L_PAREN "("
+              KT_PARAM
+                KT_USER_TYPE
+                  KT_NAME_REF
+                    IDENT "Int"
+              R_PAREN ")"
+            WHITESPACE " "
+            ARROW "->"
+            KT_USER_TYPE
+              KT_NAME_REF
+                WHITESPACE " "
+                IDENT "Int"
+          R_PAREN ")"
+      DOT "."
+      KT_PARAM_LIST
+        L_PAREN "("
+        R_PAREN ")"
+      COLON ":"
+      KT_USER_TYPE
+        KT_NAME_REF
+          WHITESPACE " "
+          IDENT "Int"
+      WHITESPACE " "
+      EQ "="
+      KT_LITERAL_EXPR
+        WHITESPACE " "
+        INT_LITERAL "1"
+  NEWLINE "\n"

@@ -1,0 +1,17 @@
+## Source
+//! cst: full
+import module.Foo;
+
+## CST Full
+SOURCE_FILE
+  IMPORT_DECL
+    IMPORT_KW "import"
+    NAME_REF
+      WHITESPACE " "
+      IDENT "module"
+    DOT "."
+    NAME_REF
+      IDENT "Foo"
+    SEMICOLON ";"
+
+## CST Full diagnostics (count: 0)

@@ -38,7 +38,10 @@ fn deeply_nested_return_is_checked_on_the_default_stack() {
                     level += 1;
                     if let Some(expr) = node.as_expr()
                         && matches!(body.body.exprs[expr], vlie_hir::Expr::Return { .. })
-                        && body.source_map.expr_range(expr) == range
+                        && body
+                            .source_map
+                            .expr_range_at(expr, vlie_hir::body_base_offset(db.db(), function))
+                            == range
                     {
                         assert!(level > depth::MAX_DEPTH);
                         reached = true;

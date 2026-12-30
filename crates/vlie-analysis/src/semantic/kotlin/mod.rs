@@ -8,7 +8,6 @@ use std::sync::OnceLock;
 
 use super::SemanticCheck;
 
-mod companion_extensions;
 mod construction;
 mod delegation;
 mod expansive_inheritance;
@@ -21,6 +20,7 @@ mod redeclaration;
 mod redundant;
 pub(crate) mod resolution;
 mod resolution_labels;
+pub(super) mod type_parameters;
 mod visibility;
 
 /// Every Kotlin semantic check, in the order the driver runs them.
@@ -43,7 +43,7 @@ pub(super) fn checks() -> &'static [Box<dyn SemanticCheck>] {
             Box::new(generics::KotlinTypeParamBoundErrorsCheck),
             Box::new(generics::KotlinNullableKClassTypeArgCheck),
             Box::new(generics::KotlinTypeParameterInCatchClauseCheck),
-            Box::new(companion_extensions::KotlinCompanionExtensionReceiverCheck),
+            Box::new(generics::KotlinCompanionExtensionReceiverCheck),
             Box::new(expansive_inheritance::KotlinExpansiveInheritanceCheck),
             Box::new(inheritance::KotlinCyclicInheritanceCheck),
             Box::new(inheritance::KotlinSupertypeListCheck),
@@ -68,4 +68,71 @@ pub(super) fn checks() -> &'static [Box<dyn SemanticCheck>] {
             Box::new(redundant::KotlinRedundantSetterParameterTypeCheck),
         ]
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use rustc_hash::FxHashMap;
+
+    use super::checks;
+
+    /// Each diagnostic code registered in the Kotlin semantic tier has one owner.
+    #[test]
+    fn kotlin_semantic_codes_have_unique_owners() {
+        let mut owners = FxHashMap::default();
+        for check in checks() {
+            for &code in check.codes() {
+                assert_eq!(
+                    owners.insert(code.code(), check.name()),
+                    None,
+                    "duplicate owner for {code:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn companion_receiver_diagnostics_share_classifier_resolution() {
+        use vlie_common::DiagnosticKind;
+        use vlie_salsa::TestDb;
+
+        let source = r#"
+class Container<T> {
+    companion object Named {
+        fun T.flagged() {}
+        fun <T> T.generic() {}
+        fun <T> helper() { fun T.localExtension() {} }
+    }
+}
+class Shadow<T> {
+    companion object {
+        class T
+        fun T.extension() {}
+    }
+}
+"#;
+        let (mut db, file) = TestDb::single_kotlin(source);
+        db.seal_workspace();
+        let diagnostics = crate::all_diagnostics(db.db(), file);
+        let receivers: Vec<_> = diagnostics
+            .iter()
+            .filter(|d| {
+                matches!(
+                    d.kind,
+                    DiagnosticKind::KCompanionExtensionReceiverIsTypeParameter
+                        | DiagnosticKind::KUnresolvedTypeRef
+                )
+            })
+            .collect();
+        assert_eq!(receivers.len(), 1, "{receivers:?}");
+        assert_eq!(
+            receivers[0].kind,
+            DiagnosticKind::KCompanionExtensionReceiverIsTypeParameter
+        );
+        assert_eq!(
+            usize::from(receivers[0].range.start()),
+            source.find("T.flagged").unwrap()
+        );
+        assert_eq!(&source[receivers[0].range], "T");
+    }
 }

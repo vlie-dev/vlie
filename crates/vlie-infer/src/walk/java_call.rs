@@ -1488,6 +1488,14 @@ fn check_against_formal<'db>(
 ) {
     let proper =
         !formal.has_error(ctx.db) && !super::call::type_contains_any_postponed(ctx, formal);
+    if ctx.record_lowering_facts && proper {
+        let entry = ctx.call_arg_targets.entry(call).or_default();
+        if let Some((_, existing)) = entry.iter_mut().find(|(e, _)| *e == leaf) {
+            *existing = formal;
+        } else {
+            entry.push((leaf, formal));
+        }
+    }
     match &ctx.bwsm.body.exprs[leaf] {
         Expr::Lambda { .. } => finish_lambda(ctx, call, leaf, formal, generic),
         Expr::MethodRef { .. } if proper => {
@@ -1569,6 +1577,22 @@ fn finish_lambda<'db>(
     let formal = super::resolve::project_callback_type(ctx.db, ctx.view, formal);
     ctx.lambda_targets.insert(lambda, ret);
     ctx.functional_targets.insert(lambda, formal);
+    if ctx.record_lowering_facts {
+        let fn_ty = Type::new(
+            ctx.db,
+            TypeKind::Function {
+                receiver: None,
+                params: params
+                    .iter()
+                    .map(|p| super::resolve::project_invocation_captures(ctx.db, ctx.view, *p))
+                    .collect(),
+                ret,
+                suspend: false,
+            },
+            vlie_types::Nullability::NotNull,
+        );
+        ctx.sam_conversions.insert(lambda, (fn_ty, formal));
+    }
     if implicit {
         ctx.in_progress
             .record_expr(lambda, InferTy::Resolved(formal));

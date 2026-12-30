@@ -202,35 +202,6 @@ impl<'db> LoweringCtx<'db> {
         }
     }
 
-    /// Runs `lower` in a `Pattern` scope of its own and answers what it
-    /// lowered with the bindings it declared there, which no enclosing scope
-    /// holds until a rule pushes them again (JLS 6.3).
-    pub(crate) fn in_pattern_scope<R>(
-        &mut self,
-        lower: impl FnOnce(&mut Self) -> R,
-    ) -> (R, smallvec::SmallVec<[BindingId<'db>; 4]>) {
-        let idx = self.push_scope(ScopeKind::Pattern);
-        let lowered = lower(self);
-        self.pop_scope();
-        (lowered, self.scopes[idx].bindings.clone())
-    }
-
-    /// Runs `lower` and answers what it lowered with the bindings it declared
-    /// directly in the current scope, which keeps them.
-    pub(crate) fn declared_by<R>(
-        &mut self,
-        lower: impl FnOnce(&mut Self) -> R,
-    ) -> (R, smallvec::SmallVec<[BindingId<'db>; 4]>) {
-        let current = self.current_scope();
-        let before = self.scopes[current].bindings.len();
-        let lowered = lower(self);
-        let declared = self.scopes[current].bindings[before..]
-            .iter()
-            .copied()
-            .collect();
-        (lowered, declared)
-    }
-
     /// Push a `Declaration` scope holding `bindings`, already declared in a
     /// scope that has closed, so the code lowered in it sees them again.
     pub(crate) fn push_declaration_scope_holding(&mut self, bindings: &[BindingId<'db>]) {
@@ -276,6 +247,28 @@ impl<'db> LoweringCtx<'db> {
             self.scope_stack.pop();
         }
         // Never pop the root Function scope.
+    }
+
+    pub(crate) fn scope_bindings(
+        &self,
+        idx: la_arena::Idx<ScopeData<'db>>,
+    ) -> smallvec::SmallVec<[BindingId<'db>; 4]> {
+        self.scopes[idx].bindings.clone()
+    }
+
+    pub(crate) fn scope_bindings_len(&self, idx: la_arena::Idx<ScopeData<'db>>) -> usize {
+        self.scopes[idx].bindings.len()
+    }
+
+    pub(crate) fn scope_bindings_since(
+        &self,
+        idx: la_arena::Idx<ScopeData<'db>>,
+        before: usize,
+    ) -> smallvec::SmallVec<[BindingId<'db>; 4]> {
+        self.scopes[idx].bindings[before..]
+            .iter()
+            .copied()
+            .collect()
     }
 
     fn current_scope(&self) -> la_arena::Idx<ScopeData<'db>> {
@@ -477,29 +470,6 @@ impl<'db> LoweringCtx<'db> {
             .pat_map_back
             .insert(id, Some(CstPtr::new(node.text_range(), node.kind())));
         id
-    }
-
-    /// Stand in for an expression nested past the thread's recursion budget
-    /// (REQ-9889): a `Missing` expression at `node`, which every later stage
-    /// treats as an error value, and one internal-limit diagnostic for the
-    /// body, reported only once however many subexpressions hit the limit.
-    pub(crate) fn depth_exceeded(
-        &mut self,
-        node: &SyntaxNode,
-        language: vlie_common::Language,
-    ) -> ExprId<'db> {
-        let kind = match language {
-            language if language.is_kotlin() => vlie_common::DiagnosticKind::KInternalLimit,
-            _ => vlie_common::DiagnosticKind::JInternalLimit,
-        };
-        if !self.source_map.diagnostics.iter().any(|d| d.kind == kind)
-            && !node.text_range().is_empty()
-        {
-            self.source_map
-                .diagnostics
-                .push(vlie_common::Diagnostic::new(kind, node.text_range()));
-        }
-        self.alloc_expr_with_ptr(Expr::Missing, node)
     }
 
     pub(crate) fn alloc_pat(&mut self, pat: Pat<'db>, ptr: Option<CstPtr>) -> PatId<'db> {

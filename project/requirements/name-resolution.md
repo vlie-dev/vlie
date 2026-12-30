@@ -156,9 +156,10 @@ not resolve, the resolver MUST NOT report a diagnostic.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-29
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs]
+- tests: [crates/vlie-resolve/tests/name_lookup.rs,
+  crates/vlie-testsuite/tests/layers.rs]
 
 Resolution of a simple name in a function body MUST search, from highest
 to lowest priority, locals and parameters, Kotlin implicit receivers,
@@ -288,14 +289,20 @@ imports and package.
 
 - class: functional
 - status: approved
-- revised: 2026-12-20
+- revised: 2026-12-30
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/diagnostics.rs]
+- tests:
+  [tests/diagnostics/java/14-class-kind-semantics/IllegalSealedSubtype_qualified_permits_entry_negative.java,
+  tests/diagnostics/java/07-context-and-receivers/NonStaticReferenceFromStaticContext_type_variable_before_member.java,
+  tests/diagnostics/java/06-resolution/UnresolvedTypeRef_own_member_in_permits.java,
+  crates/vlie-testsuite/tests/diagnostics.rs]
 
-In Java, a class's `extends` and `implements` clauses MUST exclude its
-own member types from simple-name lookup and search lexically enclosing
-classes innermost first before imports and the package. Its `permits`
-clause and body MUST include its own member types (JLS 6.3, 8.1.4).
+In Java, a class's `extends`, `implements`, and `permits` clauses MUST
+exclude its own member types from simple-name lookup and search
+lexically enclosing classes innermost first before imports and the
+package. A qualified `permits` entry MUST be able to name a member type
+through its enclosing class's name. The class body MUST include its own
+member types (JLS 6.3, 8.1.4).
 
 ## REQ-2519
 
@@ -313,9 +320,10 @@ In a qualified class instance creation `outer.new Inner()`, the name
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-29
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs]
+- tests: [crates/vlie-resolve/tests/name_lookup.rs,
+  crates/vlie-testsuite/tests/layers.rs]
 
 When the same name is visible from several scope layers at a position,
 the completion candidate list MUST contain only the occurrence from the
@@ -336,9 +344,10 @@ MUST return only candidates whose names start with that prefix.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-29
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs]
+- tests: [crates/vlie-resolve/tests/member_closure_erasure.rs,
+  crates/vlie-testsuite/tests/layers.rs]
 
 A member found at a shallower level of a type's supertype closure MUST
 keep every same-shape member at a deeper level out of the candidate set.
@@ -407,7 +416,7 @@ index, the DSL-marker restriction MUST ignore that annotation.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-def/src/decl_queries.rs,
+- tests: [crates/vlie-def/src/decl_queries/tests.rs,
   crates/vlie-resolve/src/import_map.rs,
   crates/vlie-service/src/completion/members.rs]
 
@@ -481,9 +490,10 @@ to another top-level type of the default package.
 
 - class: non-functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-29
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs]
+- tests: [crates/vlie-resolve/tests/name_lookup.rs,
+  crates/vlie-testsuite/tests/layers.rs]
 
 Name resolution MUST NOT panic; an unresolved name yields an empty
 candidate list, `ImportTarget::Unresolved` or `ResolvedName::Error`.
@@ -1093,9 +1103,11 @@ name to a different declaration than kotlinc does.
 - revised: 2026-12-29
 - verification: behavioural
 - tests: [crates/vlie-analysis/src/semantic/kotlin/resolution.rs,
-  crates/vlie-def/src/type_aliases.rs,
+  crates/vlie-def/src/type_aliases/tests.rs,
+  crates/vlie-resolve/tests/hierarchy.rs,
   crates/vlie-resolve/tests/type_aliases.rs,
   tests/diagnostics/kotlin/06-resolution/OversizedTypeAliasRecovery.kt,
+  tests/diagnostics/kotlin/06-resolution/TypeAliasLexicalShadowingIsClean.kt,
   tests/diagnostics/kotlin/06-resolution/UnresolvedTypeRef_alias_of_an_interface.kt,
   tests/diagnostics/kotlin/17-smart-casts/BareGenericAliasCastsAreClean.kt,
   tests/diagnostics/kotlin/17-smart-casts/BareGenericAliasCastsKeepTypeArguments.kt,

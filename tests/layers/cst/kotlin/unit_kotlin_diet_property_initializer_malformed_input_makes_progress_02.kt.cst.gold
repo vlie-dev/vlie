@@ -1,0 +1,43 @@
+## Source
+//! cst: both
+val a = (1 +
+
+## CST Full
+KT_SOURCE_FILE
+  KT_PROPERTY_DECL
+    KT_VAL_KW "val"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "a"
+    WHITESPACE " "
+    EQ "="
+    KT_PAREN_EXPR
+      WHITESPACE " "
+      L_PAREN "("
+      KT_BINARY_EXPR
+        KT_LITERAL_EXPR
+          INT_LITERAL "1"
+        WHITESPACE " "
+        PLUS "+"
+        ERROR
+
+## CST Full diagnostics (count: 1)
+K01022 KUnexpectedInExpression 12..12 expected_tokens: [IDENT, INT_LITERAL, STRING_LITERAL, L_PAREN, KT_THIS_KW, KT_SUPER_KW, MINUS, PLUS, BANG]
+
+## CST Diet
+KT_SOURCE_FILE
+  KT_PROPERTY_DECL
+    KT_VAL_KW "val"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "a"
+    EXPRESSION_BODY_STUB
+      WHITESPACE " "
+      EQ "="
+      WHITESPACE " "
+      L_PAREN "("
+      INT_LITERAL "1"
+      WHITESPACE " "
+      PLUS "+"
+
+## CST Diet diagnostics (count: 0)

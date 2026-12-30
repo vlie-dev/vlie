@@ -11,10 +11,14 @@ public class Factory {
     }
 }
 
+// ===== file: SuppressLint.kt =====
+package android.annotation
+
+annotation class SuppressLint(vararg val value: String)
 // ===== file: consumer.kt =====
 package test
 
-annotation class SuppressLint(vararg val value: String)
+import android.annotation.SuppressLint
 
 @Suppress("NullAway")
 fun byNullAway(factory: Factory, x: Int): Int {
@@ -92,15 +96,15 @@ fun unsuppressedReports(factory: Factory): Box {
 
 ## Diagnostics
   (count: 12)
-K32001    KDivisionByZero                      This integer division by a constant zero throws ArithmeticException whenever it runs. Check the divisor.  21:28..21:33  "x / 0"
-K32001    KDivisionByZero                      This integer division by a constant zero throws ArithmeticException whenever it runs. Check the divisor.  27:28..27:33  "x / 0"
-K32001    KDivisionByZero                      This integer division by a constant zero throws ArithmeticException whenever it runs. Check the divisor.  33:28..33:33  "x / 0"
-K32001    KDivisionByZero                      This integer division by a constant zero throws ArithmeticException whenever it runs. Check the divisor.  39:28..39:33  "x / 0"
-K32001    KDivisionByZero                      This integer division by a constant zero throws ArithmeticException whenever it runs. Check the divisor.  45:28..45:33  "x / 0"
-K32001    KDivisionByZero                      This integer division by a constant zero throws ArithmeticException whenever it runs. Check the divisor.  51:28..51:33  "x / 0"
-K32001    KDivisionByZero                      This integer division by a constant zero throws ArithmeticException whenever it runs. Check the divisor.  57:28..57:33  "x / 0"
-K46001    KPlatformTypeCoercion                Java platform type 'Box!' is coerced to a non-null type here. Add an explicit type or a null check to make the nullability intent explicit.  62:18..62:32  "factory.make()"
-K32001    KDivisionByZero                      This integer division by a constant zero throws ArithmeticException whenever it runs. Check the divisor.  70:28..70:33  "x / 0"
-K32001    KDivisionByZero                      This integer division by a constant zero throws ArithmeticException whenever it runs. Check the divisor.  76:28..76:33  "x / 0"
-K46001    KPlatformTypeCoercion                Java platform type 'Box!' is coerced to a non-null type here. Add an explicit type or a null check to make the nullability intent explicit.  81:18..81:32  "factory.make()"
-K46001    KPlatformTypeCoercion                Java platform type 'Box!' is coerced to a non-null type here. Add an explicit type or a null check to make the nullability intent explicit.  87:18..87:32  "factory.make()"
+K32001    KDivisionByZero                      This integer division by a constant zero throws ArithmeticException whenever it runs. Check the divisor.  25:28..25:33  "x / 0"
+K32001    KDivisionByZero                      This integer division by a constant zero throws ArithmeticException whenever it runs. Check the divisor.  31:28..31:33  "x / 0"
+K32001    KDivisionByZero                      This integer division by a constant zero throws ArithmeticException whenever it runs. Check the divisor.  37:28..37:33  "x / 0"
+K32001    KDivisionByZero                      This integer division by a constant zero throws ArithmeticException whenever it runs. Check the divisor.  43:28..43:33  "x / 0"
+K32001    KDivisionByZero                      This integer division by a constant zero throws ArithmeticException whenever it runs. Check the divisor.  49:28..49:33  "x / 0"
+K32001    KDivisionByZero                      This integer division by a constant zero throws ArithmeticException whenever it runs. Check the divisor.  55:28..55:33  "x / 0"
+K32001    KDivisionByZero                      This integer division by a constant zero throws ArithmeticException whenever it runs. Check the divisor.  61:28..61:33  "x / 0"
+K46001    KPlatformTypeCoercion                Java platform type 'Box!' is coerced to a non-null type here. Add an explicit type or a null check to make the nullability intent explicit.  66:18..66:32  "factory.make()"
+K32001    KDivisionByZero                      This integer division by a constant zero throws ArithmeticException whenever it runs. Check the divisor.  74:28..74:33  "x / 0"
+K32001    KDivisionByZero                      This integer division by a constant zero throws ArithmeticException whenever it runs. Check the divisor.  80:28..80:33  "x / 0"
+K46001    KPlatformTypeCoercion                Java platform type 'Box!' is coerced to a non-null type here. Add an explicit type or a null check to make the nullability intent explicit.  85:18..85:32  "factory.make()"
+K46001    KPlatformTypeCoercion                Java platform type 'Box!' is coerced to a non-null type here. Add an explicit type or a null check to make the nullability intent explicit.  91:18..91:32  "factory.make()"

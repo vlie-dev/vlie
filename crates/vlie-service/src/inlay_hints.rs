@@ -160,14 +160,19 @@ pub fn inlay_hints(
     let mut hints = Vec::new();
     for func in crate::navigation::file_bodies(db, file) {
         let body = vlie_hir::function_body(db, func);
-        if !touches(&body, range) {
+        let base = vlie_hir::body_base_offset(db, func);
+        if !touches(&body, range, base) {
             continue;
         }
         hints.extend(
             body_hints(db, func)
                 .iter()
                 .filter(|hint| kinds.shows(hint.kind))
-                .cloned(),
+                .cloned()
+                .map(|mut hint| {
+                    hint.offset += base;
+                    hint
+                }),
         );
     }
     hints.retain(|hint| range.contains_inclusive(hint.offset));
@@ -190,8 +195,10 @@ fn body_hints<'db>(db: &'db dyn Db, func: FunctionLoc<'db>) -> Arc<[InlayHint]> 
         return Arc::from([]);
     };
     let kotlin = file.language(db) != Language::Java;
-    let parse = vlie_parser::queries::full_cst(db, file);
-    let root = SyntaxNode::new_root(parse.green().clone());
+    let Some(green) = vlie_hir::body_syntax(db, func) else {
+        return Arc::from([]);
+    };
+    let root = SyntaxNode::new_root(green);
     let body = vlie_hir::function_body(db, func);
     let walk = std::panic::AssertUnwindSafe(|| {
         let mut found = Vec::new();
@@ -200,6 +207,7 @@ fn body_hints<'db>(db: &'db dyn Db, func: FunctionLoc<'db>) -> Arc<[InlayHint]> 
             func,
             body: &body,
             kotlin,
+            body_base: TextSize::default(),
             root: &root,
         };
         // Before the type hints, so a receiver precedes the `it` that
@@ -223,14 +231,23 @@ fn body_hints<'db>(db: &'db dyn Db, func: FunctionLoc<'db>) -> Arc<[InlayHint]> 
 
 /// Whether any expression or binding of `body` lies in `range`, so a body
 /// the request doesn't reach isn't inferred for it.
-fn touches(body: &BodyWithSourceMap<'_>, range: TextRange) -> bool {
+fn touches(body: &BodyWithSourceMap<'_>, range: TextRange, body_base: TextSize) -> bool {
     let near = |r: TextRange| r.intersect(range).is_some();
-    body.source_map.expr_map.keys().any(|ptr| near(ptr.range))
-        || body.source_map.binding_names.values().any(|r| near(*r))
-        || body.source_map.implicit_property_name.is_some_and(near)
+    body.source_map
+        .expr_sources()
+        .map(|(ptr, _)| ptr)
+        .any(|ptr| near(ptr.file_range(body_base)))
         || body
             .source_map
-            .implicit_return_anchor
+            .binding_name_ranges_at(body_base)
+            .any(|(_, range)| near(range))
+        || body
+            .source_map
+            .implicit_property_name_at(body_base)
+            .is_some_and(near)
+        || body
+            .source_map
+            .implicit_return_anchor_at(body_base)
             .is_some_and(|at| near(TextRange::empty(at)))
 }
 
@@ -239,6 +256,7 @@ struct Hinter<'a, 'db> {
     func: FunctionLoc<'db>,
     body: &'a BodyWithSourceMap<'db>,
     kotlin: bool,
+    body_base: TextSize,
     root: &'a SyntaxNode,
 }
 
@@ -248,22 +266,30 @@ impl<'db> Hinter<'_, 'db> {
     fn type_hints(&self, out: &mut Vec<InlayHint>) {
         let inference = vlie_infer::inference(self.db, self.func);
         let source = &self.body.source_map;
-        self.property_hint(self.func, source.implicit_property_name, out);
+        self.property_hint(
+            self.func,
+            source.implicit_property_name_at(self.body_base),
+            out,
+        );
         for value in vlie_hir::class_init_property_values(self.db, self.func) {
             let body = vlie_hir::function_body(self.db, value);
-            self.property_hint(value, body.source_map.implicit_property_name, out);
+            self.property_hint(
+                value,
+                body.source_map.implicit_property_name_at(self.body_base),
+                out,
+            );
         }
-        if let Some(at) = source.implicit_return_anchor
+        if let Some(at) = source.implicit_return_anchor_at(self.body_base)
             && let Some(ty) = vlie_infer::fn_inferred_return_type(self.db, self.func)
         {
             self.push_type_hint(out, at, ty);
         }
-        for (lambda, at) in &source.implicit_return_funs {
+        for (lambda, at) in source.implicit_return_functions_at(self.body_base) {
             if let Some(at) = at
-                && let Expr::Lambda { body, .. } = &self.body.body.exprs[*lambda]
+                && let Expr::Lambda { body, .. } = &self.body.body.exprs[lambda]
                 && let Some(ty) = inference.expr_types.get(*body)
             {
-                self.push_type_hint(out, *at, ty);
+                self.push_type_hint(out, at, ty);
             }
         }
         let mut untyped: Vec<BindingId<'db>> = Vec::new();
@@ -294,7 +320,7 @@ impl<'db> Hinter<'_, 'db> {
             }
         }
         for binding in untyped {
-            let Some(name) = source.binding_names.get(binding) else {
+            let Some(name) = source.binding_name_range_at(binding, self.body_base) else {
                 continue;
             };
             let Some(ty) = inference.binding_types.get(binding) else {
@@ -339,10 +365,10 @@ impl<'db> Hinter<'_, 'db> {
         let Some(it) = inference.implicit_lambda_param(lambda, self.db) else {
             return;
         };
-        let Some(Some(ptr)) = self.body.source_map.expr_map_back.get(lambda) else {
+        let Some(Some(ptr)) = self.body.source_map.expr_source(lambda) else {
             return;
         };
-        let Some(offset) = lambda_brace_end(self.root, ptr.range) else {
+        let Some(offset) = lambda_brace_end(self.root, ptr.file_range(self.body_base)) else {
             return;
         };
         let Some(parts) = self.type_parts(it, "it: ") else {
@@ -497,10 +523,13 @@ impl<'db> Hinter<'_, 'db> {
         if !literal {
             return None;
         }
-        let ptr = self.body.source_map.expr_map_back.get(arg)?.as_ref()?;
+        let ptr = self.body.source_map.expr_source(arg)?.as_ref()?;
         // A node's range starts at the trivia before it.
-        let mut first = vlie_parser::positioning::token_at_offset(self.root, ptr.range.start())
-            .right_biased()?;
+        let mut first = vlie_parser::positioning::token_at_offset(
+            self.root,
+            ptr.file_range(self.body_base).start(),
+        )
+        .right_biased()?;
         while first.kind().is_trivia() {
             first = first.next_token()?;
         }
@@ -598,14 +627,14 @@ mod tests {
                 if !matches!(data, Expr::Lambda { .. }) {
                     continue;
                 }
-                let ptr = body
-                    .source_map
-                    .expr_map_back
-                    .get(expr)
-                    .unwrap()
-                    .as_ref()
-                    .unwrap();
-                found.push(lambda_brace_end(&root, ptr.range).map(usize::from));
+                let ptr = body.source_map.expr_source(expr).unwrap().as_ref().unwrap();
+                found.push(
+                    lambda_brace_end(
+                        &root,
+                        ptr.file_range(vlie_hir::body_base_offset(db.db(), func)),
+                    )
+                    .map(usize::from),
+                );
             }
         }
         found.sort();

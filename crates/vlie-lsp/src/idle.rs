@@ -77,6 +77,8 @@ pub(crate) struct Idle {
     parked: Arc<AtomicBool>,
     /// Wakes a parked ticker.
     wake: Arc<Notify>,
+    /// Idle ticking on the current leader's connection.
+    ticker: Option<Ticker>,
 }
 
 impl Default for Idle {
@@ -92,7 +94,17 @@ impl Default for Idle {
             pressure_floor: None,
             parked: Arc::new(AtomicBool::new(false)),
             wake: Arc::new(Notify::new()),
+            ticker: None,
         }
+    }
+}
+
+/// A parked ticker must also stop when the workspace changes transport.
+struct Ticker(tokio::task::JoinHandle<()>);
+
+impl Drop for Ticker {
+    fn drop(&mut self) {
+        self.0.abort();
     }
 }
 
@@ -109,6 +121,11 @@ pub(crate) enum Action {
 }
 
 impl Idle {
+    /// Stop ticking on a departed workspace leader's connection.
+    pub(crate) fn stop_ticker(&mut self) {
+        self.ticker = None;
+    }
+
     /// The limit in bytes, or `None` when it is off.
     fn limit_bytes(&self) -> Option<u64> {
         (self.memory_limit != 0).then(|| (self.memory_limit as u64).saturating_mul(1 << 20))
@@ -338,12 +355,14 @@ struct IdleTick;
 
 /// Start the ticker that checks each second whether the client went quiet.
 /// It parks while no idle action can come due, so an idle server doesn't
-/// wake its main loop each second, and it ends when the main loop does.
-pub(crate) fn start(state: &ServerState) {
+/// wake its main loop each second. Replacing the ticker stops the one
+/// owned by the previous transport.
+pub(crate) fn start(state: &mut ServerState) {
+    state.workspace.idle.stop_ticker();
     let client = state.client.clone();
     let parked = state.workspace.idle.parked.clone();
     let wake = state.workspace.idle.wake.clone();
-    vlie_common::context::spawn(async move {
+    let ticker = vlie_common::context::spawn(async move {
         let mut ticks = tokio::time::interval(TICK);
         ticks.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
         loop {
@@ -358,6 +377,7 @@ pub(crate) fn start(state: &ServerState) {
             }
         }
     });
+    state.workspace.idle.ticker = Some(Ticker(ticker));
 }
 
 /// Register the activity hook and the tick's handler.

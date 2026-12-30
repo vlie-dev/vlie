@@ -80,7 +80,7 @@ pub(crate) fn collect_class(col: &mut ItemTreeCollector, node: &SyntaxNode) -> O
         let mut new_members = Vec::with_capacity(members.len() + 1 + ctor_props.len());
         new_members.push(MemberItem::Constructor(ctor));
         new_members.extend(ctor_props);
-        new_members.extend_from_slice(&members);
+        new_members.extend(members.into_vec());
         members = new_members.into_boxed_slice();
     }
 
@@ -305,10 +305,10 @@ fn collect_primary_constructor_properties(
                 kt_type_after_colon(p)
             },
             is_var,
-            // Constructor properties have default accessors. These flags
-            // describe explicit accessors, which can change smart-cast stability.
+            // Constructor properties have default accessors. The getter
+            // flag describes a written accessor, and a var has a setter.
             has_getter: false,
-            has_setter: false,
+            has_setter: is_var,
             setter_visibility: None,
             has_delegate: false,
             has_initializer: true,

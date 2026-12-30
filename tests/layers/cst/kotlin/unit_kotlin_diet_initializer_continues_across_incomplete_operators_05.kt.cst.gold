@@ -1,0 +1,73 @@
+## Source
+//! cst: both
+val z = a and
+    b
+val w = 1
+
+## CST Full
+KT_SOURCE_FILE
+  KT_PROPERTY_DECL
+    KT_VAL_KW "val"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "z"
+    WHITESPACE " "
+    EQ "="
+    KT_INFIX_EXPR
+      KT_NAME_EXPR
+        KT_NAME_REF
+          WHITESPACE " "
+          IDENT "a"
+      WHITESPACE " "
+      IDENT "and"
+      KT_NAME_EXPR
+        KT_NAME_REF
+          NEWLINE "\n"
+          WHITESPACE "    "
+          IDENT "b"
+  KT_PROPERTY_DECL
+    NEWLINE "\n"
+    KT_VAL_KW "val"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "w"
+    WHITESPACE " "
+    EQ "="
+    KT_LITERAL_EXPR
+      WHITESPACE " "
+      INT_LITERAL "1"
+  NEWLINE "\n"
+
+## CST Full diagnostics (count: 0)
+
+## CST Diet
+KT_SOURCE_FILE
+  KT_PROPERTY_DECL
+    KT_VAL_KW "val"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "z"
+    EXPRESSION_BODY_STUB
+      WHITESPACE " "
+      EQ "="
+      WHITESPACE " "
+      IDENT "a"
+      WHITESPACE " "
+      IDENT "and"
+      NEWLINE "\n"
+      WHITESPACE "    "
+      IDENT "b"
+  KT_PROPERTY_DECL
+    NEWLINE "\n"
+    KT_VAL_KW "val"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "w"
+    EXPRESSION_BODY_STUB
+      WHITESPACE " "
+      EQ "="
+      WHITESPACE " "
+      INT_LITERAL "1"
+  NEWLINE "\n"
+
+## CST Diet diagnostics (count: 0)

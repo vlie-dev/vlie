@@ -6,13 +6,9 @@ use vlie_types::{InferTy, InferenceVarId, PrimitiveType, Type};
 
 /// Data associated with a single inference variable.
 #[derive(Clone, Default)]
-pub(crate) struct VarData<'db> {
-    /// Lower bounds collected on this variable (types that must be subtypes of it).
-    pub lower_bounds: Vec<InferTy<'db>>,
-    /// Upper bounds collected on this variable (types that must be supertypes of it).
-    pub upper_bounds: Vec<InferTy<'db>>,
+struct VarData<'db> {
     /// Equality constraint — when set, this variable equals exactly this type.
-    pub equal_to: Option<InferTy<'db>>,
+    equal_to: Option<InferTy<'db>>,
 }
 
 /// Union-find node: either a root (stores rank for union by rank) or a child
@@ -25,17 +21,14 @@ enum Node {
 
 /// Union-find based inference variable table.
 ///
-/// Supports fresh variable allocation, unification with path compression,
-/// lower/upper bounds and equality constraints.
+/// Supports fresh variable allocation, unification with path splitting,
+/// and equality constraints (`SPC-0540`).
 pub(crate) struct InferenceTable<'db> {
     /// Union-find parent/rank array. Index = `InferenceVarId.index()`.
     nodes: Vec<Node>,
     /// Per-variable bound data, parallel to `nodes`.
     var_data: Vec<VarData<'db>>,
-    /// Monotonically increasing counter — always equals `nodes.len()`.
-    next_var: u32,
-    /// The class view the lub of an unsolved variable's lower bounds reads
-    /// library classes through (ADR-0620).
+    /// The class view literal resolution reads library classes through.
     view: vlie_def::ClassViewKey<'db>,
 }
 
@@ -44,58 +37,60 @@ impl<'db> InferenceTable<'db> {
         InferenceTable {
             nodes: Vec::new(),
             var_data: Vec::new(),
-            next_var: 0,
             view,
         }
     }
 
     /// Allocate a fresh inference variable.
     pub(crate) fn fresh_var(&mut self) -> InferTy<'db> {
-        let id = InferenceVarId::new(self.next_var);
-        self.next_var += 1;
+        let index = u32::try_from(self.nodes.len()).unwrap_or(u32::MAX);
+        let id = InferenceVarId::new(index);
         self.nodes.push(Node::Root { rank: 0 });
         self.var_data.push(VarData::default());
         InferTy::Var(id)
     }
 
-    /// Find the representative root index for a variable, applying path compression.
+    /// Find the representative root index for a variable, applying path splitting.
     fn find_root(&mut self, mut idx: u32) -> u32 {
-        loop {
-            match self.nodes[idx as usize].clone() {
-                Node::Root { .. } => return idx,
-                Node::Child(parent) => {
+        for _ in 0..=self.nodes.len() {
+            match self.nodes.get(idx as usize).cloned() {
+                Some(Node::Root { .. }) | None => return idx,
+                Some(Node::Child(parent)) => {
                     // Path splitting: point directly to grandparent.
-                    let grandparent = match self.nodes[parent as usize].clone() {
-                        Node::Root { .. } => parent,
-                        Node::Child(g) => g,
+                    let grandparent = match self.nodes.get(parent as usize).cloned() {
+                        Some(Node::Child(g)) => g,
+                        _ => parent,
                     };
                     self.nodes[idx as usize] = Node::Child(grandparent);
                     idx = grandparent;
                 }
             }
         }
-    }
-
-    /// Find the representative `InferenceVarId` for a variable.
-    pub(crate) fn find(&mut self, id: InferenceVarId) -> InferenceVarId {
-        InferenceVarId::new(self.find_root(id.index()))
+        idx
     }
 
     /// Shallow-resolve an `InferTy`: follow the union-find to the representative,
-    /// then check for an equality constraint. Returns the most-resolved form
-    /// without recursing into type structure.
-    pub(crate) fn shallow_resolve(&mut self, ty: InferTy<'db>) -> InferTy<'db> {
-        match ty {
-            InferTy::Var(id) => {
-                let root = self.find(id);
-                if let Some(eq) = self.var_data[root.index() as usize].equal_to.clone() {
-                    self.shallow_resolve(eq)
-                } else {
-                    InferTy::Var(root)
+    /// then check for an equality constraint. Iterative and bounded by the
+    /// number of allocated variables so cyclic chains cannot overflow the stack.
+    pub(crate) fn shallow_resolve(&mut self, mut ty: InferTy<'db>) -> InferTy<'db> {
+        for _ in 0..=self.nodes.len() {
+            match ty {
+                InferTy::Var(id) => {
+                    let root = self.find_root(id.index());
+                    if let Some(eq) = self
+                        .var_data
+                        .get(root as usize)
+                        .and_then(|d| d.equal_to.clone())
+                    {
+                        ty = eq;
+                    } else {
+                        return InferTy::Var(InferenceVarId::new(root));
+                    }
                 }
+                other => return other,
             }
-            other => other,
         }
+        ty
     }
 
     /// Read-only resolution of `ty` to a concrete [`Type`], without path
@@ -147,8 +142,9 @@ impl<'db> InferenceTable<'db> {
     }
 
     /// Attempt to unify two `InferTy` values. Returns `true` on success,
-    /// `false` if the constraint is contradictory (two distinct concrete types).
-    pub(crate) fn unify(&mut self, a: InferTy<'db>, b: InferTy<'db>) -> bool {
+    /// `false` if the constraint is contradictory (two distinct concrete types
+    /// or a numeric literal paired with a non-matching concrete type).
+    pub(crate) fn unify(&mut self, db: &'db dyn Db, a: InferTy<'db>, b: InferTy<'db>) -> bool {
         let a = self.shallow_resolve(a);
         let b = self.shallow_resolve(b);
         match (a, b) {
@@ -159,53 +155,31 @@ impl<'db> InferenceTable<'db> {
                     return true;
                 }
                 // Union by rank.
-                let Node::Root { rank: rank_a } = self.nodes[ra as usize] else {
-                    unreachable!();
-                };
-                let Node::Root { rank: rank_b } = self.nodes[rb as usize] else {
-                    unreachable!();
+                let (Some(Node::Root { rank: rank_a }), Some(Node::Root { rank: rank_b })) = (
+                    self.nodes.get(ra as usize).cloned(),
+                    self.nodes.get(rb as usize).cloned(),
+                ) else {
+                    return false;
                 };
                 if rank_a >= rank_b {
                     self.nodes[rb as usize] = Node::Child(ra);
                     if rank_a == rank_b
                         && let Node::Root { ref mut rank } = self.nodes[ra as usize]
                     {
-                        *rank += 1;
-                    }
-                    // Merge bounds from rb into ra.
-                    let rb_data = self.var_data[rb as usize].clone();
-                    self.var_data[ra as usize]
-                        .lower_bounds
-                        .extend(rb_data.lower_bounds);
-                    self.var_data[ra as usize]
-                        .upper_bounds
-                        .extend(rb_data.upper_bounds);
-                    if self.var_data[ra as usize].equal_to.is_none() {
-                        self.var_data[ra as usize].equal_to = rb_data.equal_to;
+                        *rank = rank.saturating_add(1);
                     }
                 } else {
                     self.nodes[ra as usize] = Node::Child(rb);
-                    let ra_data = self.var_data[ra as usize].clone();
-                    self.var_data[rb as usize]
-                        .lower_bounds
-                        .extend(ra_data.lower_bounds);
-                    self.var_data[rb as usize]
-                        .upper_bounds
-                        .extend(ra_data.upper_bounds);
-                    if self.var_data[rb as usize].equal_to.is_none() {
-                        self.var_data[rb as usize].equal_to = ra_data.equal_to;
-                    }
                 }
                 true
             }
             (InferTy::Var(v), concrete) | (concrete, InferTy::Var(v)) => {
                 let root = self.find_root(v.index());
-                match self.var_data[root as usize].equal_to.clone() {
-                    None => {
-                        self.var_data[root as usize].equal_to = Some(concrete);
-                        true
-                    }
-                    Some(existing) => existing == concrete,
+                if let Some(data) = self.var_data.get_mut(root as usize) {
+                    data.equal_to = Some(concrete);
+                    true
+                } else {
+                    false
                 }
             }
             (InferTy::IntLiteral, InferTy::IntLiteral)
@@ -213,42 +187,39 @@ impl<'db> InferenceTable<'db> {
             | (InferTy::FloatLiteral, InferTy::FloatLiteral)
             | (InferTy::DoubleLiteral, InferTy::DoubleLiteral) => true,
             (InferTy::Resolved(ta), InferTy::Resolved(tb)) => ta == tb,
-            // A numeric literal is compatible with any resolved integral/
-            // floating type — narrowed/widened to it by `resolve_completely`.
-            (InferTy::IntLiteral | InferTy::LongLiteral, InferTy::Resolved(_))
-            | (InferTy::Resolved(_), InferTy::IntLiteral | InferTy::LongLiteral)
-            | (InferTy::FloatLiteral | InferTy::DoubleLiteral, InferTy::Resolved(_))
-            | (InferTy::Resolved(_), InferTy::FloatLiteral | InferTy::DoubleLiteral) => true,
+            // A numeric literal unifies only with a resolved type of the
+            // matching numeric family — narrowed/widened by `resolve_completely`.
+            (InferTy::IntLiteral | InferTy::LongLiteral, InferTy::Resolved(t))
+            | (InferTy::Resolved(t), InferTy::IntLiteral | InferTy::LongLiteral) => {
+                is_integral_type(t, db)
+            }
+            (InferTy::FloatLiteral | InferTy::DoubleLiteral, InferTy::Resolved(t))
+            | (InferTy::Resolved(t), InferTy::FloatLiteral | InferTy::DoubleLiteral) => {
+                is_floating_type(t, db)
+            }
             _ => false,
         }
     }
 
     /// Whether `ty` resolves (after following union-find and any equality
-    /// constraint) to a variable that carries no information at all — no
-    /// equality constraint, no lower bound, no upper bound. A variable in this
-    /// state never unified with anything and never received a constraint from
-    /// an argument or expected type, so `resolve_completely` would fall back to
-    /// bare `TypeKind::Error` for it. A non-`Var` (already-resolved) `InferTy`
-    /// is never "unconstrained" in this sense.
+    /// constraint) to a variable that carries no information at all. A variable
+    /// in this state never unified with anything, so `resolve_completely` would
+    /// fall back to bare `TypeKind::Error` (`REQ-2204`). A non-`Var`
+    /// (already-resolved) `InferTy` is never unconstrained in this sense.
     pub(crate) fn is_wholly_unconstrained(&mut self, ty: &InferTy<'db>) -> bool {
         match self.shallow_resolve(ty.clone()) {
             InferTy::Var(id) => {
                 let root = self.find_root(id.index());
-                let data = &self.var_data[root as usize];
-                data.equal_to.is_none()
-                    && data.lower_bounds.is_empty()
-                    && data.upper_bounds.is_empty()
+                self.var_data
+                    .get(root as usize)
+                    .is_some_and(|data| data.equal_to.is_none())
             }
             _ => false,
         }
     }
 
     /// Fully resolve an `InferTy` to a concrete `Type`, applying defaults for
-    /// unsolved literals and collapsing unsolved variables to `Error`.
-    ///
-    /// Error recovery: if a `Var` is unsolved but has lower bounds, use the
-    /// LUB of those bounds rather than `Error`. This avoids cascading errors
-    /// when one inference site fails to propagate a type to another.
+    /// unsolved literals and collapsing unsolved variables to `Error` (`REQ-2204`).
     ///
     /// `expected` is consulted for `IntLiteral`/`DoubleLiteral` (JLS §5.2
     /// constant narrowing/widening); `LongLiteral`/`FloatLiteral` always
@@ -261,27 +232,7 @@ impl<'db> InferenceTable<'db> {
     ) -> Type<'db> {
         match self.shallow_resolve(ty) {
             InferTy::Resolved(t) => t,
-            InferTy::Var(id) => {
-                // Error recovery: try lower bounds before falling back to Error.
-                let root = self.find_root(id.index());
-                let bounds = self.var_data[root as usize].lower_bounds.clone();
-                if bounds.is_empty() {
-                    return Type::new_error(db);
-                }
-                // LUB of all lower bounds.
-                let mut result = Type::new_error(db);
-                for bound in bounds {
-                    let bound_ty = self.resolve_completely(bound, None, db);
-                    if matches!(result.kind(db), vlie_types::TypeKind::Error) {
-                        result = bound_ty;
-                    } else {
-                        let mut checker =
-                            crate::subtype_checker::SubtypeChecker::new(db, self.view);
-                        result = checker.common_supertype(result, bound_ty);
-                    }
-                }
-                result
-            }
+            InferTy::Var(_) => Type::new_error(db),
             InferTy::IntLiteral => {
                 if let Some(InferTy::Resolved(t)) = expected
                     && is_integral_type(*t, db)
@@ -352,10 +303,11 @@ mod tests {
 
     #[test]
     fn unify_two_vars() {
+        let db = db();
         let mut table = InferenceTable::new(vlie_def::ClassViewKey::POOL);
         let a = table.fresh_var();
         let b = table.fresh_var();
-        assert!(table.unify(a.clone(), b.clone()));
+        assert!(table.unify(db.db(), a.clone(), b.clone()));
         let ra = table.shallow_resolve(a);
         let rb = table.shallow_resolve(b);
         assert_eq!(ra, rb);
@@ -367,7 +319,7 @@ mod tests {
         let mut table = InferenceTable::new(vlie_def::ClassViewKey::POOL);
         let v = table.fresh_var();
         let int = InferTy::Resolved(Type::new_primitive(db.db(), PrimitiveType::Int));
-        assert!(table.unify(v.clone(), int.clone()));
+        assert!(table.unify(db.db(), v.clone(), int.clone()));
         assert_eq!(table.shallow_resolve(v), int);
     }
 
@@ -378,8 +330,49 @@ mod tests {
         let v = table.fresh_var();
         let int = InferTy::Resolved(Type::new_primitive(db.db(), PrimitiveType::Int));
         let bool_ty = InferTy::Resolved(Type::new_primitive(db.db(), PrimitiveType::Boolean));
-        assert!(table.unify(v.clone(), int));
-        assert!(!table.unify(v, bool_ty));
+        assert!(table.unify(db.db(), v.clone(), int));
+        assert!(!table.unify(db.db(), v, bool_ty));
+    }
+
+    #[test]
+    fn unify_rejects_numeric_literal_with_non_matching_type() {
+        let db = db();
+        let mut table = InferenceTable::new(vlie_def::ClassViewKey::POOL);
+        let bool_ty = InferTy::Resolved(Type::new_primitive(db.db(), PrimitiveType::Boolean));
+        let double_ty = InferTy::Resolved(Type::new_primitive(db.db(), PrimitiveType::Double));
+        let byte_ty = InferTy::Resolved(Type::new_primitive(db.db(), PrimitiveType::Byte));
+        assert!(!table.unify(db.db(), InferTy::IntLiteral, bool_ty.clone()));
+        assert!(!table.unify(db.db(), InferTy::IntLiteral, double_ty.clone()));
+        assert!(!table.unify(db.db(), InferTy::DoubleLiteral, bool_ty));
+        assert!(!table.unify(db.db(), InferTy::DoubleLiteral, byte_ty.clone()));
+        assert!(table.unify(db.db(), InferTy::IntLiteral, byte_ty));
+        assert!(table.unify(db.db(), InferTy::DoubleLiteral, double_ty));
+    }
+
+    #[test]
+    fn peek_resolved_and_unconstrained_follow_union_find_chains() {
+        let db = db();
+        let mut table = InferenceTable::new(vlie_def::ClassViewKey::POOL);
+        let a = table.fresh_var();
+        let b = table.fresh_var();
+        let c = table.fresh_var();
+        assert!(table.is_wholly_unconstrained(&a));
+        assert!(table.unify(db.db(), a.clone(), b.clone()));
+        assert!(table.unify(db.db(), b.clone(), c.clone()));
+        assert!(table.is_wholly_unconstrained(&a));
+        assert_eq!(table.peek_resolved(&a, db.db()), None);
+        let long_ty = Type::new_primitive(db.db(), PrimitiveType::Long);
+        assert!(table.unify(db.db(), c, InferTy::Resolved(long_ty)));
+        assert!(!table.is_wholly_unconstrained(&a));
+        assert_eq!(table.peek_resolved(&a, db.db()), Some(long_ty));
+        assert_eq!(
+            table.resolve_completely(
+                InferTy::IntLiteral,
+                Some(&InferTy::Resolved(long_ty)),
+                db.db()
+            ),
+            long_ty
+        );
     }
 
     #[test]
@@ -437,7 +430,7 @@ mod tests {
         let mut table = InferenceTable::new(vlie_def::ClassViewKey::POOL);
         let v = table.fresh_var();
         let nullable = InferTy::Resolved(Type::null_type(db.db()));
-        assert!(table.unify(v.clone(), nullable.clone()));
+        assert!(table.unify(db.db(), v.clone(), nullable.clone()));
         assert_eq!(table.shallow_resolve(v), nullable);
     }
 }

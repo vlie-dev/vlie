@@ -17,5 +17,5 @@ fun typed(x: Int) {
 ## Diagnostics
   (count: 3)
 K02026    KVariableWithNoTypeNoInitializer     A 'val' or 'var' needs either a declared type or an initializer. Add ': Type' or '= value'.  4:11..4:30    "val y by lazy { x }"
-K22005    KDestructuringInWhenSubject          Declare the 'when' subject as a simple 'val' with an initializer.  4:11..4:30    "val y by lazy { x }"
-K22005    KDestructuringInWhenSubject          Declare the 'when' subject as a simple 'val' with an initializer.  11:11..11:35  "val y: Int by lazy { x }"
+K22005    KIllegalDeclarationInWhenSubject     The subject of a 'when' can only declare one named 'val' with an '=' initializer. Declare it that way, or move the declaration before the 'when'.  4:17..4:30    "by lazy { x }"
+K22005    KIllegalDeclarationInWhenSubject     The subject of a 'when' can only declare one named 'val' with an '=' initializer. Declare it that way, or move the declaration before the 'when'.  11:22..11:35  "by lazy { x }"

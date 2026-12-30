@@ -77,7 +77,10 @@ pub(crate) fn check_hir(project: &CorpusProject) -> HirCheckResult {
                 let func = vlie_hir::FunctionLoc::of_member(&*db, *file_id, item_loc, *member_idx);
                 let result = vlie_hir::function_body(&*db, func);
                 let missing = count_unwrapped_hir_missing(&result.body, &result.source_map);
-                let diags: Vec<Diagnostic> = result.source_map.diagnostics.clone();
+                let diags: Vec<Diagnostic> = result
+                    .source_map
+                    .diagnostics_at(vlie_hir::body_base_offset(&*db, func))
+                    .collect();
                 let violations = vlie_hir::validate_body(&result.body);
                 (missing, diags, violations)
             }) {
@@ -191,10 +194,7 @@ fn count_unwrapped_hir_missing(
     body.exprs
         .iter()
         .filter(|(id, expr)| {
-            is_unwrapped_missing(
-                expr,
-                source_map.expr_map_back.get(*id).and_then(Option::as_ref),
-            )
+            is_unwrapped_missing(expr, source_map.expr_source(*id).and_then(Option::as_ref))
         })
         .count()
 }
@@ -204,7 +204,7 @@ pub(crate) fn is_unwrapped_missing(
     ptr: Option<&vlie_hir::CstPtr>,
 ) -> bool {
     matches!(expr, vlie_hir::Expr::Missing)
-        && !matches!(ptr, Some(ptr) if ptr.kind == SyntaxKind::ERROR)
+        && !matches!(ptr, Some(ptr) if ptr.kind() == SyntaxKind::ERROR)
 }
 
 #[cfg(test)]
@@ -214,7 +214,7 @@ mod tests {
     use vlie_common::{Language, SyntaxKind};
 
     fn ptr(kind: SyntaxKind) -> vlie_hir::CstPtr {
-        vlie_hir::CstPtr::new(rowan::TextRange::new(0.into(), 1.into()), kind)
+        vlie_hir::CstPtr::from_file_range(rowan::TextRange::new(0.into(), 1.into()), kind, 0.into())
     }
 
     #[test]
@@ -286,16 +286,10 @@ mod tests {
             .exprs
             .iter()
             .filter(|(_, expr)| matches!(expr, vlie_hir::Expr::Missing))
-            .map(|(id, _)| {
-                result
-                    .source_map
-                    .expr_map_back
-                    .get(id)
-                    .and_then(Option::as_ref)
-            })
+            .map(|(id, _)| result.source_map.expr_source(id).and_then(Option::as_ref))
             .collect();
         assert_eq!(missing_ptrs.len(), 1);
-        assert_eq!(missing_ptrs[0].map(|p| p.kind), Some(SyntaxKind::ERROR));
+        assert_eq!(missing_ptrs[0].map(|p| p.kind()), Some(SyntaxKind::ERROR));
     }
 
     #[test]

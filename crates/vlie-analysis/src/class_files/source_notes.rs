@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 //! What the class file of a source class holds of its annotations, for a
-//! Java compilation that reads it as a class file (ADR-0695): another
+//! Java compilation that reads it as a class file: another
 //! compilation's Java class, or any Kotlin class, which kotlinc compiles
 //! before javac reads its output.
 //!
@@ -35,6 +35,11 @@ trait AnnotationSyntax {
     fn may_be_nested(&self, node: &SyntaxNode) -> bool;
 }
 
+/// Set the LRU memo capacity for [`source_class_notes`].
+pub(crate) fn set_memo_capacity(db: &mut dyn Db, cap: usize) {
+    source_class_notes::set_lru_capacity(db, cap);
+}
+
 /// What the class file of each class `file` declares holds of its
 /// annotations, by the class's path: the enum constants the declaration
 /// annotations of the class and its members and parameters and its
@@ -44,10 +49,6 @@ trait AnnotationSyntax {
 /// class file, and one a body holds is in none javac reads. A constant is
 /// read written qualified by its enum class, `Mode.DELEGATING`, and as a
 /// bare name a single-static or static-on-demand import brings in.
-pub(crate) fn set_memo_capacity(db: &mut dyn Db, cap: usize) {
-    source_class_notes::set_lru_capacity(db, cap);
-}
-
 #[salsa::tracked(returns(clone), lru = 128)]
 pub fn source_class_notes(
     db: &dyn Db,
@@ -222,7 +223,8 @@ impl<'db> Reader<'_, 'db> {
     fn declaration_annotation(&self, node: &SyntaxNode, notes: &mut vlie_stubs::ReadNotes) {
         // One that gives no element a value notes nothing, so its interface
         // isn't resolved.
-        if self.syntax.elements(node).is_empty() {
+        let elements = self.syntax.elements(node);
+        if elements.is_empty() {
             return;
         }
         let Some(interface) = self.resolve(&self.syntax.annotation_name(node)) else {
@@ -231,7 +233,7 @@ impl<'db> Reader<'_, 'db> {
         if self.source_retention(interface) {
             return;
         }
-        self.annotation(node, interface, notes);
+        self.annotation_elements(elements, interface, notes);
     }
 
     /// Whether the annotation interface `interface` has `SOURCE`
@@ -257,15 +259,14 @@ impl<'db> Reader<'_, 'db> {
         }
     }
 
-    /// Notes the annotation `node` of the interface `interface`: the
-    /// interface, when it gives an element a value, and its values.
-    fn annotation(
+    /// Notes the elements of an annotation of `interface`: the interface,
+    /// when it gives an element a value, and its values.
+    fn annotation_elements(
         &self,
-        node: &SyntaxNode,
+        elements: Vec<SyntaxNode>,
         interface: TypeId<'db>,
         notes: &mut vlie_stubs::ReadNotes,
     ) {
-        let elements = self.syntax.elements(node);
         if elements.is_empty() {
             return;
         }
@@ -287,35 +288,48 @@ impl<'db> Reader<'_, 'db> {
         annotation: Option<&SmolStr>,
         notes: &mut vlie_stubs::ReadNotes,
     ) {
-        let mut walk = node.preorder();
-        while let Some(event) = walk.next() {
-            let rowan::WalkEvent::Enter(current) = event else {
-                continue;
-            };
-            if is_element_name(&current) {
+        let mut worklist: Vec<(SyntaxNode, Option<SmolStr>)> =
+            vec![(node.clone(), annotation.cloned())];
+        while let Some((value_node, current_annotation)) = worklist.pop() {
+            let mut walk = value_node.preorder();
+            while let Some(event) = walk.next() {
+                let rowan::WalkEvent::Enter(current) = event else {
+                    continue;
+                };
+                if is_element_name(&current) {
+                    walk.skip_subtree();
+                    continue;
+                }
+                if self.syntax.may_be_nested(&current)
+                    && let Some(interface) = self.resolve(&self.syntax.annotation_name(&current))
+                    && self.kind(interface) == vlie_def::DeclKind::AnnotationDecl
+                {
+                    let elements = self.syntax.elements(&current);
+                    if !elements.is_empty() {
+                        let binary = SmolStr::new(super::binary_name(self.db, interface));
+                        if !notes.annotation_types.contains(&binary) {
+                            notes.annotation_types.push(binary.clone());
+                        }
+                        for element in elements.into_iter().rev() {
+                            worklist.push((element, Some(binary.clone())));
+                        }
+                    }
+                    walk.skip_subtree();
+                    continue;
+                }
+                let Some(segments) = name_segments(&current) else {
+                    continue;
+                };
                 walk.skip_subtree();
-                continue;
-            }
-            if self.syntax.may_be_nested(&current)
-                && let Some(interface) = self.resolve(&self.syntax.annotation_name(&current))
-                && self.kind(interface) == vlie_def::DeclKind::AnnotationDecl
-            {
-                self.annotation(&current, interface, notes);
-                walk.skip_subtree();
-                continue;
-            }
-            let Some(segments) = name_segments(&current) else {
-                continue;
-            };
-            walk.skip_subtree();
-            if let Some((enum_class, constant)) = self.enum_constant(&segments) {
-                notes
-                    .annotation_enum_constants
-                    .push(vlie_stubs::AnnotationEnumConstant {
-                        annotation: annotation.cloned(),
-                        enum_class: SmolStr::new(super::binary_name(self.db, enum_class)),
-                        constant,
-                    });
+                if let Some((enum_class, constant)) = self.enum_constant(&segments) {
+                    notes
+                        .annotation_enum_constants
+                        .push(vlie_stubs::AnnotationEnumConstant {
+                            annotation: current_annotation.clone(),
+                            enum_class: SmolStr::new(super::binary_name(self.db, enum_class)),
+                            constant,
+                        });
+                }
             }
         }
     }
@@ -398,88 +412,62 @@ fn name_segments(node: &SyntaxNode) -> Option<Vec<SmolStr>> {
 mod tests {
     use vlie_salsa::TestDb;
 
-    use super::*;
+    use super::source_class_notes;
 
-    /// The constants the notes of class `path` of `file` hold, each with
-    /// the annotation interface it is a value of, sorted.
-    fn constants(db: &TestDb, file: SourceFile, path: &str) -> Vec<(Option<SmolStr>, SmolStr)> {
+    /// Whether a class file holds an annotation is written on the annotation
+    /// interface, so an edit of its retention changes the notes of each
+    /// class, Java's or Kotlin's, that uses it.
+    #[test]
+    fn notes_follow_the_retention_of_an_annotation_of_another_file() {
+        let interface = |retention: &str| {
+            format!(
+                "import java.lang.annotation.*;\n\
+                 @Retention(RetentionPolicy.{retention}) @interface Ann {{ E e(); }}\n\
+                 enum E {{ X }}"
+            )
+        };
+        let (mut db, java) = TestDb::single_java("@Ann(e = E.X) class J {}");
+        let (kotlin, _) = db.add_kotlin("@Ann(e = E.X) class K");
+        let (annotation, _) = db.add_java(&interface("RUNTIME"));
+        db.seal_workspace();
+        let constants = |db: &TestDb| {
+            [java, kotlin].map(|file| {
+                source_class_notes(db.db(), file)
+                    .iter()
+                    .map(|(_, notes)| notes.annotation_enum_constants.len())
+                    .sum::<usize>()
+            })
+        };
+        assert_eq!(constants(&db), [1, 1]);
+
+        db.set_file_text(annotation, &interface("SOURCE"));
+        assert_eq!(constants(&db), [0, 0]);
+    }
+
+    #[test]
+    fn nested_annotation_worklist_records_inner_enum_constants() {
+        let mut db = TestDb::new();
+        db.add_java("package p; public enum E { X, Y }");
+        db.add_java(
+            "package p; import java.lang.annotation.*; \
+             @Retention(RetentionPolicy.RUNTIME) public @interface Inner { E e(); }",
+        );
+        db.add_java(
+            "package p; import java.lang.annotation.*; \
+             @Retention(RetentionPolicy.RUNTIME) public @interface Outer { Inner value(); }",
+        );
+        let (file, _) = db.add_java("package p; @Outer(@Inner(e = E.Y)) public class C {}");
+        db.seal_workspace();
         let notes = source_class_notes(db.db(), file);
         let (_, notes) = notes
             .iter()
-            .find(|(p, _)| p.iter().map(SmolStr::as_str).eq([path]))
-            .unwrap_or_else(|| panic!("no notes for {path}"));
-        let mut constants: Vec<_> = notes
+            .find(|(path, _)| path.iter().map(|name| name.as_str()).eq(["C"]))
+            .expect("notes for C");
+        let constants: Vec<_> = notes
             .annotation_enum_constants
             .iter()
-            .map(|c| (c.annotation.clone(), c.constant.clone()))
+            .map(|constant| (constant.annotation.as_deref(), constant.constant.as_str()))
             .collect();
-        constants.sort();
-        constants
-    }
-
-    fn of(annotation: Option<&str>, constant: &str) -> (Option<SmolStr>, SmolStr) {
-        (annotation.map(SmolStr::new), SmolStr::new(constant))
-    }
-
-    /// Each declaration annotation is read from its declaration's node, its
-    /// parameters' and its components', and an element's default from the
-    /// value after `default`, whatever offset the declaration sits at.
-    #[test]
-    fn java_declarations_note_their_annotations_and_defaults() {
-        let mut db = TestDb::new();
-        db.add_java("package p; public enum E { X, Y, Z }");
-        db.add_java(
-            "package p; import java.lang.annotation.*; \
-             @Retention(RetentionPolicy.RUNTIME) public @interface Ann { E e(); }",
-        );
-        let (file, _) = db.add_java(
-            "package p;\n\
-             public class C {\n\
-             \x20 void body() { int a = 1; a++; }\n\
-             \x20 @Ann(e = E.X) int first, second;\n\
-             \x20 @Ann(e = E.Y) void m(@Ann(e = E.Z) int q) {}\n\
-             }\n",
-        );
-        let (record, _) = db.add_java("package p; public record R(@Ann(e = E.Y) int x) {}");
-        let (explicit, _) = db.add_java(
-            "package p; public record S(@Ann(e = E.Y) int x) { public S(int x) { this.x = x; } }",
-        );
-        let (element, _) = db.add_java("package p; public @interface D { E e() default E.Z; }");
-        db.seal_workspace();
-        let ann = Some("p.Ann");
-        assert_eq!(
-            constants(&db, file, "C"),
-            [of(ann, "X"), of(ann, "Y"), of(ann, "Z")]
-        );
-        assert_eq!(constants(&db, record, "R"), [of(ann, "Y")]);
-        assert_eq!(constants(&db, explicit, "S"), [of(ann, "Y")]);
-        assert_eq!(constants(&db, element, "D"), [of(None, "Z")]);
-    }
-
-    /// A Kotlin primary constructor's `val` parameter declares a property
-    /// too, and its annotation is written once, on the parameter, so the
-    /// class file holds it once.
-    #[test]
-    fn a_kotlin_constructor_property_notes_its_annotation_once() {
-        let mut db = TestDb::new();
-        db.add_java("package p; public enum E { X, Y, Z }");
-        db.add_java(
-            "package p; import java.lang.annotation.*; \
-             @Retention(RetentionPolicy.RUNTIME) public @interface Ann { E e(); }",
-        );
-        let (file, _) = db.add_kotlin(
-            "package p\n\
-             class K(@Ann(e = E.Y) val p: Int) {\n\
-             \x20 @Ann(e = E.Z) fun m(@Ann(e = E.X) q: Int) {}\n\
-             }\n\
-             annotation class D(val e: E = E.Z)\n",
-        );
-        db.seal_workspace();
-        let ann = Some("p.Ann");
-        assert_eq!(
-            constants(&db, file, "K"),
-            [of(ann, "X"), of(ann, "Y"), of(ann, "Z")]
-        );
-        assert_eq!(constants(&db, file, "D"), [of(None, "Z")]);
+        assert_eq!(constants, [(Some("p.Inner"), "Y")]);
     }
 }

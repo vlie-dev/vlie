@@ -1,0 +1,69 @@
+## Source
+//! cst: both
+class Foo { init { println("init") } }
+
+## CST Full
+KT_SOURCE_FILE
+  KT_CLASS_DECL
+    KT_CLASS_KW "class"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "Foo"
+    KT_CLASS_BODY
+      WHITESPACE " "
+      L_BRACE "{"
+      KT_INIT_BLOCK
+        WHITESPACE " "
+        IDENT "init"
+        KT_BLOCK
+          WHITESPACE " "
+          L_BRACE "{"
+          KT_CALL_EXPR
+            KT_NAME_EXPR
+              KT_NAME_REF
+                WHITESPACE " "
+                IDENT "println"
+            KT_VALUE_ARG_LIST
+              L_PAREN "("
+              KT_VALUE_ARG
+                KT_STRING_TEMPLATE_EXPR
+                  STRING_TEMPLATE_START "\""
+                  STRING_TEMPLATE_PART "init"
+                  STRING_TEMPLATE_END "\""
+              R_PAREN ")"
+          WHITESPACE " "
+          R_BRACE "}"
+      WHITESPACE " "
+      R_BRACE "}"
+
+## CST Full diagnostics (count: 0)
+
+## CST Diet
+KT_SOURCE_FILE
+  KT_CLASS_DECL
+    KT_CLASS_KW "class"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "Foo"
+    KT_CLASS_BODY
+      WHITESPACE " "
+      L_BRACE "{"
+      KT_INIT_BLOCK
+        WHITESPACE " "
+        IDENT "init"
+        BLOCK_STUB
+          WHITESPACE " "
+          L_BRACE "{"
+          WHITESPACE " "
+          IDENT "println"
+          L_PAREN "("
+          STRING_TEMPLATE_START "\""
+          STRING_TEMPLATE_PART "init"
+          STRING_TEMPLATE_END "\""
+          R_PAREN ")"
+          WHITESPACE " "
+          R_BRACE "}"
+      WHITESPACE " "
+      R_BRACE "}"
+
+## CST Diet diagnostics (count: 0)

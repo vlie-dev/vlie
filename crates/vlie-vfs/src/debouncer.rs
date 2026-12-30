@@ -176,29 +176,75 @@ impl DiskBatch {
     }
 }
 
-/// Collapse `events` to one event per path, in the order each path first
-/// arrived. The last kind wins, except that a `Modified` after a `Created`
-/// keeps `Created`, so a file created and then written is interned.
-///
-/// A path deleted and created again in one batch ends `Created`; the
-/// consumer tells a replacement from an addition by whether the file was
-/// in the workspace before the batch.
-pub fn coalesce(events: Vec<RawFileEvent>) -> Vec<RawFileEvent> {
-    let mut by_path: FxHashMap<PathBuf, usize> =
-        FxHashMap::with_capacity_and_hasher(events.len(), Default::default());
-    let mut out: Vec<RawFileEvent> = Vec::with_capacity(events.len());
-    for event in events {
-        if let Some(&idx) = by_path.get(&event.path) {
-            let existing = &mut out[idx];
+/// Events coalesced incrementally, with constant-time expected lookup by
+/// path and first-arrival ordering.
+#[derive(Debug, Default)]
+pub struct CoalescedEvents {
+    by_path: FxHashMap<PathBuf, usize>,
+    events: Vec<RawFileEvent>,
+}
+
+impl CoalescedEvents {
+    fn with_capacity(capacity: usize) -> Self {
+        Self {
+            by_path: FxHashMap::with_capacity_and_hasher(capacity, Default::default()),
+            events: Vec::with_capacity(capacity),
+        }
+    }
+
+    /// Keep a single event per path, updating its kind in arrival order.
+    /// The last kind wins, except that a `Modified` after a `Created`
+    /// keeps `Created`, so a file created and then written is interned.
+    pub fn push(&mut self, event: RawFileEvent) {
+        if let Some(&idx) = self.by_path.get(&event.path) {
+            let existing = &mut self.events[idx];
             if !(existing.kind == ChangeKind::Created && event.kind == ChangeKind::Modified) {
                 existing.kind = event.kind;
             }
         } else {
-            by_path.insert(event.path.clone(), out.len());
-            out.push(event);
+            self.by_path.insert(event.path.clone(), self.events.len());
+            self.events.push(event);
         }
     }
-    out
+
+    /// Number of distinct paths.
+    pub fn len(&self) -> usize {
+        self.events.len()
+    }
+
+    /// Whether there are any retained events.
+    pub fn is_empty(&self) -> bool {
+        self.events.is_empty()
+    }
+
+    /// The retained events in first-arrival order.
+    pub fn events(&self) -> &[RawFileEvent] {
+        &self.events
+    }
+
+    /// Empty the buffer and return the events in first-arrival order.
+    pub fn take(&mut self) -> Vec<RawFileEvent> {
+        self.by_path.clear();
+        std::mem::take(&mut self.events)
+    }
+
+    /// Discard all retained events.
+    pub fn clear(&mut self) {
+        self.by_path.clear();
+        self.events.clear();
+    }
+}
+
+/// Collapse `events` to one event per path, in the order each path first
+/// arrived. A path deleted and created again in one batch ends `Created`;
+/// the consumer tells a replacement from an addition by whether the file
+/// was in the workspace before the batch.
+pub fn coalesce(events: Vec<RawFileEvent>) -> Vec<RawFileEvent> {
+    let mut coalesced = CoalescedEvents::with_capacity(events.len());
+    for event in events {
+        coalesced.push(event);
+    }
+    coalesced.take()
 }
 
 /// Spawn a thread that gathers the events of `rx` into batches under

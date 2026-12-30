@@ -1,0 +1,17 @@
+## Source
+//! verdict: kotlinc 2.4.20 reject h=c8b17861e6a5485c CYCLIC_GENERIC_UPPER_BOUND@8:6 ONLY_ONE_CLASS_BOUND_ALLOWED@9:44 BOUNDS_NOT_ALLOWED_IF_BOUNDED_BY_TYPE_PARAMETER@10:42
+//! varies: type-use annotations on cyclic sibling and conflicting class bounds
+@Target(AnnotationTarget.TYPE)
+annotation class A
+
+open class First
+open class Second
+fun <T> cycle() where T : @A T = Unit //~ K09009
+fun <T> conflict() where T : @A First, T : @A Second = Unit //~ K09008
+fun <T, U : @A T> additional() where U : First = Unit //~ K09011
+
+## Diagnostics
+  (count: 3)
+K09009    KCyclicUpperBound                    Type parameter 'T' has a cyclic upper bound through 'T'. Break the cyclic bound chain.  8:6..8:7      "T"
+K09008    KConflictingUpperBounds              Upper bounds 'First' and 'Second' cannot be satisfied simultaneously: a type parameter can have at most one class bound. Use compatible bounds.  9:6..9:7      "T"
+K09011    KBoundedByTypeParameterWithAdditionalBounds  Type parameter 'U' is already bounded by type parameter 'T' and cannot declare additional bounds. Remove the extra bounds.  10:9..10:10   "U"

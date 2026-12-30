@@ -76,11 +76,7 @@ struct Pass<'a, 'db> {
 impl<'db> Pass<'_, 'db> {
     /// The diagnostic for `sig`, if it names no type.
     fn report(&self, sig: &BodyClassSignatureType, out: &mut Vec<Diagnostic>) {
-        let Some(names) = written_names(&sig.type_ref) else {
-            return;
-        };
-        // The written names and the type's segments disagree only where the
-        // CST nests a qualifier with type arguments, which isn't read.
+        let names: Vec<&str> = sig.names.iter().map(SmolStr::as_str).collect();
         if names.len() != sig.segments.len() || sig.dots.len() + 1 != names.len() {
             return;
         }

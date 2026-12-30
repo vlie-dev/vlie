@@ -26,7 +26,7 @@ impl HirFileCheck for AnonymousConstructorDeprecationCheck {
         "AnonymousConstructorDeprecationCheck"
     }
 
-    fn kinds(&self) -> &'static [DiagnosticKind] {
+    fn codes(&self) -> &'static [DiagnosticKind] {
         &[
             DiagnosticKind::ForRemovalApiUse,
             DiagnosticKind::DeprecatedApiUse,

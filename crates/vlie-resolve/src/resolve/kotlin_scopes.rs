@@ -14,9 +14,11 @@ use vlie_salsa::{Db, FileId, Language, TypeId};
 use crate::import_map::FileImportMap;
 use crate::types::{Namespace, ResolvedName, StarImport, StarImportSource};
 
-use super::{
-    is_kotlin_callable_available_at, is_method_member, is_resolved_name_visible,
-    is_static_imported_member, members_over_type_closure_impl, shared,
+use super::is_kotlin_callable_available_at;
+use super::member_closure::members_over_type_closure_impl;
+use super::shared;
+use super::visibility::{
+    is_method_member, is_resolved_name_visible, is_static_imported_member, visible_by_origin,
 };
 
 type Names<'db> = SmallVec<[ResolvedName<'db>; 1]>;
@@ -53,7 +55,8 @@ impl<'db> KotlinScopes<'_, 'db> {
         name: &str,
         keep: &dyn Fn(Names<'db>) -> Names<'db>,
     ) -> Names<'db> {
-        let (written, implicit) = self.map.on_demand.split_at(self.map.first_implicit);
+        let split = self.map.first_implicit.min(self.map.on_demand.len());
+        let (written, implicit) = self.map.on_demand.split_at(split);
         let implicit = if self.default_imports { implicit } else { &[] };
         let own = || self.package(name);
         let named = || self.default_named(name);
@@ -174,40 +177,50 @@ impl<'db> KotlinScopes<'_, 'db> {
                 // a Java class's static members, and nothing that takes an
                 // instance.
                 StarImportSource::Type(class) | StarImportSource::Static(class) => {
-                    let members = members_over_type_closure_impl(
-                        self.db,
-                        *class,
-                        name,
-                        self.from_file,
-                        self.enforce_visibility,
-                    );
-                    for member in members {
-                        if matches!(member, ResolvedName::Type(_)) {
-                            level.class.get_or_insert(member);
-                        } else if is_static_imported_member(self.db, self.from_file, &member)
-                            && is_kotlin_callable_available_at(
-                                self.db,
-                                &member,
-                                self.from_file,
-                                self.use_site,
-                            )
-                        {
-                            level.values.push(member);
+                    if self.ns != Namespace::Type {
+                        let members = members_over_type_closure_impl(
+                            self.db,
+                            *class,
+                            name,
+                            self.from_file,
+                            self.enforce_visibility,
+                        );
+                        for member in members {
+                            if is_static_imported_member(self.db, self.from_file, &member)
+                                && is_kotlin_callable_available_at(
+                                    self.db,
+                                    &member,
+                                    self.from_file,
+                                    self.use_site,
+                                )
+                            {
+                                level.values.push(member);
+                            }
                         }
                     }
-                    let view = vlie_def::ClassViewKey::of_file(self.db, self.from_file);
                     if self.ns != Namespace::Value && level.class.is_none() {
+                        let view = vlie_def::ClassViewKey::of_file(self.db, self.from_file);
                         level.class =
                             vlie_def::declared_nested_type_id_in(self.db, view, *class, name)
                                 .map(ResolvedName::Type)
-                                .filter(|class| self.is_visible(class));
-                    }
-                    if self.ns != Namespace::Value
-                        && level.class.is_none()
-                        && let Some(alias) =
-                            vlie_def::declared_type_alias(self.db, view, *class, name)
-                    {
-                        level.class = self.class_of_alias(alias);
+                                .filter(|nested| self.is_visible(nested));
+                        if level.class.is_none()
+                            && let Some(alias) =
+                                vlie_def::declared_type_alias(self.db, view, *class, name)
+                            && (!self.enforce_visibility
+                                || vlie_def::type_alias_decl(self.db, self.from_file, alias)
+                                    .is_none_or(|decl| {
+                                        visible_by_origin(
+                                            self.db,
+                                            *class,
+                                            decl.visibility,
+                                            self.from_file,
+                                            self.from_package,
+                                        )
+                                    }))
+                        {
+                            level.class = self.class_of_alias(alias);
+                        }
                     }
                 }
             }
@@ -348,7 +361,7 @@ pub(super) fn aliased_class<'db>(
 
 /// A resolution to a member of a Kotlin source facade, in the form the rest
 /// of resolution reads: a function as [`ResolvedName::TopLevelFn`], since a
-/// top-level function has no class item to read it from (ADR-0453).
+/// top-level function has no class item to read it from.
 pub(super) fn source_facade_member_as_name<'db>(
     db: &'db dyn Db,
     name: ResolvedName<'db>,
@@ -396,8 +409,11 @@ pub(super) fn own_file_top_level_names<'db>(
         return;
     };
     let script = sf.language(db) == Language::KotlinScript;
+    let mut facade: Option<Option<TypeId<'db>>> = None;
     for (idx, item) in item_tree(db, sf).items.iter().enumerate() {
-        let item_index = idx as u32;
+        let Ok(item_index) = u32::try_from(idx) else {
+            break;
+        };
         match item {
             Item::Function(f) => {
                 visit(
@@ -408,7 +424,9 @@ pub(super) fn own_file_top_level_names<'db>(
             Item::Property(p) => {
                 let target = if script {
                     ResolvedName::ScriptProperty { file, item_index }
-                } else if let Some(owner) = vlie_def::source_facade(db, sf) {
+                } else if let Some(owner) =
+                    *facade.get_or_insert_with(|| vlie_def::source_facade(db, sf))
+                {
                     ResolvedName::Member {
                         owner,
                         member_index: item_index,

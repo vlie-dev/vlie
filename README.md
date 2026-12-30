@@ -94,11 +94,15 @@ Read the published [user guide](https://vlie.dev) (sources in
 - [Configuration](guide/src/configuration.md) — `.vlie.toml`,
   `config.toml`, formatting, lints, and inline suppressions
 - [Build tools and sync](guide/src/build-tools.md) — Maven, Gradle,
-  Bazel, trust, and generated sources
+  Bazel, trust, generated sources, and Gradle `buildSrc` support (outer
+  modules are preserved and an incomplete model is reported if
+  `buildSrc` extraction fails)
 - [Refactoring and quick fixes](guide/src/refactoring.md) — rename,
   extract local, change signature, and batch fixes
 - [Daemon and worktrees](guide/src/daemon.md) — background `vlied`,
-  memory limits, logs, and Git worktree sharing
+  memory limits, logs, Git worktree sharing, and native watcher fallback
+  when client watch registration or removal fails or times out, with
+  source, external build input, and configuration refresh after handoffs
 - [Containers and CI](guide/src/containers-and-ci.md) — CI reports,
   baselines, and remote container daemons
 - [Scripts and rules](guide/src/scripts-and-rules.md) — Starlark

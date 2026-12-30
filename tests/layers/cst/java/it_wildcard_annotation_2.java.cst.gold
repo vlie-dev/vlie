@@ -1,0 +1,77 @@
+## Source
+//! cst: both
+t<@()?n o(
+
+## CST Full
+SOURCE_FILE
+  CLASS_DECL
+    CLASS_BODY
+      FIELD_DECL
+        MODIFIER_LIST
+        CLASS_TYPE
+          NAME_REF
+            IDENT "t"
+          TYPE_ARG_LIST
+            LT "<"
+            TYPE_ARG
+              ANNOTATION
+                AT "@"
+              ERROR
+                L_PAREN "("
+      ERROR
+        R_PAREN ")"
+        QUESTION "?"
+      METHOD_DECL
+        MODIFIER_LIST
+        CLASS_TYPE
+          NAME_REF
+            IDENT "n"
+        NAME
+          WHITESPACE " "
+          IDENT "o"
+        PARAM_LIST
+          L_PAREN "("
+          ERROR
+        ERROR
+
+## CST Full diagnostics (count: 3)
+J01018 JExpectedAnnotationName 3..3
+J01053 JPrematureEOF 10..10
+J02016 JIllegalMethodBody 8..9
+
+## CST Diet
+SOURCE_FILE
+  CLASS_DECL
+    CLASS_BODY
+      FIELD_DECL
+        MODIFIER_LIST
+        CLASS_TYPE
+          NAME_REF
+            IDENT "t"
+          TYPE_ARG_LIST
+            LT "<"
+            TYPE_ARG
+              ANNOTATION
+                AT "@"
+              ERROR
+                L_PAREN "("
+      ERROR
+        R_PAREN ")"
+        QUESTION "?"
+      METHOD_DECL
+        MODIFIER_LIST
+        CLASS_TYPE
+          NAME_REF
+            IDENT "n"
+        NAME
+          WHITESPACE " "
+          IDENT "o"
+        PARAM_LIST
+          L_PAREN "("
+          ERROR
+        ERROR
+
+## CST Diet diagnostics (count: 3)
+J01018 JExpectedAnnotationName 3..3
+J01053 JPrematureEOF 10..10
+J02016 JIllegalMethodBody 8..9

@@ -1,0 +1,600 @@
+## Source
+@OptIn(Marker::class) fun simple() {}
+@OptIn(a.b.Marker::class) fun qualified() {}
+@Suppress("unused") fun stringArgument() {}
+@OptIn(A::class, B::class) fun multiple() {}
+@OptIn(markerClass = Marker::class) fun named() {}
+@RequiresOptIn(level = ERROR) fun bareConstant() {}
+@RequiresOptIn(level = RequiresOptIn.Level.ERROR) fun qualifiedConstant() {}
+@RequiresOptIn(RequiresOptIn.Level.WARNING) fun positionalConstant() {}
+@RequiresOptIn(level = someFunc()) fun callArgument() {}
+
+@RequiresOptIn annotation class Unstable
+annotation class Tag
+@RequiresOptIn class NotAnAnnotation
+
+## ItemTree
+ItemTree {
+    file: FileId(
+        0,
+    ),
+    items: [
+        Function(
+            FunctionItem {
+                ast_id: FileAstId(
+                    0,
+                ),
+                name: Name(
+                    "simple",
+                ),
+                visibility: Public,
+                modifiers: Modifiers(
+                    0,
+                ),
+                type_params: [],
+                params: [],
+                return_type: None,
+                receiver_type: None,
+                context_params: [],
+                annotations: [
+                    Annotation {
+                        name: Name(
+                            "OptIn",
+                        ),
+                        qualifier: None,
+                        arguments: [
+                            AnnotationArgument {
+                                name: None,
+                                class_literal: Some(
+                                    [
+                                        Name(
+                                            "Marker",
+                                        ),
+                                    ],
+                                ),
+                                enum_constant: None,
+                                boolean: None,
+                                number: None,
+                                string_value: None,
+                                elements: None,
+                                annotation: None,
+                            },
+                        ],
+                        use_site: None,
+                    },
+                ],
+                has_body: true,
+                has_expression_body: false,
+                has_default_value: false,
+                throws: [],
+            },
+        ),
+        Function(
+            FunctionItem {
+                ast_id: FileAstId(
+                    1,
+                ),
+                name: Name(
+                    "qualified",
+                ),
+                visibility: Public,
+                modifiers: Modifiers(
+                    0,
+                ),
+                type_params: [],
+                params: [],
+                return_type: None,
+                receiver_type: None,
+                context_params: [],
+                annotations: [
+                    Annotation {
+                        name: Name(
+                            "OptIn",
+                        ),
+                        qualifier: None,
+                        arguments: [
+                            AnnotationArgument {
+                                name: None,
+                                class_literal: Some(
+                                    [
+                                        Name(
+                                            "a",
+                                        ),
+                                        Name(
+                                            "b",
+                                        ),
+                                        Name(
+                                            "Marker",
+                                        ),
+                                    ],
+                                ),
+                                enum_constant: None,
+                                boolean: None,
+                                number: None,
+                                string_value: None,
+                                elements: None,
+                                annotation: None,
+                            },
+                        ],
+                        use_site: None,
+                    },
+                ],
+                has_body: true,
+                has_expression_body: false,
+                has_default_value: false,
+                throws: [],
+            },
+        ),
+        Function(
+            FunctionItem {
+                ast_id: FileAstId(
+                    2,
+                ),
+                name: Name(
+                    "stringArgument",
+                ),
+                visibility: Public,
+                modifiers: Modifiers(
+                    0,
+                ),
+                type_params: [],
+                params: [],
+                return_type: None,
+                receiver_type: None,
+                context_params: [],
+                annotations: [
+                    Annotation {
+                        name: Name(
+                            "Suppress",
+                        ),
+                        qualifier: None,
+                        arguments: [
+                            AnnotationArgument {
+                                name: None,
+                                class_literal: None,
+                                enum_constant: None,
+                                boolean: None,
+                                number: None,
+                                string_value: Some(
+                                    "unused",
+                                ),
+                                elements: None,
+                                annotation: None,
+                            },
+                        ],
+                        use_site: None,
+                    },
+                ],
+                has_body: true,
+                has_expression_body: false,
+                has_default_value: false,
+                throws: [],
+            },
+        ),
+        Function(
+            FunctionItem {
+                ast_id: FileAstId(
+                    3,
+                ),
+                name: Name(
+                    "multiple",
+                ),
+                visibility: Public,
+                modifiers: Modifiers(
+                    0,
+                ),
+                type_params: [],
+                params: [],
+                return_type: None,
+                receiver_type: None,
+                context_params: [],
+                annotations: [
+                    Annotation {
+                        name: Name(
+                            "OptIn",
+                        ),
+                        qualifier: None,
+                        arguments: [
+                            AnnotationArgument {
+                                name: None,
+                                class_literal: Some(
+                                    [
+                                        Name(
+                                            "A",
+                                        ),
+                                    ],
+                                ),
+                                enum_constant: None,
+                                boolean: None,
+                                number: None,
+                                string_value: None,
+                                elements: None,
+                                annotation: None,
+                            },
+                            AnnotationArgument {
+                                name: None,
+                                class_literal: Some(
+                                    [
+                                        Name(
+                                            "B",
+                                        ),
+                                    ],
+                                ),
+                                enum_constant: None,
+                                boolean: None,
+                                number: None,
+                                string_value: None,
+                                elements: None,
+                                annotation: None,
+                            },
+                        ],
+                        use_site: None,
+                    },
+                ],
+                has_body: true,
+                has_expression_body: false,
+                has_default_value: false,
+                throws: [],
+            },
+        ),
+        Function(
+            FunctionItem {
+                ast_id: FileAstId(
+                    4,
+                ),
+                name: Name(
+                    "named",
+                ),
+                visibility: Public,
+                modifiers: Modifiers(
+                    0,
+                ),
+                type_params: [],
+                params: [],
+                return_type: None,
+                receiver_type: None,
+                context_params: [],
+                annotations: [
+                    Annotation {
+                        name: Name(
+                            "OptIn",
+                        ),
+                        qualifier: None,
+                        arguments: [
+                            AnnotationArgument {
+                                name: Some(
+                                    Name(
+                                        "markerClass",
+                                    ),
+                                ),
+                                class_literal: Some(
+                                    [
+                                        Name(
+                                            "Marker",
+                                        ),
+                                    ],
+                                ),
+                                enum_constant: None,
+                                boolean: None,
+                                number: None,
+                                string_value: None,
+                                elements: None,
+                                annotation: None,
+                            },
+                        ],
+                        use_site: None,
+                    },
+                ],
+                has_body: true,
+                has_expression_body: false,
+                has_default_value: false,
+                throws: [],
+            },
+        ),
+        Function(
+            FunctionItem {
+                ast_id: FileAstId(
+                    5,
+                ),
+                name: Name(
+                    "bareConstant",
+                ),
+                visibility: Public,
+                modifiers: Modifiers(
+                    0,
+                ),
+                type_params: [],
+                params: [],
+                return_type: None,
+                receiver_type: None,
+                context_params: [],
+                annotations: [
+                    Annotation {
+                        name: Name(
+                            "RequiresOptIn",
+                        ),
+                        qualifier: None,
+                        arguments: [
+                            AnnotationArgument {
+                                name: Some(
+                                    Name(
+                                        "level",
+                                    ),
+                                ),
+                                class_literal: None,
+                                enum_constant: Some(
+                                    Name(
+                                        "ERROR",
+                                    ),
+                                ),
+                                boolean: None,
+                                number: None,
+                                string_value: None,
+                                elements: None,
+                                annotation: None,
+                            },
+                        ],
+                        use_site: None,
+                    },
+                ],
+                has_body: true,
+                has_expression_body: false,
+                has_default_value: false,
+                throws: [],
+            },
+        ),
+        Function(
+            FunctionItem {
+                ast_id: FileAstId(
+                    6,
+                ),
+                name: Name(
+                    "qualifiedConstant",
+                ),
+                visibility: Public,
+                modifiers: Modifiers(
+                    0,
+                ),
+                type_params: [],
+                params: [],
+                return_type: None,
+                receiver_type: None,
+                context_params: [],
+                annotations: [
+                    Annotation {
+                        name: Name(
+                            "RequiresOptIn",
+                        ),
+                        qualifier: None,
+                        arguments: [
+                            AnnotationArgument {
+                                name: Some(
+                                    Name(
+                                        "level",
+                                    ),
+                                ),
+                                class_literal: None,
+                                enum_constant: Some(
+                                    Name(
+                                        "ERROR",
+                                    ),
+                                ),
+                                boolean: None,
+                                number: None,
+                                string_value: None,
+                                elements: None,
+                                annotation: None,
+                            },
+                        ],
+                        use_site: None,
+                    },
+                ],
+                has_body: true,
+                has_expression_body: false,
+                has_default_value: false,
+                throws: [],
+            },
+        ),
+        Function(
+            FunctionItem {
+                ast_id: FileAstId(
+                    7,
+                ),
+                name: Name(
+                    "positionalConstant",
+                ),
+                visibility: Public,
+                modifiers: Modifiers(
+                    0,
+                ),
+                type_params: [],
+                params: [],
+                return_type: None,
+                receiver_type: None,
+                context_params: [],
+                annotations: [
+                    Annotation {
+                        name: Name(
+                            "RequiresOptIn",
+                        ),
+                        qualifier: None,
+                        arguments: [
+                            AnnotationArgument {
+                                name: None,
+                                class_literal: None,
+                                enum_constant: Some(
+                                    Name(
+                                        "WARNING",
+                                    ),
+                                ),
+                                boolean: None,
+                                number: None,
+                                string_value: None,
+                                elements: None,
+                                annotation: None,
+                            },
+                        ],
+                        use_site: None,
+                    },
+                ],
+                has_body: true,
+                has_expression_body: false,
+                has_default_value: false,
+                throws: [],
+            },
+        ),
+        Function(
+            FunctionItem {
+                ast_id: FileAstId(
+                    8,
+                ),
+                name: Name(
+                    "callArgument",
+                ),
+                visibility: Public,
+                modifiers: Modifiers(
+                    0,
+                ),
+                type_params: [],
+                params: [],
+                return_type: None,
+                receiver_type: None,
+                context_params: [],
+                annotations: [
+                    Annotation {
+                        name: Name(
+                            "RequiresOptIn",
+                        ),
+                        qualifier: None,
+                        arguments: [
+                            AnnotationArgument {
+                                name: Some(
+                                    Name(
+                                        "level",
+                                    ),
+                                ),
+                                class_literal: None,
+                                enum_constant: None,
+                                boolean: None,
+                                number: None,
+                                string_value: None,
+                                elements: None,
+                                annotation: Some(
+                                    Annotation {
+                                        name: Name(
+                                            "someFunc",
+                                        ),
+                                        qualifier: None,
+                                        arguments: [],
+                                        use_site: None,
+                                    },
+                                ),
+                            },
+                        ],
+                        use_site: None,
+                    },
+                ],
+                has_body: true,
+                has_expression_body: false,
+                has_default_value: false,
+                throws: [],
+            },
+        ),
+        Class(
+            ClassItem {
+                ast_id: FileAstId(
+                    9,
+                ),
+                name: Some(
+                    Name(
+                        "Unstable",
+                    ),
+                ),
+                kind: AnnotationDecl,
+                visibility: Public,
+                modifiers: Modifiers(
+                    8388608,
+                ),
+                type_params: [],
+                superclass: None,
+                interfaces: [],
+                permits: [],
+                delegates: [],
+                record_components: [],
+                members: [],
+                annotations: [
+                    Annotation {
+                        name: Name(
+                            "RequiresOptIn",
+                        ),
+                        qualifier: None,
+                        arguments: [],
+                        use_site: None,
+                    },
+                ],
+            },
+        ),
+        Class(
+            ClassItem {
+                ast_id: FileAstId(
+                    10,
+                ),
+                name: Some(
+                    Name(
+                        "Tag",
+                    ),
+                ),
+                kind: AnnotationDecl,
+                visibility: Public,
+                modifiers: Modifiers(
+                    8388608,
+                ),
+                type_params: [],
+                superclass: None,
+                interfaces: [],
+                permits: [],
+                delegates: [],
+                record_components: [],
+                members: [],
+                annotations: [],
+            },
+        ),
+        Class(
+            ClassItem {
+                ast_id: FileAstId(
+                    11,
+                ),
+                name: Some(
+                    Name(
+                        "NotAnAnnotation",
+                    ),
+                ),
+                kind: Class,
+                visibility: Public,
+                modifiers: Modifiers(
+                    0,
+                ),
+                type_params: [],
+                superclass: None,
+                interfaces: [],
+                permits: [],
+                delegates: [],
+                record_components: [],
+                members: [],
+                annotations: [
+                    Annotation {
+                        name: Name(
+                            "RequiresOptIn",
+                        ),
+                        qualifier: None,
+                        arguments: [],
+                        use_site: None,
+                    },
+                ],
+            },
+        ),
+    ],
+    imports: [],
+    package: None,
+    file_annotations: [],
+}

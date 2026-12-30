@@ -161,7 +161,9 @@ impl DiagnosticKind {
 
     /// Returns whether a Kotlin `@Suppress` entry silences this diagnostic at
     /// its level before configuration, `base`: Vlie codes match exactly,
-    /// kotlinc counterpart names match ignoring ASCII case (REQ-3427), `"all"`
+    /// kotlinc counterpart names match ignoring ASCII case (REQ-3427),
+    /// `"warnings"` and `"infos"` silence kotlinc's diagnostics of that level
+    /// as kotlinc's severity names do, `"all"`
     /// silences configurable `vlie_only` diagnostics (matching kotlinc, which
     /// leaves compiler warnings visible under `"all"`), and declared
     /// suppression names and tool-specific forms match case-sensitively
@@ -178,7 +180,15 @@ impl DiagnosticKind {
         if !self.configurable_at(base) {
             return kotlinc_name && self.is_kotlinc_suppressible_error();
         }
+        // kotlinc keeps the case of its two severity names and upper-cases
+        // every other name (`AbstractDiagnosticCollector`).
+        let every_of_severity = matches!(self.counterpart(), Counterpart::Kotlinc(_))
+            && matches!(
+                (name, base),
+                ("warnings", Severity::Warning) | ("infos", Severity::Information)
+            );
         kotlinc_name
+            || every_of_severity
             || self.code() == name
             || (name == "all" && self.counterpart() == Counterpart::VlieOnly)
             || SuppressionIndex::global().matches_annotation(self, name)

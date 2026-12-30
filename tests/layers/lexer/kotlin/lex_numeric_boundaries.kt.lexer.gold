@@ -1,0 +1,60 @@
+## Source
+0bz 0Bz 0bfoo 0Bfoo 0bf 0BF 0bL 0bu
+0b1f 0B1F 1f 1F 01f 1_f _123 123_ 1.2.3
+
+## Lexer
+INT_LITERAL                  2  "0b"
+IDENT                        1  "z"
+WHITESPACE                   1  " "
+INT_LITERAL                  2  "0B"
+IDENT                        1  "z"
+WHITESPACE                   1  " "
+INT_LITERAL                  2  "0b"
+IDENT                        3  "foo"
+WHITESPACE                   1  " "
+INT_LITERAL                  2  "0B"
+IDENT                        3  "foo"
+WHITESPACE                   1  " "
+INT_LITERAL                  2  "0b"
+IDENT                        1  "f"
+WHITESPACE                   1  " "
+INT_LITERAL                  2  "0B"
+IDENT                        1  "F"
+WHITESPACE                   1  " "
+LONG_LITERAL                 3  "0bL"
+WHITESPACE                   1  " "
+UINT_LITERAL                 3  "0bu"
+NEWLINE                      1  "\n"
+INT_LITERAL                  3  "0b1"
+IDENT                        1  "f"
+WHITESPACE                   1  " "
+INT_LITERAL                  3  "0B1"
+IDENT                        1  "F"
+WHITESPACE                   1  " "
+FLOAT_LITERAL                2  "1f"
+WHITESPACE                   1  " "
+FLOAT_LITERAL                2  "1F"
+WHITESPACE                   1  " "
+FLOAT_LITERAL                3  "01f"
+WHITESPACE                   1  " "
+FLOAT_LITERAL                3  "1_f"
+WHITESPACE                   1  " "
+IDENT                        4  "_123"
+WHITESPACE                   1  " "
+INT_LITERAL                  4  "123_"
+WHITESPACE                   1  " "
+DOUBLE_LITERAL               3  "1.2"
+DOUBLE_LITERAL               2  ".3"
+NEWLINE                      1  "\n"
+
+## Lexer diagnostics
+K00011 KInvalidNumericLiteral 0..2
+K00011 KInvalidNumericLiteral 4..6
+K00011 KInvalidNumericLiteral 8..10
+K00011 KInvalidNumericLiteral 14..16
+K00011 KInvalidNumericLiteral 20..22
+K00011 KInvalidNumericLiteral 24..26
+K00011 KInvalidNumericLiteral 28..31
+K00011 KInvalidNumericLiteral 32..35
+K00017 KMalformedFpLit 56..59
+K00014 KNumericUnderscoreSequence 65..69

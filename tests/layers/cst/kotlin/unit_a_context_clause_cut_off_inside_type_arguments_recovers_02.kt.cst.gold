@@ -1,0 +1,25 @@
+## Source
+//! cst: full
+@n<context(
+
+## CST Full
+KT_SOURCE_FILE
+  ERROR
+    KT_MODIFIER_LIST
+      KT_ANNOTATION
+        AT "@"
+        KT_ANNOTATION_ENTRY
+          KT_NAME_REF
+            IDENT "n"
+          KT_TYPE_ARG_LIST
+            LT "<"
+            KT_TYPE_PROJECTION
+              KT_FUNCTION_TYPE
+                KT_CONTEXT_RECEIVER_LIST
+                  IDENT "context"
+                  L_PAREN "("
+                  ERROR
+                ERROR
+
+## CST Full diagnostics (count: 1)
+K01058 KUnexpectedInFunctionType 11..11

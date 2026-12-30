@@ -20,7 +20,7 @@ interface Contract {
 
 abstract class Holder {
     abstract val abstracted: Int by Cell
-//~^ K02015
+// The delegate-specific diagnostic owns this condition.
 //~^^ K16008
     val accessed: Int by Cell //~ K16010
         get() = 1
@@ -31,7 +31,7 @@ abstract class Holder {
 expect val expected: Int by Cell //~ K16009
 
 const val constant: Int by Cell
-//~^ K02013
+// The delegate-specific diagnostic owns this condition.
 //~^^ K16011
 
 fun locals() {

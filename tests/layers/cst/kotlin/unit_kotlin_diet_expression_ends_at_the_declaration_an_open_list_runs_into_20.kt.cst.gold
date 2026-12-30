@@ -1,0 +1,155 @@
+## Source
+//! cst: both
+fun whole() = use(
+    fun named(a: Int, b: Int): Int = 1,
+    2
+)
+fun last() { }
+
+## CST Full
+KT_SOURCE_FILE
+  KT_FUN_DECL
+    KT_FUN_KW "fun"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "whole"
+    KT_PARAM_LIST
+      L_PAREN "("
+      R_PAREN ")"
+    WHITESPACE " "
+    EQ "="
+    KT_CALL_EXPR
+      KT_NAME_EXPR
+        KT_NAME_REF
+          WHITESPACE " "
+          IDENT "use"
+      KT_VALUE_ARG_LIST
+        L_PAREN "("
+        KT_VALUE_ARG
+          KT_FUN_DECL
+            NEWLINE "\n"
+            WHITESPACE "    "
+            KT_FUN_KW "fun"
+            KT_NAME
+              WHITESPACE " "
+              IDENT "named"
+            KT_PARAM_LIST
+              L_PAREN "("
+              KT_PARAM
+                KT_NAME
+                  IDENT "a"
+                COLON ":"
+                KT_USER_TYPE
+                  KT_NAME_REF
+                    WHITESPACE " "
+                    IDENT "Int"
+              COMMA ","
+              KT_PARAM
+                KT_NAME
+                  WHITESPACE " "
+                  IDENT "b"
+                COLON ":"
+                KT_USER_TYPE
+                  KT_NAME_REF
+                    WHITESPACE " "
+                    IDENT "Int"
+              R_PAREN ")"
+            COLON ":"
+            KT_USER_TYPE
+              KT_NAME_REF
+                WHITESPACE " "
+                IDENT "Int"
+            WHITESPACE " "
+            EQ "="
+            KT_LITERAL_EXPR
+              WHITESPACE " "
+              INT_LITERAL "1"
+        COMMA ","
+        KT_VALUE_ARG
+          KT_LITERAL_EXPR
+            NEWLINE "\n"
+            WHITESPACE "    "
+            INT_LITERAL "2"
+        NEWLINE "\n"
+        R_PAREN ")"
+  KT_FUN_DECL
+    NEWLINE "\n"
+    KT_FUN_KW "fun"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "last"
+    KT_PARAM_LIST
+      L_PAREN "("
+      R_PAREN ")"
+    KT_BLOCK
+      WHITESPACE " "
+      L_BRACE "{"
+      WHITESPACE " "
+      R_BRACE "}"
+  NEWLINE "\n"
+
+## CST Full diagnostics (count: 0)
+
+## CST Diet
+KT_SOURCE_FILE
+  KT_FUN_DECL
+    KT_FUN_KW "fun"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "whole"
+    KT_PARAM_LIST
+      L_PAREN "("
+      R_PAREN ")"
+    EXPRESSION_BODY_STUB
+      WHITESPACE " "
+      EQ "="
+      WHITESPACE " "
+      IDENT "use"
+      L_PAREN "("
+      NEWLINE "\n"
+      WHITESPACE "    "
+      KT_FUN_KW "fun"
+      WHITESPACE " "
+      IDENT "named"
+      L_PAREN "("
+      IDENT "a"
+      COLON ":"
+      WHITESPACE " "
+      IDENT "Int"
+      COMMA ","
+      WHITESPACE " "
+      IDENT "b"
+      COLON ":"
+      WHITESPACE " "
+      IDENT "Int"
+      R_PAREN ")"
+      COLON ":"
+      WHITESPACE " "
+      IDENT "Int"
+      WHITESPACE " "
+      EQ "="
+      WHITESPACE " "
+      INT_LITERAL "1"
+      COMMA ","
+      NEWLINE "\n"
+      WHITESPACE "    "
+      INT_LITERAL "2"
+      NEWLINE "\n"
+      R_PAREN ")"
+  KT_FUN_DECL
+    NEWLINE "\n"
+    KT_FUN_KW "fun"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "last"
+    KT_PARAM_LIST
+      L_PAREN "("
+      R_PAREN ")"
+    BLOCK_STUB
+      WHITESPACE " "
+      L_BRACE "{"
+      WHITESPACE " "
+      R_BRACE "}"
+  NEWLINE "\n"
+
+## CST Diet diagnostics (count: 0)

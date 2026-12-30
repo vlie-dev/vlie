@@ -174,11 +174,22 @@ fn workspace_reads_source_text_through_the_vfs_only() {
             }
         }
     }
+    let source = crates_dir().join("vlie-workspace/src");
     let mut files = Vec::new();
-    rust_files(&crates_dir().join("vlie-workspace/src"), &mut files);
+    rust_files(&source, &mut files);
     assert!(!files.is_empty(), "vlie-workspace sources must be found");
+    // Each sentinel must be reached by the production-code scan in its
+    // source-relative stage, even when a test-only item precedes it.
+    let mut stages = [
+        ("bootstrap/model.rs", "fn synced_model(", false),
+        ("bootstrap/discovery.rs", "fn discover_workspace(", false),
+        ("bootstrap/apply.rs", "fn apply_workspace_scan<", false),
+        ("bootstrap/synced.rs", "fn synced_modules(", false),
+        ("bootstrap/walk.rs", "fn walk_source_files(", false),
+    ];
     for file in files {
-        if file.file_name().is_some_and(|n| n == "extensions.rs") {
+        let relative = file.strip_prefix(&source).expect("a workspace source path");
+        if relative == Path::new("extensions.rs") {
             continue;
         }
         let text = std::fs::read_to_string(&file).expect("a source file must be readable");
@@ -189,11 +200,14 @@ fn workspace_reads_source_text_through_the_vfs_only() {
             .split("#[cfg(test)]\nmod tests")
             .next()
             .unwrap_or_default();
-        if file.file_name().is_some_and(|n| n == "bootstrap.rs") {
-            assert!(
-                code.contains("fn synced_model("),
-                "the scan must reach the late production code of bootstrap.rs"
-            );
+        for (stage, sentinel, visited) in &mut stages {
+            if relative == Path::new(*stage) {
+                assert!(
+                    code.contains(*sentinel),
+                    "the scan must reach {sentinel} in {stage}"
+                );
+                *visited = true;
+            }
         }
         for call in ["fs::read(", "fs::read_to_string(", "File::open("] {
             assert!(
@@ -202,5 +216,8 @@ fn workspace_reads_source_text_through_the_vfs_only() {
                 file.display()
             );
         }
+    }
+    for (stage, _, visited) in stages {
+        assert!(visited, "the scan must visit {stage}");
     }
 }

@@ -89,3 +89,94 @@ fn closing_a_capture_projects_each_position_that_leads_back_to_it() {
         );
     }
 }
+
+#[test]
+fn close_preserves_infer_var_nullability_and_traverses_flexible_and_alias() {
+    let (db, file) = mutual_db();
+    let db = db.db();
+    let captures = MutualCaptures::at(db, file, CaptureSite::Receiver);
+    let mut sess = InferenceSession::new(captures.view);
+    let alpha = sess.new_var(vlie_types::InferVarFlavour::Invocation);
+    let box_ty = captures.applied("Box", []);
+    sess.fix(db, &super::JavaPolicy, alpha, box_ty);
+
+    let alpha_nullable = Type::new(
+        db,
+        TypeKind::InferVar {
+            id: alpha,
+            flavour: vlie_types::InferVarFlavour::Invocation,
+        },
+        Nullability::Nullable,
+    );
+    let kept = Kept {
+        object: crate::walk::entry::object_type(db, captures.view),
+        captures: &[],
+        expressions: true,
+        all: false,
+    };
+    let closed_nullable = close(db, &sess, &kept, alpha_nullable, &mut Closing::default());
+    assert_eq!(closed_nullable.nullability(db), Nullability::Nullable);
+
+    let flex = Type::new(
+        db,
+        TypeKind::Flexible {
+            lower: sess.var_type(db, alpha),
+            upper: alpha_nullable,
+        },
+        Nullability::Unknown,
+    );
+    let closed_flex = close(db, &sess, &kept, flex, &mut Closing::default());
+    assert!(!closed_flex.has_infer_var(db));
+
+    let alias_id = vlie_salsa::TypeId::new(
+        db,
+        vlie_salsa::DeclOrigin::Error,
+        vlie_salsa::FqName::from_segments("", &["MyAlias"]),
+    );
+    let alias = Type::new(
+        db,
+        TypeKind::Alias {
+            alias_id,
+            expansion: sess.var_type(db, alpha),
+        },
+        Nullability::NotNull,
+    );
+    let closed_alias = close(db, &sess, &kept, alias, &mut Closing::default());
+    assert!(!closed_alias.has_infer_var(db));
+
+    // Shared depth-28 DAG inside an `InferVar` instantiation closes iteratively
+    // in linear time without exponential blowup or stack overflow.
+    let pair_id = vlie_salsa::TypeId::new(
+        db,
+        vlie_salsa::DeclOrigin::Error,
+        vlie_salsa::FqName::from_segments("", &["Pair"]),
+    );
+    let mut dag = sess.var_type(db, alpha);
+    for _ in 0..28 {
+        dag = Type::new(
+            db,
+            TypeKind::Applied {
+                base: pair_id,
+                args: Box::new([TypeArg::Invariant(dag), TypeArg::Invariant(dag)]),
+                outer: None,
+            },
+            Nullability::NotNull,
+        );
+    }
+    let beta = sess.new_var(vlie_types::InferVarFlavour::Invocation);
+    sess.fix(db, &super::JavaPolicy, beta, dag);
+    let closed_dag = close(
+        db,
+        &sess,
+        &kept,
+        sess.var_type(db, beta),
+        &mut Closing::default(),
+    );
+    assert!(!closed_dag.has_infer_var(db));
+    assert!(super::is_denotable(
+        db,
+        &sess,
+        sess.var_type(db, beta),
+        &mut Vec::new()
+    ));
+}

@@ -269,22 +269,28 @@ pub fn apply_vfs_changes<D: Db>(db: &mut D, changes: &[VfsChange]) {
                 // Salsa reports each write at the field's old durability.
                 // Rewrite every field on a raise so queries that read any
                 // part of the overlay can regain the fast path (REQ-1033).
-                let raised = db
-                    .file_durability(*file_id)
-                    .is_some_and(|recorded| recorded < *durability);
+                let recorded = db.file_durability(*file_id);
+                let raised = recorded.is_some_and(|recorded| recorded < *durability);
                 let was_lazy = sf.text(db).is_lazy();
                 // A byte changed for another the encoding can't map decodes
                 // to the same text, so the record is compared on its own.
-                if raised || was_lazy || sf.raw_undecodable(db) != *undecodable {
+                let undecodable_changed = sf.raw_undecodable(db) != *undecodable;
+                if raised || was_lazy || undecodable_changed {
                     sf.set_raw_undecodable(db)
                         .with_durability(*durability)
                         .to(undecodable.clone());
+                    if undecodable_changed
+                        && recorded.is_some_and(|recorded| *durability < recorded)
+                    {
+                        db.set_file_durability(*file_id, *durability);
+                    }
                 }
                 let content_changed =
                     was_lazy || sf.content_hash(db) != hash || new_language.is_some();
                 if !content_changed && !raised {
-                    // Salsa leaves the field's durability as it was when the
-                    // text didn't change, so the record does too.
+                    // Salsa leaves the text field's durability as it was when
+                    // the text didn't change, so only an undecodable-record
+                    // lowering above updates the recorded durability.
                     continue;
                 }
                 db.set_file_durability(*file_id, *durability);
@@ -301,8 +307,13 @@ pub fn apply_vfs_changes<D: Db>(db: &mut D, changes: &[VfsChange]) {
                         .with_durability(*durability)
                         .to(None);
                 }
-                if content_changed && sf.shared(db).is_some() {
-                    sf.set_shared(db).with_durability(*durability).to(None);
+                if content_changed {
+                    if raised || sf.shared(db).is_some() {
+                        sf.set_shared(db).with_durability(*durability).to(None);
+                    }
+                } else if raised {
+                    let shared = sf.shared(db);
+                    sf.set_shared(db).with_durability(*durability).to(shared);
                 }
                 if raised || new_language.is_some() {
                     let language = new_language.unwrap_or_else(|| sf.language(db));
@@ -319,10 +330,6 @@ pub fn apply_vfs_changes<D: Db>(db: &mut D, changes: &[VfsChange]) {
                     sf.set_persisted(db)
                         .with_durability(*durability)
                         .to(persisted);
-                    if !content_changed {
-                        let shared = sf.shared(db);
-                        sf.set_shared(db).with_durability(*durability).to(shared);
-                    }
                 }
             }
             VfsChange::Delete { file_id } => {
@@ -380,6 +387,9 @@ fn apply_create<D: Db>(db: &mut D, input: CreateInput) {
         undecodable,
     } = input;
     if let Some(sf) = db.lookup_file(file_id) {
+        let raised = db
+            .file_durability(file_id)
+            .is_some_and(|recorded| recorded < durability);
         sf.set_text(db).with_durability(durability).to(text);
         sf.set_content_hash(db)
             .with_durability(durability)
@@ -389,11 +399,19 @@ fn apply_create<D: Db>(db: &mut D, input: CreateInput) {
         sf.set_raw_undecodable(db)
             .with_durability(durability)
             .to(undecodable);
-        if sf.reparse_base(db).is_some() {
+        if raised || sf.reparse_base(db).is_some() {
             sf.set_reparse_base(db).with_durability(durability).to(None);
         }
-        if sf.shared(db).is_some() {
+        if raised || sf.shared(db).is_some() {
             sf.set_shared(db).with_durability(durability).to(None);
+        }
+        if raised {
+            let id = sf.file_id(db);
+            let persisted = sf.persisted(db);
+            sf.set_file_id(db).with_durability(durability).to(id);
+            sf.set_persisted(db)
+                .with_durability(durability)
+                .to(persisted);
         }
         db.set_file_durability(file_id, durability);
         return;
@@ -456,31 +474,25 @@ mod tests {
     }
 
     #[test]
-    fn vfs_change_debug() {
-        let change = VfsChange::create(
+    fn vfs_change_debug_redacts_source_text_to_length() {
+        let secret = "class SecretSource {}";
+        let create = VfsChange::create(
             FileId::new(1),
-            Arc::from("test"),
+            Arc::from(secret),
             Language::Java,
-            SmolStr::default(),
+            SmolStr::new("Secret.java"),
             Durability::MEDIUM,
         );
-        let debug_str = format!("{:?}", change);
-        assert!(debug_str.contains("Create"));
-    }
+        let create_dbg = format!("{create:?}");
+        assert!(create_dbg.contains("Create") && create_dbg.contains("content_len"));
+        assert!(!create_dbg.contains(secret));
 
-    #[test]
-    fn apply_vfs_changes_create() {
-        let mut db = VlieDatabase::new();
-        let changes = vec![VfsChange::create(
-            FileId::new(10),
-            Arc::from("class A {}"),
-            Language::Java,
-            SmolStr::default(),
-            Durability::MEDIUM,
-        )];
+        let modify = VfsChange::modify(FileId::new(1), Arc::from(secret), Durability::LOW);
+        let modify_dbg = format!("{modify:?}");
+        assert!(modify_dbg.contains("Modify") && !modify_dbg.contains(secret));
 
-        apply_vfs_changes(&mut db, &changes);
-        assert!(db.lookup_file(FileId::new(10)).is_some());
+        let delete_dbg = format!("{:?}", VfsChange::delete(FileId::new(1)));
+        assert!(delete_dbg.contains("Delete"));
     }
 
     /// REQ-1032: creating a file the database already holds rewrites its one
@@ -532,6 +544,7 @@ mod tests {
             file.reparse_base(db),
             file.persisted(db),
             file.undecodable(db),
+            file.shared(db),
         );
     }
 
@@ -918,6 +931,71 @@ mod tests {
         apply_vfs_changes(&mut db, &[create("class B {}")]);
         assert!(sf.undecodable(&db).is_none());
         assert!(sf.reparse_base(&db).is_none());
+        assert_low_write_uses_fast_path(&mut db, sf, &validated, |db| {
+            salsa::Database::synthetic_write(db, Durability::LOW);
+        });
+    }
+
+    #[test]
+    fn lowering_undecodable_durability_then_raising_restores_fast_path() {
+        let validated = Arc::new(AtomicUsize::new(0));
+        let mut db = VlieDatabase::with_validation_count(validated.clone());
+        let file_id = FileId::new(72);
+        let text: Arc<str> = Arc::from("a\u{fffd}b");
+        apply_vfs_changes(
+            &mut db,
+            &[VfsChange::create(
+                file_id,
+                text.clone(),
+                Language::Java,
+                SmolStr::new("U.java"),
+                Durability::MEDIUM,
+            )
+            .decoded_from_disk(undecodable(0xFF))],
+        );
+        // Editor opens the same decoded text without undecodable bytes at LOW.
+        apply_vfs_changes(
+            &mut db,
+            &[VfsChange::modify(file_id, text.clone(), Durability::LOW)],
+        );
+        assert_eq!(db.file_durability(file_id), Some(Durability::LOW));
+        // Editor closes onto saved text at MEDIUM: must restore fast path.
+        apply_vfs_changes(
+            &mut db,
+            &[VfsChange::modify(file_id, text, Durability::MEDIUM)],
+        );
+        let sf = db.lookup_file(file_id).unwrap();
+        assert_low_write_uses_fast_path(&mut db, sf, &validated, |db| {
+            salsa::Database::synthetic_write(db, Durability::LOW);
+        });
+    }
+
+    #[test]
+    fn create_of_a_held_file_at_higher_durability_restores_fast_path() {
+        let validated = Arc::new(AtomicUsize::new(0));
+        let mut db = VlieDatabase::with_validation_count(validated.clone());
+        let file_id = FileId::new(73);
+        apply_vfs_changes(
+            &mut db,
+            &[VfsChange::create(
+                file_id,
+                Arc::from("class A {}"),
+                Language::Java,
+                SmolStr::new("A.java"),
+                Durability::LOW,
+            )],
+        );
+        apply_vfs_changes(
+            &mut db,
+            &[VfsChange::create(
+                file_id,
+                Arc::from("class B {}"),
+                Language::Java,
+                SmolStr::new("A.java"),
+                Durability::MEDIUM,
+            )],
+        );
+        let sf = db.lookup_file(file_id).unwrap();
         assert_low_write_uses_fast_path(&mut db, sf, &validated, |db| {
             salsa::Database::synthetic_write(db, Durability::LOW);
         });

@@ -28,14 +28,14 @@ pub(super) enum Unwound {
 /// because of a pending write or a cancelled caller. Probe both to tell
 /// those apart.
 pub(super) fn catch_unit<T>(db: &dyn Db, work: impl FnOnce() -> T) -> Result<T, Unwound> {
-    // Salsa releases query state on unwind. Stage output is accepted only
-    // on return, and post-processing owns its buffer, which remains valid
-    // if a pass stops midway.
     // Salsa drops a request that arrives between two queries, so each unit
     // of work asks before it starts.
     if db.call_cancelled() {
         return Err(Unwound::Cancelled(salsa::Cancelled::Local));
     }
+    // Salsa releases query state on unwind. Stage output is accepted only
+    // on return, and post-processing owns its buffer, which remains valid
+    // if a pass stops midway, so asserting unwind safety is sound.
     vlie_common::isolation::catch(std::panic::AssertUnwindSafe(work)).map_err(|payload| {
         if vlie_common::cancellation::is_checkpoint(payload.as_ref()) {
             return Unwound::Cancelled(salsa::Cancelled::Local);
@@ -374,11 +374,11 @@ mod tests {
             ),
             (&kotlin, kotlin_file, 0, "syntax", &["K90001", "K06004"][..]),
         ] {
-            let mut stages = crate::DIAGNOSTIC_STAGES;
+            let mut stages = crate::composition::DIAGNOSTIC_STAGES;
             assert_eq!(stages[failed].name, stage);
             stages[failed].query = panicking_stage;
             let report = run_unit_with(db.db(), file, || {
-                crate::collect_diagnostics(db.db(), file, FullSemantic, &stages)
+                crate::composition::collect_diagnostics(db.db(), file, FullSemantic, &stages)
             })
             .unwrap();
             assert!(report.partial, "{stage}");
@@ -400,7 +400,7 @@ mod tests {
 
         let (db, units) = files(&["class A { int f() { return true; } }"]);
         let file = units[0];
-        let mut stages = crate::DIAGNOSTIC_STAGES;
+        let mut stages = crate::composition::DIAGNOSTIC_STAGES;
         // The Java not-a-statement placement pass asks the CST to cover
         // this range, deliberately outside the file.
         stages[0].query = |_, _| {
@@ -410,7 +410,7 @@ mod tests {
             )])
         };
         let report = run_unit_with(db.db(), file, || {
-            crate::collect_diagnostics(db.db(), file, FullSemantic, &stages)
+            crate::composition::collect_diagnostics(db.db(), file, FullSemantic, &stages)
         })
         .unwrap();
         assert!(report.partial);
@@ -438,7 +438,7 @@ mod tests {
             unused.kind.default_severity()
         ));
 
-        let mut stages = crate::DIAGNOSTIC_STAGES;
+        let mut stages = crate::composition::DIAGNOSTIC_STAGES;
         stages[0].query = |_, _| {
             let at_start = rowan::TextRange::up_to(1.into());
             Arc::from([
@@ -452,7 +452,7 @@ mod tests {
             }
         }
         let report = run_unit_with(db.db(), file, || {
-            crate::collect_diagnostics(db.db(), file, FullSemantic, &stages)
+            crate::composition::collect_diagnostics(db.db(), file, FullSemantic, &stages)
         })
         .unwrap();
         assert!(report.partial);
@@ -481,11 +481,11 @@ mod tests {
         use vlie_salsa::AvailabilityLevel::FullSemantic;
 
         let (db, units) = files(&["class A {}"]);
-        let mut stages = crate::DIAGNOSTIC_STAGES;
+        let mut stages = crate::composition::DIAGNOSTIC_STAGES;
         stages[0].query = |_, _| std::panic::resume_unwind(Box::new(salsa::Cancelled::Local));
         stages[1].query = |_, _| panic!("the next stage must never run");
         let result = run_unit_with(db.db(), units[0], || {
-            crate::collect_diagnostics(db.db(), units[0], FullSemantic, &stages)
+            crate::composition::collect_diagnostics(db.db(), units[0], FullSemantic, &stages)
         });
         assert!(matches!(result, Err(DriverError::Cancelled)));
     }

@@ -173,12 +173,7 @@ fn check_super_call(node: &SyntaxNode, cx: &SemanticContext<'_>, out: &mut Vec<D
     let arg_count = call.value_args.len();
     let named = call.value_args.iter().any(value_arg_is_named);
 
-    let Some(class) = node.ancestors().find(|a| {
-        matches!(
-            a.kind(),
-            SyntaxKind::KT_CLASS_DECL | SyntaxKind::KT_OBJECT_DECL
-        )
-    }) else {
+    let Some(class) = receivers::enclosing_classifier(node) else {
         return;
     };
 

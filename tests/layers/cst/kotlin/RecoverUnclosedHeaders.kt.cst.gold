@@ -1,0 +1,177 @@
+## Source
+fun headers(flag: Boolean, list: List<Int>) {
+    if (flag
+    val afterIf = 1
+    while (flag
+    val afterWhile = 2
+    do { } while (flag
+    val afterDoWhile = 3
+    for (x in list
+    fun afterFor() = 4
+    when (flag
+    val afterWhen = 5
+}
+
+## CST
+KT_SOURCE_FILE
+  KT_FUN_DECL
+    KT_FUN_KW "fun"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "headers"
+    KT_PARAM_LIST
+      L_PAREN "("
+      KT_PARAM
+        KT_NAME
+          IDENT "flag"
+        COLON ":"
+        KT_USER_TYPE
+          KT_NAME_REF
+            WHITESPACE " "
+            IDENT "Boolean"
+      COMMA ","
+      KT_PARAM
+        KT_NAME
+          WHITESPACE " "
+          IDENT "list"
+        COLON ":"
+        KT_USER_TYPE
+          KT_NAME_REF
+            WHITESPACE " "
+            IDENT "List"
+          KT_TYPE_ARG_LIST
+            LT "<"
+            KT_TYPE_PROJECTION
+              KT_USER_TYPE
+                KT_NAME_REF
+                  IDENT "Int"
+            GT ">"
+      R_PAREN ")"
+    KT_BLOCK
+      WHITESPACE " "
+      L_BRACE "{"
+      KT_IF_EXPR
+        NEWLINE "\n"
+        WHITESPACE "    "
+        KT_IF_KW "if"
+        WHITESPACE " "
+        L_PAREN "("
+        KT_NAME_EXPR
+          KT_NAME_REF
+            IDENT "flag"
+      KT_PROPERTY_DECL
+        NEWLINE "\n"
+        WHITESPACE "    "
+        KT_VAL_KW "val"
+        KT_NAME
+          WHITESPACE " "
+          IDENT "afterIf"
+        WHITESPACE " "
+        EQ "="
+        KT_LITERAL_EXPR
+          WHITESPACE " "
+          INT_LITERAL "1"
+      KT_WHILE_STMT
+        NEWLINE "\n"
+        WHITESPACE "    "
+        KT_WHILE_KW "while"
+        WHITESPACE " "
+        L_PAREN "("
+        KT_NAME_EXPR
+          KT_NAME_REF
+            IDENT "flag"
+      KT_PROPERTY_DECL
+        NEWLINE "\n"
+        WHITESPACE "    "
+        KT_VAL_KW "val"
+        KT_NAME
+          WHITESPACE " "
+          IDENT "afterWhile"
+        WHITESPACE " "
+        EQ "="
+        KT_LITERAL_EXPR
+          WHITESPACE " "
+          INT_LITERAL "2"
+      KT_DO_WHILE_STMT
+        NEWLINE "\n"
+        WHITESPACE "    "
+        KT_DO_KW "do"
+        KT_BLOCK
+          WHITESPACE " "
+          L_BRACE "{"
+          WHITESPACE " "
+          R_BRACE "}"
+        WHITESPACE " "
+        KT_WHILE_KW "while"
+        WHITESPACE " "
+        L_PAREN "("
+        KT_NAME_EXPR
+          KT_NAME_REF
+            IDENT "flag"
+      KT_PROPERTY_DECL
+        NEWLINE "\n"
+        WHITESPACE "    "
+        KT_VAL_KW "val"
+        KT_NAME
+          WHITESPACE " "
+          IDENT "afterDoWhile"
+        WHITESPACE " "
+        EQ "="
+        KT_LITERAL_EXPR
+          WHITESPACE " "
+          INT_LITERAL "3"
+      KT_FOR_STMT
+        NEWLINE "\n"
+        WHITESPACE "    "
+        KT_FOR_KW "for"
+        WHITESPACE " "
+        L_PAREN "("
+        KT_PARAM
+          KT_NAME
+            IDENT "x"
+        WHITESPACE " "
+        KT_IN_KW "in"
+        KT_NAME_EXPR
+          KT_NAME_REF
+            WHITESPACE " "
+            IDENT "list"
+      KT_FUN_DECL
+        NEWLINE "\n"
+        WHITESPACE "    "
+        KT_FUN_KW "fun"
+        KT_NAME
+          WHITESPACE " "
+          IDENT "afterFor"
+        KT_PARAM_LIST
+          L_PAREN "("
+          R_PAREN ")"
+        WHITESPACE " "
+        EQ "="
+        KT_LITERAL_EXPR
+          WHITESPACE " "
+          INT_LITERAL "4"
+      KT_WHEN_EXPR
+        NEWLINE "\n"
+        WHITESPACE "    "
+        KT_WHEN_KW "when"
+        KT_WHEN_SUBJECT
+          WHITESPACE " "
+          L_PAREN "("
+          KT_NAME_EXPR
+            KT_NAME_REF
+              IDENT "flag"
+      KT_PROPERTY_DECL
+        NEWLINE "\n"
+        WHITESPACE "    "
+        KT_VAL_KW "val"
+        KT_NAME
+          WHITESPACE " "
+          IDENT "afterWhen"
+        WHITESPACE " "
+        EQ "="
+        KT_LITERAL_EXPR
+          WHITESPACE " "
+          INT_LITERAL "5"
+      NEWLINE "\n"
+      R_BRACE "}"
+  NEWLINE "\n"

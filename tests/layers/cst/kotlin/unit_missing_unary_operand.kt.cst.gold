@@ -1,0 +1,20 @@
+## Source
+//! cst: full
+val x = -
+
+## CST Full
+KT_SOURCE_FILE
+  KT_PROPERTY_DECL
+    KT_VAL_KW "val"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "x"
+    WHITESPACE " "
+    EQ "="
+    KT_UNARY_EXPR
+      WHITESPACE " "
+      MINUS "-"
+      ERROR
+
+## CST Full diagnostics (count: 1)
+K01022 KUnexpectedInExpression 9..9 expected_tokens: [IDENT, INT_LITERAL, STRING_LITERAL, L_PAREN, KT_THIS_KW, KT_SUPER_KW, MINUS, PLUS, BANG]

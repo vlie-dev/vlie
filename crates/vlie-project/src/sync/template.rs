@@ -478,6 +478,8 @@ pub(super) fn reuse(
         .and_then(|()| write_synced(root, config));
     match published {
         Ok(config) => {
+            // A failure recorded here is of a build this model stands for.
+            super::run::remove_run(root);
             options.report_info("Reused the project model of the same build files; no build ran.");
             Ok(Some(config))
         }

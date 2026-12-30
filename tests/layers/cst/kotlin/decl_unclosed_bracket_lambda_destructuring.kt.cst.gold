@@ -119,7 +119,8 @@ KT_SOURCE_FILE
                   KT_NAME
                     WHITESPACE " "
                     IDENT "w"
-                R_PAREN ")"
+                ERROR
+                  R_PAREN ")"
           WHITESPACE " "
           ARROW "->"
           KT_BLOCK

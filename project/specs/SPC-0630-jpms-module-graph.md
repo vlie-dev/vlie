@@ -25,12 +25,12 @@ states:
 
 ## Status
 
-| Aspect                                                                                                                  | State                                  | Owning crates / modules                                                                                                 |
-| ----------------------------------------------------------------------------------------------------------------------- | -------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
-| Workspace `module_graph` + JDK descriptors + classpath module names                                                     | Implemented                            | `crates/vlie-analysis/src/module_graph.rs`, `crates/vlie-analysis/src/module_graph/build.rs`, `crates/vlie-stubs`       |
-| Cross-module visibility (named, unnamed JDK/module-path, member sites)                                                  | Implemented                            | `crates/vlie-analysis/src/module_graph/{visibility,member_access,membership,ownership,sites,module_path,projection}.rs` |
-| `module-info` diagnostics, service checks, placement checks, `exports` leak lint (`J25020`–`J25023`)                    | Implemented                            | `crates/vlie-analysis/src/module_graph.rs`, `crates/vlie-analysis/src/module_graph/exports_leaks.rs`                    |
-| Single-unit `module-info` semantic checks (`J25003`–`J25005`, `J25008`–`J25009`, `J25013`, `J25015`, `J25024`–`J25027`) | Implemented (separate semantic checks) | `crates/vlie-analysis/src/semantic/java/modules.rs`                                                                     |
+| Aspect                                                                                                                  | State                                  | Owning crates / modules                                                                                                                           |
+| ----------------------------------------------------------------------------------------------------------------------- | -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Workspace `module_graph` + JDK descriptors + classpath module names                                                     | Implemented                            | `crates/vlie-analysis/src/module_graph/{build,availability}.rs`, `crates/vlie-stubs`                                                              |
+| Cross-module visibility (named, unnamed JDK/module-path, member sites)                                                  | Implemented                            | `crates/vlie-analysis/src/module_graph/{visibility,member_access,membership,ownership,sites,module_path,projection}.rs`                           |
+| `module-info` diagnostics, service checks, placement checks, `exports` leak lint (`J25020`–`J25023`)                    | Implemented                            | `crates/vlie-analysis/src/module_graph/{diagnostics,descriptor_diagnostics,placement_checks,services,warnings,exports_leaks,visible_packages}.rs` |
+| Single-unit `module-info` semantic checks (`J25003`–`J25005`, `J25008`–`J25009`, `J25013`, `J25015`, `J25024`–`J25027`) | Implemented (separate semantic checks) | `crates/vlie-analysis/src/semantic/java/modules.rs`                                                                                               |
 
 ## Scope
 
@@ -65,8 +65,9 @@ by `crates/vlie-testsuite/tests/layers.rs`.
 
 ### Queries and invalidation
 
-Defined in `crates/vlie-analysis/src/module_graph.rs` and, for
-`module_graph` and the JDK modules beside it, `module_graph/build.rs`:
+The graph API in `crates/vlie-analysis/src/module_graph.rs` reexports
+queries implemented in `module_graph/build.rs`, `diagnostics.rs`, and
+`availability.rs`:
 
 ```rust
 #[salsa::tracked(returns(clone))]
@@ -74,6 +75,15 @@ pub fn module_graph(db: &dyn Db) -> Arc<ModuleGraph>;
 
 #[salsa::tracked(returns(clone))]
 fn jdk_modules_for_archive<'db>(db: &'db dyn Db, archive: JarId<'db>) -> Arc<[JdkModule]>;
+
+#[salsa::tracked(returns(ref))]
+fn descriptor_nodes(db: &dyn Db, file: SourceFile) -> Vec<ModuleNode>;
+
+#[salsa::tracked(returns(clone))]
+fn source_modules(db: &dyn Db) -> Arc<[ModuleNode]>;
+
+#[salsa::tracked(returns(clone))]
+fn descriptor_modules(db: &dyn Db) -> Vec<(Option<SmolStr>, Option<CompilationId>, SmolStr)>;
 
 #[salsa::tracked(lru = 128, returns(clone))]
 pub fn module_diagnostics(db: &dyn Db, file: SourceFile) -> Arc<[Diagnostic]>;
@@ -141,8 +151,11 @@ fn compilation_patches(db: &dyn Db) -> Arc<BTreeMap<CompilationScope, SmolStr>>;
   `exports`, `provides` or deprecation of a module outside the closure
   therefore backdates the projection, and the file's
   `module_diagnostics` stays cached (`REQ-9422`). `option_modules` reads
-  `graph_with_jdk` with the same per-compilation `(platform, release)`
-  selection when validating compilation-level module options.
+  `descriptor_graph_with_jdk` with the same per-compilation
+  `(platform, release)` selection when validating compilation-level
+  module options. It needs no attributed source packages.
+  `descriptor_modules` projects the build module, compilation ID and
+  module name of each merged descriptor for compilation option grouping.
 - `module_path_modules` decodes a compilation's module path once per
   distinct entry list into a `ModulePath`: each archive's `PathModule`
   (name, `requires`, `exports`, packages) by its classpath index, in
@@ -163,35 +176,39 @@ fn compilation_patches(db: &dyn Db) -> Arc<BTreeMap<CompilationScope, SmolStr>>;
   invalidate one-file checks. Cross-module rules run in per-file
   `module_diagnostics` (re-walking the file's CST against the memoized
   `module_graph`) rather than inside `module_graph` itself, keeping
-  `module_graph` a pure workspace-wide model over descriptor diet trees
+  `module_graph` a pure workspace-wide model over structural descriptor
   and item-tree package projections without CST ranges or cross-file
-  diagnostic routing. Rules that begin on one unit but require graph
-  facts live in `module_graph.rs`, not `semantic/java/modules.rs`.
+  diagnostic routing. Cross-unit rules live in the `module_graph/`
+  diagnostic submodules.
 - `module_graph` reads the `Workspace` file set and
-  `db.file_compilations`. Pass 1 reads `diet_cst` only for files whose
-  name is `module-info.java` (`vlie_parser::is_java_module_info_path`),
-  which the parse query reads through the complete module entry point,
-  and takes a module's deprecation from the annotations in its
-  `MODULE_DECL`'s modifier list (skipping source-path files and files
-  excluded by `default_build`), and Pass 2 (`attribute_packages`) reads
-  each non-`module-info` Java file's `package` from
-  `vlie_def::queries::file_package`, a tracked projection of `item_tree`
-  that carries the package alone, without triggering full parses or
-  symbol resolution, so it cannot cycle with name resolution
+  `db.file_compilations`. Pass 1 (`source_modules`) reads
+  `descriptor_nodes` only for files whose name is `module-info.java`
+  (`vlie_parser::is_java_module_info_path`). That tracked projection
+  reads `diet_cst`, which parses through the complete module entry
+  point. It takes a module's deprecation from the annotations in its
+  `MODULE_DECL`'s modifier list. Source-path files and files excluded by
+  `default_build` contribute no descriptors. Pass 2
+  (`attribute_packages`) reads each non-`module-info` Java file's
+  `package` from `vlie_def::queries::file_package`, a tracked projection
+  of `item_tree` that carries the package alone, without triggering full
+  parses or symbol resolution, so it cannot cycle with name resolution
   (`REQ-2800`). Reading non-`module-info` packages from `item_tree`
   avoids a workspace-wide full parse and keeps method-body edits behind
   the `ItemTree` firewall (`REQ-1060`), and because `file_package` is
   equal whenever the declared package is unchanged, Salsa backdates it
   and `module_graph` stays memoized across non-package declaration and
   import edits too (`REQ-2821`); among source-text edits, only a
-  `package` change or an edit to a `module-info.java` (read through
-  `diet_cst`, trivia edits included) recomputes it, beside the build and
+  `package` change or a change to the graph-relevant declarations in a
+  `module-info.java` recomputes it. Descriptor comments and trivia
+  backdate `descriptor_nodes`; ordinary package edits leave
+  `source_modules` memoized. Other dependencies are the build and
   classpath inputs the graph reads: the workspace file set,
   `FileCompilations`, `default_build`, the source-path set, and the
   default JDK archive.
-  `the_module_graph_reruns_only_for_a_package_or_module_info_edit`
-  (`crates/vlie-lsp/tests/it/invalidation.rs`) logs the executed queries
-  to enforce this. Ownership lookups (`owning_descriptor`,
+  `the_module_graph_reruns_only_for_a_package_or_module_info_edit` and
+  `compilation_diagnostics_follow_descriptor_changes_only`
+  (`crates/vlie-lsp/tests/it/invalidation.rs`) log query execution to
+  enforce these boundaries. Ownership lookups (`owning_descriptor`,
   `owning_module`, `owning_module_index`) also read
   `db.file_compilations`, so changes to `FileCompilations` invalidate
   `module_graph` and downstream module checks that query file ownership.
@@ -258,28 +275,29 @@ package access at compile time.
 ### Build, descriptor merging, and package attribution
 
 1. **Pass 1 (descriptors) and module-name identity**: Reads each
-   compiled `module-info.java` diet tree into a `ModuleNode`, recording
-   its `root_dir` (logical `/`-separated path from `SourceFile::path`
-   with `/module-info.java` stripped, `REQ-2820`, and empty for a
-   descriptor whose path holds no directory) and its `CompilationId` (if
-   recorded). Module identity is the module name: keeping one
-   `ModuleNode` per module name (rather than one node per descriptor)
-   preserves JLS 7.7 single-module identity, intra-module visibility
-   between main and `--patch-module` test roots (JLS 6.6.1, so accesses
-   between same-name roots emit none of `J04002`, `J04003`, or
-   `J04011`), and name-keyed readability and duplicate-module checks,
-   while per-root `Descriptor` entries isolate each compilation's own
-   `requires` and `exports`. Multiple descriptors naming the same module
-   fold into one `ModuleNode`, whose `requires`, `exports`, `provides`,
-   `deprecation`, and `file` are what other modules read, while each
-   `Descriptor` preserves its own `requires`, `exports`, `root_dir`, and
-   `compilation`. A `root_dir` and a `compilation` together identify a
-   `Descriptor`, so a source root that two compilations share, whose
-   `module-info.java` each reads as a view of its own, gives each
-   compilation its `Descriptor`. `Descriptor::test` states whether the
-   descriptor's compilation is one the project model marks as compiling
-   tests, read through `vlie_analysis::is_test_source` (SPC-0160). The
-   definition layer's module imports read the same predicate through
+   compiled `module-info.java` declaration projection into a
+   `ModuleNode`, recording its `root_dir` (logical `/`-separated path
+   from `SourceFile::path` with `/module-info.java` stripped,
+   `REQ-2820`, and empty for a descriptor whose path holds no directory)
+   and its `CompilationId` (if recorded). Module identity is the module
+   name: keeping one `ModuleNode` per module name (rather than one node
+   per descriptor) preserves JLS 7.7 single-module identity,
+   intra-module visibility between main and `--patch-module` test roots
+   (JLS 6.6.1, so accesses between same-name roots emit none of
+   `J04002`, `J04003`, or `J04011`), and name-keyed readability and
+   duplicate-module checks, while per-root `Descriptor` entries isolate
+   each compilation's own `requires` and `exports`. Multiple descriptors
+   naming the same module fold into one `ModuleNode`, whose `requires`,
+   `exports`, `provides`, `deprecation`, and `file` are what other
+   modules read, while each `Descriptor` preserves its own `requires`,
+   `exports`, `root_dir`, and `compilation`. A `root_dir` and a
+   `compilation` together identify a `Descriptor`, so a source root that
+   two compilations share, whose `module-info.java` each reads as a view
+   of its own, gives each compilation its `Descriptor`.
+   `Descriptor::test` states whether the descriptor's compilation is one
+   the project model marks as compiling tests, read through
+   `vlie_analysis::is_test_source` (SPC-0160). The definition layer's
+   module imports read the same predicate through
    `vlie_salsa::is_test_source`, so a custom source set such as
    `integrationTest` counts by its marking. `merge_module` unions the
    main descriptors, those of every other compilation and those of no
@@ -290,11 +308,10 @@ package access at compile time.
    dependent compilation reads. A module that only test descriptors
    declare takes their union as what other modules read.
 
-- **Silent-merge trade-off**: Two unrelated compilations (neither on a
-  shared `--module-source-path` nor in the same compilation) that
-  declare the same module name fold silently into one `ModuleNode`
-  rather than reporting a duplicate-module diagnostic (duplicate
-  descriptors on `--module-source-path` report
+- **Silent-merge trade-off**: Two unrelated compilations that declare
+  the same module name fold silently into one `ModuleNode` rather than
+  reporting a duplicate-module diagnostic (duplicate descriptors on one
+  compilation's `--module-source-path` report
   `DuplicateModuleOnSourcePath`, and duplicate descriptors in one
   single-module compilation report `TooManyModules`).
 
@@ -386,8 +403,25 @@ package access at compile time.
   compiler resolves dependencies over all `requires` from the source
   modules and `--add-modules` roots. An `--add-reads` edge alone never
   adds a root. Any module without a descriptor in the graph or on
-  `--module-path` is treated as a missing fact and answers `"reads"`
-  (`REQ-9784`).
+  `--module-path` is treated as a missing fact for the visibility
+  predicate, which answers `"reads"` (`REQ-9784`).
+- **Visible packages:** `visible_packages.rs` collects concrete
+  exporters from that same requires walk for J25007 and J25016, and from
+  the resolved JDK and module-path set for the unnamed module (J25016
+  and J33023). Each resolved automatic module reads the unnamed module,
+  whose closure reaches the entire resolved set, including the automatic
+  reader itself. Each such reader's visible-package clash reports J25007
+  as a compilation finding naming that reader. Incomplete or
+  unobservable descriptor branches establish no conflict. The first
+  descriptor of a module name on the module path supplies its exports.
+  The walk prepends the implicit Java base read when needed and follows
+  each direct requires and its transitive closure. It reads outgoing
+  additional resolved reads, including `ALL-UNNAMED`. Descriptor exports
+  visible to the reader precede applicable `--add-exports`; an automatic
+  module exports its known packages. A package from distinct readable
+  exporters reports a descriptor clash (or a positionless
+  unnamed-compilation clash), and a file declaring a package exported by
+  one of these modules reports J25016 at its package declaration.
 - **Module-path archives**: Each entry on `--module-path` (`-p`) is a
   named module — explicit when the archive or exploded class directory
   contains `module-info.class` (decoded via `vlie-stubs`' `Module`
@@ -399,7 +433,8 @@ package access at compile time.
 - **Platform allowlist**: `PLATFORM_MODULES` lists the standard JDK 21
   module set (~70 `java.*` and `jdk.*` modules) so a `requires` or
   `import module` naming a platform module is never flagged as not found
-  when JDK descriptors are unavailable (`REQ-2807`).
+  when JDK descriptors are unavailable (`REQ-2807`). A readable JDK
+  catalog supplies the actual module names of the selected release.
 - **Unnamed-module root resolution
   (`module_path::unnamed_module_resolved(graph, options, path, target)`)**:
   Reads `JavacOptions` via `vlie_salsa::javac_options_of` with
@@ -428,7 +463,9 @@ package access at compile time.
   the unnamed module (with or without `--module-path`) against JDK,
   module-path, and resolved workspace modules, honoring `--add-exports`,
   `--add-modules`, `--limit-modules`, and `--patch-module` (`REQ-9785`),
-  and skips files of an unknown module (`REQ-9784`).
+  and skips files of an unknown module (`REQ-9784`). The import-module
+  readability check uses known module-path descriptors even when the JDK
+  catalog is unavailable.
 - **`--module-source-path` placement check (`J25046`)**:
   `outside_module_source_path` triggers directly from
   `JavacOptions::module_source_path.is_some` (the last
@@ -441,10 +478,10 @@ package access at compile time.
 
 | Category                            | Codes                                                                                                                                                                                                                                                                                                                                                                                               | Summary                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 | ----------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Module graph & `requires`           | `J25001` (`ModuleNotFound`), `J25002` (`CyclicRequires`), `J25006` (`ModuleNameMismatch`), `J25007` (`PackageClashFromRequires`)                                                                                                                                                                                                                                                                    | Missing modules (not in graph, compilation classpath, or `PLATFORM_MODULES`), `requires` cycles from the file's descriptor, exploded-module directory mismatch, and duplicate exported packages across required modules.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| Module graph & `requires`           | `J25001` (`ModuleNotFound`), `J25002` (`CyclicRequires`), `J25006` (`ModuleNameMismatch`), `J25007` (`PackageClashFromRequires`)                                                                                                                                                                                                                                                                    | Missing modules (not in the graph, the JDK catalog of the compilation's release or the compilation's class path; `PLATFORM_MODULES` stands in only when no JDK descriptors are available), `requires` cycles from the file's descriptor, exploded-module directory mismatch, and duplicate visible packages across concretely read modules.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 | Services (`provides ... with`)      | `J25010` (`InvalidServiceImplementation`), `ProviderMethodReturnNotService`, `ServiceIsEnum`, `ServiceImplementationNotInModule`, `ServiceImplementationWithoutNoArgsConstructor`, `ServiceImplementationConstructorNotPublic`, `ServiceImplementationIsInner`, `ServiceImplementationNotPublic`                                                                                                    | Service type, subtype (`SubtypeChecker`), ownership, accessibility, constructor, and `provider` checks.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 | `import module` (Java 25+, JEP 511) | `J25011` (`ImportModuleNotFound`), `J25012` (`ImportModuleDoesNotRead`), `J25045` (`ImportModuleDoesNotReadUnnamed`)                                                                                                                                                                                                                                                                                | Existence and readability of `import module M;`; unnamed-module files are never flagged with `J25012` (`REQ-5211`) and receive `J25045` when `M` is an unresolved JDK or module-path module.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
-| Packages & module layout            | `J25014` (`UnnamedPackageInNamedModule`), `J25016` (`PackageInOtherModule`), `J25044` (`ModuleInfoWithoutModule`), `J25046` (`NotInModuleOnModuleSourcePath`), `J25047` (`FileNotOnSourcePath`), `DuplicateModuleOnSourcePath`, `ModuleInfoNotAtModuleRoot`, `TooManyModules`                                                                                                                       | Split packages across read/exported modules (Java 9+, including patched and unnamed files against JDK modules), unnamed packages in named modules, and single-/multi-module source-path placement checks.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| Packages & module layout            | `J25014` (`UnnamedPackageInNamedModule`), `J25016` (`PackageInOtherModule`), `J25044` (`ModuleInfoWithoutModule`), `J25046` (`NotInModuleOnModuleSourcePath`), `J25047` (`FileNotOnSourcePath`), `DuplicateModuleOnSourcePath`, `ModuleInfoNotAtModuleRoot`, `TooManyModules`                                                                                                                       | Split packages across read/exported modules (Java 9+, including patched and unnamed files against JDK and module-path exporters), unnamed packages in named modules, and single-/multi-module source-path placement checks.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 | Cross-module visibility (`EJ04`)    | `J04002` (`TypeNotVisibleAcrossModule`), `J04003` (`PackageNotVisible`), `J04009` (`PackageNotReadFromUnnamed`), `J04010` (`PackageNotExportedToUnnamed`), `J04011` (`MemberOfUnreadModule`), `J04012` (`SignatureClassNotFound`)                                                                                                                                                                   | Single-type, static, and star imports (type and package), package-qualified `CLASS_TYPE`, `ANNOTATION`, and `CLASS_LITERAL_EXPR` nodes and constructor references, qualified `uses`/`provides` service and implementation names in `module-info.java`, expression type qualifiers of method, constructor, and initializer bodies, field initializers, and annotation values (`InferenceResult::type_names`, which covers method-reference qualifiers), and member-access sites in the same bodies (`visibility::emit_visibility` and `member_access.rs`) across project, `--module-path`, `--patch-module` archive, and JDK modules (`REQ-9779`, `REQ-9785`), decided by the file's module membership, honoring `--add-exports`, `--add-reads`, `--add-modules`, `--limit-modules`, and `--patch-module`, and suppressing follow-on member-site diagnostics on receivers whose type already received a visibility diagnostic in the file. |
 | Module & `exports` lints            | `J25017` (`ModuleNameTerminalDigits`), `J25018` (`EmptyOrMissingOpenedPackage`), `J25019` (`ProvidedServiceNotExportedOrUsed`), `J25035` (`EmptyOrMissingExportedPackage`), `J24010` (`MissingExplicitConstructor`), `J25020`–`J25023` (`exports_leaks.rs`: `ExportedApiTypeNotAccessible`, `ExportedApiTypeNotExported`, `ExportedApiTypeQualifiedExport`, `ExportedApiTypeNotRequiredTransitive`) | Configurable javac module/exports warnings gated by `vlie_salsa::check_enabled`, checking exported API signatures and `@Documented` annotations.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
 
@@ -484,6 +521,12 @@ Single-unit `module-info` checks (`J25003`–`J25005`, `J25008`–`J25009`,
 `J25013`, `J25015`, `J25024`–`J25027`) run separately in
 `crates/vlie-analysis/src/semantic/java/modules.rs`.
 
+Exported API signature checks in `exports_leaks/type_syntax.rs` traverse
+class qualifiers and nested type arguments, arrays, and wildcard bounds
+with explicit worklists, visiting nested arguments before the enclosing
+name. The small-stack generated tests cover both walks and emission
+order.
+
 ## Failure paths
 
 - Missing facts suppress diagnostics rather than guessing: a file with
@@ -503,7 +546,8 @@ Single-unit `module-info` checks (`J25003`–`J25005`, `J25008`–`J25009`,
   the module path holds is of an unknown module too, and reads nothing
   the checks can decide.
 - A module absent from the graph and classpath but present in
-  `PLATFORM_MODULES` is assumed present (`REQ-2807`).
+  `PLATFORM_MODULES` is assumed present when no JDK descriptors are
+  available for the compilation (`REQ-2807`).
 - A `requires` cycle terminates safely via the visited `HashSet`
   (`REQ-2805`).
 - On pre-Java-9 targets, `visibility::emit_visibility` and

@@ -72,7 +72,7 @@ fn inner_owner<'db>(
         // An accessor sits inside its property, which can be a part of the
         // class's initialization.
         let (member, _) = bodies
-            .sites(methods)
+            .sites_at(methods, vlie_hir::body_base_offset(db, func))
             .filter(|(_, range)| range.contains(at))
             .min_by_key(|(_, range)| range.len())?;
         Some(func.child(db, InnerStep { class, member }))

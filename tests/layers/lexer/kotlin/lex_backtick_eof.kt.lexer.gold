@@ -1,0 +1,9 @@
+## Source
+`hello
+
+## Lexer
+ERROR                        1  "`"
+IDENT                        5  "hello"
+
+## Lexer diagnostics
+K00031 KUnterminatedBacktickIdentifier 0..1

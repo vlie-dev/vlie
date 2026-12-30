@@ -1,0 +1,139 @@
+=== range 0 ===
+class A {
+    void f() {
+        int   a=1;
+        int b = 2 + 3;
+        int   c=4;
+        // leading comment
+        int   d=5+6; // trailing comment
+        int   e=7+8; // end
+        foo( a,b );
+    }
+    int   x=1;
+    int   y=2;
+    // a boundary inside a line comment
+    int   z=3;
+    int   v=4 /* a boundary inside a moved comment */
+    ;
+    int   w=5;
+}
+
+=== range 1 ===
+class A {
+    void f() {
+        int   a=1;
+        int   b=2+3;
+        int   c=4;
+        // leading comment
+        int d = 5 + 6; // trailing comment
+        int   e=7+8; // end
+        foo( a,b );
+    }
+    int   x=1;
+    int   y=2;
+    // a boundary inside a line comment
+    int   z=3;
+    int   v=4 /* a boundary inside a moved comment */
+    ;
+    int   w=5;
+}
+
+=== range 2 ===
+class A {
+    void f() {
+        int   a=1;
+        int   b=2+3;
+        int   c=4;
+        // leading comment
+        int   d=5+6; // trailing comment
+        int e = 7 + 8; // end
+        foo( a,b );
+    }
+    int   x=1;
+    int   y=2;
+    // a boundary inside a line comment
+    int   z=3;
+    int   v=4 /* a boundary inside a moved comment */
+    ;
+    int   w=5;
+}
+
+=== range 3 ===
+class A {
+    void f() {
+        int   a=1;
+        int   b=2+3;
+        int   c=4;
+        // leading comment
+        int   d=5+6; // trailing comment
+        int   e=7+8; // end
+        foo(a, b);
+    }
+    int   x=1;
+    int   y=2;
+    // a boundary inside a line comment
+    int   z=3;
+    int   v=4 /* a boundary inside a moved comment */
+    ;
+    int   w=5;
+}
+
+=== range 4 ===
+class A {
+    void f() {
+        int   a=1;
+        int   b=2+3;
+        int   c=4;
+        // leading comment
+        int   d=5+6; // trailing comment
+        int   e=7+8; // end
+        foo( a,b );
+    }
+    int   x=1;
+    int y = 2;
+    // a boundary inside a line comment
+    int   z=3;
+    int   v=4 /* a boundary inside a moved comment */
+    ;
+    int   w=5;
+}
+
+=== range 5 ===
+class A {
+    void f() {
+        int   a=1;
+        int   b=2+3;
+        int   c=4;
+        // leading comment
+        int   d=5+6; // trailing comment
+        int   e=7+8; // end
+        foo( a,b );
+    }
+    int   x=1;
+    int   y=2;
+    // a boundary inside a line comment
+    int z = 3;
+    int   v=4 /* a boundary inside a moved comment */
+    ;
+    int   w=5;
+}
+
+=== range 6 ===
+class A {
+    void f() {
+        int   a=1;
+        int   b=2+3;
+        int   c=4;
+        // leading comment
+        int   d=5+6; // trailing comment
+        int   e=7+8; // end
+        foo( a,b );
+    }
+    int   x=1;
+    int   y=2;
+    // a boundary inside a line comment
+    int   z=3;
+    int v = 4; /* a boundary inside a moved comment */
+    int   w=5;
+}
+

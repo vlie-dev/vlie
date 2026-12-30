@@ -54,7 +54,7 @@ pub(crate) fn kotlin_when_coverage<'db>(
                 return None;
             }
             // The implicit true of a subjectless when is not a Boolean subject.
-            bwsm.source_map.expr_map_back.get(*scrutinee)?.as_ref()?;
+            bwsm.source_map.expr_source(*scrutinee)?.as_ref()?;
             let ty = infer.expr_types.get(*scrutinee)?;
             let mut patterns: Vec<_> = arms
                 .iter()

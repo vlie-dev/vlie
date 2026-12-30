@@ -160,9 +160,9 @@ difference.
 - status: approved
 - revised: 2026-12-24
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/disabled_checks.rs,
+- tests: [crates/vlie-analysis/src/module_graph/diagnostics.rs,
+  crates/vlie-testsuite/tests/disabled_checks.rs,
   crates/vlie-testsuite/tests/folder_diagnostics.rs,
-  crates/vlie-analysis/src/module_graph.rs,
   crates/vlie-common/src/counters.rs]
 
 A diagnostic check that configuration turns off MUST NOT run, so its
@@ -178,7 +178,7 @@ left analysis at 4.99 to 5.05 s, the same as with every warning shown.
 - status: approved
 - revised: 2026-12-19
 - verification: evaluation
-- tests: [crates/vlie-analysis/src/module_graph.rs,
+- tests: [crates/vlie-analysis/src/module_graph/diagnostics.rs,
   crates/vlie-common/src/counters.rs, crates/vlie-infer/src/lib.rs]
 
 On every probe project, the executions of each diagnostic check, as the
@@ -1585,6 +1585,7 @@ server's resident memory in the last 500-edit window MUST stay within
 - revised: 2026-12-19
 - verification: behavioural
 - tests: [crates/vlie-lsp/tests/it/lifecycle.rs,
+  crates/vlie-lsp/src/server/membership.rs,
   crates/vlie-bench/src/bench/servers/scenarios/stress/soak.rs]
 
 When every document is closed and the language server has received no

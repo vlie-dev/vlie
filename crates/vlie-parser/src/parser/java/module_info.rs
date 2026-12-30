@@ -10,7 +10,8 @@
 use vlie_common::SyntaxKind;
 
 use crate::parser::core::Parser;
-use crate::parser::diagnostic::DiagnosticKind;
+use crate::parser::java::lookahead;
+use vlie_common::DiagnosticKind;
 
 /// Parse a module descriptor, the module entry point's grammar.
 ///
@@ -28,21 +29,19 @@ use crate::parser::diagnostic::DiagnosticKind;
 pub(crate) fn parse_module_file(p: &mut Parser) {
     super::declarations::parse_unit_prologue(p);
 
-    if !module_decl_ahead(p, 0) && !semicolons_then_module_decl(p) {
+    if !lookahead::module_decl_at(p, lookahead::semicolons_end(p)) {
         super::declarations::parse_unit_body(p);
         return;
     }
 
     loop {
-        // A semicolon before a module declaration is javac's one
-        // `extraneous semicolon`, an error from Java 21 and a warning below.
-        while p.at(SyntaxKind::SEMICOLON) && semicolons_then_module_decl(p) {
-            p.error_diagnostic(DiagnosticKind::JExtraneousSemicolon);
-            p.bump();
-        }
-        if !module_decl_ahead(p, 0) {
+        let semicolons = lookahead::semicolons_end(p);
+        if !lookahead::module_decl_at(p, semicolons) {
             break;
         }
+        // A semicolon before a module declaration is javac's one
+        // `extraneous semicolon`, an error from Java 21 and a warning below.
+        super::declarations::report_extraneous_semicolons(p, semicolons);
         parse_module_decl(p);
     }
 
@@ -133,13 +132,9 @@ enum HeaderRecovery {
 /// `com.example`, `com.example { }`) rather than a malformed keyword followed
 /// by a module name (`modul com.example { }`).
 fn qualified_name_after_open(p: &Parser) -> bool {
-    if p.nth(0) != SyntaxKind::IDENT {
+    let Some(idx) = lookahead::name_end(p, 0) else {
         return false;
-    }
-    let mut idx = 1;
-    while p.nth(idx) == SyntaxKind::DOT && p.nth(idx + 1) == SyntaxKind::IDENT {
-        idx += 2;
-    }
+    };
     // A dotted name (`com.example ...`) is unambiguously a module name; a
     // single identifier is a name when not followed by another identifier
     // (which is `<malformed-keyword> <name>`, as in `open modul com.example`).
@@ -172,12 +167,12 @@ fn parse_recovered_module_name(p: &mut Parser) {
 /// body into one `ERROR` node without emitting additional diagnostics. Stops
 /// after consuming `;` or before a subsequent module declaration.
 fn skip_recovered_header_tail(p: &mut Parser) {
-    if p.at_end() || module_decl_ahead(p, 0) {
+    if p.at_end() || lookahead::module_decl_at(p, 0) {
         return;
     }
     let mut passed_semi = false;
     p.skip_to_recovery_point(|p| {
-        if passed_semi || module_decl_ahead(p, 0) {
+        if passed_semi || lookahead::module_decl_at(p, 0) {
             return true;
         }
         if p.at(SyntaxKind::SEMICOLON) {
@@ -237,39 +232,6 @@ fn recover_missing_module_keyword(p: &mut Parser) -> HeaderRecovery {
     }
 }
 
-/// Whether a module declaration starts at token `idx` of a descriptor: any
-/// modifiers, then the `open` or `module` word.
-fn module_decl_ahead(p: &Parser, idx: usize) -> bool {
-    super::declarations::skip_modifiers_at(p, idx)
-        .is_some_and(|at| p.nth_is_ident(at, "open") || p.nth_is_ident(at, "module"))
-}
-
-/// Whether semicolons, and then a module declaration, start at the current
-/// token of a descriptor.
-fn semicolons_then_module_decl(p: &Parser) -> bool {
-    let mut idx = 0;
-    while p.nth(idx) == SyntaxKind::SEMICOLON {
-        idx += 1;
-    }
-    idx > 0 && module_decl_ahead(p, idx)
-}
-
-/// Whether a module declaration starts at the current token of an ordinary
-/// compilation unit: modifiers, then `open module Name` or `module Name`.
-pub(crate) fn at_misplaced_module_decl(p: &Parser) -> bool {
-    super::declarations::skip_modifiers_at(p, 0).is_some_and(|idx| module_keyword_at(p, idx))
-}
-
-/// Whether `open module Name` or `module Name` starts at token `idx`.
-pub(crate) fn module_keyword_at(p: &Parser, idx: usize) -> bool {
-    let module = if p.nth_is_ident(idx, "open") {
-        idx + 1
-    } else {
-        idx
-    };
-    p.nth_is_ident(module, "module") && p.nth(module + 1) == SyntaxKind::IDENT
-}
-
 /// Parse a module body's directives, up to its `}`. A token that starts no
 /// directive is reported, and the rest of the body, up to the `}` that closes
 /// it, is skipped with no report, as javac reads a module. A skip passes at
@@ -310,11 +272,9 @@ fn parse_module_directive(p: &mut Parser) -> bool {
         return false;
     }
 
-    let text = p.current_text().to_owned();
-    match text.as_str() {
+    match p.current_text() {
         "requires" => parse_requires_directive(p),
-        "exports" => parse_exports_directive(p),
-        "opens" => parse_opens_directive(p),
+        "exports" | "opens" => parse_package_directive(p),
         "uses" => parse_uses_directive(p),
         "provides" => parse_provides_directive(p),
         _ => return false,
@@ -353,42 +313,26 @@ fn parse_requires_directive(p: &mut Parser) {
     m.complete(p, SyntaxKind::MODULE_DIRECTIVE);
 }
 
-/// `exports package.name [to module1, module2, ...];`
-fn parse_exports_directive(p: &mut Parser) {
+/// `exports package.name [to module1, module2, ...];`, or the same with
+/// `opens`.
+fn parse_package_directive(p: &mut Parser) {
     let m = p.start();
-    p.bump(); // exports
+    p.bump(); // exports or opens
     parse_qualified_name(p, &["to"]);
-
-    // Optional `to` clause
     if p.at_ident("to") {
-        p.bump(); // to
-        parse_qualified_name(p, &[]);
-        while p.eat(SyntaxKind::COMMA) {
-            parse_qualified_name(p, &[]);
-        }
+        parse_directive_targets(p);
     }
-
     p.expect_diagnostic(SyntaxKind::SEMICOLON, DiagnosticKind::JExpectedSemicolon);
     m.complete(p, SyntaxKind::MODULE_DIRECTIVE);
 }
 
-/// `opens package.name [to module1, module2, ...];`
-fn parse_opens_directive(p: &mut Parser) {
-    let m = p.start();
-    p.bump(); // opens
-    parse_qualified_name(p, &["to"]);
-
-    // Optional `to` clause
-    if p.at_ident("to") {
-        p.bump(); // to
+/// Parse `to` or `with` at the cursor and the names after it.
+fn parse_directive_targets(p: &mut Parser) {
+    p.bump(); // to or with
+    parse_qualified_name(p, &[]);
+    while p.eat(SyntaxKind::COMMA) {
         parse_qualified_name(p, &[]);
-        while p.eat(SyntaxKind::COMMA) {
-            parse_qualified_name(p, &[]);
-        }
     }
-
-    p.expect_diagnostic(SyntaxKind::SEMICOLON, DiagnosticKind::JExpectedSemicolon);
-    m.complete(p, SyntaxKind::MODULE_DIRECTIVE);
 }
 
 /// `uses service.Type;`
@@ -408,11 +352,7 @@ fn parse_provides_directive(p: &mut Parser) {
 
     // `with` clause
     if p.at_ident("with") {
-        p.bump(); // with
-        parse_qualified_name(p, &[]);
-        while p.eat(SyntaxKind::COMMA) {
-            parse_qualified_name(p, &[]);
-        }
+        parse_directive_targets(p);
     } else {
         p.error_diagnostic(DiagnosticKind::JExpectedIdent);
     }

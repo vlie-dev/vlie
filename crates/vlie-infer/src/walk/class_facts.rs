@@ -123,14 +123,14 @@ pub(super) fn declared_in_block<'db>(
     }
     let range = ctx.expr_range(block);
     let mut declared: Vec<_> = (0u32..)
-        .zip(&ctx.kotlin_sites().local_classes)
+        .zip(ctx.kotlin_sites().local_class_scopes())
         .filter_map(|(index, site)| {
-            let site = site.filter(|site| site.block == range)?;
+            let site = site.filter(|site| site.block_in_body() == range)?;
             let before = stmts
                 .iter()
                 .take_while(|&&stmt| {
                     ctx.stmt_position(stmt)
-                        .is_none_or(|at| at < site.declared.start())
+                        .is_none_or(|at| at < site.declared_in_body().start())
                 })
                 .count();
             Some((before, InnerClass::Local(index)))

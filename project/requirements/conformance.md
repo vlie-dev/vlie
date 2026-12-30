@@ -109,6 +109,8 @@ token sends the user to the wrong thing to change, as `Tag` without its
 - verification: behavioural
 - tests: [crates/vlie-stubs/tests/it/jar_integration.rs,
   crates/vlied/src/check/toolchain_tests.rs,
+  tests/diagnostics/java/04-visibility-and-access/CannotAccessClassFile_import_on_demand.java,
+  tests/diagnostics/java/04-visibility-and-access/CannotAccessClassFile_not_a_class_file.java,
   tests/diagnostics/java/04-visibility-and-access/CannotAccessClassFile_truncated_constant_pool.java]
 
 Vlie MUST report an Error at each Java reference to a classpath class
@@ -408,7 +410,7 @@ defect sources requires measured pilot data before standing adoption.
 - revised: 2026-12-29
 - verification: behavioural
 - tests: [crates/vlie-testsuite/tests/diagnostics.rs,
-  crates/vlie-workspace/src/bootstrap/platform_tests.rs,
+  crates/vlie-workspace/src/bootstrap/classpath/platform_tests.rs,
   tests/diagnostics/java/08-type-compatibility/TypeMismatch_string_compound_assignment_reference_left_negative.java,
   tests/diagnostics/java/08-type-compatibility/TypeMismatch_supplier_navigation_of_a_raw_result.java,
   tests/diagnostics/java/08-type-compatibility/TypeMismatch_supplier_navigation_to_a_wildcard_target.java,
@@ -526,7 +528,6 @@ rules of its own release, as javac 27 applies them for that release.
   crates/vlie-stubs/src/kotlin_project_structure.rs,
   crates/vlie-stubs/tests/it/jar_integration.rs,
   crates/vlie-testsuite/tests/compilation_views.rs,
-  crates/vlie-analysis/tests/inherited_mapped_members.rs,
   crates/vlie-infer/src/lib.rs,
   crates/vlie-infer/tests/companion_value_properties.rs,
   tests/diagnostics/kotlin/06-resolution/ExplicitImportOutranksDefaultNamedImport.kt,
@@ -695,8 +696,9 @@ rules of its own release, as javac 27 applies them for that release.
   tests/diagnostics/kotlin/12-nullability/NullabilityMismatch_hidden-callable-source-extrema.kt,
   tests/diagnostics/kotlin/12-nullability/NullabilityMismatch_iterable-extrema-nullability.kt,
   crates/vlie-infer/tests/refinements.rs,
-  crates/vlie-project/src/sync/gradle.rs,
+  crates/vlie-project/src/sync/gradle/kotlin_model_tests.rs,
   crates/vlie-project/src/sync/gradle/kotlin_settings_tests.rs,
+  crates/vlie-project/src/sync/gradle/resolution_generation_tests.rs,
   crates/vlie-project/src/sync/gradle/resolution_tests.rs,
   crates/vlie-project/tests/kotlin_sync.rs,
   tests/diagnostics/kotlin/12-nullability/NullabilityMismatch_nullable-type-variable-occurrence-stays-nullable.kt,
@@ -790,7 +792,7 @@ rules of its own release, as javac 27 applies them for that release.
   tests/diagnostics/kotlin/06-resolution/OverloadResolutionAmbiguity_sam_priority_review.kt,
   tests/diagnostics/kotlin/06-resolution/OverloadResolutionAmbiguity_vararg_and_fixed_generic_overload_arities.kt,
   crates/vlie-testsuite/tests/nullable_java_generic_call_chain.rs,
-  crates/vlie-workspace/src/bootstrap/model_tests.rs,
+  crates/vlie-workspace/src/bootstrap/model/completeness_tests.rs,
   crates/vlie-workspace/src/kmp_metadata.rs,
   crates/vlie-workspace/tests/kotlin_compilations.rs,
   tests/diagnostics/java/06-resolution/UnresolvedField_kotlin_enum_entries.java,
@@ -897,7 +899,7 @@ rules of its own release, as javac 27 applies them for that release.
 - status: approved
 - revised: 2026-12-27
 - verification: behavioural
-- tests: [crates/vlie-workspace/src/bootstrap.rs,
+- tests: [crates/vlie-workspace/src/bootstrap/model/version_tests.rs,
   tests/diagnostics/kotlin/12-nullability/NullabilityMismatchBasedOnExplicitTypeArgumentsForJava_explicit-nullable-type-arg-bytecode-warn.kt,
   tests/diagnostics/kotlin/12-nullability/NullabilityMismatchBasedOnExplicitTypeArgumentsForJava_explicit-nullable-type-arg-callback-warn.kt,
   tests/diagnostics/kotlin/12-nullability/NullabilityMismatchBasedOnExplicitTypeArgumentsForJava_explicit-nullable-type-arg-lv23-gate.kt,
@@ -1332,8 +1334,9 @@ require.
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [crates/vlie-def/src/queries.rs,
+- tests: [crates/vlie-def/tests/warm_types.rs,
   tests/layers/items/java/CompactMembers.java,
+  tests/layers/items/java/query_headers/Script.java,
   tests/diagnostics/java/27-version-gates/CompactSourceFile_member_types_negative.java,
   tests/diagnostics/java/27-version-gates/CompactSourceFile_member_type_before_main.java]
 
@@ -1489,7 +1492,10 @@ non-sealed, and a local class that extends a sealed class.
 - status: approved
 - revised: 2026-12-23
 - verification: behavioural
-- tests: [crates/vlie-project/src/sync/gradle.rs,
+- tests: [crates/vlie-project/src/sync/gradle/compiler_tests.rs,
+  crates/vlie-project/src/sync/gradle/java_classpath_tests.rs,
+  crates/vlie-project/src/sync/gradle/kotlin_model_tests.rs,
+  crates/vlie-project/src/sync/gradle/model_tests.rs,
   crates/vlie-project/src/sync/gradle/output_tests.rs,
   crates/vlie-project/src/sync/maven/pom_tests.rs,
   crates/vlie-project/src/sync/maven/lifecycle_tests.rs,
@@ -1498,10 +1504,13 @@ non-sealed, and a local class that extends a sealed class.
   crates/vlie-project/src/sync/maven/effective_tests.rs,
   crates/vlie-project/src/sync/maven/tree.rs,
   crates/vlie-project/src/sync/maven/version.rs,
+  crates/vlie-project/src/sync/nested/merge_tests.rs,
   crates/vlie-project/src/sync/maven/recovery_tests.rs,
   crates/vlie-project/src/sync/maven/unpacked.rs,
-  crates/vlie-project/src/sync/nested/ownership_tests.rs,
-  crates/vlie-project/src/sync/nested/wire.rs]
+  crates/vlie-project/src/sync/nested/wire/tests.rs,
+  crates/vlie-project/src/sync/nested/wire/pom_tests.rs,
+  crates/vlie-project/src/sync/nested/wire/graph.rs,
+  crates/vlie-project/src/sync/nested/ownership_tests.rs]
 
 `vlie sync` MUST give each module the project's default build compiles
 the same source roots and compile classpath that build uses for it,
@@ -1521,11 +1530,11 @@ show it.
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [crates/vlie-analysis/src/lib.rs,
-  crates/vlie-project/src/sync/maven.rs,
+- tests: [crates/vlie-analysis/src/composition.rs,
+  crates/vlie-project/src/sync/maven/pom_tests.rs,
   crates/vlie-project/src/sync/nested.rs,
   crates/vlie-workspace/src/bootstrap/layout.rs,
-  crates/vlie-workspace/src/bootstrap/model_tests.rs,
+  crates/vlie-workspace/src/bootstrap/model/resolution_tests.rs,
   crates/vlie-workspace/tests/changes.rs,
   crates/vlied/src/watch/session.rs]
 
@@ -1543,8 +1552,9 @@ the project; the file stays in the workspace for navigation.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/diagnostics.rs,
-  crates/vlie-project/src/sync/gradle.rs,
+- tests: [crates/vlie-project/src/sync/gradle/compiler_tests.rs,
+  crates/vlie-project/src/sync/gradle/generation_integration_tests.rs,
+  crates/vlie-testsuite/tests/diagnostics.rs,
   crates/vlie-project/src/sync/maven/recovery_tests.rs]
 
 `vlie sync` MUST run the source generation the default build runs before
@@ -1560,7 +1570,8 @@ their output reports Errors the build never sees.
 - status: approved
 - revised: 2026-12-22
 - verification: behavioural
-- tests: [crates/vlie-project/src/sync/gradle.rs,
+- tests: [crates/vlie-project/src/sync/gradle/invocation_tests.rs,
+  crates/vlie-project/src/sync/gradle/wrapper_tests.rs,
   crates/vlie-project/src/sync/nested.rs,
   crates/vlie-project/src/sync/nested/merge_tests.rs,
   crates/vlie-project/tests/it/concurrency.rs]
@@ -1711,8 +1722,10 @@ compiles under Vlie today and fails under javac.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-analysis/src/lib.rs,
-  crates/vlie-def/src/decl_provider.rs, crates/vlie-infer/src/lib.rs]
+- tests: [crates/vlie-def/src/decl_provider.rs,
+  tests/diagnostics/java/14-class-kind-semantics/IllegalSealedSubtype_jdk_source_16_negative.java,
+  tests/diagnostics/java/14-class-kind-semantics/IllegalSealedSubtype_jdk.java,
+  crates/vlie-infer/src/lib.rs]
 
 Every Java check that uses a fact of a source type MUST get the same
 fact from a classpath type, read from its `Exceptions`,
@@ -1732,7 +1745,8 @@ library is source and nothing when the same library is a jar.
 - verification: behavioural
 - tests: [crates/vlie-common/src/version.rs,
   crates/vlie-stubs/tests/it/jar_integration.rs,
-  crates/vlie-workspace/src/bootstrap.rs,
+  crates/vlie-workspace/src/bootstrap/classpath/tests.rs,
+  crates/vlie-workspace/src/bootstrap/platform/selection_tests.rs,
   crates/vlied/src/check/toolchain_tests.rs]
 
 For a module whose release is N, Vlie MUST read the JDK's classes and
@@ -1832,7 +1846,7 @@ static field initializer and a static nested class, so
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [crates/vlie-analysis/src/module_graph.rs,
+- tests: [crates/vlie-analysis/src/module_graph/tests.rs,
   crates/vlie-stubs/src/jdk_modules.rs,
   crates/vlie-stubs/src/jdk_modules/descriptor.rs,
   tests/diagnostics/java/25-modules/ImportModuleDoesNotRead_004.java,
@@ -1923,7 +1937,7 @@ J11005 named `infer.arg.length.mismatch` where javac reports
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [crates/vlie-analysis/src/module_graph.rs,
+- tests: [crates/vlie-analysis/src/module_graph/tests.rs,
   crates/vlie-stubs/src/jdk_modules.rs]
 
 When a module rule needs a fact Vlie doesn't have, a file with no
@@ -1941,7 +1955,7 @@ path lacks a known module membership.
 - status: approved
 - revised: 2026-12-29
 - verification: behavioural
-- tests: [crates/vlie-analysis/src/module_graph.rs,
+- tests: [crates/vlie-analysis/src/module_graph/tests.rs,
   tests/diagnostics/java/04-visibility-and-access/PackageNotExportedToUnnamed_002.java,
   tests/diagnostics/java/04-visibility-and-access/PackageNotReadFromUnnamed_002.java,
   tests/diagnostics/java/04-visibility-and-access/PackageNotExportedToUnnamed_negative_001.java,
@@ -1967,9 +1981,11 @@ because `java.base` doesn't export `sun.nio.ch`.
 - status: approved
 - revised: 2026-12-29
 - verification: behavioural
-- tests: [crates/vlie-analysis/src/lib.rs,
-  tests/diagnostics/java/01-syntax/ExpectedSemicolon_after_a_checked_expression.java,
+- tests:
+  [tests/diagnostics/java/01-syntax/ExpectedSemicolon_after_a_checked_expression.java,
+  tests/diagnostics/java/02-modifiers-and-declaration/VarWithMultipleDeclarators_across_lines.java,
   tests/diagnostics/java/02-modifiers-and-declaration/VarWithMultipleDeclarators_before_a_missing_semicolon.java,
+  tests/diagnostics/java/02-modifiers-and-declaration/VarWithMultipleDeclarators_missing_name_after_comma.java,
   tests/diagnostics/java/02-modifiers-and-declaration/VarWithMultipleDeclarators_missing_semicolon_past_an_error.java]
 
 Vlie MUST NOT report a Java syntax error that javac 27's parser reports
@@ -2230,8 +2246,9 @@ of its own.
 - verification: behavioural
 - tests: [crates/vlie-project/src/sync/maven/compilation_tests.rs,
   crates/vlie-project/src/sync/nested/ownership_tests.rs,
+  crates/vlie-workspace/src/bootstrap/apply/placement_tests.rs,
+  crates/vlie-workspace/src/bootstrap/layout/tests.rs,
   crates/vlie-project/src/sync/config.rs,
-  crates/vlie-workspace/src/bootstrap/layout.rs,
   crates/vlie-oracle/src/oracle/project.rs]
 
 A file under a source root that the build's Java compiler skips, by
@@ -2277,12 +2294,14 @@ lines at `-Xlint:all` were such copies, and on guava 1,163 of 1,179.
 - status: approved
 - revised: 2026-12-29
 - verification: behavioural
-- tests: [crates/vlie-def/src/decl_queries.rs,
+- tests: [crates/vlie-def/src/decl_queries/tests/classpath.rs,
   crates/vlie-oracle/src/oracle/project.rs,
-  crates/vlie-project/src/sync/config.rs,
-  crates/vlie-project/src/sync/gradle.rs,
-  crates/vlie-workspace/src/bootstrap/platform_tests.rs,
-  crates/vlie-project/src/sync/maven.rs]
+  crates/vlie-workspace/src/bootstrap/classpath/platform_tests.rs,
+  crates/vlie-project/src/sync/maven/toolchain.rs,
+  crates/vlie-project/src/sync/gradle/jvm_retry_tests.rs,
+  crates/vlie-project/src/sync/gradle/java_classpath_tests.rs,
+  crates/vlie-project/src/sync/gradle/compiler_tests.rs,
+  crates/vlie-project/src/sync/config.rs]
 
 The model `vlie sync` writes MUST give each compilation the home of the
 Java Development Kit (JDK) whose javac the build compiles it with, where
@@ -2309,9 +2328,9 @@ inner, reports setup lines.
 - revised: 2026-12-28
 - verification: behavioural
 - tests: [crates/vlie-project/src/sync/config.rs,
-  crates/vlie-project/src/sync/gradle.rs,
+  crates/vlie-project/src/sync/gradle/kotlin_model_tests.rs,
   crates/vlie-project/src/sync/gradle/output_tests.rs,
-  crates/vlie-project/src/sync/gradle/resolution_tests.rs,
+  crates/vlie-project/src/sync/gradle/resolution_output_tests.rs,
   crates/vlie-project/src/sync/maven/compilation_tests.rs]
 
 The model `vlie sync` writes MUST give each compilation the class
@@ -2343,7 +2362,7 @@ reported 1,345 setup lines across the three projects.
 - verification: behavioural
 - tests: [crates/vlie-project/src/resolve.rs,
   crates/vlie-project/src/sync/gradle/output_tests.rs,
-  crates/vlie-project/src/sync/gradle/resolution_tests.rs,
+  crates/vlie-project/src/sync/gradle/resolution_output_tests.rs,
   crates/vlie-project/src/sync/config.rs]
 
 When a compilation's model names a class directory of a compiler whose
@@ -2363,13 +2382,16 @@ although the build compiles it.
 - revised: 2026-12-30
 - verification: behavioural
 - tests: [crates/vlie-project/src/sync/config.rs,
-  crates/vlie-project/src/sync/gradle.rs,
   crates/vlie-project/src/sync/gradle/failure_tests.rs,
+  crates/vlie-project/src/sync/gradle/java_classpath_tests.rs,
   crates/vlie-project/src/sync/gradle/kmp_export_tests.rs,
+  crates/vlie-project/src/sync/gradle/kotlin_model_tests.rs,
   crates/vlie-project/src/sync/gradle/output_tests.rs,
+  crates/vlie-project/src/sync/gradle/resolution_output_tests.rs,
+  crates/vlie-project/src/sync/gradle/resolution_tests.rs,
   crates/vlie-project/src/sync/maven/lifecycle_tests.rs,
-  crates/vlie-project/src/sync/maven/recovery_tests.rs,
-  crates/vlie-project/src/sync/nested/wire.rs]
+  crates/vlie-project/src/sync/nested/wire/tests.rs,
+  crates/vlie-project/src/sync/maven/recovery_tests.rs]
 
 The model `vlie sync` writes MUST give each compilation its classpath in
 the order the build passes it to javac, each entry an archive of the

@@ -1,5 +1,5 @@
 //! expect: none
-//! tests: K12006 null-checked-invoke
+//! tests: K12006 narrowed-receiver
 fun f(g: (() -> Int)?): Int {
     if (g != null) {
         return g()

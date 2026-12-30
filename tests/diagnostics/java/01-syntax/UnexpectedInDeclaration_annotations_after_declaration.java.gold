@@ -1,0 +1,14 @@
+## Source
+//! tests: J01053 annotations-after-declaration
+//! verdict: javac 27.0.1.1 reject h=e216dba3acd2f88a compiler.err.premature.eof@8:69
+import java.util.List; //~ J50001 single-type-import-unused
+
+class Raw {}
+
+// The annotation modifies nothing, so it suppresses nothing.
+@SuppressWarnings("unused") //~ J01053 annotations-after-declaration
+
+## Diagnostics
+  (count: 2)
+J50001    UnusedImport                         Import 'java.util.List' is never used. Remove it.   3:1..3:23     "import java.util.List;"
+J01053    JPrematureEOF                        The file ended while the parser was still reading a construct. Complete or close the unfinished code.  8:69..8:69    ""

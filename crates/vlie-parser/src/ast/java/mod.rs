@@ -15,7 +15,7 @@ use crate::parser::{AstNode, SyntaxNode, SyntaxToken};
 /// Every annotation written as a modifier of the declaration `decl`: the
 /// annotations in its modifier list and, for a method, the ones between its
 /// type parameters and its result (JLS 8.4), in source order.
-pub fn modifier_annotations(decl: &SyntaxNode) -> impl Iterator<Item = Annotation> {
+pub fn modifier_annotations(decl: &SyntaxNode) -> impl Iterator<Item = Annotation> + use<> {
     let listed = decl
         .children()
         .filter(|c| c.kind() == SyntaxKind::MODIFIER_LIST)
@@ -30,12 +30,15 @@ impl Annotation {
     /// The declaration this annotation is written as a modifier of: the owner
     /// of the modifier list that holds it, or the method whose type
     /// parameters it follows. `None` for an annotation anywhere else, such as
-    /// in a type or as an element value, and for one a package, module,
-    /// type parameter, record component or parameter holds as a direct child.
+    /// in a type or as an element value, for one a package, type parameter or
+    /// record component holds as a direct child, and for one that ends a file
+    /// with no declaration after it, which modifies nothing.
     pub fn modified_declaration(&self) -> Option<SyntaxNode> {
         let parent = self.syntax().parent()?;
         if parent.kind() == SyntaxKind::MODIFIER_LIST {
-            return parent.parent();
+            return parent
+                .parent()
+                .filter(|n| !matches!(n.kind(), SyntaxKind::SOURCE_FILE | SyntaxKind::ERROR));
         }
         parent
             .ancestors()
@@ -48,6 +51,32 @@ impl Annotation {
                     .any(|a| a.syntax() == self.syntax())
             })
             .map(|method| method.syntax().clone())
+    }
+
+    /// The declaration this annotation annotates: the one it modifies
+    /// ([`Self::modified_declaration`]), or the package, type parameter or
+    /// record component that holds it. `None` when it stands in a type
+    /// position, is another annotation's element value or annotates nothing.
+    ///
+    /// The tree keeps a declaration's annotations in its modifier list, a
+    /// pattern's and a lambda parameter's included, except that a package,
+    /// type parameter and record component take them as direct children.
+    /// There only an annotation ahead of every other child node modifies the
+    /// declaration: one after the declared type, as in `int @A ... values`,
+    /// annotates the type.
+    pub fn annotated_declaration(&self) -> Option<SyntaxNode> {
+        if let Some(decl) = self.modified_declaration() {
+            return Some(decl);
+        }
+        let parent = self.syntax().parent()?;
+        let holds_annotations = matches!(
+            parent.kind(),
+            SyntaxKind::PACKAGE_DECL | SyntaxKind::TYPE_PARAM | SyntaxKind::RECORD_COMPONENT
+        );
+        (holds_annotations
+            && std::iter::successors(self.syntax().prev_sibling(), |n| n.prev_sibling())
+                .all(|n| n.kind() == SyntaxKind::ANNOTATION))
+        .then_some(parent)
     }
 }
 
@@ -265,6 +294,40 @@ mod tests {
         );
         // Nested repetition: the class body's members.
         assert!(class.class_body().is_some());
+    }
+
+    #[test]
+    fn annotated_declaration_is_what_holds_the_annotation() {
+        use crate::parser::{ParseMode, parse_java};
+
+        let annotated = |source: &str| -> Vec<Option<SyntaxKind>> {
+            parse_java(source, ParseMode::Full)
+                .tree()
+                .syntax()
+                .descendants()
+                .filter_map(Annotation::cast)
+                .map(|a| a.annotated_declaration().map(|decl| decl.kind()))
+                .collect()
+        };
+        assert_eq!(
+            annotated(
+                "@A package p;\n\
+                 @A record R<@A T>(@A int c, int @A ... d) { <U> @A U m(@A int p) { return null; } }"
+            ),
+            [
+                Some(SyntaxKind::PACKAGE_DECL),
+                Some(SyntaxKind::RECORD_DECL),
+                Some(SyntaxKind::TYPE_PARAM),
+                Some(SyntaxKind::RECORD_COMPONENT),
+                None,
+                Some(SyntaxKind::METHOD_DECL),
+                Some(SyntaxKind::PARAM),
+            ]
+        );
+        assert_eq!(annotated("@A module m {}"), [Some(SyntaxKind::MODULE_DECL)]);
+        // Annotations with no declaration after them annotate nothing.
+        assert_eq!(annotated("@A @B"), [None, None]);
+        assert_eq!(annotated("class C {} @A"), [None]);
     }
 
     #[test]

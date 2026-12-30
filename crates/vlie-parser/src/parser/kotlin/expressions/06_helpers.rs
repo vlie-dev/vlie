@@ -2,11 +2,11 @@
 // SPDX-License-Identifier: Apache-2.0
 
 pub(super) use super::*;
-use crate::parser::core::SkipEnd;
 
 // === Helpers ===
 
-/// Is the given kind a valid expression start token?
+/// Whether a token of this kind starts an expression. A `*` starts none: only
+/// an argument can be spread. Neither does a loop, which has no value.
 pub(crate) fn is_expr_start(kind: SyntaxKind) -> bool {
     matches!(
         kind,
@@ -54,8 +54,6 @@ pub(crate) fn is_expr_start(kind: SyntaxKind) -> bool {
             | SyntaxKind::COLON_COLON
             // Annotation
             | SyntaxKind::AT
-            // Spread
-            | SyntaxKind::STAR
             // String template
             | SyntaxKind::STRING_TEMPLATE_START
             | SyntaxKind::INTERPOLATION_PREFIX
@@ -74,32 +72,6 @@ pub(crate) fn is_trailing_labeled_lambda_start(p: &Parser) -> bool {
     p.at(SyntaxKind::IDENT) && p.nth(1) == SyntaxKind::AT && p.nth(2) == SyntaxKind::L_BRACE
 }
 
-pub(crate) fn parse_trailing_labeled_lambda(p: &mut Parser) {
-    let lbl = p.start();
-    crate::parser::kotlin::declarations::kt_parse_name(p); // label name
-    p.bump(); // @
-    parse_lambda(p);
-    lbl.complete(p, SyntaxKind::KT_LABELED_EXPR);
-}
-
-pub(crate) fn parse_annotated_trailing_lambda(p: &mut Parser) {
-    let saved_ctx = p.context_error_code;
-    if p.context_error_code.is_none() {
-        p.context_error_code = Some(DiagnosticKind::KUnexpectedInAnnotationArgument);
-    }
-    let ann_m = p.start();
-    while p.at(SyntaxKind::AT) {
-        crate::parser::kotlin::declarations::parse_annotation(p);
-    }
-    if is_trailing_labeled_lambda_start(p) {
-        parse_trailing_labeled_lambda(p);
-    } else {
-        parse_lambda(p);
-    }
-    ann_m.complete(p, SyntaxKind::KT_ANNOTATED_EXPR);
-    p.context_error_code = saved_ctx;
-}
-
 /// Returns `true` when `@` (current token) introduces an annotated trailing lambda:
 /// `@Ann { }`, `@Ann(args) { }`, `@[Ann] { }`, or any combo, optionally followed
 /// by a label (`label@{ }`).
@@ -107,7 +79,7 @@ pub(crate) fn is_annotated_trailing_lambda(p: &Parser) -> bool {
     if !p.at(SyntaxKind::AT) || !matches!(p.nth(1), SyntaxKind::IDENT | SyntaxKind::L_BRACKET) {
         return false;
     }
-    let i = crate::parser::kotlin::statements::skip_annotations(p, 0);
+    let i = crate::parser::kotlin::declarations::skip_annotations(p, 0);
     // After all annotations, either `{` (plain lambda) or `label @ {` (labeled lambda)
     if p.nth(i) == SyntaxKind::L_BRACE {
         return true;
@@ -118,163 +90,12 @@ pub(crate) fn is_annotated_trailing_lambda(p: &Parser) -> bool {
         && p.nth(i + 2) == SyntaxKind::L_BRACE
 }
 
-/// Parse an expression right after the `(`, the `[` or the `,` of the list it
-/// stands in. There is none where a declaration shows the list was never
-/// closed.
-pub(crate) fn parse_enclosed_expr(p: &mut Parser) -> Option<CompletedMarker> {
-    if crate::parser::kotlin::statements::at_declaration_after_unclosed_list(p) {
-        return None;
-    }
-    parse_expr(p)
-}
-
-/// Parse value argument list: `(a, b, name = c)` — public for use by declarations.
-pub(crate) fn parse_value_arg_list_raw(p: &mut Parser) {
-    parse_value_arg_list(p);
-}
-
-/// Parse value argument list: `(a, b, name = c)`
-pub(crate) fn parse_value_arg_list(p: &mut Parser) {
-    let saved_ctx = p.context_error_code;
-    let m = p.start();
-    p.with_disabled_newlines(|p| {
-        if p.context_error_code.is_none() {
-            p.context_error_code = Some(DiagnosticKind::KUnexpectedInCallArguments);
-        }
-        p.kt_expect(SyntaxKind::L_PAREN);
-        // Whether the last token read, the `(` or a `,`, opens the place of
-        // one more argument.
-        let mut in_argument_place = true;
-        // A declaration in the place of an argument, the first one included,
-        // ends a list that was never closed.
-        while !p.at(SyntaxKind::R_PAREN)
-            && !p.at_end()
-            && !crate::parser::kotlin::statements::at_declaration_after_unclosed_list(p)
-        {
-            let before = p.current_pos();
-            parse_value_arg(p);
-            in_argument_place = p.eat(SyntaxKind::COMMA);
-            if in_argument_place || p.at(SyntaxKind::R_PAREN) {
-                continue;
-            }
-            // The list was never closed: what follows is not an argument.
-            if matches!(
-                p.current(),
-                SyntaxKind::SEMICOLON
-                    | SyntaxKind::R_BRACE
-                    | SyntaxKind::TEMPLATE_ENTRY_END
-                    | SyntaxKind::STRING_TEMPLATE_END
-            ) {
-                break;
-            }
-            if p.current_pos() == before {
-                // Recovery: if we didn't advance and no comma, skip the stuck token
-                p.error_and_bump_context_diagnostic(DiagnosticKind::KUnexpectedInCallArguments);
-            }
-        }
-        // kotlinc counts an argument in that place, whatever ends the list.
-        // The missing `)` reports the error.
-        if in_argument_place && !p.at(SyntaxKind::R_PAREN) {
-            let argument = p.start();
-            let absent = p.start();
-            absent.complete(p, SyntaxKind::ERROR);
-            argument.complete(p, SyntaxKind::KT_VALUE_ARG);
-        }
-        p.kt_expect_in(SyntaxKind::R_PAREN, DiagnosticKind::KExpectedRParen);
-    });
-    m.complete(p, SyntaxKind::KT_VALUE_ARG_LIST);
-    p.context_error_code = saved_ctx;
-}
-
-/// Parse a single value argument: `name = expr` or just `expr`
-pub(crate) fn parse_value_arg(p: &mut Parser) {
-    let m = p.start();
-    // Check for named argument: `name = `
-    if p.at(SyntaxKind::IDENT) && p.nth(1) == SyntaxKind::EQ {
-        // The argument label references a parameter name → KT_NAME_REF.
-        crate::parser::kotlin::declarations::kt_parse_name_ref(p);
-        p.bump(); // =
-    }
-    // Emit a diagnostic when the argument expression is absent (e.g. `f(, 2)` or `f(name =, 2)`).
-    // Insert a zero-width ERROR node so HIR maps the Missing argument expression directly to
-    // it instead of `@None` — without one, HIR has nothing to point Missing at.
-    if parse_expr(p).is_none() {
-        p.error_diagnostic(DiagnosticKind::KEmptyCallArgument);
-        let err = p.start();
-        err.complete(p, SyntaxKind::ERROR);
-    }
-    m.complete(p, SyntaxKind::KT_VALUE_ARG);
-}
-
-/// Parse a string template expression.
-///
-/// The lexer emits: STRING_TEMPLATE_START (STRING_TEMPLATE_PART | STRING_REF |
-/// TEMPLATE_ENTRY_START expr TEMPLATE_ENTRY_END)* STRING_TEMPLATE_END
-pub(crate) fn parse_string_template(p: &mut Parser) -> CompletedMarker {
-    let m = p.start();
-    p.bump(); // STRING_TEMPLATE_START
-    parse_string_template_body(p);
-    m.complete(p, SyntaxKind::KT_STRING_TEMPLATE_EXPR)
-}
-
-/// Parse string template body (everything after STRING_TEMPLATE_START).
-pub(crate) fn parse_string_template_inner(p: &mut Parser) {
-    let saved_ctx = p.context_error_code;
-    if p.context_error_code.is_none() {
-        p.context_error_code = Some(DiagnosticKind::KUnexpectedInStringTemplate);
-    }
-    p.kt_expect(SyntaxKind::STRING_TEMPLATE_START);
-    parse_string_template_body(p);
-    p.context_error_code = saved_ctx;
-}
-
-/// Parse string template content: parts, refs, interpolations, until end.
-pub(crate) fn parse_string_template_body(p: &mut Parser) {
-    let saved_ctx = p.context_error_code;
-    if p.context_error_code.is_none() {
-        p.context_error_code = Some(DiagnosticKind::KUnexpectedInStringTemplate);
-    }
-    loop {
-        match p.current() {
-            SyntaxKind::STRING_TEMPLATE_PART | SyntaxKind::STRING_REF => {
-                p.bump();
-            }
-            SyntaxKind::TEMPLATE_ENTRY_START => {
-                p.bump(); // ${
-                // A newline counts as it does in the code around the string.
-                if !p.at(SyntaxKind::TEMPLATE_ENTRY_END) {
-                    parse_expr(p);
-                }
-                if p.context_error_code.is_none() {
-                    p.context_error_code = Some(DiagnosticKind::KUnexpectedInStringTemplate);
-                }
-                skip_rest_of_interpolation(p);
-                p.kt_expect(SyntaxKind::TEMPLATE_ENTRY_END);
-            }
-            SyntaxKind::TEMPLATE_ENTRY_END => {
-                p.error_diagnostic(DiagnosticKind::KUnexpectedInStringTemplate);
-                p.bump();
-            }
-            SyntaxKind::STRING_TEMPLATE_END => {
-                p.bump();
-                break;
-            }
-            SyntaxKind::EOF => break,
-            _ => {
-                // Unexpected token inside string template — error recovery
-                p.error_and_bump_diagnostic(DiagnosticKind::KUnexpectedInStringTemplate);
-            }
-        }
-    }
-    p.context_error_code = saved_ctx;
-}
-
 /// Reports what follows the expression of a `${ }` interpolation once and
 /// skips it up to the closing `}`, the strings in it included. Without that
 /// brace nothing is skipped, and the caller reports it as missing. The brace is
 /// known to be there, so a skip that stops at its token budget goes on in the
 /// next `ERROR` node: resuming inside a nested string would end the outer one.
-fn skip_rest_of_interpolation(p: &mut Parser) {
+pub(crate) fn skip_rest_of_interpolation(p: &mut Parser) {
     let mut strings = 0usize;
     let mut rest = 0;
     loop {
@@ -292,54 +113,24 @@ fn skip_rest_of_interpolation(p: &mut Parser) {
         return;
     }
     p.error_diagnostic(DiagnosticKind::KUnexpectedInStringTemplate);
-    let mut at_closing_brace = |_: &Parser| {
+    p.skip_fault(|_| {
         let done = rest == 0;
         rest = rest.saturating_sub(1);
         done
-    };
-    while p.skip_to_recovery_point(&mut at_closing_brace) == SkipEnd::Budget {}
+    });
 }
 
-/// Parse a lambda expression: `{ [params ->] body }`
+/// The offset of the `{` of the block that the current token starts as a body,
+/// past annotations and one label: `{`, `@Ann {`, `label@ {`.
 ///
-/// Parameter detection: scan ahead for `->` to determine if `{ x, y -> ... }` or `{ expr }`.
-pub(crate) fn parse_lambda(p: &mut Parser) -> CompletedMarker {
-    let saved_ctx = p.context_error_code;
-    if p.context_error_code.is_none() {
-        p.context_error_code = Some(DiagnosticKind::KUnexpectedInLambdaBody);
+/// A body's braces are a block, and a lambda only when a parameter list with an
+/// `->` follows them.
+pub(crate) fn body_block_brace(p: &Parser) -> Option<usize> {
+    let mut at = crate::parser::kotlin::declarations::skip_annotations(p, 0);
+    if p.nth(at) == SyntaxKind::IDENT && p.nth(at + 1) == SyntaxKind::AT {
+        at += 2;
     }
-    let m = p.start();
-    p.kt_expect(SyntaxKind::L_BRACE);
-
-    // Check if this lambda has parameters (look for `->` before any `{` or `}`)
-    if has_lambda_params(p, 0) {
-        parse_lambda_param_list(p);
-        p.kt_expect_in(SyntaxKind::ARROW, DiagnosticKind::KExpectedArrow);
-        p.context_error_code = None;
-    }
-
-    // Body: parse statements wrapped in KT_BLOCK.
-    // Reset no_trailing_lambda: trailing lambdas inside a nested lambda body are always
-    // allowed, regardless of whether the outer expression suppressed them (e.g. delegation).
-    {
-        let bm = p.start();
-        let saved = p.no_trailing_lambda;
-        p.no_trailing_lambda = false;
-        if p.context_error_code.is_none() {
-            p.context_error_code = Some(DiagnosticKind::KUnexpectedInLambdaBody);
-        }
-        p.with_local_body(|p| {
-            p.with_newlines_reset(crate::parser::kotlin::statements::parse_statements);
-        });
-        p.no_trailing_lambda = saved;
-        bm.complete(p, SyntaxKind::KT_BLOCK);
-    }
-    p.context_error_code = Some(DiagnosticKind::KExpectedRBrace);
-    p.kt_expect(SyntaxKind::R_BRACE);
-    p.context_error_code = None;
-    let cm = m.complete(p, SyntaxKind::KT_LAMBDA_EXPR);
-    p.context_error_code = saved_ctx;
-    cm
+    (p.nth(at) == SyntaxKind::L_BRACE && !has_lambda_params(p, at + 1)).then_some(at)
 }
 
 /// Whether a lambda's `{` is followed by a parameter list: comma-separated
@@ -352,12 +143,12 @@ pub(crate) fn parse_lambda(p: &mut Parser) -> CompletedMarker {
 pub(crate) fn has_lambda_params(p: &Parser, mut offset: usize) -> bool {
     let mut after_comma = false;
     loop {
-        offset = crate::parser::kotlin::statements::skip_annotations(p, offset);
+        offset = crate::parser::kotlin::declarations::skip_annotations(p, offset);
         match p.nth(offset) {
             SyntaxKind::ARROW => return true,
             SyntaxKind::IDENT => offset += 1,
             SyntaxKind::L_PAREN | SyntaxKind::L_BRACKET => {
-                let Some(end) = skip_brackets(p, offset) else {
+                let Some(end) = p.group_end(offset) else {
                     return false;
                 };
                 offset = end;
@@ -382,7 +173,7 @@ fn arrow_follows(p: &Parser, mut offset: usize) -> bool {
         match p.nth(offset) {
             SyntaxKind::ARROW => return true,
             SyntaxKind::L_PAREN | SyntaxKind::L_BRACKET => {
-                let Some(end) = skip_brackets(p, offset) else {
+                let Some(end) = p.group_end(offset) else {
                     return false;
                 };
                 offset = end;
@@ -407,7 +198,7 @@ fn type_list_ends_with_arrow(p: &Parser, mut offset: usize) -> bool {
             SyntaxKind::LT => angles += 1,
             SyntaxKind::GT => angles = angles.saturating_sub(1),
             SyntaxKind::L_PAREN | SyntaxKind::L_BRACKET => {
-                let Some(end) = skip_brackets(p, offset) else {
+                let Some(end) = p.group_end(offset) else {
                     return false;
                 };
                 offset = end;
@@ -430,127 +221,36 @@ fn type_list_ends_with_arrow(p: &Parser, mut offset: usize) -> bool {
     }
 }
 
-/// The offset after the bracketed group opening at `offset`, or `None` when
-/// nothing closes it.
-fn skip_brackets(p: &Parser, mut offset: usize) -> Option<usize> {
-    let mut depth = 0u32;
-    loop {
-        match p.nth(offset) {
-            SyntaxKind::L_PAREN | SyntaxKind::L_BRACKET => depth += 1,
-            SyntaxKind::R_PAREN | SyntaxKind::R_BRACKET => {
-                depth = depth.saturating_sub(1);
-                if depth == 0 {
-                    return Some(offset + 1);
-                }
-            }
-            SyntaxKind::EOF => return None,
-            _ => {}
-        }
-        offset += 1;
-    }
-}
-
 /// Parse lambda parameter list: `x, y: Int, (a, b)` or empty (for `{ -> body }`)
 pub(crate) fn parse_lambda_param_list(p: &mut Parser) {
     let m = p.start();
     let saved_ctx = p.context_error_code;
     p.context_error_code = Some(DiagnosticKind::KUnexpectedInLambdaParameters);
-    // Empty param list: `{ -> ... }`
-    if !p.at(SyntaxKind::ARROW) {
-        let before = p.current_pos();
-        parse_lambda_param(p);
-        if p.current_pos() == before {
-            // Param made no progress — skip stuck tokens to reach `->` or `,`
-            skip_to_lambda_param_recovery(p);
-        }
-        while p.eat(SyntaxKind::COMMA) {
-            // Trailing comma: if next is `->`, stop
-            if p.at(SyntaxKind::ARROW) {
-                break;
-            }
-            let before = p.current_pos();
-            parse_lambda_param(p);
-            if p.current_pos() == before {
-                skip_to_lambda_param_recovery(p);
-            }
-        }
-    }
+    crate::parser::kotlin::declarations::parse_comma_list(
+        p,
+        SyntaxKind::ARROW,
+        DiagnosticKind::KUnexpectedInLambdaParameters,
+        |p| matches!(p.current(), SyntaxKind::L_BRACE | SyntaxKind::R_BRACE),
+        parse_lambda_param,
+    );
     p.context_error_code = saved_ctx;
     m.complete(p, SyntaxKind::KT_LAMBDA_PARAM_LIST);
 }
 
-/// Skip stuck tokens after a failed lambda param up to `->` or `,`.
-fn skip_to_lambda_param_recovery(p: &mut Parser) {
-    p.skip_to_recovery_point(|p| {
-        matches!(
-            p.current(),
-            SyntaxKind::ARROW | SyntaxKind::COMMA | SyntaxKind::L_BRACE | SyntaxKind::R_BRACE
-        )
-    });
-}
-
 /// Parse a single lambda parameter: `x`, `x: Type`, `(a, b): Type`, or `[a, b]: Type`.
-pub(crate) fn parse_lambda_param(p: &mut Parser) {
-    let saved_ctx = p.context_error_code;
+fn parse_lambda_param(p: &mut Parser) {
     let m = p.start();
-    if matches!(p.current(), SyntaxKind::L_PAREN | SyntaxKind::L_BRACKET) {
-        // Destructuring: (a, b), [a, b], or (val a, val b).
-        let (close, expected_close) = if p.at(SyntaxKind::L_BRACKET) {
-            (SyntaxKind::R_BRACKET, DiagnosticKind::KExpectedRBracket)
-        } else {
-            (SyntaxKind::R_PAREN, DiagnosticKind::KExpectedRParen)
-        };
-        let destr = p.start();
-        p.with_disabled_newlines(|p| {
-            p.bump();
-            // Recovery stops at `->` so an unclosed pattern never swallows the lambda arrow
-            // the caller expects next.
-            while !p.at(close) && !p.at(SyntaxKind::ARROW) && !p.at_end() {
-                let before = p.current_pos();
-                let component = p.start();
-                // Optional modifiers/annotations before the entry name (e.g. `private inline a`).
-                // PSI: VALUE_PARAMETER(MODIFIER_LIST(private, inline), IDENTIFIER(a))
-                crate::parser::kotlin::declarations::parse_param_modifiers(p);
-                // Optional val/var (name-based destructuring)
-                if p.at(SyntaxKind::KT_VAL_KW) || p.at(SyntaxKind::KT_VAR_KW) {
-                    p.bump();
-                }
-                if p.at(SyntaxKind::IDENT) {
-                    crate::parser::kotlin::declarations::kt_parse_name(p);
-                }
-                // Optional type: `: Type`
-                types::parse_type_clause(p);
-                // Optional selected property for name-based destructuring:
-                // `local: Type = selectedProperty`.
-                if p.eat(SyntaxKind::EQ) {
-                    p.context_error_code = Some(DiagnosticKind::KExpectedIdentifier);
-                    crate::parser::kotlin::declarations::kt_parse_name_ref(p);
-                    p.context_error_code = Some(DiagnosticKind::KUnexpectedInLambdaParameters);
-                }
-                if p.current_pos() == before {
-                    component.abandon(p);
-                } else {
-                    component.complete(p, SyntaxKind::KT_DESTRUCTURING_COMPONENT);
-                }
-                if !p.at(close) && !p.eat(SyntaxKind::COMMA) && p.current_pos() == before {
-                    p.error_diagnostic(DiagnosticKind::KUnexpectedInDestructuringPattern);
-                    p.bump_any();
-                }
-            }
-            p.kt_expect_in(close, expected_close);
-        });
-        destr.complete(p, SyntaxKind::KT_DESTRUCTURING_DECL);
-    } else {
-        if p.context_error_code.is_none() {
-            p.context_error_code = Some(DiagnosticKind::KExpectedIdentifier);
-        }
-        crate::parser::kotlin::declarations::kt_parse_name(p);
-        if p.context_error_code.is_none() {
-            p.context_error_code = Some(DiagnosticKind::KExpectedIdentifier);
-        }
+    let before = p.current_pos();
+    if p.at(SyntaxKind::AT) {
+        // Only a declaration's parameter can have annotations.
+        p.error_diagnostic(DiagnosticKind::KUnexpectedInLambdaParameters);
+        crate::parser::kotlin::declarations::parse_modifiers_while(p, |_| false);
     }
-    // Optional type annotation
+    if matches!(p.current(), SyntaxKind::L_PAREN | SyntaxKind::L_BRACKET) {
+        crate::parser::kotlin::statements::parse_destructuring_decl(p);
+    } else if p.at(SyntaxKind::IDENT) || p.current_pos() != before {
+        crate::parser::kotlin::declarations::kt_parse_name(p);
+    }
     types::parse_type_clause(p);
-    m.complete(p, SyntaxKind::KT_LAMBDA_PARAM);
-    p.context_error_code = saved_ctx;
+    m.complete_unless_empty(p, before, SyntaxKind::KT_LAMBDA_PARAM);
 }

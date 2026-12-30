@@ -89,7 +89,7 @@ fn run_check_indexes_files_and_reports_syntax_errors() {
 #[test]
 fn run_check_reports_with_rebuilt_inputs() {
     use salsa::Setter as _;
-    use vlie_salsa::{CompletionStats, ExternalDiagnostics, ProjectConfig, ProjectModel};
+    use vlie_salsa::{CompletionStats, ExternalDiagnostics};
 
     use crate::load::load;
 
@@ -116,13 +116,6 @@ fn run_check_reports_with_rebuilt_inputs() {
         .set_baseline(db)
         .to(Some(baseline.clone()));
     // Install the inputs that an ordinary check need not populate, too.
-    db.set_project_config(ProjectConfig::new(
-        db,
-        ProjectModel {
-            name: "rebuild-test".into(),
-            ..Default::default()
-        },
-    ));
     db.set_completion_stats(CompletionStats::new(db, Arc::default()));
     db.set_external_diagnostics(ExternalDiagnostics::new(db, Arc::from([]), Arc::from([])));
 
@@ -132,7 +125,6 @@ fn run_check_reports_with_rebuilt_inputs() {
         (
             (
                 db.classpath().unwrap().jars(db).clone(),
-                db.project_config().unwrap().config(db).name.clone(),
                 db.workspace_handle().unwrap().files(db).clone(),
                 db.language_versions().unwrap().default(db),
                 db.module_assignments().unwrap().by_file(db).clone(),
@@ -146,7 +138,10 @@ fn run_check_reports_with_rebuilt_inputs() {
                 db.source_paths().unwrap().by_module(db).clone(),
                 db.compiler_options().unwrap().default(db).clone(),
                 db.external_diagnostics().unwrap().entries(db).clone(),
-                db.diagnostics_config().unwrap().baseline(db),
+                db.diagnostics_configs()
+                    .iter()
+                    .map(|(root, config)| (root.clone(), config.baseline(db)))
+                    .collect::<Vec<_>>(),
                 db.active_extensions().clone(),
                 db.extension_config_files().unwrap().root(db).clone(),
                 db.rename_options(),
@@ -156,11 +151,7 @@ fn run_check_reports_with_rebuilt_inputs() {
     };
     let before = inputs(db);
 
-    // Simulate the retained interned data of a large check to cross the
-    // real rebuild ceiling with only two waves of small sources.
-    for i in 0..=u32::try_from(RebuildCeiling::CHECK.structs).unwrap() {
-        vlie_salsa::ScopeId::new(db, loaded.files_indexed[0], vec![i].into_boxed_slice());
-    }
+    crate::waves::seed_rebuild_pressure(db);
 
     let outcome = run_loaded_check(
         &mut loaded,
@@ -234,13 +225,7 @@ fn run_check_reports_modeled_java_project_across_waves() {
         .loaded;
     assert_eq!(loaded.files_indexed.len(), file_count);
     loaded.store = None;
-    for i in 0..=u32::try_from(RebuildCeiling::CHECK.structs).unwrap() {
-        vlie_salsa::ScopeId::new(
-            &loaded.db,
-            loaded.files_indexed[0],
-            vec![i].into_boxed_slice(),
-        );
-    }
+    crate::waves::seed_rebuild_pressure(&loaded.db);
     let outcome = session
         .check(
             CheckRequest {

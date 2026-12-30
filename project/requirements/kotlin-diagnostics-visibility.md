@@ -13,7 +13,10 @@ revised: 2026-12-29
 - revised: 2026-12-27
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/04-visibility-and-access/ExposedVisibility_class_in_a_private_class.kt,
+  [tests/diagnostics/kotlin/04-visibility-and-access/AnnotatedTypeRef_exposed_parameter.kt,
+  tests/diagnostics/kotlin/04-visibility-and-access/AnnotatedTypeRef_inaccessible_parameter.kt,
+  tests/diagnostics/kotlin/04-visibility-and-access/AnnotatedTypeVisibilityInLocalClass.kt,
+  tests/diagnostics/kotlin/04-visibility-and-access/ExposedVisibility_class_in_a_private_class.kt,
   tests/diagnostics/kotlin/04-visibility-and-access/ExposedVisibility_companion_container.kt,
   tests/diagnostics/kotlin/04-visibility-and-access/ExposedVisibility_exposed_by_constructor.kt,
   tests/diagnostics/kotlin/04-visibility-and-access/ExposedVisibility_exposure_in_namesake_nest.kt,
@@ -23,6 +26,7 @@ revised: 2026-12-29
   tests/diagnostics/kotlin/04-visibility-and-access/ExposedVisibility_protected_exposure.kt,
   tests/diagnostics/kotlin/04-visibility-and-access/ExposedVisibility_protected_overload_exposure.kt,
   tests/diagnostics/kotlin/04-visibility-and-access/ExposedVisibility_public_binary_type.kt,
+  tests/diagnostics/kotlin/04-visibility-and-access/OverrideVisibilityIndexIsClean.kt,
   tests/diagnostics/kotlin/04-visibility-and-access/ExposedVisibility_return_and_parameter.kt]
 
 When a type named in a Kotlin declaration's header is private, internal
@@ -111,7 +115,9 @@ there, the type inference MUST report K04003 InvisibleSetter.
 - revised: 2026-12-29
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/04-visibility-and-access/InaccessibleType_private_binary_type.kt,
+  [tests/diagnostics/kotlin/04-visibility-and-access/AnnotatedTypeRef_inaccessible_parameter.kt,
+  tests/diagnostics/kotlin/04-visibility-and-access/AnnotatedTypeVisibilityInLocalClass.kt,
+  tests/diagnostics/kotlin/04-visibility-and-access/InaccessibleType_private_binary_type.kt,
   tests/diagnostics/kotlin/04-visibility-and-access/InaccessibleType_private_binary_value.kt,
   tests/diagnostics/kotlin/04-visibility-and-access/InaccessibleType_public_binary_type.kt,
   tests/diagnostics/kotlin/04-visibility-and-access/InaccessibleType_via_qualified_chain.kt,

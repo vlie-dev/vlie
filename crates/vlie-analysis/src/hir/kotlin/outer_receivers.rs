@@ -31,7 +31,7 @@ impl HirFileCheck for InaccessibleOuterClassReceiver {
         "KotlinInaccessibleOuterClassReceiver"
     }
 
-    fn kinds(&self) -> &'static [DiagnosticKind] {
+    fn codes(&self) -> &'static [DiagnosticKind] {
         &[DiagnosticKind::KInaccessibleOuterClassReceiver]
     }
 
@@ -41,6 +41,7 @@ impl HirFileCheck for InaccessibleOuterClassReceiver {
         for func in cx.functions() {
             check_outer_names(cx, func, &mut reported, out);
         }
+        vlie_common::counters::record_check(DiagnosticKind::KInaccessibleOuterClassReceiver);
     }
 }
 
@@ -67,6 +68,7 @@ fn check_outer_names<'db>(
     }
     let body = vlie_hir::function_body(db, func);
     let sites = vlie_hir::body_sites(db, func);
+    let mut unknown_call_lambdas: Option<FxHashSet<ScopeIdx<'db>>> = None;
     for (expr, node) in body.body.exprs.iter() {
         let name = match node {
             Expr::Path(path) if path.segments.len() == 1 => &path.segments[0],
@@ -77,12 +79,13 @@ fn check_outer_names<'db>(
             } => method_name,
             _ => continue,
         };
-        if sites.kotlin.context_parameter_names.contains(&expr)
-            || sites.kotlin.implicit_it.contains_key(&expr)
+        if sites.kotlin().is_context_parameter_name(&expr)
+            || sites.kotlin().implicit_it(&expr).is_some()
         {
             continue;
         }
-        let Some(range) = name_range(cx, &body, expr, name) else {
+        let Some(range) = name_range(cx, &body, expr, name, vlie_hir::body_base_offset(db, func))
+        else {
             continue;
         };
         let scope = body
@@ -91,7 +94,16 @@ fn check_outer_names<'db>(
             .get(&expr)
             .copied()
             .unwrap_or(body.scopes.root);
-        let Some(owner) = inaccessible_owner(cx, func, &body, scope, node, nested, outer) else {
+        let Some(owner) = inaccessible_owner(
+            cx,
+            func,
+            &body,
+            scope,
+            node,
+            nested,
+            outer,
+            &mut unknown_call_lambdas,
+        ) else {
             continue;
         };
         if reported.insert(range) {
@@ -116,6 +128,7 @@ fn check_outer_names<'db>(
 /// The class of `outer` whose instance alone has the member `name` reads at
 /// `scope`. `None` when the name binds to anything the body can reach, and
 /// when a receiver or a supertype that could have the name isn't known.
+#[expect(clippy::too_many_arguments, reason = "per-expression check context")]
 fn inaccessible_owner<'db>(
     cx: &SemanticContext<'db>,
     func: FunctionLoc<'db>,
@@ -124,6 +137,7 @@ fn inaccessible_owner<'db>(
     node: &Expr<'db>,
     nested: &[TypeId<'db>],
     outer: &[TypeId<'db>],
+    unknown_call_lambdas: &mut Option<FxHashSet<ScopeIdx<'db>>>,
 ) -> Option<TypeId<'db>> {
     let db = cx.db();
     let file = func.file(db);
@@ -219,7 +233,7 @@ fn inaccessible_owner<'db>(
             Namespace::Value,
         ))
         .is_empty();
-    if reachable || in_lambda_of_unknown_call(db, func, body, scope) {
+    if reachable || in_lambda_of_unknown_call(db, func, body, scope, unknown_call_lambdas) {
         return None;
     }
     // A function literal's receiver, as `with(outer) { name }` gives one, and
@@ -240,17 +254,14 @@ fn is_instance_member<'db>(
     member_index: u32,
 ) -> bool {
     let decl = cx.type_decl(owner);
-    decl.members(cx.db())
-        .iter()
-        .find(|member| member.member_index == member_index)
-        .is_some_and(|member| {
-            matches!(
-                member.kind,
-                MemberDeclKind::Method { .. } | MemberDeclKind::Property { .. }
-            ) && !member.modifiers.contains(Modifiers::STATIC)
-                && !member.modifiers.contains(Modifiers::CONST)
-                && !member.modifiers.contains(Modifiers::COMPANION)
-        })
+    decl.member(cx.db(), member_index).is_some_and(|member| {
+        matches!(
+            member.kind,
+            MemberDeclKind::Method { .. } | MemberDeclKind::Property { .. }
+        ) && !member.modifiers.contains(Modifiers::STATIC)
+            && !member.modifiers.contains(Modifiers::CONST)
+            && !member.modifiers.contains(Modifiers::COMPANION)
+    })
 }
 
 /// Whether `scope` is in a function literal passed to a call that resolves to
@@ -260,25 +271,39 @@ fn in_lambda_of_unknown_call<'db>(
     func: FunctionLoc<'db>,
     body: &BodyWithSourceMap<'db>,
     scope: ScopeIdx<'db>,
+    cache: &mut Option<FxHashSet<ScopeIdx<'db>>>,
 ) -> bool {
     if body.scopes.lambda_scopes(scope).next().is_none() {
         return false;
     }
-    let inferred = vlie_infer::inference(db, func);
-    body.body.exprs.iter().any(|(call, expr)| {
-        let Expr::Call { args, .. } = expr else {
-            return false;
-        };
-        inferred.call_resolutions.get(call).is_none()
-            && args.iter().any(|&arg| {
-                matches!(&body.body.exprs[arg], Expr::Lambda { body: inner, .. }
-                    if body
-                        .scopes
-                        .expr_scopes
-                        .get(inner)
-                        .is_some_and(|&inner| body.scopes.encloses(inner, scope)))
-            })
-    })
+    let lambda_scopes = cache.get_or_insert_with(|| {
+        let inferred = vlie_infer::inference(db, func);
+        let mut scopes = FxHashSet::default();
+        for (call, expr) in body.body.exprs.iter() {
+            let Expr::Call { args, .. } = expr else {
+                continue;
+            };
+            if inferred.call_resolutions.get(call).is_some() {
+                continue;
+            }
+            for &arg in args {
+                if let Expr::Lambda { body: inner, .. } = &body.body.exprs[arg]
+                    && let Some(&inner_scope) = body.scopes.expr_scopes.get(inner)
+                {
+                    scopes.insert(inner_scope);
+                }
+            }
+        }
+        scopes
+    });
+    let mut current = Some(scope);
+    while let Some(s) = current {
+        if lambda_scopes.contains(&s) {
+            return true;
+        }
+        current = body.scopes.get(s).and_then(|data| data.parent());
+    }
+    false
 }
 
 /// The range of `name` where `expr` writes it. `None` for a read lowering
@@ -288,14 +313,15 @@ fn name_range<'db>(
     body: &BodyWithSourceMap<'db>,
     expr: ExprId<'db>,
     name: &str,
+    body_base: rowan::TextSize,
 ) -> Option<TextRange> {
-    let ptr = body.source_map.expr_map_back.get(expr)?.as_ref()?;
-    if ptr.kind == SyntaxKind::STRING_REF {
-        return Some(ptr.range);
+    let ptr = body.source_map.expr_source(expr)?.as_ref()?;
+    if ptr.kind() == SyntaxKind::STRING_REF {
+        return Some(ptr.file_range(body_base));
     }
     // A node holds the trivia before its first token.
     let written = ptr
-        .to_node(&cx.cst_root())?
+        .node_in_file(&cx.cst_root(), body_base)?
         .descendants_with_tokens()
         .filter_map(|child| child.into_token())
         .find(|token| !token.kind().is_trivia())?;
@@ -354,5 +380,21 @@ class Outer(private val state: String) {
             3,
             "removing the constructor parameter must recompute K07004 on all three outer-property references"
         );
+    }
+
+    #[test]
+    fn unknown_call_sibling_lambdas_suppress_outer_receiver_linearly() {
+        let mut body = String::from("class Outer { val x = 1; class Nested { fun f() {\n");
+        for _ in 0..100 {
+            body.push_str("    unknownCall { x }\n");
+        }
+        body.push_str("    val direct = x\n} } }\n");
+        let (mut db, file) = TestDb::single_kotlin(&body);
+        db.seal_workspace();
+        let count = crate::hir::hir_diagnostics(db.db(), file)
+            .iter()
+            .filter(|d| d.kind == DiagnosticKind::KInaccessibleOuterClassReceiver)
+            .count();
+        assert_eq!(count, 1);
     }
 }

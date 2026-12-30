@@ -1,0 +1,44 @@
+## Source
+//! cst: full
+class A { int x = a + ); }
+
+## CST Full
+SOURCE_FILE
+  CLASS_DECL
+    MODIFIER_LIST
+    CLASS_KW "class"
+    NAME
+      WHITESPACE " "
+      IDENT "A"
+    CLASS_BODY
+      WHITESPACE " "
+      L_BRACE "{"
+      FIELD_DECL
+        MODIFIER_LIST
+        PRIMITIVE_TYPE
+          WHITESPACE " "
+          INT_KW "int"
+        DECLARATOR
+          NAME
+            WHITESPACE " "
+            IDENT "x"
+          WHITESPACE " "
+          EQ "="
+          BINARY_EXPR
+            NAME_EXPR
+              NAME_REF
+                WHITESPACE " "
+                IDENT "a"
+            WHITESPACE " "
+            PLUS "+"
+            ERROR
+      ERROR
+        WHITESPACE " "
+        R_PAREN ")"
+        SEMICOLON ";"
+      WHITESPACE " "
+      R_BRACE "}"
+  NEWLINE "\n"
+
+## CST Full diagnostics (count: 1)
+J01008 JExpectedExpr 22..23

@@ -13,6 +13,7 @@ revised: 2026-12-20
 - revised: 2026-12-19
 - verification: behavioural
 - tests: [crates/vlie-formatter/tests/formatting.rs,
+  crates/vlie-formatter/tests/printer.rs,
   crates/vlie-formatter/tests/properties.rs]
 
 Formatting MUST be idempotent: `format(format(x))` equals `format(x)`
@@ -24,9 +25,11 @@ for every input.
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [crates/vlie-formatter/tests/formatting.rs,
+- tests: [crates/vlie-formatter/src/comments.rs,
+  crates/vlie-formatter/tests/formatting.rs,
   crates/vlie-formatter/tests/printer.rs,
-  crates/vlie-formatter/tests/properties.rs]
+  crates/vlie-formatter/tests/properties.rs,
+  crates/vlie-formatter/tests/range.rs]
 
 The formatter MUST NOT drop or reorder a comment, including when range
 formatting moves punctuation before a trailing comment.
@@ -37,8 +40,11 @@ formatting moves punctuation before a trailing comment.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-formatter/tests/formatting.rs,
-  crates/vlie-formatter/tests/properties.rs]
+- tests: [crates/vlie-formatter/src/comments.rs,
+  crates/vlie-formatter/tests/formatting.rs,
+  crates/vlie-formatter/tests/properties.rs,
+  crates/vlie-formatter/tests/range.rs,
+  crates/vlie-formatter/tests/splice.rs]
 
 The formatter MUST reproduce the text of every `ERROR` node region
 verbatim.
@@ -103,7 +109,8 @@ marked formatted, `vlie fmt` MUST skip formatting the file.
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [crates/vlie-formatter/tests/formatting.rs,
+- tests: [crates/vlie-formatter/src/comments.rs,
+  crates/vlie-formatter/tests/formatting.rs,
   crates/vlie-formatter/tests/printer.rs,
   crates/vlie-formatter/tests/properties.rs]
 
@@ -119,8 +126,7 @@ separator moves before a trailing comment.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-formatter/tests/formatting.rs,
-  crates/vlie-formatter/tests/range.rs,
+- tests: [crates/vlie-formatter/tests/range.rs,
   crates/vlie-service/src/formatting.rs]
 
 When asked to format a range, the formatter MUST expand the range to the

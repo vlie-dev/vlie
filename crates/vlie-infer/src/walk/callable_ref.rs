@@ -504,8 +504,29 @@ fn infer_with_expected<'db>(
         return ctx.error_ty();
     }
 
+    let record_kt_ref_site = |ctx: &mut InferenceContext<'db>| {
+        if !ctx.record_lowering_facts {
+            return;
+        }
+        let (qual, bound) = if receiver.is_none() && type_ref.is_none() {
+            (None, false)
+        } else if let Some((q, is_bound)) =
+            super::func::method_ref_qualifier(ctx, expr_id, resolved_receiver)
+        {
+            (Some(q), is_bound)
+        } else {
+            (resolved_receiver, receiver.is_some())
+        };
+        ctx.kotlin_reference_sites
+            .insert(expr_id, (qual, bound, SmolStr::new(method_name)));
+    };
+
     let Some(expected) = expected else {
-        return infer_standalone(ctx, expr_id, candidates);
+        let ty = infer_standalone(ctx, expr_id, candidates);
+        if !matches!(ty, InferTy::Resolved(t) if matches!(t.kind(ctx.db), TypeKind::Error)) {
+            record_kt_ref_site(ctx);
+        }
+        return ty;
     };
 
     let candidate_count = candidates.len();
@@ -520,6 +541,7 @@ fn infer_with_expected<'db>(
     match select_matched(ctx, matched) {
         SelectionOutcome::Unique(winner) => {
             record_winner(ctx, expr_id, &winner);
+            record_kt_ref_site(ctx);
             return InferTy::Resolved(result_type_for(ctx, &winner, Some(expected)));
         }
         SelectionOutcome::Ambiguous => {
@@ -543,7 +565,9 @@ fn infer_with_expected<'db>(
     if let Some(single) = fallback_single
         && single.type_params.is_none()
     {
-        return infer_standalone(ctx, expr_id, vec![single]);
+        let ty = infer_standalone(ctx, expr_id, vec![single]);
+        record_kt_ref_site(ctx);
+        return ty;
     }
 
     // Overloaded callable reference where concrete candidates fit no overload

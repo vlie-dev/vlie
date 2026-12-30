@@ -26,7 +26,7 @@ fn infer_function(source: &str, name: &str) -> (Vec<DiagnosticKind>, Vec<String>
         .iter()
         .filter(|(_, expr)| matches!(expr, Expr::MethodRef { .. }))
         .filter_map(|(expr, _)| {
-            let range = body.source_map.expr_map_back.get(expr)?.as_ref()?.range;
+            let range = body.source_map.expr_source(expr)?.as_ref()?.range_in_body();
             let ty = result.expr_types.get(expr)?;
             let label = match ty.kind(db) {
                 TypeKind::Applied { base, .. } => {

@@ -122,7 +122,7 @@ fn a_comment_is_keyed_by_its_declaration() {
         .find(|n| n.kind() == vlie_common::SyntaxKind::FIELD_DECL)
         .expect("a field");
     let targets = doc_reference_targets(db.db(), file);
-    let of = targets.of(&CstPtr::new(field.text_range(), field.kind()));
+    let of = targets.of(&CstPtr::from_node(&field, rowan::TextSize::default()));
     assert_eq!(of.len(), 1);
     assert_eq!(&source[of[0].range], "#b");
 }

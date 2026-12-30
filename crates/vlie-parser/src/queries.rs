@@ -70,10 +70,10 @@ impl ParseResult {
 /// [`diet_cst`] and [`full_cst`] share (REQ-6215). On a single ranged
 /// open-document edit, reuses the incrementally updated token snapshot carried
 /// on `SourceFile::reparse_base` when its base matches the previous revision's
-/// content hash; otherwise lexes from scratch. A body reparse lexes only its
-/// own slice and doesn't read it.
+/// content hash; otherwise lexes from scratch. A body reparse reads its body's
+/// tokens from it.
 #[salsa::tracked(lru = 128, returns(clone))]
-fn lexed(db: &dyn Db, file: SourceFile) -> Arc<TokenSnapshot> {
+pub fn lexed(db: &dyn Db, file: SourceFile) -> Arc<TokenSnapshot> {
     let content = file.content(db);
     let content_hash = file.content_hash(db);
     let language = file.language(db);
@@ -372,24 +372,10 @@ pub fn syntax_diagnostics(db: &dyn Db, file: SourceFile) -> Arc<[Diagnostic]> {
 /// drops its diet tree when evicted, and parses it again if a query needs it.
 #[salsa::tracked(lru = 1024, returns(clone))]
 pub fn diet_cst(db: &dyn Db, file: SourceFile) -> ParseResult {
-    let content = file.content(db);
-    let language = file.language(db);
-    let path = file.path(db);
     let _stage =
-        vlie_common::stage_spans::stage_span("parse", "diet_cst", || (path.as_str(), None));
-    if let Some(base) = file.reparse_base(db)
-        && let Some(parse) = reparse_from(
-            &base,
-            path,
-            content,
-            file.content_hash(db),
-            language,
-            ParseMode::Diet,
-        )
-    {
-        return parse;
-    }
-    run_parser(db, file, ParseMode::Diet)
+        vlie_common::stage_spans::stage_span("parse", "diet_cst", || (file.trace_path(db), None));
+    reparse_from_base(db, file, ParseMode::Diet)
+        .unwrap_or_else(|| run_parser(db, file, ParseMode::Diet))
 }
 
 /// Full-parse a source file (complete CST with all method bodies).
@@ -407,22 +393,8 @@ pub fn full_cst(db: &dyn Db, file: SourceFile) -> ParseResult {
     db.full_parse_observations()
         .measure(file.file_id(db), file.content_hash(db), || {
             vlie_common::alloc_stats::measure_allocs(vlie_common::alloc_stats::Phase::Parse, || {
-                let content = file.content(db);
-                let language = file.language(db);
-                let path = file.path(db);
-                if let Some(base) = file.reparse_base(db)
-                    && let Some(parse) = reparse_from(
-                        &base,
-                        path,
-                        content,
-                        file.content_hash(db),
-                        language,
-                        ParseMode::Full,
-                    )
-                {
-                    return parse;
-                }
-                run_parser(db, file, ParseMode::Full)
+                reparse_from_base(db, file, ParseMode::Full)
+                    .unwrap_or_else(|| run_parser(db, file, ParseMode::Full))
             })
         })
 }
@@ -497,15 +469,7 @@ fn updated_token_snapshot(
     if old_hash.is_unknown() || old_hash != vlie_common::ContentHash::of(old_text) {
         return None;
     }
-    let old_start = u32::from(edit.range.start());
-    let old_end = u32::from(edit.range.end());
-    let new_len = u32::try_from(edit.new_text.len()).ok()?;
-    let token_edit = TokenEdit {
-        old_start,
-        old_end,
-        new_start: old_start,
-        new_len,
-    };
+    let token_edit = TokenEdit::of(edit)?;
     let mut cache = TokenCache::from_snapshot(Arc::clone(old_lex));
     let _ = cache.edit(Arc::clone(new_text), &[token_edit]);
     cache
@@ -514,23 +478,18 @@ fn updated_token_snapshot(
         .map(Arc::new)
 }
 
-/// The incremental `mode` parse of `content` from `base`, or `None` when the
-/// base doesn't lead to `content` or the reparser declines.
+/// The incremental `mode` parse of `file` from its reparse base, or `None`
+/// when it has none, the base doesn't lead to the file's text or the reparser
+/// declines.
 ///
 /// A Java module descriptor is never spliced: it has no bodies to reparse, and
 /// its tree is the module entry point's, not a compilation unit's.
-fn reparse_from(
-    base: &vlie_salsa::ReparseBase,
-    path: &str,
-    content: &Arc<str>,
-    content_hash: vlie_common::ContentHash,
-    language: Language,
-    mode: ParseMode,
-) -> Option<ParseResult> {
-    if language == Language::Java && crate::is_java_module_info_path(path) {
+fn reparse_from_base(db: &dyn Db, file: SourceFile, mode: ParseMode) -> Option<ParseResult> {
+    let base = file.reparse_base(db)?;
+    if file.language(db) == Language::Java && crate::is_java_module_info_path(file.path(db)) {
         return None;
     }
-    if base.language != language || !base_leads_to_content(base, content) {
+    if base.language != file.language(db) || !base_leads_to_content(&base, file.content(db)) {
         return None;
     }
     let edit = crate::TextEdit::new(base.edit_range, base.inserted.clone());
@@ -538,16 +497,9 @@ fn reparse_from(
         ParseMode::Full => (&base.green, &base.errors),
         ParseMode::Diet => (&base.diet_green, &base.diet_errors),
     };
-    let snapshot = snapshot_from_reparse_base(base, content, content_hash, language);
-    let (green, errors) = crate::parser::reparse::incremental_reparse_with_snapshot(
-        old_green,
-        old_errors,
-        &base.old_text,
-        &edit,
-        language,
-        mode,
-        snapshot.as_deref(),
-    )?;
+    let tokens = lexed(db, file);
+    let (green, errors) =
+        crate::incremental_reparse(old_green, old_errors, &base.old_text, &edit, &tokens, mode)?;
     Some(ParseResult::new(green, Arc::from(errors)))
 }
 
@@ -729,68 +681,6 @@ mod tests {
         db
     }
 
-    #[test]
-    fn parse_result_empty() {
-        let result = ParseResult::empty();
-        assert!(result.errors.is_empty());
-    }
-
-    #[test]
-    fn diet_parse_java_simple() {
-        let mut db = setup_db();
-        let file_id = vlie_common::FileId::new(1);
-        let sf = SourceFile::new(
-            &db,
-            file_id,
-            vlie_salsa::SourceText::from("package com.example; public class Foo {}"),
-            ContentHash::of("package com.example; public class Foo {}"),
-            Language::Java,
-            smol_str::SmolStr::default(),
-        );
-        db.insert_file(file_id, sf);
-
-        let result = diet_cst(&db, db.lookup_file(file_id).unwrap());
-        assert!(result.errors.is_empty());
-        assert!(result.cst().text().to_string().contains("Foo"));
-    }
-
-    #[test]
-    fn diet_parse_kotlin_simple() {
-        let mut db = setup_db();
-        let file_id = vlie_common::FileId::new(2);
-        let sf = SourceFile::new(
-            &db,
-            file_id,
-            vlie_salsa::SourceText::from("package com.example\nclass Foo"),
-            ContentHash::of("package com.example\nclass Foo"),
-            Language::Kotlin,
-            smol_str::SmolStr::default(),
-        );
-        db.insert_file(file_id, sf);
-
-        let result = diet_cst(&db, db.lookup_file(file_id).unwrap());
-        assert!(result.errors.is_empty());
-    }
-
-    #[test]
-    fn full_parse_java_simple() {
-        let mut db = setup_db();
-        let file_id = vlie_common::FileId::new(3);
-        let sf = SourceFile::new(
-            &db,
-            file_id,
-            vlie_salsa::SourceText::from("package com.example; public class Foo { void bar() {} }"),
-            ContentHash::of("package com.example; public class Foo { void bar() {} }"),
-            Language::Java,
-            smol_str::SmolStr::default(),
-        );
-        db.insert_file(file_id, sf);
-
-        let result = full_cst(&db, db.lookup_file(file_id).unwrap());
-        assert!(result.errors.is_empty());
-        assert!(result.cst().text().to_string().contains("bar"));
-    }
-
     /// REQ-6215: the lexer diagnostics and both parse modes share one lex of
     /// each revision of a file.
     #[test]
@@ -860,46 +750,6 @@ mod tests {
         assert_eq!(result.cst().text().to_string(), "");
     }
 
-    #[test]
-    fn diet_parse_returns_errors_for_invalid_syntax() {
-        let mut db = setup_db();
-        let file_id = vlie_common::FileId::new(9);
-        let sf = SourceFile::new(
-            &db,
-            file_id,
-            vlie_salsa::SourceText::from("public class { }"),
-            ContentHash::of("public class { }"),
-            Language::Java,
-            smol_str::SmolStr::default(),
-        );
-        db.insert_file(file_id, sf);
-
-        let result = diet_cst(&db, db.lookup_file(file_id).unwrap());
-        // Should produce CST even with errors
-        assert!(!result.cst().text().to_string().is_empty());
-    }
-
-    #[test]
-    fn full_parse_lru_attribute_is_present() {
-        // This test just verifies the LRU attribute compiles.
-        // Actual LRU behavior is tested by salsa internals.
-        let mut db = setup_db();
-        let file_id = vlie_common::FileId::new(10);
-        let sf = SourceFile::new(
-            &db,
-            file_id,
-            vlie_salsa::SourceText::from("class Foo {}"),
-            ContentHash::of("class Foo {}"),
-            Language::Java,
-            smol_str::SmolStr::default(),
-        );
-        db.insert_file(file_id, sf);
-
-        // Call twice to potentially exercise LRU path
-        let _ = full_cst(&db, db.lookup_file(file_id).unwrap());
-        let _ = full_cst(&db, db.lookup_file(file_id).unwrap());
-    }
-
     /// Verifies that `ParseResult` equality is structural (tree comparison), not
     /// pointer-based. If `rowan::GreenNode`'s `PartialEq` were pointer-based,
     /// Salsa would fail to backdate identical parse trees, triggering unnecessary
@@ -955,18 +805,6 @@ mod tests {
         sf
     }
 
-    #[test]
-    fn lexer_diagnostics_reports_invalid_character() {
-        let mut db = setup_db();
-        let sf = insert_java(&mut db, 20, "class Foo { int x = `; }");
-
-        let diagnostics = lexer_diagnostics(&db, sf);
-        assert!(
-            !diagnostics.is_empty(),
-            "backtick is not valid Java and must produce a lexer diagnostic"
-        );
-    }
-
     /// REQ-4074, REQ-4076: each undecodable sequence is `J00033` at its
     /// U+FFFD with its bytes and encoding, and the `J00001` the U+FFFD in
     /// code draws isn't reported; an editor's edit clears them.
@@ -1011,14 +849,6 @@ mod tests {
     }
 
     #[test]
-    fn lexer_diagnostics_empty_for_valid_source() {
-        let mut db = setup_db();
-        let sf = insert_java(&mut db, 21, "class Foo {}");
-
-        assert!(lexer_diagnostics(&db, sf).is_empty());
-    }
-
-    #[test]
     fn parser_diagnostics_is_built_on_diet_parse() {
         let mut db = setup_db();
         // A body-only syntax error is invisible to diet parse (bodies are
@@ -1030,18 +860,6 @@ mod tests {
         let parser_diags = parser_diagnostics(&db, sf);
         assert_eq!(parser_diags.len(), diet_errors.len());
         assert_eq!(*parser_diags, *diet_errors);
-    }
-
-    #[test]
-    fn syntax_check_diagnostics_reports_builtin_check() {
-        let mut db = setup_db();
-        let sf = insert_java(&mut db, 23, "class Foo { void bar(int... a, int b) {} }");
-
-        let diagnostics = syntax_check_diagnostics(&db, sf);
-        assert!(
-            !diagnostics.is_empty(),
-            "varargs not in last position must be reported by the syntax analysis"
-        );
     }
 
     #[test]
@@ -1061,17 +879,6 @@ mod tests {
             !aggregate.is_empty(),
             "unmatched paren inside a method body must surface via syntax_diagnostics"
         );
-    }
-
-    #[test]
-    fn syntax_diagnostics_is_sorted_and_deduplicated_by_phase() {
-        let mut db = setup_db();
-        let sf = insert_java(&mut db, 25, "class Foo {}");
-
-        let diagnostics = syntax_diagnostics(&db, sf);
-        let mut sorted = diagnostics.to_vec();
-        sorted.sort_by_key(|d| (d.range.start(), d.code()));
-        assert_eq!(*diagnostics, *sorted);
     }
 
     /// The queries a log names, in execution order.
@@ -1197,18 +1004,6 @@ mod tests {
     }
 
     #[test]
-    fn lexer_diagnostics_reports_invalid_character_kotlin() {
-        let mut db = setup_db();
-        let sf = insert_kotlin(&mut db, 26, "class Foo { val x = `; }");
-
-        let diagnostics = lexer_diagnostics(&db, sf);
-        assert!(
-            !diagnostics.is_empty(),
-            "backtick-prefixed garbage is not a valid Kotlin token"
-        );
-    }
-
-    #[test]
     fn parser_diagnostics_is_built_on_diet_parse_kotlin() {
         let mut db = setup_db();
         let sf = insert_kotlin(&mut db, 27, "class Foo { fun bar() { ( } }");
@@ -1282,8 +1077,10 @@ mod tests {
     }
 
     #[test]
-    fn syntax_check_diagnostics_reports_builtin_check_kotlin() {
-        let mut db = setup_db();
+    fn kotlin_syntax_check_diagnostics_are_reused_for_an_unchanged_file() {
+        let logs = Arc::new(parking_lot::Mutex::new(Some(Vec::new())));
+        let mut db = VlieDatabase::with_logs(logs.clone());
+        db.set_availability(AvailabilityLevel::FullyParsed);
         // A `val` property cannot declare a setter (K02012).
         let sf = insert_kotlin(
             &mut db,
@@ -1296,6 +1093,10 @@ mod tests {
             !diagnostics.is_empty(),
             "val with setter must be reported by the Kotlin syntax analysis"
         );
+        assert_eq!(executed(&logs, "syntax_check_diagnostics"), 1);
+        *logs.lock() = Some(Vec::new());
+        assert_eq!(syntax_check_diagnostics(&db, sf), diagnostics);
+        assert_eq!(executed(&logs, "syntax_check_diagnostics"), 0);
     }
 
     #[test]

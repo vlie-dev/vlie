@@ -4,6 +4,8 @@
 //! The freshness check before an answer (REQ-0678): which files make a
 //! model stale, which tool syncs it again, and what a failed sync leaves.
 
+mod settings;
+
 use std::fs;
 use std::path::PathBuf;
 
@@ -662,6 +664,84 @@ fn a_change_to_any_build_input_is_recognized() {
     }
 }
 
+/// REQ-0678: a failure is answered from its record while the files the build
+/// read are the same, and dependency verification reads its checksums, so
+/// adding the missing one runs the build again.
+#[test]
+fn a_failed_verification_is_retried_once_its_metadata_changes() {
+    let workspace = Workspace::trusted();
+    let root = &workspace.root;
+    let runs = root.join("runs");
+    workspace.write("build.gradle", "plugins { id 'java' }\n");
+    workspace.write("gradle/verification-metadata.xml", "<components/>\n");
+    gradle_wrapper(
+        root,
+        &runs,
+        "grep -q checksum gradle/verification-metadata.xml || exit 1",
+        EMPTY_GRADLE_MODEL,
+    );
+    write_project_config(root, &recorded(&workspace)).unwrap();
+    workspace.write("gradle.properties", "a=b\n");
+
+    assert!(matches!(
+        check(&workspace),
+        ModelSyncOutcome::SyncFailed { .. }
+    ));
+    assert!(matches!(
+        check(&workspace),
+        ModelSyncOutcome::FailedSyncCached { .. }
+    ));
+    assert_eq!(line_count(&runs), 1);
+
+    workspace.write("gradle/verification-metadata.xml", "<checksum/>\n");
+    assert_eq!(check(&workspace), ModelSyncOutcome::Synced { modules: 0 });
+}
+
+/// REQ-0678: a build that writes its own lockfile changes an input while it
+/// runs. The second run writes the same one, so the sync publishes and the
+/// next check finds the model current instead of running the build forever.
+#[test]
+fn a_lockfile_the_build_writes_settles_on_the_second_run() {
+    let workspace = Workspace::trusted();
+    let root = &workspace.root;
+    let runs = root.join("runs");
+    workspace.write("build.gradle", "plugins { id 'java' }\n");
+    gradle_wrapper(
+        root,
+        &runs,
+        "echo 'com.acme:lib:1.0=compileClasspath' > gradle.lockfile",
+        EMPTY_GRADLE_MODEL,
+    );
+
+    let published = sync(root, &workspace.options()).unwrap();
+
+    assert_eq!(line_count(&runs), 2);
+    let recorded = published.build_files.as_ref().unwrap();
+    assert!(recorded.contains_key("gradle.lockfile"), "{recorded:?}");
+    assert_eq!(check(&workspace), ModelSyncOutcome::Current);
+    assert_eq!(line_count(&runs), 2);
+}
+
+/// REQ-0678: a model that an earlier version synced doesn't record an input
+/// that version didn't know, which costs one sync.
+#[test]
+fn an_input_a_model_does_not_record_costs_one_sync() {
+    let workspace = Workspace::trusted();
+    let root = &workspace.root;
+    let runs = root.join("runs");
+    workspace.write("build.gradle", "plugins { id 'java' }\n");
+    workspace.write("gradle.lockfile", "com.acme:lib:1.0=compileClasspath\n");
+    gradle_wrapper(root, &runs, "", EMPTY_GRADLE_MODEL);
+    let mut earlier = recorded(&workspace);
+    let files = earlier.build_files.as_mut().unwrap();
+    assert!(files.remove("gradle.lockfile").is_some());
+    write_project_config(root, &earlier).unwrap();
+
+    assert_eq!(check(&workspace), ModelSyncOutcome::Synced { modules: 0 });
+    assert_eq!(check(&workspace), ModelSyncOutcome::Current);
+    assert_eq!(line_count(&runs), 1);
+}
+
 /// REQ-0678: `SyncOptions::with_on_start` fires only immediately before a
 /// build tool starts, never for current, skipped, untrusted, or cached-failed
 /// outcomes.
@@ -756,147 +836,4 @@ fn with_on_start_stays_silent_unless_a_build_tool_starts() {
         ensure_model_current(root, &options(), SyncCheckMode::AutoSyncIncludingFirst).unwrap();
     assert!(matches!(cached, ModelSyncOutcome::FailedSyncCached { .. }));
     assert!(take_events().is_empty());
-}
-
-/// Workspace settings reach both explicit and automatic sync, and editing
-/// the settings makes the model stale.
-#[test]
-fn sync_settings_reach_maven_and_automatic_sync() {
-    let workspace = Workspace::trusted();
-    let root = &workspace.root;
-    workspace.write("pom.xml", "<project><profiles><profile><id>extra</id><modules><module>extra</module></modules></profile></profiles></project>");
-    workspace.write("extra/pom.xml", "<project/>");
-    workspace.write("src/main/java/Root.java", "class Root {}");
-    workspace.write("extra/src/main/java/Example.java", "class Example {}");
-    workspace.write(".vlie.toml", "[sync]\noffline = true\n[sync.maven]\nprofiles = ['extra']\nproperties = { feature = 'enabled' }\n");
-    let runs = root.join("runs");
-    maven_wrapper(
-        root,
-        &runs,
-        r#"
-        case " $* " in *" -o "*) ;; *) exit 4;; esac
-        case " $* " in *" -Pextra "*) ;; *) exit 5;; esac
-        case " $* " in *" -Dfeature=enabled "*) ;; *) exit 6;; esac
-    "#,
-        &[".", "extra"],
-    );
-    let model = sync(root, &workspace.options()).unwrap();
-    assert_eq!(model.modules.len(), 2);
-    let before = line_count(&runs);
-    workspace.write(".vlie.toml", "[sync]\ntimeout_secs = 600\noffline = true\n[sync.maven]\nprofiles = ['extra']\nproperties = { feature = 'enabled' }\n");
-    assert!(matches!(
-        model_freshness(root, &model),
-        Freshness::Stale { .. }
-    ));
-    assert!(matches!(
-        check(&workspace),
-        ModelSyncOutcome::Synced { modules: 2 }
-    ));
-    assert!(line_count(&runs) > before);
-}
-
-#[test]
-fn sync_settings_reach_gradle_and_track_init_scripts() {
-    let workspace = Workspace::trusted();
-    let root = &workspace.root;
-    workspace.write("build.gradle", "plugins { id 'java' }");
-    workspace.write("scripts/init.gradle", "// init");
-    workspace.write(".vlie.toml", "[sync]\noffline = true\n[sync.gradle]\nproperties = { feature = 'enabled' }\ninit_scripts = ['scripts/init.gradle']\n");
-    gradle_wrapper(
-        root,
-        &root.join("runs"),
-        r#"
-        case " $* " in *" --offline "*) ;; *) exit 4;; esac
-        case " $* " in *" -Pfeature=enabled "*) ;; *) exit 5;; esac
-        case " $* " in *" --init-script $PWD/scripts/init.gradle "*) ;; *) exit 6;; esac
-    "#,
-        EMPTY_GRADLE_MODEL,
-    );
-    let model = sync(root, &workspace.options()).unwrap();
-    workspace.write("scripts/init.gradle", "// changed");
-    assert!(matches!(
-        model_freshness(root, &model),
-        Freshness::Stale { .. }
-    ));
-    assert!(matches!(check(&workspace), ModelSyncOutcome::Synced { .. }));
-}
-
-#[test]
-fn sync_settings_hash_ignores_unrelated_configuration_and_comments() {
-    let workspace = Workspace::trusted();
-    let root = &workspace.root;
-    workspace.write("build.gradle", "plugins { id 'java' }");
-    let runs = root.join("runs");
-    gradle_wrapper(root, &runs, "", EMPTY_GRADLE_MODEL);
-    let model = sync(root, &workspace.options()).unwrap();
-    workspace.write(
-        ".vlie.toml",
-        "[project]\njava_version = 17\n[lint]\nenabled = false\n",
-    );
-    assert_eq!(model_freshness(root, &model), Freshness::Current);
-    assert_eq!(check(&workspace), ModelSyncOutcome::Current);
-    workspace.write(
-        ".vlie.toml",
-        "[sync]\noffline = true\n[lint]\nenabled = false\n",
-    );
-    assert!(matches!(
-        model_freshness(root, &model),
-        Freshness::Stale { .. }
-    ));
-    assert!(matches!(check(&workspace), ModelSyncOutcome::Synced { .. }));
-    let model = load_project_config(root).unwrap().unwrap();
-    let before = line_count(&runs);
-    workspace.write(
-        ".vlie.toml",
-        "# comment\n[lint]\nenabled = true\n[sync]\noffline = true # same setting\n",
-    );
-    assert_eq!(model_freshness(root, &model), Freshness::Current);
-    assert_eq!(check(&workspace), ModelSyncOutcome::Current);
-    assert_eq!(line_count(&runs), before);
-    workspace.write(".vlie.toml", "[sync]\noffline = false\n");
-    assert!(matches!(
-        model_freshness(root, &model),
-        Freshness::Stale { .. }
-    ));
-}
-
-#[test]
-fn sync_settings_timeout_kills_a_slow_build_tool() {
-    let workspace = Workspace::trusted();
-    let root = &workspace.root;
-    workspace.write("build.gradle", "");
-    workspace.write(".vlie.toml", "[sync]\ntimeout_secs = 1\n");
-    write_script(&root.join("gradlew"), "exec sleep 60");
-    let options = workspace
-        .options()
-        .capture_mode(vlie_project::CaptureMode::Disabled);
-    assert!(
-        matches!(sync(root, &options), Err(SyncError::Timeout { after, .. }) if after == std::time::Duration::from_secs(1))
-    );
-}
-
-#[test]
-fn sync_settings_distinguish_cached_failures_from_overrides() {
-    let workspace = Workspace::trusted();
-    let root = &workspace.root;
-    workspace.write("build.gradle", "");
-    workspace.write(".vlie.toml", "[sync]\noffline = true\n");
-    gradle_wrapper(
-        root,
-        &root.join("runs"),
-        r#"case " $* " in *" --offline "*) ;; *) exit 4;; esac"#,
-        EMPTY_GRADLE_MODEL,
-    );
-    let mut options = workspace.options();
-    options.settings.offline = Some(false);
-    assert!(sync(root, &options).is_err());
-    assert!(matches!(
-        ensure_model_current(
-            root,
-            &workspace.options(),
-            SyncCheckMode::AutoSyncIncludingFirst
-        )
-        .unwrap(),
-        ModelSyncOutcome::FirstSynced { .. }
-    ));
 }

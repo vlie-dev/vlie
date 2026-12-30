@@ -10,7 +10,7 @@ use vlie_common::SyntaxKind;
 use vlie_parser::SyntaxNode;
 
 #[cfg(test)]
-use super::{Annotation, java, java_is_type, kotlin};
+use super::{Annotation, java, kotlin};
 
 pub(super) fn number(value: &SyntaxNode) -> Option<SmolStr> {
     let mut tokens = value
@@ -103,7 +103,7 @@ pub(crate) fn type_annotations(root: &SyntaxNode) -> Box<[(TextRange, Annotation
                     continue;
                 };
                 let is_type = |n: &SyntaxNode| {
-                    java_is_type(n.kind())
+                    java::class::is_java_type(n.kind())
                         || matches!(
                             n.kind(),
                             SyntaxKind::KT_USER_TYPE

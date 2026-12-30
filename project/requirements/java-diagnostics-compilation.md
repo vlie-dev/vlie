@@ -176,16 +176,18 @@ A module compiled at `--release 8` gets the warning, and one at
 - tests:
   [tests/diagnostics/java/06-resolution/UnresolvedTypeRef_var_below_release_10.java,
   tests/diagnostics/java/06-resolution/UnresolvedTypeRef_var_class_below_release_10_negative.java,
+  tests/diagnostics/java/33-compilation/ObsoleteTargetLevel_newer_explicit_target_negative.java,
   tests/diagnostics/java/08-type-compatibility/TypeMismatch_lombok_var.java]
 
-When a compilation's Java level is 8, the compilation MUST report the
-warning J33006 ObsoleteTargetLevel with the level, in javac's lint
+When a compilation's effective target is 8, the compilation MUST report
+the warning J33006 ObsoleteTargetLevel with the level, in javac's lint
 category `options`, on unless turned off, because javac 25's
 `Arguments.validate` reports `compiler.warn.option.obsolete.target` for
 a target equal to `Target.MIN`, and the target is the source level where
 no `-target` names another.
 
-`-source 8` and `--release 8` both get the warning.
+`-source 8` with its default target and `--release 8` get the warning.
+An explicit newer target does not get it.
 
 ## REQ-6908
 
@@ -524,16 +526,19 @@ a named root module.
 - elaborates: [REQ-9720]
 - tests:
   [tests/diagnostics/java/33-compilation/PackageClashFromRequiresInUnnamed.java,
+  tests/diagnostics/java/33-compilation/PackageClashFromRequiresInUnnamed_automatic.java,
+  tests/diagnostics/java/33-compilation/PackageClashFromRequiresInUnnamed_automatic_without_jdk.java,
   tests/diagnostics/java/33-compilation/PackageClashFromRequiresInUnnamed_distinct_negative.java]
 
-When a compilation compiles the unnamed module and two explicit modules
-it reads, of the system modules and the module path's modules it
-resolves, both export one package to all modules, the compilation MUST
-report J33023 PackageClashFromRequiresInUnnamed with the package and the
-two modules, because javac 25's `Modules.addVisiblePackages` reports
+When a compilation compiles the unnamed module and two modules it reads,
+of the system modules and the module path's modules it resolves, both
+export one package to the unnamed module, the compilation MUST report
+J33023 PackageClashFromRequiresInUnnamed with the package and the two
+modules, because javac 25's `Modules.addVisiblePackages` reports
 `compiler.err.package.clash.from.requires.in.unnamed` when a package is
-already visible from another module. An automatic module's packages
-aren't read, so a clash with one goes unreported.
+already visible from another module. An automatic module exports every
+package it holds. Valid `--add-exports` to `ALL-UNNAMED` contribute
+additional visible packages.
 
 ## REQ-6927
 
@@ -1001,7 +1006,11 @@ the ingestion boundary.
 - revised: 2026-12-01
 - verification: behavioural
 - elaborates: [REQ-6930]
-- tests: [crates/vlie-testsuite/tests/diagnostics.rs]
+- tests: [crates/vlie-project/src/sync/capture/collect.rs,
+  crates/vlie-project/src/sync/capture/exchange.rs,
+  crates/vlie-project/src/sync/capture/kit.rs,
+  crates/vlie-project/src/sync/gradle/capture_tests.rs,
+  crates/vlie-testsuite/tests/diagnostics.rs]
 
 A sync with capture on whose compile ran without the capture MUST state
 why, in `.vlie/captured.json`, in `vlie sync`'s output and in the
@@ -1019,10 +1028,12 @@ a build whose javac reported nothing.
 - verification: behavioural
 - elaborates: [REQ-6930]
 - tests: [crates/vlie-project/src/sync/capture_policy.rs,
+  crates/vlie-project/src/sync/gradle/capture_tests.rs,
+  crates/vlie-project/src/sync/gradle/compiler_tests.rs,
   crates/vlie-project/src/sync/maven/compilation_tests.rs,
   crates/vlie-project/src/sync/maven/lifecycle_tests.rs,
   crates/vlie-project/src/sync/capture.rs,
-  crates/vlie-project/src/sync/gradle.rs,
+  crates/vlie-project/src/sync/capture/kit.rs,
   crates/vlie-lsp/tests/it/lifecycle.rs,
   crates/vlie-project/src/sync/options.rs,
   crates/vlie-project/src/sync/run.rs,
@@ -1268,7 +1279,7 @@ one more `When` constant gets J33057.
 - verification: behavioural
 - elaborates: [REQ-9720]
 - tests: [crates/vlie-salsa/src/javac_options.rs,
-  crates/vlie-workspace/src/bootstrap/model_tests.rs,
+  crates/vlie-workspace/src/bootstrap/model/tests.rs,
   tests/diagnostics/java/33-compilation/OutputDirRequiredWithModule.java,
   tests/diagnostics/java/33-compilation/OutputDirRequiredWithModule_no_source_path.java,
   tests/diagnostics/java/33-compilation/OutputDirRequiredWithModule_rejected_source_path.java,

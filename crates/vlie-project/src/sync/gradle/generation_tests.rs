@@ -13,8 +13,8 @@ fn generation_sidecar_replaces_complete_records_and_removes_empty_outcomes() {
     let mut outcome = GenerationOutcome::default();
     outcome.record_compilation(":app".into(), "main".into());
     outcome.record_reason("generator failed".into());
-    save_outcome(&output, &outcome);
-    assert_eq!(load_outcome(&output), outcome);
+    save_outcome(&output, &outcome).unwrap();
+    assert_eq!(load_outcome(&output).unwrap(), outcome);
     let old_record = dir.path().join("old-generation.json");
     std::fs::hard_link(state_path_for(&output), &old_record).unwrap();
 
@@ -22,8 +22,8 @@ fn generation_sidecar_replaces_complete_records_and_removes_empty_outcomes() {
         all_failed: true,
         ..Default::default()
     };
-    save_outcome(&output, &replacement);
-    assert_eq!(load_outcome(&output), replacement);
+    save_outcome(&output, &replacement).unwrap();
+    assert_eq!(load_outcome(&output).unwrap(), replacement);
     let old: GenerationOutcome =
         serde_json::from_slice(&std::fs::read(old_record).unwrap()).unwrap();
     assert_eq!(old, outcome);
@@ -32,9 +32,9 @@ fn generation_sidecar_replaces_complete_records_and_removes_empty_outcomes() {
         1
     );
 
-    save_outcome(&output, &GenerationOutcome::default());
+    save_outcome(&output, &GenerationOutcome::default()).unwrap();
     assert!(!state_path_for(&output).exists());
-    assert!(load_outcome(&output).is_empty());
+    assert!(load_outcome(&output).unwrap().is_empty());
 }
 
 #[test]

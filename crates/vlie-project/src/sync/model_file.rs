@@ -5,7 +5,7 @@
 
 use std::path::{Path, PathBuf};
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
 use super::config::{PROJECT_CONFIG_VERSION, ProjectConfig};
@@ -65,13 +65,48 @@ pub(super) fn write_synced(
 
 /// The working set `config` is written with in place of its own: the one the
 /// model on disk under `root` names, when `config` names none and that model
-/// names one.
+/// names one. A model that doesn't parse names none, and the log says so.
 fn working_set_on_disk(root: &Path, config: &ProjectConfig) -> Option<Vec<String>> {
     if !config.working_set.is_empty() {
         return None;
     }
-    let previous = load_project_config(root).ok()??;
-    (!previous.working_set.is_empty()).then_some(previous.working_set)
+    let stored = working_set_or_warn(root);
+    (!stored.is_empty()).then_some(stored)
+}
+
+/// The working set the model on disk under `root` names, whether or not the
+/// rest of that model breaks a rule.
+fn stored_working_set(root: &Path) -> Result<Vec<String>, ProjectConfigError> {
+    #[derive(Deserialize)]
+    struct Stored {
+        #[serde(default)]
+        working_set: Vec<String>,
+    }
+    let stored = load_project_config_with(root, |bytes| {
+        Ok(serde_json::from_slice::<Stored>(bytes)?.working_set)
+    })?;
+    Ok(stored.unwrap_or_default())
+}
+
+/// [`stored_working_set`], or none and a warning where the model that names
+/// it can't be read.
+fn working_set_or_warn(root: &Path) -> Vec<String> {
+    stored_working_set(root).unwrap_or_else(|error| {
+        tracing::warn!(
+            root = %root.display(),
+            %error,
+            "the working set of the model this sync replaces can't be read, so it is lost"
+        );
+        Vec::new()
+    })
+}
+
+/// The error of a file operation that failed to `action` the file at `path`.
+fn file_error(action: &str, path: &Path, error: &std::io::Error) -> SyncError {
+    SyncError::IoError(std::io::Error::new(
+        error.kind(),
+        format!("can't {action} {}: {error}", path.display()),
+    ))
 }
 
 /// Write `config` as it stands to `.vlie/project.json` under `root`, beside
@@ -92,8 +127,17 @@ fn write_model(root: &Path, config: &ProjectConfig) -> Result<(), SyncError> {
         config,
     };
     vlie_common::fs::write_atomic(&path, |file| {
-        serde_json::to_writer_pretty(file, &written)
-            .map_err(|e| SyncError::WriteError(e.to_string()))
+        serde_json::to_writer_pretty(file, &written).map_err(|error| {
+            if error.is_io() {
+                SyncError::IoError(error.into())
+            } else {
+                SyncError::WriteError(error.to_string())
+            }
+        })
+    })
+    .map_err(|error| match error {
+        SyncError::IoError(error) => file_error("write", &path, &error),
+        other => other,
     })
 }
 
@@ -108,27 +152,20 @@ fn validate_for_write(root: &Path, config: &ProjectConfig) -> Result<(), ModelVi
 /// Remove the model an earlier sync left under `root`, as a resync does
 /// before anything else, so a resync that fails leaves no model behind
 /// (REQ-8698), and return the working set it named, which is the user's and
-/// goes into the model the resync writes (REQ-9907). A model that doesn't
-/// load names no working set to keep and is removed all the same.
+/// goes into the model the resync writes (REQ-9907). A model that breaks a
+/// rule still names its working set. One that doesn't parse names none to
+/// keep, and is removed all the same.
 ///
 /// # Errors
 ///
 /// [`SyncError::IoError`] when the model is there and can't be removed.
 pub(super) fn discard_project_config(root: &Path) -> Result<Vec<String>, SyncError> {
-    let working_set = match load_project_config(root) {
-        Ok(Some(previous)) => previous.working_set,
-        Ok(None) => return Ok(Vec::new()),
-        Err(error) => {
-            tracing::warn!(
-                root = %root.display(),
-                %error,
-                "the model a resync discards doesn't load, so its working set is lost"
-            );
-            Vec::new()
+    let working_set = working_set_or_warn(root);
+    let path = vlie_common::join_path(root, Path::new(PROJECT_CONFIG_PATH));
+    match std::fs::remove_file(&path) {
+        Err(error) if error.kind() != std::io::ErrorKind::NotFound => {
+            Err(file_error("remove", &path, &error))
         }
-    };
-    match std::fs::remove_file(vlie_common::join_path(root, Path::new(PROJECT_CONFIG_PATH))) {
-        Err(error) if error.kind() != std::io::ErrorKind::NotFound => Err(error.into()),
         _ => Ok(working_set),
     }
 }
@@ -176,7 +213,8 @@ pub enum ProjectConfigError {
 /// # Errors
 ///
 /// [`ProjectConfigError::Unreadable`] when the file exists but can't be read,
-/// and [`ProjectConfigError::Malformed`] when it doesn't parse as a model.
+/// [`ProjectConfigError::Malformed`] when it doesn't parse as a model, and
+/// [`ProjectConfigError::InvalidModel`] when the model breaks a rule.
 pub fn load_project_config(root: &Path) -> Result<Option<ProjectConfig>, ProjectConfigError> {
     load_project_config_with(root, |bytes| read_model_at(bytes, Some(root)))
 }
@@ -231,11 +269,13 @@ pub(super) fn read_model_with_scope(
     read_model_at_with_scope(reader, None, scope)
 }
 
+/// Read a published model, whose relative archive, output and JDK paths
+/// start at `root`.
 pub(super) fn read_model_at(
     reader: impl std::io::Read,
     root: Option<&Path>,
 ) -> Result<ProjectConfig, ModelError> {
-    read_model_at_with_scope(reader, root, ExtractionScope::Root)
+    read_model_at_with_scope(reader, root, ExtractionScope::Published)
 }
 
 fn read_model_at_with_scope(
@@ -292,9 +332,23 @@ fn read_model_at_with_scope(
             translate_model(&mut config, root, session)?;
         }
         config.relativize_sources(root);
+        resolve_archives(&mut config, root);
     }
     super::refinement::validate_with_scope(&config, scope).map_err(ModelError::Invalid)?;
     Ok(config)
+}
+
+/// Make each relative archive, output and JDK path of a model start at its
+/// workspace `root`, not at the directory the reading process runs in. An
+/// empty one stays for the validation to refuse.
+fn resolve_archives(config: &mut ProjectConfig, root: &Path) {
+    for path in config.path_fields_mut() {
+        if !path.is_empty() && !Path::new(path).has_root() {
+            *path = vlie_common::join_path(root, Path::new(path))
+                .to_string_lossy()
+                .into_owned();
+        }
+    }
 }
 
 /// The level the last `--release N`, `--release=N` or `-release N` of

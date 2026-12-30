@@ -147,7 +147,8 @@ a fix (`REQ-2474`). Rows 19, 20, 24, 25, 26, and 27 are specified in
   resolution (`resolve_type_ref_in_body_scope` and
   `collect_rigid_type_param_owners`) covers inner methods, constructors,
   and generic properties/accessors through the full enclosing chain.
-  Unit tests in `crates/vlie-def/src/decl_queries.rs` and
+  Unit tests in `crates/vlie-def/src/decl_queries/tests.rs`,
+  `crates/vlie-def/src/decl_queries/tests/classpath.rs`, and
   `crates/vlie-infer/src/walk/tests.rs` verify `PropertyWriter`'s
   `getAnnotation(acls)` body-bound check (`REQ-2425`), self-recursive
   bounded calls (`REQ-2442`), inner-class shadowing, local-class

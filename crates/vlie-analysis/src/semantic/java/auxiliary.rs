@@ -10,7 +10,6 @@ use smol_str::SmolStr;
 use vlie_common::{Diagnostic, DiagnosticKind, SyntaxKind};
 use vlie_parser::SyntaxNode;
 
-use super::annotations::annotation_scope_anchor;
 use crate::semantic::{SemanticCheck, SemanticContext, SemanticVisitor};
 
 pub struct AuxiliaryClassUseCheck;
@@ -65,11 +64,6 @@ impl SemanticVisitor for AuxiliaryClassUseVisitor {
         // (`Attr.checkIdInternal`), the package declaration's annotations
         // included; the package's own name is no type. An annotation's name
         // ends at its arguments' `(`.
-        let anchor = if node.kind() == SyntaxKind::ANNOTATION {
-            annotation_scope_anchor(node)
-        } else {
-            node.clone()
-        };
         let name_part: Vec<_> = node
             .children_with_tokens()
             .take_while(|e| e.kind() != SyntaxKind::L_PAREN)
@@ -96,7 +90,7 @@ impl SemanticVisitor for AuxiliaryClassUseVisitor {
                     .collect::<Vec<_>>(),
                 vlie_def::Name::new(last.text()),
             );
-            let Some(tid) = cx.resolve_type_ref_at(&anchor, &type_ref) else {
+            let Some(tid) = cx.resolve_type_ref_at(node, &type_ref) else {
                 continue;
             };
             let Some(declared_in) = vlie_def::auxiliary_class_file(cx.db(), tid) else {
@@ -273,7 +267,7 @@ fn named_by_an_earlier_class<'db>(
             .filter_map(|d| {
                 if d.kind() == SyntaxKind::ANNOTATION {
                     super::annotations::annotation_type_ref(&d)
-                        .and_then(|r| cx.resolve_type_ref_at(&annotation_scope_anchor(&d), &r))
+                        .and_then(|r| cx.resolve_type_ref_at(&d, &r))
                 } else {
                     cx.resolve_type_ref_at(&d, &vlie_def::java_type_ref(&d))
                 }

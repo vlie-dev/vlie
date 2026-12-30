@@ -31,12 +31,23 @@
 
 vlie_common::work_counters! {
     BODIES_INFERRED (Inference) => "bodies_inferred", "Executions of the per-body inference query.";
+    LOWERING_FACTS_BODIES (Inference) => "lowering_facts_bodies", "Executions of the opt-in body_lowering_facts query.";
     CYCLE_SEEDS (Inference) => "cycle_seeds", "Fixpoint seeds a Salsa cycle forced in inference.";
     CALL_SITES (Inference) => "call_sites", "Call-signature resolutions, generic or not.";
     GENERIC_CALL_SITES (Inference) => "generic_call_sites", "Generic signature instantiations: a call whose callee declares type parameters.";
     PARAMETERIZED_SUPERTYPES (Inference) => "parameterized_supertypes", "Computations of `parameterized_supertypes`, memo hits excluded.";
     SUBTYPE_CHECKS (Inference) => "subtype_checks", "Invocations of the subtype checker's entry point.";
     ESCAPED_SOLVER_STATE (Inference) => "escaped_solver_state", "Types holding an inference variable or a transient capture that reached an inference result, replaced by `Error` (ADR-0872).";
+}
+
+/// Total per-body inference executions in this process.
+pub fn bodies_inferred() -> u64 {
+    BODIES_INFERRED.get()
+}
+
+/// Total opt-in `body_lowering_facts` query executions in this process.
+pub fn lowering_facts_bodies() -> u64 {
+    LOWERING_FACTS_BODIES.get()
 }
 
 /// Record one call-signature resolution.

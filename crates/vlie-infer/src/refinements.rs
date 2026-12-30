@@ -81,7 +81,10 @@ impl<'db> RefinementLayer<'db> {
                 facts.push(fact.clone());
             }
         }
-        self.narrowings.entry(target).or_default().push(fact);
+        let facts = self.narrowings.entry(target).or_default();
+        if !facts.contains(&fact) {
+            facts.push(fact);
+        }
     }
 
     /// Record that `target` now holds the value `source` does, so what is
@@ -124,6 +127,9 @@ impl<'db> RefinementLayer<'db> {
     }
 
     fn overlay(&mut self, other: &RefinementLayer<'db>) {
+        if other.unreachable {
+            self.unreachable = true;
+        }
         for (target, facts) in &other.narrowings {
             let entry = self.narrowings.entry(target.clone()).or_default();
             for fact in facts {
@@ -621,7 +627,11 @@ impl<'db> TypeRefinementMap<'db> {
             return;
         };
         self.finish_loop_try(depth, None);
-        let exit = state.normal_exit.unwrap_or(state.finally_exceptional);
+        let exit = state.normal_exit.unwrap_or_else(|| {
+            let mut exit = state.finally_exceptional;
+            exit.unreachable = true;
+            exit
+        });
         self.replace_top(exit);
     }
 }
@@ -653,11 +663,19 @@ fn apply_narrowing<'db>(
             if checker.is_subtype(*narrow_ty, ty) {
                 *narrow_ty
             } else {
-                // Produce an intersection as the narrowed type.
+                // Produce an intersection as the narrowed type, keeping it
+                // nullable when both components accept null (SPC-0560).
+                let nullability = if ty.nullability(db) == vlie_types::Nullability::Nullable
+                    && narrow_ty.nullability(db) == vlie_types::Nullability::Nullable
+                {
+                    vlie_types::Nullability::Nullable
+                } else {
+                    vlie_types::Nullability::NotNull
+                };
                 Type::new(
                     db,
                     TypeKind::Intersection(Box::new([ty, *narrow_ty])),
-                    vlie_types::Nullability::NotNull,
+                    nullability,
                 )
             }
         }

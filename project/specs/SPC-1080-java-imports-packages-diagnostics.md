@@ -92,6 +92,7 @@ instance fields or methods of the specified name. For an on-demand
 import (`import Owner.Missing.*;`) whose shorter prefix names a type,
 the missing member type also reports `J03001` rather than `J03002`.
 javac ref: `compiler.err.cant.resolve.location`,
+`compiler.err.cant.resolve.location[variable]`,
 `compiler.err.doesnt.exist`. Message:
 `"Cannot resolve import '{0}'. Check the name and spelling, add the dependency that provides it, or remove the import."`,
 where `{0}` is the dotted import path.
@@ -170,7 +171,9 @@ no such import, and neither is one whose name recovery couldn't read
 alone. A syntax error elsewhere in the file, one in an import before it
 included, changes nothing. javac ref:
 `compiler.err.static.imp.only.classes.and.interfaces`,
-`compiler.err.cant.resolve.location`, `compiler.err.cant.resolve`,
+`compiler.err.cant.resolve.location`,
+`compiler.err.cant.resolve.location[variable]`,
+`compiler.err.cant.resolve`, `compiler.err.cant.resolve[variable]`,
 `compiler.err.doesnt.exist`. Message:
 `"Static imports may only reference classes and interfaces, and '{0}' names neither. Use a regular import, or static-import from a type."`,
 where `{0}` is the owner.

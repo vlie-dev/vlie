@@ -4,13 +4,11 @@ class Cell
 
 abstract class Holder {
     abstract val value: Int by Cell()
- // ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ K02015
                          // ^^^^^^^^^ K16008
                             // ^^^^^^ K16007
 }
 
 ## Diagnostics
-  (count: 3)
-K02015    KAbstractPropertyWithInitializer     An 'abstract' property cannot have an initializer, a delegate, or accessor bodies. Remove them, or drop 'abstract'.  5:5..5:38     "abstract val value: Int by Cell()"
+  (count: 2)
 K16008    KAbstractDelegatedProperty           Property 'value' is abstract, so it cannot be delegated. Remove 'abstract' or the 'by' clause.  5:29..5:38    "by Cell()"
 K16007    KDelegatedPropertyMemberOperatorMissing  The delegate of this class-level property has no 'getValue' function. Declare 'operator fun getValue' on the delegate, or import one.  5:32..5:38    "Cell()"

@@ -749,7 +749,7 @@ mod tests {
             db.db(),
             TypeKind::Applied {
                 base: ro_list_id,
-                args: Box::new([TypeArg::Invariant(string_ty)]),
+                args: Box::new([TypeArg::Invariant(string_ty.or_null(db.db()))]),
                 outer: None,
             },
             Nullability::Unknown,

@@ -42,7 +42,8 @@ disabled, no overrides, latest language versions) and report no error.
   crates/vlie-lsp/tests/it/window.rs, crates/vlie-project/src/config.rs,
   crates/vlie-project/src/config/compiler.rs,
   crates/vlie-project/src/config/lint.rs,
-  crates/vlie-project/src/config/rules.rs, tests/it/smoke.rs]
+  crates/vlie-project/src/config/rules.rs,
+  crates/vlie-project/src/config/sync.rs, tests/it/smoke.rs]
 
 When `.vlie.toml` has malformed TOML syntax, a `[lint.groups]` or
 `[lint.categories]` value other than `"error"`, `"warning"`,
@@ -170,7 +171,7 @@ crate, so the LSP server can reuse it.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-workspace/src/bootstrap.rs,
+- tests: [crates/vlie-workspace/src/bootstrap/model/version_tests.rs,
   crates/vlie-workspace/src/config.rs]
 
 When `[project]` sets `java_version` or `kotlin_version`, that value

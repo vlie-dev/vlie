@@ -1,0 +1,110 @@
+## Source
+//! cst: both
+val a =
+val b = 1
+val c = (1 +
+fun d() {}
+
+## CST Full
+KT_SOURCE_FILE
+  KT_PROPERTY_DECL
+    KT_VAL_KW "val"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "a"
+    WHITESPACE " "
+    EQ "="
+    ERROR
+  KT_PROPERTY_DECL
+    NEWLINE "\n"
+    KT_VAL_KW "val"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "b"
+    WHITESPACE " "
+    EQ "="
+    KT_LITERAL_EXPR
+      WHITESPACE " "
+      INT_LITERAL "1"
+  KT_PROPERTY_DECL
+    NEWLINE "\n"
+    KT_VAL_KW "val"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "c"
+    WHITESPACE " "
+    EQ "="
+    KT_PAREN_EXPR
+      WHITESPACE " "
+      L_PAREN "("
+      KT_BINARY_EXPR
+        KT_LITERAL_EXPR
+          INT_LITERAL "1"
+        WHITESPACE " "
+        PLUS "+"
+        KT_FUN_DECL
+          NEWLINE "\n"
+          KT_FUN_KW "fun"
+          KT_NAME
+            WHITESPACE " "
+            IDENT "d"
+          KT_PARAM_LIST
+            L_PAREN "("
+            R_PAREN ")"
+          KT_BLOCK
+            WHITESPACE " "
+            L_BRACE "{"
+            R_BRACE "}"
+  NEWLINE "\n"
+
+## CST Full diagnostics (count: 2)
+K01022 KUnexpectedInExpression 8..11 expected_tokens: [IDENT, INT_LITERAL, STRING_LITERAL, L_PAREN, KT_THIS_KW, KT_SUPER_KW, MINUS, PLUS, BANG]
+K01001 KExpectedRParen 41..41
+
+## CST Diet
+KT_SOURCE_FILE
+  KT_PROPERTY_DECL
+    KT_VAL_KW "val"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "a"
+    EXPRESSION_BODY_STUB
+      WHITESPACE " "
+      EQ "="
+  KT_PROPERTY_DECL
+    NEWLINE "\n"
+    KT_VAL_KW "val"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "b"
+    EXPRESSION_BODY_STUB
+      WHITESPACE " "
+      EQ "="
+      WHITESPACE " "
+      INT_LITERAL "1"
+  KT_PROPERTY_DECL
+    NEWLINE "\n"
+    KT_VAL_KW "val"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "c"
+    EXPRESSION_BODY_STUB
+      WHITESPACE " "
+      EQ "="
+      WHITESPACE " "
+      L_PAREN "("
+      INT_LITERAL "1"
+      WHITESPACE " "
+      PLUS "+"
+      NEWLINE "\n"
+      KT_FUN_KW "fun"
+      WHITESPACE " "
+      IDENT "d"
+      L_PAREN "("
+      R_PAREN ")"
+      WHITESPACE " "
+      L_BRACE "{"
+      R_BRACE "}"
+  NEWLINE "\n"
+
+## CST Diet diagnostics (count: 0)

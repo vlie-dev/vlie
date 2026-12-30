@@ -562,3 +562,28 @@ fn a_type_alias_has_one_identity_in_refining_views() {
         assert!(crate::target::resolve_target(db, &target).ok() == Some(symbol));
     }
 }
+
+#[test]
+fn expect_actual_navigation_deduplicates_shared_source_set_views() {
+    // `Time.threaded.kt` is shared across `threaded` and `jvm` compilations,
+    // and `Time.kt` across `common`, `threaded`, and `jvm`; both `implementation`
+    // and `declaration` must emit each physical target once.
+    let views = Views::new(&[
+        ("Time.kt", "package p\n\nexpect fun now(): Long\n", COMMON),
+        (
+            "Time.threaded.kt",
+            "package p\n\nactual fun now(): Long = 0L\n",
+            THREADED,
+        ),
+    ]);
+    let db = views.fixture.db();
+    let expect_file = views.view("Time.kt", COMMON).0;
+    let expect_at = TextSize::try_from(expect_file.content(db).find("now").unwrap()).unwrap();
+    let impls = crate::implementation::implementation(db, expect_file, expect_at);
+    assert_eq!(impls.len(), 1, "{impls:?}");
+
+    let actual_file = views.view("Time.threaded.kt", JVM).0;
+    let actual_at = TextSize::try_from(actual_file.content(db).find("now").unwrap()).unwrap();
+    let decls = declaration(db, actual_file, actual_at);
+    assert_eq!(decls.len(), 1, "{decls:?}");
+}

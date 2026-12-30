@@ -2,7 +2,7 @@
 id: SPC-0190
 artifact: spec
 status: live
-revised: 2026-12-28
+revised: 2026-12-29
 states:
   [REQ-1185, REQ-1186, REQ-1187, REQ-1188, REQ-1189, REQ-1190, REQ-1191]
 ---
@@ -34,8 +34,11 @@ protocol-agnostic diagnostic orchestration belongs to `SPC-0220`.
 
 ### Synchronous entry points
 
-Defined in `crates/vlie-parser/src/parser/mod.rs` and re-exported from
-`crates/vlie-parser/src/lib.rs`:
+The parser entry points are defined in
+`crates/vlie-parser/src/parser/mod.rs` and re-exported from
+`crates/vlie-parser/src/lib.rs`. The shared file-name predicate
+`is_java_module_info_path` is defined in
+`crates/vlie-common/src/language.rs` and re-exported by the parser:
 
 ```rust
 pub fn parse_java(source: &str, mode: ParseMode) -> Parse<ast::java::SourceFile>
@@ -71,16 +74,18 @@ pub struct Parse<T: AstNode> {
   `REQ-1778`); every other path, including an empty one and the same
   text under another name, takes `parse_java`. The file name alone
   decides, because `module` and every directive word are contextual
-  `IDENT` tokens that no lookahead could tell from identifiers. Both
-  entry points share one driver (lexer faults, fault frontier,
-  unread-token drain, tree sink) and record `PARSE_EVENTS` and the Java
-  parser's check counters once per parse.
-- Additional crate entry points support benchmarks (`parse_java_raw`,
-  `parse_kotlin_raw`, which stop after event emission) and unit tests
-  (`parse_java_type`, `parse_java_type_params`, `parse_java_expr`,
-  `parse_kotlin_type`, `parse_kotlin_expr`), which wrap their fragment
-  in `SOURCE_FILE` or `KT_SOURCE_FILE` and return
-  `Parse<ast::java::SourceFile>` or `Parse<ast::kotlin::KtSourceFile>`.
+  `IDENT` tokens that no lookahead could tell from identifiers. Every
+  Java and Kotlin entry point ends in one driver (grammar, unread-token
+  drain, tree sink), which records `PARSE_EVENTS` and the parser's check
+  counters once per parse. The Java entry points give it the lexer's
+  faults and the fault frontier.
+- `parse_java_type` parses a type on its own, such as one a
+  documentation comment names, and unit tests parse other fragments
+  (`parse_java_type_params`, `parse_java_expr`, `parse_kotlin_type`,
+  `parse_kotlin_expr`). They leave tokens after the fragment bare in the
+  root and wrap the fragment in `SOURCE_FILE` or `KT_SOURCE_FILE` and
+  return `Parse<ast::java::SourceFile>` or
+  `Parse<ast::kotlin::KtSourceFile>`.
 - Generated typed AST wrappers (`ast::java::SourceFile`,
   `ast::kotlin::KtSourceFile`, and all child nodes) live in
   `crates/vlie-parser/src/ast/{java,kotlin}/`.
@@ -121,7 +126,7 @@ boundaries.
 ```mermaid
 flowchart LR
  Source["Source &str"] --> Lexer["Lexer (java / kotlin)"]
- Lexer -->|"LexOutput (tokens, LineIndex, lexer diagnostics)"| TS1["TokenSource"]
+ Lexer -->|"LexOutput (tokens, lexer diagnostics)"| TS1["TokenSource"]
  TS1 -->|"Meaningful tokens + trivia queries"| Parser["Parser (Full / Diet)"]
  Parser -->|"Vec of Events"| Sink["TreeSink"]
  Lexer -->|"Raw tokens via second TokenSource"| Sink
@@ -132,21 +137,20 @@ flowchart LR
 
 | Stage           | Owning module(s)                                   | Input                               | Output                                                            | Owns                                                                                                                                                             |
 | --------------- | -------------------------------------------------- | ----------------------------------- | ----------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Lexer           | `lexer/java/`, `lexer/kotlin/`                     | `&str`                              | `LexOutput`: `Vec<Token>`, `LineIndex`, `Vec<Diagnostic>`         | Token classification, numeric/string literals, JLS §3.3 Unicode escapes, Kotlin string templates                                                                 |
+| Lexer           | `lexer/java/`, `lexer/kotlin/`                     | `&str`                              | `LexOutput`: `Vec<Token>`, `Vec<Diagnostic>`                      | Token classification, numeric/string literals, JLS §3.3 Unicode escapes, Kotlin string templates                                                                 |
 | `TokenSource`   | `parser/token_source.rs`                           | Raw `&[Token]` + `&str`             | Filtered meaningful-token view with byte offsets                  | Trivia skipping (`WHITESPACE`, `NEWLINE`, comments, `SHEBANG`, `BOM`), lookahead, adjacency and newline queries                                                  |
 | Parser          | `parser/core.rs`, `parser/java/`, `parser/kotlin/` | `TokenSource` + `ParseMode`         | `Vec<Event>` (`Start`, `Token`, `Finish`, `Placeholder`, `Error`) | Grammar rules, speculation checkpoints, diet body skipping, fuel/depth/error budgets, parser diagnostics                                                         |
 | `TreeSink`      | `parser/tree_sink.rs`                              | `Vec<Event>` + second `TokenSource` | `(GreenNode, Vec<Diagnostic>)`                                    | Direct `GreenNode::new`/`GreenToken::new` construction, trivia re-attachment, `forward_parent` resolution, split tokens (`>>`/`>>>`), error span materialization |
 | Syntax analysis | `analysis/`, `queries::syntax_check_diagnostics`   | Full `SyntaxNode` + target versions | `Vec<Diagnostic>`                                                 | Single-pass pre-order `SyntaxCheck` traversal, structural checks, and language-version gates                                                                     |
 
-A speculative parse of annotations reads their arguments, which hold
-whole expressions, so one speculation holds others. The parser asks once
-per place whether a declaration, a property accessor or a backing field
-follows the annotations and modifiers of Kotlin source, and whether a
-method reference follows an annotation where a Java expression starts.
-It keeps each answer across rollbacks, so nesting doesn't multiply the
-parsing work. A place is the token position together with the parser
-state that steers the parse, the taken share of the recursion budget
-included, so an answer found past the budget isn't given within it.
+A speculative parse of Kotlin annotations reads their arguments, which
+hold whole expressions, so one speculation holds others. The parser asks
+once per place whether a declaration, a property accessor or a backing
+field follows the annotations and modifiers of Kotlin source. It keeps
+each answer across rollbacks, so nesting doesn't multiply the parsing
+work. A place is the token position together with the parser state that
+steers the parse, the taken share of the recursion budget included, so
+an answer found past the budget isn't given within it.
 
 The first four stages run synchronously inside `parse_java`,
 `parse_java_at`, `parse_java_module`, and `parse_kotlin`; `TreeSink`
@@ -178,7 +182,7 @@ before any name resolution or type inference runs.
 | Invariant           | Requirement | Current behavior                                                                                                                                                                                                                                                                                                                                                                                          |
 | ------------------- | ----------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Lossless text       | `REQ-1185`  | Every source byte lands in one leaf token in both `Full` and `Diet` modes; invalid regions are wrapped in `ERROR` nodes that retain their original text. Verified by property tests in `crates/vlie-parser/tests/it/parser_properties.rs`.                                                                                                                                                                |
-| No panics           | `REQ-1186`  | Lexers always advance on any valid UTF-8 input. Deep nesting is bounded by the thread-local recursion counter `vlie_common::depth::MAX_DEPTH` (`2_000`), which emits `JInternalLimit`/`KInternalLimit` via `Parser::depth_exceeded`.                                                                                                                                                                      |
+| No panics           | `REQ-1186`  | Lexers always advance on any valid UTF-8 input. Deep nesting is bounded by the thread-local recursion counter `vlie_common::depth::MAX_DEPTH` (`2_000`) and its native counterpart `MAX_NATIVE_DEPTH` (`256`), which emit `JInternalLimit`/`KInternalLimit` via `Parser::depth_exceeded`, and by the tree height limit of `TreeSink` (`SPC-0440`).                                                        |
 | Finite time         | `REQ-1187`  | Lexers advance by at least one byte per iteration. The parser enforces `DEFAULT_FUEL = 256` calls to `current` without `bump`, caps parser errors at `MAX_ERRORS_PER_FILE = 100`, and enforces `MAX_DEPTH = 2_000`.                                                                                                                                                                                       |
 | Determinism         | `REQ-1188`  | All stages are pure, synchronous functions of source text, language, and parse mode; `ParseResult` uses structural `PartialEq`/`Eq` so Salsa backdates identical parses.                                                                                                                                                                                                                                  |
 | Typed diagnostics   | `REQ-1189`  | Every lexer, parser, and syntax-analysis diagnostic uses a stable `DiagnosticKind` variant from `crates/vlie-common/src/diagnostics/kind.rs`.                                                                                                                                                                                                                                                             |

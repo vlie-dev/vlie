@@ -29,14 +29,16 @@ impl TypeRef {
     /// type `Alias` stands for.
     pub fn or_nullable(mut self, use_site: Nullability) -> Self {
         if use_site == Nullability::Nullable {
-            match &mut self {
-                TypeRef::Named { nullable, .. } | TypeRef::Function { nullable, .. } => {
-                    *nullable = Nullability::Nullable;
+            let mut ty = &mut self;
+            loop {
+                match ty {
+                    TypeRef::Named { nullable, .. } | TypeRef::Function { nullable, .. } => {
+                        *nullable = Nullability::Nullable;
+                        break;
+                    }
+                    TypeRef::Annotated { inner, .. } => ty = inner,
+                    _ => break,
                 }
-                TypeRef::Annotated { inner, .. } => {
-                    **inner = std::mem::replace(&mut **inner, TypeRef::Error).or_nullable(use_site);
-                }
-                _ => {}
             }
         }
         self

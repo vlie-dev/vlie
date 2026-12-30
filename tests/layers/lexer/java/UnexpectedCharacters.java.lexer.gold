@@ -14,3 +14,8 @@ ERROR                        6  "\u0023"
 INT_LITERAL                  2  "42"
 SEMICOLON                    1  ";"
 NEWLINE                      1  "\n"
+
+## Lexer diagnostics
+J00001 JUnexpectedChar 8..9
+J00001 JUnexpectedChar 9..13
+J00001 JUnexpectedChar 13..19

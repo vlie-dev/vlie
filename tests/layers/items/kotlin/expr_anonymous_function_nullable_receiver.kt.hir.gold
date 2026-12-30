@@ -22,7 +22,7 @@ Body {
   ]
   exprs: [
     Idx::<Expr<'_>>(0) = Expr::This() @Some(CstPtr { range: 57..62, kind: KT_THIS_EXPR })
-    Idx::<Expr<'_>>(1) = Expr::Lambda(params: [], param_types: [], return_type: None, receiver_type: Some(Named { qualifier: [], name: Name("Any"), type_args: [], qualifier_args: [], nullable: NotNull }), type_params: [], body: Idx::<Expr<'_>>(0)) @Some(CstPtr { range: 43..62, kind: KT_ANONYMOUS_FUN_EXPR })
+    Idx::<Expr<'_>>(1) = Expr::Lambda(params: [], param_types: [], return_type: None, receiver_type: Some(Named { qualifier: [], name: Name("Any"), type_args: [], qualifier_args: [], nullable: Nullable }), type_params: [], body: Idx::<Expr<'_>>(0)) @Some(CstPtr { range: 43..62, kind: KT_ANONYMOUS_FUN_EXPR })
     Idx::<Expr<'_>>(2) = Expr::Block(stmts: [Idx::<Stmt<'_>>(0)], tail: None, ) @Some(CstPtr { range: 29..64, kind: KT_BLOCK })
     Idx::<Expr<'_>>(3) = Expr::Lambda(params: [], param_types: [], return_type: None, body: Idx::<Expr<'_>>(2)) @Some(CstPtr { range: 21..64, kind: KT_FUN_DECL })
     Idx::<Expr<'_>>(4) = Expr::Block(stmts: [Idx::<Stmt<'_>>(1)], tail: None, ) @Some(CstPtr { range: 7..66, kind: KT_BLOCK })

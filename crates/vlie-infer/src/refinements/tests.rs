@@ -566,3 +566,96 @@ fn try_keeps_normal_body_facts_when_catch_diverges_or_finally_runs() {
     );
     assert!(map.try_stack.is_empty());
 }
+
+#[test]
+fn diverging_try_and_finally_preserve_unreachable_flag() {
+    let db = db();
+    let empty = FxHashSet::default();
+
+    // Diverging finally overrides a normally-completing try body.
+    let mut map = TypeRefinementMap::new(db.db(), vlie_def::ClassViewKey::POOL);
+    map.begin_try();
+    map.finish_try_body(false, &empty);
+    map.begin_try_finally();
+    map.mark_unreachable();
+    map.finish_try_finally(&empty);
+    assert!(
+        map.is_unreachable(),
+        "diverging finally must mark the continuation unreachable"
+    );
+
+    // Try and all catches diverging without finally marks continuation unreachable.
+    let mut map = TypeRefinementMap::new(db.db(), vlie_def::ClassViewKey::POOL);
+    map.begin_try();
+    map.finish_try_body(true, &empty);
+    map.finish_try_catch(true, &empty);
+    map.finish_try_without_finally();
+    assert!(
+        map.is_unreachable(),
+        "try whose body and all catches diverge must be unreachable"
+    );
+}
+
+#[test]
+fn nullable_intersection_and_platform_capture_preserve_nullability() {
+    let (mut fixture, file) = TestDb::single_kotlin("open class A; interface B");
+    fixture.seal_workspace();
+    let db = fixture.db();
+    let file = file.file_id(db);
+    let view = vlie_def::ClassViewKey::of_file(db, file);
+    let nominal = |name, nullability| {
+        Type::new(
+            db,
+            TypeKind::Applied {
+                base: vlie_salsa::TypeId::new(
+                    db,
+                    DeclOrigin::Source(file),
+                    FqName::from_segments("", &[name]),
+                ),
+                args: Box::default(),
+                outer: None,
+            },
+            nullability,
+        )
+    };
+    let a = nominal("A", Nullability::NotNull);
+    let nullable_a = nominal("A", Nullability::Nullable);
+    let nullable_b = nominal("B", Nullability::Nullable);
+
+    let mut map = TypeRefinementMap::new(db, view);
+    let x = NarrowTarget::Local(make_binding_id());
+    map.narrow_target(x.clone(), Narrowing::IsType(nullable_b));
+    map.narrow_target(x.clone(), Narrowing::IsType(nullable_b));
+    assert_eq!(
+        map.layers.last().unwrap().narrowings.get(&x).unwrap().len(),
+        1,
+        "identical narrowings must be deduplicated"
+    );
+    let narrowed = map.narrowed_type_target(&x, nullable_a, db);
+    assert_eq!(
+        narrowed.nullability(db),
+        Nullability::Nullable,
+        "intersection of two nullable types must remain nullable"
+    );
+
+    let platform_capture = Type::new(
+        db,
+        TypeKind::Captured {
+            owner: vlie_salsa::TypeId::new(
+                db,
+                DeclOrigin::Source(file),
+                FqName::from_segments("", &["A"]),
+            ),
+            index: 0,
+            upper: a,
+            lower: None,
+            site: vlie_types::CaptureSite::Receiver,
+            siblings: Box::default(),
+        },
+        Nullability::Unknown,
+    );
+    assert!(
+        !type_excludes_null(db, view, platform_capture),
+        "a platform capture with Unknown outer nullability does not exclude null"
+    );
+}

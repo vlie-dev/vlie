@@ -116,7 +116,7 @@ impl FileUsages {
 /// inference, and else the list resolved from the file's references.
 ///
 /// A local is never in it, because only its own file names it.
-#[salsa::tracked(returns(clone))]
+#[salsa::tracked(lru = 128, returns(clone))]
 pub fn file_usages(db: &dyn Db, file: SourceFile) -> Arc<FileUsages> {
     if let Some(stored) = archived(db, file, |v| {
         rkyv::deserialize::<FileUsages, rkyv::rancor::Error>(v).ok()
@@ -150,7 +150,14 @@ pub fn file_usages(db: &dyn Db, file: SourceFile) -> Arc<FileUsages> {
             });
         }
     }
-    usages.sort_by(|a, b| (a.range.start(), &a.key).cmp(&(b.range.start(), &b.key)));
+    usages.sort_by(|a, b| {
+        (a.range.start(), a.range.end(), &a.key, a.kind as u8).cmp(&(
+            b.range.start(),
+            b.range.end(),
+            &b.key,
+            b.kind as u8,
+        ))
+    });
     let stamp = if has_untracked_dependency(db, file) {
         Stamp::Workspace(workspace_declaration_fingerprint(db))
     } else {
@@ -160,6 +167,13 @@ pub fn file_usages(db: &dyn Db, file: SourceFile) -> Arc<FileUsages> {
         stamp,
         usages: usages.into(),
     })
+}
+
+/// Keep at most `usages_cap` [`file_usages`] and `confirmed_cap` in-process
+/// confirmed reference tables.
+pub(crate) fn set_memo_capacity(db: &mut dyn Db, usages_cap: usize, confirmed_cap: usize) {
+    file_usages::set_lru_capacity(db, usages_cap);
+    reference_keys::set_memo_capacity(db, confirmed_cap);
 }
 
 /// The workspace's usage counts, summed from every file's usage list, which

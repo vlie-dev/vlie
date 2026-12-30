@@ -1,0 +1,522 @@
+## Source
+expect typealias Id = String
+fun interface Action { fun run() }
+value class Meters(val v: Double)
+interface Box<in I, out O>
+inline fun <reified T : Any> cast(x: Any): T = x as T
+suspend fun pause() {}
+
+fun <T : Any, U> constrained(t: T, u: U)
+    where T : CharSequence, U : Any, T : Comparable<T> {}
+
+fun <T, T> recovered() where T : Any {}
+
+## ItemTree
+ItemTree {
+    file: FileId(
+        0,
+    ),
+    items: [
+        TypeAlias(
+            TypeAliasItem {
+                modifiers: Modifiers(
+                    524288,
+                ),
+                ast_id: FileAstId(
+                    0,
+                ),
+                name: Name(
+                    "Id",
+                ),
+                visibility: Public,
+                type_params: [],
+                aliased_type: Named {
+                    qualifier: [],
+                    name: Name(
+                        "String",
+                    ),
+                    type_args: [],
+                    qualifier_args: [],
+                    nullable: NotNull,
+                },
+                annotations: [],
+            },
+        ),
+        Class(
+            ClassItem {
+                ast_id: FileAstId(
+                    1,
+                ),
+                name: Some(
+                    Name(
+                        "Action",
+                    ),
+                ),
+                kind: Interface,
+                visibility: Public,
+                modifiers: Modifiers(
+                    2147483648,
+                ),
+                type_params: [],
+                superclass: None,
+                interfaces: [],
+                permits: [],
+                delegates: [],
+                record_components: [],
+                members: [
+                    Method(
+                        FunctionItem {
+                            ast_id: FileAstId(
+                                2,
+                            ),
+                            name: Name(
+                                "run",
+                            ),
+                            visibility: Public,
+                            modifiers: Modifiers(
+                                1,
+                            ),
+                            type_params: [],
+                            params: [],
+                            return_type: None,
+                            receiver_type: None,
+                            context_params: [],
+                            annotations: [],
+                            has_body: false,
+                            has_expression_body: false,
+                            has_default_value: false,
+                            throws: [],
+                        },
+                    ),
+                ],
+                annotations: [],
+            },
+        ),
+        Class(
+            ClassItem {
+                ast_id: FileAstId(
+                    3,
+                ),
+                name: Some(
+                    Name(
+                        "Meters",
+                    ),
+                ),
+                kind: Class,
+                visibility: Public,
+                modifiers: Modifiers(
+                    64,
+                ),
+                type_params: [],
+                superclass: None,
+                interfaces: [],
+                permits: [],
+                delegates: [],
+                record_components: [],
+                members: [
+                    Constructor(
+                        ConstructorItem {
+                            ast_id: FileAstId(
+                                4,
+                            ),
+                            visibility: Public,
+                            modifiers: Modifiers(
+                                1099511627776,
+                            ),
+                            type_params: [],
+                            params: [
+                                ParamItem {
+                                    name: Name(
+                                        "v",
+                                    ),
+                                    type_ref: Named {
+                                        qualifier: [],
+                                        name: Name(
+                                            "Double",
+                                        ),
+                                        type_args: [],
+                                        qualifier_args: [],
+                                        nullable: NotNull,
+                                    },
+                                    has_default: false,
+                                    annotations: [],
+                                    modifiers: Modifiers(
+                                        0,
+                                    ),
+                                },
+                            ],
+                            annotations: [],
+                            throws: [],
+                        },
+                    ),
+                    Property(
+                        PropertyItem {
+                            ast_id: FileAstId(
+                                5,
+                            ),
+                            name: Name(
+                                "v",
+                            ),
+                            visibility: Public,
+                            modifiers: Modifiers(
+                                0,
+                            ),
+                            type_ref: Some(
+                                Named {
+                                    qualifier: [],
+                                    name: Name(
+                                        "Double",
+                                    ),
+                                    type_args: [],
+                                    qualifier_args: [],
+                                    nullable: NotNull,
+                                },
+                            ),
+                            is_var: false,
+                            has_getter: false,
+                            has_setter: false,
+                            accessors: [],
+                            type_params: [],
+                            setter_visibility: None,
+                            has_delegate: false,
+                            has_initializer: true,
+                            explicit_field: None,
+                            annotations: [],
+                            receiver_type: None,
+                            context_params: [],
+                        },
+                    ),
+                ],
+                annotations: [],
+            },
+        ),
+        Class(
+            ClassItem {
+                ast_id: FileAstId(
+                    6,
+                ),
+                name: Some(
+                    Name(
+                        "Box",
+                    ),
+                ),
+                kind: Interface,
+                visibility: Public,
+                modifiers: Modifiers(
+                    0,
+                ),
+                type_params: [
+                    TypeParam {
+                        name: Name(
+                            "I",
+                        ),
+                        bounds: [],
+                        variance: Contravariant,
+                        is_reified: false,
+                        annotations: [],
+                    },
+                    TypeParam {
+                        name: Name(
+                            "O",
+                        ),
+                        bounds: [],
+                        variance: Covariant,
+                        is_reified: false,
+                        annotations: [],
+                    },
+                ],
+                superclass: None,
+                interfaces: [],
+                permits: [],
+                delegates: [],
+                record_components: [],
+                members: [],
+                annotations: [],
+            },
+        ),
+        Function(
+            FunctionItem {
+                ast_id: FileAstId(
+                    7,
+                ),
+                name: Name(
+                    "cast",
+                ),
+                visibility: Public,
+                modifiers: Modifiers(
+                    32,
+                ),
+                type_params: [
+                    TypeParam {
+                        name: Name(
+                            "T",
+                        ),
+                        bounds: [
+                            Named {
+                                qualifier: [],
+                                name: Name(
+                                    "Any",
+                                ),
+                                type_args: [],
+                                qualifier_args: [],
+                                nullable: NotNull,
+                            },
+                        ],
+                        variance: Invariant,
+                        is_reified: true,
+                        annotations: [],
+                    },
+                ],
+                params: [
+                    ParamItem {
+                        name: Name(
+                            "x",
+                        ),
+                        type_ref: Named {
+                            qualifier: [],
+                            name: Name(
+                                "Any",
+                            ),
+                            type_args: [],
+                            qualifier_args: [],
+                            nullable: NotNull,
+                        },
+                        has_default: false,
+                        annotations: [],
+                        modifiers: Modifiers(
+                            0,
+                        ),
+                    },
+                ],
+                return_type: Some(
+                    Named {
+                        qualifier: [],
+                        name: Name(
+                            "T",
+                        ),
+                        type_args: [],
+                        qualifier_args: [],
+                        nullable: NotNull,
+                    },
+                ),
+                receiver_type: None,
+                context_params: [],
+                annotations: [],
+                has_body: true,
+                has_expression_body: true,
+                has_default_value: false,
+                throws: [],
+            },
+        ),
+        Function(
+            FunctionItem {
+                ast_id: FileAstId(
+                    8,
+                ),
+                name: Name(
+                    "pause",
+                ),
+                visibility: Public,
+                modifiers: Modifiers(
+                    1024,
+                ),
+                type_params: [],
+                params: [],
+                return_type: None,
+                receiver_type: None,
+                context_params: [],
+                annotations: [],
+                has_body: true,
+                has_expression_body: false,
+                has_default_value: false,
+                throws: [],
+            },
+        ),
+        Function(
+            FunctionItem {
+                ast_id: FileAstId(
+                    9,
+                ),
+                name: Name(
+                    "constrained",
+                ),
+                visibility: Public,
+                modifiers: Modifiers(
+                    0,
+                ),
+                type_params: [
+                    TypeParam {
+                        name: Name(
+                            "T",
+                        ),
+                        bounds: [
+                            Named {
+                                qualifier: [],
+                                name: Name(
+                                    "Any",
+                                ),
+                                type_args: [],
+                                qualifier_args: [],
+                                nullable: NotNull,
+                            },
+                            Named {
+                                qualifier: [],
+                                name: Name(
+                                    "CharSequence",
+                                ),
+                                type_args: [],
+                                qualifier_args: [],
+                                nullable: NotNull,
+                            },
+                            Named {
+                                qualifier: [],
+                                name: Name(
+                                    "Comparable",
+                                ),
+                                type_args: [
+                                    Named {
+                                        qualifier: [],
+                                        name: Name(
+                                            "T",
+                                        ),
+                                        type_args: [],
+                                        qualifier_args: [],
+                                        nullable: NotNull,
+                                    },
+                                ],
+                                qualifier_args: [],
+                                nullable: NotNull,
+                            },
+                        ],
+                        variance: Invariant,
+                        is_reified: false,
+                        annotations: [],
+                    },
+                    TypeParam {
+                        name: Name(
+                            "U",
+                        ),
+                        bounds: [
+                            Named {
+                                qualifier: [],
+                                name: Name(
+                                    "Any",
+                                ),
+                                type_args: [],
+                                qualifier_args: [],
+                                nullable: NotNull,
+                            },
+                        ],
+                        variance: Invariant,
+                        is_reified: false,
+                        annotations: [],
+                    },
+                ],
+                params: [
+                    ParamItem {
+                        name: Name(
+                            "t",
+                        ),
+                        type_ref: Named {
+                            qualifier: [],
+                            name: Name(
+                                "T",
+                            ),
+                            type_args: [],
+                            qualifier_args: [],
+                            nullable: NotNull,
+                        },
+                        has_default: false,
+                        annotations: [],
+                        modifiers: Modifiers(
+                            0,
+                        ),
+                    },
+                    ParamItem {
+                        name: Name(
+                            "u",
+                        ),
+                        type_ref: Named {
+                            qualifier: [],
+                            name: Name(
+                                "U",
+                            ),
+                            type_args: [],
+                            qualifier_args: [],
+                            nullable: NotNull,
+                        },
+                        has_default: false,
+                        annotations: [],
+                        modifiers: Modifiers(
+                            0,
+                        ),
+                    },
+                ],
+                return_type: None,
+                receiver_type: None,
+                context_params: [],
+                annotations: [],
+                has_body: true,
+                has_expression_body: false,
+                has_default_value: false,
+                throws: [],
+            },
+        ),
+        Function(
+            FunctionItem {
+                ast_id: FileAstId(
+                    10,
+                ),
+                name: Name(
+                    "recovered",
+                ),
+                visibility: Public,
+                modifiers: Modifiers(
+                    0,
+                ),
+                type_params: [
+                    TypeParam {
+                        name: Name(
+                            "T",
+                        ),
+                        bounds: [
+                            Named {
+                                qualifier: [],
+                                name: Name(
+                                    "Any",
+                                ),
+                                type_args: [],
+                                qualifier_args: [],
+                                nullable: NotNull,
+                            },
+                        ],
+                        variance: Invariant,
+                        is_reified: false,
+                        annotations: [],
+                    },
+                    TypeParam {
+                        name: Name(
+                            "T",
+                        ),
+                        bounds: [],
+                        variance: Invariant,
+                        is_reified: false,
+                        annotations: [],
+                    },
+                ],
+                params: [],
+                return_type: None,
+                receiver_type: None,
+                context_params: [],
+                annotations: [],
+                has_body: true,
+                has_expression_body: false,
+                has_default_value: false,
+                throws: [],
+            },
+        ),
+    ],
+    imports: [],
+    package: None,
+    file_annotations: [],
+}

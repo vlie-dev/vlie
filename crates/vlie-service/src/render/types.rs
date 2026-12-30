@@ -5,6 +5,7 @@
 
 use rustc_hash::FxHashMap;
 use vlie_def::{PrimitiveType, TypeRef, WildcardBound};
+use vlie_parser::lexer::{is_kotlin_identifier_part, is_kotlin_identifier_start};
 use vlie_types::Nullability;
 
 use super::receiver_text;
@@ -285,7 +286,8 @@ pub(crate) fn kotlin_identifier(name: &str) -> String {
         "when",
         "while",
     ];
-    let plain = name.chars().all(|c| c == '_' || c.is_alphanumeric());
+    let plain =
+        name.starts_with(is_kotlin_identifier_start) && name.chars().all(is_kotlin_identifier_part);
     if HARD.contains(&name) || !plain {
         format!("`{name}`")
     } else {
@@ -298,5 +300,20 @@ fn nullability_suffix(nullable: Nullability) -> &'static str {
         Nullability::Nullable => "?",
         Nullability::Unknown => "!",
         Nullability::NotNull => "",
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::kotlin_identifier;
+
+    #[test]
+    fn a_name_kotlin_cannot_write_plainly_is_in_backticks() {
+        for plain in ["name", "_1", "naïve", "a٤", "value"] {
+            assert_eq!(kotlin_identifier(plain), plain);
+        }
+        for quoted in ["1st", "٤a", "is", "two words", "a$b", "a\u{301}", ""] {
+            assert_eq!(kotlin_identifier(quoted), format!("`{quoted}`"));
+        }
     }
 }

@@ -9,4 +9,4 @@ fun f() {
 
 ## Diagnostics
   (count: 1)
-K22005    KDestructuringInWhenSubject          Declare the 'when' subject as a simple 'val' with an initializer.  4:11..4:21    "val y: Int"
+K22005    KIllegalDeclarationInWhenSubject     The subject of a 'when' can only declare one named 'val' with an '=' initializer. Declare it that way, or move the declaration before the 'when'.  4:11..4:14    "val"

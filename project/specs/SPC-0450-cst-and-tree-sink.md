@@ -2,7 +2,7 @@
 id: SPC-0450
 artifact: spec
 status: live
-revised: 2026-12-23
+revised: 2026-12-29
 states:
   [
     REQ-1770,
@@ -61,25 +61,27 @@ pub(crate) struct TreeSink<'t> {
  text: &'t str,
  events: Vec<Event>,
  children: Vec<GreenElement>,
- parents: Vec<(rowan::SyntaxKind, usize)>,
+ parents: Vec<Option<(rowan::SyntaxKind, usize)>>,
+ open: usize,
+ height: usize,
  errors: Vec<Diagnostic>,
  raw_pos: usize,
  text_pos: rowan::TextSize,
- depth: u32,
 }
 ```
 
 `TreeSink::finish(self) -> (GreenNode, Vec<Diagnostic>)` returns the
 root of the reference-counted, position-independent green tree alongside
-every materialized parse diagnostic (`REQ-1781`). Nodes and tokens are
-constructed directly with `GreenNode::new` and `GreenToken::new`,
-bypassing Rowan's `NodeCache` because profiles show `NodeCache`
-recursively re-hashing subtrees on every `HashMap` resize, accounting
-for ~94% of Java parse time. Because identical tokens and subtrees are
-allocated per occurrence rather than interned, green trees use more
-memory and `GreenNode`/`ParseResult` equality is structural rather than
-pointer-based (allowing Salsa backdating without shared nodes; see
-`SPC-0470`).
+every materialized parse diagnostic (`REQ-1781`); `finish_measured` adds
+the height of the tree, which body-level reparsing reads (`SPC-0170`).
+Nodes and tokens are constructed directly with `GreenNode::new` and
+`GreenToken::new`, bypassing Rowan's `NodeCache` because profiles show
+`NodeCache` recursively re-hashing subtrees on every `HashMap` resize,
+accounting for ~94% of Java parse time. Because identical tokens and
+subtrees are allocated per occurrence rather than interned, green trees
+use more memory and `GreenNode`/`ParseResult` equality is structural
+rather than pointer-based (allowing Salsa backdating without shared
+nodes; see `SPC-0470`).
 
 ## Behaviour
 
@@ -89,17 +91,28 @@ pointer-based (allowing Salsa backdating without shared nodes; see
   `forward_parent` offset chain inner-to-outer into a reusable buffer,
   opens the chain outer-to-inner onto `parents`, and overwrites each
   visited later `Start` slot with `Event::Placeholder` so the event
-  vector is never shifted or reallocated.
+  vector is never shifted or reallocated. Each event is moved out of its
+  slot, never cloned.
 - **Trivia attachment**: before each `Event::Token`, `emit_trivia`
   advances `raw_pos` across raw tokens satisfying
   `SyntaxKind::is_trivia` (`WHITESPACE`, `NEWLINE`, `LINE_COMMENT`,
   `BLOCK_COMMENT`, `DOC_COMMENT`) and attaches them as children of the
   current open node so trivia leads the next significant token
-  (`REQ-1771`). When `Event::Finish` closes the root (`depth == 0`),
-  `emit_trivia` runs once more to attach trailing trivia (`REQ-1772`).
-- **Error materialization (`REQ-1773`)**: `Event::Error` resolves its
-  start offset as `offset.unwrap_or(text_pos)` and builds a `Diagnostic`
-  according to `ErrorSpan`:
+  (`REQ-1771`). When `Event::Finish` closes the root
+  (`parents.len() == 1`), `emit_trivia` runs once more to attach
+  trailing trivia (`REQ-1772`).
+- **Tree height (`REQ-9889`)**: at most `MAX_TREE_HEIGHT = 12_000` nodes
+  stand open inside each other, because dropping a green tree recurses
+  once per level. `open` counts the nodes on `parents` that will be
+  built and `height` is the most there have been. A node past the limit
+  goes onto `parents` as `None`: its children are left in `children` for
+  the nearest open node, in source order, so the tree stays lossless.
+  The first such node reports `KInternalLimit` in a Kotlin file and
+  `JInternalLimit` in a Java file, as a point at `text_pos`, in event
+  order with the parse errors; later ones report nothing.
+- **Error materialization (`REQ-1773`)**: `Event::Error` holds the
+  error's start offset, and `finish` builds a `Diagnostic` according to
+  `ErrorSpan`:
 - `ErrorSpan::Over(end)` (with `end > start`): range `start..end`.
 - `ErrorSpan::Point`: zero-length point diagnostic at `start`
   (`Diagnostic::at_point`, used for missing tokens and Java EOF).

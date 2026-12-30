@@ -1,0 +1,124 @@
+## Source
+//! cst: both
+val listener = existing ?:
+    object : Listener { override fun on() {} }
+fun after() {}
+
+## CST Full
+KT_SOURCE_FILE
+  KT_PROPERTY_DECL
+    KT_VAL_KW "val"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "listener"
+    WHITESPACE " "
+    EQ "="
+    KT_ELVIS_EXPR
+      KT_NAME_EXPR
+        KT_NAME_REF
+          WHITESPACE " "
+          IDENT "existing"
+      WHITESPACE " "
+      ELVIS "?:"
+      KT_OBJECT_LITERAL
+        NEWLINE "\n"
+        WHITESPACE "    "
+        KT_OBJECT_KW "object"
+        KT_SUPER_TYPE_LIST
+          WHITESPACE " "
+          COLON ":"
+          KT_DELEGATION_SPECIFIER
+            KT_USER_TYPE
+              KT_NAME_REF
+                WHITESPACE " "
+                IDENT "Listener"
+        KT_CLASS_BODY
+          WHITESPACE " "
+          L_BRACE "{"
+          KT_FUN_DECL
+            KT_MODIFIER_LIST
+              WHITESPACE " "
+              IDENT "override"
+            WHITESPACE " "
+            KT_FUN_KW "fun"
+            KT_NAME
+              WHITESPACE " "
+              IDENT "on"
+            KT_PARAM_LIST
+              L_PAREN "("
+              R_PAREN ")"
+            KT_BLOCK
+              WHITESPACE " "
+              L_BRACE "{"
+              R_BRACE "}"
+          WHITESPACE " "
+          R_BRACE "}"
+  KT_FUN_DECL
+    NEWLINE "\n"
+    KT_FUN_KW "fun"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "after"
+    KT_PARAM_LIST
+      L_PAREN "("
+      R_PAREN ")"
+    KT_BLOCK
+      WHITESPACE " "
+      L_BRACE "{"
+      R_BRACE "}"
+  NEWLINE "\n"
+
+## CST Full diagnostics (count: 0)
+
+## CST Diet
+KT_SOURCE_FILE
+  KT_PROPERTY_DECL
+    KT_VAL_KW "val"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "listener"
+    EXPRESSION_BODY_STUB
+      WHITESPACE " "
+      EQ "="
+      WHITESPACE " "
+      IDENT "existing"
+      WHITESPACE " "
+      ELVIS "?:"
+      NEWLINE "\n"
+      WHITESPACE "    "
+      KT_OBJECT_KW "object"
+      WHITESPACE " "
+      COLON ":"
+      WHITESPACE " "
+      IDENT "Listener"
+      WHITESPACE " "
+      L_BRACE "{"
+      WHITESPACE " "
+      IDENT "override"
+      WHITESPACE " "
+      KT_FUN_KW "fun"
+      WHITESPACE " "
+      IDENT "on"
+      L_PAREN "("
+      R_PAREN ")"
+      WHITESPACE " "
+      L_BRACE "{"
+      R_BRACE "}"
+      WHITESPACE " "
+      R_BRACE "}"
+  KT_FUN_DECL
+    NEWLINE "\n"
+    KT_FUN_KW "fun"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "after"
+    KT_PARAM_LIST
+      L_PAREN "("
+      R_PAREN ")"
+    BLOCK_STUB
+      WHITESPACE " "
+      L_BRACE "{"
+      R_BRACE "}"
+  NEWLINE "\n"
+
+## CST Diet diagnostics (count: 0)

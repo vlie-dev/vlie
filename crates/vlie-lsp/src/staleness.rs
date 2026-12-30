@@ -39,6 +39,7 @@ struct Folder {
 /// The verdicts of one check.
 struct Checked {
     generation: u64,
+    watch_generation: u64,
     folders: Vec<(PathBuf, Folder)>,
 }
 
@@ -47,6 +48,7 @@ pub(crate) fn refresh(state: &mut ServerState, roots: Vec<PathBuf>) {
     if roots.is_empty() {
         return;
     }
+    let watch_generation = state.workspace.watch.generation();
     let staleness = &mut state.workspace.staleness;
     staleness.next += 1;
     let generation = staleness.next;
@@ -58,11 +60,13 @@ pub(crate) fn refresh(state: &mut ServerState, roots: Vec<PathBuf>) {
         "model freshness",
         move || Checked {
             generation,
+            watch_generation,
             folders: roots.into_iter().map(check).collect(),
         },
         // The failure is logged, and the last verdict stands.
         move |_| Checked {
             generation,
+            watch_generation,
             folders: Vec::new(),
         },
     );
@@ -103,20 +107,8 @@ fn check(root: PathBuf) -> (PathBuf, Folder) {
 /// model a sync publishes. A sync also reads files of other names, which the
 /// folders' [`BuildInputs`] name.
 pub(crate) fn is_conventional_input(path: &Path) -> bool {
-    if is_published_model(path) || is_build_file(path) {
-        return true;
-    }
-    let name = path
-        .file_name()
-        .and_then(|name| name.to_str())
-        .unwrap_or_default();
-    name.ends_with(".gradle")
-        || name.ends_with(".gradle.kts")
-        || name.ends_with(".versions.toml")
-        || matches!(
-            name,
-            "gradle.properties" | "gradle-wrapper.properties" | "maven.config" | "extensions.xml"
-        )
+    is_published_model(path)
+        || is_build_file(path)
         || path
             .components()
             .any(|component| component.as_os_str() == "buildSrc")
@@ -129,37 +121,61 @@ pub(crate) fn is_published_model(path: &Path) -> bool {
 
 /// Register the handler of the checks' verdicts.
 pub(crate) fn register(router: &mut Router<ServerState>) {
-    crate::executor::on_each_job::<Checked>(router, |state, checked| {
-        let staleness = &mut state.workspace.staleness;
-        for (root, folder) in checked.folders {
-            if staleness.latest.get(&root) == Some(&checked.generation) {
-                staleness.folders.insert(root, folder);
-            }
+    crate::executor::on_each_job::<Checked>(router, install_checked);
+}
+
+fn install_checked(state: &mut ServerState, checked: Checked) {
+    if checked.watch_generation != state.workspace.watch.generation() {
+        return;
+    }
+    let staleness = &mut state.workspace.staleness;
+    for (root, folder) in checked.folders {
+        if staleness.latest.get(&root) == Some(&checked.generation) {
+            staleness.folders.insert(root, folder);
         }
-        let roots = &state.roots;
-        staleness.folders.retain(|root, _| roots.contains(root));
-        staleness.latest.retain(|root, _| roots.contains(root));
-        let stale = staleness
-            .folders
-            .values()
-            .flat_map(|folder| folder.anchors.iter().cloned())
-            .collect();
-        let inputs = staleness
-            .folders
-            .values()
-            .map(|folder| folder.inputs.clone())
-            .collect();
-        crate::delivery::staleness_changed(state, stale);
-        // A file that was not watched yet may have changed since it was read.
-        if crate::watch::watch_inputs(state, inputs) {
-            refresh(state, state.roots.clone());
-        }
-    });
+    }
+    let roots = &state.roots;
+    staleness.folders.retain(|root, _| roots.contains(root));
+    staleness.latest.retain(|root, _| roots.contains(root));
+    let stale = staleness
+        .folders
+        .values()
+        .flat_map(|folder| folder.anchors.iter().cloned())
+        .collect();
+    let inputs = staleness
+        .folders
+        .values()
+        .map(|folder| folder.inputs.clone())
+        .collect();
+    crate::delivery::staleness_changed(state, stale);
+    // A file that was not watched yet may have changed since it was read.
+    if crate::watch::watch_inputs(state, inputs) {
+        refresh(state, state.roots.clone());
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A check that began in a superseded watch generation cannot update
+    /// the build coverage of the newly installed workspace.
+    #[tokio::test]
+    async fn watch_coverage_superseded_freshness_is_ignored() {
+        let root = tempfile::tempdir().unwrap();
+        let root = root.path().to_path_buf();
+        let mut state = ServerState::for_test();
+        state.roots = vec![root.clone()];
+        state.workspace.staleness.latest.insert(root.clone(), 1);
+        let checked = Checked {
+            generation: 1,
+            watch_generation: state.workspace.watch.generation(),
+            folders: vec![check(root)],
+        };
+        state.workspace.watch.invalidate();
+        install_checked(&mut state, checked);
+        assert!(state.workspace.staleness.folders.is_empty());
+    }
 
     /// REQ-1132: the files a sync conventionally reads and the model it
     /// writes are told apart from sources.
@@ -176,6 +192,10 @@ mod tests {
             "/w/.vlie/project.json",
         ] {
             assert!(is_conventional_input(Path::new(input)), "{input}");
+        }
+        for pattern in BuildInputs::name_patterns() {
+            let input = format!("/w/app/{}", pattern.replace('*', "x"));
+            assert!(is_conventional_input(Path::new(&input)), "{input}");
         }
         for other in ["/w/src/App.java", "/w/src/App.kts", "/w/project.json"] {
             assert!(!is_conventional_input(Path::new(other)), "{other}");

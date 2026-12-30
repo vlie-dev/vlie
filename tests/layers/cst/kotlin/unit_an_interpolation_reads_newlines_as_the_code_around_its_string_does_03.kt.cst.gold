@@ -1,0 +1,42 @@
+## Source
+//! cst: full
+fun f() { "${(a
+ + b)}" }
+
+## CST Full
+KT_SOURCE_FILE
+  KT_FUN_DECL
+    KT_FUN_KW "fun"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "f"
+    KT_PARAM_LIST
+      L_PAREN "("
+      R_PAREN ")"
+    KT_BLOCK
+      WHITESPACE " "
+      L_BRACE "{"
+      KT_STRING_TEMPLATE_EXPR
+        WHITESPACE " "
+        STRING_TEMPLATE_START "\""
+        TEMPLATE_ENTRY_START "${"
+        KT_PAREN_EXPR
+          L_PAREN "("
+          KT_BINARY_EXPR
+            KT_NAME_EXPR
+              KT_NAME_REF
+                IDENT "a"
+            NEWLINE "\n"
+            WHITESPACE " "
+            PLUS "+"
+            KT_NAME_EXPR
+              KT_NAME_REF
+                WHITESPACE " "
+                IDENT "b"
+          R_PAREN ")"
+        TEMPLATE_ENTRY_END "}"
+        STRING_TEMPLATE_END "\""
+      WHITESPACE " "
+      R_BRACE "}"
+
+## CST Full diagnostics (count: 0)

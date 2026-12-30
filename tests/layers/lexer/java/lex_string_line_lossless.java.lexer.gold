@@ -1,0 +1,11 @@
+## Source
+"hello
+world
+
+## Lexer
+STRING_LITERAL               6  ""hello"
+NEWLINE                      1  "\n"
+IDENT                        5  "world"
+
+## Lexer diagnostics
+J00004 JUnterminatedString 0..6

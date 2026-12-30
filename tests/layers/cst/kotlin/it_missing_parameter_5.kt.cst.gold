@@ -1,0 +1,34 @@
+## Source
+//! cst: full
+val f: (,) -> C = x
+
+## CST Full
+KT_SOURCE_FILE
+  KT_PROPERTY_DECL
+    KT_VAL_KW "val"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "f"
+    COLON ":"
+    KT_FUNCTION_TYPE
+      KT_PARAM_LIST
+        WHITESPACE " "
+        L_PAREN "("
+        ERROR
+        COMMA ","
+        R_PAREN ")"
+      WHITESPACE " "
+      ARROW "->"
+      KT_USER_TYPE
+        KT_NAME_REF
+          WHITESPACE " "
+          IDENT "C"
+    WHITESPACE " "
+    EQ "="
+    KT_NAME_EXPR
+      KT_NAME_REF
+        WHITESPACE " "
+        IDENT "x"
+
+## CST Full diagnostics (count: 1)
+K01058 KUnexpectedInFunctionType 8..9

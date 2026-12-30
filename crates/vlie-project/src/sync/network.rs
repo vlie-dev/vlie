@@ -92,7 +92,8 @@ pub(super) fn options(
 ) -> Vec<(String, Vec<String>)> {
     let variable = |name: &str| (name.to_owned(), variable_words(environment, name));
     let file = |name: &str, read: fn(&str) -> Vec<String>| {
-        let path = root.join(name);
+        let base = root.canonicalize().unwrap_or_else(|_| root.to_path_buf());
+        let path = super::hashes::maven_base(&base).unwrap_or(&base).join(name);
         let text = std::fs::read_to_string(&path).unwrap_or_default();
         (path.display().to_string(), read(&text))
     };
@@ -127,8 +128,9 @@ fn maven_argument(environment: &SyncEnvironment, root: &Path, flags: [&str; 2]) 
                     .filter(|(flag, _)| flags.contains(flag))
                     .map(|(_, value)| value.to_owned())
             };
-            if let Some(value) = value {
+            if let Some(value) = value.filter(|value| !value.is_empty()) {
                 found = Some(root.join(value));
+                break;
             }
         }
     }

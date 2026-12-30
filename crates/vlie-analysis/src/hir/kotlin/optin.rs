@@ -22,7 +22,7 @@ impl HirCheck for KotlinOptInUsageCheck {
     fn name(&self) -> &'static str {
         "KotlinOptInUsageCheck"
     }
-    fn kinds(&self) -> &'static [DiagnosticKind] {
+    fn codes(&self) -> &'static [DiagnosticKind] {
         &[DiagnosticKind::KOptInUsageError]
     }
     fn visitor(&self) -> Box<dyn HirVisitor> {
@@ -297,7 +297,9 @@ fn meta_level_position<'db>(
     }
 }
 
-/// Read the marker's level, defaulting an omitted level to ERROR.
+/// Whether the marker's level is ERROR, as an omitted level is. kotlinc reads
+/// the level by the name of the enum entry alone, whichever enum declares it,
+/// and an entry not named `WARNING` is an error level.
 fn optin_level_is_error(
     db: &dyn Db,
     marker: &vlie_def::TypeDecl,
@@ -321,12 +323,12 @@ fn optin_level_is_error(
     };
     if marker.source_location(db).is_some() {
         return resolved_source_level(db, marker, annotation_index, level_index)
-            .is_some_and(|level| level.as_str() == "ERROR");
+            .is_some_and(|level| level.as_str() != "WARNING");
     }
     annotation.arguments[level_index]
         .enum_constant
         .as_ref()
-        .is_some_and(|entry| entry.as_str() == "ERROR")
+        .is_some_and(|entry| entry.as_str() != "WARNING")
 }
 
 /// Resolve an enum-valued annotation constant using the annotation's own
@@ -358,12 +360,13 @@ fn resolved_source_level(
         .into_iter()
         .find(|(_, node)| *node == declaration)?;
     let body = vlie_hir::function_body(db, func);
+    let body_base = vlie_hir::body_base_offset(db, func);
     let inference = vlie_infer::inference(db, func);
-    for (id, ptr) in body.source_map.expr_map_back.iter() {
+    for (id, ptr) in body.source_map.expr_source_entries() {
         let Some(ptr) = ptr else {
             continue;
         };
-        if value.text_range() != ptr.range {
+        if value.text_range() != ptr.file_range(body_base) {
             continue;
         }
         let Some(def) = inference
@@ -376,20 +379,6 @@ fn resolved_source_level(
         let DefKind::Field(member) = def.kind else {
             continue;
         };
-        let owner = member.owner.fqn(db);
-        let level_enum = match owner.class_path.as_ref() {
-            [outer, inner] => {
-                inner == "Level" && matches!(outer.as_str(), "RequiresOptIn" | "Experimental")
-            }
-            [binary] => matches!(
-                binary.as_str(),
-                "RequiresOptIn$Level" | "Experimental$Level"
-            ),
-            _ => false,
-        };
-        if owner.package != "kotlin" || !level_enum {
-            continue;
-        }
         let decl = vlie_def::type_decl_from(db, loc.file, member.owner);
         let field = decl.member(db, member.index)?;
         if matches!(field.kind, vlie_def::MemberDeclKind::EnumConstant { .. }) {
@@ -651,9 +640,9 @@ mod tests {
     use super::*;
 
     #[test]
-    fn unrelated_enum_entry_does_not_establish_an_error_level() {
+    fn unresolved_enum_entry_does_not_establish_an_error_level() {
         let (mut db, _) = vlie_salsa::TestDb::single_kotlin(
-            "enum class Other { ERROR }\n@RequiresOptIn(level = Other.ERROR) annotation class Marker",
+            "enum class Other { WARNING }\n@RequiresOptIn(level = Other.ERROR) annotation class Marker",
         );
         db.seal_workspace();
         let db = db.db();

@@ -21,6 +21,9 @@ impl ServerState {
             .connection_roots
             .clone()
             .unwrap_or_else(|| self.roots.clone());
+        // A connection can join just after the previous owner disconnected,
+        // before any surviving transport could receive a rehome event.
+        let reattach = self.workspace.started && self.workspace.clients.is_empty();
         self.workspace.clients.insert(
             self.connection_id,
             WorkspaceClient {
@@ -64,11 +67,22 @@ impl ServerState {
         }
         self.workspace.roots = roots.clone();
         self.roots = roots;
-        let reload = changed && self.workspace.started;
-        if reload {
+        let reload = (changed || reattach) && self.workspace.started;
+        if reattach {
+            if let Some(host) = &self.workspace.host {
+                host.bind_client(self.client.clone());
+            }
+            self.rehome_workspace();
+        } else if reload {
             self.reload();
         }
         reload
+    }
+
+    /// Reinstall the workspace's background sources on its new leader.
+    pub(super) fn rehome_workspace(&mut self) {
+        crate::idle::start(self);
+        self.reload();
     }
 
     /// Keep connection-local document handles valid after a workspace reload.
@@ -108,7 +122,9 @@ impl ServerState {
             });
         }
         self.workspace.clients.remove(&self.connection_id);
-        if self.workspace.leader == Some(self.connection_id) {
+        let watch_departed = self.workspace.watch.disconnected(self.connection_id);
+        if self.workspace.leader == Some(self.connection_id) || watch_departed {
+            self.workspace.idle.stop_ticker();
             self.workspace.leader = self.workspace.clients.keys().copied().min();
             if let Some(leader) = self.workspace.leader
                 && let Some(client) = self.workspace.clients.get(&leader)
@@ -182,6 +198,76 @@ mod tests {
 
     fn name_of(params: serde_json::Value) -> String {
         editor_name(&serde_json::from_value(params).unwrap()).to_string()
+    }
+
+    /// Reattaching to a started workspace after its last editor leaves must
+    /// restore indexing, host relief routing and the idle ticker, even when
+    /// the new connection brings the identical root set.
+    #[tokio::test]
+    async fn watch_coverage_reattaches_orphaned_workspace() {
+        use std::{sync::Arc, time::Duration};
+        use tokio::io::AsyncReadExt;
+        use tokio_util::compat::{TokioAsyncReadCompatExt, TokioAsyncWriteCompatExt};
+
+        let root = tempfile::tempdir().unwrap();
+        let host = Arc::<crate::HostLink>::default();
+        let mut departed = super::ServerState::for_test();
+        departed.join_host(host.clone());
+        let (mut client_io, server_io) = tokio::io::duplex(1 << 16);
+        let (read, write) = tokio::io::split(server_io);
+        let (main_loop, _) = async_lsp::MainLoop::new_server(|socket| {
+            let filter = Arc::new(crate::capabilities::CapabilityFilter::new());
+            let client = crate::bridge::Client::new(socket, filter.clone());
+            let mut state = super::ServerState::new(client);
+            state.workspace.host = Some(host.clone());
+            state
+                .window
+                .configure(Some(&gen_lsp_types::TraceValue::Messages), false, false);
+            state.roots = vec![root.path().to_path_buf()];
+            state.connection_roots = Some(state.roots.clone());
+            state.workspace.roots.clone_from(&state.roots);
+            state.workspace.started = true;
+            let old_generation = state.workspace.watch.generation();
+            assert!(state.register_connection());
+            assert!(state.workspace.watch.generation() > old_generation);
+            host.request_relief();
+            let mut router = crate::router::Router::new(state, filter);
+            // No indexing handler is needed: the reload queued its work,
+            // and the idle and relief handlers can run against the idle DB.
+            crate::idle::register(&mut router);
+            router
+        });
+        let running = tokio::spawn(async move {
+            let _ = main_loop
+                .run(
+                    futures::io::BufReader::new(read.compat()),
+                    write.compat_write(),
+                )
+                .await;
+        });
+        let mut received = Vec::new();
+        let idle = tokio::time::timeout(Duration::from_secs(10), async {
+            let mut buffer = [0; 1024];
+            loop {
+                let size = client_io.read(&mut buffer).await.unwrap();
+                assert!(size > 0);
+                received.extend_from_slice(&buffer[..size]);
+                if String::from_utf8_lossy(&received).contains("idle memory flushed") {
+                    break;
+                }
+            }
+        })
+        .await;
+        assert!(
+            !host.relief_pending(),
+            "host relief was not routed to the reattached editor"
+        );
+        assert!(host.memo_bytes().is_some());
+        assert!(
+            idle.is_ok(),
+            "the reattached editor did not receive an idle tick"
+        );
+        running.abort();
     }
 
     /// `SPC-0755`: the description a refused write shows for a session.

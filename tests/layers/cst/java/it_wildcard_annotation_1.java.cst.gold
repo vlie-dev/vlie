@@ -1,0 +1,89 @@
+## Source
+//! cst: both
+class C { List<@()?> x; }
+
+## CST Full
+SOURCE_FILE
+  CLASS_DECL
+    MODIFIER_LIST
+    CLASS_KW "class"
+    NAME
+      WHITESPACE " "
+      IDENT "C"
+    CLASS_BODY
+      WHITESPACE " "
+      L_BRACE "{"
+      FIELD_DECL
+        MODIFIER_LIST
+        CLASS_TYPE
+          NAME_REF
+            WHITESPACE " "
+            IDENT "List"
+          TYPE_ARG_LIST
+            LT "<"
+            TYPE_ARG
+              ANNOTATION
+                AT "@"
+              ERROR
+                L_PAREN "("
+      ERROR
+        R_PAREN ")"
+        QUESTION "?"
+        GT ">"
+      FIELD_DECL
+        MODIFIER_LIST
+        CLASS_TYPE
+          NAME_REF
+            WHITESPACE " "
+            IDENT "x"
+      ERROR
+        SEMICOLON ";"
+      WHITESPACE " "
+      R_BRACE "}"
+
+## CST Full diagnostics (count: 2)
+J01018 JExpectedAnnotationName 16..16
+J01019 JExpectedMemberName 22..22
+
+## CST Diet
+SOURCE_FILE
+  CLASS_DECL
+    MODIFIER_LIST
+    CLASS_KW "class"
+    NAME
+      WHITESPACE " "
+      IDENT "C"
+    CLASS_BODY
+      WHITESPACE " "
+      L_BRACE "{"
+      FIELD_DECL
+        MODIFIER_LIST
+        CLASS_TYPE
+          NAME_REF
+            WHITESPACE " "
+            IDENT "List"
+          TYPE_ARG_LIST
+            LT "<"
+            TYPE_ARG
+              ANNOTATION
+                AT "@"
+              ERROR
+                L_PAREN "("
+      ERROR
+        R_PAREN ")"
+        QUESTION "?"
+        GT ">"
+      FIELD_DECL
+        MODIFIER_LIST
+        CLASS_TYPE
+          NAME_REF
+            WHITESPACE " "
+            IDENT "x"
+      ERROR
+        SEMICOLON ";"
+      WHITESPACE " "
+      R_BRACE "}"
+
+## CST Diet diagnostics (count: 2)
+J01018 JExpectedAnnotationName 16..16
+J01019 JExpectedMemberName 22..22

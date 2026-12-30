@@ -5,18 +5,19 @@
 //!
 //! Entries are partitioned by `(TenantId, RepoGroupId)` and keyed by
 //! `(ContentHash, Language)`. Each live entry holds one immutable `Arc<str>`
-//! source text and lazy lock-free slots for its `Arc<ItemTree>` and
+//! source text and lazy lock-free slots for its `Arc<ItemTree>`s and
 //! `Arc<WordFilter>`. The interner stores `Weak<InternedFile>` handles, so
 //! dropping the last referencing session releases the entry immediately and
 //! [`ContentInterner::prune`] removes the empty table slot.
 
 use std::any::Any;
+use std::path::Path;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, OnceLock, Weak};
 
 use parking_lot::Mutex;
 use rustc_hash::FxHashMap;
-use vlie_common::{ContentHash, Language};
+use vlie_common::{ContentHash, Language, is_java_module_info_path};
 use vlie_project::RepoGroupId;
 use vlie_salsa::{SharedArtifacts, SharedContent};
 
@@ -74,11 +75,13 @@ pub struct InternerKey {
 /// One content-addressed file entry held in the daemon interner.
 ///
 /// The text and cached artifacts are immutable once populated and are pure
-/// functions of `(content_hash, language)`.
+/// functions of `(content_hash, language)`, with a separate item-tree slot
+/// for the Java module descriptor entry point.
 pub struct InternedFile {
     key: InternerKey,
     content: Arc<str>,
     item_tree: OnceLock<Arc<dyn Any + Send + Sync>>,
+    module_tree: OnceLock<Arc<dyn Any + Send + Sync>>,
     word_filter: OnceLock<Arc<dyn Any + Send + Sync>>,
     /// Distinct live sessions holding this entry in their [`SessionRetention`].
     session_refs: AtomicUsize,
@@ -90,6 +93,7 @@ impl InternedFile {
             key,
             content,
             item_tree: OnceLock::new(),
+            module_tree: OnceLock::new(),
             word_filter: OnceLock::new(),
             session_refs: AtomicUsize::new(0),
         }
@@ -117,10 +121,24 @@ impl InternedFile {
         }
     }
 
-    /// Whether an `Arc<ItemTree>` has already been cached on this entry.
+    /// Whether an `Arc<ItemTree>` for the parser entry point selected by
+    /// the file at `path` has already been cached on this entry.
     #[must_use]
-    pub fn has_item_tree(&self) -> bool {
-        self.item_tree.get().is_some()
+    pub fn has_item_tree(&self, path: &Path) -> bool {
+        let module_info = self.key.language == Language::Java
+            && path
+                .file_name()
+                .and_then(|name| name.to_str())
+                .is_some_and(is_java_module_info_path);
+        self.tree_slot(module_info).get().is_some()
+    }
+
+    fn tree_slot(&self, module_info: bool) -> &OnceLock<Arc<dyn Any + Send + Sync>> {
+        if module_info {
+            &self.module_tree
+        } else {
+            &self.item_tree
+        }
     }
 
     /// Whether an `Arc<WordFilter>` has already been cached on this entry.
@@ -137,12 +155,12 @@ impl InternedFile {
 }
 
 impl SharedArtifacts for InternedFile {
-    fn item_tree(&self) -> Option<Arc<dyn Any + Send + Sync>> {
-        self.item_tree.get().map(Arc::clone)
+    fn item_tree(&self, module_info: bool) -> Option<Arc<dyn Any + Send + Sync>> {
+        self.tree_slot(module_info).get().map(Arc::clone)
     }
 
-    fn set_item_tree(&self, tree: Arc<dyn Any + Send + Sync>) {
-        drop(self.item_tree.set(tree));
+    fn set_item_tree(&self, module_info: bool, tree: Arc<dyn Any + Send + Sync>) {
+        drop(self.tree_slot(module_info).set(tree));
     }
 
     fn word_filter(&self) -> Option<Arc<dyn Any + Send + Sync>> {

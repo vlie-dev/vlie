@@ -1,0 +1,15 @@
+## Source
+//! verdict: kotlinc 2.4.20 reject h=1a6708734705acbe AMBIGUOUS_SUPER@9:24
+//! varies: annotated direct supertype
+@Target(AnnotationTarget.TYPE)
+annotation class Mark
+
+interface A { fun f() {} }
+interface B { fun f() {} }
+class C : @Mark A, B {
+    override fun f() { super.f() } //~ K07003
+}
+
+## Diagnostics
+  (count: 1)
+K07003    KAmbiguousSuper                      Multiple supertypes define 'f'. Specify the intended supertype in angle brackets, e.g. 'super<Type>.f()'.  9:30..9:31    "f"

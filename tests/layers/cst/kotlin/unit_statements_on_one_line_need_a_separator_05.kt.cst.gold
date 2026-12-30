@@ -1,0 +1,30 @@
+## Source
+//! cst: full
+fun f() { 1 2 3 }
+
+## CST Full
+KT_SOURCE_FILE
+  KT_FUN_DECL
+    KT_FUN_KW "fun"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "f"
+    KT_PARAM_LIST
+      L_PAREN "("
+      R_PAREN ")"
+    KT_BLOCK
+      WHITESPACE " "
+      L_BRACE "{"
+      KT_LITERAL_EXPR
+        WHITESPACE " "
+        INT_LITERAL "1"
+      ERROR
+        WHITESPACE " "
+        INT_LITERAL "2"
+        WHITESPACE " "
+        INT_LITERAL "3"
+      WHITESPACE " "
+      R_BRACE "}"
+
+## CST Full diagnostics (count: 1)
+K01073 KMissingStatementSeparator 12..13

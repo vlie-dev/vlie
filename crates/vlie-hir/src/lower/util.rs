@@ -237,7 +237,6 @@ mod left_spine_tests {
     use vlie_parser::SyntaxNode;
 
     use crate::lower::LoweringCtx;
-    use vlie_common::DiagnosticKind;
     use vlie_common::depth;
 
     use crate::lower::test_support::{
@@ -275,39 +274,42 @@ mod left_spine_tests {
         }
     }
 
-    /// A right-nested chain nests one level per operand, so the guard still
-    /// stops it past the limit with one internal-limit diagnostic, and lets
-    /// one at the limit through.
+    /// A right-nested chain lowers on an explicit heap stack, so chains at and
+    /// well past `MAX_DEPTH` lower in full on a 2 MiB default-size stack with
+    /// zero lowering diagnostics and no `Expr::Missing` (`REQ-9889`).
     #[test]
-    fn right_nested_chain_still_meets_the_depth_limit() {
-        let cases: [(SyntaxKind, SyntaxKind, Lower, DiagnosticKind); 2] = [
+    fn long_right_nested_chain_lowers_in_full_on_default_stack() {
+        let cases: [(SyntaxKind, SyntaxKind, Lower); 2] = [
             (
                 SyntaxKind::BINARY_EXPR,
                 SyntaxKind::LITERAL_EXPR,
                 crate::lower::lower_java::expr::lower_expr,
-                DiagnosticKind::JInternalLimit,
             ),
             (
                 SyntaxKind::KT_BINARY_EXPR,
                 SyntaxKind::KT_LITERAL_EXPR,
                 crate::lower::lower_kotlin::expr::lower_expr,
-                DiagnosticKind::KInternalLimit,
             ),
         ];
         let limit = depth::MAX_DEPTH as usize;
-        // The recursion takes native frames, so it runs on a stack of the
-        // analysis workers' size.
         std::thread::Builder::new()
-            .stack_size(depth::stack_size())
+            .stack_size(2 * 1024 * 1024)
             .spawn(move || {
-                for (binary, literal, lower, limit_kind) in cases {
-                    for (operands, expected) in [(limit, vec![]), (limit + 1, vec![limit_kind])] {
+                for (binary, literal, lower) in cases {
+                    for operands in [limit, limit + 1, limit * 2] {
                         let node = right_chain(binary, literal, operands);
                         with_ctx(|ctx| {
                             lower(ctx, &node);
-                            let kinds: Vec<_> =
-                                ctx.source_map.diagnostics.iter().map(|d| d.kind).collect();
-                            assert_eq!(kinds, expected, "{operands} operands");
+                            assert!(
+                                ctx.source_map.diagnostics.is_empty(),
+                                "{operands} operands: {:?}",
+                                ctx.source_map.diagnostics
+                            );
+                            assert!(
+                                !ctx.exprs.iter().any(|(_, e)| matches!(e, Expr::Missing)),
+                                "{operands} operands: unexpected Missing"
+                            );
+                            assert_eq!(ctx.exprs.len(), 2 * operands - 1);
                         });
                     }
                 }
@@ -423,5 +425,404 @@ mod left_spine_tests {
                 assert_eq!(ctx.source_map.expr_map.get(outer_ptr), Some(&root));
             });
         }
+    }
+
+    /// Build a synthetic Java `WHILE_STMT` chain nested `depth` levels deep
+    /// ending in `return 42;`.
+    fn synthetic_java_nested_while(depth: usize) -> SyntaxNode {
+        use rowan::{GreenNodeBuilder, Language};
+        use vlie_parser::VlieLang;
+        let mut b = GreenNodeBuilder::new();
+        for _ in 0..depth {
+            b.start_node(VlieLang::kind_to_raw(SyntaxKind::WHILE_STMT));
+            b.token(VlieLang::kind_to_raw(SyntaxKind::WHILE_KW), "while");
+            b.token(VlieLang::kind_to_raw(SyntaxKind::L_PAREN), "(");
+            b.start_node(VlieLang::kind_to_raw(SyntaxKind::LITERAL_EXPR));
+            b.token(VlieLang::kind_to_raw(SyntaxKind::BOOL_LITERAL), "true");
+            b.finish_node();
+            b.token(VlieLang::kind_to_raw(SyntaxKind::R_PAREN), ")");
+        }
+        b.start_node(VlieLang::kind_to_raw(SyntaxKind::RETURN_STMT));
+        b.token(VlieLang::kind_to_raw(SyntaxKind::RETURN_KW), "return");
+        b.start_node(VlieLang::kind_to_raw(SyntaxKind::LITERAL_EXPR));
+        b.token(VlieLang::kind_to_raw(SyntaxKind::INT_LITERAL), "42");
+        b.finish_node();
+        b.token(VlieLang::kind_to_raw(SyntaxKind::SEMICOLON), ";");
+        b.finish_node();
+        for _ in 0..depth {
+            b.finish_node();
+        }
+        SyntaxNode::new_root(b.finish())
+    }
+
+    /// Build a synthetic Kotlin `KT_WHILE_STMT` chain nested `depth` levels
+    /// deep ending in `42`.
+    fn synthetic_kotlin_nested_while(depth: usize) -> SyntaxNode {
+        use rowan::{GreenNodeBuilder, Language};
+        use vlie_parser::VlieLang;
+        let mut b = GreenNodeBuilder::new();
+        for _ in 0..depth {
+            b.start_node(VlieLang::kind_to_raw(SyntaxKind::KT_WHILE_STMT));
+            b.token(VlieLang::kind_to_raw(SyntaxKind::KT_WHILE_KW), "while");
+            b.token(VlieLang::kind_to_raw(SyntaxKind::L_PAREN), "(");
+            b.start_node(VlieLang::kind_to_raw(SyntaxKind::KT_LITERAL_EXPR));
+            b.token(VlieLang::kind_to_raw(SyntaxKind::KT_TRUE_KW), "true");
+            b.finish_node();
+            b.token(VlieLang::kind_to_raw(SyntaxKind::R_PAREN), ")");
+        }
+        b.start_node(VlieLang::kind_to_raw(SyntaxKind::KT_LITERAL_EXPR));
+        b.token(VlieLang::kind_to_raw(SyntaxKind::INT_LITERAL), "42");
+        b.finish_node();
+        for _ in 0..depth {
+            b.finish_node();
+        }
+        SyntaxNode::new_root(b.finish())
+    }
+
+    /// Build a synthetic Java `IF_STMT` whose condition is
+    /// `o instanceof R(R(...(int leaf)...))` nested `depth` levels deep and
+    /// whose then-branch is `return leaf;`.
+    fn synthetic_java_nested_record_pattern_if(depth: usize) -> SyntaxNode {
+        use rowan::{GreenNodeBuilder, Language};
+        use vlie_parser::VlieLang;
+        let mut b = GreenNodeBuilder::new();
+        b.start_node(VlieLang::kind_to_raw(SyntaxKind::IF_STMT));
+        b.token(VlieLang::kind_to_raw(SyntaxKind::IF_KW), "if");
+        b.token(VlieLang::kind_to_raw(SyntaxKind::L_PAREN), "(");
+        b.start_node(VlieLang::kind_to_raw(SyntaxKind::INSTANCEOF_EXPR));
+        b.start_node(VlieLang::kind_to_raw(SyntaxKind::NAME_EXPR));
+        b.start_node(VlieLang::kind_to_raw(SyntaxKind::NAME_REF));
+        b.token(VlieLang::kind_to_raw(SyntaxKind::IDENT), "o");
+        b.finish_node();
+        b.finish_node();
+        b.token(
+            VlieLang::kind_to_raw(SyntaxKind::INSTANCEOF_KW),
+            "instanceof",
+        );
+        for _ in 0..depth {
+            b.start_node(VlieLang::kind_to_raw(SyntaxKind::RECORD_PATTERN));
+            b.start_node(VlieLang::kind_to_raw(SyntaxKind::CLASS_TYPE));
+            b.start_node(VlieLang::kind_to_raw(SyntaxKind::NAME_REF));
+            b.token(VlieLang::kind_to_raw(SyntaxKind::IDENT), "R");
+            b.finish_node();
+            b.finish_node();
+            b.token(VlieLang::kind_to_raw(SyntaxKind::L_PAREN), "(");
+        }
+        b.start_node(VlieLang::kind_to_raw(SyntaxKind::TYPE_PATTERN));
+        b.start_node(VlieLang::kind_to_raw(SyntaxKind::PRIMITIVE_TYPE));
+        b.token(VlieLang::kind_to_raw(SyntaxKind::INT_KW), "int");
+        b.finish_node();
+        b.start_node(VlieLang::kind_to_raw(SyntaxKind::NAME));
+        b.token(VlieLang::kind_to_raw(SyntaxKind::IDENT), "leaf");
+        b.finish_node();
+        b.finish_node();
+        for _ in 0..depth {
+            b.token(VlieLang::kind_to_raw(SyntaxKind::R_PAREN), ")");
+            b.finish_node();
+        }
+        b.finish_node(); // INSTANCEOF_EXPR
+        b.token(VlieLang::kind_to_raw(SyntaxKind::R_PAREN), ")");
+        b.start_node(VlieLang::kind_to_raw(SyntaxKind::RETURN_STMT));
+        b.token(VlieLang::kind_to_raw(SyntaxKind::RETURN_KW), "return");
+        b.start_node(VlieLang::kind_to_raw(SyntaxKind::NAME_EXPR));
+        b.start_node(VlieLang::kind_to_raw(SyntaxKind::NAME_REF));
+        b.token(VlieLang::kind_to_raw(SyntaxKind::IDENT), "leaf");
+        b.finish_node();
+        b.finish_node();
+        b.token(VlieLang::kind_to_raw(SyntaxKind::SEMICOLON), ";");
+        b.finish_node(); // RETURN_STMT
+        b.finish_node(); // IF_STMT
+        SyntaxNode::new_root(b.finish())
+    }
+
+    /// Build a synthetic Java colon `SWITCH_STMT` with `cases` non-empty groups.
+    fn synthetic_java_colon_switch(cases: usize) -> SyntaxNode {
+        use rowan::{GreenNodeBuilder, Language};
+        use vlie_parser::VlieLang;
+        let mut b = GreenNodeBuilder::new();
+        b.start_node(VlieLang::kind_to_raw(SyntaxKind::SWITCH_STMT));
+        b.token(VlieLang::kind_to_raw(SyntaxKind::SWITCH_KW), "switch");
+        b.token(VlieLang::kind_to_raw(SyntaxKind::L_PAREN), "(");
+        b.start_node(VlieLang::kind_to_raw(SyntaxKind::NAME_EXPR));
+        b.start_node(VlieLang::kind_to_raw(SyntaxKind::NAME_REF));
+        b.token(VlieLang::kind_to_raw(SyntaxKind::IDENT), "x");
+        b.finish_node();
+        b.finish_node();
+        b.token(VlieLang::kind_to_raw(SyntaxKind::R_PAREN), ")");
+        b.start_node(VlieLang::kind_to_raw(SyntaxKind::SWITCH_BODY));
+        b.token(VlieLang::kind_to_raw(SyntaxKind::L_BRACE), "{");
+        for i in 0..cases {
+            b.start_node(VlieLang::kind_to_raw(SyntaxKind::SWITCH_CASE));
+            b.token(VlieLang::kind_to_raw(SyntaxKind::CASE_KW), "case");
+            b.start_node(VlieLang::kind_to_raw(SyntaxKind::LITERAL_EXPR));
+            b.token(
+                VlieLang::kind_to_raw(SyntaxKind::INT_LITERAL),
+                &i.to_string(),
+            );
+            b.finish_node();
+            b.token(VlieLang::kind_to_raw(SyntaxKind::COLON), ":");
+            b.start_node(VlieLang::kind_to_raw(SyntaxKind::EMPTY_STMT));
+            b.token(VlieLang::kind_to_raw(SyntaxKind::SEMICOLON), ";");
+            b.finish_node();
+            b.finish_node();
+        }
+        b.token(VlieLang::kind_to_raw(SyntaxKind::R_BRACE), "}");
+        b.finish_node();
+        b.finish_node();
+        SyntaxNode::new_root(b.finish())
+    }
+
+    /// Build a synthetic Java `BLOCK` with a local variable carrying `depth`
+    /// nested `@A(@A(...(42)...))` annotations.
+    fn synthetic_java_nested_annotation_local(depth: usize) -> SyntaxNode {
+        use rowan::{GreenNodeBuilder, Language};
+        use vlie_parser::VlieLang;
+        let mut b = GreenNodeBuilder::new();
+        b.start_node(VlieLang::kind_to_raw(SyntaxKind::BLOCK));
+        b.token(VlieLang::kind_to_raw(SyntaxKind::L_BRACE), "{");
+        b.start_node(VlieLang::kind_to_raw(SyntaxKind::LOCAL_VAR_DECL));
+        b.start_node(VlieLang::kind_to_raw(SyntaxKind::MODIFIER_LIST));
+        for _ in 0..depth {
+            b.start_node(VlieLang::kind_to_raw(SyntaxKind::ANNOTATION));
+            b.token(VlieLang::kind_to_raw(SyntaxKind::AT), "@");
+            b.start_node(VlieLang::kind_to_raw(SyntaxKind::NAME_REF));
+            b.token(VlieLang::kind_to_raw(SyntaxKind::IDENT), "A");
+            b.finish_node();
+            b.token(VlieLang::kind_to_raw(SyntaxKind::L_PAREN), "(");
+            b.start_node(VlieLang::kind_to_raw(SyntaxKind::ANNOTATION_ELEM));
+        }
+        b.start_node(VlieLang::kind_to_raw(SyntaxKind::LITERAL_EXPR));
+        b.token(VlieLang::kind_to_raw(SyntaxKind::INT_LITERAL), "42");
+        b.finish_node();
+        for _ in 0..depth {
+            b.finish_node(); // ANNOTATION_ELEM
+            b.token(VlieLang::kind_to_raw(SyntaxKind::R_PAREN), ")");
+            b.finish_node(); // ANNOTATION
+        }
+        b.finish_node(); // MODIFIER_LIST
+        b.start_node(VlieLang::kind_to_raw(SyntaxKind::PRIMITIVE_TYPE));
+        b.token(VlieLang::kind_to_raw(SyntaxKind::INT_KW), "int");
+        b.finish_node();
+        b.start_node(VlieLang::kind_to_raw(SyntaxKind::DECLARATOR));
+        b.start_node(VlieLang::kind_to_raw(SyntaxKind::NAME));
+        b.token(VlieLang::kind_to_raw(SyntaxKind::IDENT), "v");
+        b.finish_node();
+        b.finish_node();
+        b.token(VlieLang::kind_to_raw(SyntaxKind::SEMICOLON), ";");
+        b.finish_node(); // LOCAL_VAR_DECL
+        b.token(VlieLang::kind_to_raw(SyntaxKind::R_BRACE), "}");
+        b.finish_node(); // BLOCK
+        SyntaxNode::new_root(b.finish())
+    }
+
+    /// Build a synthetic Kotlin `KT_BLOCK` containing nested annotated local
+    /// properties whose annotation values are themselves `KT_BLOCK`s nested
+    /// `depth` levels deep.
+    fn synthetic_kotlin_nested_annotation_blocks(depth: usize) -> SyntaxNode {
+        use rowan::{GreenNodeBuilder, Language};
+        use vlie_parser::VlieLang;
+        let mut b = GreenNodeBuilder::new();
+        for _ in 0..depth {
+            b.start_node(VlieLang::kind_to_raw(SyntaxKind::KT_BLOCK));
+            b.token(VlieLang::kind_to_raw(SyntaxKind::L_BRACE), "{");
+            b.start_node(VlieLang::kind_to_raw(SyntaxKind::KT_PROPERTY_DECL));
+            b.start_node(VlieLang::kind_to_raw(SyntaxKind::KT_MODIFIER_LIST));
+            b.start_node(VlieLang::kind_to_raw(SyntaxKind::KT_ANNOTATION));
+            b.token(VlieLang::kind_to_raw(SyntaxKind::AT), "@");
+            b.start_node(VlieLang::kind_to_raw(SyntaxKind::KT_ANNOTATION_ENTRY));
+            b.start_node(VlieLang::kind_to_raw(SyntaxKind::KT_NAME_REF));
+            b.token(VlieLang::kind_to_raw(SyntaxKind::IDENT), "A");
+            b.finish_node();
+            b.start_node(VlieLang::kind_to_raw(SyntaxKind::KT_VALUE_ARG_LIST));
+            b.token(VlieLang::kind_to_raw(SyntaxKind::L_PAREN), "(");
+            b.start_node(VlieLang::kind_to_raw(SyntaxKind::KT_VALUE_ARG));
+        }
+        b.start_node(VlieLang::kind_to_raw(SyntaxKind::KT_LITERAL_EXPR));
+        b.token(VlieLang::kind_to_raw(SyntaxKind::INT_LITERAL), "42");
+        b.finish_node();
+        for _ in 0..depth {
+            b.finish_node(); // KT_VALUE_ARG
+            b.token(VlieLang::kind_to_raw(SyntaxKind::R_PAREN), ")");
+            b.finish_node(); // KT_VALUE_ARG_LIST
+            b.finish_node(); // KT_ANNOTATION_ENTRY
+            b.finish_node(); // KT_ANNOTATION
+            b.finish_node(); // KT_MODIFIER_LIST
+            b.token(VlieLang::kind_to_raw(SyntaxKind::KT_VAL_KW), "val");
+            b.start_node(VlieLang::kind_to_raw(SyntaxKind::KT_NAME));
+            b.token(VlieLang::kind_to_raw(SyntaxKind::IDENT), "v");
+            b.finish_node();
+            b.finish_node(); // KT_PROPERTY_DECL
+            b.token(VlieLang::kind_to_raw(SyntaxKind::R_BRACE), "}");
+            b.finish_node(); // KT_BLOCK
+        }
+        SyntaxNode::new_root(b.finish())
+    }
+
+    /// Deep synthetic CSTs past `MAX_DEPTH` for statements, record patterns
+    /// with introduced bindings, colon switches, and nested annotation values
+    /// lower in full on a 2 MiB default-size stack (`REQ-9889`).
+    #[test]
+    fn deep_synthetic_statements_patterns_annotations_and_switch_lower_on_default_stack() {
+        let deep = depth::MAX_DEPTH as usize + 200;
+        let kt_ann_depth = 500usize;
+        std::thread::Builder::new()
+            .stack_size(2 * 1024 * 1024)
+            .spawn(move || {
+                // 1. Java nested statements past MAX_DEPTH.
+                let java_while = synthetic_java_nested_while(deep);
+                with_ctx(|ctx| {
+                    let root = crate::lower::lower_java::driver::run_stmt_or_expr(ctx, &java_while);
+                    assert!(ctx.source_map.diagnostics.is_empty());
+                    assert!(!ctx.exprs.iter().any(|(_, e)| matches!(e, Expr::Missing)));
+                    let mut count = 0usize;
+                    let mut cur = root;
+                    while let Expr::Loop { body, .. } = ctx.exprs[cur] {
+                        count += 1;
+                        let Expr::Block {
+                            ref stmts, tail, ..
+                        } = ctx.exprs[body]
+                        else {
+                            panic!("expected Expr::Block inside while loop");
+                        };
+                        cur = tail
+                            .or_else(|| {
+                                stmts.iter().rev().find_map(|&s| match ctx.stmts[s] {
+                                    crate::Stmt::Expr(e) => Some(e),
+                                    _ => None,
+                                })
+                            })
+                            .expect("while body expression");
+                    }
+                    assert_eq!(count, deep);
+                    assert!(matches!(
+                        ctx.exprs[cur],
+                        Expr::Return { value: Some(_), .. }
+                    ));
+                });
+
+                // 2. Kotlin nested statements past MAX_DEPTH.
+                let kt_while = synthetic_kotlin_nested_while(deep);
+                with_ctx(|ctx| {
+                    let root = crate::lower::lower_kotlin::driver::run_stmt_or_expr(ctx, &kt_while);
+                    assert!(ctx.source_map.diagnostics.is_empty());
+                    assert!(!ctx.exprs.iter().any(|(_, e)| matches!(e, Expr::Missing)));
+                    let mut count = 0usize;
+                    let mut cur = root;
+                    while let Expr::Loop { body, .. } = ctx.exprs[cur] {
+                        count += 1;
+                        let Expr::Block {
+                            ref stmts, tail, ..
+                        } = ctx.exprs[body]
+                        else {
+                            panic!("expected Expr::Block inside while loop");
+                        };
+                        cur = tail
+                            .or_else(|| {
+                                stmts.iter().rev().find_map(|&s| match ctx.stmts[s] {
+                                    crate::Stmt::Expr(e) => Some(e),
+                                    _ => None,
+                                })
+                            })
+                            .expect("while body expression");
+                    }
+                    assert_eq!(count, deep);
+                    assert!(matches!(
+                        ctx.exprs[cur],
+                        Expr::Literal(Literal {
+                            kind: LiteralKind::Int(42)
+                        })
+                    ));
+                });
+
+                // 3. Java nested record pattern past MAX_DEPTH with introduced binding.
+                let java_pat_if = synthetic_java_nested_record_pattern_if(deep);
+                with_ctx(|ctx| {
+                    let root =
+                        crate::lower::lower_java::driver::run_stmt_or_expr(ctx, &java_pat_if);
+                    assert!(ctx.source_map.diagnostics.is_empty());
+                    assert!(!ctx.exprs.iter().any(|(_, e)| matches!(e, Expr::Missing)));
+                    let Expr::If {
+                        condition,
+                        then_branch,
+                        ..
+                    } = ctx.exprs[root]
+                    else {
+                        panic!("expected Expr::If");
+                    };
+                    let Expr::TypeCheck {
+                        pattern: Some(mut pat),
+                        ..
+                    } = ctx.exprs[condition]
+                    else {
+                        panic!("expected Expr::TypeCheck with pattern");
+                    };
+                    let mut pat_depth = 0usize;
+                    while let crate::Pat::Destructure { ref fields, .. } = ctx.pats[pat] {
+                        pat_depth += 1;
+                        pat = fields[0];
+                    }
+                    assert_eq!(pat_depth, deep);
+                    let leaf_binding = match ctx.pats[pat] {
+                        crate::Pat::TypeTest {
+                            binding: Some(b), ..
+                        }
+                        | crate::Pat::Bind { binding: b, .. } => b,
+                        ref other => panic!("expected leaf pattern binding, got {other:?}"),
+                    };
+                    assert_eq!(ctx.bindings[leaf_binding].name, "leaf");
+                    // `return leaf;` in the `then` branch must preserve the `leaf` reference.
+                    let Expr::Return {
+                        value: Some(ret_val),
+                        ..
+                    } = ctx.exprs[then_branch]
+                    else {
+                        panic!("expected Expr::Return in if then_branch");
+                    };
+                    assert!(matches!(
+                        &ctx.exprs[ret_val],
+                        Expr::Path(p) if p.segments.last().is_some_and(|s| s.as_str() == "leaf")
+                    ));
+                });
+
+                // 4. Java colon switch with MAX_DEPTH + 200 cases (driver/switch.rs regression).
+                let java_switch = synthetic_java_colon_switch(deep);
+                with_ctx(|ctx| {
+                    let root =
+                        crate::lower::lower_java::driver::run_stmt_or_expr(ctx, &java_switch);
+                    assert!(ctx.source_map.diagnostics.is_empty());
+                    assert!(!ctx.exprs.iter().any(|(_, e)| matches!(e, Expr::Missing)));
+                    let Expr::Match { ref arms, .. } = ctx.exprs[root] else {
+                        panic!("expected Expr::Match");
+                    };
+                    assert_eq!(arms.len(), deep);
+                });
+
+                // 5. Java nested annotations on local var past MAX_DEPTH.
+                let java_ann = synthetic_java_nested_annotation_local(deep);
+                with_ctx(|ctx| {
+                    let _ =
+                        crate::lower::lower_java::driver::run_block_inserting(ctx, &java_ann, None);
+                    assert!(ctx.source_map.diagnostics.is_empty());
+                    assert_eq!(ctx.annotation_values.len(), 1);
+                    assert!(matches!(
+                        ctx.exprs[ctx.annotation_values[0]],
+                        Expr::Literal(Literal {
+                            kind: LiteralKind::Int(42)
+                        })
+                    ));
+                });
+
+                // 6. Kotlin nested annotation-block reentry (3,500 CST nodes deep).
+                let kt_ann = synthetic_kotlin_nested_annotation_blocks(kt_ann_depth);
+                with_ctx(|ctx| {
+                    let _ = crate::lower::lower_kotlin::driver::run_block(ctx, &kt_ann);
+                    assert!(ctx.source_map.diagnostics.is_empty());
+                    assert!(!ctx.exprs.iter().any(|(_, e)| matches!(e, Expr::Missing)));
+                    assert_eq!(ctx.annotation_values.len(), kt_ann_depth);
+                });
+            })
+            .expect("spawn deep synthetic lowering thread")
+            .join()
+            .expect("deep synthetic lowering completed without stack overflow");
     }
 }

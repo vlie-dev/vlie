@@ -1,0 +1,28 @@
+## Source
+//! cst: full
+class Foo : @Ann Base()
+
+## CST Full
+KT_SOURCE_FILE
+  KT_CLASS_DECL
+    KT_CLASS_KW "class"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "Foo"
+    KT_SUPER_TYPE_LIST
+      WHITESPACE " "
+      COLON ":"
+      KT_DELEGATION_SPECIFIER
+        KT_ANNOTATION
+          WHITESPACE " "
+          AT "@"
+          IDENT "Ann"
+        KT_USER_TYPE
+          KT_NAME_REF
+            WHITESPACE " "
+            IDENT "Base"
+        KT_VALUE_ARG_LIST
+          L_PAREN "("
+          R_PAREN ")"
+
+## CST Full diagnostics (count: 0)

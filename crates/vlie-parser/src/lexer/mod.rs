@@ -11,22 +11,19 @@ pub mod java_literal;
 pub mod kotlin;
 mod kotlin_helpers;
 pub mod kotlin_literal;
-pub(crate) mod shared;
-pub mod test_utils;
 
 use std::sync::Arc;
 
 pub use vlie_common::Token;
 
 pub(crate) use kotlin_helpers::kotlin_keyword;
+pub use kotlin_helpers::{is_kotlin_identifier_part, is_kotlin_identifier_start};
 
 /// Complete output from lexing a file.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LexOutput {
     /// The token stream (lossless: sum of lengths == input byte length).
     pub tokens: Vec<Token>,
-    /// Line index for byte offset ↔ line/column conversion.
-    pub line_index: crate::LineIndex,
     /// Diagnostics emitted during lexing.
     pub diagnostics: Vec<vlie_common::Diagnostic>,
 }

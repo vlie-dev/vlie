@@ -345,7 +345,8 @@ immediately, bypassing the edit debounce.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-lsp/tests/it/lifecycle/document_sync.rs]
+- tests: [crates/vlie-lsp/src/document/tests.rs,
+  crates/vlie-lsp/tests/it/lifecycle/document_sync.rs]
 
 The server MUST apply the changes of one `didChange` notification in
 order, interpreting each change's range in the coordinates left by the
@@ -696,7 +697,9 @@ level is `off`.
 - revised: 2026-12-24
 - verification: behavioural
 - tests: [crates/vlie-lsp/src/cancellation.rs,
-  crates/vlie-lsp/src/delivery.rs, crates/vlie-lsp/src/window.rs,
+  crates/vlie-lsp/src/delivery.rs,
+  crates/vlie-lsp/src/document/tests.rs, crates/vlie-lsp/src/window.rs,
+  crates/vlie-lsp/tests/it/lifecycle.rs,
   crates/vlie-lsp/tests/it/session.rs,
   crates/vlie-lsp/tests/it/window.rs]
 
@@ -715,7 +718,8 @@ report.
 - status: approved
 - revised: 2026-12-24
 - verification: behavioural
-- tests: [crates/vlie-lsp/src/poison/tests.rs]
+- tests: [crates/vlie-lsp/src/poison/tests.rs,
+  crates/vlie-lsp/src/workspace.rs]
 
 When the handler of a notification or of a server-internal event panics,
 the LSP server MUST keep running and report the panic through
@@ -761,7 +765,8 @@ symbol with no references.
 - revised: 2026-12-20
 - verification: behavioural
 - tests: [crates/vlie-lsp/tests/it/lifecycle.rs,
-  crates/vlie-lsp/tests/it/session.rs, crates/vlie-lsp/src/sync.rs]
+  crates/vlie-lsp/tests/it/session.rs,
+  crates/vlie-lsp/tests/it/window.rs, crates/vlie-lsp/src/sync.rs]
 
 When a build file of a trusted workspace folder changes on disk and
 configuration doesn't set project sync to automatic, the LSP server MUST
@@ -823,8 +828,8 @@ the client to open it through `window/showDocument`.
 - verification: behavioural
 - tests: [crates/vlie-lsp/tests/it/session.rs,
   crates/vlie-lsp/tests/it/window.rs,
-  crates/vlie-project/src/sync/mod.rs,
-  crates/vlie-project/src/sync/process.rs]
+  crates/vlie-project/src/sync/tool.rs,
+  crates/vlie-project/src/sync/mod.rs]
 
 When the client cancels a server-initiated work-done progress through
 `window/workDoneProgress/cancel`, the LSP server MUST stop the work that
@@ -885,10 +890,9 @@ can't know where the editor forwards the event.
 - status: approved
 - revised: 2026-11-14
 - verification: behavioural
-- tests: [crates/vlie-lsp/src/delivery.rs,
-  crates/vlie-lsp/src/server/tests.rs,
-  crates/vlie-lsp/src/executor/reruns/tests.rs,
-  crates/vlie-def/src/decl_queries.rs]
+- tests: [crates/vlie-def/src/decl_queries/tests.rs,
+  crates/vlie-lsp/src/delivery.rs, crates/vlie-lsp/src/server/tests.rs,
+  crates/vlie-lsp/src/executor/reruns/tests.rs]
 
 When a document is saved, the LSP server MUST recompute the diagnostics
 of the other open documents that depend on it, without waiting for the
@@ -1072,10 +1076,10 @@ Every command the LSP server returns in a code lens MUST carry a
 - revised: 2026-12-27
 - verification: behavioural
 - tests: [crates/vlie-service/src/structure/links.rs,
+  tests/layers/semantic/kotlin/ReferencesInKDoc.kt,
   crates/vlie-service/src/hover.rs,
   crates/vlie-service/src/multiplatform_tests.rs,
-  crates/vlie-lsp/tests/it/session.rs,
-  crates/vlie-analysis/src/references/tests.rs]
+  crates/vlie-lsp/tests/it/session.rs]
 
 `textDocument/documentLink` MUST return a link to the target declaration
 for every resolved `{@link}`, `{@linkplain}` and `@see` reference in a
@@ -1317,8 +1321,8 @@ that range alone.
 - status: approved
 - revised: 2026-11-14
 - verification: behavioural
-- tests: [crates/vlie-service/src/on_type.rs,
-  crates/vlie-formatter/tests/formatting.rs,
+- tests: [crates/vlie-formatter/tests/range.rs,
+  crates/vlie-service/src/on_type.rs,
   crates/vlie-lsp/tests/it/session.rs]
 
 When the user types `}`, `;` or a newline,
@@ -1347,12 +1351,17 @@ the specification and the record otherwise leave open.
 
 - class: functional
 - status: approved
-- revised: 2026-12-20
+- revised: 2026-12-29
 - verification: behavioural
-- tests: [crates/vlie-lsp/src/watch.rs]
+- tests: [crates/vlie-lsp/src/server/membership.rs,
+  crates/vlie-lsp/tests/it/lifecycle.rs,
+  crates/vlie-lsp/src/watch/registration.rs,
+  crates/vlie-lsp/src/watch.rs]
 
 When the client adds or removes a workspace folder, the LSP server MUST
-add or remove that folder's projects without a restart.
+add or remove that folder's projects without a restart. Watch coverage
+MUST survive superseded or failed client registration and the departure
+of the watching connection from a shared workspace.
 
 ## REQ-9863
 
@@ -1382,16 +1391,21 @@ MUST apply the changed settings to every later result without a restart.
 
 - class: functional
 - status: approved
-- revised: 2026-12-27
+- revised: 2026-12-29
 - verification: behavioural
 - tests: [crates/vlie-lsp/tests/it/session.rs,
   crates/vlie-lsp/tests/it/session/file_ops.rs,
+  crates/vlie-lsp/tests/it/session/file_ops/physical.rs,
+  crates/vlie-vfs/src/vfs.rs,
   crates/vlie-lsp/src/executor/reruns/tests.rs,
+  crates/vlie-lsp/src/workspace/file_ops.rs,
   crates/vlie-lsp/src/server.rs]
 
 When the client is about to rename a `.java` or `.kt` file whose
 top-level type has the file's old name, `workspace/willRenameFiles` MUST
-return the edit that renames that type and every reference to it.
+return the edit that renames that type and every reference to it. Move
+planning MUST use physical path identity and deduplicate equivalent
+requests, including those from overlapping directory moves.
 
 Java requires a public top-level type to match its file name, so
 renaming the file alone breaks the build.
@@ -1400,27 +1414,36 @@ renaming the file alone breaks the build.
 
 - class: functional
 - status: approved
-- revised: 2026-12-27
+- revised: 2026-12-29
 - verification: behavioural
 - tests: [crates/vlie-lsp/tests/it/session.rs,
   crates/vlie-lsp/tests/it/session/file_ops.rs,
+  crates/vlie-lsp/tests/it/session/file_ops/physical.rs,
+  crates/vlie-script/tests/it/edits.rs,
+  crates/vlie-service/src/file_moves.rs,
+  crates/vlie-service/src/file_moves/package_name.rs,
   crates/vlie-lsp/src/executor/reruns/tests.rs,
   crates/vlie-lsp/src/server.rs,
+  crates/vlie-lsp/src/workspace/file_ops.rs, crates/vlie-vfs/src/vfs.rs,
   crates/vlie-service/src/file_moves/tests.rs]
 
 When the client is about to rename or move a directory under a source
 root, `workspace/willRenameFiles` MUST return the edit that changes the
 package declaration of each file in it and every reference to those
-packages.
+packages. Exact and subtree selection MUST avoid enumerating unrelated
+workspace members. Every owning compilation MUST agree on the package
+and the merged physical edit.
 
 ## REQ-9867
 
 - class: functional
 - status: approved
-- revised: 2026-12-27
+- revised: 2026-12-29
 - verification: behavioural
 - tests: [crates/vlie-lsp/tests/it/session.rs,
   crates/vlie-lsp/tests/it/session/file_ops.rs,
+  crates/vlie-lsp/tests/it/session/file_ops/physical.rs,
+  crates/vlie-service/src/file_moves/package_name.rs,
   crates/vlie-lsp/src/workspace/file_ops.rs,
   editors/vscode/test/e2e/file-ops.test.ts]
 
@@ -1429,7 +1452,10 @@ root, the LSP server MUST insert the package declaration the directory
 implies and, for a `.java` file, a class named after the file — via
 `workspace/didCreateFiles` and `workspace/applyEdit` for clients that
 declare `workspace.applyEdit`, or via `workspace/willCreateFiles`
-(guarded against re-entry) for clients that do not.
+(guarded against re-entry) for clients that do not. Package names and
+Java type names MUST obey their owning compilation's language level, and
+Kotlin package names MUST be escaped where required. A directory with an
+unrepresentable package MUST receive no starting text.
 
 ## REQ-9868
 
@@ -1438,7 +1464,10 @@ declare `workspace.applyEdit`, or via `workspace/willCreateFiles`
 - revised: 2026-12-20
 - verification: behavioural
 - tests: [crates/vlie-lsp/tests/it/session.rs,
-  crates/vlie-lsp/src/disk_sync.rs,
+  crates/vlie-vfs/src/validate.rs, crates/vlie-lsp/src/disk_sync.rs,
+  crates/vlie-lsp/src/disk_sync/rescan.rs,
+  crates/vlie-lsp/src/session/actor.rs,
+  crates/vlie-lsp/src/workspace.rs,
   crates/vlie-workspace/tests/changes.rs]
 
 When the client reports created, renamed or deleted files through
@@ -1756,7 +1785,8 @@ the workspace loads.
 - verification: behavioural
 - tests: [crates/vlie-analysis/src/driver.rs,
   crates/vlie-analysis/src/driver/pool.rs,
-  crates/vlie-analysis/src/lib.rs, crates/vlie-lsp/src/diagnostics.rs]
+  crates/vlie-analysis/tests/jobs_invariance.rs,
+  crates/vlie-lsp/src/diagnostics.rs]
 
 The LSP server MUST return the same result for the same request on the
 same inputs, whatever the worker count and whatever order earlier
@@ -1790,9 +1820,9 @@ the user wait for the workspace to load gives them nothing in return.
 - status: approved
 - revised: 2026-12-27
 - verification: behavioural
-- tests: [crates/vlie-analysis/src/references/tests.rs,
-  crates/vlie-service/src/references.rs,
+- tests: [crates/vlie-service/src/references.rs,
   crates/vlie-service/src/spelling/tests.rs,
+  tests/layers/semantic/java/ReferencesToKotlin.java,
   crates/vlie-service/src/rename/tests.rs]
 
 Find references on a Kotlin declaration MUST include every Java use of
@@ -1815,6 +1845,7 @@ Java use leaves the mixed-language build broken after a rename.
   crates/vlie-workspace/src/attach.rs,
   crates/vlie-lsp/src/server/working_set.rs,
   crates/vlie-lsp/tests/it/lifecycle.rs,
+  crates/vlie-project/src/sync/config.rs,
   crates/vlie-lsp/tests/it/session/diagnostics.rs]
 
 When the project model names a working set of modules, the server MUST
@@ -1898,7 +1929,7 @@ diet-parses the whole file even when the full parse is incremental.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-def/src/decl_queries.rs,
+- tests: [crates/vlie-def/src/decl_queries/tests.rs,
   tests/diagnostics/java/02-modifiers-and-declaration/VarWithArrayNotation_beside_later_stage_errors.java,
   tests/diagnostics/java/02-modifiers-and-declaration/VarWithMultipleDeclarators_beside_later_stage_errors.java,
   tests/diagnostics/java/04-visibility-and-access/InaccessibleType_003.java]
@@ -2136,8 +2167,8 @@ dependent declarations change elsewhere in the workspace.
   crates/vlie-service/src/references.rs,
   crates/vlie-service/src/rename/tests.rs,
   crates/vlie-service/tests/sweep.rs,
-  crates/vlie-lsp/tests/it/session.rs,
-  crates/vlie-analysis/src/references/tests.rs]
+  tests/layers/semantic/kotlin/ReferencesInKDoc.kt,
+  crates/vlie-lsp/tests/it/session.rs]
 
 Definition, find references, document highlights, and rename MUST agree
 on which symbol a name in the source denotes: every name that find
@@ -2182,8 +2213,8 @@ definition MUST follow that name.
 - tests: [crates/vlie-lsp/tests/it/session.rs,
   crates/vlie-service/src/references.rs,
   crates/vlie-service/src/usages/tests.rs,
-  crates/vlie-service/src/hierarchy.rs,
-  crates/vlie-analysis/src/references/tests.rs]
+  tests/layers/semantic/kotlin/ReferencesByConvention.kt,
+  crates/vlie-service/src/hierarchy.rs]
 
 Every language feature and code action the LSP server offers for Java
 MUST also be offered for Kotlin with the same behavior, and each MUST be
@@ -2466,7 +2497,7 @@ needs to see.
 - tests: [crates/vlie-lsp/tests/it/session.rs,
   crates/vlie-lsp/src/delivery.rs,
   crates/vlie-lsp/src/server/project_config.rs,
-  crates/vlie-lsp/src/server/tests.rs,
+  crates/vlie-lsp/src/server/tests.rs, crates/vlie-lsp/src/watch.rs,
   crates/vlie-lsp/tests/it/delivery.rs,
   crates/vlie-lsp/src/workspace.rs, crates/vlie-vfs/src/watcher.rs]
 

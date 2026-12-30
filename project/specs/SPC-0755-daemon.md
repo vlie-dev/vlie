@@ -756,8 +756,10 @@ notification, latest trace level, workspace folder changes in editor
 order, latest configuration notification and configuration response, and
 open Java and Kotlin documents with their latest text, language and
 version. Incremental changes use the negotiated position encoding,
-applying each change to the result of the preceding one. Closing a
-document removes its mirror.
+applying each change to the result of the preceding one. The bridge and
+server ignore changes whose document version does not increase, so
+replay preserves the last accepted text. Closing a document removes its
+mirror; a subsequent open records the new version.
 
 When the daemon connection ends after initialization, the bridge answers
 outstanding editor requests with `ContentModified` and discards late
@@ -816,17 +818,22 @@ watcher state, and usage collector. Each connection owns its document
 versions and buffers. When several editors hold a file, the latest
 changed divergent buffer is selected, preferring divergent text over
 text matching disk. Closing one connection releases its buffers and
-retains the remaining editors' buffers. The actor publishes the open
-buffer versions, texts, protocol coordinates, and owning connection's
-client alongside a finite command snapshot. Those owned records let a
-commit send requests outside the workspace turn, so the editor can
-publish `didChange` while the command awaits an answer. Daemon-hosted
-`run`, `eval`, and `vlie_eval` commits send one versioned
-`workspace/applyEdit` to each affected version-capable attached
-connection after preflighting the disk part. The atomic disk writer
-writes remaining files after the editor requests succeed. A rejection or
-bounded timeout names the session and prevents disk writes. A later
-writer failure reverses accepted editor edits using the versions
+retains the remaining editors' buffers. When its watching connection
+departs, the actor advances watch coverage and rehomes watching and
+indexing on a surviving connection (`SPC-0266`). The first connection
+joining a retained workspace with no attached editors also reindexes and
+establishes watch coverage. Both rehome paths bind the memory relief
+link and start the idle reclamation ticker on the new transport. The
+actor publishes the open buffer versions, texts, protocol coordinates,
+and owning connection's client alongside a finite command snapshot.
+Those owned records let a commit send requests outside the workspace
+turn, so the editor can publish `didChange` while the command awaits an
+answer. Daemon-hosted `run`, `eval`, and `vlie_eval` commits send one
+versioned `workspace/applyEdit` to each affected version-capable
+attached connection after preflighting the disk part. The atomic disk
+writer writes remaining files after the editor requests succeed. A
+rejection or bounded timeout names the session and prevents disk writes.
+A later writer failure reverses accepted editor edits using the versions
 published after application. The complete split-commit and refusal
 contract is in SPC-0350.
 

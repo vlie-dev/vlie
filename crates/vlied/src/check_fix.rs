@@ -589,9 +589,7 @@ mod tests {
         let loaded = prepared.loaded;
         loaded.store = None;
         let file = loaded.vfs.lookup(&root.join("C0.java")).unwrap();
-        for i in 0..=u32::try_from(RebuildCeiling::CHECK.structs).unwrap() {
-            vlie_salsa::ScopeId::new(&loaded.db, file, vec![i].into_boxed_slice());
-        }
+        crate::waves::seed_rebuild_pressure(&loaded.db);
 
         let dry = session
             .check_fix(

@@ -59,10 +59,11 @@ fn colors(db: &dyn Db, file: SourceFile, focus: Option<TextRange>) -> Vec<Docume
     let mut found = Vec::new();
     for func in crate::inline_values::executable_bodies(db, file, &root, focus) {
         let body = vlie_hir::function_body(db, func);
+        let body_base = vlie_hir::body_base_offset(db, func);
         let span = |e: ExprId<'_>| {
-            let ptr = body.source_map.expr_map_back.get(e)?.as_ref()?;
-            let start = crate::inline_values::identifier_start(&root, ptr.range)?;
-            Some(TextRange::new(start, ptr.range.end()))
+            let ptr = body.source_map.expr_source(e)?.as_ref()?;
+            let start = crate::inline_values::identifier_start(&root, ptr.file_range(body_base))?;
+            Some(TextRange::new(start, ptr.file_range(body_base).end()))
         };
         for (expr, data) in body.body.exprs.iter() {
             let Expr::Call {

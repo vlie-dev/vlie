@@ -236,3 +236,58 @@ async fn open_kotlin_usage_collection_reads_implicit_return_dependencies() {
         assert_eq!(full_parses(&logs), 0);
     }
 }
+
+#[tokio::test]
+async fn deliver_creates_completion_stats_at_medium_durability() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use vlie_salsa::Durability;
+
+    #[salsa::tracked(returns(copy))]
+    fn read_stats_inner(db: &dyn vlie_salsa::Db) -> usize {
+        let stats = db.completion_stats().unwrap();
+        let _ = stats.counts(db);
+        1
+    }
+    #[salsa::tracked(returns(copy))]
+    fn read_stats(db: &dyn vlie_salsa::Db) -> usize {
+        read_stats_inner(db)
+    }
+
+    let validations = Arc::new(AtomicUsize::new(0));
+    let mut state = ServerState::for_test();
+    state.workspace.db = VlieDatabase::with_validation_count(validations.clone());
+    state
+        .workspace
+        .db
+        .set_availability(vlie_salsa::AvailabilityLevel::FullSemantic);
+    state.workspace.usages.collection = Collection::Running;
+
+    let mut counts = UsageCounts::default();
+    counts.overall.insert("A#m()".into(), 3);
+    let delivered = collected(&state, Arc::new(counts));
+    assert!(deliver(&mut state, delivered));
+    assert!(state.workspace.db.completion_stats().is_some());
+
+    assert_eq!(read_stats(&state.workspace.db), 1);
+
+    // LOW write takes the fast path (delta == 1).
+    salsa::Database::synthetic_write(&mut state.workspace.db, Durability::LOW);
+    let before = validations.load(Ordering::Relaxed);
+    assert_eq!(read_stats(&state.workspace.db), 1);
+    assert_eq!(
+        validations.load(Ordering::Relaxed) - before,
+        1,
+        "CompletionStats must take the fast path after a LOW write"
+    );
+
+    // MEDIUM write revalidates CompletionStats's inner query (delta == 2),
+    // proving MEDIUM (not HIGH) durability.
+    salsa::Database::synthetic_write(&mut state.workspace.db, Durability::MEDIUM);
+    let before = validations.load(Ordering::Relaxed);
+    assert_eq!(read_stats(&state.workspace.db), 1);
+    assert_eq!(
+        validations.load(Ordering::Relaxed) - before,
+        2,
+        "CompletionStats must be MEDIUM durability and revalidate after a MEDIUM write"
+    );
+}

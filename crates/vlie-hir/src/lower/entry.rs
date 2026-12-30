@@ -10,7 +10,6 @@ use vlie_parser::SyntaxNode;
 use vlie_parser::queries::full_cst;
 
 use crate::scopes::BodyScopes;
-use crate::source_map::CstPtr;
 use crate::{Body, BodySites, BodySourceMap, BodyWithSourceMap, FunctionLoc, PatId};
 
 use super::ctx::LoweringCtx;
@@ -22,7 +21,9 @@ pub fn lower_function_body<'db>(
     db: &'db dyn vlie_salsa::Db,
     func: FunctionLoc<'db>,
 ) -> Arc<BodyWithSourceMap<'db>> {
-    lower_impl(db, func).unwrap_or_else(empty_body_with_source_map)
+    let mut lowered = lower_impl(db, func).unwrap_or_else(empty_body_with_source_map);
+    Arc::make_mut(&mut lowered).make_relative(crate::body_base_offset(db, func));
+    lowered
 }
 
 /// The syntax sites inference reads of `lowered`, the body `func` lowers
@@ -46,15 +47,19 @@ pub(crate) fn record_sites<'db>(
         return sites;
     };
     let root = full_cst(db, source_file).cst();
+    let body_base = crate::body_base_offset(db, func);
     match source_file.language(db) {
         Language::Java => {
-            sites.java = lower_java::sites::record(&lowered.body, &lowered.source_map, &root);
+            sites.java =
+                lower_java::sites::record(&lowered.body, &lowered.source_map, &root, body_base);
         }
         Language::Kotlin | Language::KotlinScript => {
-            sites.kotlin = lower_kotlin::sites::record(&lowered.body, &lowered.source_map, &root);
+            sites.kotlin =
+                lower_kotlin::sites::record(&lowered.body, &lowered.source_map, &root, body_base);
         }
         _ => {}
     }
+    sites.make_relative(body_base);
     sites
 }
 
@@ -300,10 +305,12 @@ fn lower_annotation_body<'db>(
             written.extend(annotations::on_java(&package));
         }
         crate::Annotated::Member(index) if func.in_file_scope(db) => {
-            let Some(Item::Class(class)) = tree.items.get(index as usize) else {
-                return None;
+            let ast_id = match tree.items.get(index as usize)? {
+                Item::Class(class) => class.ast_id,
+                Item::Module(module) => module.ast_id,
+                _ => return None,
             };
-            written.extend(annotations::on_java(&node_of(class.ast_id)?));
+            written.extend(annotations::on_java(&node_of(ast_id)?));
         }
         crate::Annotated::Member(index) => {
             let class = vlie_def::navigate_class_item(tree, func.item_loc(db)?)?;
@@ -451,26 +458,7 @@ pub fn is_enum_constant(db: &dyn vlie_salsa::Db, func: FunctionLoc<'_>) -> bool 
         .is_some_and(|member| matches!(member, MemberItem::EnumConstant(_)))
 }
 
-/// Find the CST node whose kind and text range match `ptr`, searching the subtree
-/// of `root`.  Only descends into children whose range contains the target.
-pub(crate) fn find_cst_node_by_ptr(root: &SyntaxNode, ptr: &CstPtr) -> Option<SyntaxNode> {
-    if root.kind() == ptr.kind && root.text_range() == ptr.range {
-        return Some(root.clone());
-    }
-    for child in root.children() {
-        let cr = child.text_range();
-        // Only recurse if the child's range fully contains the target range.
-        if cr.start() <= ptr.range.start()
-            && ptr.range.end() <= cr.end()
-            && let Some(found) = find_cst_node_by_ptr(&child, ptr)
-        {
-            return Some(found);
-        }
-    }
-    None
-}
-
-fn member_ast_id(member: &MemberItem) -> Option<(FileAstId, bool)> {
+pub(crate) fn member_ast_id(member: &MemberItem) -> Option<(FileAstId, bool)> {
     match member {
         MemberItem::Method(f) => Some((f.ast_id, f.has_expression_body)),
         MemberItem::Constructor(c) => Some((c.ast_id, false)),

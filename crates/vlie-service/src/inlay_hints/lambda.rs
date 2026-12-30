@@ -28,16 +28,16 @@ impl<'db> Hinter<'_, 'db> {
             let Some(ty) = inference.expr_types.get(lambda) else {
                 continue;
             };
-            let Some(Some(ptr)) = self.body.source_map.expr_map_back.get(lambda) else {
+            let Some(Some(ptr)) = self.body.source_map.expr_source(lambda) else {
                 continue;
             };
             // Only a lambda literal opens with its `{`; a `fun` writes its
             // receiver and returns by itself.
-            let Some(brace) = lambda_brace_end(self.root, ptr.range) else {
+            let Some(brace) = lambda_brace_end(self.root, ptr.file_range(self.body_base)) else {
                 continue;
             };
             self.receiver_hint(ty, brace, out);
-            let Some(node) = ptr.to_node(self.root) else {
+            let Some(node) = ptr.node_in_file(self.root, self.body_base) else {
                 continue;
             };
             let name = match label {

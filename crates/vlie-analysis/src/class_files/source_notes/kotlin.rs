@@ -24,16 +24,30 @@ fn value_args(node: &SyntaxNode) -> Vec<SyntaxNode> {
 
 impl AnnotationSyntax for Kotlin {
     fn annotation_name(&self, node: &SyntaxNode) -> Vec<SmolStr> {
-        node.children()
+        let Some(name) = node
+            .children()
             .find(|c| c.kind() != SyntaxKind::KT_VALUE_ARG_LIST)
-            .map(|name| {
-                name.descendants_with_tokens()
-                    .filter_map(|e| e.into_token())
-                    .filter(|t| t.kind() == SyntaxKind::IDENT)
-                    .map(|t| SmolStr::new(vlie_parser::identifier_name(t.text())))
-                    .collect()
-            })
-            .unwrap_or_default()
+        else {
+            return Vec::new();
+        };
+        let mut out = Vec::new();
+        let mut walk = name.preorder_with_tokens();
+        while let Some(event) = walk.next() {
+            match event {
+                rowan::WalkEvent::Enter(rowan::NodeOrToken::Node(child))
+                    if child.kind() == SyntaxKind::KT_TYPE_ARG_LIST =>
+                {
+                    walk.skip_subtree();
+                }
+                rowan::WalkEvent::Enter(rowan::NodeOrToken::Token(token))
+                    if token.kind() == SyntaxKind::IDENT =>
+                {
+                    out.push(SmolStr::new(vlie_parser::identifier_name(token.text())));
+                }
+                _ => {}
+            }
+        }
+        out
     }
 
     fn elements(&self, node: &SyntaxNode) -> Vec<SyntaxNode> {

@@ -146,6 +146,8 @@ for members and `NON_MEMBER_FUNCTION_NO_BODY` for top-level functions.
     `crossinline` + `noinline`; `sealed` + `inner`; `expect` + `actual`.
   - `private` with `open` or `abstract` is `K02010` except on a class,
     interface or object.
+  - A list inside an `ERROR` node modifies no declaration and gets none
+    of these codes: the missing declaration is the one error.
   - A modifier gets at most one of `K02009`, `K02010` and `K02011`: the
     first found. It is compared with earlier distinct modifiers in
     source order, then checked for applicability, and a later modifier's
@@ -179,7 +181,8 @@ for members and `NON_MEMBER_FUNCTION_NO_BODY` for top-level functions.
   `"A 'val' property is read-only and cannot have a 'set' accessor. Change 'val' to 'var', or remove the setter."`;
   `kotlinc` `VAL_WITH_SETTER`.
 - **`K02013` `ConstWithoutInitializer`** (`REQ-5663`): `has_const`
-  without a direct `EQ` child. Message:
+  without a direct `EQ` child or a delegate. A delegated `const`
+  declaration reports `K16011` (SPC-1670). Message:
   `"A 'const val' must have an initializer. Add '= <constant expression>'."`;
   `kotlinc` `CONST_VAL_WITHOUT_INITIALIZER`.
 - **`K02014` `ConstInWrongScope`** (`REQ-5664`): `has_const` while
@@ -190,11 +193,12 @@ for members and `NON_MEMBER_FUNCTION_NO_BODY` for top-level functions.
   `"'const val' is only allowed at the top level, in an 'object', or in a 'companion object'. Move the declaration, or use plain 'val'."`;
   `kotlinc` `CONST_VAL_NOT_TOP_LEVEL_OR_OBJECT`.
 - **`K02015` `AbstractPropertyWithInitializer`** (`REQ-5665`,
-  `REQ-8450`): `has_abstract` with any of `has_initializer`,
-  `has_delegate` (`KT_PROPERTY_DELEGATE`), `has_getter_body`, or
-  `has_setter_body`. It reports zero false positives on the Kotlin
-  compiler's `codegen/box` test data (`REQ-8450`). Message:
-  `"An 'abstract' property cannot have an initializer, a delegate, or accessor bodies. Remove them, or drop 'abstract'."`;
+  `REQ-8450`): `has_abstract` without a delegate, and with any of
+  `has_initializer`, `has_getter_body`, or `has_setter_body`. An
+  abstract delegated property is reported by `K16008` and its custom
+  accessors by `K16010` (SPC-1670). It reports zero false positives on
+  the Kotlin compiler's `codegen/box` test data (`REQ-8450`). Message:
+  `"An 'abstract' property cannot have an initializer or accessor bodies. Remove them, or drop 'abstract'."`;
   `kotlinc` `ABSTRACT_PROPERTY_WITH_INITIALIZER`,
   `ABSTRACT_PROPERTY_WITH_GETTER`, `ABSTRACT_PROPERTY_WITH_SETTER`.
 - **`K02016` `LateinitOnVal`** (`REQ-5666`): `has_lateinit` and
@@ -376,7 +380,7 @@ tested by a fixture that names it with `//! tests:` and expects nothing.
 | `K02014` | -                                        | `binary`    | syntax-analysis rule reads source CST only, never class files                                       |
 | `K02014` | `continues-after-wrong-scope`            | `recovery`  | the misplaced `const val` is reported once and subsequent members are still analyzed                |
 | `K02015` | `abstract-with-initializer`              | `fires`     | an `abstract` property has an `=` initializer                                                       |
-| `K02015` | `abstract-with-delegate-or-accessor`     | `fires`     | an `abstract` property has a `by` delegate, getter body, or setter body                             |
+| `K02015` | `abstract-with-delegate-or-accessor`     | `fires`     | an `abstract` property has a getter or setter body; `K16008` owns a delegate                        |
 | `K02015` | `abstract-without-body`                  | `near-miss` | `abstract` properties without initializers, delegates, or accessor bodies                           |
 | `K02015` | -                                        | `unknown`   | syntax-analysis rule reads CST property children only; no symbol or type lookup                     |
 | `K02015` | -                                        | `gate`      | unconditional across Kotlin language versions                                                       |
@@ -432,6 +436,7 @@ tested by a fixture that names it with `//! tests:` and expects nothing.
 | `K02023` | -                                        | `gate`      | unconditional across Kotlin language versions                                                       |
 | `K02023` | -                                        | `binary`    | syntax-analysis rule reads source CST only, never class files                                       |
 | `K02023` | `continues-after-extra-vararg`           | `recovery`  | the extra `vararg` is reported once and the function body is still analyzed                         |
+| `K02024` | `missing-local-body`                     | `fires`     | A local function has no body.                                                                       |
 | `K02024` | `missing-member-body`                    | `fires`     | a concrete member function has no body                                                              |
 | `K02024` | `missing-top-level-body`                 | `fires`     | a concrete top-level function has no body                                                           |
 | `K02024` | `abstract-external-and-interface`        | `near-miss` | `abstract`, `external`, and interface functions without bodies                                      |
@@ -475,6 +480,18 @@ tested by a fixture that names it with `//! tests:` and expects nothing.
 | `K02029` | -                                        | `binary`    | syntax-analysis rule reads source CST only, never class files                                       |
 | `K02029` | `continues-after-modifier`               | `recovery`  | the modifier is reported once and the function body still invokes the parameter                     |
 
+Conditions of a getter with parameters (`REQ-3435`):
+
+| Code     | Condition              | Kind        | What the fixture shows / exclusion reason                                                              |
+| -------- | ---------------------- | ----------- | ------------------------------------------------------------------------------------------------------ |
+| `K02018` | `parameter`            | `fires`     | `val named: Int get(value: Int) = 1` (`GetterWithExplicitParameters.kt`)                               |
+| `K02018` | `no-parameter`         | `fires`     | `val literal: Int get(1) = 1` (`GetterWithExplicitParameters.kt`)                                      |
+| `K02018` | `comment-only`         | `near-miss` | a comment between the parentheses (`GetterWithExplicitParameters.kt`)                                  |
+| `K02018` | `code-after-the-fault` | `recovery`  | each fault is reported once and the declarations after it are kept (`GetterWithExplicitParameters.kt`) |
+| `K02018` | -                      | `unknown`   | the rule reads tokens only and resolves no name or type                                                |
+| `K02018` | -                      | `gate`      | the tokens are wrong at every supported language level                                                 |
+| `K02018` | -                      | `binary`    | the rule reads source tokens, never a class file                                                       |
+
 Modifier comparison conditions:
 
 | Code     | Condition                                   | Kind        | What the fixture shows / exclusion reason                                                                                         |
@@ -499,6 +516,7 @@ Modifier comparison conditions:
 | `K02010` | `class-only-exception`                      | `near-miss` | `private open` and `private abstract` classes and interfaces (`CompatibleModifiersAreClean.kt`)                                   |
 | `K02010` | `warning-only-pair`                         | `near-miss` | `abstract open` and `sealed abstract` (`CompatibleModifiersAreClean.kt`)                                                          |
 | `K02010` | `separate-modifiers`                        | `near-miss` | exclusive modifiers on separate declarations (`CompatibleModifiersAreClean.kt`)                                                   |
+| `K02010` | `no-declaration`                            | `near-miss` | exclusive modifiers with no declaration after them (`ModifiersWithoutDeclaration.kt`)                                             |
 | `K02010` | `one-error-per-modifier`                    | `recovery`  | each modifier of a mixed list is marked once (`MixedModifierErrorsReportOncePerModifier.kt`)                                      |
 | `K02010` | `incompatible-before-repeated`              | `recovery`  | a repetition that already conflicts with an earlier modifier (`MixedModifierErrorsReportOncePerModifier.kt`)                      |
 | `K02009` | -                                           | `unknown`   | modifier tokens only; no name or type is resolved                                                                                 |

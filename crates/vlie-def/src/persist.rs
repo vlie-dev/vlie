@@ -147,10 +147,14 @@ pub trait PerFileIndex: 'static {
 /// The stored value of index `I` for `file`, decoded lazily from the workspace
 /// store while the file's content hash matches the one it was stored under.
 pub fn stored<I: PerFileIndex>(db: &dyn Db, file: SourceFile) -> Option<Arc<I::Value>> {
-    let mut value =
-        with_archived::<I, _>(db, file, |v| rkyv::deserialize::<I::Value, Error>(v).ok())??;
+    let mut value = stored_unadopted::<I>(db, file)?;
     I::adopt(&mut value, db, file);
     Some(Arc::new(value))
+}
+
+/// Read a stored value before adapting it to the current file's identity.
+pub(crate) fn stored_unadopted<I: PerFileIndex>(db: &dyn Db, file: SourceFile) -> Option<I::Value> {
+    with_archived::<I, _>(db, file, |v| rkyv::deserialize::<I::Value, Error>(v).ok())?
 }
 
 /// Read an index in place. The callback must finish before calling Salsa.
@@ -339,20 +343,23 @@ impl PerFileIndex for ItemTreeIndex {
     /// file with one text shares the tree.
     /// 23: a Java receiver parameter is no parameter.
     /// 24: Java type annotations are classified after ItemTree extraction.
-    const FORMAT_VERSION: u32 = 24;
+    /// 25: constructor-property setters, type annotations, and shared
+    /// trees use the current declaration and parser-entry invariants.
+    /// 26: distinguish declaration annotations from type annotations.
+    const FORMAT_VERSION: u32 = 26;
     type Value = ItemTree;
 
     fn current(db: &dyn Db, file: SourceFile) -> Arc<ItemTree> {
         let tree = crate::queries::unversioned_item_tree(db, file);
         if crate::compact_unit::declares_implicit_class(tree) {
-            return Arc::new(crate::compact_unit::path_free_item_tree(db, file));
+            return crate::queries::shared_path_free_item_tree(db, file)
+                .unwrap_or_else(|| Arc::new(crate::compact_unit::path_free_item_tree(db, file)));
         }
         tree.clone()
     }
 
     fn adopt(tree: &mut ItemTree, db: &dyn Db, file: SourceFile) {
-        tree.file = file.file_id(db);
-        crate::compact_unit::name_implicit_class(tree, file.path(db));
+        crate::compact_unit::adopt_item_tree(tree, file.file_id(db), file.path(db));
     }
 }
 
@@ -361,7 +368,7 @@ pub struct TypeIndexPersist;
 
 impl PerFileIndex for TypeIndexPersist {
     const TABLE: Table = Table::TypeIndex;
-    const FORMAT_VERSION: u32 = 1;
+    const FORMAT_VERSION: u32 = 2;
     type Value = crate::FileTypes;
     fn current(db: &dyn Db, file: SourceFile) -> Arc<Self::Value> {
         Arc::new(crate::FileTypes::collect(db, file))

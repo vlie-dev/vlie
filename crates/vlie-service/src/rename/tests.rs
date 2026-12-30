@@ -1492,3 +1492,51 @@ fn java_field_rename_follows_qualified_static_accessor_bodies() {
         .map(|(a, b)| (a.to_owned(), b.to_owned()))
     );
 }
+
+#[test]
+fn invalid_name_rejected_before_accessor_override_check() {
+    let dir = tempfile::tempdir().unwrap();
+    let jar = crate::library_jar::library_jar(dir.path(), "lib/Base", &[("getCount", "()I")]);
+    let java = "import lib.Base;\n\
+                class Sub extends Base {\n\
+                  int count;\n\
+                  @Override public int getCount() { return count; }\n\
+                }";
+    let mut db = TestDb::new();
+    let source = db.add_java(java).0;
+    db.seal_workspace();
+    let classpath = vlie_salsa::ClasspathInput::new(db.db(), vec![jar].into());
+    db.db_mut().set_classpath(classpath);
+    let err = rename(db.db(), source, at(java, "count", 0), "123bad").unwrap_err();
+    assert!(
+        matches!(err, RenameError::InvalidName { .. }),
+        "expected InvalidName before library-accessor check, got {err:?}"
+    );
+}
+
+#[test]
+fn class_file_rename_handles_windows_separator() {
+    let java = "package p; class Box {}";
+    let mut db = TestDb::new();
+    let (source, id) = db.add_file_at("src\\p\\Box.java", java, Language::Java);
+    db.seal_workspace();
+    let edit = rename(db.db(), source, at(java, "Box", 0), "Crate").unwrap();
+    assert_eq!(edit.moves, [(id, "Crate.java".to_owned())]);
+}
+
+#[test]
+fn rename_shadowing_respects_nested_and_sibling_scopes() {
+    let java = "class Box {\n\
+                  int count;\n\
+                  int safe() { { int other = 1; } return count; }\n\
+                  int shadowed() { int target = 1; { return count; } }\n\
+                }";
+    let mut db = TestDb::new();
+    let source = db.add_java(java).0;
+    db.seal_workspace();
+    assert!(rename(db.db(), source, at(java, "count", 0), "other").is_ok());
+    assert!(matches!(
+        rename(db.db(), source, at(java, "count", 0), "target"),
+        Err(RenameError::Conflict { .. })
+    ));
+}

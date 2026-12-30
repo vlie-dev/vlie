@@ -393,7 +393,8 @@ inherited methods have one erasure and neither overrides the other (JLS
 - verification: behavioural
 - elaborates: [REQ-9720]
 - tests:
-  [tests/diagnostics/java/13-overriding-and-inheritance/CannotInheritFromFinalOrAnonymous.java]
+  [tests/diagnostics/java/13-overriding-and-inheritance/CannotInheritFromAnonymous_class_file.java,
+  tests/diagnostics/java/13-overriding-and-inheritance/CannotInheritFromFinalOrAnonymous.java]
 
 When a Java class's or interface's `extends` or `implements` clause
 names an anonymous class a class file declares, which the stub reader

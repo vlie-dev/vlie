@@ -9,7 +9,6 @@ use vlie_common::{Diagnostic, DiagnosticKind, SyntaxKind};
 use vlie_def::TypeRef;
 use vlie_parser::SyntaxNode;
 
-use crate::semantic::common::source_text;
 use crate::semantic::{SemanticCheck, SemanticContext, SemanticVisitor};
 
 /// J06007 for a Java declaration: a class type in a field, method or
@@ -90,7 +89,7 @@ impl SemanticVisitor for JavaUnresolvedDeclarationTypeVisitor {
             return;
         }
         if qualifier.is_empty()
-            && (type_parameter_in_scope(node, name.as_str())
+            && (crate::semantic::type_parameter_in_scope(node, name.as_str())
                 || cx.local_type_in_scope(node, name.as_str()))
         {
             return;
@@ -136,7 +135,7 @@ fn report_qualified(
     if cx.local_type_in_scope(node, first) {
         return;
     }
-    if type_parameter_in_scope(node, first) {
+    if cx.names_type_variable(node, first) {
         report_missing_bound_member(node, name, out);
         return;
     }
@@ -186,18 +185,12 @@ fn report_qualified(
             }
             let inherited = vlie_resolve::inherited_nested_types_in(cx.db(), cx.view(), owner, key);
             match inherited.as_slice() {
-                // javac can't find the name in the type the qualifier
-                // names (`cant.resolve.location`).
                 [] => {
-                    let diagnostic = Diagnostic::with_args(
-                        DiagnosticKind::UnresolvedTypeRef,
-                        range,
-                        [SmolStr::new(key)],
-                    );
-                    out.push(match dots.get(end + offset - 1) {
-                        Some(&dot) => diagnostic.with_reported_at(dot),
-                        None => diagnostic,
-                    });
+                    // A supertype that doesn't resolve could declare it.
+                    if vlie_infer::supertypes_resolved(cx.db(), cx.view(), owner) {
+                        let dot = dots.get(end + offset - 1).copied();
+                        out.push(missing_member_type(key, range, dot));
+                    }
                     return;
                 }
                 [(ty, _)] => owner = *ty,
@@ -270,15 +263,26 @@ fn report_missing_bound_member(
         })
         .last()
         .map(|t| t.text_range().start());
+    out.push(missing_member_type(name.as_str(), last.text_range(), dot));
+}
+
+/// J06007 for the segment `name` of a qualified type name, at `range`, whose
+/// qualifier names a type with no such member type. javac reports it at the
+/// `.` before the segment.
+fn missing_member_type(
+    name: &str,
+    range: rowan::TextRange,
+    dot: Option<rowan::TextSize>,
+) -> Diagnostic {
     let diagnostic = Diagnostic::with_args(
         DiagnosticKind::UnresolvedTypeRef,
-        last.text_range(),
-        [SmolStr::new(name.as_str())],
+        range,
+        [SmolStr::new(name)],
     );
-    out.push(match dot {
+    match dot {
         Some(dot) => diagnostic.with_reported_at(dot),
         None => diagnostic,
-    });
+    }
 }
 
 /// J06007 for `var` as a local or lambda parameter type below release 10,
@@ -322,13 +326,18 @@ fn array_type_as_value(node: &SyntaxNode) -> bool {
         .filter(|p| p.kind() == SyntaxKind::ARRAY_TYPE)
         .and_then(|array| array.parent())
         .is_some_and(|expr| {
-            expr.kind() == SyntaxKind::NAME_EXPR
-                && expr.parent().is_some_and(|p| {
-                    !matches!(
-                        p.kind(),
-                        SyntaxKind::CLASS_LITERAL_EXPR | SyntaxKind::METHOD_REF_EXPR
-                    )
-                })
+            expr.parent().is_some_and(|p| match expr.kind() {
+                SyntaxKind::NAME_EXPR => !matches!(
+                    p.kind(),
+                    SyntaxKind::CLASS_LITERAL_EXPR | SyntaxKind::METHOD_REF_EXPR
+                ),
+                // The recovered bare array type is still attributed by
+                // javac when it stands as a statement or for initializer.
+                SyntaxKind::ERROR => {
+                    matches!(p.kind(), SyntaxKind::EXPR_STMT | SyntaxKind::FOR_STMT)
+                }
+                _ => false,
+            })
         })
 }
 
@@ -426,20 +435,5 @@ fn type_reference_owner(node: &SyntaxNode) -> Option<SyntaxNode> {
                 | SyntaxKind::TYPE_ARG_LIST
                 | SyntaxKind::WILDCARD_TYPE
         )
-    })
-}
-
-/// Whether `name` is a type parameter of a method, constructor or class
-/// enclosing `node`, the declaration it sits in included.
-fn type_parameter_in_scope(node: &SyntaxNode, name: &str) -> bool {
-    crate::semantic::type_param_owners(node).any(|(a, _)| {
-        a.children()
-            .filter(|c| c.kind() == SyntaxKind::TYPE_PARAM_LIST)
-            .flat_map(|list| {
-                list.children()
-                    .filter(|c| c.kind() == SyntaxKind::TYPE_PARAM)
-            })
-            .filter_map(|tp| tp.children().find(|c| c.kind() == SyntaxKind::NAME))
-            .any(|n| source_text(&n) == name)
     })
 }

@@ -56,6 +56,15 @@ pub fn unresolved_type_name<'db>(
     let last = qualifier.len();
     let last_range = *written.segments.get(last)?;
     if qualifier.is_empty() {
+        // The parser owns J01087 for a restricted identifier in type
+        // position. Its recorded javac position can differ from the type's
+        // range, so do not issue a second unresolved-type error here.
+        if vlie_salsa::resolve_target_versions(db, file)
+            .java
+            .restricts_type_name(last_name)
+        {
+            return None;
+        }
         if ambiguous_member_type || crate::on_demand_types(db, file_import_map, last_name).len() > 1
         {
             return Some(Diagnostic::new(

@@ -1455,7 +1455,7 @@ fn maven_daemon_selection_and_model_parity() {
             super::compilation_tests::GeneratedClass::Valid,
         );
         let captured = |daemon, launcher| {
-            let kit = super::super::capture::CaptureKit::prepare(&java_home)
+            let kit = super::super::capture::CaptureKit::prepare(&java_home, &options)
                 .expect("capture plugin builds");
             let mut options = options.clone().build();
             options.capture = Some(kit.clone());
@@ -1464,6 +1464,7 @@ fn maven_daemon_selection_and_model_parity() {
             assert!(log.contains("test-compile"), "{log}");
             assert!(log.contains("-Dmaven.compiler.fork=true"), "{log}");
             let capture = super::super::capture::collect(&root, &model, &kit)
+                .expect("the capture is readable")
                 .expect("javac capture was written");
             assert!(capture.off.is_empty(), "{capture:?}");
             assert!(
@@ -1564,7 +1565,7 @@ case "$1" in
         printf '%s\n' "$PWD/repository" > .vlie/local-repository.txt
         printf '%s\n' '[INFO] BUILD SUCCESS';;
     test-compile)
-        if [ "$launcher" = mvnd ]; then unset VLIE_CAPTURE_DIR VLIE_CAPTURE_HOME; fi
+        if [ "$launcher" = mvnd ]; then unset VLIE_CAPTURE_DIR; fi
         for arg in "$@"; do
             case "$arg" in -Dmaven.compiler.executable=*) javac=${arg#*=};; esac
         done

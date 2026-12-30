@@ -1,0 +1,16 @@
+## Source
+//! verdict: kotlinc 2.4.20 reject h=a8be1d56ed43a999 SYNTAX@4:13 SYNTAX@8:16
+fun bodies(x: Int) {
+    when (x) {
+        1 -> ; //~ K01025 missing-entry-body
+        else -> {}
+    }
+    when (x) {
+        else ->
+    } //~ K01025 missing-entry-body
+}
+
+## Diagnostics
+  (count: 2)
+K01025    KUnexpectedInWhenBody                This token is not valid in a 'when' body. Entries take the form 'condition -> body' or 'else -> body'.  4:14..4:15    ";"
+K01025    KUnexpectedInWhenBody                This token is not valid in a 'when' body. Entries take the form 'condition -> body' or 'else -> body'.  9:5..9:6      "}"

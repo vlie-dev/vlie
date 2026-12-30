@@ -231,6 +231,9 @@ impl<'db> AliasScope<'_, 'db> {
             enclosing: self.enclosing,
             type_params: self.params,
             header: None,
+            // Nested aliases are static: they see enclosing classifiers but
+            // do not capture enclosing class type parameters.
+            type_parameters: crate::TypeParameterScope::Hidden,
         };
         let resolved = lookup_kotlin_classifier_with_path(self.db, scope, qualifier, name);
         match resolved.lookup {

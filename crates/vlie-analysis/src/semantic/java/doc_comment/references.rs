@@ -203,7 +203,7 @@ impl<'db> Reader<'_, 'db> {
     fn target(&self, decl: &SyntaxNode, range: TextRange) -> JavaDocTarget<'db> {
         let target = self
             .targets
-            .of(&CstPtr::new(decl.text_range(), decl.kind()))
+            .of(&CstPtr::from_node(decl, TextSize::default()))
             .iter()
             .find(|reference| reference.range == range)
             .map_or(JavaDocTarget::Unknown, |reference| reference.target.clone());

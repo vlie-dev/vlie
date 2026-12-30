@@ -1,0 +1,9 @@
+## Source
+"""
+hello""
+
+## Lexer
+TEXT_BLOCK                  11  """"\nhello"""
+
+## Lexer diagnostics
+J00018 JUnterminatedTextBlock 0..11

@@ -1,0 +1,282 @@
+## Source
+import kotlin.math.abs
+
+val offset: Int = 3
+fun distance(value: Int): Int = abs(value - offset)
+
+class Point(val x: Int) {
+    companion object {
+        val origin = Point(0)
+    }
+}
+
+println(distance(Point.origin.x))
+
+## ItemTree
+ItemTree {
+    file: FileId(
+        0,
+    ),
+    items: [
+        Property(
+            PropertyItem {
+                ast_id: FileAstId(
+                    0,
+                ),
+                name: Name(
+                    "offset",
+                ),
+                visibility: Public,
+                modifiers: Modifiers(
+                    0,
+                ),
+                type_ref: Some(
+                    Named {
+                        qualifier: [],
+                        name: Name(
+                            "Int",
+                        ),
+                        type_args: [],
+                        qualifier_args: [],
+                        nullable: NotNull,
+                    },
+                ),
+                is_var: false,
+                has_getter: false,
+                has_setter: false,
+                accessors: [],
+                type_params: [],
+                setter_visibility: None,
+                has_delegate: false,
+                has_initializer: true,
+                explicit_field: None,
+                annotations: [],
+                receiver_type: None,
+                context_params: [],
+            },
+        ),
+        Function(
+            FunctionItem {
+                ast_id: FileAstId(
+                    1,
+                ),
+                name: Name(
+                    "distance",
+                ),
+                visibility: Public,
+                modifiers: Modifiers(
+                    0,
+                ),
+                type_params: [],
+                params: [
+                    ParamItem {
+                        name: Name(
+                            "value",
+                        ),
+                        type_ref: Named {
+                            qualifier: [],
+                            name: Name(
+                                "Int",
+                            ),
+                            type_args: [],
+                            qualifier_args: [],
+                            nullable: NotNull,
+                        },
+                        has_default: false,
+                        annotations: [],
+                        modifiers: Modifiers(
+                            0,
+                        ),
+                    },
+                ],
+                return_type: Some(
+                    Named {
+                        qualifier: [],
+                        name: Name(
+                            "Int",
+                        ),
+                        type_args: [],
+                        qualifier_args: [],
+                        nullable: NotNull,
+                    },
+                ),
+                receiver_type: None,
+                context_params: [],
+                annotations: [],
+                has_body: true,
+                has_expression_body: true,
+                has_default_value: false,
+                throws: [],
+            },
+        ),
+        Class(
+            ClassItem {
+                ast_id: FileAstId(
+                    2,
+                ),
+                name: Some(
+                    Name(
+                        "Point",
+                    ),
+                ),
+                kind: Class,
+                visibility: Public,
+                modifiers: Modifiers(
+                    0,
+                ),
+                type_params: [],
+                superclass: None,
+                interfaces: [],
+                permits: [],
+                delegates: [],
+                record_components: [],
+                members: [
+                    Constructor(
+                        ConstructorItem {
+                            ast_id: FileAstId(
+                                3,
+                            ),
+                            visibility: Public,
+                            modifiers: Modifiers(
+                                1099511627776,
+                            ),
+                            type_params: [],
+                            params: [
+                                ParamItem {
+                                    name: Name(
+                                        "x",
+                                    ),
+                                    type_ref: Named {
+                                        qualifier: [],
+                                        name: Name(
+                                            "Int",
+                                        ),
+                                        type_args: [],
+                                        qualifier_args: [],
+                                        nullable: NotNull,
+                                    },
+                                    has_default: false,
+                                    annotations: [],
+                                    modifiers: Modifiers(
+                                        0,
+                                    ),
+                                },
+                            ],
+                            annotations: [],
+                            throws: [],
+                        },
+                    ),
+                    Property(
+                        PropertyItem {
+                            ast_id: FileAstId(
+                                4,
+                            ),
+                            name: Name(
+                                "x",
+                            ),
+                            visibility: Public,
+                            modifiers: Modifiers(
+                                0,
+                            ),
+                            type_ref: Some(
+                                Named {
+                                    qualifier: [],
+                                    name: Name(
+                                        "Int",
+                                    ),
+                                    type_args: [],
+                                    qualifier_args: [],
+                                    nullable: NotNull,
+                                },
+                            ),
+                            is_var: false,
+                            has_getter: false,
+                            has_setter: false,
+                            accessors: [],
+                            type_params: [],
+                            setter_visibility: None,
+                            has_delegate: false,
+                            has_initializer: true,
+                            explicit_field: None,
+                            annotations: [],
+                            receiver_type: None,
+                            context_params: [],
+                        },
+                    ),
+                    Nested(
+                        ClassItem {
+                            ast_id: FileAstId(
+                                5,
+                            ),
+                            name: Some(
+                                Name(
+                                    "Companion",
+                                ),
+                            ),
+                            kind: CompanionObject,
+                            visibility: Public,
+                            modifiers: Modifiers(
+                                4194304,
+                            ),
+                            type_params: [],
+                            superclass: None,
+                            interfaces: [],
+                            permits: [],
+                            delegates: [],
+                            record_components: [],
+                            members: [
+                                Property(
+                                    PropertyItem {
+                                        ast_id: FileAstId(
+                                            6,
+                                        ),
+                                        name: Name(
+                                            "origin",
+                                        ),
+                                        visibility: Public,
+                                        modifiers: Modifiers(
+                                            0,
+                                        ),
+                                        type_ref: None,
+                                        is_var: false,
+                                        has_getter: false,
+                                        has_setter: false,
+                                        accessors: [],
+                                        type_params: [],
+                                        setter_visibility: None,
+                                        has_delegate: false,
+                                        has_initializer: true,
+                                        explicit_field: None,
+                                        annotations: [],
+                                        receiver_type: None,
+                                        context_params: [],
+                                    },
+                                ),
+                            ],
+                            annotations: [],
+                        },
+                    ),
+                ],
+                annotations: [],
+            },
+        ),
+    ],
+    imports: [
+        Named {
+            path: [
+                Name(
+                    "kotlin",
+                ),
+                Name(
+                    "math",
+                ),
+                Name(
+                    "abs",
+                ),
+            ],
+            alias: None,
+        },
+    ],
+    package: None,
+    file_annotations: [],
+}

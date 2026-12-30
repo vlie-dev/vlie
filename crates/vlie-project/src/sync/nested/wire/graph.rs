@@ -1,38 +1,20 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! POM dependency parsing, outer Gradle module matching, and cycle-safe
-//! Maven reactor-sibling traversal for nested Maven-to-Gradle wiring.
+//! Outer Gradle module matching and cycle-safe Maven reactor-sibling
+//! traversal for nested Maven-to-Gradle wiring.
 
 use std::collections::VecDeque;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use rustc_hash::{FxHashMap, FxHashSet};
 
 use super::super::super::config::{
     ClasspathItem, CompilationConfig, DependencyConfig, ModuleConfig, ProjectConfig,
 };
-
-#[derive(Clone, Debug)]
-pub(super) struct DeclaredDependency {
-    pub(super) group: Option<String>,
-    pub(super) artifact: String,
-    pub(super) version: Option<String>,
-    pub(super) scope: String,
-    pub(super) optional: bool,
-    pub(super) exclusions: Vec<(String, String)>,
-}
-
-impl DeclaredDependency {
-    pub(super) fn coord_string(&self) -> String {
-        match (self.group.as_deref(), self.version.as_deref()) {
-            (Some(g), Some(v)) => format!("{g}:{}:{v}", self.artifact),
-            (Some(g), None) => format!("{g}:{}", self.artifact),
-            (None, Some(v)) => format!("{}:{v}", self.artifact),
-            (None, None) => self.artifact.clone(),
-        }
-    }
-}
+use super::pom::{
+    DeclaredDependency, child_text, declared_dependencies, inherited_poms, pom_group,
+};
 
 #[derive(Clone, Debug)]
 pub(super) struct MatchedSibling {
@@ -304,23 +286,29 @@ pub(super) fn build_wiring_plans(
     let nested_by_id: FxHashMap<&str, &ModuleConfig> =
         nested_modules.iter().map(|&m| (m.id.as_str(), m)).collect();
 
+    let mut nested_by_artifact: FxHashMap<&str, Vec<(&str, Option<&str>)>> = FxHashMap::default();
+    for m in &nested_modules {
+        if let Some((group, artifact)) = module_coords.get(&m.id) {
+            nested_by_artifact
+                .entry(artifact.as_str())
+                .or_default()
+                .push((m.id.as_str(), group.as_deref()));
+        }
+    }
     let find_nested_sibling =
         |self_id: &str, group: Option<&str>, artifact: &str| -> Option<String> {
-            let matches: Vec<&str> = nested_modules
+            let mut matches = nested_by_artifact
+                .get(artifact)?
                 .iter()
-                .filter(|m| m.id != self_id)
-                .filter(|m| {
-                    module_coords.get(&m.id).is_some_and(|(mg, ma)| {
-                        ma == artifact
-                            && match (group, mg.as_deref()) {
-                                (Some(g), Some(mg)) => g == mg,
-                                _ => true,
-                            }
-                    })
-                })
-                .map(|m| m.id.as_str())
-                .collect();
-            (matches.len() == 1).then(|| matches[0].to_string())
+                .filter(|(id, own_group)| {
+                    *id != self_id
+                        && match (group, own_group) {
+                            (Some(group), Some(own_group)) => group == *own_group,
+                            _ => true,
+                        }
+                });
+            let (id, _) = matches.next()?;
+            matches.next().is_none().then(|| (*id).to_string())
         };
 
     // Reconcile each nested module's outgoing reactor-sibling edges once
@@ -738,115 +726,6 @@ pub(super) fn unresolved_coord_matches(coord: &str, group: Option<&str>, artifac
     ca == artifact && group.is_none_or(|g| g == cg)
 }
 
-fn pom_group(doc: &roxmltree::Document) -> Option<String> {
-    let project = doc.root_element();
-    child_text(project, "groupId").or_else(|| {
-        project
-            .children()
-            .find(|n| n.has_tag_name("parent"))
-            .and_then(|parent| child_text(parent, "groupId"))
-    })
-}
-
-fn child_text(node: roxmltree::Node, name: &str) -> Option<String> {
-    node.children()
-        .find(|n| n.has_tag_name(name))
-        .and_then(|n| n.text())
-        .map(|t| t.trim().to_string())
-}
-
-fn dependency_group(spelled: String, own: Option<&str>) -> Option<String> {
-    match spelled.as_str() {
-        "${project.groupId}" | "${pom.groupId}" | "${groupId}" => own.map(str::to_string),
-        s if s.contains("${") => None,
-        _ => Some(spelled),
-    }
-}
-
-fn inherited_poms(module_dir: &Path, nested_dir: &Path) -> Vec<String> {
-    let mut poms = Vec::new();
-    let mut seen: FxHashSet<PathBuf> = FxHashSet::default();
-    let mut next = Some(module_dir.join("pom.xml"));
-    while let Some(file) = next.take() {
-        let Ok(file) = file.canonicalize() else {
-            break;
-        };
-        let inside = nested_dir
-            .canonicalize()
-            .is_ok_and(|nested| file.starts_with(nested));
-        if !inside || !seen.insert(file.clone()) {
-            break;
-        }
-        let Ok(xml) = std::fs::read_to_string(&file) else {
-            break;
-        };
-        if let Ok(doc) = roxmltree::Document::parse(&xml)
-            && let Some(parent) = doc
-                .root_element()
-                .children()
-                .find(|n| n.has_tag_name("parent"))
-        {
-            let relative =
-                child_text(parent, "relativePath").unwrap_or_else(|| "../pom.xml".into());
-            if !relative.is_empty() {
-                let path = file.parent().map(|dir| dir.join(&relative));
-                next = path.map(|p| if p.is_dir() { p.join("pom.xml") } else { p });
-            }
-        }
-        poms.push(xml);
-    }
-    poms
-}
-
-fn declared_dependencies(docs: &[roxmltree::Document]) -> Vec<DeclaredDependency> {
-    let Some(own) = docs.first() else {
-        return Vec::new();
-    };
-    let own_group = pom_group(own);
-    let mut declared = Vec::new();
-    let dependencies = docs.iter().flat_map(|doc| {
-        doc.root_element()
-            .children()
-            .filter(|n| n.has_tag_name("dependencies"))
-            .flat_map(|n| n.children())
-            .filter(|n| n.has_tag_name("dependency"))
-    });
-    for dep in dependencies {
-        let (Some(raw_group), Some(artifact)) =
-            (child_text(dep, "groupId"), child_text(dep, "artifactId"))
-        else {
-            continue;
-        };
-        let scope = child_text(dep, "scope").unwrap_or_else(|| "compile".to_string());
-        if scope == "import" {
-            continue;
-        }
-        let group = dependency_group(raw_group, own_group.as_deref());
-        let version = child_text(dep, "version").filter(|v| !v.is_empty() && !v.contains("${"));
-        let optional = child_text(dep, "optional").is_some_and(|v| v.eq_ignore_ascii_case("true"));
-        let exclusions = dep
-            .children()
-            .filter(|n| n.has_tag_name("exclusions"))
-            .flat_map(|n| n.children())
-            .filter(|n| n.has_tag_name("exclusion"))
-            .filter_map(|ex| {
-                let eg = child_text(ex, "groupId")?;
-                let ea = child_text(ex, "artifactId")?;
-                Some((eg, ea))
-            })
-            .collect();
-        declared.push(DeclaredDependency {
-            group,
-            artifact,
-            version,
-            scope,
-            optional,
-            exclusions,
-        });
-    }
-    declared
-}
-
 pub(super) fn combine_maven_scope(parent: &str, child: &str) -> Option<&'static str> {
     match (parent, child) {
         ("compile", "compile") => Some("compile"),
@@ -871,4 +750,30 @@ pub(super) fn maven_scope_rank(scope: &str) -> u8 {
 
 pub(super) fn maven_scope_covers(scope: &str, compilation: &CompilationConfig) -> bool {
     compilation.compiles_tests() || matches!(scope, "compile" | "provided" | "system")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// REQ-9759: an exclusion names a group and an artifact, and `*` stands for
+    /// every one.
+    #[test]
+    fn an_exclusion_matches_by_group_and_artifact_or_wildcard() {
+        let of = |group: &str, artifact: &str| vec![(group.to_string(), artifact.to_string())];
+        assert!(is_excluded(Some("g"), "a", &of("g", "a")));
+        assert!(is_excluded(Some("g"), "a", &of("g", "*")));
+        assert!(is_excluded(None, "a", &of("*", "*")));
+        assert!(!is_excluded(Some("h"), "a", &of("g", "*")));
+        assert!(!is_excluded(None, "a", &of("g", "a")));
+    }
+
+    #[test]
+    fn a_transitive_dependency_takes_the_narrower_scope() {
+        assert_eq!(combine_maven_scope("compile", "compile"), Some("compile"));
+        assert_eq!(combine_maven_scope("compile", "runtime"), Some("runtime"));
+        assert_eq!(combine_maven_scope("test", "compile"), Some("test"));
+        assert_eq!(combine_maven_scope("compile", "test"), None);
+        assert_eq!(combine_maven_scope("compile", "provided"), None);
+    }
 }

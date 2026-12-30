@@ -38,7 +38,7 @@ use rayon::prelude::*;
 use vlie_project::sync::capture::CaptureKit;
 use vlie_project::sync::{
     CompilerConfig, DependencyConfig, JavaModulePlacement, ModuleConfig, ModuleDepConfig,
-    PROJECT_CONFIG_VERSION, ProjectConfig, SourceRootConfig, write_project_config,
+    PROJECT_CONFIG_VERSION, ProjectConfig, SourceRootConfig, SyncOptions, write_project_config,
 };
 use walkdir::WalkDir;
 
@@ -381,7 +381,9 @@ pub(crate) fn run(
         jdk_major: version.split('.').next().unwrap_or(version).to_string(),
         java: jdk.join("bin").join("java"),
         helper,
-        capture: CaptureKit::prepare(jdk),
+        capture: CaptureKit::prepare(jdk, &SyncOptions::new(work.to_path_buf()))
+            .inspect_err(|error| eprintln!("examples run without the capture: {error}"))
+            .ok(),
     };
 
     let mut skipped = BTreeMap::new();
@@ -1126,7 +1128,8 @@ fn capture(
         .args(command_args)
         .output()
         .with_context(|| format!("running {}", kit.wrapper.display()))?;
-    vlie_project::sync::capture::collect(project, config, &kit);
+    vlie_project::sync::capture::collect(project, config, &kit)
+        .with_context(|| format!("collecting the capture of {}", project.display()))?;
     Ok(())
 }
 

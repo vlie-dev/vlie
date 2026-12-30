@@ -362,7 +362,8 @@ pub(super) fn argument_pairs<'db>(
     // and so never constrained the callee's own type parameter
     // (mockito's `SuspendTest`, K11003). For valid code the arity gap is a
     // sufficient signal: the omitted parameters must have had defaults.
-    if !is_vararg
+    if !super::flow::is_java(ctx)
+        && !is_vararg
         && args.len() < params.len()
         && args
             .last()
@@ -958,6 +959,10 @@ fn solve_with<'db>(
         }
     }
     for &(i, t) in &p.exact {
+        if matches!(t.kind(db), TypeKind::Error) || super::call::type_contains_any_postponed(ctx, t)
+        {
+            continue;
+        }
         if let Some(id) = ids.get(usize::from(i)) {
             sess.push_bound(*id, Bound::equal(t, BoundSource::Explicit));
         }
@@ -1816,6 +1821,11 @@ fn join_call<'db>(
     // The inputs the enclosing check phase resolved before it attributed a
     // lambda of this call keep that instantiation (JLS 18.5.2.2).
     for &(index, ty) in &call.exact {
+        if matches!(ty.kind(db), TypeKind::Error)
+            || super::call::type_contains_any_postponed(ctx, ty)
+        {
+            continue;
+        }
         if let Some(id) = ids.get(usize::from(index)) {
             sess.push_bound(*id, Bound::equal(ty, BoundSource::Explicit));
         }
@@ -2061,31 +2071,54 @@ fn is_denotable<'db>(
     db: &'db dyn vlie_salsa::Db,
     sess: &InferenceSession<'db>,
     t: Type<'db>,
-    expanding: &mut Vec<InferVarId>,
+    _expanding: &mut Vec<InferVarId>,
 ) -> bool {
-    match t.kind(db) {
-        TypeKind::Captured { .. } | TypeKind::Intersection(_) => false,
-        TypeKind::InferVar { id, .. } => match sess.var(*id).and_then(|v| v.instantiation) {
-            Some(inst) if !expanding.contains(id) => {
-                expanding.push(*id);
-                let denotable = is_denotable(db, sess, inst, expanding);
-                expanding.pop();
-                denotable
-            }
-            _ => true,
-        },
-        TypeKind::Applied { args, outer, .. } => {
-            outer.is_none_or(|o| is_denotable(db, sess, o, expanding))
-                && args.iter().all(|a| match a {
-                    TypeArg::Invariant(x) | TypeArg::Covariant(x) | TypeArg::Contravariant(x) => {
-                        is_denotable(db, sess, *x, expanding)
-                    }
-                    TypeArg::Star => true,
-                })
+    let mut work = vec![t];
+    let mut seen: rustc_hash::FxHashSet<Type<'db>> = rustc_hash::FxHashSet::default();
+    while let Some(cur) = work.pop() {
+        salsa::Database::unwind_if_revision_cancelled(db);
+        if !seen.insert(cur) {
+            continue;
         }
-        TypeKind::Array(elem) => is_denotable(db, sess, *elem, expanding),
-        _ => true,
+        match cur.kind(db) {
+            TypeKind::Captured { .. } | TypeKind::Intersection(_) => return false,
+            TypeKind::InferVar { id, .. } => {
+                if let Some(inst) = sess.var(*id).and_then(|v| v.instantiation) {
+                    work.push(inst);
+                }
+            }
+            TypeKind::Applied { args, outer, .. } => {
+                if let Some(o) = outer {
+                    work.push(*o);
+                }
+                for a in args.iter() {
+                    if let Some(x) = a.inner() {
+                        work.push(x);
+                    }
+                }
+            }
+            TypeKind::Array(elem) => work.push(*elem),
+            TypeKind::Function {
+                receiver,
+                params,
+                ret,
+                ..
+            } => {
+                if let Some(r) = receiver {
+                    work.push(*r);
+                }
+                work.extend(params.iter().copied());
+                work.push(*ret);
+            }
+            TypeKind::Flexible { lower, upper } => {
+                work.push(*lower);
+                work.push(*upper);
+            }
+            TypeKind::Alias { expansion, .. } => work.push(*expansion),
+            _ => {}
+        }
     }
+    true
 }
 
 /// JLS 18.5.2.1: a return type `G<A1, ..., An>` with a wildcard argument
@@ -2112,7 +2145,9 @@ fn capture_bound<'db>(
             if matches!(a, TypeArg::Invariant(_)) {
                 return a.clone();
             }
-            let index = i as u16;
+            let Ok(index) = u16::try_from(i) else {
+                return a.clone();
+            };
             // Only a bound naming a class that takes no type argument and
             // mentions no other type parameter is read, so it is exact.
             let declared = match decl.type_param_bounds(db, i).as_ref() {
@@ -2196,33 +2231,54 @@ fn resolved_capture<'db>(
     matches!(t.kind(db), TypeKind::Captured { .. }).then_some(t)
 }
 
-/// Every capture `t` mentions, at any depth.
-pub(super) fn collect_captures<'db>(
-    db: &'db dyn vlie_salsa::Db,
-    t: Type<'db>,
-    out: &mut Vec<Type<'db>>,
-) {
-    match t.kind(db) {
-        TypeKind::Captured { .. } => {
-            if !out.contains(&t) {
-                out.push(t);
-            }
+/// Every capture `t` mentions, at any depth. Iterative and DAG-memoized so
+/// shared or deeply nested types never blow the stack or repeat subtrees.
+fn collect_captures<'db>(db: &'db dyn vlie_salsa::Db, t: Type<'db>, out: &mut Vec<Type<'db>>) {
+    let mut work = vec![t];
+    let mut visited = rustc_hash::FxHashSet::default();
+    while let Some(cur) = work.pop() {
+        salsa::Database::unwind_if_revision_cancelled(db);
+        if !visited.insert(cur) {
+            continue;
         }
-        TypeKind::Applied { args, outer, .. } => {
-            if let Some(o) = outer {
-                collect_captures(db, *o, out);
+        match cur.kind(db) {
+            captured @ TypeKind::Captured { .. } => {
+                if !out.contains(&cur) {
+                    out.push(cur);
+                }
+                work.extend(captured.capture_bounds());
             }
-            for a in args.iter() {
-                match a {
-                    TypeArg::Invariant(x) | TypeArg::Covariant(x) | TypeArg::Contravariant(x) => {
-                        collect_captures(db, *x, out);
+            TypeKind::Applied { args, outer, .. } => {
+                if let Some(o) = outer {
+                    work.push(*o);
+                }
+                for a in args.iter() {
+                    if let Some(inner) = a.inner() {
+                        work.push(inner);
                     }
-                    TypeArg::Star => {}
                 }
             }
+            TypeKind::Array(elem) => work.push(*elem),
+            TypeKind::Function {
+                receiver,
+                params,
+                ret,
+                ..
+            } => {
+                if let Some(r) = receiver {
+                    work.push(*r);
+                }
+                work.extend(params.iter().copied());
+                work.push(*ret);
+            }
+            TypeKind::Intersection(parts) => work.extend(parts.iter().copied()),
+            TypeKind::Flexible { lower, upper } => {
+                work.push(*lower);
+                work.push(*upper);
+            }
+            TypeKind::Alias { expansion, .. } => work.push(*expansion),
+            _ => {}
         }
-        TypeKind::Array(elem) => collect_captures(db, *elem, out),
-        _ => {}
     }
 }
 
@@ -2235,12 +2291,26 @@ fn outlives_invocation(site: vlie_types::CaptureSite) -> bool {
 
 /// What [`close`] is inside of while it reads `t`: each is met again where a
 /// bound leads back to it.
-#[derive(Default)]
 struct Closing<'db> {
     /// The variables whose instantiation is being read.
     vars: Vec<InferVarId>,
     /// The captures whose upper bound is being read.
     captures: Vec<Type<'db>>,
+    /// Per-active-context memo stack: index `0` is top-level (no active var or
+    /// capture), and entering a var or capture pushes a fresh scoped memo so
+    /// shared DAGs inside an instantiation or capture bound close in O(|DAG|)
+    /// without cross-context cache pollution.
+    memos: Vec<rustc_hash::FxHashMap<Type<'db>, Type<'db>>>,
+}
+
+impl<'db> Default for Closing<'db> {
+    fn default() -> Self {
+        Self {
+            vars: Vec::new(),
+            captures: Vec::new(),
+            memos: vec![rustc_hash::FxHashMap::default()],
+        }
+    }
 }
 
 impl<'db> Closing<'db> {
@@ -2249,6 +2319,16 @@ impl<'db> Closing<'db> {
         let mut captures = Vec::new();
         collect_captures(db, t, &mut captures);
         captures.iter().any(|c| self.captures.contains(c))
+    }
+
+    fn memo_get(&self, t: Type<'db>) -> Option<Type<'db>> {
+        self.memos.last().and_then(|m| m.get(&t).copied())
+    }
+
+    fn memo_insert(&mut self, t: Type<'db>, closed: Type<'db>) {
+        if let Some(m) = self.memos.last_mut() {
+            m.insert(t, closed);
+        }
     }
 }
 
@@ -2296,146 +2376,414 @@ fn is_expression_capture<'db>(db: &'db dyn vlie_salsa::Db, t: Type<'db>) -> bool
 /// invocation made, stays itself, also where the bound of another leads to
 /// it. A capture whose bound leads back to it projects there as JLS 4.10.5
 /// has it: to `?` as a type argument and to `Object` elsewhere.
+enum AppliedArgPlan<'db> {
+    Fixed(TypeArg<'db>),
+    KeptCapture,
+    ProjectedCapture {
+        has_lower: bool,
+        upper_is_object: bool,
+    },
+    Normal {
+        was_infer_var: bool,
+        rebuild: fn(Type<'db>) -> TypeArg<'db>,
+    },
+}
+
+enum CloseFrame<'db> {
+    Enter(Type<'db>),
+    FinishVar {
+        orig: Type<'db>,
+    },
+    FinishKeptCapture {
+        orig: Type<'db>,
+        count: usize,
+    },
+    FinishCaptureUpper {
+        orig: Type<'db>,
+    },
+    FinishApplied {
+        orig: Type<'db>,
+        base: TypeId<'db>,
+        has_outer: bool,
+        plans: Vec<AppliedArgPlan<'db>>,
+    },
+    FinishArray {
+        orig: Type<'db>,
+    },
+    FinishIntersection {
+        orig: Type<'db>,
+        count: usize,
+    },
+    FinishFunction {
+        orig: Type<'db>,
+        has_receiver: bool,
+        param_count: usize,
+        suspend: bool,
+    },
+    FinishFlexible {
+        orig: Type<'db>,
+    },
+    FinishAlias {
+        orig: Type<'db>,
+        alias_id: TypeId<'db>,
+    },
+}
+
 fn close<'db>(
     db: &'db dyn vlie_salsa::Db,
     sess: &InferenceSession<'db>,
     kept: &Kept<'_, 'db>,
-    t: Type<'db>,
+    root: Type<'db>,
     closing: &mut Closing<'db>,
 ) -> Type<'db> {
-    match t.kind(db) {
-        TypeKind::Captured { site, .. }
-            if kept.all
-                || kept.captures.contains(&t)
-                || kept.expressions && outlives_invocation(*site) =>
-        {
-            t
-        }
-        TypeKind::InferVar { id, .. } if sess.var(*id).is_some() => {
-            match sess.var(*id).and_then(|v| v.instantiation) {
-                Some(inst) if !closing.vars.contains(id) => {
-                    closing.vars.push(*id);
-                    let closed = close(db, sess, kept, inst, closing);
-                    closing.vars.pop();
-                    closed
+    let mut stack: Vec<CloseFrame<'db>> = vec![CloseFrame::Enter(root)];
+    let mut results: Vec<Type<'db>> = Vec::new();
+
+    while let Some(frame) = stack.pop() {
+        salsa::Database::unwind_if_revision_cancelled(db);
+        match frame {
+            CloseFrame::Enter(t) => {
+                if let Some(cached) = closing.memo_get(t) {
+                    results.push(cached);
+                    continue;
                 }
-                _ => Type::new_error(db),
+                match t.kind(db) {
+                    captured @ TypeKind::Captured { site, .. }
+                        if kept.all
+                            || kept.captures.contains(&t)
+                            || kept.expressions && outlives_invocation(*site) =>
+                    {
+                        if !t.has_infer_var(db) {
+                            closing.memo_insert(t, t);
+                            results.push(t);
+                        } else if closing.captures.contains(&t) {
+                            // Never leak an unclosed `InferVar` inside a cyclic
+                            // kept capture: break the cycle to `Object`.
+                            results.push(kept.object);
+                        } else {
+                            let bounds: Vec<Type<'db>> = captured.capture_bounds().collect();
+                            closing.captures.push(t);
+                            closing.memos.push(rustc_hash::FxHashMap::default());
+                            stack.push(CloseFrame::FinishKeptCapture {
+                                orig: t,
+                                count: bounds.len(),
+                            });
+                            for b in bounds.into_iter().rev() {
+                                stack.push(CloseFrame::Enter(b));
+                            }
+                        }
+                    }
+                    TypeKind::InferVar { id, .. } if sess.var(*id).is_some() => {
+                        match sess.var(*id).and_then(|v| v.instantiation) {
+                            Some(inst) if !closing.vars.contains(id) => {
+                                closing.vars.push(*id);
+                                closing.memos.push(rustc_hash::FxHashMap::default());
+                                stack.push(CloseFrame::FinishVar { orig: t });
+                                stack.push(CloseFrame::Enter(inst));
+                            }
+                            _ => {
+                                let err = Type::new_error(db);
+                                closing.memo_insert(t, err);
+                                results.push(err);
+                            }
+                        }
+                    }
+                    TypeKind::Captured { .. } if closing.captures.contains(&t) => {
+                        results.push(kept.object);
+                    }
+                    TypeKind::Captured { upper, .. } => {
+                        let upper = t.captured_upper(db).unwrap_or(*upper);
+                        closing.captures.push(t);
+                        closing.memos.push(rustc_hash::FxHashMap::default());
+                        stack.push(CloseFrame::FinishCaptureUpper { orig: t });
+                        stack.push(CloseFrame::Enter(upper));
+                    }
+                    TypeKind::Applied { base, args, outer } => {
+                        let base = *base;
+                        let outer = *outer;
+                        let mut plans = Vec::with_capacity(args.len());
+                        let mut children = Vec::new();
+                        if let Some(o) = outer {
+                            children.push(o);
+                        }
+                        for a in args.iter() {
+                            let (inner, rebuild): (Type<'db>, fn(Type<'db>) -> TypeArg<'db>) =
+                                match a {
+                                    TypeArg::Invariant(x) => (*x, TypeArg::Invariant),
+                                    TypeArg::Covariant(x) => (*x, TypeArg::Covariant),
+                                    TypeArg::Contravariant(x) => (*x, TypeArg::Contravariant),
+                                    TypeArg::Star => {
+                                        plans.push(AppliedArgPlan::Fixed(TypeArg::Star));
+                                        continue;
+                                    }
+                                };
+                            if let TypeArg::Invariant(x) = a
+                                && let Some(capture) = resolved_capture(db, sess, *x)
+                                && let TypeKind::Captured { upper, lower, .. } = capture.kind(db)
+                            {
+                                if kept.all
+                                    || kept.captures.contains(&capture)
+                                    || kept.expressions && is_expression_capture(db, capture)
+                                {
+                                    if capture.has_infer_var(db) {
+                                        plans.push(AppliedArgPlan::KeptCapture);
+                                        children.push(capture);
+                                    } else {
+                                        plans.push(AppliedArgPlan::Fixed(TypeArg::Invariant(
+                                            capture,
+                                        )));
+                                    }
+                                    continue;
+                                }
+                                if closing.captures.contains(&capture) {
+                                    plans.push(AppliedArgPlan::Fixed(TypeArg::Star));
+                                    continue;
+                                }
+                                plans.push(AppliedArgPlan::ProjectedCapture {
+                                    has_lower: lower.is_some(),
+                                    upper_is_object: upper
+                                        .is_bare(db, vlie_salsa::WellKnownType::JavaLangObject)
+                                        || (upper
+                                            .is_bare(db, vlie_salsa::WellKnownType::KotlinAny)
+                                            && upper.nullability(db)
+                                                == vlie_types::Nullability::Nullable),
+                                });
+                                children.push(lower.unwrap_or(capture));
+                                continue;
+                            }
+                            let resolved_inner = fixed_through(db, sess, inner);
+                            if matches!(a, TypeArg::Covariant(_))
+                                && closing.captures.contains(&resolved_inner)
+                                || matches!(a, TypeArg::Contravariant(_))
+                                    && closing.mentioned_in(db, resolved_inner)
+                            {
+                                plans.push(AppliedArgPlan::Fixed(TypeArg::Star));
+                                continue;
+                            }
+                            plans.push(AppliedArgPlan::Normal {
+                                was_infer_var: matches!(inner.kind(db), TypeKind::InferVar { .. }),
+                                rebuild,
+                            });
+                            children.push(inner);
+                        }
+                        stack.push(CloseFrame::FinishApplied {
+                            orig: t,
+                            base,
+                            has_outer: outer.is_some(),
+                            plans,
+                        });
+                        for child in children.into_iter().rev() {
+                            stack.push(CloseFrame::Enter(child));
+                        }
+                    }
+                    TypeKind::Array(elem) => {
+                        let elem = *elem;
+                        stack.push(CloseFrame::FinishArray { orig: t });
+                        stack.push(CloseFrame::Enter(elem));
+                    }
+                    TypeKind::Intersection(parts) => {
+                        stack.push(CloseFrame::FinishIntersection {
+                            orig: t,
+                            count: parts.len(),
+                        });
+                        for &p in parts.iter().rev() {
+                            stack.push(CloseFrame::Enter(p));
+                        }
+                    }
+                    TypeKind::Function {
+                        receiver,
+                        params,
+                        ret,
+                        suspend,
+                    } => {
+                        let receiver = *receiver;
+                        let ret = *ret;
+                        let suspend = *suspend;
+                        stack.push(CloseFrame::FinishFunction {
+                            orig: t,
+                            has_receiver: receiver.is_some(),
+                            param_count: params.len(),
+                            suspend,
+                        });
+                        stack.push(CloseFrame::Enter(ret));
+                        for &p in params.iter().rev() {
+                            stack.push(CloseFrame::Enter(p));
+                        }
+                        if let Some(r) = receiver {
+                            stack.push(CloseFrame::Enter(r));
+                        }
+                    }
+                    TypeKind::Flexible { lower, upper } => {
+                        let (lower, upper) = (*lower, *upper);
+                        stack.push(CloseFrame::FinishFlexible { orig: t });
+                        stack.push(CloseFrame::Enter(upper));
+                        stack.push(CloseFrame::Enter(lower));
+                    }
+                    TypeKind::Alias {
+                        alias_id,
+                        expansion,
+                    } => {
+                        let (alias_id, expansion) = (*alias_id, *expansion);
+                        stack.push(CloseFrame::FinishAlias { orig: t, alias_id });
+                        stack.push(CloseFrame::Enter(expansion));
+                    }
+                    _ => {
+                        closing.memo_insert(t, t);
+                        results.push(t);
+                    }
+                }
+            }
+            CloseFrame::FinishVar { orig } => {
+                closing.vars.pop();
+                closing.memos.pop();
+                let closed = results.pop().unwrap_or_else(|| Type::new_error(db));
+                let result = InferenceSession::occurrence(db, orig, closed);
+                closing.memo_insert(orig, result);
+                results.push(result);
+            }
+            CloseFrame::FinishKeptCapture { orig, count } => {
+                closing.captures.pop();
+                closing.memos.pop();
+                let start = results.len() - count;
+                let mut drained = results.drain(start..);
+                let kind = orig
+                    .kind(db)
+                    .map_capture_bounds(|b| drained.next().unwrap_or(b));
+                drop(drained);
+                let result = Type::new(db, kind, orig.nullability(db));
+                closing.memo_insert(orig, result);
+                results.push(result);
+            }
+            CloseFrame::FinishCaptureUpper { orig } => {
+                closing.captures.pop();
+                closing.memos.pop();
+                let closed = results.pop().unwrap_or(kept.object);
+                closing.memo_insert(orig, closed);
+                results.push(closed);
+            }
+            CloseFrame::FinishApplied {
+                orig,
+                base,
+                has_outer,
+                plans,
+            } => {
+                let child_count = usize::from(has_outer)
+                    + plans
+                        .iter()
+                        .filter(|p| !matches!(p, AppliedArgPlan::Fixed(_)))
+                        .count();
+                let start = results.len() - child_count;
+                let mut drained = results.drain(start..);
+                let outer = has_outer.then(|| drained.next().unwrap_or(kept.object));
+                let args: Box<[TypeArg<'db>]> = plans
+                    .into_iter()
+                    .map(|plan| match plan {
+                        AppliedArgPlan::Fixed(arg) => arg,
+                        AppliedArgPlan::KeptCapture => {
+                            TypeArg::Invariant(drained.next().unwrap_or(kept.object))
+                        }
+                        AppliedArgPlan::ProjectedCapture {
+                            has_lower,
+                            upper_is_object,
+                        } => {
+                            let bound = drained.next().unwrap_or_else(|| Type::new_error(db));
+                            if matches!(bound.kind(db), TypeKind::Error) {
+                                TypeArg::Invariant(bound)
+                            } else if has_lower {
+                                TypeArg::Contravariant(bound)
+                            } else if upper_is_object {
+                                TypeArg::Star
+                            } else {
+                                TypeArg::Covariant(bound)
+                            }
+                        }
+                        AppliedArgPlan::Normal {
+                            was_infer_var,
+                            rebuild,
+                        } => {
+                            let closed = drained.next().unwrap_or_else(|| Type::new_error(db));
+                            if matches!(closed.kind(db), TypeKind::Error) && was_infer_var {
+                                TypeArg::Star
+                            } else {
+                                rebuild(closed)
+                            }
+                        }
+                    })
+                    .collect();
+                drop(drained);
+                let result = Type::new(
+                    db,
+                    TypeKind::Applied { base, args, outer },
+                    orig.nullability(db),
+                );
+                closing.memo_insert(orig, result);
+                results.push(result);
+            }
+            CloseFrame::FinishArray { orig } => {
+                let elem = results.pop().unwrap_or_else(|| Type::new_error(db));
+                let result = Type::new(db, TypeKind::Array(elem), orig.nullability(db));
+                closing.memo_insert(orig, result);
+                results.push(result);
+            }
+            CloseFrame::FinishIntersection { orig, count } => {
+                let start = results.len() - count;
+                let parts: Box<[Type<'db>]> = results.drain(start..).collect();
+                let result = Type::new(db, TypeKind::Intersection(parts), orig.nullability(db));
+                closing.memo_insert(orig, result);
+                results.push(result);
+            }
+            CloseFrame::FinishFunction {
+                orig,
+                has_receiver,
+                param_count,
+                suspend,
+            } => {
+                let start = results.len() - (usize::from(has_receiver) + param_count + 1);
+                let mut drained = results.drain(start..);
+                let receiver = has_receiver.then(|| drained.next().unwrap_or(kept.object));
+                let params: Box<[Type<'db>]> = (&mut drained).take(param_count).collect();
+                let ret = drained.next().unwrap_or_else(|| Type::new_error(db));
+                drop(drained);
+                let result = Type::new(
+                    db,
+                    TypeKind::Function {
+                        receiver,
+                        params,
+                        ret,
+                        suspend,
+                    },
+                    orig.nullability(db),
+                );
+                closing.memo_insert(orig, result);
+                results.push(result);
+            }
+            CloseFrame::FinishFlexible { orig } => {
+                let upper = results.pop().unwrap_or_else(|| Type::new_error(db));
+                let lower = results.pop().unwrap_or_else(|| Type::new_error(db));
+                let result = Type::new(
+                    db,
+                    TypeKind::Flexible { lower, upper },
+                    orig.nullability(db),
+                );
+                closing.memo_insert(orig, result);
+                results.push(result);
+            }
+            CloseFrame::FinishAlias { orig, alias_id } => {
+                let expansion = results.pop().unwrap_or_else(|| Type::new_error(db));
+                let result = Type::new(
+                    db,
+                    TypeKind::Alias {
+                        alias_id,
+                        expansion,
+                    },
+                    orig.nullability(db),
+                );
+                closing.memo_insert(orig, result);
+                results.push(result);
             }
         }
-        TypeKind::Captured { .. } if closing.captures.contains(&t) => kept.object,
-        TypeKind::Captured { upper, .. } => {
-            let upper = t.captured_upper(db).unwrap_or(*upper);
-            closing.captures.push(t);
-            let closed = close(db, sess, kept, upper, closing);
-            closing.captures.pop();
-            closed
-        }
-        TypeKind::Applied { base, args, outer } => {
-            let outer = outer.map(|o| close(db, sess, kept, o, closing));
-            let args: Box<[TypeArg<'db>]> = args
-                .iter()
-                .map(|a| {
-                    let (inner, rebuild): (Type<'db>, fn(Type<'db>) -> TypeArg<'db>) = match a {
-                        TypeArg::Invariant(x) => (*x, TypeArg::Invariant),
-                        TypeArg::Covariant(x) => (*x, TypeArg::Covariant),
-                        TypeArg::Contravariant(x) => (*x, TypeArg::Contravariant),
-                        TypeArg::Star => return TypeArg::Star,
-                    };
-                    if let TypeArg::Invariant(x) = a
-                        && let Some(capture) = resolved_capture(db, sess, *x)
-                        && let TypeKind::Captured { upper, lower, .. } = capture.kind(db)
-                    {
-                        if kept.all
-                            || kept.captures.contains(&capture)
-                            || kept.expressions && is_expression_capture(db, capture)
-                        {
-                            return TypeArg::Invariant(capture);
-                        }
-                        if closing.captures.contains(&capture) {
-                            return TypeArg::Star;
-                        }
-                        let bound = close(db, sess, kept, lower.unwrap_or(capture), closing);
-                        // A capture of an unknown bound is itself unknown,
-                        // not a wildcard around `Error`: a missing fact
-                        // stays missing (invariant 1), so what reads it
-                        // stays silent rather than meeting a capture.
-                        if matches!(bound.kind(db), TypeKind::Error) {
-                            return TypeArg::Invariant(bound);
-                        }
-                        return match lower {
-                            Some(_) => TypeArg::Contravariant(bound),
-                            None if upper
-                                .is_bare(db, vlie_salsa::WellKnownType::JavaLangObject)
-                                || (upper.is_bare(db, vlie_salsa::WellKnownType::KotlinAny)
-                                    && upper.nullability(db)
-                                        == vlie_types::Nullability::Nullable) =>
-                            {
-                                TypeArg::Star
-                            }
-                            None => TypeArg::Covariant(bound),
-                        };
-                    }
-                    if matches!(a, TypeArg::Covariant(_)) && closing.captures.contains(&inner)
-                        || matches!(a, TypeArg::Contravariant(_)) && closing.mentioned_in(db, inner)
-                    {
-                        return TypeArg::Star;
-                    }
-                    let closed = close(db, sess, kept, inner, closing);
-                    if matches!(closed.kind(db), TypeKind::Error)
-                        && matches!(inner.kind(db), TypeKind::InferVar { .. })
-                    {
-                        TypeArg::Star
-                    } else {
-                        rebuild(closed)
-                    }
-                })
-                .collect();
-            Type::new(
-                db,
-                TypeKind::Applied {
-                    base: *base,
-                    args,
-                    outer,
-                },
-                t.nullability(db),
-            )
-        }
-        TypeKind::Array(elem) => {
-            let elem = close(db, sess, kept, *elem, closing);
-            Type::new(db, TypeKind::Array(elem), t.nullability(db))
-        }
-        TypeKind::Intersection(parts) => {
-            let parts = parts
-                .iter()
-                .map(|p| close(db, sess, kept, *p, closing))
-                .collect();
-            Type::new(db, TypeKind::Intersection(parts), t.nullability(db))
-        }
-        TypeKind::Function {
-            receiver,
-            params,
-            ret,
-            suspend,
-        } => {
-            let receiver = receiver.map(|r| close(db, sess, kept, r, closing));
-            let params: Box<[Type<'db>]> = params
-                .iter()
-                .map(|p| close(db, sess, kept, *p, closing))
-                .collect();
-            let ret = close(db, sess, kept, *ret, closing);
-            Type::new(
-                db,
-                TypeKind::Function {
-                    receiver,
-                    params,
-                    ret,
-                    suspend: *suspend,
-                },
-                t.nullability(db),
-            )
-        }
-        _ => t,
     }
+    results.pop().unwrap_or(root)
 }
 
 /// `param` as a function type when `arg` is an already-typed lambda — Vlie's

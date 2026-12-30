@@ -19,7 +19,7 @@ use vlie_parser::SyntaxNode;
 use vlie_salsa::{TypeId, WellKnownType};
 use vlie_types::constant::Constant;
 
-use super::annotations::{annotation_scope_anchor, annotation_type_ref, nameref_ident};
+use super::annotations::{annotation_type_ref, nameref_ident};
 use crate::semantic::common::{class_item_of, qualified_class_ref, resolve_in_owner};
 use crate::semantic::{SemanticCheck, SemanticContext, SemanticVisitor};
 
@@ -171,7 +171,7 @@ impl SemanticCheck for AnnotationElementValueCheck {
 struct AnnotationElementValueVisitor;
 
 /// One `name = value` pair of an annotation, or its lone value.
-struct ElementValue {
+pub(crate) struct ElementValue {
     /// The element's name: the one written, or `value` for a lone value.
     name: SmolStr,
     /// The written name, when the pair names one.
@@ -180,10 +180,11 @@ struct ElementValue {
     /// `}`, when it is written in braces.
     braces: Option<rowan::TextRange>,
     /// The value: one node, or each element of a braced initializer.
-    values: Vec<SyntaxNode>,
+    pub(crate) values: Vec<SyntaxNode>,
 }
 
-fn element_values(annotation: &SyntaxNode) -> Vec<ElementValue> {
+/// The element-value pairs `annotation` writes, in source order.
+pub(crate) fn element_values(annotation: &SyntaxNode) -> Vec<ElementValue> {
     annotation
         .children()
         .filter(|c| c.kind() == SyntaxKind::ANNOTATION_ELEM)
@@ -245,9 +246,7 @@ pub(crate) fn check_annotation<'db>(
     local_kind: Option<&LocalKind<'_, 'db>>,
     out: &mut Vec<Diagnostic>,
 ) {
-    let anchor = annotation_scope_anchor(node);
-    let Some(tid) = annotation_type_ref(node).and_then(|r| cx.resolve_type_ref_at(&anchor, &r))
-    else {
+    let Some(tid) = annotation_type_ref(node).and_then(|r| cx.resolve_type_ref_at(node, &r)) else {
         return;
     };
     if !matches!(cx.type_decl(tid).kind(cx.db()), DeclKind::AnnotationDecl) {
@@ -753,8 +752,8 @@ enum Lookup<'db> {
 /// ones first, the package and `java.lang`.
 pub(super) struct ValueScope<'a, 'db> {
     cx: &'a SemanticContext<'db>,
-    /// The node type names in the value resolve at.
-    anchor: SyntaxNode,
+    /// The annotation, which type names in its values resolve at.
+    annotation: SyntaxNode,
     /// The enclosing classes, innermost first.
     enclosing: Vec<TypeId<'db>>,
     /// The parameters of the method the annotation is on, or on whose
@@ -776,8 +775,7 @@ pub(super) struct ValueScope<'a, 'db> {
 
 impl<'a, 'db> ValueScope<'a, 'db> {
     pub(super) fn of(cx: &'a SemanticContext<'db>, annotation: &SyntaxNode) -> Self {
-        let anchor = annotation_scope_anchor(annotation);
-        let in_body = anchor.ancestors().any(|a| {
+        let in_body = annotation.ancestors().any(|a| {
             matches!(
                 a.kind(),
                 SyntaxKind::BLOCK | SyntaxKind::LAMBDA_EXPR | SyntaxKind::NEW_EXPR
@@ -785,7 +783,7 @@ impl<'a, 'db> ValueScope<'a, 'db> {
         });
         let mut enclosing = Vec::new();
         let mut incomplete = false;
-        for class in anchor.ancestors().filter(|a| is_type_decl(a.kind())) {
+        for class in crate::semantic::classes_in_scope(annotation) {
             match qualified_class_ref(&class).and_then(|r| cx.resolve_type_ref_at(&class, &r)) {
                 Some(tid) => enclosing.push(tid),
                 None => incomplete = true,
@@ -819,7 +817,7 @@ impl<'a, 'db> ValueScope<'a, 'db> {
         };
         ValueScope {
             cx,
-            anchor,
+            annotation: annotation.clone(),
             enclosing,
             parameters,
             in_body,
@@ -932,7 +930,7 @@ impl<'a, 'db> ValueScope<'a, 'db> {
                     .collect::<Vec<_>>(),
                 Name::new(name[0].0.as_str()),
             );
-            let Some(owner) = self.cx.resolve_type_ref_at(&self.anchor, &type_ref) else {
+            let Some(owner) = self.cx.resolve_type_ref_at(&self.annotation, &type_ref) else {
                 continue;
             };
             // A member of a member of the type is past what this reads.
@@ -1035,10 +1033,10 @@ fn statement_scope<'db>(
         } else {
             node
         };
-        let ptr = vlie_hir::CstPtr::new(statement.text_range(), statement.kind());
         bodies.iter().find_map(|(func, body)| {
-            let stmt = body.source_map.stmt_map.get(&ptr)?;
-            let scope = body.scopes.stmt_scopes.get(stmt)?;
+            let base = vlie_hir::body_base_offset(db, *func);
+            let stmt = body.source_map.stmt_for_node(&statement, base)?;
+            let scope = body.scopes.stmt_scopes.get(&stmt)?;
             Some((*func, *scope))
         })
     })
@@ -1261,17 +1259,6 @@ fn combine(a: Constness, b: Constness) -> Constness {
         (Constness::Unknown, _) | (_, Constness::Unknown) => Constness::Unknown,
         _ => Constness::Constant,
     }
-}
-
-fn is_type_decl(kind: SyntaxKind) -> bool {
-    matches!(
-        kind,
-        SyntaxKind::CLASS_DECL
-            | SyntaxKind::INTERFACE_DECL
-            | SyntaxKind::ENUM_DECL
-            | SyntaxKind::RECORD_DECL
-            | SyntaxKind::ANNOTATION_DECL
-    )
 }
 
 /// A dotted name expression read as a type name, such as the qualifier of

@@ -1,0 +1,24 @@
+## Source
+class Foo { val x = `; }
+
+## Lexer
+KT_CLASS_KW                  5  "class"
+WHITESPACE                   1  " "
+IDENT                        3  "Foo"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+WHITESPACE                   1  " "
+KT_VAL_KW                    3  "val"
+WHITESPACE                   1  " "
+IDENT                        1  "x"
+WHITESPACE                   1  " "
+EQ                           1  "="
+WHITESPACE                   1  " "
+ERROR                        1  "`"
+SEMICOLON                    1  ";"
+WHITESPACE                   1  " "
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+
+## Lexer diagnostics
+K00031 KUnterminatedBacktickIdentifier 20..21

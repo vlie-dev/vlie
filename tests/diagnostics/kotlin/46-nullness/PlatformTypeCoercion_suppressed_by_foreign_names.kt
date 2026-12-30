@@ -10,10 +10,14 @@ public class Factory {
     }
 }
 
+// ===== file: SuppressLint.kt =====
+package android.annotation
+
+annotation class SuppressLint(vararg val value: String)
 // ===== file: consumer.kt =====
 package test
 
-annotation class SuppressLint(vararg val value: String)
+import android.annotation.SuppressLint
 
 @Suppress("NullAway")
 fun byNullAway(factory: Factory, x: Int): Int {

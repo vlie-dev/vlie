@@ -1,0 +1,37 @@
+## Source
+//! cst: both
+public class { }
+
+## CST Full
+SOURCE_FILE
+  CLASS_DECL
+    MODIFIER_LIST
+      PUBLIC_KW "public"
+    WHITESPACE " "
+    CLASS_KW "class"
+    CLASS_BODY
+      WHITESPACE " "
+      L_BRACE "{"
+      WHITESPACE " "
+      R_BRACE "}"
+  NEWLINE "\n"
+
+## CST Full diagnostics (count: 1)
+J01006 JExpectedIdent 12..12
+
+## CST Diet
+SOURCE_FILE
+  CLASS_DECL
+    MODIFIER_LIST
+      PUBLIC_KW "public"
+    WHITESPACE " "
+    CLASS_KW "class"
+    CLASS_BODY
+      WHITESPACE " "
+      L_BRACE "{"
+      WHITESPACE " "
+      R_BRACE "}"
+  NEWLINE "\n"
+
+## CST Diet diagnostics (count: 1)
+J01006 JExpectedIdent 12..12

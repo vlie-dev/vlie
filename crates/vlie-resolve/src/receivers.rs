@@ -13,8 +13,8 @@
 //!
 //! - **Class dispatch receiver** — when a non-static method runs inside a class,
 //!   `this: OwningClass` is a dispatch receiver. The class `TypeId` is derivable
-//!   from `FunctionLoc` alone (same structural derivation as `enclosing_type_id`
-//!   in `resolve.rs`).
+//!   from `FunctionLoc` alone (same structural derivation as `enclosing_type_ids`
+//!   in `resolve`).
 //!
 //! - **Extension function receiver** — `fun Foo.bar() { … }` has `this: Foo`
 //!   as an extension receiver. The receiver `TypeRef` lives in `FunctionItem`.
@@ -546,6 +546,7 @@ fn innermost_class_scope_name<'db>(
     header: Option<TypeId<'db>>,
 ) -> Option<ClassScopeName<'db>> {
     let view = vlie_def::ClassViewKey::of_file(db, file_import_map.file);
+    let mut parameters = vlie_def::TypeParameterScope::for_file(db, file_import_map.file);
     for depth in (1..=enclosing_class_path.len()).rev() {
         let class = class_on_path(db, file_import_map, &enclosing_class_path[..depth]);
         let found = |denotes| {
@@ -559,10 +560,11 @@ fn innermost_class_scope_name<'db>(
             return found(ClassScopeDenotes::Members(SmallVec::from_elem(declared, 1)));
         }
         let decl = vlie_def::type_decl_in(db, view, class);
-        if let Some(tp) = decl
-            .type_params(db)
-            .iter()
-            .find(|tp| tp.name.as_str() == name)
+        if parameters.includes()
+            && let Some(tp) = decl
+                .type_params(db)
+                .iter()
+                .find(|tp| tp.name.as_str() == name)
         {
             return found(ClassScopeDenotes::TypeVar(tp.clone()));
         }
@@ -578,6 +580,7 @@ fn innermost_class_scope_name<'db>(
                 inherited.into_iter().map(|(t, _)| t).collect(),
             ));
         }
+        parameters = parameters.outside(db, view, class);
     }
     None
 }

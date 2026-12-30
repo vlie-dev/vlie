@@ -119,6 +119,7 @@ under the order of REQ-5660.
 - revised: 2026-12-29
 - verification: behavioural
 - tests: [tests/diagnostics/kotlin/02-modifiers-and-declaration,
+  tests/diagnostics/kotlin/01-syntax/ModifiersWithoutDeclaration.kt,
   crates/vlie-testsuite/tests/diagnostics.rs]
 
 When one Kotlin modifier list holds two modifiers that kotlinc rejects
@@ -155,11 +156,16 @@ MUST report K02012 ValWithSetter once for each setter.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-29
 - verification: behavioural
+- tests:
+  [tests/diagnostics/kotlin/02-modifiers-and-declaration/PropertyInitializerOwnership.kt,
+  tests/diagnostics/kotlin/16-delegation/ConstDelegatedProperty_const_property.kt]
 
-When a Kotlin const val declaration has no initializer, the syntax
-analysis MUST report K02013 ConstWithoutInitializer.
+When a Kotlin const val declaration has neither an initializer nor a
+delegate, the syntax analysis MUST report K02013
+ConstWithoutInitializer. The delegated condition belongs to K16011
+(REQ-6353).
 
 ## REQ-5664
 
@@ -182,11 +188,13 @@ MUST report K02014 ConstInWrongScope.
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/16-delegation/AbstractDelegatedProperty_abstract_property.kt]
+  [tests/diagnostics/kotlin/02-modifiers-and-declaration/PropertyInitializerOwnership.kt,
+  tests/diagnostics/kotlin/16-delegation/AbstractDelegatedProperty_abstract_property.kt]
 
-When an abstract Kotlin property has an initializer, a delegate, or an
-accessor body, the syntax analysis MUST report K02015
-AbstractPropertyWithInitializer.
+When an abstract Kotlin property without a delegate has an initializer
+or an accessor body, the syntax analysis MUST report K02015
+AbstractPropertyWithInitializer. A delegated declaration is checked by
+K16008 and K16010 (REQ-6353).
 
 ## REQ-5666
 
@@ -212,8 +220,10 @@ MUST report K02017 LateinitWithInitializer.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-29
 - verification: behavioural
+- tests:
+  [tests/diagnostics/kotlin/02-modifiers-and-declaration/GetterWithExplicitParameters.kt]
 
 When a Kotlin property getter declares a non-empty parameter list, the
 syntax analysis MUST report K02018 GetterWithExplicitParameters.
@@ -277,11 +287,12 @@ first.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-29
 - verification: behavioural
 - tests:
   [tests/diagnostics/kotlin/02-modifiers-and-declaration/ConcreteFunctionWithoutBody_missing_top_level_body.kt,
   tests/diagnostics/kotlin/02-modifiers-and-declaration/ConcreteFunctionWithoutBody_missing_member_body.kt,
+  tests/diagnostics/kotlin/02-modifiers-and-declaration/ConcreteFunctionWithoutBodyInsideInterface.kt,
   crates/vlie-parser/src/queries.rs]
 
 In both diet and full mode, the parser MUST report K02024

@@ -53,8 +53,8 @@ states:
   `walk/convention.rs`, `walk/flow.rs`, `walk/callable_ref.rs`):
   `K06004`, `K06006`–`K06009`, `K06011`, `K06012`, `K06015`–`K06017`.
 - `vlie-analysis` (`semantic/kotlin/resolution.rs`,
-  `semantic/kotlin/resolution_labels.rs`): `K06001`–`K06003`, `K06010`;
-  (`hir/kotlin/tested_types.rs`): `K06001`.
+  `semantic/kotlin/resolution_labels.rs`): `K06001`–`K06003`, `K06008`,
+  `K06010`; (`hir/kotlin/tested_types.rs`): `K06001`, `K06008`.
 - `vlie-resolve` (`import_map.rs`): `K06013`, `K06014`.
 - `vlie-service` (`fixes.rs`) attaches the `AddImport` quick fix to
   `K06001` and `K06004` and emits no diagnostics.
@@ -120,25 +120,25 @@ registered in `kind.rs` without an emission site.
 Every descriptor in this theme has severity `Error` and carries
 `Counterpart::Kotlinc` in `crates/vlie-common/src/diagnostics/kind.rs`.
 
-| Code     | Descriptor                             | Level | Counterpart                                                                                                                                              | Stage             | Status                 |
-| -------- | -------------------------------------- | ----- | -------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------- | ---------------------- |
-| `K06001` | `KUnresolvedTypeRef`                   | Error | `kotlinc["UNRESOLVED_REFERENCE"]`                                                                                                                        | Semantic analysis | Emitted                |
-| `K06002` | `KUnresolvedLabel`                     | Error | `kotlinc["UNRESOLVED_LABEL"]`                                                                                                                            | Semantic analysis | Emitted                |
-| `K06003` | `KEnumEntryAsType`                     | Error | `kotlinc["ENUM_ENTRY_AS_TYPE", "UNRESOLVED_REFERENCE"]`                                                                                                  | Semantic analysis | Emitted                |
-| `K06004` | `KUnresolvedReference`                 | Error | `kotlinc["UNRESOLVED_REFERENCE", "HAS_NEXT_MISSING", "NEXT_MISSING", "DSL_SCOPE_VIOLATION", "NO_GET_METHOD", "NO_SET_METHOD", "FUNCTION_CALL_EXPECTED"]` | Inference         | Emitted                |
-| `K06005` | `KResolutionToClassifier`              | Error | `kotlinc["RESOLUTION_TO_CLASSIFIER"]`                                                                                                                    | —                 | Registered (unemitted) |
-| `K06006` | `KNestedClassViaInstance`              | Error | `kotlinc["NESTED_CLASS_ACCESSED_VIA_INSTANCE_REFERENCE", "UNRESOLVED_REFERENCE"]`                                                                        | Inference         | Emitted                |
-| `K06007` | `KFunctionExpected`                    | Error | `kotlinc["FUNCTION_EXPECTED", "UNRESOLVED_REFERENCE", "NONE_APPLICABLE"]`                                                                                | Inference         | Emitted                |
-| `K06008` | `KOverloadResolutionAmbiguity`         | Error | `kotlinc["OVERLOAD_RESOLUTION_AMBIGUITY", "ASSIGN_OPERATOR_AMBIGUITY", "NONE_APPLICABLE"]`                                                               | Inference         | Emitted                |
-| `K06009` | `KNoCompanionObject`                   | Error | `kotlinc["NO_COMPANION_OBJECT"]`                                                                                                                         | Inference         | Emitted                |
-| `K06010` | `KExpressionExpectedPackageFound`      | Error | `kotlinc["EXPRESSION_EXPECTED_PACKAGE_FOUND"]`                                                                                                           | Semantic analysis | Emitted                |
-| `K06011` | `KUnresolvedReferenceWrongReceiver`    | Error | `kotlinc["UNRESOLVED_REFERENCE_WRONG_RECEIVER"]`                                                                                                         | Inference         | Emitted                |
-| `K06012` | `KCallableReferenceLhsNotAClass`       | Error | `kotlinc["CALLABLE_REFERENCE_LHS_NOT_A_CLASS", "CALLABLE_REFERENCE_TO_ANNOTATION_CONSTRUCTOR"]`                                                          | Inference         | Emitted                |
-| `K06013` | `KDeserializationError`                | Error | `kotlinc["DESERIALIZATION_ERROR"]`                                                                                                                       | Import map        | Emitted                |
-| `K06014` | `KMissingDependencyClass`              | Error | `kotlinc["MISSING_DEPENDENCY_CLASS", "MISSING_DEPENDENCY_SUPERCLASS"]`                                                                                   | Import map        | Emitted                |
-| `K06015` | `KConventionCallAmbiguity`             | Error | `kotlinc["DELEGATE_SPECIAL_FUNCTION_AMBIGUITY", "ITERATOR_AMBIGUITY", "HAS_NEXT_FUNCTION_AMBIGUITY", "NEXT_AMBIGUITY", "COMPONENT_FUNCTION_AMBIGUITY"]`  | Inference         | Emitted                |
-| `K06016` | `KContextSensitiveResolutionAmbiguity` | Error | `kotlinc["CONTEXT_SENSITIVE_RESOLUTION_AMBIGUITY"]`                                                                                                      | Inference         | Emitted                |
-| `K06017` | `KAmbiguousContextArgument`            | Error | `kotlinc["AMBIGUOUS_CONTEXT_ARGUMENT"]`                                                                                                                  | Inference         | Emitted                |
+| Code     | Descriptor                             | Level | Counterpart                                                                                                                                              | Stage                        | Status                 |
+| -------- | -------------------------------------- | ----- | -------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------- | ---------------------- |
+| `K06001` | `KUnresolvedTypeRef`                   | Error | `kotlinc["UNRESOLVED_REFERENCE"]`                                                                                                                        | Semantic analysis            | Emitted                |
+| `K06002` | `KUnresolvedLabel`                     | Error | `kotlinc["UNRESOLVED_LABEL"]`                                                                                                                            | Semantic analysis            | Emitted                |
+| `K06003` | `KEnumEntryAsType`                     | Error | `kotlinc["ENUM_ENTRY_AS_TYPE", "UNRESOLVED_REFERENCE"]`                                                                                                  | Semantic analysis            | Emitted                |
+| `K06004` | `KUnresolvedReference`                 | Error | `kotlinc["UNRESOLVED_REFERENCE", "HAS_NEXT_MISSING", "NEXT_MISSING", "DSL_SCOPE_VIOLATION", "NO_GET_METHOD", "NO_SET_METHOD", "FUNCTION_CALL_EXPECTED"]` | Inference                    | Emitted                |
+| `K06005` | `KResolutionToClassifier`              | Error | `kotlinc["RESOLUTION_TO_CLASSIFIER"]`                                                                                                                    | —                            | Registered (unemitted) |
+| `K06006` | `KNestedClassViaInstance`              | Error | `kotlinc["NESTED_CLASS_ACCESSED_VIA_INSTANCE_REFERENCE", "UNRESOLVED_REFERENCE"]`                                                                        | Inference                    | Emitted                |
+| `K06007` | `KFunctionExpected`                    | Error | `kotlinc["FUNCTION_EXPECTED", "UNRESOLVED_REFERENCE", "NONE_APPLICABLE"]`                                                                                | Inference                    | Emitted                |
+| `K06008` | `KOverloadResolutionAmbiguity`         | Error | `kotlinc["OVERLOAD_RESOLUTION_AMBIGUITY", "ASSIGN_OPERATOR_AMBIGUITY", "NONE_APPLICABLE"]`                                                               | Inference, semantic analysis | Emitted                |
+| `K06009` | `KNoCompanionObject`                   | Error | `kotlinc["NO_COMPANION_OBJECT"]`                                                                                                                         | Inference                    | Emitted                |
+| `K06010` | `KExpressionExpectedPackageFound`      | Error | `kotlinc["EXPRESSION_EXPECTED_PACKAGE_FOUND"]`                                                                                                           | Semantic analysis            | Emitted                |
+| `K06011` | `KUnresolvedReferenceWrongReceiver`    | Error | `kotlinc["UNRESOLVED_REFERENCE_WRONG_RECEIVER"]`                                                                                                         | Inference                    | Emitted                |
+| `K06012` | `KCallableReferenceLhsNotAClass`       | Error | `kotlinc["CALLABLE_REFERENCE_LHS_NOT_A_CLASS", "CALLABLE_REFERENCE_TO_ANNOTATION_CONSTRUCTOR"]`                                                          | Inference                    | Emitted                |
+| `K06013` | `KDeserializationError`                | Error | `kotlinc["DESERIALIZATION_ERROR"]`                                                                                                                       | Import map                   | Emitted                |
+| `K06014` | `KMissingDependencyClass`              | Error | `kotlinc["MISSING_DEPENDENCY_CLASS", "MISSING_DEPENDENCY_SUPERCLASS"]`                                                                                   | Import map                   | Emitted                |
+| `K06015` | `KConventionCallAmbiguity`             | Error | `kotlinc["DELEGATE_SPECIAL_FUNCTION_AMBIGUITY", "ITERATOR_AMBIGUITY", "HAS_NEXT_FUNCTION_AMBIGUITY", "NEXT_AMBIGUITY", "COMPONENT_FUNCTION_AMBIGUITY"]`  | Inference                    | Emitted                |
+| `K06016` | `KContextSensitiveResolutionAmbiguity` | Error | `kotlinc["CONTEXT_SENSITIVE_RESOLUTION_AMBIGUITY"]`                                                                                                      | Inference                    | Emitted                |
+| `K06017` | `KAmbiguousContextArgument`            | Error | `kotlinc["AMBIGUOUS_CONTEXT_ARGUMENT"]`                                                                                                                  | Inference                    | Emitted                |
 
 Taken together, the codes in this theme report unresolved references at
 callees, bare names, dotted qualifier segments, and member accesses
@@ -155,17 +155,19 @@ extension called on an incompatible receiver type (`K06011`) (REQ-8498).
 ### K06001 UnresolvedTypeRef
 
 - Trigger: `KotlinUnresolvedTypeRefCheck` inspects every type position
-  (value, catch, and constructor parameter, return and receiver type,
-  property type, `typealias` expansion, supertype including anonymous
-  `object : T`, type-parameter bound, and the operand of `as`, `as?`,
-  `is`, and `when` `is` conditions) with
-  `SemanticContext::resolve_type_ref_at`, recursing into type arguments.
-  It fires only for a named `KT_USER_TYPE` head (with nullable,
-  function, parenthesized, and definitely-non-null wrappers unwrapped)
-  with a non-empty name that is not an in-scope type parameter and for
-  which resolution returns `None`, unless a scope around it declares the
-  name: a block, as a local class or an earlier `typealias`; a body, as
-  a classifier of its own, of its companion object or of a supertype,
+  (value, context, catch, and constructor parameter, return and receiver
+  type, property type, `typealias` expansion, supertype including
+  anonymous `object : T`, type-parameter bound, and the operand of `as`,
+  `as?`, `is`, and `when` `is` conditions) with
+  `SemanticContext::resolve_type_ref_at`, walking type arguments with an
+  explicit worklist, including qualifier arguments and excluding
+  annotation and default-value expressions. It fires only for a named
+  `KT_USER_TYPE` head (with nullable, function, parenthesized,
+  definitely-non-null and annotation wrappers unwrapped) with a
+  non-empty name that is not an in-scope type parameter and for which
+  resolution returns `None`, unless a scope around it declares the name:
+  a block, as a local class or an earlier `typealias`; a body, as a
+  classifier of its own, of its companion object or of a supertype,
   including classifiers in anonymous object bodies; or, for a name
   without a qualifier, the top level of the file. When lexical alias
   resolution selects a modeled member alias whose expansion is an error,
@@ -180,7 +182,14 @@ extension called on an incompatible receiver type (`K06011`) (REQ-8498).
   is `K06008`. A declaration's header is outside its body, so its own
   nested classifiers don't count there. A `typealias` gives no access to
   the classes nested in the type it names, so `Alias.Nested` is reported
-  at its last name. (REQ-5851)
+  at its last name. (REQ-5851) Type-parameter lookup uses the same
+  lexical query as the semantic resolver, comparing identifiers without
+  quoting backticks and stopping at non-inner member classifiers,
+  including companion objects. Class modifier annotations exclude their
+  own type parameters; callable modifier annotations include theirs. A
+  companion member receiver naming the unavailable outer class's type
+  parameter is owned by K09015, using the same predicate as the generics
+  check.
 - With `ContextSensitiveResolutionUsingExpectedType` enabled, a bare
   name without type arguments after `is` may also name a classifier
   nested in the tested value's type. `UnresolvedTestedType` reports such
@@ -634,7 +643,9 @@ extension called on an incompatible receiver type (`K06011`) (REQ-8498).
 
 - Trigger: `KotlinExpressionExpectedPackageCheck` finds an outermost
   `KT_DOT_EXPR` in value position (not a receiver of a further access,
-  not a call callee, and not under an import or package directive) whose
+  not a call callee, and not under an import or package directive). The
+  path must consist entirely of name references connected by dots. A
+  call, parenthesized or computed receiver is not a package path. The
   whole path is a real package (`package_exists`) and does not resolve
   to a type. (REQ-5860)
 - Message:
@@ -889,6 +900,10 @@ recovery path, or language gate that the fixture checks (`REQ-3435`).
 | `K06001` | `unresolved-type-in-safe-cast`                               | `fires`     | No type declaration resolves for the unresolved type in safe cast type position.                                                             |
 | `K06001` | `context-sensitive-tested-type`                              | `gate`      | With the feature on, a tested name nested in the value's type resolves; other missing names don't.                                           |
 | `K06001` | -                                                            | `unknown`   | The missing type is the error itself; syntax without a named type head is handled by the parser.                                             |
+| `K06001` | `nested-only-bound`                                          | `fires`     | a bound that would only resolve through a member declared inside the class                                                                   |
+| `K06001` | `nested-only-supertype`                                      | `fires`     | a supertype name declared only in the class body                                                                                             |
+| `K06001` | `superclass-companion-class`                                 | `fires`     | a class name available only inside the superclass companion                                                                                  |
+| `K06001` | `unresolved-type`                                            | `fires`     | an operator declaration whose parameter type has no binding                                                                                  |
 | `K06002` | `accessor-has-no-label`                                      | `fires`     | The requested return label is outside its lexical scope in the accessor has no label case.                                                   |
 | `K06002` | `explicit-label-hides-the-callee`                            | `fires`     | The requested return label is outside its lexical scope in the explicit label hides the callee case.                                         |
 | `K06002` | `unknown-label`                                              | `fires`     | The requested return label is outside its lexical scope in the unknown label case.                                                           |
@@ -901,6 +916,7 @@ recovery path, or language gate that the fixture checks (`REQ-3435`).
 | `K06002` | -                                                            | `gate`      | The rule has no language-level or feature check.                                                                                             |
 | `K06002` | -                                                            | `unknown`   | The existence of a lexical label is the rule itself; no type or declaration resolution is required.                                          |
 | `K06002` | -                                                            | `binary`    | A return label is a lexical binding inside the current source body.                                                                          |
+| `K06002` | `undeclared-label`                                           | `fires`     | a return to a label with no declaration                                                                                                      |
 | `K06003` | `enum-entry-access`                                          | `near-miss` | Enum entry access leaves the reference or declaration free of this diagnostic.                                                               |
 | `K06003` | `in-param`                                                   | `fires`     | An enum constant appears in a param type position.                                                                                           |
 | `K06003` | `in-property`                                                | `fires`     | An enum constant appears in a property type position.                                                                                        |
@@ -1121,6 +1137,26 @@ recovery path, or language gate that the fixture checks (`REQ-3435`).
 | `K06004` | `callable-reference-local-extension`                         | `near-miss` | A visible local extension function supplies a valid callable-reference name.                                                                 |
 | `K06004` | `disabled-context-shorthand`                                 | `gate`      | An unqualified enum entry is unresolved without the context-sensitive resolution feature.                                                    |
 | `K06004` | `enabled-context-shorthand`                                  | `gate`      | The same enum entry resolves with the feature enabled.                                                                                       |
+| `K06004` | `bare-entry`                                                 | `fires`     | an enum entry used as a bare member of an instance receiver                                                                                  |
+| `K06004` | `cast-of-stable-member`                                      | `near-miss` | cast of stable member                                                                                                                        |
+| `K06004` | `cast-statement`                                             | `near-miss` | cast statement                                                                                                                               |
+| `K06004` | `classpath-function-contract`                                | `near-miss` | classpath function contract                                                                                                                  |
+| `K06004` | `declared-parameter-leaves-no-it`                            | `fires`     | a lambda with an explicit parameter has no implicit `it` binding                                                                             |
+| `K06004` | `entry-on-an-instance`                                       | `fires`     | an enum entry selected through an instance instead of the enum type                                                                          |
+| `K06004` | `generic-getter-contract`                                    | `near-miss` | generic getter contract                                                                                                                      |
+| `K06004` | `java-enum-entries`                                          | `near-miss` | the Kotlin `entries` property of a Java enum                                                                                                 |
+| `K06004` | `java-enum-entries-shadowed`                                 | `near-miss` | a Java enum with a field named `entries`                                                                                                     |
+| `K06004` | `multiplatform-getter-contract`                              | `near-miss` | multiplatform getter contract                                                                                                                |
+| `K06004` | `nested-safe-cast-proves-nothing`                            | `fires`     | nested safe cast proves nothing                                                                                                              |
+| `K06004` | `open-argument-from-other-branch`                            | `fires`     | a member missing from a joined type argument determined by another branch                                                                    |
+| `K06004` | `safe-cast-elvis-write`                                      | `near-miss` | safe cast elvis write                                                                                                                        |
+| `K06004` | `safe-cast-non-null-proofs`                                  | `near-miss` | safe cast non null proofs                                                                                                                    |
+| `K06004` | `safe-cast-null-guard`                                       | `near-miss` | safe cast null guard                                                                                                                         |
+| `K06004` | `safe-cast-null-guard-escaped`                               | `fires`     | a safe-cast null guard with an escaped or changed value                                                                                      |
+| `K06004` | `safe-cast-null-origins`                                     | `near-miss` | safe cast null origins                                                                                                                       |
+| `K06004` | `safe-cast-selector-write`                                   | `fires`     | a write through a safe-cast selector followed by a member use                                                                                |
+| `K06004` | `source-function-contract`                                   | `near-miss` | source function contract                                                                                                                     |
+| `K06004` | `unresolved-operand`                                         | `fires`     | an operand whose value name has no binding                                                                                                   |
 | `K06006` | `classifier-in-parentheses-is-a-qualifier`                   | `near-miss` | The classifier in parentheses is a qualifier access uses a valid classifier qualifier.                                                       |
 | `K06006` | `nested-class-constructor-calls`                             | `recovery`  | Nested class constructor calls preserves analysis of the other sites.                                                                        |
 | `K06006` | `nested-class-static-chain`                                  | `near-miss` | The nested class static chain access uses a valid classifier qualifier.                                                                      |
@@ -1160,6 +1196,7 @@ recovery path, or language gate that the fixture checks (`REQ-3435`).
 | `K06007` | `unknown-callee-type`                                        | `unknown`   | The callee type cannot resolve; only the underlying missing name or type is reported.                                                        |
 | `K06007` | `recovery-after-non-callable`                                | `recovery`  | A non-callable value reports once while subsequent extension-function values still resolve.                                                  |
 | `K06007` | -                                                            | `gate`      | The rule has no language-level or feature check.                                                                                             |
+| `K06007` | `value-callee`                                               | `fires`     | an attempted call through a value of the receiver that supplies it                                                                           |
 | `K06008` | `comparison`                                                 | `fires`     | Equally applicable candidates compete for the comparison operator or assignment convention.                                                  |
 | `K06008` | `contains`                                                   | `fires`     | Equally applicable candidates compete for the contains operator or assignment convention.                                                    |
 | `K06008` | `equally-specific-extensions`                                | `fires`     | Two overloads with the same applicable extension receiver and equally specific signatures have no unique winner.                             |
@@ -1225,6 +1262,8 @@ recovery path, or language gate that the fixture checks (`REQ-3435`).
 | `K06008` | `unknown-receiver`                                           | `unknown`   | The receiver cannot resolve; only the underlying missing name or type is reported.                                                           |
 | `K06008` | `recovery-across-calls`                                      | `recovery`  | Ambiguous member, constructor, local, and receiver-extension calls each report once.                                                         |
 | `K06008` | -                                                            | `gate`      | The rule has no language-level or feature check.                                                                                             |
+| `K06008` | `incomparable-callable-reference-receivers`                  | `fires`     | callable references whose receiver candidates are incomparable                                                                               |
+| `K06008` | `java-enum-entries-read-only-compound-assign`                | `fires`     | compound assignment to the read-only enum entries property                                                                                   |
 | `K06009` | `bare-companion-value`                                       | `near-miss` | The bare companion value expression resolves to a companion or singleton value.                                                              |
 | `K06009` | `builtin-companion-value`                                    | `binary`    | Builtin companion value reads a declaration from the class path.                                                                             |
 | `K06009` | `class-name-companion-callbacks-and-java-getters`            | `near-miss` | The class name companion callbacks and java getters expression resolves to a companion or singleton value.                                   |

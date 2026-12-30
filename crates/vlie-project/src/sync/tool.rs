@@ -70,6 +70,20 @@ pub(super) fn run_timed(
     command: &mut Command,
     options: &super::SyncOptions,
 ) -> Result<Option<Output>, SyncError> {
+    run_within(command, options.timeout, options)
+}
+
+/// Run `command` as [`run_timed`] does, for at most `limit` in place of the
+/// sync's timeout.
+///
+/// # Errors
+///
+/// As [`run_timed`].
+pub(super) fn run_within(
+    command: &mut Command,
+    limit: Duration,
+    options: &super::SyncOptions,
+) -> Result<Option<Output>, SyncError> {
     options.check_cancelled()?;
     options.sync_environment().apply(command);
     let mut child = command
@@ -79,7 +93,7 @@ pub(super) fn run_timed(
         .spawn()?;
     let stdout = drain(child.stdout.take());
     let stderr = drain(child.stderr.take());
-    let status = match wait_until(&mut child, Instant::now() + options.timeout, options) {
+    let status = match wait_until(&mut child, Instant::now() + limit, options) {
         Ok(Some(status)) => status,
         result => {
             child.kill().ok();
@@ -592,5 +606,40 @@ mod tests {
             &super::super::SyncOptions::new(Default::default()).timeout(Duration::from_secs(60)),
         );
         assert!(matches!(ran, Err(SyncError::NoJvm)), "{ran:?}");
+    }
+
+    /// Cancelling a sync ends the build tool it runs, not only the wait.
+    #[cfg(unix)]
+    #[test]
+    fn a_cancelled_run_stops_the_process() {
+        use std::sync::Arc;
+        use std::sync::atomic::{AtomicBool, Ordering};
+
+        let tmp = tempfile::tempdir().unwrap();
+        let pid_file = tmp.path().join("pid");
+        let flag = Arc::new(AtomicBool::new(false));
+        let options = crate::sync::SyncOptions::new(PathBuf::new()).cancellable(flag.clone());
+        let started = Instant::now();
+        let running = pid_file.clone();
+        std::thread::spawn(move || {
+            while !running.exists() {
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            flag.store(true, Ordering::SeqCst);
+        });
+        let script = "echo $$ > \"$1.part\"; mv \"$1.part\" \"$1\"; exec sleep 60";
+        let result = run(
+            Command::new("sh").args(["-c", script, "sh"]).arg(&pid_file),
+            BuildTool::Gradle,
+            &options,
+        );
+        assert!(matches!(result, Err(SyncError::Cancelled)));
+        assert!(started.elapsed() < Duration::from_secs(50));
+        let pid = std::fs::read_to_string(&pid_file).unwrap();
+        let alive = Command::new("kill")
+            .args(["-0", pid.trim()])
+            .output()
+            .unwrap();
+        assert!(!alive.status.success(), "process {pid} still runs");
     }
 }

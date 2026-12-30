@@ -29,7 +29,8 @@ K07001 NoThis.
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/07-context-and-receivers/SuperNotAvailable_top-level-function.kt,
+  [tests/diagnostics/kotlin/07-context-and-receivers/SuperInAnonymousObjectErrors.kt,
+  tests/diagnostics/kotlin/07-context-and-receivers/SuperNotAvailable_top-level-function.kt,
   tests/diagnostics/kotlin/07-context-and-receivers/SuperNotAvailable_top-level-property.kt]
 
 When a Kotlin super member access has no enclosing class or object, the
@@ -44,6 +45,10 @@ semantic analysis MUST report K07002 SuperNotAvailable.
 - tests:
   [tests/diagnostics/kotlin/13-overriding-and-inheritance/SuperCallWithDefaultParameters_ambiguous_supertype.kt,
   tests/diagnostics/kotlin/07-context-and-receivers/AmbiguousSuper_unresolved-supertype.kt,
+  tests/diagnostics/kotlin/07-context-and-receivers/AnnotatedTypeRef_ambiguous_super.kt,
+  tests/diagnostics/kotlin/07-context-and-receivers/SuperInAnonymousObjectErrors.kt,
+  tests/diagnostics/kotlin/07-context-and-receivers/SuperInAnonymousObjectHeaderAndLabel.kt,
+  tests/diagnostics/kotlin/07-context-and-receivers/SuperInAnonymousObjectUsesOwnSupertypesIsClean.kt,
   tests/diagnostics/kotlin/07-context-and-receivers/AmbiguousSuper_unreadable-parameters.kt,
   tests/diagnostics/kotlin/07-context-and-receivers/AmbiguousSuper_two-interfaces.kt,
   tests/diagnostics/kotlin/07-context-and-receivers/AmbiguousSuper_subsumed-concrete-remaining-type.kt,

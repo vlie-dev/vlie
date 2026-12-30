@@ -1,0 +1,15 @@
+## Source
+//! tests: K09003 wrong-outer-arity
+class Outer<out T : Number> {
+    class Nested<U>
+    inner class Inner<U>
+}
+
+fun wrongOuterArity(x: Outer<Int, String>.Nested<Int>) {} //~ K09003
+fun wrongInnerArity(x: Outer<Int>.Inner<Int, String>) {} //~ K09002
+fun validInner(x: Outer<Int>.Inner<String>) {}
+
+## Diagnostics
+  (count: 2)
+K09003    KTypeArgumentsNotAllowed             Type arguments are not allowed here. Remove the angle-bracket arguments.  7:29..7:42    "<Int, String>"
+K09002    KWrongNumberOfTypeArguments          1 type argument(s) expected for 'Inner'. Supply the correct number of type arguments.  8:40..8:53    "<Int, String>"

@@ -14,8 +14,12 @@ mod concurrency;
 #[cfg(unix)]
 mod freshness;
 #[cfg(unix)]
+mod nested_builds;
+#[cfg(unix)]
 mod private_network;
 mod repo_group;
+#[cfg(unix)]
+mod run_record;
 #[cfg(unix)]
 mod snapshot;
 #[cfg(unix)]

@@ -1,0 +1,8 @@
+## Source
+"hello world
+
+## Lexer
+STRING_LITERAL              12  ""hello world"
+
+## Lexer diagnostics
+J00004 JUnterminatedString 0..12

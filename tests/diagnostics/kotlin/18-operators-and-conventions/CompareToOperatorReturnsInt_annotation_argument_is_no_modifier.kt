@@ -1,3 +1,4 @@
+//! tests: K18002 annotation-argument-is-no-modifier
 //! tests: K18003 annotation-argument-is-no-modifier
 //! tests: K18004 annotation-argument-is-no-modifier
 //! expect: none

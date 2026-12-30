@@ -342,6 +342,12 @@ fn descriptor<'a>(
 }
 
 fn class_descriptor(name: &str, nullable: bool, returns: bool, out: &mut String) {
+    if let Some((package, simple)) = name.rsplit_once('.')
+        && let Some(arity) = crate::moniker::named_kotlin_function_arity(package, simple)
+    {
+        crate::moniker::kotlin_function_descriptor(arity, out);
+        return;
+    }
     if let Some(simple) = name.strip_prefix("kotlin.") {
         if let Some((letter, boxed)) = crate::moniker::kotlin_primitive(simple) {
             if nullable {
@@ -369,12 +375,6 @@ fn class_descriptor(name: &str, nullable: bool, returns: bool, out: &mut String)
         }
         if simple == "Array" {
             out.push_str("[Ljava/lang/Object;");
-            return;
-        }
-        if let Some(arity) = simple.strip_prefix("Function")
-            && arity.parse::<u8>().is_ok()
-        {
-            let _ = write!(out, "Lkotlin/jvm/functions/Function{arity};");
             return;
         }
     }

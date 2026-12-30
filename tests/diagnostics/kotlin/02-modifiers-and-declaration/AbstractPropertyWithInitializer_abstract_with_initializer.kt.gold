@@ -6,4 +6,4 @@ abstract class Base {
 
 ## Diagnostics
   (count: 1)
-K02015    KAbstractPropertyWithInitializer     An 'abstract' property cannot have an initializer, a delegate, or accessor bodies. Remove them, or drop 'abstract'.  3:5..3:28     "abstract val x: Int = 1"
+K02015    KAbstractPropertyWithInitializer     An 'abstract' property cannot have an initializer or accessor bodies. Remove them, or drop 'abstract'.  3:5..3:28     "abstract val x: Int = 1"

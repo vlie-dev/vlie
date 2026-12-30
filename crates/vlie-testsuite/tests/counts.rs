@@ -66,6 +66,33 @@ fn counted_work_matches_the_expect_file() {
     assert_eq!(off, on, "logging changes counted work");
     let fixture = workspace_root().join("tests/counting");
     expect_test::expect_file![fixture.join("counts.txt")].assert_eq(&off);
+    assert_kotlin_backtracking_is_cheap(&fixture);
+}
+
+/// The Kotlin parser discards less than 5% of its work (REQ-8127), counted as
+/// the events of the speculative parses it takes back against all the events
+/// it emits. A timer would measure the machine as well.
+fn assert_kotlin_backtracking_is_cheap(fixture: &Path) {
+    let mut paths = Vec::new();
+    sources(fixture, &mut paths);
+    paths.retain(|path| path.extension().is_some_and(|e| e == "kt"));
+    let before = vlie_parser::counters::snapshot();
+    for path in &paths {
+        let text = std::fs::read_to_string(path).unwrap();
+        vlie_parser::parse_kotlin(&text, vlie_parser::ParseMode::Full);
+    }
+    let work = vlie_common::counters::delta(&before, &vlie_parser::counters::snapshot());
+    let value = |name: &str| work.iter().find(|c| c.name == name).unwrap().value;
+    let (kept, discarded) = (value("parse_events"), value("events_discarded"));
+    assert!(
+        value("rollbacks") > 0,
+        "no Kotlin source under {} makes the parser backtrack",
+        fixture.display()
+    );
+    assert!(
+        discarded * 20 < discarded + kept,
+        "the Kotlin parser discarded {discarded} events and kept {kept}"
+    );
 }
 
 fn counted_work() -> String {

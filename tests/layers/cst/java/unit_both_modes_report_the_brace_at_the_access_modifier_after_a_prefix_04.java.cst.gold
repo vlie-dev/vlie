@@ -1,0 +1,161 @@
+## Source
+//! cst: both
+class C { void a() { int[] x = {1, 2
+@Override final public int hashCode() {return 1; } }
+
+## CST Full
+SOURCE_FILE
+  CLASS_DECL
+    MODIFIER_LIST
+    CLASS_KW "class"
+    NAME
+      WHITESPACE " "
+      IDENT "C"
+    CLASS_BODY
+      WHITESPACE " "
+      L_BRACE "{"
+      METHOD_DECL
+        MODIFIER_LIST
+        WHITESPACE " "
+        VOID_KW "void"
+        NAME
+          WHITESPACE " "
+          IDENT "a"
+        PARAM_LIST
+          L_PAREN "("
+          R_PAREN ")"
+        BLOCK
+          WHITESPACE " "
+          L_BRACE "{"
+          LOCAL_VAR_DECL
+            ARRAY_TYPE
+              PRIMITIVE_TYPE
+                WHITESPACE " "
+                INT_KW "int"
+              DIMENSIONS
+                L_BRACKET "["
+                R_BRACKET "]"
+            DECLARATOR
+              NAME
+                WHITESPACE " "
+                IDENT "x"
+              WHITESPACE " "
+              EQ "="
+              ARRAY_INIT_EXPR
+                WHITESPACE " "
+                L_BRACE "{"
+                LITERAL_EXPR
+                  INT_LITERAL "1"
+                COMMA ","
+                LITERAL_EXPR
+                  WHITESPACE " "
+                  INT_LITERAL "2"
+      METHOD_DECL
+        MODIFIER_LIST
+          ANNOTATION
+            NEWLINE "\n"
+            AT "@"
+            NAME_REF
+              IDENT "Override"
+          WHITESPACE " "
+          FINAL_KW "final"
+          WHITESPACE " "
+          PUBLIC_KW "public"
+        PRIMITIVE_TYPE
+          WHITESPACE " "
+          INT_KW "int"
+        NAME
+          WHITESPACE " "
+          IDENT "hashCode"
+        PARAM_LIST
+          L_PAREN "("
+          R_PAREN ")"
+        BLOCK
+          WHITESPACE " "
+          L_BRACE "{"
+          RETURN_STMT
+            RETURN_KW "return"
+            LITERAL_EXPR
+              WHITESPACE " "
+              INT_LITERAL "1"
+            SEMICOLON ";"
+          WHITESPACE " "
+          R_BRACE "}"
+      WHITESPACE " "
+      R_BRACE "}"
+
+## CST Full diagnostics (count: 1)
+J01004 JExpectedRBrace 53..59
+
+## CST Diet
+SOURCE_FILE
+  CLASS_DECL
+    MODIFIER_LIST
+    CLASS_KW "class"
+    NAME
+      WHITESPACE " "
+      IDENT "C"
+    CLASS_BODY
+      WHITESPACE " "
+      L_BRACE "{"
+      METHOD_DECL
+        MODIFIER_LIST
+        WHITESPACE " "
+        VOID_KW "void"
+        NAME
+          WHITESPACE " "
+          IDENT "a"
+        PARAM_LIST
+          L_PAREN "("
+          R_PAREN ")"
+        BLOCK_STUB
+          WHITESPACE " "
+          L_BRACE "{"
+          WHITESPACE " "
+          INT_KW "int"
+          L_BRACKET "["
+          R_BRACKET "]"
+          WHITESPACE " "
+          IDENT "x"
+          WHITESPACE " "
+          EQ "="
+          WHITESPACE " "
+          L_BRACE "{"
+          INT_LITERAL "1"
+          COMMA ","
+          WHITESPACE " "
+          INT_LITERAL "2"
+      METHOD_DECL
+        MODIFIER_LIST
+          ANNOTATION
+            NEWLINE "\n"
+            AT "@"
+            NAME_REF
+              IDENT "Override"
+          WHITESPACE " "
+          FINAL_KW "final"
+          WHITESPACE " "
+          PUBLIC_KW "public"
+        PRIMITIVE_TYPE
+          WHITESPACE " "
+          INT_KW "int"
+        NAME
+          WHITESPACE " "
+          IDENT "hashCode"
+        PARAM_LIST
+          L_PAREN "("
+          R_PAREN ")"
+        BLOCK_STUB
+          WHITESPACE " "
+          L_BRACE "{"
+          RETURN_KW "return"
+          WHITESPACE " "
+          INT_LITERAL "1"
+          SEMICOLON ";"
+          WHITESPACE " "
+          R_BRACE "}"
+      WHITESPACE " "
+      R_BRACE "}"
+
+## CST Diet diagnostics (count: 1)
+J01004 JExpectedRBrace 53..59

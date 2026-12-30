@@ -370,12 +370,11 @@ impl<'db> InferencePolicy<'db> for JavaPolicy {
                 else {
                     return true;
                 };
-                // A Java class type has no nullness (JLS 4.1): a bound read
-                // from a `@Nullable` or a not-null declaration names the same
-                // class, so the two are related, or not, as classes.
+                // A Java class type has no nullness at any depth (JLS 4.1,
+                // REQ-5850): strip nested annotations before comparing.
                 let (a, b) = (
-                    a.with_platform_nullability(db),
-                    b.with_platform_nullability(db),
+                    a.with_nullability_stripped(db),
+                    b.with_nullability_stripped(db),
                 );
                 // One class reached through two classpath entries is one
                 // class.
@@ -676,8 +675,8 @@ pub(crate) fn needs_eager_resolution<'db>(
                     .into_iter()
                     .any(|(ga, gb)| {
                         let (ga, gb) = (
-                            ga.with_platform_nullability(db),
-                            gb.with_platform_nullability(db),
+                            ga.with_nullability_stripped(db),
+                            gb.with_nullability_stripped(db),
                         );
                         !(checker.is_subtype(ga, gb) && checker.is_subtype(gb, ga))
                     });
@@ -724,10 +723,13 @@ fn resolve_java<'db>(
         .iter()
         .any(|b| sess.is_ground(db, b.ty) && !matches!(b.ty.kind(db), TypeKind::Never));
     let equalities = preferring_proper(db, sess, &var.bounds.equal);
-    if let Some(eq) = equalities.first()
-        && (sess.is_ground(db, *eq) || !proper_lower)
+    if let Some(&eq) = equalities.first()
+        && (sess.is_ground(db, eq) || !proper_lower)
     {
-        return Resolution::Solved(*eq);
+        if unusable(eq) {
+            return Resolution::Failed;
+        }
+        return Resolution::Solved(eq);
     }
     let mut lowers = preferring_proper(db, sess, &var.bounds.lower);
     // A Java lower bound of the null type, from `() -> null`, or of a body
@@ -787,32 +789,46 @@ fn resolve_java<'db>(
 /// The greatest lower bound of `uppers` (JLS 5.1.10): each bound no other
 /// bound is a subtype of, `Object` dropped beside any other, and an
 /// intersection when more than one remains.
-fn java_glb<'db>(
+pub(crate) fn java_glb<'db>(
     db: &'db dyn Db,
     view: vlie_def::ClassViewKey<'db>,
     uppers: &[Type<'db>],
 ) -> Type<'db> {
+    if uppers.is_empty() {
+        return Type::new_error(db);
+    }
+    // Sort by deterministic structural key so incomparable upper bounds always
+    // yield the same canonical intersection regardless of arrival order
+    // (REQ-2403).
+    let mut keyed: Vec<(String, Type<'db>)> = uppers
+        .iter()
+        .map(|&ty| (super::constraints::canonical_type_key(db, ty), ty))
+        .collect();
+    keyed.sort_by(|a, b| a.0.cmp(&b.0));
+    keyed.dedup_by(|a, b| a.1 == b.1);
+
     // A type variable anywhere in proper bounds is one the inferred code
     // declares, a fixed type there (JLS 18.4): no other bound lies below it
     // through its own bound, and a wildcard such as `Box<?>` is not contained
     // by `Box<E>`, so `glb(Box<?>, Box<E>)` is `Box<E>` and `glb(B, T)` is `T`.
     let mut rigid = rustc_hash::FxHashSet::default();
-    for upper in uppers {
-        collect_type_variable_owners(db, *upper, &mut rigid);
+    for &(_, upper) in &keyed {
+        collect_type_variable_owners(db, upper, &mut rigid);
     }
     let mut checker = SubtypeChecker::with_rigid(db, view, rigid);
     let mut minimal: Vec<Type<'db>> = Vec::new();
-    for &candidate in uppers {
-        if minimal.contains(&candidate) {
-            continue;
-        }
+    for (_, candidate) in keyed {
+        salsa::Database::unwind_if_revision_cancelled(db);
+        let stripped_candidate = candidate.with_nullability_stripped(db);
         if minimal
             .iter()
-            .any(|&kept| checker.is_subtype(kept, candidate))
+            .any(|&kept| checker.is_subtype(kept.with_nullability_stripped(db), stripped_candidate))
         {
             continue;
         }
-        minimal.retain(|&kept| !checker.is_subtype(candidate, kept));
+        minimal.retain(|&kept| {
+            !checker.is_subtype(stripped_candidate, kept.with_nullability_stripped(db))
+        });
         minimal.push(candidate);
     }
     match minimal.as_slice() {
@@ -1128,12 +1144,19 @@ fn project_fresh<'db>(
                     other => other.clone(),
                 })
                 .collect();
+            let outer = outer.map(|o| {
+                if group.iter().any(|g| sess.mentions(db, o, *g)) {
+                    project_fresh(db, sess, o, group, false)
+                } else {
+                    o
+                }
+            });
             Type::new(
                 db,
                 TypeKind::Applied {
                     base: *base,
                     args,
-                    outer: *outer,
+                    outer,
                 },
                 t.nullability(db),
             )
@@ -1153,65 +1176,73 @@ fn project_fresh<'db>(
 }
 
 /// The strongly connected component of each node of the graph whose edges
-/// `depends` lists per node, as a component number per node (Tarjan's
-/// algorithm). Two nodes share a number exactly when each reaches the other.
+/// `depends` lists per node, as a component number per node (iterative Tarjan's
+/// algorithm so deep variable chains cannot overflow the stack). Two nodes
+/// share a number exactly when each reaches the other.
 fn strongly_connected_components(depends: &[Vec<usize>]) -> Vec<usize> {
-    struct Walk<'a> {
-        depends: &'a [Vec<usize>],
-        index: Vec<Option<usize>>,
-        low: Vec<usize>,
-        on_stack: Vec<bool>,
-        stack: Vec<usize>,
-        next_index: usize,
-        component: Vec<usize>,
-        next_component: usize,
-    }
-    impl Walk<'_> {
-        fn visit(&mut self, v: usize) {
-            self.index[v] = Some(self.next_index);
-            self.low[v] = self.next_index;
-            self.next_index += 1;
-            self.stack.push(v);
-            self.on_stack[v] = true;
-            for &w in &self.depends[v] {
-                match self.index[w] {
+    let n = depends.len();
+    let mut index: Vec<Option<usize>> = vec![None; n];
+    let mut low = vec![0usize; n];
+    let mut on_stack = vec![false; n];
+    let mut tarjan_stack = Vec::new();
+    let mut next_index = 0usize;
+    let mut component = vec![0usize; n];
+    let mut next_component = 0usize;
+    let mut call_stack: Vec<(usize, usize)> = Vec::new();
+
+    for start in 0..n {
+        if index[start].is_some() {
+            continue;
+        }
+        index[start] = Some(next_index);
+        low[start] = next_index;
+        next_index += 1;
+        tarjan_stack.push(start);
+        on_stack[start] = true;
+        call_stack.push((start, 0));
+
+        while let Some((v, next_edge)) = call_stack.last_mut() {
+            let v = *v;
+            if *next_edge < depends[v].len() {
+                let w = depends[v][*next_edge];
+                *next_edge += 1;
+                if w >= n {
+                    continue;
+                }
+                match index[w] {
                     None => {
-                        self.visit(w);
-                        self.low[v] = self.low[v].min(self.low[w]);
+                        index[w] = Some(next_index);
+                        low[w] = next_index;
+                        next_index += 1;
+                        tarjan_stack.push(w);
+                        on_stack[w] = true;
+                        call_stack.push((w, 0));
                     }
-                    Some(index) if self.on_stack[w] => self.low[v] = self.low[v].min(index),
+                    Some(w_idx) if on_stack[w] => {
+                        low[v] = low[v].min(w_idx);
+                    }
                     Some(_) => {}
                 }
-            }
-            if Some(self.low[v]) == self.index[v] {
-                while let Some(w) = self.stack.pop() {
-                    self.on_stack[w] = false;
-                    self.component[w] = self.next_component;
-                    if w == v {
-                        break;
+            } else {
+                if Some(low[v]) == index[v] {
+                    while let Some(w) = tarjan_stack.pop() {
+                        on_stack[w] = false;
+                        component[w] = next_component;
+                        if w == v {
+                            break;
+                        }
                     }
+                    next_component += 1;
                 }
-                self.next_component += 1;
+                let finished_low = low[v];
+                call_stack.pop();
+                if let Some(&(parent, _)) = call_stack.last() {
+                    low[parent] = low[parent].min(finished_low);
+                }
             }
         }
     }
-    let n = depends.len();
-    let mut walk = Walk {
-        depends,
-        index: vec![None; n],
-        low: vec![0; n],
-        on_stack: vec![false; n],
-        stack: Vec::new(),
-        next_index: 0,
-        component: vec![0; n],
-        next_component: 0,
-    };
-    for v in 0..n {
-        if walk.index[v].is_none() {
-            walk.visit(v);
-        }
-    }
-    walk.component
+    component
 }
 
 #[cfg(test)]

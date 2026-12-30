@@ -35,8 +35,8 @@ mutate database inputs; request handlers read from snapshots.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-salsa/src/vfs_bridge.rs,
-  crates/vlie-workspace/src/bootstrap.rs]
+- tests: [crates/vlie-workspace/src/bootstrap/apply/tests.rs,
+  crates/vlie-salsa/src/vfs_bridge.rs]
 
 The system MUST NOT create a second `SourceFile` input for a `FileId`
 that already has one; an existing input is updated through its setters.
@@ -49,6 +49,7 @@ that already has one; an existing input is updated through its setters.
 - verification: behavioural
 - tests: [crates/vlie-salsa/src/vfs_bridge.rs,
   crates/vlie-parser/tests/it/edit_durability.rs,
+  crates/vlie-salsa/src/db.rs, crates/vlie-salsa/src/db/rebuild.rs,
   crates/vlie-salsa/tests/it/availability_levels.rs,
   crates/vlie-salsa/tests/it/partial_eq_guard.rs,
   crates/vlie-lsp/src/document/tests.rs]
@@ -76,7 +77,7 @@ lowering, formatting, or cursor lookup.
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [crates/vlie-analysis/src/lib.rs,
+- tests: [crates/vlie-analysis/src/composition.rs,
   crates/vlie-analysis/src/incremental_property.rs]
 
 A change of availability level MUST NOT invalidate any memoized query

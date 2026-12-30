@@ -264,14 +264,16 @@ Each diagnostic condition has one owning stage (`REQ-0515`, `REQ-3407`,
 an analysis pass (`syntax_check_diagnostics` in `vlie-parser`,
 `flow_diagnostics` in `vlie-cfg`, `semantic_diagnostics` /
 `compilation_diagnostics` / `class_file_diagnostics` in
-`vlie-analysis`). A small set of codes emit from two stages and
-deduplicate in `all_diagnostics` (`J06010`, Java version-gate codes, and
-`J90002`/`K90002`). Two more codes have two emitters that check
-different constructs, so they never report the same one: `K04002` comes
-from inference for a use and from the import map for an import
-(`SPC-1550`), and `K21002` comes from flow analysis for a local or a
-parameter and from inference for a property, a Java field, an enum entry
-and the implicit `it` (`SPC-1720`).
+`vlie-analysis`). A small set of codes emit from two stages, and
+`all_diagnostics` keeps the first report of each: `J06010` and the Java
+version-gate codes. `J90002` and `K90002` come from the parser and from
+body lowering, each for the nesting it stops at, and every report is
+kept. Two more codes have two emitters that check different constructs,
+so they never report the same one: `K04002` comes from inference for a
+use and from the import map for an import (`SPC-1550`), and `K21002`
+comes from flow analysis for a local or a parameter and from inference
+for a property, a Java field, an enum entry and the implicit `it`
+(`SPC-1720`).
 
 - Resolution and type failures produce absorbing `ResolvedName::Error`
   and `TypeKind::Error` values so one root cause emits one diagnostic
@@ -295,7 +297,7 @@ and the implicit `it` (`SPC-1720`).
   callers rely on emptiness as a synthetic-expression detection signal.
   Every diagnostic emitter on expressions therefore resolves ranges
   through `InferenceContext::expr_diagnostic_range`, which checks in
-  order: (1) non-empty `expr_range`, (2) `BodySourceMap::report_sites`
+  order: (1) non-empty `expr_range`, (2) `BodySourceMap::report_site`
   (`crates/vlie-hir/src/source_map.rs`, for precise per-construct
   overrides such as enhanced-`for` `next`, try-with-resources `close`,
   and the call or access inside a Kotlin safe call), and (3) a
@@ -303,7 +305,7 @@ and the implicit `it` (`SPC-1720`).
   `LocalRef` -> `binding_range`). This eliminates zero-width diagnostics
   that editors and CLI users cannot see or act on; ancestor fallback
   ranges can be wider than the synthesized call, so constructs needing a
-  tighter anchor register an entry in `BodySourceMap::report_sites`.
+  tighter anchor register an entry in `BodySourceMap::report_site`.
 - Two explicit constructors produce empty ranges where a condition
   genuinely has no source span: `Diagnostic::at_point(kind, offset)` for
   missing tokens and EOF (`REQ-5354`), and
@@ -354,17 +356,19 @@ and the implicit `it` (`SPC-1720`).
   (`REQ-3434`), `"all"` for configurable `vlie_only` diagnostics, and
   declared suppression names and tool forms case-sensitively
   (`REQ-7140`). Kotlin annotations also match `Counterpart::Kotlinc`
-  names ignoring ASCII case (`REQ-3427`), `"all"` for configurable
-  `vlie_only` diagnostics, and declared suppression names and tool forms
-  case-sensitively. `@SuppressLint` matches Vlie codes and declared
-  `AndroidLint` names, and `// noinspection` matches Vlie codes and
-  declared `Vlie` or `AndroidLint` names. These matches require a
-  configurable per-file base level (`REQ-3425`), except that Kotlin
-  `@Suppress` silences invisible-access errors (`K04002`–`K04004`) and
-  `K13005` by their kotlinc names (`SPC-0240`). Same-line and range
-  markers match only configurable `vlie_only` diagnostics, using the
-  owning tool of declared names for foreign markers and the comment
-  vocabulary for `// vlie:ignore` (`SPC-0240`).
+  names ignoring ASCII case (`REQ-3427`), `"warnings"` and `"infos"` for
+  the diagnostics with a kotlinc counterpart at that per-file level,
+  `"all"` for configurable `vlie_only` diagnostics, and declared
+  suppression names and tool forms case-sensitively. `@SuppressLint`
+  matches Vlie codes and declared `AndroidLint` names, and
+  `// noinspection` matches Vlie codes and declared `Vlie` or
+  `AndroidLint` names. These matches require a configurable per-file
+  base level (`REQ-3425`), except that Kotlin `@Suppress` silences
+  invisible-access errors (`K04002`–`K04004`) and `K13005` by their
+  kotlinc names (`SPC-0240`). Same-line and range markers match only
+  configurable `vlie_only` diagnostics, using the owning tool of
+  declared names for foreign markers and the comment vocabulary for
+  `// vlie:ignore` (`SPC-0240`).
 
 ### Corpus coverage tracking
 

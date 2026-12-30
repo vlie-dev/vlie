@@ -151,7 +151,11 @@ this restores the backslashes required by verbatim paths.
   (`ContentHash::UNKNOWN`), `disk_mtime`, and `undecodable` record while
   keeping its `path_interner` and `id_to_path` slots intact.
   Non-overlaid deleted entries (`Vfs::is_deleted`) are excluded from
-  `all_files`, `file_count`, and `snapshot_for_scanner`.
+  `all_files`, `file_count`, and `snapshot_for_scanner`. The ordered
+  live-path index in `Vfs` supports exact and component subtree
+  selection via `files_at_or_under`, yielding each physical file once
+  without walking unrelated members. It excludes tombstones without
+  overlays and includes files restored by an overlay or disk reload.
   `Vfs::notify_disk_change` emits a `ChangeEvent::Disk` without mutating
   VFS deletion state; deletion state transitions and duplicate-deletion
   deduplication occur at a single boundary
@@ -379,12 +383,15 @@ flowchart LR
   `events_deduplicated` and one `events_applied`. `coalesce` keeps one
   event per path, in first-arrival order, with the last kind winning,
   except that a `Created` followed by a `Modified` stays `Created`.
-  `spawn_disk_batcher` runs the same batching on a `vlie-disk-batcher`
-  thread for a consumer without a pipeline, such as the language server,
-  hands each closed batch on coalesced, and returns without emitting a
-  partial batch when every sender is gone.
-  `ChangePipeline::with_debouncer` accepts a custom `Debouncer`, and
-  `ChangePipeline::new` uses `Debouncer::with_defaults`.
+  `CoalescedEvents` maintains the path index and first-arrival order
+  across incoming reports, so buffered insertion uses an expected
+  constant-time lookup by path. `spawn_disk_batcher` runs the same
+  batching on a `vlie-disk-batcher` thread for a consumer without a
+  pipeline, such as the language server, hands each closed batch on
+  coalesced, and returns without emitting a partial batch when every
+  sender is gone. `ChangePipeline::with_debouncer` accepts a custom
+  `Debouncer`, and `ChangePipeline::new` uses
+  `Debouncer::with_defaults`.
 - **Native watcher (`crates/vlie-vfs/src/watcher.rs`)**: Uses
   `notify::RecommendedWatcher` and switches to `PollWatcher` (2 s
   interval) if the platform watcher fails to initialize or exhausts OS
@@ -540,12 +547,14 @@ excluded files do not leak into Salsa as false diagnostics:
   `SourceFile` or updates the registered input in place (`REQ-1032`).
   `Modify` updates the existing input for the file and each affected
   compilation view. Both operations apply the change's durability to
-  each field they write. A modification that raises the recorded
-  durability rewrites every field at that durability (`REQ-1033`,
-  `SPC-0110`). `Delete` empties the content, resets its hash, and clears
-  the undecodable record, reparse base, persisted reader, and shared
-  artifact handle before removing the `FileId` from the lookup map
-  (`REQ-1097`).
+  each field they write and track the conservative minimum durability
+  across the file's fields: writing `raw_undecodable` at a lower
+  durability lowers the recorded tier, and a `Create` (for a held file)
+  or `Modify` that raises the recorded tier rewrites every field at that
+  durability (`REQ-1033`, `SPC-0110`). `Delete` empties the content,
+  resets its hash, and clears the undecodable record, reparse base,
+  persisted reader, and shared artifact handle before removing the
+  `FileId` from the lookup map (`REQ-1097`).
 - **Classification by membership
   (`apply_disk_changes(db, vfs, changes)`)**: Each change is classified
   by whether the file is a member of the workspace, listed in
@@ -734,18 +743,20 @@ excluded files do not leak into Salsa as false diagnostics:
   `workspace/didChangeWatchedFiles` and
   `workspace/did{Create,Rename,Delete}Files`, dynamically registers
   client file watchers (with LSP 3.18 relative patterns when supported)
-  over sources, build files, the other sync inputs (`*.gradle`,
-  `*.versions.toml`, `gradle.properties`, `gradle-wrapper.properties`,
-  `maven.config`, `extensions.xml`), `.vlie/project.json`, `.vlie.toml`,
-  and configured `[lint].baseline` files, and falls back to
-  `NativeWatcher::forwarding` (watching the deepest existing ancestor
-  when a configured baseline's parent directory does not yet exist) when
-  the client lacks watched-file registration. The watcher, or the
-  client's registration, starts before indexing walks the folders and
-  the main loop buffers what it reports while the source scan is in
-  flight, then replays it once the scan is applied (`REQ-8633`). In both
-  modes, once indexing ends, `watch::indexed` spawns `BackgroundScanner`
-  over `vlie_workspace::discover_sources` of the workspace folders and
+  over sources, the inputs a sync reads (`BuildInputs::name_patterns`,
+  `SPC-0160`), `.vlie/project.json`, `.vlie.toml`, and configured
+  `[lint].baseline` files. `NativeWatcher::forwarding` starts before
+  indexing walks the folders and runs until the client acknowledges
+  current coverage. It watches the deepest existing ancestor of a
+  configured baseline whose parent directory does not yet exist. It
+  remains active if the client lacks registration support, refuses a
+  request, or leaves one unanswered. The main loop buffers reports while
+  the source scan is in flight, then replays them once the scan is
+  applied (`REQ-8633`). A lost-event indication or completed handoff
+  requests complete recovery, including rereading external configuration
+  and build inputs alongside source rescans (`SPC-0266`). In both modes,
+  once indexing ends, `watch::indexed` spawns `BackgroundScanner` over
+  `vlie_workspace::discover_sources` of the workspace folders and
   answers its snapshot requests on the main loop (`REQ-1095`,
   `REQ-8259`). Native watcher and scanner events share one `DiskSender`,
   batched by `spawn_disk_batcher` under the server's `Debouncer`
@@ -767,23 +778,29 @@ excluded files do not leak into Salsa as false diagnostics:
   job that makes a `DiskStage` of every directory still waiting, with
   the VFS's `DiskReader`, and applies the latest job's stage with
   `Vfs::apply_disk_stage` when it ends, and only while the watch
-  generation it began under is current. A request the editor sends
-  meanwhile, such as `textDocument/didChange`, is handled at once; the
+  generation it began under is current. An editor notification such as
+  `textDocument/didChange` is handled while the walk is in flight; the
   stage then leaves a file an editor opened since with its editor text,
   and leaves each path a later report settled on the main loop as that
-  report read it (`DiskStage::leave`). A batch that needs reconciliation
-  places its arrivals at once with `place_arrivals`, so a file a file
-  operation reports is in every result computed afterwards (`REQ-9868`),
-  adds them to `ServerState::membership` and starts a `"membership"`
-  disk job, which makes a `Discovery` of the folders off the main loop;
-  a later batch's job supersedes it, and the main loop applies only the
-  latest job's result, and only while the watch generation it began
-  under is current, through `reconcile_membership` with every waiting
-  arrival. For a finite command, the worker verifies known disk files
-  and discovers membership or copy identity changes off the main loop.
-  The writer validates the resulting report against its current revision
-  and reconciles it before analysis. Every applied discovery replaces
-  the source layout with the merged layouts in workspace folder order,
+  report read it (`DiskStage::leave`). A directory walk records read
+  failures other than confirmed absence and does not infer deletions
+  from an incomplete walk. Settled paths are indexed by path, and a file
+  is left out if it or an ancestor is in that set. When an editor file
+  operation needs a directory walk, its whole notification waits for the
+  stage, including the deletion half of a rename. Later reports coalesce
+  into the pending batch, and requests wait for its application before
+  preparing work (`REQ-9868`). A batch that needs reconciliation places
+  its arrivals at once with `place_arrivals`, adds them to
+  `ServerState::membership` and starts a `"membership"` disk job, which
+  makes a `Discovery` of the folders off the main loop; a later batch's
+  job supersedes it, and the main loop applies only the latest job's
+  result, and only while the watch generation it began under is current,
+  through `reconcile_membership` with every waiting arrival. For a
+  finite command, the worker verifies known disk files and discovers
+  membership or copy identity changes off the main loop. The writer
+  validates the resulting report against its current revision and
+  reconciles it before analysis. Every applied discovery replaces the
+  source layout with the merged layouts in workspace folder order,
   including its unread paths. Read failures other than confirmed absence
   produce a command error naming the path. Open overlays remain
   authoritative for that refresh. The files that reconciliation leaves
@@ -813,11 +830,12 @@ and takes no lock.
 - **Build files**: Gradle scripts, and the inputs whose digests a sync
   records (`SPC-0160`): those known by place and name (`is_build_input`,
   which includes `.vlie.toml` and every file of a `buildSrc` outside its
-  output directories) and those that a settings script, build script or
-  POM of either tree names (`referenced_build_inputs`: declared version
-  catalogs, applied scripts, parent POMs inside the root and configured
-  Gradle init scripts). Finding them reads those scripts, POMs and
-  workspace settings.
+  output directories) and those that a settings script, build script,
+  POM, `maven.config` or `.bazelrc` of either tree names
+  (`referenced_build_inputs`: declared version catalogs, applied
+  scripts, parent and module POMs, Maven settings files and imported
+  Bazel options inside the root, and configured Gradle init scripts).
+  Finding them reads those files and workspace settings.
 - **Candidates**: the paths the readable Git indexes track, the files a
   parallel walk of each root finds under the ignore rules, the named
   build inputs, and `listed`, the files the caller holds for `base`,
@@ -863,23 +881,28 @@ interns immutable source artifacts across sibling worktrees of one
 repository. The interner is partitioned by `(TenantId, RepoGroupId)` and
 keyed by `(ContentHash, Language)` to one `InternedFile` holding
 `Arc<str>` decoded text and lock-free lazy slots for `Arc<ItemTree>` and
-`Arc<WordFilter>` (`REQ-6223`). The table holds `Weak<InternedFile>`
-values; each loaded session retains one strong reference per distinct
-key in a `SessionRetention` and tracks distinct-session refcounts so
-dropping a session releases entries referenced only by it and
-`ContentInterner::prune` removes dead table slots.
+`Arc<WordFilter>` (`REQ-6223`). The Java module descriptor entry point
+has its own item-tree slot since a file named `module-info.java` and an
+ordinary compilation unit can parse identical text differently. The
+table holds `Weak<InternedFile>` values; each loaded session retains one
+strong reference per distinct key in a `SessionRetention` and tracks
+distinct-session refcounts so dropping a session releases entries
+referenced only by it and `ContentInterner::prune` removes dead table
+slots.
 
 Each `SourceFile` carries an optional `SharedContent` handle checked
 against `(content_hash, language)` on every read.
 `unversioned_item_tree`, `file_top_levels`, `indexed_file_types`,
 `file_word_filter`, and `may_spell` read and populate matching in-memory
-shared slots before consulting the workspace store or parsing. When an
-interned `ItemTree` already matches the target `FileId` and, for Java
-compact source files, the file stem, it is returned without cloning;
-otherwise it is adopted without reparsing. `apply_vfs_changes` clears
-`SourceFile::shared` on deletions and content or language edits so an
-edit in one worktree never reads or mutates another worktree's
-artifacts.
+shared slots before consulting the workspace store or parsing. The
+item-tree slot and its presence checks use the same Java module path
+predicate as the parser. An ordinary interned `ItemTree` with the target
+`FileId` is returned without cloning. For Java compact source files both
+stores retain the unnamed implicit class. The reader supplies its file
+stem and computes the resulting qualified implicit permits without
+reparsing. `apply_vfs_changes` clears `SourceFile::shared` on deletions
+and content or language edits so an edit in one worktree never reads or
+mutates another worktree's artifacts.
 
 `vlie_workspace::attach_sibling_workspace` and its split off-main-loop
 pair `prepare_sibling_attach` / `apply_prepared_attach`

@@ -1069,7 +1069,9 @@ completion auto-import, `AddImport`, `RemoveImport`, `OrganizeImports`,
 
 - **Ordering and idempotency**: `ImportBlock` delegates import
   comparison, section grouping, and statement rendering to
-  `vlie_formatter::imports::ImportLayout` (`SPC-0340`). By default, Java
+  `vlie_formatter::imports::ImportLayout` (`SPC-0340`). A single import
+  insertion uses that rendered statement and section directly. The
+  transaction validates the resulting source syntax. By default, Java
   places `ImportGroup::Module` first, followed by `ImportGroup::Type`
   (single-type and on-demand) and `ImportGroup::Static`, sorted by path
   within each group and separated by a blank line;

@@ -39,7 +39,10 @@ fn deeply_nested_java_capture_is_reported_on_the_default_stack() {
                 WalkStep::Enter(node) => {
                     level += u32::from(node.as_expr().is_some());
                     if let Some(expr) = node.as_expr()
-                        && body.source_map.expr_range(expr) == range
+                        && body
+                            .source_map
+                            .expr_range_at(expr, vlie_hir::body_base_offset(db.db(), function))
+                            == range
                     {
                         assert!(level > depth::MAX_DEPTH);
                         reached = true;
@@ -116,7 +119,8 @@ fn nested_assignment_beyond_the_hir_depth_budget() {
         .stack_size(depth::stack_size())
         .spawn(move || {
             let (db, file) = TestDb::single_java(source);
-            let body = function_body(db.db(), java_function(&db, file));
+            let function = java_function(&db, file);
+            let body = function_body(db.db(), function);
             let mut hir = body.body.clone();
             let (lambda, mut inner) = hir
                 .exprs
@@ -144,7 +148,13 @@ fn nested_assignment_beyond_the_hir_depth_budget() {
             };
             *inner_body = inner;
             let graph = cfg(&hir, &body.scopes, &Default::default(), &Default::default());
-            check_nested_graph(source, &body, &graph, nesting);
+            check_nested_graph(
+                source,
+                &body,
+                &graph,
+                nesting,
+                vlie_hir::body_base_offset(db.db(), function),
+            );
         })
         .expect("spawn CFG preparation thread")
         .join()
@@ -176,7 +186,13 @@ fn check_nested_assignment(
                 let graph = FlowBody::prepare(db.db(), function)
                     .expect("f has a body")
                     .graph();
-                check_nested_graph(source, &body, &graph, nesting);
+                check_nested_graph(
+                    source,
+                    &body,
+                    &graph,
+                    nesting,
+                    vlie_hir::body_base_offset(db.db(), function),
+                );
             })
             .expect("spawn CFG preparation thread")
             .join()
@@ -189,6 +205,7 @@ fn check_nested_graph<'db>(
     body: &BodyWithSourceMap<'db>,
     graph: &Cfg<'db>,
     nesting: usize,
+    body_base: TextSize,
 ) {
     let mut leaf = graph;
     for _ in 0..nesting {
@@ -204,7 +221,7 @@ fn check_nested_graph<'db>(
                     .iter()
                     .map(|error| {
                         assert_eq!(body.body.bindings[error.binding].name, "missing");
-                        body.source_map.expr_range(error.use_expr)
+                        body.source_map.expr_range_at(error.use_expr, body_base)
                     })
                     .collect();
                 let expected: Vec<_> = source

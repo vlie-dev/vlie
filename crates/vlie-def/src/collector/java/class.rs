@@ -6,6 +6,7 @@
 use std::sync::Arc;
 
 use rowan::NodeOrToken;
+use rustc_hash::FxHashSet;
 use vlie_common::{Language, SyntaxKind};
 use vlie_parser::AstNode;
 use vlie_parser::SyntaxNode;
@@ -280,11 +281,21 @@ pub(super) fn synthesize_record_members(
     // without synthesizing it here `r.fieldName` (legal from anywhere private
     // access is legal — a nest-mate, most often the enclosing test class)
     // resolves to nothing and reports J06006, while `r.fieldName()` works.
+    let mut fields = FxHashSet::default();
+    let mut accessors = FxHashSet::default();
+    for member in members.iter() {
+        match member {
+            MemberItem::Field(field) => {
+                fields.insert(field.name.clone());
+            }
+            MemberItem::Method(method) if method.params.is_empty() => {
+                accessors.insert(method.name.clone());
+            }
+            _ => {}
+        }
+    }
     for component in record_components {
-        let has_field = members
-            .iter()
-            .any(|m| matches!(m, MemberItem::Field(f) if f.name == component.name));
-        if has_field {
+        if !fields.insert(component.name.clone()) {
             continue;
         }
         members.push(MemberItem::Field(FieldItem {
@@ -299,10 +310,7 @@ pub(super) fn synthesize_record_members(
     }
 
     for component in record_components {
-        let has_accessor = members.iter().any(|m| {
-            matches!(m, MemberItem::Method(f) if f.name == component.name && f.params.is_empty())
-        });
-        if has_accessor {
+        if !accessors.insert(component.name.clone()) {
             continue;
         }
         // JLS 8.10.3: the implicit accessor is `public`, whatever the
@@ -689,63 +697,59 @@ pub(crate) fn collect_fields(
         .map(types::java_type_ref)
         .unwrap_or(TypeRef::Error);
 
-    let Some(type_end) = type_node.map(|n| n.text_range().end()) else {
-        return Vec::new();
-    };
-
-    // Each field's name, its declarator, whose `[]` pairs after the name
-    // (`int a, b[];`) make its type an array (JLS 10.2), and whether the
-    // declarator has an initializer.
-    let mut field_names: Vec<(Name, Option<SyntaxNode>, bool)> = Vec::new();
-
-    for child in node.children_with_tokens() {
-        match child {
-            // First declarator: its name is a bare IDENT token after the type.
-            NodeOrToken::Token(t)
-                if t.kind() == SyntaxKind::IDENT && t.text_range().start() >= type_end =>
-            {
-                field_names.push((Name::new(t.text()), None, false));
-            }
-            // Each declarator wraps its name in a NAME node inside a DECLARATOR (the bare-IDENT
-            // scan above is a legacy fallback). Without this, fields never enter the symbol
-            // table and references to them fail to resolve.
-            NodeOrToken::Node(n) if n.kind() == SyntaxKind::DECLARATOR => {
-                let name_scope = n
-                    .children()
-                    .find(|c| c.kind() == SyntaxKind::NAME)
-                    .unwrap_or_else(|| n.clone());
-                if let Some(name) = name_scope.children_with_tokens().find_map(|it| match it {
-                    NodeOrToken::Token(t) if t.kind() == SyntaxKind::IDENT => Some(t),
-                    _ => None,
-                }) {
-                    let has_initializer =
-                        n.children_with_tokens().any(|e| e.kind() == SyntaxKind::EQ);
-                    field_names.push((Name::new(name.text()), Some(n), has_initializer));
-                }
-            }
-            _ => {}
-        }
-    }
-
-    if field_names.is_empty() {
-        return Vec::new();
-    }
-
-    field_names
-        .into_iter()
+    field_declarators(node)
         .map(|(name, declarator, has_initializer)| FieldItem {
             ast_id: col.alloc_id(),
             name,
             visibility,
             modifiers,
-            type_ref: match &declarator {
-                Some(node) => types::java_trailing_dimensions(type_ref.clone(), node),
+            type_ref: match declarator {
+                Some(node) => types::java_trailing_dimensions(type_ref.clone(), &node),
                 None => type_ref.clone(),
             },
             annotations: annotations.clone(),
             has_initializer,
         })
         .collect()
+}
+
+/// Each named variable in a Java field declaration, with its declarator and
+/// initializer flag. The declaration-node walk counts this same sequence,
+/// including on recovery nodes with missing types or names.
+pub(crate) fn field_declarators(
+    node: &SyntaxNode,
+) -> impl Iterator<Item = (Name, Option<SyntaxNode>, bool)> {
+    let type_end = node
+        .children()
+        .find(|c| is_java_type(c.kind()))
+        .map(|n| n.text_range().end());
+
+    node.children_with_tokens().filter_map(move |child| {
+        let type_end = type_end?;
+        match child {
+            // First declarator: its name is a bare IDENT token after the type.
+            NodeOrToken::Token(t)
+                if t.kind() == SyntaxKind::IDENT && t.text_range().start() >= type_end =>
+            {
+                Some((Name::new(t.text()), None, false))
+            }
+            // Each declarator wraps its name in a NAME node. It can write
+            // trailing array dimensions and an initializer of its own.
+            NodeOrToken::Node(n) if n.kind() == SyntaxKind::DECLARATOR => {
+                let name_scope = n
+                    .children()
+                    .find(|c| c.kind() == SyntaxKind::NAME)
+                    .unwrap_or_else(|| n.clone());
+                let name = name_scope.children_with_tokens().find_map(|it| match it {
+                    NodeOrToken::Token(t) if t.kind() == SyntaxKind::IDENT => Some(t),
+                    _ => None,
+                })?;
+                let has_initializer = n.children_with_tokens().any(|e| e.kind() == SyntaxKind::EQ);
+                Some((Name::new(name.text()), Some(n), has_initializer))
+            }
+            _ => None,
+        }
+    })
 }
 
 pub(crate) fn collect_constructor(

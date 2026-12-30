@@ -898,8 +898,7 @@ fn source_ranged_unreachable(bwsm: &BodyWithSourceMap<'_>) -> usize {
         .iter()
         .filter(|e| {
             bwsm.source_map
-                .expr_map_back
-                .get(**e)
+                .expr_source(**e)
                 .and_then(|p| p.as_ref())
                 .is_some()
         })

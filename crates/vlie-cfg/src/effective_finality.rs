@@ -58,7 +58,9 @@ pub(crate) fn inner_class_uses<'db>(
                 uses.push(CapturedUse {
                     binding: *binding,
                     is_write: written.contains(&expr),
-                    range: expr_range(&method_body.source_map, expr),
+                    range: expr_range(&method_body.source_map, expr).and_then(|range| {
+                        Some(range + vlie_hir::body_offset_in_ancestor(db, method, func)?)
+                    }),
                     creation,
                 });
             }
@@ -75,7 +77,7 @@ fn declared_classes<'db>(bwsm: &BodyWithSourceMap<'db>) -> Vec<(InnerClass, Opti
         let creation = anon
             .declaration_site
             .as_ref()
-            .and_then(|ptr| bwsm.source_map.expr_map.get(ptr).copied());
+            .and_then(|ptr| bwsm.source_map.expr_for_source(ptr).copied());
         classes.push((InnerClass::Anonymous(i), creation));
     }
     for (i, local) in (0..).zip(bwsm.body.local_classes.iter()) {
@@ -96,7 +98,7 @@ fn declared_classes<'db>(bwsm: &BodyWithSourceMap<'db>) -> Vec<(InnerClass, Opti
                 .and_then(|anon| anon.declaration_site.clone()),
             None => Some(root.declaration_site.clone()),
         };
-        let declaration = site.and_then(|s| bwsm.source_map.expr_map.get(&s).copied());
+        let declaration = site.and_then(|s| bwsm.source_map.expr_for_source(&s).copied());
         classes.push((InnerClass::Local(i), declaration));
     }
     classes

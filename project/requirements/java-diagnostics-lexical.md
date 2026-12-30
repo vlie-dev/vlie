@@ -1,7 +1,7 @@
 ---
 artifact: requirements
 topic: java-diagnostics-lexical
-revised: 2026-12-19
+revised: 2026-12-29
 ---
 
 # Java Diagnostics Lexical requirements
@@ -43,7 +43,8 @@ outside a literal, the lexer MUST report J00002 IllegalChar.
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/diagnostics/java/00-lexical/IllegalNonAsciiDigit_non_ascii_digit_after_ascii_digit.java]
+  [tests/diagnostics/java/00-lexical/IllegalNonAsciiDigit_every_part.java,
+  tests/diagnostics/java/00-lexical/IllegalNonAsciiDigit_non_ascii_digit_after_ascii_digit.java]
 
 When a numeric literal contains a Unicode decimal digit (`Nd`) that is
 not ASCII `0`-`9`, the lexer MUST report J00003 IllegalNonAsciiDigit.
@@ -202,16 +203,19 @@ character, the lexer MUST report J00017 MalformedFpLit.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-29
 - verification: behavioural
 - tests:
-  [tests/diagnostics/java/00-lexical/NumericUnderscoreSequence_underscore_after_prefix.java,
+  [tests/diagnostics/java/00-lexical/NumericUnderscoreSequence_floating.java,
+  tests/diagnostics/java/00-lexical/NumericUnderscoreSequence_floating_negative.java,
+  tests/diagnostics/java/00-lexical/NumericUnderscoreSequence_underscore_after_prefix.java,
   tests/diagnostics/java/00-lexical/NumericUnderscoreSequence_run_of_underscores_between_digits.java,
   tests/diagnostics/java/00-lexical/NumericUnderscoreSequence_trailing_underscore_in_hex.java]
 
-When a numeric literal has a leading or trailing underscore, an
-underscore not flanked by ASCII digits on both sides, or two consecutive
-underscores, the lexer MUST report J00014 NumericUnderscoreSequence.
+When a numeric literal has a leading or trailing underscore, or a run of
+underscores not flanked by digits on both sides, in its whole digits,
+its fraction or its exponent, the lexer MUST report J00014
+NumericUnderscoreSequence.
 
 ## REQ-4055
 
@@ -304,7 +308,9 @@ the lexer MUST report J00019 IllegalTextBlockOpen.
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/diagnostics/java/00-lexical/HexFloatWithoutExponent_hex_fraction_without_exponent.java]
+  [tests/diagnostics/java/00-lexical/HexFloatWithoutExponent_suffix_letter.java,
+  tests/diagnostics/java/00-lexical/HexFloatWithoutExponent_letter_digits_negative.java,
+  tests/diagnostics/java/00-lexical/HexFloatWithoutExponent_hex_fraction_without_exponent.java]
 
 When a hexadecimal literal has a `.` after its hex digits and no `p` or
 `P` binary exponent, the lexer MUST report J00021

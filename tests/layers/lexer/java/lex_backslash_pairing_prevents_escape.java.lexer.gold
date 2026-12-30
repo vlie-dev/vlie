@@ -6,3 +6,7 @@ ERROR                        1  "\"
 ERROR                        1  "\"
 IDENT                        5  "u0041"
 NEWLINE                      1  "\n"
+
+## Lexer diagnostics
+J00001 JUnexpectedChar 0..1
+J00001 JUnexpectedChar 1..2

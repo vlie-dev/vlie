@@ -30,7 +30,7 @@ pub(super) struct ModuleRef<'a> {
     pub(super) name: &'a SmolStr,
     /// Its `exports`; `None` for an automatic module, which exports every
     /// package.
-    exports: Option<&'a [PackageDir]>,
+    pub(super) exports: Option<&'a [PackageDir]>,
     pub(super) kind: ModuleKind,
 }
 
@@ -77,7 +77,7 @@ pub(super) fn jdk_owner<'a>(graph: &'a ModuleGraph, package: &str) -> Option<Mod
 
 /// The module named `name` of the workspace, the JDK, or the module path,
 /// in that order.
-fn module_named<'a>(
+pub(super) fn module_named<'a>(
     graph: &'a ModuleGraph,
     path: &'a ModulePath,
     name: &str,
@@ -89,6 +89,16 @@ fn module_named<'a>(
             kind: ModuleKind::Workspace,
         });
     }
+    external_module_named(graph, path, name)
+}
+
+/// The external descriptor selected for a module name. A workspace module
+/// that the unnamed compilation reads must have a module-path entry.
+pub(super) fn external_module_named<'a>(
+    graph: &'a ModuleGraph,
+    path: &'a ModulePath,
+    name: &str,
+) -> Option<ModuleRef<'a>> {
     if let Some(jdk) = graph.jdk_module(name) {
         return Some(ModuleRef {
             name: &jdk.name,

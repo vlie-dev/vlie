@@ -4,6 +4,7 @@
 //! File-operation edit builders for `didCreateFiles`, `willCreateFiles`, and
 //! `willRenameFiles`.
 
+use std::collections::BTreeMap;
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
@@ -11,10 +12,12 @@ use gen_lsp_types::{
     ApplyWorkspaceEditParams, ApplyWorkspaceEditRequest, CreateFilesParams, RenameFilesParams, Uri,
     WorkspaceEdit,
 };
-use rustc_hash::FxHashSet;
+use rustc_hash::{FxHashMap, FxHashSet};
 use serde_json::json;
+use vlie_common::{JavaVersion, Language};
+use vlie_service::file_moves::{PackageName, java_class_name};
 use vlie_service::formatting::ImportLayout;
-use vlie_vfs::Vfs;
+use vlie_vfs::{FileLanguage, Vfs};
 
 use crate::server::ServerState;
 use crate::uri;
@@ -26,13 +29,14 @@ const MAX_IN_FLIGHT: usize = 1024;
 #[derive(Debug, Default)]
 pub(crate) struct FileOpsGuard {
     will_create_in_flight: FxHashSet<PathBuf>,
-    did_create_in_flight: FxHashSet<PathBuf>,
+    did_create_in_flight: FxHashMap<PathBuf, u64>,
+    next_seed: u64,
 }
 
 impl FileOpsGuard {
     fn begin_will_create(&mut self, canonical: PathBuf) -> bool {
         if self.will_create_in_flight.len() >= MAX_IN_FLIGHT {
-            self.will_create_in_flight.clear();
+            return false;
         }
         self.will_create_in_flight.insert(canonical)
     }
@@ -41,35 +45,48 @@ impl FileOpsGuard {
         self.will_create_in_flight.remove(canonical)
     }
 
-    fn begin_did_create(&mut self, canonical: PathBuf) -> bool {
-        if self.did_create_in_flight.len() >= MAX_IN_FLIGHT {
-            self.did_create_in_flight.clear();
+    fn begin_did_create(&mut self, canonical: PathBuf) -> Option<u64> {
+        if self.did_create_in_flight.len() >= MAX_IN_FLIGHT
+            || self.did_create_in_flight.contains_key(&canonical)
+        {
+            return None;
         }
-        self.did_create_in_flight.insert(canonical)
+        self.next_seed += 1;
+        self.did_create_in_flight.insert(canonical, self.next_seed);
+        Some(self.next_seed)
     }
 
-    pub(super) fn finish_did_create(&mut self, paths: &[PathBuf]) {
-        for path in paths {
-            self.did_create_in_flight.remove(path);
+    pub(super) fn finish_did_create(&mut self, seeds: &[(PathBuf, u64)]) {
+        for (path, generation) in seeds {
+            if self.did_create_in_flight.get(path) == Some(generation) {
+                self.did_create_in_flight.remove(path);
+            }
         }
     }
 
     pub(super) fn clear_deleted(&mut self, canonical: &Path) {
-        self.will_create_in_flight.remove(canonical);
-        self.did_create_in_flight.remove(canonical);
+        self.will_create_in_flight
+            .retain(|path| !path.starts_with(canonical));
+        self.did_create_in_flight
+            .retain(|path, _| !path.starts_with(canonical));
     }
 }
 
 /// Internal event emitted when a `workspace/applyEdit` request seeding newly
 /// created files has finished.
-pub(super) struct SeedFinished(pub(super) Vec<PathBuf>);
+pub(super) struct SeedFinished(pub(super) Vec<(PathBuf, u64)>);
 
 /// The package a source file at `path` belongs to, from the deepest source
 /// root that holds it, canonicalizing both the candidate roots and `path` so
 /// symlinked workspace folders, Windows 8.3 short paths, verbatim prefixes,
 /// and differing drive-letter cases all resolve consistently.
-pub fn package_of(source_roots: &[PathBuf], path: &Path) -> Option<String> {
+fn checked_package_of(
+    source_roots: &[PathBuf],
+    path: &Path,
+    release: JavaVersion,
+) -> Option<PackageName> {
     let canonical_path = Vfs::canonical_path(path);
+    let language = source_language(path)?;
     if let Some((_, root)) = source_roots
         .iter()
         .filter_map(|root| {
@@ -80,41 +97,94 @@ pub fn package_of(source_roots: &[PathBuf], path: &Path) -> Option<String> {
         })
         .max_by_key(|(depth, _)| *depth)
     {
-        return package_under(&root, &canonical_path);
+        return package_under(&root, &canonical_path, language, release);
     }
     let root = source_roots
         .iter()
         .filter(|root| path.starts_with(root))
         .max_by_key(|root| root.components().count())?;
-    package_under(root, path)
+    package_under(root, path, language, release)
 }
 
-fn package_under(root: &Path, path: &Path) -> Option<String> {
+/// The semantic package of a path under the deepest source root, using
+/// the default supported language level when no compilation is supplied.
+pub fn package_of(source_roots: &[PathBuf], path: &Path) -> Option<String> {
+    checked_package_of(source_roots, path, JavaVersion::LATEST).map(|name| name.raw().to_owned())
+}
+
+fn source_language(path: &Path) -> Option<Language> {
+    match FileLanguage::from_path(path) {
+        FileLanguage::Java => Some(Language::Java),
+        FileLanguage::Kotlin => Some(Language::Kotlin),
+        FileLanguage::KotlinScript => Some(Language::KotlinScript),
+        _ => None,
+    }
+}
+
+fn package_under(
+    root: &Path,
+    path: &Path,
+    language: Language,
+    release: JavaVersion,
+) -> Option<PackageName> {
     let relative = path.parent()?.strip_prefix(root).ok()?;
-    let segments: Vec<String> = relative
+    let segments = relative
         .components()
-        .map(|c| c.as_os_str().to_string_lossy().into_owned())
-        .collect();
-    let valid = segments.iter().all(|s| {
-        let mut chars = s.chars();
-        chars.next().is_some_and(|c| c.is_alphabetic() || c == '_')
-            && chars.all(|c| c.is_alphanumeric() || c == '_')
-    });
-    valid.then(|| segments.join("."))
+        .map(|c| c.as_os_str().to_str())
+        .collect::<Option<Vec<_>>>()?;
+    PackageName::from_segments(&segments, language, release)
 }
 
-/// The text a new source file at `path` starts with (REQ-9867): its package
+/// The package and language levels of each owning compilation must agree
+/// on one physical source spelling. An unclaimed path uses the deepest
+/// indexed root and current workspace default.
+fn destination_package(
+    state: &ServerState,
+    path: &Path,
+) -> Option<(PackageName, Vec<JavaVersion>)> {
+    let db = &state.workspace.db;
+    let default = db
+        .language_versions()
+        .map(|v| v.default(db))
+        .unwrap_or_default();
+    let targets =
+        state
+            .workspace
+            .layout
+            .source_targets_at(path, FileLanguage::from_path(path), default);
+    let language = source_language(path)?;
+    if targets.is_empty() {
+        let package = checked_package_of(&state.workspace.source_roots, path, default.java)?;
+        return Some((package, vec![default.java]));
+    }
+    let mut packages = targets.into_iter().map(|(root, versions)| {
+        let package = package_under(root, path, language, versions.java)?;
+        Some((package, versions.java))
+    });
+    let (mut package, release) = packages.next()??;
+    let mut releases = vec![release];
+    for next in packages {
+        let (other, release) = next?;
+        if !package.merge(&other) {
+            return None;
+        }
+        releases.push(release);
+    }
+    Some((package, releases))
+}
+
+/// The text a new source file at the path starts with (REQ-9867): its package
 /// declaration and, for Java, a class named after the file.
-pub fn new_file_text(source_roots: &[PathBuf], path: &Path) -> Option<String> {
-    let package = package_of(source_roots, path);
+fn starting_text(path: &Path, package: &PackageName, releases: &[JavaVersion]) -> Option<String> {
+    let package = package.spelling();
     let stem = path.file_stem()?.to_str()?;
     let mut text = String::new();
     match path.extension().and_then(|e| e.to_str()) {
         Some("java") => {
-            // A file named for no legal class gets no class, so it still
-            // parses; the user names the class.
-            let class = vlie_service::rename::is_identifier(stem, vlie_common::Language::Java);
-            if let Some(package) = package.filter(|p| !p.is_empty()) {
+            let class = releases
+                .iter()
+                .all(|&release| java_class_name(stem, release));
+            if !package.is_empty() {
                 let _ = writeln!(text, "package {package};");
                 if class {
                     text.push('\n');
@@ -125,7 +195,9 @@ pub fn new_file_text(source_roots: &[PathBuf], path: &Path) -> Option<String> {
             }
         }
         Some("kt") => {
-            let package = package.filter(|p| !p.is_empty())?;
+            if package.is_empty() {
+                return None;
+            }
             let _ = writeln!(text, "package {package}");
         }
         _ => return None,
@@ -133,22 +205,40 @@ pub fn new_file_text(source_roots: &[PathBuf], path: &Path) -> Option<String> {
     Some(text)
 }
 
-/// Whether the source file at `path` is empty, checking any open editor
-/// buffer first and falling back to disk metadata.
-fn is_empty_source(state: &mut ServerState, path: &Path, must_exist: bool) -> bool {
-    let open_file = state.open.get(path).map(|d| d.file).or_else(|| {
+/// Starting text for a new file under the deepest source root at the
+/// default supported language level.
+pub fn new_file_text(source_roots: &[PathBuf], path: &Path) -> Option<String> {
+    let package = checked_package_of(source_roots, path, JavaVersion::LATEST)?;
+    starting_text(path, &package, &[JavaVersion::LATEST])
+}
+
+fn new_file_text_in_workspace(state: &ServerState, path: &Path) -> Option<String> {
+    let (package, releases) = destination_package(state, &Vfs::canonical_path(path))?;
+    starting_text(path, &package, &releases)
+}
+
+/// The open document and the connection's spelling of its path.
+fn open_document<'a>(
+    state: &'a ServerState,
+    path: &Path,
+) -> Option<(&'a PathBuf, &'a crate::server::OpenDocument)> {
+    state.open.get_key_value(path).or_else(|| {
         let id = state.workspace.vfs.lookup(path)?;
-        state.open.values().find(|d| d.file == id).map(|d| d.file)
-    });
-    if let Some(file) = open_file {
-        return match state.workspace.db.lookup_file(file) {
-            Some(source) => source.content(&state.workspace.db).is_empty(),
-            None => state.workspace.vfs.content(file).is_empty(),
-        };
+        state.open.iter().find(|(_, document)| document.file == id)
+    })
+}
+
+/// Whether the source file at `path` is empty, checking editor
+/// buffers first and falling back to disk metadata.
+fn is_empty_source(state: &mut ServerState, path: &Path, must_exist: bool) -> bool {
+    if let Some(file) = state.workspace.vfs.lookup(path)
+        && state.workspace.vfs.has_overlay(file)
+    {
+        return state.workspace.vfs.content(file).is_empty();
     }
     match std::fs::metadata(path) {
         Ok(meta) => meta.is_file() && meta.len() == 0,
-        Err(_) => !must_exist,
+        Err(error) => !must_exist && error.kind() == std::io::ErrorKind::NotFound,
     }
 }
 
@@ -174,7 +264,7 @@ pub(super) fn will_create(
         if !is_empty_source(state, &path, false) {
             continue;
         }
-        let Some(text) = new_file_text(&state.workspace.source_roots, &path) else {
+        let Some(text) = new_file_text_in_workspace(state, &path) else {
             continue;
         };
         if text.is_empty() {
@@ -220,23 +310,27 @@ pub(super) fn seed_created_files(state: &mut ServerState, uris: &[Uri]) {
         if !is_empty_source(state, &path, true) {
             continue;
         }
-        let Some(text) = new_file_text(&state.workspace.source_roots, &path) else {
+        let Some(text) = new_file_text_in_workspace(state, &path) else {
             continue;
         };
         if text.is_empty() {
             continue;
         }
-        if !state.file_ops.begin_did_create(canonical.clone()) {
+        let Some(generation) = state.file_ops.begin_did_create(canonical.clone()) else {
             continue;
-        }
+        };
+        let (target, version) = open_document(state, &path).map_or_else(
+            || (uri.clone(), None),
+            |(path, doc)| (uri::from_path(path), Some(doc.version)),
+        );
         changes.push(json!({
-            "textDocument": {"uri": uri.0, "version": null},
+            "textDocument": {"uri": target.0, "version": version},
             "edits": [{
                 "range": {"start": {"line": 0, "character": 0}, "end": {"line": 0, "character": 0}},
                 "newText": text
             }]
         }));
-        seeded.push(canonical);
+        seeded.push((canonical, generation));
     }
     if changes.is_empty() {
         return;
@@ -280,7 +374,14 @@ pub(super) fn seed_created_files(state: &mut ServerState, uris: &[Uri]) {
 
 /// One moved workspace file: its id, the package its new directory implies
 /// where the directory changes, and its new name where the name does.
-pub(super) type Moved = (vlie_common::FileId, Option<String>, Option<String>);
+pub(super) type Moved = (vlie_common::FileId, Option<PackageName>, Option<String>);
+
+/// Canonicalize a prospective destination's parent while retaining the
+/// requested final name. In particular a case-only rename must retain the
+/// new spelling on a case-insensitive filesystem.
+fn prospective_path(path: &Path) -> Option<PathBuf> {
+    Some(Vfs::canonical_path(path.parent()?).join(path.file_name()?))
+}
 
 /// The moves `willRenameFiles` asks about, as the workspace files they
 /// move: each file at or under an old path, with the package its new
@@ -288,40 +389,75 @@ pub(super) type Moved = (vlie_common::FileId, Option<String>, Option<String>);
 /// the name does. `None` when a moved file's new directory implies no
 /// package, so no edit can follow the move.
 pub(super) fn file_moves(state: &ServerState, params: &RenameFilesParams) -> Option<Vec<Moved>> {
-    let mut moves = Vec::new();
+    let vfs = &state.workspace.vfs;
+    let mut requested = BTreeMap::new();
     for file in &params.files {
         let (Some(old), Some(new)) = (uri::to_path(&file.old_uri), uri::to_path(&file.new_uri))
         else {
             continue;
         };
-        // The VFS keeps canonical paths, which a client's URI may not spell.
-        let canonical_old = Vfs::canonical_path(&old);
-        let moved: Vec<PathBuf> = state
-            .workspace
-            .vfs
-            .all_files()
-            .map(|id| state.workspace.vfs.file_path(id).to_path_buf())
-            .filter(|p| p.starts_with(&canonical_old))
-            .collect();
-        for path in moved {
-            let Some(id) = state.workspace.vfs.lookup(&path) else {
-                continue;
-            };
-            let (source, target) = match path.strip_prefix(&canonical_old) {
-                Ok(rest) if !rest.as_os_str().is_empty() => (old.join(rest), new.join(rest)),
-                _ => (old.clone(), new.clone()),
-            };
-            let package = if source.parent() == target.parent() {
-                None
-            } else {
-                Some(package_of(&state.workspace.source_roots, &target)?)
-            };
-            let stem = (source.file_stem() != target.file_stem())
-                .then(|| target.file_stem()?.to_str().map(str::to_owned))
-                .flatten();
-            if package.is_some() || stem.is_some() {
-                moves.push((id, package, stem));
+        let old = Vfs::canonical_path(&old);
+        let new = prospective_path(&new)?;
+        if let Some(previous) = requested.insert(old, new.clone())
+            && previous != new
+        {
+            return None;
+        }
+    }
+    let mut targets = Vec::new();
+    let mut sources = FxHashMap::default();
+    let mut covered: Option<(&Path, &Path)> = None;
+    for (old, new) in &requested {
+        // Component ordering puts a directory immediately before the
+        // requests inside it. One consistent ancestor covers them all.
+        if let Some((ancestor, destination)) =
+            covered.filter(|(ancestor, _)| old.starts_with(ancestor))
+        {
+            let expected = prospective_path(&destination.join(old.strip_prefix(ancestor).ok()?))?;
+            if expected != *new && vfs.files_at_or_under(old).next().is_some() {
+                return None;
             }
+            continue;
+        }
+        covered = Some((old, new));
+        for id in vfs.files_at_or_under(old) {
+            let path = vfs.file_path(id);
+            let rest = path.strip_prefix(old).ok()?;
+            let target = if rest.as_os_str().is_empty() {
+                new.clone()
+            } else {
+                new.join(rest)
+            };
+            if let Some(previous) = sources.insert(Vfs::canonical_path(&target), id)
+                && previous != id
+            {
+                return None;
+            }
+            targets.push((id, target));
+        }
+    }
+    targets.sort_by_key(|(id, _)| *id);
+    let mut moves = Vec::new();
+    for (id, target) in targets {
+        let source = vfs.file_path(id);
+        let Some(language) = source_language(source) else {
+            continue;
+        };
+        if source_language(&target)? != language {
+            return None;
+        }
+        let stem = if source.file_stem() != target.file_stem() {
+            Some(target.file_stem()?.to_str()?.to_owned())
+        } else {
+            None
+        };
+        let package = if source.parent() != target.parent() {
+            Some(destination_package(state, &target)?.0)
+        } else {
+            None
+        };
+        if stem.is_some() || package.is_some() {
+            moves.push((id, package, stem));
         }
     }
     Some(moves)
@@ -337,14 +473,14 @@ pub(super) fn moved_files_edit(
 ) -> Option<WorkspaceEdit> {
     let moves: Vec<vlie_service::file_moves::FileMove> = moves
         .iter()
-        .filter_map(|(id, package, stem)| {
+        .map(|(id, package, stem)| {
             Some(vlie_service::file_moves::FileMove {
                 file: db.lookup_file(*id)?,
-                package: package.as_deref().map(Into::into),
+                package: package.clone(),
                 stem: stem.as_deref().map(Into::into),
             })
         })
-        .collect();
+        .collect::<Option<Vec<_>>>()?;
     if moves.is_empty() {
         return None;
     }
@@ -362,6 +498,71 @@ pub(super) fn moved_files_edit(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn creation_guard_preserves_pending_paths_and_generations() {
+        let path = PathBuf::from("src/New.java");
+        let mut guard = FileOpsGuard::default();
+        let first = guard.begin_did_create(path.clone()).unwrap();
+        guard.clear_deleted(Path::new("src"));
+        let second = guard.begin_did_create(path.clone()).unwrap();
+        guard.finish_did_create(&[(path.clone(), first)]);
+        assert!(guard.begin_did_create(path.clone()).is_none());
+        guard.finish_did_create(&[(path.clone(), second)]);
+        assert!(guard.begin_did_create(path.clone()).is_some());
+
+        assert!(guard.begin_will_create(path.clone()));
+        for index in 1..MAX_IN_FLIGHT {
+            let other = PathBuf::from(format!("New{index}.kt"));
+            assert!(guard.begin_will_create(other.clone()));
+            assert!(guard.begin_did_create(other).is_some());
+        }
+        let overflow = PathBuf::from("Overflow.kt");
+        assert!(!guard.begin_will_create(overflow.clone()));
+        assert!(guard.begin_did_create(overflow).is_none());
+        assert!(!guard.begin_will_create(path.clone()));
+        assert!(guard.begin_did_create(path).is_none());
+    }
+
+    /// REQ-9865, REQ-9866: batch planning visits the selected physical
+    /// sources and coalesces nested exact requests with directory moves.
+    #[test]
+    fn file_ops_plan_overlaps_and_language_packages_large_batch() {
+        let directory = tempfile::tempdir().unwrap();
+        let root = Vfs::canonical_path(directory.path());
+        let mut state = ServerState::for_test();
+        state.workspace.source_roots.push(root.clone());
+        let mut files = Vec::new();
+        let mut expected = Vec::new();
+        for index in 0..64 {
+            let old = root.join(format!("p{index}"));
+            let new = root.join(format!("q{index}"));
+            let name = format!("C{index}.java");
+            let path = old.join(&name);
+            let id = state.workspace.vfs.intern_file(&path, FileLanguage::Java);
+            state.workspace.vfs.add_view(id);
+            expected.push((
+                id,
+                PackageName::parse(&format!("q{index}"), Language::Java, JavaVersion::LATEST),
+                None,
+            ));
+            files.push(json!({"oldUri": uri::from_path(&old), "newUri": uri::from_path(&new)}));
+            files.push(json!({"oldUri": uri::from_path(&path), "newUri": uri::from_path(&new.join(&name))}));
+        }
+        let case = root.join("Case.java");
+        std::fs::write(&case, "class Case {}").unwrap();
+        let id = state.workspace.vfs.intern_file(&case, FileLanguage::Java);
+        files.push(json!({"oldUri": uri::from_path(&case), "newUri": uri::from_path(&root.join("case.java"))}));
+        expected.push((id, None, Some("case".to_owned())));
+        for index in 0..2048 {
+            state.workspace.vfs.intern_file(
+                root.join(format!("unrelated/C{index}.java")),
+                FileLanguage::Java,
+            );
+        }
+        let params = serde_json::from_value(json!({"files": files})).unwrap();
+        assert_eq!(file_moves(&state, &params).unwrap(), expected);
+    }
 
     /// REQ-9867: a new file starts with the package its directory implies,
     /// and a Java file with a class named after it.

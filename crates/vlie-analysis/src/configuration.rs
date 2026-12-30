@@ -114,7 +114,8 @@ fn missing_platform(db: &dyn Db, severity: Severity, out: &mut Vec<CompilationDi
         if !missing_jdk && compilation.is_none_or(|c| c.target_platform.uses_jvm()) {
             missing_jdk = !vlie_def::archives_in(db, view)
                 .into_iter()
-                .any(|index| classpath.jars(db)[index as usize].jdk_platform);
+                .filter_map(|index| classpath.jars(db).get(index as usize))
+                .any(|entry| entry.jdk_platform);
         }
         // Unit identifies the stdlib independently of the archive's file name.
         if kotlin && !missing_stdlib {

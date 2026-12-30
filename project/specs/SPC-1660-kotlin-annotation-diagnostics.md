@@ -66,9 +66,10 @@ opting in.
   annotations resolve in the declaring class and file scope. Classpath
   annotations carry qualified names and decoded argument values. The
   level is read from the resolved enum constant in the source annotation
-  body or the decoded binary enum entry. An unresolved or unrelated
-  source enum reference leaves the level unknown. Omitting `level`
-  defaults to `ERROR`. `WARNING` does not emit K15001.
+  body or the decoded binary enum entry, by the entry's name alone,
+  whichever enum declares it. An entry named `WARNING` does not emit
+  K15001, any other entry does, and an unresolved source reference
+  leaves the level unknown. Omitting `level` defaults to `ERROR`.
 - **Opt-in and propagation**: compilation `-opt-in=<fqn>` and
   `-Xopt-in=<fqn>` flags from `vlie_salsa::kotlinc_options_of`, file
   annotations (`@file:...`), every enclosing class, the enclosing
@@ -130,6 +131,7 @@ opting in.
 | `K15001` | `unresolved-call`                  | unknown   | An unresolved call cannot establish a marker requirement.                                                        |
 | `K15001` | `recovery`                         | recovery  | A reported call leaves a subsequent opted-in caller clean.                                                       |
 | `K15001` | -                                  | gate      | no language feature changes the result                                                                           |
+| `K15001` | `level-of-another-enum`            | fires     | The marker's level is an `ERROR` entry of another enum; its `WARNING` entry isn't reported.                      |
 
 Choosing local opt-in or propagation changes the caller's experimental
 API obligations. No automatic quick fix is offered because that choice

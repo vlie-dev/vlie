@@ -66,6 +66,7 @@ mod import_order;
 mod indent;
 pub mod isolation;
 mod java_charset;
+mod java_identifier;
 mod java_nullability;
 mod javac_args;
 pub mod jdk;
@@ -106,6 +107,10 @@ pub use generated::{GENERATED_SOURCE_DIRS, is_generated_source_path, may_hold_ge
 pub use import_order::{AliasImports, StaticImports};
 pub use indent::IndentStyle;
 pub use java_charset::java_charset;
+pub use java_identifier::{
+    is_java_identifier, is_java_identifier_ignorable, is_java_identifier_part,
+    is_java_identifier_start,
+};
 pub use java_nullability::{
     JavaAnnotationKind, JavaAnnotationReportLevel, JavaNullabilitySettings, is_jspecify_fqn,
     is_known_jsr305_qualifier_fqn, is_mutability_annotation_fqn,
@@ -125,7 +130,7 @@ pub use kotlin_testdata::{
     KotlinTestSectionKind, parse_kotlin_testdata, split_kotlin_testdata_sections,
     strip_kotlin_diagnostic_markers,
 };
-pub use language::Language;
+pub use language::{Language, is_java_module_info_path};
 pub use path::{
     Backslash, RootSpelling, below_logical_root, configured_user_cache_dir, join_path,
     logical_path, path_from_bytes, path_from_logical, replace_root, repo_group_cache_dir,

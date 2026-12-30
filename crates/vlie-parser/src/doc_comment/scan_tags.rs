@@ -17,7 +17,7 @@ use super::tree::{
     AttributeValueKind, BlockTag, BlockTagKind, DocNode, DocReference, HtmlAttribute, InlineTag,
     Snippet,
 };
-use crate::lexer::java::is_java_identifier_start;
+use vlie_common::is_java_identifier_start;
 
 /// How an inline tag's plain text treats the white space it starts with.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]

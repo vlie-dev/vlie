@@ -9,7 +9,7 @@ use vlie_parser::AstNode;
 use vlie_parser::SyntaxNode;
 use vlie_parser::ast::kotlin::{KtAnnotation, KtValueArgList};
 
-use crate::collector::{Annotation, AnnotationArgument, Name, child_node, types};
+use crate::collector::{Annotation, AnnotationArgument, Name, types};
 
 pub(super) fn is_file_target(annotation: &SyntaxNode) -> bool {
     let mut found_file = false;
@@ -391,10 +391,8 @@ pub(super) fn collect_kt_user_type_segments(node: &SyntaxNode, out: &mut Vec<Nam
 }
 
 pub(crate) fn kt_annotations(node: &SyntaxNode) -> Box<[Annotation]> {
-    let Some(ml) = child_node(node, SyntaxKind::KT_MODIFIER_LIST) else {
-        return Box::new([]);
-    };
-    ml.children()
+    crate::decl_syntax::kotlin_declaration_modifier_lists(node)
+        .flat_map(|list| list.children())
         .filter(|c| c.kind() == SyntaxKind::KT_ANNOTATION)
         .flat_map(|ann| kt_annotation_entries(&ann))
         .collect::<Vec<_>>()

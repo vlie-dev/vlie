@@ -253,15 +253,18 @@ pub(super) fn locals<'db>(
             vlie_hir::function_body(db, func)
         };
         // A synthetic parameter may have a declaration node but no name.
-        let Some(name) = body.source_map.binding_name_range(binding) else {
+        let Some(name) = body
+            .source_map
+            .binding_name_range_at(binding, vlie_hir::body_base_offset(db, func))
+        else {
             continue;
         };
         if name.start() >= at {
             continue;
         }
         // A for-each variable has no node of its own, only its name.
-        let node = match body.source_map.binding_map_back.get(binding) {
-            Some(Some(ptr)) => ptr.to_node(root),
+        let node = match body.source_map.binding_source(binding) {
+            Some(Some(ptr)) => ptr.node_in_file(root, vlie_hir::body_base_offset(db, func)),
             Some(None) | None => match root.covering_element(name) {
                 NodeOrToken::Node(node) => Some(node),
                 NodeOrToken::Token(token) => token.parent(),

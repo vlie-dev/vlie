@@ -1,0 +1,8 @@
+## Source
+'
+
+## Lexer
+CHAR_LITERAL                 2  "'\n"
+
+## Lexer diagnostics
+J00009 JIllegalLineEndInCharLit 0..2

@@ -1,12 +1,14 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
+use std::sync::Arc;
+
 use super::*;
 use crate::import_map::file_import_map;
 use crate::types::CompletionCandidateKind;
 use vlie_def::{ItemLoc, Visibility};
 use vlie_hir::{FunctionLoc, ScopeKind, function_body};
-use vlie_salsa::TestDb;
+use vlie_salsa::{DeclOrigin, TestDb};
 
 /// Build a `FunctionLoc` for the `member_idx`-th member of the file's first
 /// top-level class.
@@ -607,11 +609,8 @@ fn resolve_path_package_then_type() {
     let bws = function_body(db.db(), func);
     let map = file_import_map(db.db(), sf);
 
-    // "com" resolves only as an (unregistered) package prefix today since
-    // there is no top-level `com` type or local — the first segment lookup
-    // fails and the whole path is Unresolved. This documents current
-    // behavior: package-prefix-only paths need an explicit/star import or
-    // same-package hit on some segment to get started.
+    // Package-qualified path resolves through package segments to the type,
+    // while a nonexistent package path stays Unresolved.
     let path = Path {
         segments: Box::new([
             SmolStr::new("com"),
@@ -620,7 +619,22 @@ fn resolve_path_package_then_type() {
         ]),
     };
     let result = resolve_path(db.db(), &map, func, &bws, bws.scopes.root, &path);
-    assert_eq!(result, PathResolution::Unresolved);
+    assert!(
+        matches!(result, PathResolution::Resolved(ref names) if matches!(names.as_slice(), [ResolvedName::Type(_)])),
+        "expected com.example.Foo to resolve to Type, got {result:?}"
+    );
+
+    let missing = Path {
+        segments: Box::new([
+            SmolStr::new("no"),
+            SmolStr::new("such"),
+            SmolStr::new("Type"),
+        ]),
+    };
+    assert_eq!(
+        resolve_path(db.db(), &map, func, &bws, bws.scopes.root, &missing),
+        PathResolution::Unresolved
+    );
 }
 
 /// REQ-9716: the head of a Kotlin path is read, not called, so a member
@@ -1405,10 +1419,9 @@ fn java_local_is_not_in_scope_before_its_own_declaration() {
     let mut stmts: Vec<_> = bws.scopes.stmt_scopes.iter().collect();
     stmts.sort_by_key(|(id, _)| {
         bws.source_map
-            .stmt_map_back
-            .get(**id)
+            .stmt_source(**id)
             .and_then(|p| p.as_ref())
-            .map(|p| p.range.start())
+            .map(|p| p.start_in_body())
     });
     let first_scope = *stmts.first().expect("the body has statements").1;
     let last_scope = *stmts.last().expect("the body has statements").1;
@@ -1519,21 +1532,23 @@ fn a_type_variable_parameter_keys_by_its_erasure_not_its_letter() {
     // stayed applicable, and neither was more specific — a spurious J11006 on
     // each of elasticsearch's 109,150 call sites. One shared key function now
     // answers for both; this pins what it answers.
+    use super::member_shape::{Substitution, bytecode_named_key, erased_param_key};
     use vlie_def::{Name, TypeRef};
     let named = |n: &str| TypeRef::named([], Name::new(n));
     let subst = Substitution::default();
     let key = &bytecode_named_key;
+    let mode = ParamKeys::Resolved;
 
     // An unbounded method type parameter erases to `Object`, whatever letter
     // it was written with.
     let t_unbounded: Vec<(&str, &[TypeRef])> = vec![("T", &[])];
     let u_unbounded: Vec<(&str, &[TypeRef])> = vec![("U", &[])];
     assert_eq!(
-        erased_param_key(&named("T"), &t_unbounded, &[], &subst, key),
-        erased_param_key(&named("U"), &u_unbounded, &[], &subst, key),
+        erased_param_key(&named("T"), &t_unbounded, &[], &subst, mode, key),
+        erased_param_key(&named("U"), &u_unbounded, &[], &subst, mode, key),
     );
     assert_eq!(
-        erased_param_key(&named("T"), &t_unbounded, &[], &subst, key).as_str(),
+        erased_param_key(&named("T"), &t_unbounded, &[], &subst, mode, key).as_str(),
         "java.lang.Object",
     );
 
@@ -1541,13 +1556,13 @@ fn a_type_variable_parameter_keys_by_its_erasure_not_its_letter() {
     let bounds = [named("Comparable")];
     let t_bounded: Vec<(&str, &[TypeRef])> = vec![("T", &bounds)];
     assert_eq!(
-        erased_param_key(&named("T"), &t_bounded, &[], &subst, key).as_str(),
+        erased_param_key(&named("T"), &t_bounded, &[], &subst, mode, key).as_str(),
         "Comparable",
     );
 
     // A name that is not a type variable of either list keys structurally.
     assert_eq!(
-        erased_param_key(&named("Matcher"), &t_unbounded, &[], &subst, key).as_str(),
+        erased_param_key(&named("Matcher"), &t_unbounded, &[], &subst, mode, key).as_str(),
         "Matcher",
     );
 }
@@ -1558,12 +1573,28 @@ fn a_class_parameter_keys_by_its_qualified_name() {
     // `configure(JsonParser.Feature, boolean)` it inherits name two classes
     // whose simple names agree; keyed by the simple name, the first hid the
     // second, and javac hides only an override (JLS 8.4.8).
+    use super::member_shape::{Substitution, bytecode_named_key, erased_param_key};
     use vlie_def::{Name, TypeRef};
     let nested =
         |outer: &str| TypeRef::named([Name::new("p"), Name::new(outer)], Name::new("Feature"));
     let subst = Substitution::default();
-    let parser = erased_param_key(&nested("JsonParser"), &[], &[], &subst, &bytecode_named_key);
-    let cbor = erased_param_key(&nested("CBORParser"), &[], &[], &subst, &bytecode_named_key);
+    let mode = ParamKeys::Resolved;
+    let parser = erased_param_key(
+        &nested("JsonParser"),
+        &[],
+        &[],
+        &subst,
+        mode,
+        &bytecode_named_key,
+    );
+    let cbor = erased_param_key(
+        &nested("CBORParser"),
+        &[],
+        &[],
+        &subst,
+        mode,
+        &bytecode_named_key,
+    );
     assert_eq!(parser.as_str(), "p.JsonParser.Feature");
     assert_ne!(parser, cbor);
 }

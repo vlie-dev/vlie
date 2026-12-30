@@ -1,0 +1,8 @@
+## Source
+"""
+hello"""after
+
+## Lexer
+TEXT_BLOCK                  12  """"\nhello""""
+IDENT                        5  "after"
+NEWLINE                      1  "\n"

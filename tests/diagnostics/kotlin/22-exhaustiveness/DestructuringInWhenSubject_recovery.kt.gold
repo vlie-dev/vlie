@@ -10,5 +10,5 @@ fun f(x: Int): Int = when (var y = x) { //~ K22005 recovery
 
 ## Diagnostics
   (count: 2)
-K22005    KDestructuringInWhenSubject          Declare the 'when' subject as a simple 'val' with an initializer.  3:28..3:37    "var y = x"
+K22005    KIllegalDeclarationInWhenSubject     The subject of a 'when' can only declare one named 'val' with an '=' initializer. Declare it that way, or move the declaration before the 'when'.  3:28..3:31    "var"
 K08001    KTypeMismatch                        Initializer type mismatch: expected 'Int', actual 'String'. Convert the value, or change the declared type.  5:22..5:28    ""text""

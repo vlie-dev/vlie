@@ -1,0 +1,356 @@
+## Source
+record Point(int x, int y) {}
+sealed interface Shape {}
+final class Circle implements Shape {}
+void main() {}
+class Helper {}
+
+## ItemTree
+ItemTree {
+    file: FileId(
+        0,
+    ),
+    items: [
+        Class(
+            ClassItem {
+                ast_id: FileAstId(
+                    0,
+                ),
+                name: Some(
+                    Name(
+                        "Script",
+                    ),
+                ),
+                kind: Class,
+                visibility: PackagePrivate,
+                modifiers: Modifiers(
+                    34359738370,
+                ),
+                type_params: [],
+                superclass: None,
+                interfaces: [],
+                permits: [],
+                delegates: [],
+                record_components: [],
+                members: [
+                    Nested(
+                        ClassItem {
+                            ast_id: FileAstId(
+                                1,
+                            ),
+                            name: Some(
+                                Name(
+                                    "Point",
+                                ),
+                            ),
+                            kind: Record,
+                            visibility: PackagePrivate,
+                            modifiers: Modifiers(
+                                4,
+                            ),
+                            type_params: [],
+                            superclass: None,
+                            interfaces: [],
+                            permits: [],
+                            delegates: [],
+                            record_components: [
+                                ParamItem {
+                                    name: Name(
+                                        "x",
+                                    ),
+                                    type_ref: Primitive(
+                                        Int,
+                                    ),
+                                    has_default: false,
+                                    annotations: [],
+                                    modifiers: Modifiers(
+                                        0,
+                                    ),
+                                },
+                                ParamItem {
+                                    name: Name(
+                                        "y",
+                                    ),
+                                    type_ref: Primitive(
+                                        Int,
+                                    ),
+                                    has_default: false,
+                                    annotations: [],
+                                    modifiers: Modifiers(
+                                        0,
+                                    ),
+                                },
+                            ],
+                            members: [
+                                Constructor(
+                                    ConstructorItem {
+                                        ast_id: FileAstId(
+                                            1,
+                                        ),
+                                        visibility: PackagePrivate,
+                                        modifiers: Modifiers(
+                                            0,
+                                        ),
+                                        type_params: [],
+                                        params: [
+                                            ParamItem {
+                                                name: Name(
+                                                    "x",
+                                                ),
+                                                type_ref: Primitive(
+                                                    Int,
+                                                ),
+                                                has_default: false,
+                                                annotations: [],
+                                                modifiers: Modifiers(
+                                                    0,
+                                                ),
+                                            },
+                                            ParamItem {
+                                                name: Name(
+                                                    "y",
+                                                ),
+                                                type_ref: Primitive(
+                                                    Int,
+                                                ),
+                                                has_default: false,
+                                                annotations: [],
+                                                modifiers: Modifiers(
+                                                    0,
+                                                ),
+                                            },
+                                        ],
+                                        annotations: [],
+                                        throws: [],
+                                    },
+                                ),
+                                Field(
+                                    FieldItem {
+                                        ast_id: FileAstId(
+                                            1,
+                                        ),
+                                        name: Name(
+                                            "x",
+                                        ),
+                                        visibility: Private,
+                                        modifiers: Modifiers(
+                                            2,
+                                        ),
+                                        type_ref: Primitive(
+                                            Int,
+                                        ),
+                                        annotations: [],
+                                        has_initializer: false,
+                                    },
+                                ),
+                                Field(
+                                    FieldItem {
+                                        ast_id: FileAstId(
+                                            1,
+                                        ),
+                                        name: Name(
+                                            "y",
+                                        ),
+                                        visibility: Private,
+                                        modifiers: Modifiers(
+                                            2,
+                                        ),
+                                        type_ref: Primitive(
+                                            Int,
+                                        ),
+                                        annotations: [],
+                                        has_initializer: false,
+                                    },
+                                ),
+                                Method(
+                                    FunctionItem {
+                                        ast_id: FileAstId(
+                                            1,
+                                        ),
+                                        name: Name(
+                                            "x",
+                                        ),
+                                        visibility: Public,
+                                        modifiers: Modifiers(
+                                            0,
+                                        ),
+                                        type_params: [],
+                                        params: [],
+                                        return_type: Some(
+                                            Primitive(
+                                                Int,
+                                            ),
+                                        ),
+                                        receiver_type: None,
+                                        context_params: [],
+                                        annotations: [],
+                                        has_body: false,
+                                        has_expression_body: false,
+                                        has_default_value: false,
+                                        throws: [],
+                                    },
+                                ),
+                                Method(
+                                    FunctionItem {
+                                        ast_id: FileAstId(
+                                            1,
+                                        ),
+                                        name: Name(
+                                            "y",
+                                        ),
+                                        visibility: Public,
+                                        modifiers: Modifiers(
+                                            0,
+                                        ),
+                                        type_params: [],
+                                        params: [],
+                                        return_type: Some(
+                                            Primitive(
+                                                Int,
+                                            ),
+                                        ),
+                                        receiver_type: None,
+                                        context_params: [],
+                                        annotations: [],
+                                        has_body: false,
+                                        has_expression_body: false,
+                                        has_default_value: false,
+                                        throws: [],
+                                    },
+                                ),
+                            ],
+                            annotations: [],
+                        },
+                    ),
+                    Nested(
+                        ClassItem {
+                            ast_id: FileAstId(
+                                2,
+                            ),
+                            name: Some(
+                                Name(
+                                    "Shape",
+                                ),
+                            ),
+                            kind: Interface,
+                            visibility: PackagePrivate,
+                            modifiers: Modifiers(
+                                12,
+                            ),
+                            type_params: [],
+                            superclass: None,
+                            interfaces: [],
+                            permits: [
+                                Named {
+                                    qualifier: [
+                                        Name(
+                                            "Script",
+                                        ),
+                                    ],
+                                    name: Name(
+                                        "Circle",
+                                    ),
+                                    type_args: [],
+                                    qualifier_args: [],
+                                    nullable: Unknown,
+                                },
+                            ],
+                            delegates: [],
+                            record_components: [],
+                            members: [],
+                            annotations: [],
+                        },
+                    ),
+                    Nested(
+                        ClassItem {
+                            ast_id: FileAstId(
+                                3,
+                            ),
+                            name: Some(
+                                Name(
+                                    "Circle",
+                                ),
+                            ),
+                            kind: Class,
+                            visibility: PackagePrivate,
+                            modifiers: Modifiers(
+                                2,
+                            ),
+                            type_params: [],
+                            superclass: None,
+                            interfaces: [
+                                Named {
+                                    qualifier: [],
+                                    name: Name(
+                                        "Shape",
+                                    ),
+                                    type_args: [],
+                                    qualifier_args: [],
+                                    nullable: Unknown,
+                                },
+                            ],
+                            permits: [],
+                            delegates: [],
+                            record_components: [],
+                            members: [],
+                            annotations: [],
+                        },
+                    ),
+                    Method(
+                        FunctionItem {
+                            ast_id: FileAstId(
+                                4,
+                            ),
+                            name: Name(
+                                "main",
+                            ),
+                            visibility: PackagePrivate,
+                            modifiers: Modifiers(
+                                0,
+                            ),
+                            type_params: [],
+                            params: [],
+                            return_type: None,
+                            receiver_type: None,
+                            context_params: [],
+                            annotations: [],
+                            has_body: true,
+                            has_expression_body: false,
+                            has_default_value: false,
+                            throws: [],
+                        },
+                    ),
+                    Nested(
+                        ClassItem {
+                            ast_id: FileAstId(
+                                5,
+                            ),
+                            name: Some(
+                                Name(
+                                    "Helper",
+                                ),
+                            ),
+                            kind: Class,
+                            visibility: PackagePrivate,
+                            modifiers: Modifiers(
+                                0,
+                            ),
+                            type_params: [],
+                            superclass: None,
+                            interfaces: [],
+                            permits: [],
+                            delegates: [],
+                            record_components: [],
+                            members: [],
+                            annotations: [],
+                        },
+                    ),
+                ],
+                annotations: [],
+            },
+        ),
+    ],
+    imports: [],
+    package: None,
+    file_annotations: [],
+}

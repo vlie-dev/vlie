@@ -2,6 +2,11 @@
 class C {
     void m() {
         var v = x instanceof Float a[][];
+        int result = switch (x) {
+            case Long a[] -> 1;
+            case Double a[][] -> 2;
+            default -> 0;
+        };
     }
 }
 
@@ -56,10 +61,95 @@ SOURCE_FILE
                   NAME
                     WHITESPACE " "
                     IDENT "a"
-                  L_BRACKET "["
-                  R_BRACKET "]"
-                  L_BRACKET "["
-                  R_BRACKET "]"
+                  ERROR
+                    DIMENSIONS
+                      L_BRACKET "["
+                      R_BRACKET "]"
+                      L_BRACKET "["
+                      R_BRACKET "]"
+            SEMICOLON ";"
+          LOCAL_VAR_DECL
+            PRIMITIVE_TYPE
+              NEWLINE "\n"
+              WHITESPACE "        "
+              INT_KW "int"
+            DECLARATOR
+              NAME
+                WHITESPACE " "
+                IDENT "result"
+              WHITESPACE " "
+              EQ "="
+              SWITCH_EXPR
+                WHITESPACE " "
+                SWITCH_KW "switch"
+                WHITESPACE " "
+                L_PAREN "("
+                NAME_EXPR
+                  NAME_REF
+                    IDENT "x"
+                R_PAREN ")"
+                SWITCH_BODY
+                  WHITESPACE " "
+                  L_BRACE "{"
+                  SWITCH_RULE
+                    NEWLINE "\n"
+                    WHITESPACE "            "
+                    CASE_KW "case"
+                    TYPE_PATTERN
+                      CLASS_TYPE
+                        NAME_REF
+                          WHITESPACE " "
+                          IDENT "Long"
+                      NAME
+                        WHITESPACE " "
+                        IDENT "a"
+                      ERROR
+                        DIMENSIONS
+                          L_BRACKET "["
+                          R_BRACKET "]"
+                    WHITESPACE " "
+                    ARROW "->"
+                    LITERAL_EXPR
+                      WHITESPACE " "
+                      INT_LITERAL "1"
+                    SEMICOLON ";"
+                  SWITCH_RULE
+                    NEWLINE "\n"
+                    WHITESPACE "            "
+                    CASE_KW "case"
+                    TYPE_PATTERN
+                      CLASS_TYPE
+                        NAME_REF
+                          WHITESPACE " "
+                          IDENT "Double"
+                      NAME
+                        WHITESPACE " "
+                        IDENT "a"
+                      ERROR
+                        DIMENSIONS
+                          L_BRACKET "["
+                          R_BRACKET "]"
+                          L_BRACKET "["
+                          R_BRACKET "]"
+                    WHITESPACE " "
+                    ARROW "->"
+                    LITERAL_EXPR
+                      WHITESPACE " "
+                      INT_LITERAL "2"
+                    SEMICOLON ";"
+                  SWITCH_RULE
+                    NEWLINE "\n"
+                    WHITESPACE "            "
+                    DEFAULT_KW "default"
+                    WHITESPACE " "
+                    ARROW "->"
+                    LITERAL_EXPR
+                      WHITESPACE " "
+                      INT_LITERAL "0"
+                    SEMICOLON ";"
+                  NEWLINE "\n"
+                  WHITESPACE "        "
+                  R_BRACE "}"
             SEMICOLON ";"
           NEWLINE "\n"
           WHITESPACE "    "

@@ -99,6 +99,8 @@ Because an array type's members belong to the scope of its element class
   tests/diagnostics/java/04-visibility-and-access/CannotAccessClassFile_missing_member_class_creation.java,
   tests/diagnostics/java/04-visibility-and-access/CannotAccessClassFile_missing_member_class_import.java,
   tests/diagnostics/java/04-visibility-and-access/CannotAccessClassFile_missing_member_class_inherited.java,
+  tests/diagnostics/java/04-visibility-and-access/CannotAccessClassFile_not_a_class_file.java,
+  tests/diagnostics/java/04-visibility-and-access/CannotAccessClassFile_not_a_class_file_local.java,
   tests/diagnostics/java/04-visibility-and-access/CannotAccessClassFile_supplied_member_class_negative.java,
   tests/diagnostics/java/04-visibility-and-access/CannotAccessClassFile_truncated_constant_pool.java,
   tests/diagnostics/java/04-visibility-and-access/CannotAccessClassFile_truncated_header.java,

@@ -1,0 +1,186 @@
+## Source
+sealed interface S { final class In implements S {} }
+final class A implements S {}
+class Other {}
+sealed class Lone {}
+
+## ItemTree
+ItemTree {
+    file: FileId(
+        0,
+    ),
+    items: [
+        Class(
+            ClassItem {
+                ast_id: FileAstId(
+                    0,
+                ),
+                name: Some(
+                    Name(
+                        "S",
+                    ),
+                ),
+                kind: Interface,
+                visibility: PackagePrivate,
+                modifiers: Modifiers(
+                    8,
+                ),
+                type_params: [],
+                superclass: None,
+                interfaces: [],
+                permits: [
+                    Named {
+                        qualifier: [
+                            Name(
+                                "S",
+                            ),
+                        ],
+                        name: Name(
+                            "In",
+                        ),
+                        type_args: [],
+                        qualifier_args: [],
+                        nullable: Unknown,
+                    },
+                    Named {
+                        qualifier: [],
+                        name: Name(
+                            "A",
+                        ),
+                        type_args: [],
+                        qualifier_args: [],
+                        nullable: Unknown,
+                    },
+                ],
+                delegates: [],
+                record_components: [],
+                members: [
+                    Nested(
+                        ClassItem {
+                            ast_id: FileAstId(
+                                1,
+                            ),
+                            name: Some(
+                                Name(
+                                    "In",
+                                ),
+                            ),
+                            kind: Class,
+                            visibility: Public,
+                            modifiers: Modifiers(
+                                6,
+                            ),
+                            type_params: [],
+                            superclass: None,
+                            interfaces: [
+                                Named {
+                                    qualifier: [],
+                                    name: Name(
+                                        "S",
+                                    ),
+                                    type_args: [],
+                                    qualifier_args: [],
+                                    nullable: Unknown,
+                                },
+                            ],
+                            permits: [],
+                            delegates: [],
+                            record_components: [],
+                            members: [],
+                            annotations: [],
+                        },
+                    ),
+                ],
+                annotations: [],
+            },
+        ),
+        Class(
+            ClassItem {
+                ast_id: FileAstId(
+                    2,
+                ),
+                name: Some(
+                    Name(
+                        "A",
+                    ),
+                ),
+                kind: Class,
+                visibility: PackagePrivate,
+                modifiers: Modifiers(
+                    2,
+                ),
+                type_params: [],
+                superclass: None,
+                interfaces: [
+                    Named {
+                        qualifier: [],
+                        name: Name(
+                            "S",
+                        ),
+                        type_args: [],
+                        qualifier_args: [],
+                        nullable: Unknown,
+                    },
+                ],
+                permits: [],
+                delegates: [],
+                record_components: [],
+                members: [],
+                annotations: [],
+            },
+        ),
+        Class(
+            ClassItem {
+                ast_id: FileAstId(
+                    3,
+                ),
+                name: Some(
+                    Name(
+                        "Other",
+                    ),
+                ),
+                kind: Class,
+                visibility: PackagePrivate,
+                modifiers: Modifiers(
+                    0,
+                ),
+                type_params: [],
+                superclass: None,
+                interfaces: [],
+                permits: [],
+                delegates: [],
+                record_components: [],
+                members: [],
+                annotations: [],
+            },
+        ),
+        Class(
+            ClassItem {
+                ast_id: FileAstId(
+                    4,
+                ),
+                name: Some(
+                    Name(
+                        "Lone",
+                    ),
+                ),
+                kind: Class,
+                visibility: PackagePrivate,
+                modifiers: Modifiers(
+                    8,
+                ),
+                type_params: [],
+                superclass: None,
+                interfaces: [],
+                permits: [],
+                delegates: [],
+                record_components: [],
+                members: [],
+                annotations: [],
+            },
+        ),
+    ],
+    imports: [],
+    package: None,
+    file_annotations: [],
+}

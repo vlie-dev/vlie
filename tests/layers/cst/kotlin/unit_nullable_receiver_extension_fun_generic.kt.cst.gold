@@ -1,0 +1,46 @@
+## Source
+//! cst: full
+fun <T> List<T>?.sum(): Int = 0
+
+## CST Full
+KT_SOURCE_FILE
+  KT_FUN_DECL
+    KT_FUN_KW "fun"
+    KT_TYPE_PARAM_LIST
+      WHITESPACE " "
+      LT "<"
+      KT_TYPE_PARAM
+        KT_NAME
+          IDENT "T"
+      GT ">"
+    KT_RECEIVER_TYPE
+      KT_NULLABLE_TYPE
+        KT_USER_TYPE
+          WHITESPACE " "
+          IDENT "List"
+          KT_TYPE_ARG_LIST
+            LT "<"
+            KT_TYPE_PROJECTION
+              KT_USER_TYPE
+                KT_NAME_REF
+                  IDENT "T"
+            GT ">"
+        QUESTION "?"
+    DOT "."
+    KT_NAME
+      IDENT "sum"
+    KT_PARAM_LIST
+      L_PAREN "("
+      R_PAREN ")"
+    COLON ":"
+    KT_USER_TYPE
+      KT_NAME_REF
+        WHITESPACE " "
+        IDENT "Int"
+    WHITESPACE " "
+    EQ "="
+    KT_LITERAL_EXPR
+      WHITESPACE " "
+      INT_LITERAL "0"
+
+## CST Full diagnostics (count: 0)

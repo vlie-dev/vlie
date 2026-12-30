@@ -425,10 +425,10 @@ mod tests {
             word_filter: OnceLock<Arc<dyn Any + Send + Sync>>,
         }
         impl SharedArtifacts for Slot {
-            fn item_tree(&self) -> Option<Arc<dyn Any + Send + Sync>> {
+            fn item_tree(&self, _module_info: bool) -> Option<Arc<dyn Any + Send + Sync>> {
                 None
             }
-            fn set_item_tree(&self, _tree: Arc<dyn Any + Send + Sync>) {}
+            fn set_item_tree(&self, _module_info: bool, _tree: Arc<dyn Any + Send + Sync>) {}
             fn word_filter(&self) -> Option<Arc<dyn Any + Send + Sync>> {
                 self.word_filter.get().map(Arc::clone)
             }
@@ -506,10 +506,10 @@ mod tests {
             word_filter: OnceLock<Arc<dyn Any + Send + Sync>>,
         }
         impl SharedArtifacts for Slot {
-            fn item_tree(&self) -> Option<Arc<dyn Any + Send + Sync>> {
+            fn item_tree(&self, _module_info: bool) -> Option<Arc<dyn Any + Send + Sync>> {
                 None
             }
-            fn set_item_tree(&self, _tree: Arc<dyn Any + Send + Sync>) {}
+            fn set_item_tree(&self, _module_info: bool, _tree: Arc<dyn Any + Send + Sync>) {}
             fn word_filter(&self) -> Option<Arc<dyn Any + Send + Sync>> {
                 self.word_filter.get().map(Arc::clone)
             }

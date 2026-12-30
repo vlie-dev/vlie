@@ -13,10 +13,19 @@
 //! - flattest-first variant selection for [`FormatElement::BestFitting`]
 //!   (`REQ-8217`);
 //! - [`FormatElement::LineSuffix`] buffering and flushing before the next real
-//!   line break or end of file; and
-//! - byte-for-byte emission of [`FormatElement::Verbatim`] regions.
+//!   line break or end of file;
+//! - byte-for-byte emission of [`FormatElement::Verbatim`] regions; and
+//! - a space between two source texts that would read as another token when
+//!   the layout puts nothing between them.
+//!
+//! Printing is linear in the document. Each element is written once, a group
+//! is measured up to the line width, and the search for a hard break is
+//! remembered per element. Only a [`FormatElement::BestFitting`] whose first
+//! layout doesn't fit is measured again inside, at most once per level of
+//! nesting, which the frontends bound.
 
-use text_size::TextSize;
+use rustc_hash::FxHashMap;
+use text_size::{TextRange, TextSize};
 
 use crate::ir::{FormatElement, LineMode};
 use crate::{FormatOptions, IndentStyle, Printed, SourceMapEntry};
@@ -35,7 +44,72 @@ enum PrintMode {
 struct Command<'a> {
     indent: u32,
     mode: PrintMode,
+    /// Whether the enclosing layout was chosen after measuring all of it, so
+    /// each choice inside it already fits with its first variant.
+    settled: bool,
     element: &'a FormatElement,
+}
+
+/// The end of the text printed last, to tell whether the next text would join
+/// it into another token.
+#[derive(Copy, Clone, Debug, Default)]
+struct Seam<'a> {
+    last: Option<(TextSize, &'a str)>,
+}
+
+impl<'a> Seam<'a> {
+    /// Records `text` from `range`, and returns whether it needs a space in
+    /// front when nothing else separates it from the text before.
+    ///
+    /// The parts of a string template and of a label touch in the source and
+    /// were read as separate tokens. No source has two touching signs, but a
+    /// spliced tree can.
+    fn joins(&mut self, text: &'a str, range: TextRange) -> bool {
+        self.last
+            .replace((range.end(), text))
+            .is_some_and(|(end, last)| {
+                (end < range.start() || last.ends_with(['+', '-', '!'])) && joins(last, text)
+            })
+    }
+
+    /// Something separates the text before from the text after.
+    fn part(&mut self) {
+        self.last = None;
+    }
+}
+
+/// The operators of Java and Kotlin with more than one character. Longer ones
+/// that start with one of these need no entry. `>>` has none: two `>` close
+/// nested type arguments.
+const OPERATORS: [&str; 32] = [
+    "++", "--", "+=", "-=", "*=", "/=", "%=", "&=", "|=", "^=", "==", "!=", "<=", ">=", "<<", "&&",
+    "||", "!!", "->", "=>", "::", "..", "...", "..<", "?.", "?:", ";;", "//", "/*", "\"\"", "\'\'",
+    "``",
+];
+
+/// Whether `left` and `right` can read as one token where they meet: two words,
+/// a word and the `@` of a label, a number and its fraction, an operator or a
+/// quote split between them, or anything after a backslash.
+pub(crate) fn joins(left: &str, right: &str) -> bool {
+    let (Some(last), Some(next)) = (left.chars().next_back(), right.chars().next()) else {
+        return false;
+    };
+    let word = |c: char| c.is_alphanumeric() || matches!(c, '_' | '$');
+    let digit = |c: char| c.is_ascii_digit();
+    last == '\\'
+        || (word(last) && (word(next) || next == '@'))
+        || (last == '$' && next == '"')
+        || (digit(last)
+            && right
+                .strip_prefix('.')
+                .is_some_and(|rest| rest.starts_with(digit)))
+        || (digit(next) && left.ends_with('.') && !left.ends_with(".."))
+        || OPERATORS.iter().any(|operator| {
+            (1..operator.len()).any(|at| {
+                let (start, end) = operator.split_at(at);
+                left.ends_with(start) && right.starts_with(end)
+            })
+        })
 }
 
 /// An item on the explicit printer work stack.
@@ -73,8 +147,14 @@ struct Printer<'a> {
     pending_newlines: u8,
     pending_indent: u32,
     pending_space: bool,
+    /// Whether the next text follows without a space or line break.
+    no_break: bool,
+    seam: Seam<'a>,
     line_suffixes: Vec<Command<'a>>,
     measure_buf: Vec<(bool, Command<'a>)>,
+    /// Whether an element breaks a line whatever the width, by its address in
+    /// the document.
+    breaks: FxHashMap<*const FormatElement, bool>,
 }
 
 impl<'a> Printer<'a> {
@@ -87,8 +167,11 @@ impl<'a> Printer<'a> {
             pending_newlines: 0,
             pending_indent: 0,
             pending_space: false,
+            no_break: false,
+            seam: Seam::default(),
             line_suffixes: Vec::new(),
             measure_buf: Vec::new(),
+            breaks: FxHashMap::default(),
         }
     }
 
@@ -105,6 +188,7 @@ impl<'a> Printer<'a> {
         stack.push(StackItem::Element(Command {
             indent: 0,
             mode: PrintMode::Expanded,
+            settled: false,
             element: root,
         }));
 
@@ -131,11 +215,19 @@ impl<'a> Printer<'a> {
         match cmd.element {
             FormatElement::StaticText(text) => {
                 if !text.is_empty() {
-                    self.write_text(text);
+                    self.flush_pending();
+                    self.seam.part();
+                    self.write_raw(text);
                 }
             }
             FormatElement::SourceText { text, range } | FormatElement::Verbatim { text, range } => {
                 if !text.is_empty() {
+                    if self.pending_newlines > 0 || self.pending_space {
+                        self.seam.part();
+                    }
+                    if self.seam.joins(text, *range) {
+                        self.pending_space = true;
+                    }
                     self.flush_pending();
                     let start_out =
                         TextSize::try_from(self.output.len()).unwrap_or(TextSize::from(u32::MAX));
@@ -154,6 +246,7 @@ impl<'a> Printer<'a> {
                     ]);
                 }
             }
+            FormatElement::NoBreak => self.no_break = true,
             FormatElement::Space => {
                 if !self.output.is_empty() && self.pending_newlines == 0 {
                     self.pending_space = true;
@@ -185,26 +278,25 @@ impl<'a> Printer<'a> {
                     PrintMode::Expanded
                 };
                 stack.push(StackItem::Element(Command {
-                    indent: cmd.indent,
                     mode,
                     element: content,
+                    ..cmd
                 }));
             }
             FormatElement::Indent(inner) => {
                 stack.push(StackItem::Element(Command {
                     indent: cmd.indent.saturating_add(1),
-                    mode: cmd.mode,
                     element: inner,
+                    ..cmd
                 }));
             }
             FormatElement::BestFitting(variants) => {
                 self.select_best_fitting(variants, cmd, stack);
             }
-            FormatElement::LineSuffix(inner) => {
+            FormatElement::LineSuffix { content, .. } => {
                 self.line_suffixes.push(Command {
-                    indent: cmd.indent,
-                    mode: cmd.mode,
-                    element: inner,
+                    element: content,
+                    ..cmd
                 });
             }
             FormatElement::LineSuffixBoundary => {
@@ -215,9 +307,8 @@ impl<'a> Printer<'a> {
             FormatElement::List(items) => {
                 for item in items.iter().rev() {
                     stack.push(StackItem::Element(Command {
-                        indent: cmd.indent,
-                        mode: cmd.mode,
                         element: item,
+                        ..cmd
                     }));
                 }
             }
@@ -234,7 +325,7 @@ impl<'a> Printer<'a> {
             return;
         };
         for variant in candidates {
-            let mode = if !self.line_suffixes.is_empty() || contains_hard_break(variant) {
+            let mode = if !self.line_suffixes.is_empty() || self.contains_hard_break(variant) {
                 PrintMode::Expanded
             } else {
                 PrintMode::Flat
@@ -244,15 +335,18 @@ impl<'a> Printer<'a> {
                 mode,
                 ..cmd
             };
-            if self.variant_fits(candidate, stack) {
-                stack.push(StackItem::Element(candidate));
+            if cmd.settled || self.variant_fits(candidate, stack) {
+                stack.push(StackItem::Element(Command {
+                    settled: true,
+                    ..candidate
+                }));
                 return;
             }
         }
         stack.push(StackItem::Element(Command {
-            indent: cmd.indent,
             mode: PrintMode::Expanded,
             element: last,
+            ..cmd
         }));
     }
 
@@ -283,6 +377,10 @@ impl<'a> Printer<'a> {
     }
 
     fn flush_pending(&mut self) {
+        if std::mem::take(&mut self.no_break) {
+            self.pending_newlines = 0;
+            self.pending_space = false;
+        }
         if self.pending_newlines > 0 {
             if !self.output.is_empty() {
                 for _ in 0..self.pending_newlines {
@@ -316,11 +414,6 @@ impl<'a> Printer<'a> {
                 self.column = level as usize * width;
             }
         }
-    }
-
-    fn write_text(&mut self, text: &str) {
-        self.flush_pending();
-        self.write_raw(text);
     }
 
     fn write_raw(&mut self, text: &str) {
@@ -361,15 +454,24 @@ impl<'a> Printer<'a> {
             Command {
                 indent,
                 mode: PrintMode::Flat,
+                settled: false,
                 element: candidate,
             },
         ));
         let mut outer_idx = outer_stack.len();
+        let mut seam = self.seam;
+        if self.pending_newlines > 0 || self.pending_space {
+            seam.part();
+        }
 
         loop {
             while let Some((in_candidate, cmd)) = self.measure_buf.pop() {
                 match cmd.element {
-                    FormatElement::StaticText(text) => {
+                    FormatElement::StaticText(_)
+                    | FormatElement::SourceText { .. }
+                    | FormatElement::Verbatim { .. } => {
+                        let (text, joined) = measured_text(cmd.element, &mut seam);
+                        col += usize::from(joined);
                         if let Some((first, _)) = text.split_once('\n') {
                             if in_candidate {
                                 return false;
@@ -382,21 +484,9 @@ impl<'a> Printer<'a> {
                             return false;
                         }
                     }
-                    FormatElement::SourceText { text, .. }
-                    | FormatElement::Verbatim { text, .. } => {
-                        if let Some((first, _)) = text.split_once('\n') {
-                            if in_candidate {
-                                return false;
-                            }
-                            col += display_width(first, tab_width);
-                            return col <= limit;
-                        }
-                        col += display_width(text, tab_width);
-                        if col > limit {
-                            return false;
-                        }
-                    }
+                    FormatElement::NoBreak => {}
                     FormatElement::Space => {
+                        seam.part();
                         col += 1;
                         if col > limit {
                             return false;
@@ -410,6 +500,7 @@ impl<'a> Printer<'a> {
                         }
                         LineMode::SoftOrSpace => match cmd.mode {
                             PrintMode::Flat => {
+                                seam.part();
                                 col += 1;
                                 if col > limit {
                                     return false;
@@ -436,9 +527,9 @@ impl<'a> Printer<'a> {
                         self.measure_buf.push((
                             in_candidate,
                             Command {
-                                indent: cmd.indent,
                                 mode,
                                 element: content,
+                                ..cmd
                             },
                         ));
                     }
@@ -447,8 +538,8 @@ impl<'a> Printer<'a> {
                             in_candidate,
                             Command {
                                 indent: cmd.indent.saturating_add(1),
-                                mode: cmd.mode,
                                 element: inner,
+                                ..cmd
                             },
                         ));
                     }
@@ -457,16 +548,24 @@ impl<'a> Printer<'a> {
                             self.measure_buf.push((
                                 in_candidate,
                                 Command {
-                                    indent: cmd.indent,
-                                    mode: cmd.mode,
                                     element: first,
+                                    ..cmd
                                 },
                             ));
                         }
                     }
-                    FormatElement::LineSuffix(_) => {
+                    FormatElement::LineSuffix { content, inline } => {
                         if in_candidate {
                             return false;
+                        }
+                        if *inline {
+                            self.measure_buf.push((
+                                false,
+                                Command {
+                                    element: content,
+                                    ..cmd
+                                },
+                            ));
                         }
                     }
                     FormatElement::LineSuffixBoundary => {
@@ -479,9 +578,8 @@ impl<'a> Printer<'a> {
                             self.measure_buf.push((
                                 in_candidate,
                                 Command {
-                                    indent: cmd.indent,
-                                    mode: cmd.mode,
                                     element: item,
+                                    ..cmd
                                 },
                             ));
                         }
@@ -502,7 +600,7 @@ impl<'a> Printer<'a> {
 
     /// Measure every line of a candidate and the continuation on its final
     /// line. Even a flat candidate can have a suffix in the continuation.
-    fn variant_fits(&self, candidate: Command<'a>, outer_stack: &[StackItem<'a>]) -> bool {
+    fn variant_fits(&mut self, candidate: Command<'a>, outer_stack: &[StackItem<'a>]) -> bool {
         let limit = self.line_width();
         let tab_width = self.indent_width();
         let mut col = self.current_start_column();
@@ -516,6 +614,10 @@ impl<'a> Printer<'a> {
         let mut in_variant = true;
         let mut line_start = self.pending_newlines > 0;
         let mut pending_space = false;
+        let mut seam = self.seam;
+        if line_start || self.pending_space {
+            seam.part();
+        }
 
         loop {
             let item = if let Some(item) = stack.pop() {
@@ -552,11 +654,16 @@ impl<'a> Printer<'a> {
                 }
                 StackItem::Element(cmd) => cmd,
             };
-            let text: &str = match cmd.element {
-                FormatElement::StaticText(text) => text,
-                FormatElement::SourceText { text, .. } | FormatElement::Verbatim { text, .. } => {
-                    text
+            let (text, joined) = match cmd.element {
+                FormatElement::StaticText(_)
+                | FormatElement::SourceText { .. }
+                | FormatElement::Verbatim { .. } => {
+                    if pending_space || line_start {
+                        seam.part();
+                    }
+                    measured_text(cmd.element, &mut seam)
                 }
+                FormatElement::NoBreak => continue,
                 FormatElement::Space => {
                     pending_space = !line_start;
                     continue;
@@ -575,7 +682,7 @@ impl<'a> Printer<'a> {
                     continue;
                 }
                 FormatElement::Group { content, expand } => {
-                    let mode = if *expand || (in_variant && contains_hard_break(content)) {
+                    let mode = if *expand || (in_variant && self.contains_hard_break(content)) {
                         PrintMode::Expanded
                     } else if in_variant {
                         PrintMode::Flat
@@ -606,9 +713,9 @@ impl<'a> Printer<'a> {
                     }
                     continue;
                 }
-                FormatElement::LineSuffix(inner) => {
+                FormatElement::LineSuffix { content, .. } => {
                     suffixes.push(Command {
-                        element: inner,
+                        element: content,
                         ..cmd
                     });
                     continue;
@@ -626,10 +733,11 @@ impl<'a> Printer<'a> {
             if text.is_empty() {
                 continue;
             }
-            if in_variant && !suffixes.is_empty() {
+            // Only a separator may print ahead of a comment queued before it.
+            if in_variant && !suffixes.is_empty() && !matches!(text, "," | ";") {
                 return false;
             }
-            col += usize::from(pending_space);
+            col += usize::from(pending_space || joined);
             pending_space = false;
             line_start = false;
             if !in_variant && let Some((first, _)) = text.split_once('\n') {
@@ -645,6 +753,68 @@ impl<'a> Printer<'a> {
         }
     }
 
+    /// Whether `root` breaks a line whatever the width: a `Hard` or `Empty`
+    /// break, an expanded group, a line comment, or a multi-line text.
+    ///
+    /// The answer for each element inside `root` is kept, so nested groups
+    /// don't search their content again.
+    fn contains_hard_break(&mut self, root: &'a FormatElement) -> bool {
+        if let Some(&known) = self.breaks.get(&std::ptr::from_ref(root)) {
+            return known;
+        }
+        // Parents come before their children, so walking the list backwards
+        // passes each answer up.
+        let mut order = vec![(root, 0, false)];
+        let mut next = 0;
+        while let Some(&(element, ..)) = order.get(next) {
+            let mut breaks = false;
+            let mut visit =
+                |child: &'a FormatElement| match self.breaks.get(&std::ptr::from_ref(child)) {
+                    Some(&known) => breaks |= known,
+                    None => order.push((child, next, false)),
+                };
+            match element {
+                FormatElement::Line(LineMode::Hard | LineMode::Empty)
+                | FormatElement::LineSuffix { inline: false, .. }
+                | FormatElement::Group { expand: true, .. } => breaks = true,
+                FormatElement::StaticText(text) => breaks = text.contains('\n'),
+                FormatElement::SourceText { text, .. } | FormatElement::Verbatim { text, .. } => {
+                    breaks = text.contains('\n');
+                }
+                FormatElement::Group { content, .. } | FormatElement::Indent(content) => {
+                    visit(content);
+                }
+                FormatElement::BestFitting(variants) => {
+                    variants.first().into_iter().for_each(visit);
+                }
+                FormatElement::List(items) => items.iter().for_each(visit),
+                FormatElement::Space
+                | FormatElement::NoBreak
+                | FormatElement::LineSuffix { inline: true, .. }
+                | FormatElement::LineSuffixBoundary
+                | FormatElement::Line(LineMode::Soft | LineMode::SoftOrSpace) => {}
+            }
+            order[next].2 = breaks;
+            next += 1;
+        }
+        while let Some((element, parent, breaks)) = order.pop() {
+            if matches!(
+                element,
+                FormatElement::Group { .. }
+                    | FormatElement::Indent(_)
+                    | FormatElement::BestFitting(_)
+                    | FormatElement::List(_)
+            ) {
+                self.breaks.insert(std::ptr::from_ref(element), breaks);
+            }
+            if order.is_empty() {
+                return breaks;
+            }
+            order[parent].2 |= breaks;
+        }
+        false
+    }
+
     fn finish(mut self) -> Printed {
         // A delayed suffix can print after punctuation that follows it in the
         // source. Sort whole spans so adjacent tokens keep their own endpoints.
@@ -657,39 +827,20 @@ impl<'a> Printer<'a> {
     }
 }
 
-/// Returns whether `element` unconditionally breaks a line via a `Hard`/`Empty`
-/// break, an explicitly expanded group, a `LineSuffix`, or a multi-line text.
-fn contains_hard_break(element: &FormatElement) -> bool {
-    let mut stack = vec![element];
-    while let Some(cur) = stack.pop() {
-        match cur {
-            FormatElement::Line(LineMode::Hard | LineMode::Empty)
-            | FormatElement::LineSuffix(_) => return true,
-            FormatElement::Group { expand: true, .. } => return true,
-            FormatElement::StaticText(text) if text.contains('\n') => return true,
-            FormatElement::SourceText { text, .. } | FormatElement::Verbatim { text, .. }
-                if text.contains('\n') =>
-            {
-                return true;
-            }
-            FormatElement::Group { content, .. } | FormatElement::Indent(content) => {
-                stack.push(content);
-            }
-            FormatElement::BestFitting(variants) => {
-                if let Some(first) = variants.first() {
-                    stack.push(first);
-                }
-            }
-            FormatElement::List(items) => stack.extend(items.iter()),
-            FormatElement::StaticText(_)
-            | FormatElement::SourceText { .. }
-            | FormatElement::Verbatim { .. }
-            | FormatElement::Space
-            | FormatElement::LineSuffixBoundary
-            | FormatElement::Line(LineMode::Soft | LineMode::SoftOrSpace) => {}
+/// The text of a text element, and whether it needs a space in front of it.
+fn measured_text<'a>(element: &'a FormatElement, seam: &mut Seam<'a>) -> (&'a str, bool) {
+    match element {
+        FormatElement::SourceText { text, range } | FormatElement::Verbatim { text, range }
+            if !text.is_empty() =>
+        {
+            (text, seam.joins(text, *range))
         }
+        FormatElement::StaticText(text) => {
+            seam.part();
+            (text, false)
+        }
+        _ => ("", false),
     }
-    false
 }
 
 /// Visual column width of a single-line string slice.

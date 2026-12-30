@@ -1,5 +1,5 @@
 fun f() {
-    val v = // Context anonymous function in expression position
+    // Context anonymous function in expression position
 fun testAnonymousFun(): String {
     val f = context(a: String) fun () = a
     return f("OK")

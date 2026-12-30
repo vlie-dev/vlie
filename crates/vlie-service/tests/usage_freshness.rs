@@ -824,3 +824,31 @@ fn every_change_answers_as_a_cold_start() {
         resolved_again(&changed, texts);
     }
 }
+
+/// A typealias's target resolves in the alias's declaring scope, not the
+/// using file's imports, so an edit to the true expanded class invalidates
+/// persisted usages even when the using file shadows that simple name or
+/// omits its import.
+#[test]
+fn type_alias_dependency_resolves_in_declaring_scope_not_using_scope() {
+    let texts: Texts<'_> = &[
+        ("RootTarget.kt", "class RootTarget { fun ping(): Int = 1 }"),
+        ("a/Alias.kt", "package a\ntypealias Aliased = RootTarget"),
+        (
+            "b/RootTarget.kt",
+            "package b\nclass RootTarget { fun ping(): Int = 2 }",
+        ),
+        (
+            "b/Use.kt",
+            "package b\nimport a.Aliased\nfun call(x: Aliased) = x.ping()",
+        ),
+        ("c/Far.kt", "package c\nclass Far { fun noop() = 0 }"),
+    ];
+    let stale = after_edit(
+        texts,
+        "RootTarget.kt",
+        "class RootTarget { fun ping(): Long = 1L }",
+    );
+    assert!(stale.contains(&"b/Use.kt".to_owned()), "{stale:?}");
+    assert!(!stale.contains(&"c/Far.kt".to_owned()), "{stale:?}");
+}

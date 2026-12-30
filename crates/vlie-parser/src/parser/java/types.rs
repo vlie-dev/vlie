@@ -7,13 +7,10 @@ mod s00_prelude;
 mod s01_type_arguments;
 #[path = "types/02_type_parameters.rs"]
 mod s02_type_parameters;
-#[path = "types/03_speculation.rs"]
-mod s03_speculation;
 
 pub(crate) use s00_prelude::*;
 pub(crate) use s01_type_arguments::*;
 pub(crate) use s02_type_parameters::*;
-pub(crate) use s03_speculation::*;
 
 #[cfg(test)]
 mod tests {
@@ -24,7 +21,7 @@ mod tests {
     use crate::parser::core::Parser;
     use crate::parser::token_source::TokenSource;
 
-    use super::parameterized_type_operand_at;
+    use crate::parser::java::lookahead::parameterized_type_operand_at;
 
     #[test]
     fn java_type_argument_probe_rolls_back() {
@@ -44,9 +41,9 @@ mod tests {
         ] {
             let lex = lexer::java::token_stream(source);
             let tokens = TokenSource::new(&lex.tokens, source);
-            let mut parser = Parser::new(tokens, ParseMode::Full);
+            let parser = Parser::new(tokens, ParseMode::Full);
             assert_eq!(
-                parameterized_type_operand_at(&mut parser, 1),
+                parameterized_type_operand_at(&parser, 1),
                 matched,
                 "{source}"
             );

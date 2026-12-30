@@ -52,7 +52,7 @@ impl HirFileCheck for ThisEscapeCheck {
         "ThisEscapeCheck"
     }
 
-    fn kinds(&self) -> &'static [DiagnosticKind] {
+    fn codes(&self) -> &'static [DiagnosticKind] {
         &[DiagnosticKind::PossibleThisEscape]
     }
 
@@ -160,10 +160,12 @@ impl<'db> Warning<'db> {
         let kind = DiagnosticKind::PossibleThisEscape;
         self.stack.iter().rev().any(|frame| {
             frame.suppressible
-                && suppressions.iter().any(|s| {
-                    s.scope.contains_inclusive(frame.site.start())
-                        && s.silences(kind, kind.default_severity())
-                })
+                && crate::suppression::silenced_at(
+                    suppressions,
+                    kind,
+                    frame.site.start(),
+                    kind.default_severity(),
+                )
         })
     }
 

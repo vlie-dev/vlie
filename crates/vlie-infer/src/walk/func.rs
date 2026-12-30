@@ -620,7 +620,7 @@ pub(crate) struct ReferenceSite<'db> {
     /// The qualifier as written, including the symbolic receiver of T::m.
     self_ty: Type<'db>,
     /// The applied type or intersection searched for members.
-    qualifier: Type<'db>,
+    pub(crate) qualifier: Type<'db>,
     /// The members the reference may denote, see [`method_ref_candidates`].
     pub(crate) candidates: Vec<vlie_resolve::ResolvedName<'db>>,
     /// What the arity rules read of each of `candidates` whose declaration
@@ -2709,12 +2709,11 @@ pub(super) fn is_kotlin_local_function<'db>(
 ) -> bool {
     ctx.bwsm
         .source_map
-        .expr_map_back
-        .get(lambda)
+        .expr_source(lambda)
         .and_then(|p| p.as_ref())
         .is_some_and(|ptr| {
             matches!(
-                ptr.kind,
+                ptr.kind(),
                 vlie_common::SyntaxKind::KT_ANONYMOUS_FUN_EXPR
                     | vlie_common::SyntaxKind::KT_FUN_DECL
             )
@@ -2741,10 +2740,9 @@ fn is_block_body<'db>(ctx: &InferenceContext<'db>, lambda: ExprId<'db>) -> bool 
     };
     ctx.bwsm
         .source_map
-        .expr_map_back
-        .get(body)
+        .expr_source(body)
         .and_then(|p| p.as_ref())
-        .is_some_and(|ptr| ptr.kind == vlie_common::SyntaxKind::KT_BLOCK)
+        .is_some_and(|ptr| ptr.kind() == vlie_common::SyntaxKind::KT_BLOCK)
 }
 
 /// The receiver type `fun A.f()` or `fun A.()` writes.
@@ -3012,8 +3010,7 @@ fn return_frame<'db>(
         None => ctx
             .bwsm
             .source_map
-            .unresolved_jump_labels
-            .get(&ret_expr)
+            .unresolved_jump_label(&ret_expr)
             .map(|s| s.as_str()),
     };
     let is_unlabeled = target.is_none() && label_name.is_none();
@@ -3516,7 +3513,22 @@ pub(super) fn schedule_lambda<'db>(
         // as Case B gives one whose parameters the interface types: `{ }`
         // passed for a Java `Runnable` is a `Runnable`.
         let frame = match kotlin_sam_target(ctx, expr_id, params.len()) {
-            Some((target, ret)) => LambdaFrame::Sam { target, ret },
+            Some((target, ret)) => {
+                if ctx.record_lowering_facts {
+                    let fn_ty = Type::new(
+                        ctx.db,
+                        TypeKind::Function {
+                            receiver: expected_recv,
+                            params: param_tys.into_boxed_slice(),
+                            ret,
+                            suspend,
+                        },
+                        vlie_types::Nullability::NotNull,
+                    );
+                    ctx.sam_conversions.insert(expr_id, (fn_ty, target));
+                }
+                LambdaFrame::Sam { target, ret }
+            }
             None => LambdaFrame::Explicit {
                 receiver: expected_recv,
                 params: param_tys,
@@ -3615,6 +3627,19 @@ pub(super) fn schedule_lambda<'db>(
                 suspend: false,
             }
         } else {
+            if ctx.record_lowering_facts && !super::flow::is_java(ctx) {
+                let fn_ty = Type::new(
+                    ctx.db,
+                    TypeKind::Function {
+                        receiver: expected_recv,
+                        params: sam_params.into_boxed_slice(),
+                        ret: sam_ret,
+                        suspend: false,
+                    },
+                    vlie_types::Nullability::NotNull,
+                );
+                ctx.sam_conversions.insert(expr_id, (fn_ty, expected_ty));
+            }
             LambdaFrame::Sam {
                 target: expected_ty,
                 ret: sam_ret,
@@ -3804,7 +3829,7 @@ pub(super) fn check_java_lambda_congruence<'db>(ctx: &mut InferenceContext<'db>)
         .lambda_inference_sites
         .iter()
         .filter_map(|(&lambda, &call)| {
-            let at = *ctx.java_sites().invocation_positions.get(&call)?;
+            let at = *ctx.java_sites().invocation_position(&call)?;
             Some((ctx.expr_range(lambda), at))
         })
         .collect();
@@ -3912,6 +3937,7 @@ fn check_each_java_lambda<'db>(ctx: &mut InferenceContext<'db>) {
             }
             for &(ret, value) in &returns {
                 match (void_target, value) {
+                    (true, Some(v)) if lone && matches!(ctx.bwsm.body.exprs[v], Expr::Missing) => {}
                     (true, Some(_)) if lone => report(
                         ctx,
                         lambda,
@@ -3929,7 +3955,7 @@ fn check_each_java_lambda<'db>(ctx: &mut InferenceContext<'db>) {
                         .with_before_attribution();
                         // javac reports it at the value, before it attributes
                         // that (`Attr.visitReturn`).
-                        let diagnostic = match ctx.java_sites().return_value_positions.get(&ret) {
+                        let diagnostic = match ctx.java_sites().return_value_position(&ret) {
                             Some(&at) => diagnostic.with_reported_at(at),
                             None => diagnostic,
                         };
@@ -4010,12 +4036,7 @@ fn check_each_java_lambda<'db>(ctx: &mut InferenceContext<'db>) {
             }
             // A parenthesized statement expression is no statement
             // expression either (JLS 14.8).
-            if !statement
-                || ctx
-                    .java_sites()
-                    .parenthesized_lambda_bodies
-                    .contains(&lambda)
-            {
+            if !statement || ctx.java_sites().has_parenthesized_lambda_body(&lambda) {
                 let range = ctx.expr_diagnostic_range(body);
                 ctx.in_progress
                     .diagnostics
@@ -4076,7 +4097,7 @@ fn lambda_block_ends_alive<'db>(ctx: &InferenceContext<'db>, body: ExprId<'db>) 
 /// Whether the Java lambda `lambda`, with any parentheses around it, is an
 /// argument of an invocation.
 fn lambda_is_argument<'db>(ctx: &InferenceContext<'db>, lambda: ExprId<'db>) -> bool {
-    ctx.java_sites().argument_lambdas.contains(&lambda)
+    ctx.java_sites().is_argument_lambda(&lambda)
 }
 
 /// Whether the lambda `lambda` declares no parameter types, or declares
@@ -4097,7 +4118,7 @@ pub(super) fn lambda_is_implicitly_typed<'db>(
 /// Whether the body of the Java lambda `lambda` is written as a
 /// conditional or a `switch` expression.
 fn lambda_body_is_conditional<'db>(ctx: &InferenceContext<'db>, lambda: ExprId<'db>) -> bool {
-    ctx.java_sites().conditional_lambda_bodies.contains(&lambda)
+    ctx.java_sites().has_conditional_lambda_body(&lambda)
 }
 
 pub(super) fn infer_lambda_deferred<'db>(ctx: &mut InferenceContext<'db>, expr_id: ExprId<'db>) {

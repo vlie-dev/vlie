@@ -45,8 +45,9 @@ pub(crate) fn nameable_parameters<'db>(
     let mut written = Vec::new();
     let mut names = Vec::new();
     let mut position = 0;
+    let body_base = vlie_hir::body_base_offset(db, func);
     for (index, &arg) in args.iter().enumerate() {
-        let range = body.source_map.expr_range(arg);
+        let range = body.source_map.expr_range_at(arg, body_base);
         if typed.contains_range(range) {
             continue;
         }

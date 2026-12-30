@@ -18,16 +18,7 @@ use crate::window;
 /// final file name intact so missing or symlinked target files compare and
 /// watch consistently.
 pub(crate) fn canonical_target_path(path: &Path) -> PathBuf {
-    let mut lexical = PathBuf::new();
-    for component in path.components() {
-        match component {
-            std::path::Component::CurDir => {}
-            std::path::Component::ParentDir => {
-                lexical.pop();
-            }
-            other => lexical.push(other),
-        }
-    }
+    let lexical = vlie_project::normalize_path(path);
     let mut tail = Vec::new();
     let mut current = lexical.as_path();
     while !current.is_dir() {
@@ -336,6 +327,7 @@ impl ServerState {
             vlie_workspace::apply_language_versions(&mut self.workspace.db, &config);
             // Apply the shared extension loading rules under the client trust
             // policy, with refusals in the server's log (REQ-1457, REQ-1459).
+            self.workspace.watch.bump_extension_revision();
             let vlie_workspace::ExtensionReport { refused, skipped } =
                 vlie_workspace::apply_extensions(
                     &mut self.workspace.db,

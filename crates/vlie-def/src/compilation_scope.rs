@@ -1,13 +1,13 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Compilation membership for Java files: which files javac compiles in one
-//! run, as the project model groups them.
+//! Compilation membership for Java and Kotlin source files, as the project
+//! model groups them.
 
 use smol_str::SmolStr;
 use vlie_salsa::{CompilationId, Db, FileId};
 
-/// The files javac compiles in one run, as the project model groups them.
+/// The source files belonging to one compilation in the project model.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum CompilationScope {
     /// A compilation the model records.
@@ -35,7 +35,7 @@ impl CompilationScope {
     }
 }
 
-/// Whether `file` and `other` compile in one javac run.
+/// Whether `file` and `other` share a compilation scope.
 pub fn same_compilation(db: &dyn Db, file: FileId, other: FileId) -> bool {
     CompilationScope::of(db, file) == CompilationScope::of(db, other)
 }

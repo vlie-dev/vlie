@@ -9,6 +9,8 @@
 //! Filter or regenerate a single layer dump with:
 //! `UPDATE_EXPECT=1 cargo test --workspace --test layers -- cst::`
 
+mod semantic_dump;
+
 use libtest_mimic::Arguments;
 use vlie_common::Language;
 use vlie_gold::GoldWriter;
@@ -19,20 +21,6 @@ fn render_lexer(writer: &GoldWriter) -> String {
         .map(|index| {
             let file = &writer.files()[index];
             vlie_gold::lex_parse::lexer_section(&file.content, file.language, writer.label(index))
-        })
-        .collect()
-}
-
-fn render_cst(writer: &GoldWriter) -> String {
-    (0..writer.files().len())
-        .map(|index| {
-            let file = &writer.files()[index];
-            vlie_gold::lex_parse::cst_section(
-                &writer.logical_path(index),
-                &file.content,
-                file.language,
-                writer.label(index),
-            )
         })
         .collect()
 }
@@ -128,21 +116,16 @@ fn render_flow(writer: &GoldWriter) -> String {
         .collect()
 }
 
-fn render_semantic(writer: &GoldWriter) -> String {
-    let diags = vlie_analysis::semantic_diagnostics(writer.test_db().db(), writer.primary_file());
-    writer.format_diagnostics("Semantic", &diags)
-}
-
 fn main() {
     let args = Arguments::from_args();
     let mut trials = Vec::new();
     trials.extend(layer_trials("lexer", "lexer", render_lexer));
-    trials.extend(layer_trials("cst", "cst", render_cst));
+    trials.extend(layer_trials("cst", "cst", vlie_gold::lex_parse::cst_layer));
     trials.extend(layer_trials("items", "items", render_items));
     trials.extend(layer_trials("items", "hir", render_hir));
     trials.extend(layer_trials("resolve", "resolve", render_resolve));
     trials.extend(layer_trials("types", "types", render_types));
     trials.extend(layer_trials("flow", "flow", render_flow));
-    trials.extend(layer_trials("semantic", "semantic", render_semantic));
+    trials.extend(layer_trials("semantic", "semantic", semantic_dump::render));
     libtest_mimic::run(&args, trials).exit();
 }

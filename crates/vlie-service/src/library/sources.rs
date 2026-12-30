@@ -87,7 +87,7 @@ impl Sources {
 }
 
 /// How an archive of sources lays out its entries.
-#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
 pub(crate) enum SourceLayout {
     /// By package, as a `-sources.jar` does: `java/util/Map.java`.
     Packages,

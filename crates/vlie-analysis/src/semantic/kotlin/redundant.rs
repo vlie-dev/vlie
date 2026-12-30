@@ -10,7 +10,9 @@ use vlie_common::{Diagnostic, DiagnosticKind, SyntaxKind};
 use vlie_def::{ExpandedType, Name, expand_kotlin_type};
 use vlie_parser::SyntaxNode;
 
-use crate::semantic::{SemanticCheck, SemanticContext, SemanticVisitor, enclosing_class_path};
+use crate::semantic::{
+    SemanticCheck, SemanticContext, SemanticVisitor, enclosing_class_path, kotlin_type_parameter_at,
+};
 
 /// K29005 — a named function whose written return type is `kotlin.Unit`, once
 /// typealiases are expanded, and whose body is not an expression.
@@ -88,13 +90,8 @@ impl SemanticVisitor for RedundantReturnUnitVisitor {
             .map(|n| Name::new(n.as_str()))
             .collect();
         let type_ref = vlie_def::kotlin_type_ref(&ret);
-        // A type parameter of the function itself shadows every type name.
-        if let vlie_def::TypeRef::Named {
-            qualifier, name, ..
-        } = &type_ref
-            && qualifier.is_empty()
-            && declares_type_parameter(node, name.as_str())
-        {
+        // A type parameter in lexical scope shadows aliases and classifiers.
+        if kotlin_type_parameter_at(&ret, &type_ref) {
             return;
         }
         if expand_kotlin_type(cx.db(), cx.file().file_id(cx.db()), &path, &type_ref)
@@ -103,27 +100,6 @@ impl SemanticVisitor for RedundantReturnUnitVisitor {
             out.push(Diagnostic::new(kind, ret.text_range()));
         }
     }
-}
-
-/// Whether the function `fun_decl` declares a type parameter named `name`.
-fn declares_type_parameter(fun_decl: &SyntaxNode, name: &str) -> bool {
-    fun_decl
-        .children()
-        .filter(|c| c.kind() == SyntaxKind::KT_TYPE_PARAM_LIST)
-        .flat_map(|list| list.children())
-        .filter(|c| c.kind() == SyntaxKind::KT_TYPE_PARAM)
-        .any(|param| {
-            param
-                .children_with_tokens()
-                .filter_map(|c| c.into_token())
-                .chain(
-                    param
-                        .children()
-                        .filter(|c| c.kind() == SyntaxKind::KT_NAME)
-                        .flat_map(|n| n.children_with_tokens().filter_map(|c| c.into_token())),
-                )
-                .any(|t| t.kind() == SyntaxKind::IDENT && t.text() == name)
-        })
 }
 
 /// Whether `kind` is a Kotlin type node.

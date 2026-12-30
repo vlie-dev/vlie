@@ -12,3 +12,7 @@ ERROR                        2  "§"
 ERROR                        4  "🦀"
 INT_LITERAL                  2  "42"
 NEWLINE                      1  "\n"
+
+## Lexer diagnostics
+K00001 KUnexpectedChar 8..10
+K00001 KUnexpectedChar 10..14

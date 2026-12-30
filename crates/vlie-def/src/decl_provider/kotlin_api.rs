@@ -433,7 +433,7 @@ fn resolve_expanded_class<'db>(
     from: FileId,
     ty: &TypeRef,
 ) -> Option<vlie_salsa::TypeId<'db>> {
-    if let Some(tid) = class_named(db, from, &[], ty) {
+    if let Some(tid) = class_named(db, crate::TypeScope::in_classes(db, from, &[]), ty) {
         return Some(tid);
     }
     let TypeRef::Named {

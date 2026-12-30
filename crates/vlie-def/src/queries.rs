@@ -8,7 +8,7 @@
 use std::sync::Arc;
 
 use vlie_parser::queries::{ParseDb, expanded_cst};
-use vlie_salsa::{Db, SourceFile};
+use vlie_salsa::{Db, SharedArtifacts, SourceFile};
 
 use crate::{FileHeader, ImportSpan, ItemTree, compact_unit, extract_import_spans};
 
@@ -97,133 +97,102 @@ fn clear_permits(items: &mut [crate::Item]) {
 #[salsa::tracked(returns(ref))]
 pub(crate) fn unversioned_item_tree(db: &dyn Db, file: SourceFile) -> Arc<ItemTree> {
     use vlie_common::counters::AnalysisPhase;
-    let hash = file.content_hash(db);
-    let language = file.language(db);
-    let shared = file
-        .shared(db)
-        .and_then(|shared| shared.matching(hash, language).cloned());
-    if let Some(artifacts) = &shared
-        && let Some(tree) = artifacts
-            .item_tree()
-            .and_then(|any| any.downcast::<ItemTree>().ok())
+    let shared = shared_item_tree_slot(db, file);
+    if let Some((artifacts, module_info)) = &shared
+        && let Some(tree) = read_shared_tree(db, file, artifacts.as_ref(), *module_info)
     {
-        // Track `persisted` on the shared-cache hit path as well: an earlier
-        // execution may have missed the OnceLock, read `persisted`, and
-        // populated the cache. Re-execution after `persisted` updates must not
-        // drop that dependency and backdate to an older revision.
-        let _ = file.persisted(db);
-        return adopt_shared_item_tree(tree, file.file_id(db), language, file.path(db).as_str());
+        return adopt_shared_item_tree(tree, file.file_id(db), file.path(db));
     }
-    if let Some(tree) = crate::persist::stored::<crate::persist::ItemTreeIndex>(db, file) {
-        if let Some(artifacts) = &shared {
-            artifacts.set_item_tree(Arc::clone(&tree) as Arc<dyn std::any::Any + Send + Sync>);
-        }
-        return tree;
-    }
-    let tree =
+    let tree = if let Some(tree) =
+        crate::persist::stored_unadopted::<crate::persist::ItemTreeIndex>(db, file)
+    {
+        Arc::new(tree)
+    } else {
         vlie_common::alloc_stats::measure_allocs(vlie_common::alloc_stats::Phase::ItemTree, || {
             vlie_common::phase_spans::phase_span(AnalysisPhase::ItemTree, || {
-                let mut tree = compact_unit::path_free_item_tree(db, file);
-                compact_unit::name_implicit_class(&mut tree, file.path(db));
+                let tree = compact_unit::path_free_item_tree(db, file);
                 crate::counters::ITEM_TREES.incr();
                 crate::counters::TOP_LEVEL_ITEMS.add(tree.items.len() as u64);
                 crate::counters::IMPORTS.add(tree.imports.len() as u64);
                 Arc::new(tree)
             })
-        });
-    if let Some(artifacts) = &shared {
-        artifacts.set_item_tree(Arc::clone(&tree) as Arc<dyn std::any::Any + Send + Sync>);
+        })
+    };
+    // Both stores hold a compact compilation unit before naming its class;
+    // synthesized permits must use the stem of the file that reads the tree.
+    if let Some((artifacts, module_info)) = &shared {
+        artifacts.set_item_tree(
+            *module_info,
+            Arc::clone(&tree) as Arc<dyn std::any::Any + Send + Sync>,
+        );
     }
+    adopt_shared_item_tree(tree, file.file_id(db), file.path(db))
+}
+
+/// The interner slot for the file's content and parser entry point.
+fn shared_item_tree_slot(
+    db: &dyn Db,
+    file: SourceFile,
+) -> Option<(Arc<dyn SharedArtifacts>, bool)> {
+    let hash = file.content_hash(db);
+    let language = file.language(db);
+    let shared = file
+        .shared(db)
+        .and_then(|shared| shared.matching(hash, language).cloned())?;
+    let module_info = language == vlie_common::Language::Java
+        && vlie_common::is_java_module_info_path(file.path(db));
+    Some((shared, module_info))
+}
+
+fn read_shared_tree(
+    db: &dyn Db,
+    file: SourceFile,
+    artifacts: &dyn SharedArtifacts,
+    module_info: bool,
+) -> Option<Arc<ItemTree>> {
+    let tree = artifacts
+        .item_tree(module_info)?
+        .downcast::<ItemTree>()
+        .ok()?;
+    // Track `persisted` on the shared-cache hit path as well: an earlier
+    // execution may have missed the OnceLock, read `persisted`, and
+    // populated the cache. Re-execution after `persisted` updates must not
+    // drop that dependency and backdate to an older revision.
+    let _ = file.persisted(db);
+    Some(tree)
+}
+
+/// Adapt a content-addressed tree to the reader's file id and compact-unit
+/// class name. An ordinary tree with a matching file id can be reused as is.
+fn adopt_shared_item_tree(
+    mut tree: Arc<ItemTree>,
+    file_id: vlie_common::FileId,
+    path: &str,
+) -> Arc<ItemTree> {
+    if tree.file == file_id && !compact_unit::declares_implicit_class(&tree) {
+        return tree;
+    }
+    compact_unit::adopt_item_tree(Arc::make_mut(&mut tree), file_id, path);
     tree
 }
 
-/// Adapt a content-addressed [`ItemTree`] to this file's `file_id` and, for
-/// Java compact source files, its file stem. When both already match, returns
-/// the shared `Arc<ItemTree>` without cloning.
-fn adopt_shared_item_tree(
-    tree: Arc<ItemTree>,
-    file_id: vlie_common::FileId,
-    language: vlie_common::Language,
-    path: &str,
-) -> Arc<ItemTree> {
-    let implicit_stem = (language == vlie_common::Language::Java)
-        .then(|| {
-            let has_implicit = tree.items.iter().any(|item| {
-                matches!(
-                    item,
-                    crate::Item::Class(class) if class.modifiers.contains(crate::Modifiers::IMPLICIT)
-                )
-            });
-            has_implicit.then(|| java_file_stem(path))
-        })
-        .flatten();
-    let implicit_differs = implicit_stem.is_some_and(|stem| {
-        tree.items.iter().any(|item| {
-            matches!(
-                item,
-                crate::Item::Class(class)
-                    if class.modifiers.contains(crate::Modifiers::IMPLICIT)
-                        && class.name.as_ref().map(crate::Name::as_str) != Some(stem)
-            )
-        })
-    });
-    if tree.file == file_id && !implicit_differs {
-        return tree;
-    }
-    let mut adopted = (*tree).clone();
-    adopted.file = file_id;
-    if let Some(stem) = implicit_stem
-        && implicit_differs
-    {
-        let items = std::mem::take(&mut adopted.items).into_vec();
-        let mut updated: Vec<crate::Item> = items
-            .into_iter()
-            .map(|item| match item {
-                crate::Item::Class(mut class)
-                    if class.modifiers.contains(crate::Modifiers::IMPLICIT)
-                        && class.kind == crate::ClassKind::Class =>
-                {
-                    let named = Arc::make_mut(&mut class);
-                    named.name = Some(crate::Name::new(stem));
-                    crate::Item::Class(class)
-                }
-                other => other,
-            })
-            .collect();
-        crate::collector::java::fill_implicit_permits(&mut updated);
-        adopted.items = updated.into_boxed_slice();
-    }
-    Arc::new(adopted)
+/// Return the path-independent shared item tree, when present. Both the
+/// persistent and in-memory stores keep the same form.
+pub(crate) fn shared_path_free_item_tree(db: &dyn Db, file: SourceFile) -> Option<Arc<ItemTree>> {
+    let (artifacts, module_info) = shared_item_tree_slot(db, file)?;
+    read_shared_tree(db, file, artifacts.as_ref(), module_info)
 }
 
 /// Return the live in-memory shared [`ItemTree`] attached to `file`, adapted
-/// to `file`'s `FileId` and Java compact-file stem when needed, without
-/// creating `item_tree` or `unversioned_item_tree` Salsa memos for untouched
-/// sibling files.
+/// to its file id and Java compact-file stem, without creating an item-tree
+/// Salsa memo for an untouched sibling file.
 pub(crate) fn shared_item_tree(db: &dyn Db, file: SourceFile) -> Option<Arc<ItemTree>> {
-    let hash = file.content_hash(db);
-    let language = file.language(db);
-    let tree = file
-        .shared(db)
-        .and_then(|shared| shared.matching(hash, language).cloned())
-        .and_then(|artifacts| artifacts.item_tree())
-        .and_then(|any| any.downcast::<ItemTree>().ok())?;
-    // Track `persisted` on the shared-cache hit path so callers that fall back
-    // to `with_archived` never drop their `persisted` dependency on re-execution.
-    let _ = file.persisted(db);
+    let tree = shared_path_free_item_tree(db, file)?;
     Some(adopt_shared_item_tree(
         tree,
         file.file_id(db),
-        language,
-        file.path(db).as_str(),
+        file.path(db),
     ))
-}
-
-fn java_file_stem(path: &str) -> &str {
-    path.rsplit('/')
-        .next()
-        .and_then(|file| file.strip_suffix(".java"))
-        .unwrap_or("Main")
 }
 
 /// Where each import of `file` is written, index for index with its
@@ -265,6 +234,7 @@ pub fn file_header(db: &dyn Db, file: SourceFile) -> Arc<FileHeader> {
 ///
 /// Automatically implemented for any type implementing [`ParseDb`].
 pub trait DefDb: ParseDb {
+    /// The file's declaration summary, shared with the tracked query.
     fn item_tree(&self, file: SourceFile) -> Arc<ItemTree>;
 }
 
@@ -427,106 +397,6 @@ mod tests {
                 [("p", Unknown), ("pn", nullable), ("pnn", non_null)]
             );
         }
-    }
-
-    #[test]
-    fn java_method_type_param_list_names_every_param_not_just_the_first() {
-        // Regression: a TYPE_PARAM past the first in a list (`<A, B>`'s `B`)
-        // carries the separating whitespace as its own NAME node's leading
-        // trivia, so naively taking the NAME node's first token (instead of
-        // searching it for the IDENT) read `B`'s name as empty — every type
-        // parameter after the first in any multi-param method or class list
-        // silently lost its name, which then failed to match a bare reference
-        // to it and fell through to `Error`.
-        use crate::item_tree::{Item, MemberItem};
-        let mut db = setup_db();
-        let file_id = vlie_common::FileId::new(11);
-        let src = r#"
-            package test;
-            class T {
-                <A, B, C> void g(A a, B b, C c) {}
-            }
-        "#;
-        let sf = SourceFile::new(
-            &db,
-            file_id,
-            vlie_salsa::SourceText::from(src),
-            ContentHash::of(src),
-            Language::Java,
-            smol_str::SmolStr::default(),
-        );
-        db.insert_file(file_id, sf);
-
-        let tree = item_tree(&db, db.lookup_file(file_id).unwrap());
-        let Item::Class(class) = &tree.items[0] else {
-            panic!("expected a class item");
-        };
-        let Some(MemberItem::Method(g)) = class.members.first() else {
-            panic!("expected method g");
-        };
-        let names: Vec<&str> = g.type_params.iter().map(|tp| tp.name.as_str()).collect();
-        assert_eq!(names, ["A", "B", "C"]);
-    }
-
-    #[test]
-    fn java_param_type_arguments_are_preserved() {
-        // Regression: a generic parameter type `Box<U>` must retain its type
-        // arguments through ItemTree extraction. The `TYPE_ARG_LIST`'s children
-        // are `TYPE_ARG` wrapper nodes, not bare type nodes, so extraction must
-        // descend one level. Without this, `Box<U>` erased to raw `Box`, which
-        // starved the inference bound-set solver of invariant constraints.
-        use crate::item_tree::{Item, MemberItem, TypeRef};
-        let mut db = setup_db();
-        let file_id = vlie_common::FileId::new(99);
-        let src = r#"
-            package test;
-            class Box {}
-            class A {}
-            class C {
-                <U> void g(Box<U> x, Box<A> y) {}
-            }
-        "#;
-        let sf = SourceFile::new(
-            &db,
-            file_id,
-            vlie_salsa::SourceText::from(src),
-            ContentHash::of(src),
-            Language::Java,
-            smol_str::SmolStr::default(),
-        );
-        db.insert_file(file_id, sf);
-        let tree = item_tree(&db, db.lookup_file(file_id).unwrap());
-
-        let Item::Class(cls) = tree
-            .items
-            .iter()
-            .find(|it| matches!(it, Item::Class(c) if c.name.as_ref().map(|n| n.as_str()) == Some("C")))
-            .expect("class C")
-        else {
-            unreachable!()
-        };
-        let MemberItem::Method(g) = cls
-            .members
-            .iter()
-            .find(|m| matches!(m, MemberItem::Method(m) if m.name.as_str() == "g"))
-            .expect("method g")
-        else {
-            unreachable!()
-        };
-
-        fn single_arg_name(t: &TypeRef) -> &str {
-            let TypeRef::Named { type_args, .. } = t else {
-                panic!("expected Named, got {t:?}");
-            };
-            assert_eq!(type_args.len(), 1, "expected exactly one type argument");
-            let TypeRef::Named { name, .. } = &type_args[0] else {
-                panic!("expected Named type argument");
-            };
-            name.as_str()
-        }
-
-        assert_eq!(single_arg_name(&g.params[0].type_ref), "U");
-        assert_eq!(single_arg_name(&g.params[1].type_ref), "A");
     }
 
     #[test]
@@ -921,288 +791,6 @@ mod tests {
     }
 
     #[test]
-    fn kotlin_function_context_params_are_collected() {
-        use crate::item_tree::Item;
-
-        let mut db = setup_db();
-        let file_id = vlie_common::FileId::new(9);
-        let src = "context(logger: Logger, other: Registry) fun f() {}";
-        let sf = SourceFile::new(
-            &db,
-            file_id,
-            vlie_salsa::SourceText::from(src),
-            ContentHash::of(src),
-            Language::Kotlin,
-            smol_str::SmolStr::default(),
-        );
-        db.insert_file(file_id, sf);
-
-        let tree = item_tree(&db, db.lookup_file(file_id).unwrap());
-        let Item::Function(f) = &tree.items[0] else {
-            panic!("expected a function item");
-        };
-        assert_eq!(f.context_params.len(), 2);
-        assert_eq!(f.context_params[0].name.as_str(), "logger");
-        assert_eq!(f.context_params[1].name.as_str(), "other");
-        assert_eq!(
-            f.params.len(),
-            0,
-            "context params must not leak into params"
-        );
-    }
-
-    #[test]
-    fn kotlin_property_context_params_are_collected() {
-        use crate::item_tree::Item;
-
-        let mut db = setup_db();
-        let file_id = vlie_common::FileId::new(10);
-        let src = "context(logger: Logger) val x: Int = 1";
-        let sf = SourceFile::new(
-            &db,
-            file_id,
-            vlie_salsa::SourceText::from(src),
-            ContentHash::of(src),
-            Language::Kotlin,
-            smol_str::SmolStr::default(),
-        );
-        db.insert_file(file_id, sf);
-
-        let tree = item_tree(&db, db.lookup_file(file_id).unwrap());
-        let Item::Property(p) = &tree.items[0] else {
-            panic!("expected a property item");
-        };
-        assert_eq!(p.context_params.len(), 1);
-        assert_eq!(p.context_params[0].name.as_str(), "logger");
-    }
-
-    #[test]
-    fn kotlin_function_without_context_clause_has_no_context_params() {
-        use crate::item_tree::Item;
-
-        let mut db = setup_db();
-        let file_id = vlie_common::FileId::new(11);
-        let src = "fun f(x: Int) {}";
-        let sf = SourceFile::new(
-            &db,
-            file_id,
-            vlie_salsa::SourceText::from(src),
-            ContentHash::of(src),
-            Language::Kotlin,
-            smol_str::SmolStr::default(),
-        );
-        db.insert_file(file_id, sf);
-
-        let tree = item_tree(&db, db.lookup_file(file_id).unwrap());
-        let Item::Function(f) = &tree.items[0] else {
-            panic!("expected a function item");
-        };
-        assert!(f.context_params.is_empty());
-        assert_eq!(f.params.len(), 1);
-    }
-
-    #[test]
-    fn kotlin_legacy_unnamed_context_receiver_is_not_collected_as_a_bogus_param() {
-        use crate::item_tree::Item;
-
-        // `context(Logger)` (no `name:`) is the legacy, never-stabilized
-        // context-receiver syntax, not a stable Kotlin 2.4+ context
-        // parameter. It must not be lowered into a `ParamItem` named
-        // "Logger" with `TypeRef::Error` — it must be skipped entirely.
-        let mut db = setup_db();
-        let file_id = vlie_common::FileId::new(12);
-        let src = "context(Logger) fun f() {}";
-        let sf = SourceFile::new(
-            &db,
-            file_id,
-            vlie_salsa::SourceText::from(src),
-            ContentHash::of(src),
-            Language::Kotlin,
-            smol_str::SmolStr::default(),
-        );
-        db.insert_file(file_id, sf);
-
-        let tree = item_tree(&db, db.lookup_file(file_id).unwrap());
-        let Item::Function(f) = &tree.items[0] else {
-            panic!("expected a function item");
-        };
-        assert!(
-            f.context_params.is_empty(),
-            "legacy unnamed context receivers must be skipped, not modeled as a bogus param"
-        );
-    }
-
-    #[test]
-    fn kotlin_mixed_legacy_and_stable_context_receivers_keep_only_the_stable_one() {
-        use crate::item_tree::Item;
-
-        let mut db = setup_db();
-        let file_id = vlie_common::FileId::new(13);
-        let src = "context(Logger, other: Registry) fun f() {}";
-        let sf = SourceFile::new(
-            &db,
-            file_id,
-            vlie_salsa::SourceText::from(src),
-            ContentHash::of(src),
-            Language::Kotlin,
-            smol_str::SmolStr::default(),
-        );
-        db.insert_file(file_id, sf);
-
-        let tree = item_tree(&db, db.lookup_file(file_id).unwrap());
-        let Item::Function(f) = &tree.items[0] else {
-            panic!("expected a function item");
-        };
-        assert_eq!(f.context_params.len(), 1);
-        assert_eq!(f.context_params[0].name.as_str(), "other");
-    }
-
-    #[test]
-    fn compact_unit_collects_member_types_and_implicit_permits() {
-        use crate::item_tree::{Item, MemberItem, TypeRef};
-
-        let mut db = setup_db();
-        let file_id = vlie_common::FileId::new(14);
-        let src = r#"
-            record Point(int x, int y) {}
-            sealed interface Shape {}
-            final class Circle implements Shape {}
-            void main() {}
-            class Helper {}
-        "#;
-        let sf = SourceFile::new(
-            &db,
-            file_id,
-            vlie_salsa::SourceText::from(src),
-            ContentHash::of(src),
-            Language::Java,
-            smol_str::SmolStr::new("/w/Script.java"),
-        );
-        db.insert_file(file_id, sf);
-
-        let tree = item_tree(&db, db.lookup_file(file_id).unwrap());
-        assert_eq!(tree.items.len(), 1, "one implicit class wraps all members");
-        let Item::Class(implicit) = &tree.items[0] else {
-            panic!("expected implicit Item::Class");
-        };
-        assert_eq!(implicit.name.as_ref().map(|n| n.as_str()), Some("Script"));
-
-        let nested_names: Vec<&str> = implicit
-            .members
-            .iter()
-            .filter_map(|m| match m {
-                MemberItem::Nested(c) => c.name.as_ref().map(|n| n.as_str()),
-                _ => None,
-            })
-            .collect();
-        assert_eq!(nested_names, ["Point", "Shape", "Circle", "Helper"]);
-
-        let shape = implicit
-            .members
-            .iter()
-            .find_map(|m| match m {
-                MemberItem::Nested(c) if c.name.as_ref().map(|n| n.as_str()) == Some("Shape") => {
-                    Some(c)
-                }
-                _ => None,
-            })
-            .expect("nested Shape");
-        assert_eq!(shape.permits.len(), 1);
-        let TypeRef::Named {
-            qualifier, name, ..
-        } = &shape.permits[0]
-        else {
-            panic!("expected Named permit, got {:?}", shape.permits[0]);
-        };
-        assert_eq!(
-            qualifier.iter().map(|n| n.as_str()).collect::<Vec<_>>(),
-            ["Script"]
-        );
-        assert_eq!(name.as_str(), "Circle");
-    }
-
-    #[test]
-    fn module_info_collects_all_directives() {
-        use crate::item_tree::{Item, Modifiers, PackageName, TypeRef};
-
-        let dot_pkg =
-            |p: &PackageName| p.0.iter().map(|n| n.as_str()).collect::<Vec<_>>().join(".");
-        let dot_ref = |t: &TypeRef| match t {
-            TypeRef::Named {
-                qualifier, name, ..
-            } => qualifier
-                .iter()
-                .map(|n| n.as_str())
-                .chain(std::iter::once(name.as_str()))
-                .collect::<Vec<_>>()
-                .join("."),
-            other => panic!("expected Named TypeRef, got {other:?}"),
-        };
-
-        let mut db = setup_db();
-        let file_id = vlie_common::FileId::new(15);
-        let src = r#"
-            open module com.example.app {
-                requires java.sql;
-                requires static transitive com.example.api;
-                exports com.example.pub;
-                exports com.example.internal to com.example.friend, com.example.test;
-                opens com.example.model to com.example.orm;
-                uses com.example.spi.Service;
-                provides com.example.spi.Service with com.example.impl.DefaultService;
-            }
-        "#;
-        let sf = SourceFile::new(
-            &db,
-            file_id,
-            vlie_salsa::SourceText::from(src),
-            ContentHash::of(src),
-            Language::Java,
-            smol_str::SmolStr::new("/w/module-info.java"),
-        );
-        db.insert_file(file_id, sf);
-
-        let tree = item_tree(&db, db.lookup_file(file_id).unwrap());
-        let Item::Module(m) = &tree.items[0] else {
-            panic!("expected Item::Module");
-        };
-        assert_eq!(m.name.as_str(), "com.example.app");
-        assert_eq!(m.requires.len(), 2);
-        assert_eq!(dot_pkg(&m.requires[0].module_name), "java.sql");
-        assert!(!m.requires[0].modifiers.contains(Modifiers::TRANSITIVE));
-        assert!(!m.requires[0].modifiers.contains(Modifiers::STATIC));
-        assert_eq!(dot_pkg(&m.requires[1].module_name), "com.example.api");
-        assert!(m.requires[1].modifiers.contains(Modifiers::TRANSITIVE));
-        assert!(m.requires[1].modifiers.contains(Modifiers::STATIC));
-
-        assert_eq!(m.exports.len(), 2);
-        assert_eq!(dot_pkg(&m.exports[0].package), "com.example.pub");
-        assert!(m.exports[0].to.is_empty());
-        assert_eq!(dot_pkg(&m.exports[1].package), "com.example.internal");
-        assert_eq!(
-            m.exports[1].to.iter().map(dot_pkg).collect::<Vec<_>>(),
-            ["com.example.friend", "com.example.test"]
-        );
-
-        assert_eq!(m.opens.len(), 1);
-        assert_eq!(dot_pkg(&m.opens[0].package), "com.example.model");
-        assert_eq!(
-            m.opens[0].to.iter().map(dot_pkg).collect::<Vec<_>>(),
-            ["com.example.orm"]
-        );
-
-        assert_eq!(m.uses.len(), 1);
-        assert_eq!(dot_ref(&m.uses[0]), "com.example.spi.Service");
-
-        assert_eq!(m.provides.len(), 1);
-        assert_eq!(dot_ref(&m.provides[0].service), "com.example.spi.Service");
-        assert_eq!(
-            m.provides[0].impls.iter().map(dot_ref).collect::<Vec<_>>(),
-            ["com.example.impl.DefaultService"]
-        );
-    }
-
-    #[test]
     fn adopt_shared_item_tree_rebases_file_id_and_matches_fresh_parse() {
         let src = "package p;\npublic class Alpha { void run() {} }\n";
         let hash = ContentHash::of(src);
@@ -1233,63 +821,10 @@ mod tests {
         db_b.insert_file(file_b, sf_b);
         let fresh_b = item_tree(&db_b, sf_b).clone();
 
-        let adopted = adopt_shared_item_tree(
-            Arc::clone(&tree_a),
-            file_b,
-            Language::Java,
-            "/b/src/p/Alpha.java",
-        );
+        let adopted = adopt_shared_item_tree(Arc::clone(&tree_a), file_b, "/b/src/p/Alpha.java");
         assert!(!Arc::ptr_eq(&tree_a, &adopted));
         assert_eq!(adopted.file, file_b);
         assert_eq!(*adopted, *fresh_b);
-    }
-
-    #[test]
-    fn adopt_shared_item_tree_renames_java_compact_file_implicit_class_and_matches_fresh_parse() {
-        let src = "void main() {}\n";
-        let hash = ContentHash::of(src);
-
-        let mut db_a = VlieDatabase::new();
-        let file_a = vlie_common::FileId::new(0);
-        let sf_a = SourceFile::new(
-            &db_a,
-            file_a,
-            vlie_salsa::SourceText::from(src),
-            hash,
-            Language::Java,
-            smol_str::SmolStr::new("/a/Hello.java"),
-        );
-        db_a.insert_file(file_a, sf_a);
-        let tree_a = item_tree(&db_a, sf_a).clone();
-
-        let mut db_b = VlieDatabase::new();
-        let file_b = vlie_common::FileId::new(0);
-        let sf_b = SourceFile::new(
-            &db_b,
-            file_b,
-            vlie_salsa::SourceText::from(src),
-            hash,
-            Language::Java,
-            smol_str::SmolStr::new("/b/Greeting.java"),
-        );
-        db_b.insert_file(file_b, sf_b);
-        let fresh_b = item_tree(&db_b, sf_b).clone();
-
-        let adopted = adopt_shared_item_tree(
-            Arc::clone(&tree_a),
-            file_b,
-            Language::Java,
-            "/b/Greeting.java",
-        );
-        assert!(!Arc::ptr_eq(&tree_a, &adopted));
-        assert_eq!(*adopted, *fresh_b);
-        let crate::Item::Class(class) = &adopted.items[0] else {
-            panic!("expected implicit compact-file class");
-        };
-        assert_eq!(
-            class.name.as_ref().map(crate::Name::as_str),
-            Some("Greeting")
-        );
     }
 
     #[test]

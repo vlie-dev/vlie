@@ -165,13 +165,59 @@ pub(crate) fn find_references_with_members<'db>(
     }
 }
 
-/// The semantic search, after its entry point has checked availability.
+/// Retain references in every compilation context for a source edit whose
+/// semantic actions must be collected before projecting to physical text.
+pub(crate) fn find_references_in_views<'db>(
+    db: &'db dyn Db,
+    symbol: &DefKind<'db>,
+) -> Vec<Reference> {
+    let mut references = Vec::new();
+    if crate::semantic(db) {
+        search_references_in(
+            db,
+            ClassViewKey::POOL,
+            std::slice::from_ref(symbol),
+            false,
+            &mut |_, batch| references.extend(batch.iter().map(|(reference, _)| reference.clone())),
+        );
+    }
+    references
+}
+
+/// Project the search onto physical references for ordinary delivery.
 pub(crate) fn find_references_with_members_in<'db>(
     db: &'db dyn Db,
     view: ClassViewKey<'db>,
     symbols: &[DefKind<'db>],
     include_declaration: bool,
     found: &mut dyn FnMut(&[ResolvedReference<'db>]),
+) {
+    // When two compilation views report one physical reference, ordinary
+    // reference delivery keeps the first view.
+    let mut seen: FxHashSet<(SmolStr, TextRange, ReferenceKind)> = FxHashSet::default();
+    search_references_in(
+        db,
+        view,
+        symbols,
+        include_declaration,
+        &mut |source, batch| {
+            let path = source.path(db);
+            batch.retain(|(r, _)| seen.insert((path.clone(), r.range, r.kind)));
+            if !batch.is_empty() {
+                found(batch);
+            }
+        },
+    );
+}
+
+/// Confirm and deduplicate references within each compilation view. The
+/// consumer projects the batch to its own identity before delivery.
+fn search_references_in<'db>(
+    db: &'db dyn Db,
+    view: ClassViewKey<'db>,
+    symbols: &[DefKind<'db>],
+    include_declaration: bool,
+    found: &mut dyn FnMut(SourceFile, &mut Vec<ResolvedReference<'db>>),
 ) {
     let mut work = SearchWork::new();
     let started = work.start();
@@ -266,11 +312,8 @@ pub(crate) fn find_references_with_members_in<'db>(
     files.extend(declarations.iter().map(|(d, _)| (d.file, usize::MAX)));
     files.sort_unstable();
     files.dedup();
-    // Two compilation views of one source file, such as `main`'s and
-    // `test`'s, are one file, so a reference both report is kept at its
-    // first view only, as `usages::usage_counts` counts it once.
     work.candidate += SearchWork::elapsed(started);
-    let mut seen: FxHashSet<(SmolStr, TextRange, ReferenceKind)> = FxHashSet::default();
+    let mut seen = FxHashSet::default();
     let mut batch = Vec::new();
     for group in files.chunk_by(|a, b| a.0 == b.0) {
         db.unwind_if_revision_cancelled();
@@ -342,12 +385,12 @@ pub(crate) fn find_references_with_members_in<'db>(
             }
         }
         let started = work.start();
-        batch.sort_by_key(|(r, _)| r.range.start());
-        let path = source.path(db);
-        batch.retain(|(r, _)| seen.insert((path.clone(), r.range, r.kind)));
+        batch.sort_by_key(|(r, _)| (r.range.start(), r.range.end(), r.kind as u8));
+        seen.clear();
+        batch.retain(|(r, _)| seen.insert((r.range, r.kind)));
         if !batch.is_empty() {
+            found(source, &mut batch);
             work.results += batch.len();
-            found(&batch);
         }
         work.delivery += SearchWork::elapsed(started);
     }
@@ -366,6 +409,7 @@ pub(crate) fn aliased_references(db: &dyn Db, symbol: &DefKind<'_>) -> Vec<(File
     let mut seen: FxHashSet<(SmolStr, TextRange)> = FxHashSet::default();
     let mut uses = Vec::new();
     for file in candidate_files(db, symbol) {
+        db.unwind_if_revision_cancelled();
         let Some(source) = db.lookup_file(file) else {
             continue;
         };
@@ -487,6 +531,7 @@ fn reference_family<'db>(
     let mut expanded = FxHashSet::default();
     let mut next = 0;
     while next < family.len() {
+        db.unwind_if_revision_cancelled();
         let (member_view, member) = family[next];
         next += 1;
         let equivalents = members_in_views(db, &views, member_view, member);
@@ -1314,10 +1359,22 @@ pub(crate) mod tests {
         let mut db = TestDb::new();
         let (lib_file, _) = db.add_file_at("/w/src/p/Lib.java", lib, vlie_salsa::Language::Java);
         let (_, main) = db.add_file_at("/w/src/q/User.java", user, vlie_salsa::Language::Java);
-        db.add_file_at("/w/src/q/User.java", user, vlie_salsa::Language::Java);
+        let (_, secondary) = db.add_file_at("/w/src/q/User.java", user, vlie_salsa::Language::Java);
         db.seal_workspace();
         let found = refs(&db, lib_file, lib, "go", 0, false);
         assert_eq!(found, [(main, at(user, "go", 0), ReferenceKind::Read)]);
+        let symbol = symbol_at(db.db(), lib_file, at(lib, "go", 0)).unwrap();
+        let per_view: Vec<_> = find_references_in_views(db.db(), &symbol)
+            .into_iter()
+            .map(|hit| (hit.file, hit.range.start(), hit.kind))
+            .collect();
+        assert_eq!(
+            per_view,
+            [
+                (main, at(user, "go", 0), ReferenceKind::Read),
+                (secondary, at(user, "go", 0), ReferenceKind::Read),
+            ]
+        );
     }
 
     /// REQ-1335: a public member of a private nested class is searched in
@@ -1358,6 +1415,111 @@ pub(crate) mod tests {
         db.db_mut().set_module_assignments(modules);
         let symbol = symbol_at(db.db(), a_file, at(a, "helper", 0)).unwrap();
         assert_eq!(candidate_files(db.db(), &symbol), [a_id, b_id, loose]);
+    }
+
+    #[test]
+    fn private_and_internal_type_aliases_narrow_candidate_files() {
+        use std::collections::BTreeMap;
+
+        let a = "package p\nprivate typealias Hidden = Int\ninternal typealias Scoped = Int\n";
+        let mut db = TestDb::new();
+        let (a_file, a_id) = db.add_kotlin(a);
+        let (_, b_id) = db.add_kotlin("package p\nval x = 1\n");
+        let (_, c_id) = db.add_kotlin("package p\nval y = 2\n");
+        let (_, loose) = db.add_kotlin("package p\nval z = 3\n");
+        db.seal_workspace();
+        let by_file = BTreeMap::from([
+            (a_id, SmolStr::new("core")),
+            (b_id, SmolStr::new("core")),
+            (c_id, SmolStr::new("app")),
+        ]);
+        let modules = vlie_salsa::ModuleAssignments::new(db.db(), by_file, BTreeMap::new());
+        db.db_mut().set_module_assignments(modules);
+        let private_alias = symbol_at(db.db(), a_file, at(a, "Hidden", 0)).unwrap();
+        assert_eq!(candidate_files(db.db(), &private_alias), [a_id]);
+        let internal_alias = symbol_at(db.db(), a_file, at(a, "Scoped", 0)).unwrap();
+        assert_eq!(
+            candidate_files(db.db(), &internal_alias),
+            [a_id, b_id, loose]
+        );
+    }
+
+    #[test]
+    fn nested_and_friend_type_alias_visibility_narrows_candidates() {
+        use std::collections::BTreeMap;
+
+        let a = "package p\n\
+                 private class PrivHost { typealias InnerPriv = Int }\n\
+                 internal class IntHost { typealias InnerInt = Int }\n";
+        let mut db = TestDb::new();
+        let (a_file, a_id) = db.add_kotlin(a);
+        let (_, friend_id) = db.add_kotlin("package p\nval f = 1\n");
+        let (_, other_id) = db.add_kotlin("package p\nval o = 2\n");
+        db.seal_workspace();
+        let core = vlie_salsa::CompilationId {
+            module: SmolStr::new("core"),
+            name: SmolStr::new("main"),
+        };
+        let core_test = vlie_salsa::CompilationId {
+            module: SmolStr::new("core"),
+            name: SmolStr::new("test"),
+        };
+        let app = vlie_salsa::CompilationId {
+            module: SmolStr::new("app"),
+            name: SmolStr::new("main"),
+        };
+        let by_file = BTreeMap::from([
+            (a_id, core.clone()),
+            (friend_id, core_test.clone()),
+            (other_id, app.clone()),
+        ]);
+        let compilations = BTreeMap::from([
+            (core.clone(), vlie_salsa::Compilation::default()),
+            (
+                core_test,
+                vlie_salsa::Compilation {
+                    friend_compilations: vec![core],
+                    ..Default::default()
+                },
+            ),
+            (app, vlie_salsa::Compilation::default()),
+        ]);
+        let table = vlie_salsa::FileCompilations::new(db.db(), by_file, compilations);
+        db.db_mut().set_file_compilations(table);
+        let by_module = BTreeMap::from([
+            (a_id, SmolStr::new("core")),
+            (friend_id, SmolStr::new("core-test")),
+            (other_id, SmolStr::new("app")),
+        ]);
+        let modules = vlie_salsa::ModuleAssignments::new(db.db(), by_module, BTreeMap::new());
+        db.db_mut().set_module_assignments(modules);
+
+        let inner_priv = symbol_at(db.db(), a_file, at(a, "InnerPriv", 0)).unwrap();
+        assert_eq!(candidate_files(db.db(), &inner_priv), [a_id]);
+        let inner_int = symbol_at(db.db(), a_file, at(a, "InnerInt", 0)).unwrap();
+        assert_eq!(candidate_files(db.db(), &inner_int), [a_id, friend_id]);
+    }
+
+    #[test]
+    fn find_references_orders_same_start_ties_deterministically() {
+        let kt = "class Counter { var n: Int = 0 }\nfun bump(c: Counter) { c.n += 1 }\n";
+        let mut db = TestDb::new();
+        let (file, _) = db.add_kotlin(kt);
+        db.seal_workspace();
+        let sym = symbol_at(db.db(), file, at(kt, "n: Int", 0)).unwrap();
+        let found = find_references(db.db(), &sym, true);
+        let at_bump: Vec<_> = found
+            .iter()
+            .filter(|r| r.range.start() == at(kt, "n += 1", 0))
+            .collect();
+        assert!(!at_bump.is_empty());
+        assert!(
+            found.windows(2).all(|pair| {
+                let key = |r: &Reference| (r.file, r.range.start(), r.range.end(), r.kind as u8);
+                key(&pair[0]) <= key(&pair[1])
+            }),
+            "references not sorted by (file, start, end, kind): {found:?}"
+        );
     }
 
     /// Regression: in a synced compilation whose Java and Kotlin sources share

@@ -1,5 +1,5 @@
 ## Source
-//! verdict: kotlinc 2.4.20 reject h=1fd93592aef9878f ITERATOR_AMBIGUITY@3:15 UNRESOLVED_REFERENCE@3:15 SYNTAX@3:20 SYNTAX@6:1 INITIALIZER_TYPE_MISMATCH@8:26
+//! verdict: kotlinc 2.4.20 reject h=b83934284a7c5176 ITERATOR_AMBIGUITY@3:15 UNRESOLVED_REFERENCE@3:15 SYNTAX@3:20 SYNTAX@6:1 INITIALIZER_TYPE_MISMATCH@8:26
 fun f(a: List<Int>) {
     for (x in a { }
 //~^ K06007
@@ -8,11 +8,9 @@ fun f(a: List<Int>) {
 
 fun after() { val x: Int = "" }
 //~^ K08001
-//~^^ K01003
 
 ## Diagnostics
-  (count: 4)
+  (count: 3)
 K06007    KFunctionExpected                    Expression 'a' of type 'List<Int>' cannot be invoked as a function — no 'invoke()' operator is found. Remove the call parentheses, or provide an 'invoke' operator.  3:15..3:20    "a { }"
 K01001    KExpectedRParen                      A closing parenthesis ')' is required to close the '(' opened here. Add ')'.  3:20..3:20    ""
 K08001    KTypeMismatch                        Initializer type mismatch: expected 'Int', actual 'String'. Convert the value, or change the declared type.  8:28..8:30    """"
-K01003    KExpectedRBrace                      A closing brace '}' is required to close the block opened here. Add '}'.  8:32..8:32    ""

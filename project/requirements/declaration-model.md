@@ -241,8 +241,10 @@ local-class supertype resolution, rather than as separate copies.
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [crates/vlie-def/src/ast_ids.rs,
-  crates/vlie-def/src/collector/mod.rs]
+- tests: [crates/vlie-testsuite/tests/layers.rs,
+  tests/layers/items/java/collector_headers/Declarations.java,
+  tests/layers/items/kotlin/decl_where_clause.kt,
+  tests/layers/items/kotlin/declaration_views/DeclarationModifiers.kt]
 
 The ItemTree MUST represent every Java and Kotlin modifier combination
 and every type parameter's variance, bounds, and Kotlin `reified` flag.
@@ -264,9 +266,9 @@ MUST change and the queries downstream of it re-run.
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [crates/vlie-stubs/src/kotlin_metadata/tests.rs,
+- tests: [crates/vlie-def/src/decl_queries/tests/classpath.rs,
+  crates/vlie-stubs/src/kotlin_metadata/tests.rs,
   crates/vlie-stubs/src/kotlin_builtins.rs,
-  crates/vlie-def/src/decl_queries.rs,
   crates/vlie-stubs/tests/it/jar_integration.rs]
 
 A Kotlin property read from a library class file MUST reach the

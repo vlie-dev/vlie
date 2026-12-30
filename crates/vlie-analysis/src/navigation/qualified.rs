@@ -3,7 +3,7 @@
 
 //! Type names, imports, and annotation references in source files.
 
-use crate::semantic::{header_class_id, is_header_type_parameter, scope_ancestors};
+use crate::semantic::{header_class_id, is_header_type_parameter};
 use vlie_common::SyntaxKind;
 use vlie_def::TypeRef;
 use vlie_hir::DefKind;
@@ -12,9 +12,7 @@ use vlie_salsa::{Db, SourceFile, TypeId};
 
 use crate::callables::{CallableLookup, CallableTarget};
 
-use super::{
-    header_name, is_type_declaration, same_name, type_decl, type_name, type_parameters, view_of,
-};
+use super::{header_name, same_name, type_decl, type_parameters, view_of};
 
 /// The declaration a name in an annotation names that isn't an expression
 /// (ADR-0762): a segment of the annotation's own name names a package or a
@@ -340,16 +338,12 @@ pub fn qualified_symbol<'db>(
                 type_parameters(&scope)
                     .any(|param| header_name(&param).is_some_and(|param| same_name(&param, name)))
             });
+        let scope = header.map_or_else(
+            || vlie_def::TypeScope::in_classes(db, from, &enclosing),
+            |owner| vlie_def::TypeScope::for_header(db, from, owner, &enclosing, &[]),
+        );
         if !shadowed
-            && let Some(alias) = vlie_def::type_alias_in_declaration_scope(
-                db,
-                vlie_def::TypeScope {
-                    file: from,
-                    enclosing: &enclosing,
-                    header,
-                },
-                &reference,
-            )
+            && let Some(alias) = vlie_def::type_alias_in_declaration_scope(db, scope, &reference)
         {
             return Some(alias_symbol(db, alias));
         }
@@ -488,9 +482,8 @@ pub fn enclosing_class_path(token: &SyntaxToken) -> Vec<smol_str::SmolStr> {
     let mut path: Vec<smol_str::SmolStr> = token
         .parent()
         .iter()
-        .flat_map(scope_ancestors)
-        .filter(|n| is_type_declaration(n.kind()))
-        .filter_map(|n| type_name(&n))
+        .flat_map(crate::semantic::classes_in_scope)
+        .filter_map(|n| super::declarations::type_name(&n))
         .collect();
     path.reverse();
     path
@@ -573,5 +566,17 @@ mod tests {
             imported_class_members(db.db(), java_file, &java_dp_qualifier, "getLabel").as_slice(),
             [DefKind::Property(_)]
         ));
+    }
+
+    #[test]
+    fn enclosing_class_path_strips_backticks_and_names_unnamed_companion() {
+        let (db, file) = TestDb::single_kotlin("class `in` { companion object { val x = 1 } }\n");
+        let root = vlie_parser::queries::full_cst(db.db(), file).cst();
+        let x_tok = root
+            .descendants_with_tokens()
+            .filter_map(|e| e.into_token())
+            .find(|t| t.text() == "x")
+            .expect("x token");
+        assert_eq!(enclosing_class_path(&x_tok), ["in", "Companion"]);
     }
 }

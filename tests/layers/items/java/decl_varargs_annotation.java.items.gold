@@ -119,8 +119,27 @@ ItemTree {
                                     name: Name(
                                         "values",
                                     ),
-                                    type_ref: Array {
-                                        element: Array {
+                                    type_ref: Annotated {
+                                        annotations: [
+                                            Annotation {
+                                                name: Name(
+                                                    "A",
+                                                ),
+                                                qualifier: None,
+                                                arguments: [],
+                                                use_site: None,
+                                            },
+                                            Annotation {
+                                                name: Name(
+                                                    "B",
+                                                ),
+                                                qualifier: None,
+                                                arguments: [],
+                                                use_site: None,
+                                            },
+                                        ],
+                                        outward: 0,
+                                        inner: Array {
                                             element: Named {
                                                 qualifier: [],
                                                 name: Name(
@@ -132,7 +151,6 @@ ItemTree {
                                             },
                                             nullable: Unknown,
                                         },
-                                        nullable: Unknown,
                                     },
                                     has_default: false,
                                     annotations: [],

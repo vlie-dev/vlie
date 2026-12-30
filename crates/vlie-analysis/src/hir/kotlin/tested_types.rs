@@ -31,7 +31,7 @@ impl HirFileCheck for UnresolvedTestedType {
         "KotlinUnresolvedTestedType"
     }
 
-    fn kinds(&self) -> &'static [DiagnosticKind] {
+    fn codes(&self) -> &'static [DiagnosticKind] {
         &[DiagnosticKind::KUnresolvedTypeRef]
     }
 
@@ -68,6 +68,7 @@ fn resolved_tests<'db>(cx: &SemanticContext<'db>) -> FxHashSet<TextRange> {
     let mut resolved = FxHashSet::default();
     for func in cx.functions() {
         let body = vlie_hir::function_body(db, func);
+        let body_base = vlie_hir::body_base_offset(db, func);
         let inference = vlie_infer::inference(db, func);
         let is_known = |source: TypeRefSource<'db>| {
             inference
@@ -77,12 +78,12 @@ fn resolved_tests<'db>(cx: &SemanticContext<'db>) -> FxHashSet<TextRange> {
         for (expr, node) in body.body.exprs.iter() {
             if matches!(node, Expr::TypeCheck { .. }) && is_known(TypeRefSource::TypeCheck { expr })
             {
-                resolved.insert(body.source_map.expr_range(expr));
+                resolved.insert(body.source_map.expr_range_at(expr, body_base));
             }
         }
         for (pat, node) in body.body.pats.iter() {
             if matches!(node, Pat::TypeTest { .. }) && is_known(TypeRefSource::Pattern { pat }) {
-                resolved.insert(body.source_map.pat_range(pat));
+                resolved.insert(body.source_map.pat_range_at(pat, body_base));
             }
         }
     }

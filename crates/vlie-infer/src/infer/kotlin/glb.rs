@@ -12,11 +12,9 @@
 //! structural key before minimizing so both equivalent-bound selection and
 //! intersection component order are independent of arrival order (`REQ-2403`).
 
-use std::fmt::Write as _;
-
 use rustc_hash::FxHashSet;
 use vlie_salsa::{Db, WellKnownType};
-use vlie_types::{Nullability, Type, TypeArg, TypeKind};
+use vlie_types::{Nullability, Type, TypeKind};
 
 use crate::kotlin_view;
 use crate::subtype_checker::SubtypeChecker;
@@ -35,18 +33,18 @@ pub(super) fn resolve_upper_glb<'db>(
     }
 
     let flattened = flatten_upper_bounds(db, uppers);
-    let meet_null = meet_nullability(db, view, &flattened);
+    let meet = meet_nullability(db, view, &flattened);
 
     let mut candidates: Vec<Type<'db>> = flattened
         .into_iter()
-        .map(|ty| normalize_component_nullability(db, view, ty, meet_null))
+        .map(|ty| normalize_component_nullability(db, view, ty, meet))
         .collect();
     // Sort by a stable structural key before minimizing so equivalent bounds
     // always keep the same canonical representative and incomparable bounds
     // form identically ordered intersections regardless of arrival order.
     let mut keyed: Vec<(String, Type<'db>)> = candidates
         .drain(..)
-        .map(|ty| (canonical_type_key(db, ty), ty))
+        .map(|ty| (super::super::constraints::canonical_type_key(db, ty), ty))
         .collect();
     keyed.sort_by(|a, b| a.0.cmp(&b.0));
     keyed.dedup_by(|a, b| a.1 == b.1);
@@ -58,6 +56,7 @@ pub(super) fn resolve_upper_glb<'db>(
     let mut checker = SubtypeChecker::with_distinct_rigid(db, view, owners);
     let mut minimal: Vec<Type<'db>> = Vec::new();
     for (_, candidate) in keyed {
+        db.unwind_if_revision_cancelled();
         if minimal
             .iter()
             .any(|&kept| checker.is_subtype(kept, candidate))
@@ -69,12 +68,15 @@ pub(super) fn resolve_upper_glb<'db>(
     }
 
     match minimal.as_slice() {
-        [] => uppers[0],
+        [] => uppers
+            .first()
+            .copied()
+            .unwrap_or_else(|| Type::new_error(db)),
         [only] => *only,
         _ => Type::new(
             db,
             TypeKind::Intersection(minimal.into_boxed_slice()),
-            meet_null,
+            meet.top_nullability(),
         ),
     }
 }
@@ -97,11 +99,15 @@ fn is_definitely_non_null<'db>(db: &'db dyn Db, ty: Type<'db>) -> bool {
 fn flatten_upper_bounds<'db>(db: &'db dyn Db, uppers: &[Type<'db>]) -> Vec<Type<'db>> {
     let mut out = Vec::with_capacity(uppers.len());
     let mut work: Vec<Type<'db>> = uppers.iter().rev().copied().collect();
+    let mut seen_intersections = FxHashSet::default();
     while let Some(cur) = work.pop() {
         db.unwind_if_revision_cancelled();
         if let TypeKind::Intersection(parts) = cur.kind(db)
             && !is_definitely_non_null(db, cur)
         {
+            if !seen_intersections.insert(cur) {
+                continue;
+            }
             let outer_null = cur.nullability(db);
             for &part in parts.iter().rev() {
                 let lifted = match outer_null {
@@ -120,238 +126,93 @@ fn flatten_upper_bounds<'db>(db: &'db dyn Db, uppers: &[Type<'db>]) -> Vec<Type<
     out
 }
 
-/// Meet nullability of upper bounds: `NotNull < Unknown < Nullable`.
-/// A non-null upper bound that cannot hold `null` makes the intersection
-/// non-null; otherwise any platform bound yields `Unknown`; only when every
-/// upper bound allows `null` does the meet remain `Nullable`.
+/// Nullability strength of an upper-bound intersection meet.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+enum MeetNullability {
+    /// At least one component definitely excludes `null`; every component is
+    /// tightened to non-null (`T & Any` for unbounded type parameters).
+    DefinitelyNotNull,
+    /// No component definitely excludes `null`, no platform bound appears, and
+    /// at least one component is an unbounded `NotNull` type parameter (`T`).
+    /// Top-level intersection stays `NotNull` (`T & U`, not `(T & U)?`), but
+    /// unbounded type-parameter components are not forced into `T & Any`.
+    UnboundedNotNull,
+    /// No component excludes `null` and at least one platform bound appears.
+    Unknown,
+    /// Every component is explicitly `Nullable`.
+    Nullable,
+}
+
+impl MeetNullability {
+    fn top_nullability(self) -> Nullability {
+        match self {
+            Self::DefinitelyNotNull | Self::UnboundedNotNull => Nullability::NotNull,
+            Self::Unknown => Nullability::Unknown,
+            Self::Nullable => Nullability::Nullable,
+        }
+    }
+}
+
+/// Meet nullability of upper bounds: `DefinitelyNotNull < UnboundedNotNull <
+/// Unknown < Nullable`.
 fn meet_nullability<'db>(
     db: &'db dyn Db,
     view: vlie_def::ClassViewKey<'db>,
     components: &[Type<'db>],
-) -> Nullability {
+) -> MeetNullability {
     let mut has_unknown = false;
+    let mut all_explicitly_nullable = true;
     for &ty in components {
         match ty.nullability(db) {
             Nullability::NotNull if !kotlin_view::holds_null(db, view, ty) => {
-                return Nullability::NotNull;
+                return MeetNullability::DefinitelyNotNull;
             }
-            Nullability::Unknown => has_unknown = true,
-            Nullability::NotNull | Nullability::Nullable => {}
+            Nullability::NotNull => {
+                all_explicitly_nullable = false;
+            }
+            Nullability::Unknown => {
+                has_unknown = true;
+                all_explicitly_nullable = false;
+            }
+            Nullability::Nullable => {}
         }
     }
     if has_unknown {
-        Nullability::Unknown
+        MeetNullability::Unknown
+    } else if all_explicitly_nullable {
+        MeetNullability::Nullable
     } else {
-        Nullability::Nullable
+        MeetNullability::UnboundedNotNull
     }
 }
 
-/// Tightens `ty`'s nullability to `meet_null` so every component of a non-null
-/// or platform intersection proves the corresponding non-null/platform
-/// supertype in `SubtypeChecker`.
+/// Tightens `ty`'s nullability to `meet` so every component of a
+/// definitely-non-null or platform intersection proves the corresponding
+/// supertype in `SubtypeChecker`, without turning unbounded `T & U` into
+/// `(T & Any) & (U & Any)`.
 fn normalize_component_nullability<'db>(
     db: &'db dyn Db,
     view: vlie_def::ClassViewKey<'db>,
     ty: Type<'db>,
-    meet_null: Nullability,
+    meet: MeetNullability,
 ) -> Type<'db> {
-    match meet_null {
-        Nullability::NotNull => {
+    match meet {
+        MeetNullability::DefinitelyNotNull => {
             if ty.nullability(db) != Nullability::NotNull || kotlin_view::holds_null(db, view, ty) {
                 kotlin_view::non_null(db, view, ty)
             } else {
                 ty
             }
         }
-        Nullability::Unknown => {
+        MeetNullability::Unknown => {
             if ty.nullability(db) == Nullability::Nullable {
                 ty.with_top_nullability(db, Nullability::Unknown)
             } else {
                 ty
             }
         }
-        Nullability::Nullable => ty,
+        MeetNullability::UnboundedNotNull | MeetNullability::Nullable => ty,
     }
-}
-
-/// Deterministic, stack-safe structural sort key for `Type<'db>` that never
-/// depends on Salsa interning IDs or hash iteration order (`REQ-2403`).
-fn canonical_type_key<'db>(db: &'db dyn Db, root: Type<'db>) -> String {
-    enum Step<'db> {
-        Ty(Type<'db>),
-        Leave(Type<'db>),
-        Lit(&'static str),
-        Null(Nullability),
-    }
-
-    let mut out = String::new();
-    let mut stack = vec![Step::Ty(root)];
-    let mut visiting = FxHashSet::default();
-
-    while let Some(step) = stack.pop() {
-        db.unwind_if_revision_cancelled();
-        match step {
-            Step::Lit(text) => out.push_str(text),
-            Step::Leave(ty) => {
-                visiting.remove(&ty);
-            }
-            Step::Null(n) => match n {
-                Nullability::NotNull => out.push('0'),
-                Nullability::Unknown => out.push('1'),
-                Nullability::Nullable => out.push('2'),
-            },
-            Step::Ty(ty) => {
-                if !visiting.insert(ty) {
-                    out.push_str("<cycle>");
-                    continue;
-                }
-                stack.push(Step::Leave(ty));
-                stack.push(Step::Null(ty.nullability(db)));
-                match ty.kind(db) {
-                    TypeKind::Error => out.push_str("E#"),
-                    TypeKind::Never => out.push_str("N#"),
-                    TypeKind::Unit => out.push_str("U#"),
-                    TypeKind::Primitive(p) => {
-                        let _ = write!(out, "P:{p:?}#");
-                    }
-                    TypeKind::IntegerLiteral(c) => {
-                        let _ = write!(out, "L:{}:{:?}#", c.unsigned, c.value);
-                    }
-                    TypeKind::TypeParam { owner, index } => {
-                        let fqn = owner.fqn(db);
-                        let _ = write!(
-                            out,
-                            "TP:{}.{}:{index}#",
-                            fqn.package,
-                            fqn.class_path.join(".")
-                        );
-                    }
-                    TypeKind::InferVar { id, flavour } => {
-                        let _ = write!(out, "V:{}:{flavour:?}#", id.0);
-                    }
-                    TypeKind::Applied { base, args, outer } => {
-                        let fqn = base.fqn(db);
-                        let _ = write!(out, "A:{}.{}", fqn.package, fqn.class_path.join("."));
-                        stack.push(Step::Lit("#"));
-                        if let Some(enclosing) = outer {
-                            stack.push(Step::Ty(*enclosing));
-                            stack.push(Step::Lit("@"));
-                        }
-                        if !args.is_empty() {
-                            stack.push(Step::Lit(">"));
-                            for (i, arg) in args.iter().enumerate().rev() {
-                                if i + 1 < args.len() {
-                                    stack.push(Step::Lit(","));
-                                }
-                                match arg {
-                                    TypeArg::Invariant(t) => {
-                                        stack.push(Step::Ty(*t));
-                                        stack.push(Step::Lit("="));
-                                    }
-                                    TypeArg::Covariant(t) => {
-                                        stack.push(Step::Ty(*t));
-                                        stack.push(Step::Lit("+"));
-                                    }
-                                    TypeArg::Contravariant(t) => {
-                                        stack.push(Step::Ty(*t));
-                                        stack.push(Step::Lit("-"));
-                                    }
-                                    TypeArg::Star => stack.push(Step::Lit("*")),
-                                }
-                            }
-                            stack.push(Step::Lit("<"));
-                        }
-                    }
-                    TypeKind::Array(elem) => {
-                        out.push_str("Arr[");
-                        stack.push(Step::Lit("]#"));
-                        stack.push(Step::Ty(*elem));
-                    }
-                    TypeKind::Function {
-                        receiver,
-                        params,
-                        ret,
-                        suspend,
-                    } => {
-                        let _ = write!(out, "F{suspend}(");
-                        stack.push(Step::Lit("#"));
-                        stack.push(Step::Ty(*ret));
-                        stack.push(Step::Lit(")->"));
-                        for (i, param) in params.iter().enumerate().rev() {
-                            if i + 1 < params.len() {
-                                stack.push(Step::Lit(","));
-                            }
-                            stack.push(Step::Ty(*param));
-                        }
-                        if let Some(recv) = receiver {
-                            if !params.is_empty() {
-                                stack.push(Step::Lit(";"));
-                            }
-                            stack.push(Step::Ty(*recv));
-                        }
-                    }
-                    TypeKind::Intersection(parts) => {
-                        out.push_str("I(");
-                        stack.push(Step::Lit(")#"));
-                        for (i, part) in parts.iter().enumerate().rev() {
-                            if i + 1 < parts.len() {
-                                stack.push(Step::Lit("&"));
-                            }
-                            stack.push(Step::Ty(*part));
-                        }
-                    }
-                    TypeKind::Flexible { lower, upper } => {
-                        out.push_str("Fl(");
-                        stack.push(Step::Lit(")#"));
-                        stack.push(Step::Ty(*upper));
-                        stack.push(Step::Lit(".."));
-                        stack.push(Step::Ty(*lower));
-                    }
-                    TypeKind::Alias {
-                        alias_id,
-                        expansion,
-                    } => {
-                        let fqn = alias_id.fqn(db);
-                        let _ = write!(out, "Al:{}.{}=", fqn.package, fqn.class_path.join("."));
-                        stack.push(Step::Lit("#"));
-                        stack.push(Step::Ty(*expansion));
-                    }
-                    TypeKind::Captured {
-                        owner,
-                        index,
-                        upper,
-                        lower,
-                        site,
-                        siblings,
-                    } => {
-                        let fqn = owner.fqn(db);
-                        let _ = write!(
-                            out,
-                            "Cap:{}.{}:{index}:{site:?}(",
-                            fqn.package,
-                            fqn.class_path.join(".")
-                        );
-                        stack.push(Step::Lit(")#"));
-                        let own = (*upper, *lower);
-                        for (i, (upper, lower)) in std::iter::once(own)
-                            .chain(siblings.iter().map(|s| (s.upper, s.lower)))
-                            .enumerate()
-                        {
-                            if i > 0 {
-                                stack.push(Step::Lit("~"));
-                            }
-                            if let Some(lo) = lower {
-                                stack.push(Step::Ty(lo));
-                                stack.push(Step::Lit("|"));
-                            }
-                            stack.push(Step::Ty(upper));
-                        }
-                    }
-                }
-            }
-        }
-    }
-    out
 }
 
 #[cfg(test)]
@@ -529,5 +390,62 @@ mod tests {
         let eq_a = resolve_upper_glb(db, view, &[kt_list, java_list]);
         let eq_b = resolve_upper_glb(db, view, &[java_list, kt_list]);
         assert_eq!(eq_a, eq_b);
+
+        // 7. Two unbounded type parameters `[T, U]` keep top-level `NotNull`
+        //    instead of manufacturing `(T & U)?`.
+        let owner = TypeId::new(
+            db,
+            DeclOrigin::Source(file_id),
+            FqName::from_segments("", &["I1"]),
+        );
+        let tp0 = Type::new(
+            db,
+            TypeKind::TypeParam { owner, index: 0 },
+            Nullability::NotNull,
+        );
+        let tp1 = Type::new(
+            db,
+            TypeKind::TypeParam { owner, index: 1 },
+            Nullability::NotNull,
+        );
+        let tp_glb = resolve_upper_glb(db, view, &[tp0, tp1]);
+        assert_eq!(tp_glb.nullability(db), Nullability::NotNull);
+        let TypeKind::Intersection(tp_parts) = tp_glb.kind(db) else {
+            panic!("expected T & U intersection, got {tp_glb:?}");
+        };
+        assert_eq!(tp_parts.len(), 2);
+        assert!(
+            tp_parts.contains(&tp0) && tp_parts.contains(&tp1),
+            "unbounded T & U must not force T & Any, got {tp_parts:?}"
+        );
+
+        // 8. End-to-end diamond DAG in canonical_type_key, Kotlin
+        // resolve_upper_glb, and Java java_glb runs in O(|V|), not O(2^28).
+        let pair_id = TypeId::new(db, DeclOrigin::Error, FqName::from_segments("", &["Pair"]));
+        let mut dag = i1;
+        for _ in 0..28 {
+            dag = Type::new(
+                db,
+                TypeKind::Applied {
+                    base: pair_id,
+                    args: Box::new([
+                        vlie_types::TypeArg::Invariant(dag),
+                        vlie_types::TypeArg::Invariant(dag),
+                    ]),
+                    outer: None,
+                },
+                Nullability::NotNull,
+            );
+        }
+        let key = super::super::super::constraints::canonical_type_key(db, dag);
+        assert!(
+            key.len() < 4096,
+            "expected linear DAG key, got {} bytes",
+            key.len()
+        );
+        let kt_dag = resolve_upper_glb(db, view, &[dag, i2]);
+        assert!(matches!(kt_dag.kind(db), TypeKind::Intersection(_)));
+        let java_dag = crate::infer::java::java_glb(db, view, &[dag, i2]);
+        assert!(matches!(java_dag.kind(db), TypeKind::Intersection(_)));
     }
 }

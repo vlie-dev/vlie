@@ -1,0 +1,9 @@
+## Source
+class Quoted<`T`> {
+    val value: `T`<String>? = null
+//                ^^^^^^^^ K09003
+}
+
+## Diagnostics
+  (count: 1)
+K09003    KTypeArgumentsNotAllowed             Type arguments are not allowed here. Remove the angle-bracket arguments.  2:19..2:27    "<String>"

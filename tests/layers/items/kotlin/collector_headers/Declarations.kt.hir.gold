@@ -1,0 +1,58 @@
+## Source
+fun greet(name: String): String = "Hello, $name"
+val PI: Double = 3.14
+var count: Int = 0
+
+enum class Direction { NORTH, SOUTH, EAST, WEST }
+annotation class MyAnno
+sealed class Result
+
+class Foo {
+    val x: Int = 0
+    fun bar(): Unit {}
+    companion object {
+        val INSTANCE: Foo = Foo()
+    }
+}
+class Outer {
+    class Inner {}
+}
+class Last {}
+
+## HIR (greet)
+Body {
+  params: [Idx::<Pat<'_>>(0)]
+  bindings: [
+    Idx::<Binding<'_>>(0) = "name" @Some(CstPtr { range: 10..22, kind: KT_PARAM })
+  ]
+  pats: [
+    Idx::<Pat<'_>>(0) = Pat::Bind(Idx::<Binding<'_>>(0)) @Some(CstPtr { range: 10..22, kind: KT_PARAM })
+  ]
+  exprs: [
+    Idx::<Expr<'_>>(0) = Expr::Literal(Literal { kind: String("Hello, ") }) @None
+    Idx::<Expr<'_>>(1) = Expr::Path(Path { segments: ["name"] }) @Some(CstPtr { range: 43..47, kind: STRING_REF })
+    Idx::<Expr<'_>>(2) = Expr::StringConcat([Idx::<Expr<'_>>(0), Idx::<Expr<'_>>(1)]) @Some(CstPtr { range: 33..48, kind: KT_STRING_TEMPLATE_EXPR })
+  ]
+  body_expr: Some(Idx::<Expr<'_>>(2))
+}
+
+## Scopes (greet)
+Scopes {
+  root: Idx::<ScopeData<'_>>(0)
+  Idx::<ScopeData<'_>>(0) = Function (parent: none, bindings: [Idx::<Binding<'_>>(0)])
+}
+
+## HIR (Foo.bar)
+Body {
+  params: []
+  exprs: [
+    Idx::<Expr<'_>>(0) = Expr::Block(stmts: [], tail: None, ) @Some(CstPtr { range: 236..239, kind: KT_BLOCK })
+  ]
+  body_expr: Some(Idx::<Expr<'_>>(0))
+}
+
+## Scopes (Foo.bar)
+Scopes {
+  root: Idx::<ScopeData<'_>>(0)
+  Idx::<ScopeData<'_>>(0) = Function (parent: none, bindings: [])
+}

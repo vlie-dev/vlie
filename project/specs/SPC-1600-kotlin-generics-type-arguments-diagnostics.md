@@ -41,7 +41,8 @@ states:
 - `vlie-parser` (`analysis/kotlin/function.rs`): `K09001`, `K09004`,
   `K09005`.
 - `vlie-analysis` (`semantic/kotlin/generics.rs`,
-  `semantic/kotlin/companion_extensions.rs`,
+  `semantic/kotlin/generics/bounds.rs`,
+  `semantic/kotlin/generics/parameter_uses.rs`,
   `semantic/kotlin/expansive_inheritance.rs`): `K09002`, `K09003`,
   `K09006`–`K09015`, `K09017`, `K09018`.
 - `vlie-infer` (`lib.rs`, `type_parameter_misuse_diagnostics`):
@@ -70,7 +71,10 @@ production.
   `K09012` inspect a declaration's own type-parameter list and `where`
   clause, resolving only each bound's head. `K09017`
   (`semantic/kotlin/expansive_inheritance.rs`) inspects a class's
-  written supertype clauses structurally.
+  written supertype clauses and resolves nested classifier identities.
+  Shape checks read the type beneath type-use annotation wrappers. An
+  annotation on a generic reference preserves its arity, its bound
+  classification, and the nesting of its type arguments.
 - Declaration-site checks live in `vlie-analysis` rather than
   `vlie-infer` because a written type is not a call: checking it on the
   declaration reports once per written type regardless of how many calls
@@ -152,7 +156,13 @@ carry `Counterpart::Kotlinc` in
   supplies a type-argument count different from `type_params(db).len`,
   each segment of a qualified type by itself; a non-generic classifier
   or typealias takes none. An unresolved head is skipped, and a
-  type-parameter head is `K09003`'s. (REQ-6002)
+  type-parameter head is `K09003`'s. The forbidden arguments of an outer
+  class before a non-`inner` nested class are also `K09003`'s,
+  regardless of their count. When syntax recovery retains arguments
+  without commas between them, arity is ambiguous between the number of
+  comma-separated argument slots and the number of recovered arguments.
+  Only a declared arity outside that range reports `K09002`. Bound and
+  projection violations remain independent. (REQ-6002)
 - Message:
   `"{1} type argument(s) expected for '{0}'. Supply the correct number of type arguments."`
 - Emission: semantic analysis
@@ -168,7 +178,9 @@ carry `Counterpart::Kotlinc` in
   types, whose bare identifier tokens and type-argument lists identify
   the same segments as ordinary type name-reference nodes.
   `Outer<Int>.Nested` with a `Nested` that isn't `inner` reports the
-  arguments of `Outer`. (REQ-6003)
+  arguments of `Outer`. Empty lists from syntax recovery report no arity
+  diagnostic. Type parameter lookup stops at a non-`inner` member class
+  or object, including a companion object. (REQ-6003)
 - Message:
   `"Type arguments are not allowed here. Remove the angle-bracket arguments."`
 - Emission: semantic analysis
@@ -243,8 +255,8 @@ carry `Counterpart::Kotlinc` in
 - Message:
   `"Upper bounds '{0}' and '{1}' cannot be satisfied simultaneously: a type parameter can have at most one class bound. Use compatible bounds."`
 - Emission: semantic analysis
-  (`crates/vlie-analysis/src/semantic/kotlin/generics.rs`); FIR
-  `CONFLICTING_UPPER_BOUNDS`.
+  (`crates/vlie-analysis/src/semantic/kotlin/generics/bounds.rs`); FIR
+  `CONFLICTING_UPPER_BOUNDS`, `ONLY_ONE_CLASS_BOUND_ALLOWED`.
 
 ### K09009 CyclicUpperBound
 
@@ -255,7 +267,7 @@ carry `Counterpart::Kotlinc` in
 - Message:
   `"Type parameter '{0}' has a cyclic upper bound through '{1}'. Break the cyclic bound chain."`
 - Emission: semantic analysis
-  (`crates/vlie-analysis/src/semantic/kotlin/generics.rs`); FIR
+  (`crates/vlie-analysis/src/semantic/kotlin/generics/bounds.rs`); FIR
   `CYCLIC_GENERIC_UPPER_BOUND`.
 
 ### K09010 NameInConstraintIsNotATypeParameter
@@ -266,7 +278,7 @@ carry `Counterpart::Kotlinc` in
 - Message:
   `"'{0}' in the where-clause constraint is not a type parameter of this declaration. Use a declared type parameter name."`
 - Emission: semantic analysis
-  (`crates/vlie-analysis/src/semantic/kotlin/generics.rs`); FIR
+  (`crates/vlie-analysis/src/semantic/kotlin/generics/bounds.rs`); FIR
   `NAME_IN_CONSTRAINT_IS_NOT_A_TYPE_PARAMETER`.
 
 ### K09011 BoundedByTypeParameterWithAdditionalBounds
@@ -277,7 +289,7 @@ carry `Counterpart::Kotlinc` in
 - Message:
   `"Type parameter '{0}' is already bounded by type parameter '{1}' and cannot declare additional bounds. Remove the extra bounds."`
 - Emission: semantic analysis
-  (`crates/vlie-analysis/src/semantic/kotlin/generics.rs`); FIR
+  (`crates/vlie-analysis/src/semantic/kotlin/generics/bounds.rs`); FIR
   `BOUNDS_NOT_ALLOWED_IF_BOUNDED_BY_TYPE_PARAMETER`.
 
 ### K09012 UpperBoundIsExtensionFunctionType
@@ -291,7 +303,7 @@ carry `Counterpart::Kotlinc` in
 - Message:
   `"Upper bound of type parameter '{0}' cannot be an extension function type. Use a plain function type or class bound."`
 - Emission: semantic analysis
-  (`crates/vlie-analysis/src/semantic/kotlin/generics.rs`); FIR
+  (`crates/vlie-analysis/src/semantic/kotlin/generics/bounds.rs`); FIR
   `UPPER_BOUND_IS_EXTENSION_OR_CONTEXT_FUNCTION_TYPE` (extension
   subset).
 
@@ -305,18 +317,20 @@ carry `Counterpart::Kotlinc` in
   `"Type argument '{0}' to 'KClass' cannot be nullable. Use the non-nullable type."`
 - Emission: semantic analysis
   (`crates/vlie-analysis/src/semantic/kotlin/generics.rs`); FIR
-  `KCLASS_WITH_NULLABLE_TYPE_PARAMETER_IN_SIGNATURE`.
+  `KCLASS_WITH_NULLABLE_TYPE_PARAMETER_IN_SIGNATURE`,
+  `UPPER_BOUND_VIOLATED`.
 
 ### K09014 TypeParameterInCatchClause
 
 - Trigger: `KotlinTypeParameterInCatchClauseCheck` on `KT_CATCH_CLAUSE`
   matches the declared exception parameter type against the type
-  parameters of every enclosing class or function. (REQ-6014)
+  parameters in lexical scope; a non-`inner` member classifier stops
+  lookup of outer parameters. (REQ-6014)
 - Message:
   `"Type parameter '{0}' cannot be used as a 'catch' clause's exception type. Catch a concrete 'Throwable' subtype."`
 - Emission: semantic analysis
-  (`crates/vlie-analysis/src/semantic/kotlin/generics.rs`); FIR
-  `TYPE_PARAMETER_IN_CATCH_CLAUSE`.
+  (`crates/vlie-analysis/src/semantic/kotlin/generics/parameter_uses.rs`);
+  FIR `TYPE_PARAMETER_IN_CATCH_CLAUSE`.
 
 ### K09015 CompanionExtensionReceiverIsTypeParameter
 
@@ -325,16 +339,16 @@ carry `Counterpart::Kotlinc` in
   `companion object` body (treating `KT_OBJECT_LITERAL` as a class-like
   container alongside `KT_CLASS_DECL` and `KT_OBJECT_DECL`, so members
   of anonymous object expressions and local functions are excluded). For
-  a bare `KT_RECEIVER_TYPE` name, it checks that the companion object
-  body declares no shadowing classifier or type alias of that name and
-  resolves the nearest enclosing type-parameter owner in lexical scope;
-  it reports `K09015` only when that owner is the companion object's
-  owning class, accepting companion members that bind the receiver to
-  their own type parameter. (REQ-6015, REQ-9716)
+  a bare `KT_RECEIVER_TYPE` name matching a type parameter of the
+  companion's owning class, it checks the actual lexical type-parameter,
+  classifier and typealias scopes. It reports `K09015` when none binds
+  that name, accepting companion members that bind the receiver to their
+  own type parameter or a visible classifier. The unresolved-type check
+  uses the same predicate. (REQ-6015, REQ-9716)
 - Message:
   `"A companion object's extension receiver cannot be the outer class's type parameter '{0}'. Use a concrete type."`
 - Emission: semantic analysis
-  (`crates/vlie-analysis/src/semantic/kotlin/companion_extensions.rs`);
+  (`crates/vlie-analysis/src/semantic/kotlin/generics/parameter_uses.rs`);
   FIR `COMPANION_EXTENSION_RECEIVER_IS_TYPE_PARAMETER`.
 - Quick fix: none; there is no evident automated repair because fixing
   the receiver depends on whether the author intended a concrete type, a
@@ -378,12 +392,14 @@ Conditions and exclusions for `K09015` (`REQ-3435`, `REQ-9433`):
 
 - Trigger: `KotlinExpansiveInheritanceCheck` on `KT_CLASS_DECL` reads
   the class's own written `KT_SUPER_TYPE_LIST` as nested
-  `TypeRef::Named` trees without declaration resolution, locates each
-  nested bare reference matching the class's simple name, and flags a
-  type parameter whose argument at that occurrence wraps the parameter
-  in a further type application. A pass-through such as
-  `abstract class Node<T> : Comparable<Node<T>>` (the curiously
-  recurring generic pattern) is not flagged. (REQ-6017, REQ-6017)
+  `TypeRef::Named` trees, locates each nested reference that resolves to
+  the same declaration, and flags a type parameter whose argument at
+  that occurrence wraps the parameter in a further type application.
+  Projections, annotations, and definitely-non-null wrappers alone do
+  not constitute an additional type application. A direct cyclic
+  supertype belongs to `K13001`, even when annotated. A pass-through
+  such as `abstract class Node<T> : Comparable<Node<T>>` (the curiously
+  recurring generic pattern) is not flagged. (REQ-6017)
 - Design boundary: inspecting only the class's written `TypeRef` trees
   avoids an inheritance walk and keeps `K09017` in theme `09`'s
   declaration checks. Although `SupertypeTypeArg::Concrete` in
@@ -391,12 +407,14 @@ Conditions and exclusions for `K09015` (`REQ-3435`, `REQ-9433`):
   `parameterized_supertypes` deduplicates
   `(current_base, super_type_id)` edges by declaration identity, and a
   separate multi-class expansion graph overlaps with plain cyclic
-  inheritance (`K13001`). Multi-class expansive cycles, typealias
-  expansions, and same-simple-name disambiguation are outside this
-  structural check; replace it with a resolved supertype-graph expansion
-  check if a corpus project or `kotlinc` test triggers a false positive
-  on an accepted supertype clause, hits a same-simple-name clash, or
-  requires detecting multi-class or alias-mediated expansive cycles.
+  inheritance (`K13001`). The worklist traverses written type arguments
+  including function types and qualified argument lists. Arguments
+  captured by an inner classifier belong to that classifier, so the
+  qualifier itself is not a self application of the outer class. A
+  nested type with the same simple name in another scope does not match
+  the class. Type parameter occurrences must be unqualified. A typealias
+  application is outside this check because the written argument
+  positions may differ from those of its expanded class.
 - Message:
   `"Expansive (non-terminating) generic inheritance detected through type parameter '{0}'. Break the recursive type-argument chain."`
 - Emission: semantic analysis
@@ -445,6 +463,7 @@ coverage (`REQ-9433`).
 | `K09002` | `wrong-arity-on-map`                                               | binary     | Wrong Arity On Map.                                                                               |
 | `K09002` | `wrong-arity-on-user-type`                                         | fires      | Wrong Arity On User Type.                                                                         |
 | `K09002` | `outer-arity`                                                      | fires      | The qualified outer class has the wrong number of type arguments.                                 |
+| `K09002` | `non-capturing-member-scope`                                       | fires      | type arguments in a non-inner member class scope                                                  |
 | `K09003` | -                                                                  | gate       | The rule has no language-level gate in the supported Kotlin versions.                             |
 | `K09003` | `binary-nongeneric-type`                                           | binary     | A binary non-generic classifier reports K09002; a type-parameter head reports K09003.             |
 | `K09003` | `generic-head`                                                     | near-miss  | A generic classifier accepts its type arguments.                                                  |
@@ -453,6 +472,8 @@ coverage (`REQ-9433`).
 | `K09003` | `type-parameter-head`                                              | fires      | A type parameter cannot take type arguments.                                                      |
 | `K09003` | `unknown-head`                                                     | unknown    | An unresolved classifier head cannot establish a type-argument violation.                         |
 | `K09003` | `nested-class-has-no-outer`                                        | fires      | A nested class does not permit type arguments on its outer qualifier.                             |
+| `K09003` | `non-capturing-member-scope`                                       | near-miss  | type arguments in a non-inner member class scope                                                  |
+| `K09003` | `wrong-outer-arity`                                                | fires      | the outer type argument arity of a qualified non-inner class                                      |
 | `K09004` | -                                                                  | binary     | Variance modifier placement is source syntax.                                                     |
 | `K09004` | -                                                                  | gate       | The rule has no language-level gate in the supported Kotlin versions.                             |
 | `K09004` | -                                                                  | unknown    | The syntax check reads variance modifiers and the declaration kind.                               |
@@ -479,6 +500,7 @@ coverage (`REQ-9433`).
 | `K09006` | `unknown-head`                                                     | unknown    | An unresolved classifier head cannot establish a type-argument violation.                         |
 | `K09006` | `upper-bound-in-header-scope`                                      | fires      | A supertype argument fails a bound whose namesake the class body declares.                        |
 | `K09006` | `upper-bound-satisfied`                                            | near-miss  | Upper Bound Satisfied.                                                                            |
+| `K09006` | `upper-bound-in-header-scope`                                      | fires      | a type parameter upper bound resolved in the declaration header scope                             |
 | `K09006` | `where-bound-in-header-scope`                                      | fires      | A type argument fails a `where` bound whose namesake the class body declares.                     |
 | `K09007` | -                                                                  | gate       | The rule has no language-level gate in the supported Kotlin versions.                             |
 | `K09007` | `binary-variance`                                                  | binary     | The declaration-site variance comes from a Kotlin library class.                                  |
@@ -561,6 +583,7 @@ coverage (`REQ-9433`).
 | `K09015` | `non-companion-object-extension-receiver`                          | near-miss  | Non Companion Object Extension Receiver.                                                          |
 | `K09015` | `recovery`                                                         | recovery   | A later independent initializer is checked after the reported error.                              |
 | `K09015` | `top-level-extension-property-type-param`                          | near-miss  | Top Level Extension Property Type Param.                                                          |
+| `K09015` | `shadowed-outer-type-parameter`                                    | near-miss  | shadowed outer type parameter                                                                     |
 | `K09016` | -                                                                  | binary     | The type-parameter-as-value rule concerns a parameter in the source lexical scope.                |
 | `K09016` | -                                                                  | gate       | The rule has no language-level gate in the supported Kotlin versions.                             |
 | `K09016` | `class-type-parameter-used-in-method-body`                         | fires      | Class Type Parameter Used In Method Body.                                                         |
@@ -583,6 +606,9 @@ coverage (`REQ-9433`).
 | `K09017` | `recovery`                                                         | recovery   | A later independent initializer is checked after the reported error.                              |
 | `K09017` | `triple-nested-self-reference`                                     | fires      | Triple Nested Self Reference.                                                                     |
 | `K09017` | `wrapped-but-non-cyclic-supertype`                                 | near-miss  | Wrapped But Non Cyclic Supertype.                                                                 |
+| `K09017` | `direct-cycle-owned-elsewhere`                                     | near-miss  | a direct self-supertype reported by the inheritance cycle check                                   |
+| `K09017` | `function-supertype`                                               | fires      | a function supertype whose expansion grows type arguments                                         |
+| `K09017` | `transparent-arguments`                                            | near-miss  | supertype arguments that do not grow under expansion                                              |
 | `K09018` | -                                                                  | gate       | The rule has no language-level gate in the supported Kotlin versions.                             |
 | `K09018` | `binary-variance`                                                  | binary     | The declaration-site variance comes from a Kotlin library class.                                  |
 | `K09018` | `in-param-in-use`                                                  | fires      | Redundant Projection In Param In Use.                                                             |

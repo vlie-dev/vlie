@@ -623,7 +623,8 @@ restart, so that a warm start does not rebuild them.
   crates/vlie-service/src/usages/tests.rs,
   crates/vlie-service/src/library/tests.rs,
   crates/vlie-service/src/library/copy_tests.rs,
-  crates/vlie-analysis/src/references/tests.rs]
+  tests/layers/semantic/java/ReferencesToKotlin.java,
+  tests/layers/semantic/kotlin/ReferencesByConvention.kt]
 
 Every result of find-references and go-to-definition MUST be confirmed
 by semantic resolution. Each package segment in a qualified name MUST
@@ -658,7 +659,8 @@ up to 2), and camel-case subsequence matching, ranked by relevance.
 - status: approved
 - revised: 2026-12-24
 - verification: behavioural
-- tests: [crates/vlie-service/src/workspace_symbols.rs,
+- tests: [crates/vlie-def/src/module_units.rs,
+  crates/vlie-service/src/workspace_symbols.rs,
   crates/vlie-resolve/tests/source_callables.rs]
 
 When a file changes, only the symbol index of its source root MUST be

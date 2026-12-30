@@ -97,8 +97,12 @@ pub(crate) fn java_field_init_diagnostics(db: &dyn Db, file: SourceFile) -> Vec<
 /// be exhaustive (JLS 14.11.1.1, 14.11.2, 14.22): every switch expression,
 /// every switch statement with a pattern or `null` label, and every switch
 /// statement whose corresponding original body's inferred selector type makes
-/// it enhanced. Matching by source `CstPtr` keeps synthetic `ExprId`s separate
-/// from the original bodies' arenas.
+/// it enhanced. Matching by source range and syntax kind keeps synthetic
+/// `ExprId`s separate from the original bodies' arenas. The synthetic body's
+/// source map keeps file coordinates because it combines several declarations;
+/// ordinary body maps use declaration-relative coordinates. Both switch
+/// coverage queries therefore look up the synthetic file range with the
+/// original body's current base.
 fn synthetic_expected_exhaustive<'db>(
     db: &'db dyn Db,
     sf: SourceFile,
@@ -121,7 +125,7 @@ fn synthetic_expected_exhaustive<'db>(
                 .any(|a| crate::exhaustiveness::has_pattern_or_null_label(&bwsm.body, a.pat))
         {
             exhaustive.insert(expr_id);
-        } else if let Some(Some(ptr)) = bwsm.source_map.expr_map_back.get(expr_id) {
+        } else if let Some(Some(ptr)) = bwsm.source_map.expr_source(expr_id) {
             pending.push((expr_id, ptr.clone()));
         }
     }
@@ -137,7 +141,11 @@ fn synthetic_expected_exhaustive<'db>(
         }
         let orig_bwsm = vlie_hir::function_body(db, orig_func);
         pending.retain(|(synth_id, ptr)| {
-            let Some(&orig_expr) = orig_bwsm.source_map.expr_map.get(ptr) else {
+            let Some(orig_expr) = orig_bwsm.source_map.expr_for_file_range(
+                ptr.file_range(rowan::TextSize::default()),
+                ptr.kind(),
+                vlie_hir::body_base_offset(db, orig_func),
+            ) else {
                 return true;
             };
             if vlie_resolve::ResolutionFacts::switch_is_enhanced(
@@ -164,7 +172,7 @@ fn synthetic_uncovered_groups<'db>(
 ) -> FxHashSet<vlie_hir::ExprId<'db>> {
     let mut pending: Vec<_> = crate::exhaustiveness::group_switch_expressions(bwsm)
         .filter_map(|(switch, ..)| {
-            let ptr = bwsm.source_map.expr_map_back.get(switch)?.clone()?;
+            let ptr = bwsm.source_map.expr_source(switch)?.clone()?;
             Some((switch, ptr))
         })
         .collect();
@@ -177,19 +185,24 @@ fn synthetic_uncovered_groups<'db>(
             break;
         }
         let body = vlie_hir::function_body(db, origin);
-        if !pending
-            .iter()
-            .any(|(_, ptr)| body.source_map.expr_map.contains_key(ptr))
-        {
+        let body_base = vlie_hir::body_base_offset(db, origin);
+        let original_expr = |ptr: &vlie_hir::CstPtr| {
+            body.source_map.expr_for_file_range(
+                ptr.file_range(rowan::TextSize::default()),
+                ptr.kind(),
+                body_base,
+            )
+        };
+        if !pending.iter().any(|(_, ptr)| original_expr(ptr).is_some()) {
             continue;
         }
         let infer = vlie_infer::inference(db, origin);
         let of_origin = crate::exhaustiveness::uncovered_groups(db, origin, &body, &infer);
         pending.retain(|(switch, ptr)| {
-            let Some(original) = body.source_map.expr_map.get(ptr) else {
+            let Some(original) = original_expr(ptr) else {
                 return true;
             };
-            if of_origin.contains(original) {
+            if of_origin.contains(&original) {
                 uncovered.insert(*switch);
             }
             false
@@ -217,7 +230,13 @@ fn check<'db>(
     let facts = vlie_resolve::SwitchFacts::new(loc, &is_enhanced);
     // A constant condition folds here as in a method body (JLS 15.29, 16):
     // `while (ON) { x = 1; break; }` assigns `x` on every exit.
-    let constants = vlie_resolve::constant::constants_of_body_with(db, loc, bwsm, &facts);
+    let constants = vlie_resolve::constant::constants_of_file_positioned_body_with(
+        db,
+        loc,
+        bwsm,
+        vlie_hir::body_base_offset(db, loc),
+        &facts,
+    );
     let scopes = vlie_resolve::completion::scopes_in_force(db, &fim, loc, bwsm, &is_enhanced);
     let cfg = crate::cfg(&bwsm.body, &scopes, &constants, &switches);
     let fields: FxHashSet<_> = init.fields.iter().map(|(b, _)| *b).collect();
@@ -225,11 +244,10 @@ fn check<'db>(
     // A delegated constructor's assignments report at its invocation.
     let range = |e| {
         bwsm.source_map
-            .expr_map_back
-            .get(e)
+            .expr_source(e)
             .and_then(|p| p.as_ref())
-            .or_else(|| bwsm.source_map.report_sites.get(&e))
-            .map(|p| p.range)
+            .or_else(|| bwsm.source_map.report_site(&e))
+            .map(|p| p.range_in_body())
     };
     let mut out = Vec::new();
 

@@ -1,0 +1,139 @@
+## Source
+//! cst: both
+class C { void a() { if (true)
+@Override final public int hashCode() {return 1; } }
+
+## CST Full
+SOURCE_FILE
+  CLASS_DECL
+    MODIFIER_LIST
+    CLASS_KW "class"
+    NAME
+      WHITESPACE " "
+      IDENT "C"
+    CLASS_BODY
+      WHITESPACE " "
+      L_BRACE "{"
+      METHOD_DECL
+        MODIFIER_LIST
+        WHITESPACE " "
+        VOID_KW "void"
+        NAME
+          WHITESPACE " "
+          IDENT "a"
+        PARAM_LIST
+          L_PAREN "("
+          R_PAREN ")"
+        BLOCK
+          WHITESPACE " "
+          L_BRACE "{"
+          IF_STMT
+            WHITESPACE " "
+            IF_KW "if"
+            WHITESPACE " "
+            L_PAREN "("
+            LITERAL_EXPR
+              BOOL_LITERAL "true"
+            R_PAREN ")"
+            ERROR
+      METHOD_DECL
+        MODIFIER_LIST
+          ANNOTATION
+            NEWLINE "\n"
+            AT "@"
+            NAME_REF
+              IDENT "Override"
+          WHITESPACE " "
+          FINAL_KW "final"
+          WHITESPACE " "
+          PUBLIC_KW "public"
+        PRIMITIVE_TYPE
+          WHITESPACE " "
+          INT_KW "int"
+        NAME
+          WHITESPACE " "
+          IDENT "hashCode"
+        PARAM_LIST
+          L_PAREN "("
+          R_PAREN ")"
+        BLOCK
+          WHITESPACE " "
+          L_BRACE "{"
+          RETURN_STMT
+            RETURN_KW "return"
+            LITERAL_EXPR
+              WHITESPACE " "
+              INT_LITERAL "1"
+            SEMICOLON ";"
+          WHITESPACE " "
+          R_BRACE "}"
+      WHITESPACE " "
+      R_BRACE "}"
+
+## CST Full diagnostics (count: 1)
+J01004 JExpectedRBrace 47..53
+
+## CST Diet
+SOURCE_FILE
+  CLASS_DECL
+    MODIFIER_LIST
+    CLASS_KW "class"
+    NAME
+      WHITESPACE " "
+      IDENT "C"
+    CLASS_BODY
+      WHITESPACE " "
+      L_BRACE "{"
+      METHOD_DECL
+        MODIFIER_LIST
+        WHITESPACE " "
+        VOID_KW "void"
+        NAME
+          WHITESPACE " "
+          IDENT "a"
+        PARAM_LIST
+          L_PAREN "("
+          R_PAREN ")"
+        BLOCK_STUB
+          WHITESPACE " "
+          L_BRACE "{"
+          WHITESPACE " "
+          IF_KW "if"
+          WHITESPACE " "
+          L_PAREN "("
+          BOOL_LITERAL "true"
+          R_PAREN ")"
+      METHOD_DECL
+        MODIFIER_LIST
+          ANNOTATION
+            NEWLINE "\n"
+            AT "@"
+            NAME_REF
+              IDENT "Override"
+          WHITESPACE " "
+          FINAL_KW "final"
+          WHITESPACE " "
+          PUBLIC_KW "public"
+        PRIMITIVE_TYPE
+          WHITESPACE " "
+          INT_KW "int"
+        NAME
+          WHITESPACE " "
+          IDENT "hashCode"
+        PARAM_LIST
+          L_PAREN "("
+          R_PAREN ")"
+        BLOCK_STUB
+          WHITESPACE " "
+          L_BRACE "{"
+          RETURN_KW "return"
+          WHITESPACE " "
+          INT_LITERAL "1"
+          SEMICOLON ";"
+          WHITESPACE " "
+          R_BRACE "}"
+      WHITESPACE " "
+      R_BRACE "}"
+
+## CST Diet diagnostics (count: 1)
+J01004 JExpectedRBrace 47..53

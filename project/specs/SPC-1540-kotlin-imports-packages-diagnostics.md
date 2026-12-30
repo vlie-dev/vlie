@@ -207,7 +207,7 @@ tested by a fixture that names it with `//! tests:` and expects nothing.
 | `K03005` | `unresolved-same-name`                          | `unknown`    | two unresolved imports with the same simple name report `K03001` and stay silent for `K03005`                  |
 | `K03005` | -                                               | `gate`       | unconditional across Kotlin language versions                                                                  |
 | `K03005` | `two-jdk-types`                                 | `binary`     | two named imports bind distinct JDK types (`java.util.Date` and `java.sql.Date`) to the same simple name       |
-| `K03005` | `continues-after-conflict`                      | `recovery`   | the conflict is reported once and the first binding remains usable in subsequent declarations                  |
+| `K03005` | `continues-after-conflict`                      | `recovery`   | the conflict is reported once and ambiguous type uses report K06008 without being resolved                     |
 | `K03006` | `operator-aliased-to-operator`                  | `fires`      | a named import renames one operator-convention name (`plus`) to another (`minus`)                              |
 | `K03006` | `operator-aliased-to-non-operator`              | `near-miss`  | a named import renames an operator-convention name (`plus`) to a non-operator alias (`add`)                    |
 | `K03006` | -                                               | `unknown`    | check inspects the written import path and alias names only; no symbol resolution                              |

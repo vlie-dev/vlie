@@ -338,10 +338,11 @@ fn reads<'db>(
                     let body = vlie_hir::function_body(db, body_owner);
                     if body
                         .source_map
-                        .binding_map_back
-                        .get(binding)
+                        .binding_source(binding)
                         .and_then(Option::as_ref)
-                        .and_then(|ptr| ptr.to_node(root))
+                        .and_then(|ptr| {
+                            ptr.node_in_file(root, vlie_hir::body_base_offset(db, body_owner))
+                        })
                         .is_some_and(|node| {
                             node.ancestors()
                                 .take_while(|ancestor| {

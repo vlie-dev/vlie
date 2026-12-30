@@ -63,7 +63,14 @@ pub(super) fn conflict<'db>(
                             vlie_def::MemberItem::Property(other),
                         ) => {
                             other.name.as_str() == new_name
-                                && property.receiver_type == other.receiver_type
+                                && same_property_receiver(
+                                    db,
+                                    m.owner,
+                                    m.index,
+                                    property.receiver_type.as_ref(),
+                                    i as u32,
+                                    other.receiver_type.as_ref(),
+                                )
                         }
                         (vlie_def::MemberItem::Field(_), vlie_def::MemberItem::Field(field)) => {
                             field.name.as_str() == new_name
@@ -74,11 +81,28 @@ pub(super) fn conflict<'db>(
             }
             let decl = type_decl(db, view, m.owner);
             let this = decl.member(db, m.index)?;
+            let my_receiver = matches!(this.kind, MemberDeclKind::Property { .. })
+                .then(|| crate::target::extension_receiver(db, *m))
+                .flatten();
             decl.members_by_name(db, &vlie_def::Name::new(new_name))
                 .iter()
                 .find(|d| match (&this.kind, &d.kind) {
                     (MemberDeclKind::Method { .. }, MemberDeclKind::Method { .. }) => {
                         same_erasure(d.member_index)
+                    }
+                    (MemberDeclKind::Property { .. }, MemberDeclKind::Property { .. }) => {
+                        let their_receiver = crate::target::extension_receiver(
+                            db,
+                            MemberId::new(m.owner, d.member_index),
+                        );
+                        same_property_receiver(
+                            db,
+                            m.owner,
+                            m.index,
+                            my_receiver.as_ref(),
+                            d.member_index,
+                            their_receiver.as_ref(),
+                        )
                     }
                     (MemberDeclKind::Method { .. }, _) | (_, MemberDeclKind::Method { .. }) => {
                         false
@@ -88,5 +112,31 @@ pub(super) fn conflict<'db>(
                 .map(|d| d.name.as_str().into())
         }
         _ => None,
+    }
+}
+
+/// Whether two Kotlin properties declared in `owner` share an extension
+/// receiver (or both have none) so they cannot share a name.
+fn same_property_receiver(
+    db: &dyn Db,
+    owner: vlie_salsa::TypeId<'_>,
+    left_index: u32,
+    left: Option<&vlie_def::TypeRef>,
+    right_index: u32,
+    right: Option<&vlie_def::TypeRef>,
+) -> bool {
+    match (left, right) {
+        (None, None) => true,
+        (Some(l), Some(r)) => crate::moniker::same_erasure(
+            &[(
+                crate::moniker::parameter_erasure(db, owner, left_index, l),
+                l.clone(),
+            )],
+            &[(
+                crate::moniker::parameter_erasure(db, owner, right_index, r),
+                r.clone(),
+            )],
+        ),
+        _ => false,
     }
 }

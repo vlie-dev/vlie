@@ -1,25 +1,28 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Interned structs: Name, InternedPath, JarId, TypeId, Type, ScopeId, MemberId.
+//! Interned handles (`Name`, `InternedPath`, `JarId`, `TypeId`) and value struct `MemberId`.
 
 use smol_str::SmolStr;
 
-use crate::FileId;
 use crate::core_types::{DeclOrigin, FqName};
 
+/// Interned identifier or rule-code text.
 #[salsa::interned(debug)]
 pub struct Name {
     #[returns(clone)]
     pub text: SmolStr,
 }
 
+/// Interned logical or class-entry path string.
 #[salsa::interned]
 pub struct InternedPath {
     #[returns(clone)]
     pub path: SmolStr,
 }
 
+/// Interned identity of one classpath archive view (path, content hash,
+/// optional multi-release target, and optional KMP source set).
 #[salsa::interned]
 pub struct JarId {
     /// JAR path as a UTF-8 string. Using [`SmolStr`] avoids a `PathBuf` heap
@@ -39,6 +42,8 @@ pub struct JarId {
     pub source_set: Option<SmolStr>,
 }
 
+/// Interned identity of a declared type, pairing its [`DeclOrigin`] with its
+/// [`FqName`].
 #[salsa::interned(debug, constructor = new_raw)]
 pub struct TypeId {
     /// Where the type is declared, borrowed from the interned value; see
@@ -81,22 +86,72 @@ impl<'db> TypeId<'db> {
     }
 }
 
+/// Positional identifier of a member within an owner declaration.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct MemberId {
+    /// Raw owner identifier.
     pub owner_id: u32,
+    /// Document-order member index within the owner.
     pub index: u32,
 }
 
 impl MemberId {
+    /// Creates a [`MemberId`] from its owner id and member index.
     pub fn new(owner_id: u32, index: u32) -> Self {
         Self { owner_id, index }
     }
 }
 
-#[salsa::interned]
-pub struct ScopeId {
-    #[returns(clone)]
-    pub file: FileId,
-    #[returns(clone)]
-    pub scope_path: Box<[u32]>,
+#[cfg(test)]
+mod tests {
+    use smol_str::SmolStr;
+    use vlie_common::FileId;
+
+    use super::*;
+    use crate::VlieDatabase;
+
+    #[test]
+    fn interned_handles_deduplicate_by_identity() {
+        let db = VlieDatabase::new();
+
+        let n1 = Name::new(&db, SmolStr::new("foo"));
+        let n2 = Name::new(&db, SmolStr::new("foo"));
+        let n3 = Name::new(&db, SmolStr::new("bar"));
+        assert_eq!(n1, n2);
+        assert_ne!(n1, n3);
+        assert_eq!(n1.text(&db), "foo");
+
+        let p1 = InternedPath::new(&db, SmolStr::new("a/B.class"));
+        let p2 = InternedPath::new(&db, SmolStr::new("a/B.class"));
+        assert!(p1 == p2);
+        assert_eq!(p1.path(&db), "a/B.class");
+
+        let j_base = JarId::new(&db, SmolStr::new("lib.jar"), [1; 16], None, None);
+        let j_rel17 = JarId::new(&db, SmolStr::new("lib.jar"), [1; 16], Some(17), None);
+        let j_kmp = JarId::new(
+            &db,
+            SmolStr::new("lib.jar"),
+            [1; 16],
+            None,
+            Some(SmolStr::new("commonMain")),
+        );
+        assert!(j_base != j_rel17);
+        assert!(j_base != j_kmp);
+        assert_eq!(j_rel17.release(&db), Some(17));
+        assert_eq!(j_kmp.source_set(&db).as_deref(), Some("commonMain"));
+
+        let fqn = FqName::from_segments("p", &["C"]);
+        let t1 = TypeId::new(&db, DeclOrigin::Source(FileId::new(0)), fqn.clone());
+        let t2 = TypeId::new(&db, DeclOrigin::Source(FileId::new(0)), fqn.clone());
+        let t3 = TypeId::new(&db, DeclOrigin::Bytecode, fqn.clone());
+        assert_eq!(t1, t2);
+        assert_ne!(t1, t3);
+        assert_eq!(t1.fqn(&db), fqn);
+        assert_eq!(t1.fqn_ref(&db), &fqn);
+        assert_eq!(t1.origin(&db), DeclOrigin::Source(FileId::new(0)));
+        assert_eq!(t1.origin_ref(&db), &DeclOrigin::Source(FileId::new(0)));
+
+        let m = MemberId::new(7, 2);
+        assert_eq!((m.owner_id, m.index), (7, 2));
+    }
 }

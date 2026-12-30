@@ -233,7 +233,7 @@ fn eval_one_counted<'db>(
                         .with_before_attribution();
                         // javac reports it at the value, before it attributes
                         // that (`Attr.visitReturn`).
-                        let value_at = ctx.java_sites().return_value_positions.get(&expr_id);
+                        let value_at = ctx.java_sites().return_value_position(&expr_id);
                         let diagnostic = match value_at {
                             Some(&at) => diagnostic.with_reported_at(at),
                             None => diagnostic,
@@ -818,6 +818,25 @@ pub(super) fn post_expr<'db>(
                 {
                     stored = InferTy::Resolved(declared);
                 }
+                if !calls_set
+                    && ctx.record_lowering_facts
+                    && let InferTy::Resolved(t) = target_ty
+                {
+                    ctx.in_progress.assignment_targets.insert(value, t);
+                    if let InferTy::Resolved(actual) = &stored
+                        && SubtypeChecker::new(ctx.db, ctx.view)
+                            .with_sam_rule(ctx.sam_rule())
+                            .is_assignable(*actual, t)
+                    {
+                        ctx.valid_conversions.insert(
+                            value,
+                            crate::context::ValidConversion {
+                                target: t,
+                                constant_narrowing: false,
+                            },
+                        );
+                    }
+                }
                 let written = ctx
                     .in_progress
                     .contextual_integer_types
@@ -906,11 +925,7 @@ pub(super) fn post_expr<'db>(
                     | vlie_types::constant::Operand::Reference,
                 ) = super::flow::java_operand(ctx.db, &ty)
             {
-                let range = if prefix {
-                    super::flow::operator_range(ctx, expr_id, None, Some(target))
-                } else {
-                    super::flow::operator_range(ctx, expr_id, Some(target), None)
-                };
+                let range = super::flow::operator_range(ctx, expr_id);
                 super::flow::report_operator_not_applicable(ctx, range, symbol, &[&ty]);
             }
             super::setter_access::check(ctx, target, Write::Update);
@@ -995,6 +1010,22 @@ pub(super) fn post_expr<'db>(
                     };
                     if let Some(expected) = declared {
                         super::unstable_smartcast::settle_for_target(ctx, v, expected);
+                        if ctx.record_lowering_facts {
+                            ctx.in_progress.assignment_targets.insert(v, expected);
+                            if let InferTy::Resolved(actual) = &inferred
+                                && SubtypeChecker::new(ctx.db, ctx.view)
+                                    .with_sam_rule(ctx.sam_rule())
+                                    .is_assignable(*actual, expected)
+                            {
+                                ctx.valid_conversions.insert(
+                                    v,
+                                    crate::context::ValidConversion {
+                                        target: expected,
+                                        constant_narrowing: false,
+                                    },
+                                );
+                            }
+                        }
                     }
                 }
                 // K46001: `return platformValue` against a non-null Kotlin
@@ -1017,7 +1048,7 @@ pub(super) fn post_expr<'db>(
                     );
                 }
                 if !targets_lambda {
-                    ctx.table.unify(inferred, ctx.return_ty.clone());
+                    ctx.table.unify(ctx.db, inferred, ctx.return_ty.clone());
                 }
             }
             ctx.in_progress.record_expr(
@@ -1316,7 +1347,7 @@ pub(super) fn post_expr<'db>(
             let elem_var = ctx.table.fresh_var();
             for e in elements.iter() {
                 let t = ctx.expr_ty(*e);
-                ctx.table.unify(t, elem_var.clone());
+                ctx.table.unify(ctx.db, t, elem_var.clone());
             }
             let component_known = element_type.is_some() || expected_elem.is_some();
             let elem = if let Some(et) = element_type {
@@ -1486,7 +1517,7 @@ pub(super) fn post_expr<'db>(
                         range,
                         [smol_str::SmolStr::new(found)],
                     );
-                    if let Some(keyword) = ctx.bwsm.source_map.statement_keywords.get(&expr_id) {
+                    if let Some(keyword) = ctx.bwsm.source_map.statement_keyword(&expr_id) {
                         diagnostic = diagnostic.with_reported_at(keyword.start());
                     }
                     ctx.in_progress.diagnostics.push(diagnostic);
@@ -2205,7 +2236,7 @@ fn synchronized_on_value_based<'db>(
     if !crate::identity::is_value_based(ctx.db, ctx.view, *base) {
         return;
     }
-    let Some(&keyword) = ctx.bwsm.source_map.statement_keywords.get(&statement) else {
+    let Some(&keyword) = ctx.bwsm.source_map.statement_keyword(&statement) else {
         return;
     };
     let name = ctx.type_printer().display_type(ty);
@@ -2447,24 +2478,26 @@ fn java_unary_type<'db>(
     };
     let o = super::flow::java_operand(ctx.db, operand)?;
     match vlie_types::constant::unary_result(operator, o) {
-        R::Primitive(_)
+        R::Primitive(p) => {
+            if ctx.record_lowering_facts
+                && let Expr::UnaryOp { expr: inner, .. } = ctx.bwsm.body.exprs[expr_id]
+            {
+                ctx.operator_targets.insert(inner, ctx.value_type(p));
+            }
             if matches!(
                 operand,
                 InferTy::IntLiteral
                     | InferTy::LongLiteral
                     | InferTy::FloatLiteral
                     | InferTy::DoubleLiteral
-            ) =>
-        {
-            None
+            ) {
+                None
+            } else {
+                Some(InferTy::Resolved(ctx.value_type(p)))
+            }
         }
-        R::Primitive(p) => Some(InferTy::Resolved(ctx.value_type(p))),
         R::NotApplicable => {
-            let inner = match &ctx.bwsm.body.exprs[expr_id] {
-                Expr::UnaryOp { expr, .. } => Some(*expr),
-                _ => None,
-            };
-            let range = super::flow::operator_range(ctx, expr_id, None, inner);
+            let range = super::flow::operator_range(ctx, expr_id);
             super::flow::report_operator_not_applicable(ctx, range, symbol, &[operand]);
             Some(InferTy::Resolved(Type::new_error(ctx.db)))
         }
@@ -2489,7 +2522,7 @@ fn check_kotlin_compound_assignment<'db>(
     use vlie_resolve::ConventionName;
 
     // Parenthesized LHS is already reported by `KWrappedLhsInAssignment` (K01066).
-    if ctx.bwsm.source_map.parenthesized.contains_key(&target) {
+    if ctx.bwsm.source_map.parenthesized_range(&target).is_some() {
         return false;
     }
     let conventions: &[ConventionName] = match op {
@@ -2567,7 +2600,7 @@ fn check_java_compound_assignment<'db>(
     match vlie_types::constant::binary_result(operator, t, v) {
         R::NotApplicable => {
             let symbol = format!("{}=", super::flow::binary_symbol(op));
-            let range = super::flow::operator_range(ctx, expr_id, Some(target), Some(value));
+            let range = super::flow::operator_range(ctx, expr_id);
             super::flow::report_operator_not_applicable(
                 ctx,
                 range,
@@ -2646,7 +2679,7 @@ fn maybe_emit_throwable_type_mismatch<'db>(
                 &InferTy::Resolved(target),
             );
             if ctx.in_progress.diagnostics.len() > before
-                && let Some(&at) = ctx.java_sites().throw_positions.get(&throw)
+                && let Some(&at) = ctx.java_sites().throw_position(&throw)
             {
                 for diagnostic in &mut ctx.in_progress.diagnostics[before..] {
                     *diagnostic = diagnostic.clone().with_reported_at(at);

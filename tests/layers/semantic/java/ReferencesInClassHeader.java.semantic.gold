@@ -1,0 +1,35 @@
+## Source
+// ===== file: p/Marker.java =====
+package p;
+
+public @interface Marker {}
+// ===== file: p/Nested.java =====
+package p;
+
+public class Nested {}
+// ===== file: p/Outer.java =====
+package p;
+
+// A class's members are not in scope in its header.
+@Marker
+class Outer<T extends Nested> extends Nested {
+    @Marker Nested own;
+
+    @interface Marker {}
+
+    static class Nested {}
+}
+
+## Semantic
+  (count: 0)
+
+## References [p/Marker.java]
+
+## References [p/Nested.java]
+
+## References [p/Outer.java]
+4:2 type `Marker` -> Marker in p/Marker.java
+5:23 type `Nested` -> Nested in p/Nested.java
+5:39 type `Nested` -> Nested in p/Nested.java
+6:6 type `Marker` -> Marker in p/Outer.java
+6:13 type `Nested` -> Nested in p/Outer.java

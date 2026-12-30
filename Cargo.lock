@@ -4648,6 +4648,7 @@ dependencies = [
  "tokio",
  "tracing",
  "tracing-subscriber",
+ "unicode-general-category",
  "vlie-config",
  "windows-sys 0.61.2",
  "xxhash-rust",
@@ -4916,7 +4917,6 @@ dependencies = [
 name = "vlie-parser"
 version = "0.0.4-pre-alpha"
 dependencies = [
- "expect-test",
  "parking_lot 0.13.0",
  "proptest",
  "rowan",

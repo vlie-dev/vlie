@@ -977,12 +977,19 @@ fn kotlin_annotation_suppression_uses_descriptor_names_and_codes() {
     assert!(!warning.suppressed_by_kotlinc_or_code("UNUSED_VARIABLE", base));
     assert!(!warning.suppressed_by_lint_or_code("REDUNDANT_PROJECTION", base));
 
+    assert!(warning.suppressed_by_kotlinc_or_code("warnings", Severity::Warning));
+    assert!(!warning.suppressed_by_kotlinc_or_code("WARNINGS", Severity::Warning));
+    assert!(!warning.suppressed_by_kotlinc_or_code("infos", Severity::Warning));
+    assert!(warning.suppressed_by_kotlinc_or_code("infos", Severity::Information));
+    assert!(!warning.suppressed_by_kotlinc_or_code("warnings", Severity::Information));
+
     let java = DiagnosticKind::ForRemovalApiUse;
     assert!(!java.suppressed_by_kotlinc_or_code("removal", java.default_severity()));
 
     let advisory = DiagnosticKind::KPlatformTypeCoercion;
     let base = advisory.default_severity();
     assert!(advisory.suppressed_by_kotlinc_or_code("K46001", base));
+    assert!(!advisory.suppressed_by_kotlinc_or_code("warnings", base));
     assert!(!advisory.suppressed_by_kotlinc_or_code("k46001", base));
     assert!(!advisory.suppressed_by_kotlinc_or_code("PLATFORM_TYPE_COERCION", base));
 

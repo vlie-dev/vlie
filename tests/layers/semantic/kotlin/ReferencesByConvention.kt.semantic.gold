@@ -1,0 +1,73 @@
+## Source
+class Value {
+    operator fun plus(other: Value): Value = other
+    operator fun invoke(): Value = this
+    operator fun component1(): Int = 1
+    operator fun component2(): Int = 2
+    operator fun iterator(): Cursor = Cursor()
+    operator fun provideDelegate(receiver: Any?, property: Any): Value = this
+    operator fun getValue(receiver: Any?, property: Any): Int = 1
+    operator fun setValue(receiver: Any?, property: Any, value: Int) {}
+}
+
+class Cursor {
+    operator fun hasNext(): Boolean = false
+    operator fun next(): Int = 1
+}
+
+fun consume(value: Value) {
+    value + value
+    value()
+    val (first, second) = value
+    for (element in value) {}
+    var delegated: Int by Value()
+    delegated = 2
+    val callable: (Value) -> Value = value::plus
+}
+
+## Semantic
+  (count: 0)
+
+## References
+2:30 type `Value` -> Value in src/ReferencesByConvention.kt
+2:38 type `Value` -> Value in src/ReferencesByConvention.kt
+2:46 read `other` -> other
+3:28 type `Value` -> Value in src/ReferencesByConvention.kt
+4:32 type `Int` -> Int
+5:32 type `Int` -> Int
+6:30 type `Cursor` -> Cursor in src/ReferencesByConvention.kt
+6:39 read `Cursor` -> Cursor in src/ReferencesByConvention.kt
+7:44 type `Any` -> Any
+7:60 type `Any` -> Any
+7:66 type `Value` -> Value in src/ReferencesByConvention.kt
+8:37 type `Any` -> Any
+8:53 type `Any` -> Any
+8:59 type `Int` -> Int
+9:37 type `Any` -> Any
+9:53 type `Any` -> Any
+9:65 type `Int` -> Int
+13:29 type `Boolean` -> Boolean
+14:26 type `Int` -> Int
+17:20 type `Value` -> Value in src/ReferencesByConvention.kt
+18:5 read `value` -> value
+18:11 operator `+` -> plus in src/ReferencesByConvention.kt
+18:13 read `value` -> value
+19:5 operator `value` -> invoke in src/ReferencesByConvention.kt
+19:5 read `value` -> value
+20:10 operator `first` -> component1 in src/ReferencesByConvention.kt
+20:17 operator `second` -> component2 in src/ReferencesByConvention.kt
+20:27 read `value` -> value
+21:21 operator `value` -> hasNext in src/ReferencesByConvention.kt
+21:21 operator `value` -> iterator in src/ReferencesByConvention.kt
+21:21 operator `value` -> next in src/ReferencesByConvention.kt
+21:21 read `value` -> value
+22:20 type `Int` -> Int
+22:24 operator `by` -> getValue in src/ReferencesByConvention.kt
+22:24 operator `by` -> provideDelegate in src/ReferencesByConvention.kt
+22:24 operator `by` -> setValue in src/ReferencesByConvention.kt
+22:27 read `Value` -> Value in src/ReferencesByConvention.kt
+23:5 write `delegated` -> delegated
+24:20 type `Value` -> Value in src/ReferencesByConvention.kt
+24:30 type `Value` -> Value in src/ReferencesByConvention.kt
+24:38 read `value` -> value
+24:45 read `plus` -> plus in src/ReferencesByConvention.kt

@@ -28,7 +28,7 @@ pub(super) struct Invocation<'a, 'db> {
 
 impl<'a, 'db> Scope<'a, 'db> {
     pub(super) fn finish_for_each(&mut self, id: ExprId<'db>, source: ExprId<'db>, op: ForEachOp) {
-        let (src_refs, is_array, elem_ty, bwsm, resolved) = {
+        let (src_refs, is_array, elem_ty, resolved) = {
             let Some(frame) = self.frames.last_mut() else {
                 return;
             };
@@ -42,11 +42,10 @@ impl<'a, 'db> Scope<'a, 'db> {
                 Some(TypeKind::Array { .. })
             );
             let elem_ty = expr_class_type(self.db, &frame.inference, id);
-            let bwsm = Arc::clone(&frame.bwsm);
             let resolved = frame.inference.call_resolutions.get(id).map(|d| d.kind);
-            (src_refs, is_array, elem_ty, bwsm, resolved)
+            (src_refs, is_array, elem_ty, resolved)
         };
-        let site = self.expr_range(&bwsm, source);
+        let site = self.expr_range(source);
         if is_array {
             let out = match op {
                 ForEachOp::Start => src_refs,
@@ -106,7 +105,7 @@ impl<'a, 'db> Scope<'a, 'db> {
     }
 
     pub(super) fn finish_method_ref(&mut self, id: ExprId<'db>, has_receiver: bool) {
-        let (recv_refs, method_name, def, bwsm, class) = {
+        let (recv_refs, method_name, def, class) = {
             let Some(frame) = self.frames.last_mut() else {
                 return;
             };
@@ -123,10 +122,9 @@ impl<'a, 'db> Scope<'a, 'db> {
                 }
             };
             let def = frame.inference.method_ref_resolution(id).map(|d| d.kind);
-            let bwsm = Arc::clone(&frame.bwsm);
-            (recv_refs, method_name, def, bwsm, frame.class)
+            (recv_refs, method_name, def, frame.class)
         };
-        let site = self.expr_range(&bwsm, id);
+        let site = self.expr_range(id);
 
         match def {
             Some(DefKind::Function(member))
@@ -240,8 +238,8 @@ impl<'a, 'db> Scope<'a, 'db> {
             });
             if let Some((this_refs, suppressible)) = run {
                 let site = self
-                    .paren(&bwsm, id)
-                    .or_else(|| self.expr_range(&bwsm, id))
+                    .paren(id)
+                    .or_else(|| self.expr_range(id))
                     .unwrap_or_default();
                 self.enqueue_initializers_for_type(class, &this_refs, site, suppressible);
             }
@@ -261,7 +259,7 @@ impl<'a, 'db> Scope<'a, 'db> {
             if let Some(DefKind::Constructor(member)) =
                 inference.constructor_resolution(id).map(|d| d.kind)
             {
-                let site = self.paren(&bwsm, id);
+                let site = self.paren(id);
                 self.invoke_constructor(
                     member.owner,
                     Some(member.index),
@@ -277,7 +275,7 @@ impl<'a, 'db> Scope<'a, 'db> {
             return;
         }
 
-        let call_site = self.paren(&bwsm, id);
+        let call_site = self.paren(id);
         let Some(DefKind::Function(member)) = inference.call_resolutions.get(id).map(|d| d.kind)
         else {
             // JLS 10.7: `array.clone()` is handled synthetically by inference
@@ -290,7 +288,7 @@ impl<'a, 'db> Scope<'a, 'db> {
                     Some(TypeKind::Array { .. })
                 )
             {
-                self.invoke_unknown(&bwsm, call_site, args, &arg_refs, &explicit_recv);
+                self.invoke_unknown(call_site, args, &arg_refs, &explicit_recv);
             }
             if let Some(frame) = self.frames.last_mut() {
                 frame.push_val(Vec::new());
@@ -375,15 +373,8 @@ impl<'a, 'db> Scope<'a, 'db> {
             return;
         }
 
-        let bwsm = self.frames.last().map(|f| Arc::clone(&f.bwsm));
-        if let Some(bwsm) = bwsm {
-            self.invoke_unknown(
-                &bwsm,
-                call.site,
-                call.args,
-                call.arg_refs,
-                &call.receiver_refs,
-            );
+        if self.frames.last().is_some() {
+            self.invoke_unknown(call.site, call.args, call.arg_refs, &call.receiver_refs);
         }
         if call.return_mode == ReturnMode::PushToCaller
             && let Some(frame) = self.frames.last_mut()
@@ -399,15 +390,8 @@ impl<'a, 'db> Scope<'a, 'db> {
         call: Invocation<'_, 'db>,
     ) {
         if !self.in_scope(owner) {
-            let bwsm = self.frames.last().map(|f| Arc::clone(&f.bwsm));
-            if let Some(bwsm) = bwsm {
-                self.invoke_unknown(
-                    &bwsm,
-                    call.site,
-                    call.args,
-                    call.arg_refs,
-                    &call.receiver_refs,
-                );
+            if self.frames.last().is_some() {
+                self.invoke_unknown(call.site, call.args, call.arg_refs, &call.receiver_refs);
             }
             if call.return_mode == ReturnMode::PushToCaller
                 && let Some(frame) = self.frames.last_mut()
@@ -510,7 +494,6 @@ impl<'a, 'db> Scope<'a, 'db> {
 
     pub(super) fn invoke_unknown(
         &mut self,
-        bwsm: &vlie_hir::BodyWithSourceMap<'db>,
         site: Option<rowan::TextRange>,
         args: &[ExprId<'db>],
         arg_refs: &[Vec<RefVal<'db>>],
@@ -523,7 +506,7 @@ impl<'a, 'db> Scope<'a, 'db> {
         }
         for (&arg, refs) in args.iter().zip(arg_refs.iter()) {
             if refs.iter().any(|r| self.triggers_unknown_leak(*r))
-                && let Some(at) = self.argument(bwsm, arg)
+                && let Some(at) = self.argument(arg)
             {
                 self.leak_at_current(at);
             }

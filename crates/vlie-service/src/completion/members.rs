@@ -153,7 +153,7 @@ impl<'db> Site<'db> {
                         .get(index as usize)
                         .and_then(|class| class.declaration_site.clone()),
                 }?;
-                site.range
+                site.file_range(vlie_hir::body_base_offset(self.db, func))
             }
             _ => return None,
         };

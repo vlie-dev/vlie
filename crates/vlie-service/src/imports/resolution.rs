@@ -224,7 +224,7 @@ fn documentation_names(root: &SyntaxNode, names: &mut FxHashSet<SmolStr>) {
                 let reference = rest.split(close).next().unwrap_or_default();
                 names.extend(
                     reference
-                        .split(|c: char| !vlie_parser::lexer::java::is_java_identifier_part(c))
+                        .split(|c: char| !vlie_common::is_java_identifier_part(c))
                         .filter(|word| !word.is_empty())
                         .map(SmolStr::new),
                 );

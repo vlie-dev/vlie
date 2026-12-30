@@ -192,12 +192,22 @@ fn matches_namespace(candidate: &ResolvedName<'_>, ns: Namespace) -> bool {
 }
 
 pub(super) fn join_package(pkg: &PackageName) -> SmolStr {
-    pkg.segments()
-        .iter()
-        .map(|s| s.as_str())
-        .collect::<Vec<_>>()
-        .join(".")
-        .into()
+    let segs = pkg.segments();
+    if segs.is_empty() {
+        return SmolStr::default();
+    }
+    if let [only] = segs {
+        return SmolStr::new(only.as_str());
+    }
+    let len = segs.iter().map(|s| s.as_str().len()).sum::<usize>() + segs.len() - 1;
+    let mut joined = String::with_capacity(len);
+    for (i, seg) in segs.iter().enumerate() {
+        if i > 0 {
+            joined.push('.');
+        }
+        joined.push_str(seg.as_str());
+    }
+    SmolStr::new(joined)
 }
 
 pub(super) fn package_to_string(pkg: &Option<PackageName>) -> SmolStr {

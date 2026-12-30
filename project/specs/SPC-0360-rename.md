@@ -2,7 +2,7 @@
 id: SPC-0360
 artifact: spec
 status: live
-revised: 2026-12-27
+revised: 2026-12-29
 states:
   [
     REQ-1440,
@@ -43,16 +43,19 @@ encoding are specified in `SPC-0350`. Cursor resolution (`symbols_at`)
 and cross-language reference collection (`find_references`, `Spellings`)
 are specified in `SPC-0280` and `SPC-0290`. File-move-triggered
 refactoring (`workspace/willRenameFiles`) reuses `rename` and
-`facade_edits` from `crates/vlie-service/src/file_moves.rs`.
+`facade_edits` from `crates/vlie-service/src/file_moves.rs` across the
+physical source's compilation views, combining their edits in the
+validated physical transaction (SPC-0266).
 
 The script host's `ctx.edits.rename(declaration, new_name)` and
 `tx.rename_symbol(target, new_name)` resolve the workspace declaration
 and invoke the same `rename` entry point as the editor. Their results
 retain class-file moves and all cross-language edits. The script host
-also uses `moved_files` to change a file's declared package, applying
-its checks and import/reference rewrites. A package move refuses a
-top-level class name already declared in the destination package in the
-file's compilation view.
+also uses `moved_files` to change a file's declared package, checking
+the package against the current compilation views and applying
+import/reference rewrites. A package move refuses a top-level class name
+already declared in the destination package in the file's compilation
+view.
 
 ## Boundary
 
@@ -195,8 +198,9 @@ flowchart LR
   hard keywords).
 - For a Kotlin declaration, also accepts any other non-empty name
   backticks can write, a hard keyword included: one without a backtick,
-  `.`, `;`, `:`, `\`, `/`, `[`, `]`, `<`, `>` or a line break. Backticks
-  typed around the new name are not part of it.
+  `.`, `;`, `:`, `\`, `/`, `[`, `]`, `<`, `>`, or any control character
+  (including NUL, tab, and line breaks). Backticks typed around the new
+  name are not part of it.
 - Rejects `class` for a Kotlin property, whose getter would be
   `getClass`.
 
@@ -209,7 +213,12 @@ flowchart LR
   `ScopedTypeIndex` from the declaration file. Nested types check the
   enclosing type.
 - **Field or property**: refuses if the declaring type already has a
-  field or property named `new_name`.
+  field or property named `new_name`. Two Kotlin extension properties in
+  the same owner conflict only when their extension receivers erase
+  alike (including type-variable receiver bounds from the property or
+  accessible enclosing classes, following bound chains and typealias
+  expansion); an extension property and a non-extension property do not
+  conflict.
 - Every method in the override family checks its declaring type in that
   file's compilation for a method with its new declared spelling and the
   same erased parameter signature (JLS 8.4.2). The comparison uses

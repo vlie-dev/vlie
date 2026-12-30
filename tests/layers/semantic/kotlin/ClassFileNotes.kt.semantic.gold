@@ -1,0 +1,65 @@
+## Source
+// ===== file: p/E.java =====
+package p;
+
+public enum E { X, Y, Z }
+// ===== file: p/Ann.java =====
+package p;
+
+import java.lang.annotation.*;
+
+@Retention(RetentionPolicy.RUNTIME)
+public @interface Ann { E e(); }
+// ===== file: p/K.kt =====
+package p
+
+class K(@Ann(e = E.Y) val p: Int) {
+    @Ann(e = E.Z) fun m(@Ann(e = E.X) q: Int) {}
+}
+
+annotation class D(val e: E = E.Z)
+
+## Semantic
+  (count: 0)
+
+## References [p/E.java]
+
+## References [p/Ann.java]
+3:8 import `java` -> java
+3:13 import `lang` -> lang
+3:18 import `annotation` -> annotation
+5:2 type `Retention` -> Retention
+5:12 read `RetentionPolicy` -> RetentionPolicy
+5:28 read `RUNTIME` -> RUNTIME
+6:25 type `E` -> E in p/E.java
+
+## Class file notes [p/Ann.java]
+Ann
+  java.lang.annotation.Retention: java.lang.annotation.RetentionPolicy.RUNTIME
+
+## References [p/K.kt]
+3:10 type `Ann` -> Ann in p/Ann.java
+3:14 read `e` -> e in p/Ann.java
+3:18 read `E` -> E in p/E.java
+3:20 read `Y` -> Y in p/E.java
+3:30 type `Int` -> Int
+4:6 type `Ann` -> Ann in p/Ann.java
+4:10 read `e` -> e in p/Ann.java
+4:14 read `E` -> E in p/E.java
+4:16 read `Z` -> Z in p/E.java
+4:26 type `Ann` -> Ann in p/Ann.java
+4:30 read `e` -> e in p/Ann.java
+4:34 read `E` -> E in p/E.java
+4:36 read `X` -> X in p/E.java
+4:42 type `Int` -> Int
+7:27 type `E` -> E in p/E.java
+7:31 read `E` -> E in p/E.java
+7:33 read `Z` -> Z in p/E.java
+
+## Class file notes [p/K.kt]
+D
+  default: p.E.Z
+K
+  p.Ann: p.E.Y
+  p.Ann: p.E.Z
+  p.Ann: p.E.X

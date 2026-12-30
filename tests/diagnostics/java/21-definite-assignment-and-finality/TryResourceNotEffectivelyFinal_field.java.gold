@@ -1,0 +1,23 @@
+## Source
+//! verdict: javac 27.0.1.1 reject h=36693c88944c1ae1 compiler.err.try.with.resources.expr.effectively.final.var@7:14 compiler.err.try.with.resources.expr.effectively.final.var@8:18 compiler.err.try.with.resources.expr.effectively.final.var@9:19 compiler.err.try.with.resources.expr.effectively.final.var@10:20
+class Holder {
+    AutoCloseable field;
+    static AutoCloseable shared;
+
+    void open(Holder other) throws Exception {
+        try (field) {} //~ J21010 field-resource
+        try (this.field) {} //~ J21010 field-resource
+        try (other.field) {} //~ J21010 field-resource
+        try (Holder.shared) {} //~ J21010 field-resource
+    }
+}
+
+## Diagnostics
+  (count: 4)
+J21010    TryResourceNotEffectivelyFinal       Variable 'field' is used as a try-with-resources resource, so it must be final or effectively final. Stop reassigning it, or declare the resource in the 'try'.  7:14..7:19    "field"
+J21010    TryResourceNotEffectivelyFinal       Variable 'field' is used as a try-with-resources resource, so it must be final or effectively final. Stop reassigning it, or declare the resource in the 'try'.  8:14..8:24    "this.field"
+          reported  8:18
+J21010    TryResourceNotEffectivelyFinal       Variable 'field' is used as a try-with-resources resource, so it must be final or effectively final. Stop reassigning it, or declare the resource in the 'try'.  9:14..9:25    "other.field"
+          reported  9:19
+J21010    TryResourceNotEffectivelyFinal       Variable 'shared' is used as a try-with-resources resource, so it must be final or effectively final. Stop reassigning it, or declare the resource in the 'try'.  10:14..10:27  "Holder.shared"
+          reported  10:20

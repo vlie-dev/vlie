@@ -14,20 +14,18 @@ pub(crate) fn parse_typealias_decl(p: &mut Parser, m: crate::parser::marker::Mar
     kt_parse_name(p); // name
     p.context_error_code = saved;
     // Optional type parameters
-    if p.at(SyntaxKind::LT) {
-        types::parse_type_param_list(p);
-    }
+    types::parse_optional_type_params(p);
     // An alias takes no bounds. They are one fault, reported where the `=` was
     // due, and the alias goes on after them.
     let bounded = p.at_ident("where");
     if bounded {
         p.missing_token_at_current(DiagnosticKind::KExpectedEq);
         skip_as_error(p, |p| {
-            types::parse_type_constraint_list(p);
+            types::parse_optional_type_constraints(p, true);
         });
     }
     if p.eat(SyntaxKind::EQ) {
-        types::expect_type(p);
+        types::expect_type_after(p);
     } else {
         if !bounded {
             // Kotlinc points at the aliased type when the equals sign is absent.

@@ -8,9 +8,9 @@ fn source_map_round_trip_java() {
     let tc = LoweringTestCase::java("class Foo { int bar() { return 42; } }", "bar");
     let result = vlie_hir::function_body(&*tc.db, tc.func());
 
-    for (id, ptr) in result.source_map.expr_map_back.iter() {
+    for (id, ptr) in result.source_map.expr_source_entries() {
         if let Some(p) = ptr {
-            let round_tripped_id = result.source_map.expr_map.get(p);
+            let round_tripped_id = result.source_map.expr_for_source(p);
             assert_eq!(
                 round_tripped_id,
                 Some(&id),
@@ -20,9 +20,9 @@ fn source_map_round_trip_java() {
         }
     }
 
-    for (id, ptr) in result.source_map.stmt_map_back.iter() {
+    for (id, ptr) in result.source_map.stmt_source_entries() {
         if let Some(p) = ptr {
-            let round_tripped_id = result.source_map.stmt_map.get(p);
+            let round_tripped_id = result.source_map.stmt_for_source(p);
             assert_eq!(
                 round_tripped_id,
                 Some(&id),
@@ -32,9 +32,9 @@ fn source_map_round_trip_java() {
         }
     }
 
-    for (id, ptr) in result.source_map.pat_map_back.iter() {
+    for (id, ptr) in result.source_map.pat_source_entries() {
         if let Some(p) = ptr {
-            let round_tripped_id = result.source_map.pat_map.get(p);
+            let round_tripped_id = result.source_map.pat_for_source(p);
             assert_eq!(
                 round_tripped_id,
                 Some(&id),
@@ -92,7 +92,10 @@ fn a_java_body_keeps_its_type_use_annotations() {
         panic!("the unsized dimension belongs to the element type");
     };
     assert_eq!(annotations(inner), ["A"]);
-    let sized: Vec<Vec<String>> = result.source_map.dimension_annotations[&creation]
+    let sized: Vec<Vec<String>> = result
+        .source_map
+        .dimension_annotations(creation)
+        .expect("dimension annotations")
         .iter()
         .map(|dimension| dimension.iter().map(|a| a.name.to_string()).collect())
         .collect();
@@ -129,8 +132,8 @@ fn parenthesized_yield_is_a_call_below_java_14() {
         if release < 14 {
             let call = call.expect("yield(1) must lower to an unqualified call");
             assert!(result.body.statement_exprs.contains(&call));
-            assert!(result.source_map.member_names.contains_key(&call));
-            assert!(result.source_map.invocation_sites.contains_key(&call));
+            assert!(result.source_map.member_name(&call).is_some());
+            assert!(result.source_map.invocation_site(&call).is_some());
         } else {
             assert!(call.is_none());
             assert!(
@@ -188,6 +191,7 @@ fn legacy_yield_call_sites_exclude_the_argument_list() {
         tc.db.db_mut().set_language_versions(versions);
         let body = vlie_hir::function_body(tc.db.db(), tc.func());
         let sites = vlie_hir::body_sites(tc.db.db(), tc.func());
+        let base = vlie_hir::body_base_offset(tc.db.db(), tc.func());
         let calls: Vec<_> = body
             .body
             .exprs
@@ -206,17 +210,66 @@ fn legacy_yield_call_sites_exclude_the_argument_list() {
                     .iter()
                     .zip([("(1)", "1"), ("((2))", "(2)"), ("(() -> {})", "() -> {}")])
             {
-                assert_eq!(sites.java.invocation_positions[call], at(list));
                 assert_eq!(
-                    sites.java.argument_sites[arg].range,
+                    *sites
+                        .java()
+                        .invocation_position(call)
+                        .expect("invocation position")
+                        + base,
+                    at(list)
+                );
+                assert_eq!(
+                    sites
+                        .java()
+                        .argument_site(arg)
+                        .expect("argument site")
+                        .file_range(base),
                     TextRange::at(at(argument), TextSize::of(argument))
                 );
-                assert_eq!(sites.java.argument_sites[arg].at, at(argument));
+                assert_eq!(
+                    sites
+                        .java()
+                        .argument_site(arg)
+                        .expect("argument site")
+                        .file_offset(base),
+                    at(argument)
+                );
             }
-            assert!(sites.java.argument_lambdas.contains(&calls[2].1));
+            assert!(sites.java().is_argument_lambda(&calls[2].1));
         } else {
             assert!(calls.is_empty());
-            assert!(sites.java.argument_lambdas.is_empty());
+            assert!(!sites.java().has_argument_lambdas());
         }
     }
+}
+
+#[test]
+fn switch_label_sites_materialize_against_later_body() {
+    let source = "class C { int before() { return 1; } int later(Object o) { return switch (o) { case String s -> 1; default -> 2; }; } }";
+    let tc = LoweringTestCase::java(source, "later");
+    let db = tc.db.db();
+    let func = tc.func();
+    let base = vlie_hir::body_base_offset(db, func);
+    let body = vlie_hir::function_body(db, func);
+    let sites = vlie_hir::body_sites(db, func);
+    let cases = body
+        .body
+        .exprs
+        .iter()
+        .find_map(|(id, _)| sites.java().switch_cases(&id))
+        .expect("switch cases");
+    let labels: Vec<_> = cases
+        .iter()
+        .flat_map(|case| case.labels.iter())
+        .filter_map(|label| match *label {
+            vlie_hir::CaseLabelSite::Default(site)
+            | vlie_hir::CaseLabelSite::TypePattern(_, site) => {
+                let range = site.file_range(base);
+                assert_eq!(site.range_in_body() + base, range);
+                Some(source[std::ops::Range::<usize>::from(range)].trim())
+            }
+            vlie_hir::CaseLabelSite::Other(_) => None,
+        })
+        .collect();
+    assert_eq!(labels, ["String s", "default"]);
 }

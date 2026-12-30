@@ -671,3 +671,5 @@ async fn file_ops_work_under_short_and_ordinary_windows_paths_with_either_drive_
         assert_file_ops(name, &ordinary, &client_uri, &expected_prefix).await;
     }
 }
+
+mod physical;

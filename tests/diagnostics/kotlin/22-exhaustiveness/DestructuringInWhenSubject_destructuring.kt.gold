@@ -1,9 +1,10 @@
 ## Source
+//! verdict: kotlinc 2.4.20 reject h=7927a01d37ade0aa ILLEGAL_DECLARATION_IN_WHEN_SUBJECT@2:39
 fun f(p: Pair<Int, Int>): Int = when (val (a, b) = p) {
-//                                        ^^^^^^ K22005 destructuring
+//                                        ^^^^^^ K22005 destructuring-subject
     else -> 0
 }
 
 ## Diagnostics
   (count: 1)
-K22005    KDestructuringInWhenSubject          Declare the 'when' subject as a simple 'val' with an initializer.  1:43..1:49    "(a, b)"
+K22005    KIllegalDeclarationInWhenSubject     The subject of a 'when' can only declare one named 'val' with an '=' initializer. Declare it that way, or move the declaration before the 'when'.  2:43..2:49    "(a, b)"

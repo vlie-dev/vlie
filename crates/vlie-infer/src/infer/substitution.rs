@@ -3,22 +3,28 @@
 
 //! Structural occurrence checks and substitutions for inference variables.
 
+use rustc_hash::{FxHashMap, FxHashSet};
 use vlie_salsa::Db;
-use vlie_types::{InferVarId, Nullability, Type, TypeArg, TypeKind};
+use vlie_types::{InferVarId, Nullability, Type, TypeArg, TypeKind, WarningEnhancement};
 
 use super::InferenceSession;
 
 impl<'db> InferenceSession<'db> {
-    /// Whether `t` mentions any unfixed variable of `self` — single-pass O(|t|)
-    /// with O(1) short-circuit via `Type::has_infer_var`.
+    /// Whether `t` mentions any unfixed variable of `self` — DAG-memoized
+    /// iterative traversal with O(1) short-circuit via `Type::has_infer_var`.
     pub(crate) fn is_ground(&self, db: &'db dyn Db, t: Type<'db>) -> bool {
         if !t.has_infer_var(db) {
             return true;
         }
         let mut work = vec![t];
+        let mut visited = FxHashSet::default();
         while let Some(cur) = work.pop() {
-            if !cur.has_infer_var(db) {
+            salsa::Database::unwind_if_revision_cancelled(db);
+            if !cur.has_infer_var(db) || !visited.insert(cur) {
                 continue;
+            }
+            if let Some(ew) = cur.warning_enhancement(db) {
+                work.push(ew.ty);
             }
             match cur.kind(db) {
                 TypeKind::InferVar { id, .. } => {
@@ -62,22 +68,28 @@ impl<'db> InferenceSession<'db> {
         true
     }
 
-    /// This session's variables `t` mentions, in declaration order — single-pass
-    /// O(|t|) with O(1) short-circuit via `Type::has_infer_var`.
+    /// This session's variables `t` mentions, in declaration order — DAG-memoized
+    /// iterative traversal with O(1) short-circuit via `Type::has_infer_var`.
     pub(crate) fn vars_in(&self, db: &'db dyn Db, t: Type<'db>) -> Vec<InferVarId> {
         if !t.has_infer_var(db) {
             return Vec::new();
         }
         let mut found: Vec<(usize, InferVarId)> = Vec::new();
+        let mut found_ids = FxHashSet::default();
+        let mut visited = FxHashSet::default();
         let mut work = vec![t];
         while let Some(cur) = work.pop() {
-            if !cur.has_infer_var(db) {
+            salsa::Database::unwind_if_revision_cancelled(db);
+            if !cur.has_infer_var(db) || !visited.insert(cur) {
                 continue;
+            }
+            if let Some(ew) = cur.warning_enhancement(db) {
+                work.push(ew.ty);
             }
             match cur.kind(db) {
                 TypeKind::InferVar { id, .. } => {
                     if let Some(&idx) = self.index_of.get(id)
-                        && !found.iter().any(|(_, existing)| existing == id)
+                        && found_ids.insert(*id)
                     {
                         found.push((idx, *id));
                     }
@@ -120,47 +132,67 @@ impl<'db> InferenceSession<'db> {
     }
 
     /// Whether `t` mentions `id` anywhere in its structure — javac's occurs
-    /// check, and the test that makes a bound "non-ground".
+    /// check, and the test that makes a bound "non-ground". Iterative and
+    /// DAG-memoized so shared or deeply nested types never blow the stack.
     pub(crate) fn mentions(&self, db: &'db dyn Db, t: Type<'db>, id: InferVarId) -> bool {
         if !t.has_infer_var(db) {
             return false;
         }
-        match t.kind(db) {
-            TypeKind::InferVar { id: other, .. } => *other == id,
-            TypeKind::Applied { args, outer, .. } => {
-                args.iter().any(|a| match a {
-                    TypeArg::Invariant(x) | TypeArg::Covariant(x) | TypeArg::Contravariant(x) => {
-                        self.mentions(db, *x, id)
+        let mut work = vec![t];
+        let mut visited = FxHashSet::default();
+        while let Some(cur) = work.pop() {
+            salsa::Database::unwind_if_revision_cancelled(db);
+            if !cur.has_infer_var(db) || !visited.insert(cur) {
+                continue;
+            }
+            if let Some(ew) = cur.warning_enhancement(db) {
+                work.push(ew.ty);
+            }
+            match cur.kind(db) {
+                TypeKind::InferVar { id: other, .. } => {
+                    if *other == id {
+                        return true;
                     }
-                    TypeArg::Star => false,
-                }) || outer.is_some_and(|o| self.mentions(db, o, id))
+                }
+                TypeKind::Applied { args, outer, .. } => {
+                    for a in args.iter() {
+                        if let Some(inner) = a.inner() {
+                            work.push(inner);
+                        }
+                    }
+                    if let Some(o) = outer {
+                        work.push(*o);
+                    }
+                }
+                TypeKind::Array(elem) => work.push(*elem),
+                TypeKind::Function {
+                    receiver,
+                    params,
+                    ret,
+                    ..
+                } => {
+                    if let Some(r) = receiver {
+                        work.push(*r);
+                    }
+                    work.extend(params.iter().copied());
+                    work.push(*ret);
+                }
+                TypeKind::Intersection(parts) => work.extend(parts.iter().copied()),
+                captured @ TypeKind::Captured { .. } => work.extend(captured.capture_bounds()),
+                TypeKind::Flexible { lower, upper } => {
+                    work.push(*lower);
+                    work.push(*upper);
+                }
+                TypeKind::Alias { expansion, .. } => work.push(*expansion),
+                TypeKind::Error
+                | TypeKind::Never
+                | TypeKind::Unit
+                | TypeKind::Primitive(_)
+                | TypeKind::IntegerLiteral(_)
+                | TypeKind::TypeParam { .. } => {}
             }
-            TypeKind::Array(elem) => self.mentions(db, *elem, id),
-            TypeKind::Function {
-                receiver,
-                params,
-                ret,
-                ..
-            } => {
-                receiver.is_some_and(|r| self.mentions(db, r, id))
-                    || params.iter().any(|p| self.mentions(db, *p, id))
-                    || self.mentions(db, *ret, id)
-            }
-            TypeKind::Intersection(parts) => parts.iter().any(|p| self.mentions(db, *p, id)),
-            captured @ TypeKind::Captured { .. } => captured
-                .capture_bounds()
-                .any(|bound| self.mentions(db, bound, id)),
-            TypeKind::Flexible { lower, upper } => {
-                self.mentions(db, *lower, id) || self.mentions(db, *upper, id)
-            }
-            TypeKind::Alias { expansion, .. } => self.mentions(db, *expansion, id),
-            TypeKind::Error
-            | TypeKind::Never
-            | TypeKind::Unit
-            | TypeKind::Primitive(_)
-            | TypeKind::IntegerLiteral(_)
-            | TypeKind::TypeParam { .. } => false,
         }
+        false
     }
 
     /// `t` with the variable `id` replaced by `with` wherever it occurs.
@@ -171,66 +203,22 @@ impl<'db> InferenceSession<'db> {
         id: InferVarId,
         with: Type<'db>,
     ) -> Type<'db> {
-        if !self.mentions(db, t, id) {
+        if !t.has_infer_var(db) {
             return t;
         }
-        let replace = |x: Type<'db>| self.replace_var(db, x, id, with);
-        let kind = match t.kind(db) {
-            TypeKind::InferVar { .. } => return Self::occurrence(db, t, with),
-            TypeKind::Applied { base, args, outer } => TypeKind::Applied {
-                base: *base,
-                args: args
-                    .iter()
-                    .map(|a| match a {
-                        TypeArg::Invariant(x) => TypeArg::Invariant(replace(*x)),
-                        TypeArg::Covariant(x) => TypeArg::Covariant(replace(*x)),
-                        TypeArg::Contravariant(x) => TypeArg::Contravariant(replace(*x)),
-                        TypeArg::Star => TypeArg::Star,
-                    })
-                    .collect(),
-                outer: outer.map(replace),
-            },
-            TypeKind::Array(elem) => TypeKind::Array(replace(*elem)),
-            TypeKind::Function {
-                receiver,
-                params,
-                ret,
-                suspend,
-            } => TypeKind::Function {
-                receiver: receiver.map(replace),
-                params: params.iter().map(|p| replace(*p)).collect(),
-                ret: replace(*ret),
-                suspend: *suspend,
-            },
-            TypeKind::Intersection(parts) => {
-                TypeKind::Intersection(parts.iter().map(|p| replace(*p)).collect())
+        self.rewrite_type(db, t, &|var_ty, var_id| {
+            if var_id == id {
+                Some(Self::occurrence(db, var_ty, with))
+            } else {
+                None
             }
-            captured @ TypeKind::Captured { .. } => captured.map_capture_bounds(replace),
-            TypeKind::Flexible { lower, upper } => TypeKind::Flexible {
-                lower: replace(*lower),
-                upper: replace(*upper),
-            },
-            TypeKind::Alias {
-                alias_id,
-                expansion,
-            } => TypeKind::Alias {
-                alias_id: *alias_id,
-                expansion: replace(*expansion),
-            },
-            TypeKind::Error
-            | TypeKind::Never
-            | TypeKind::Unit
-            | TypeKind::Primitive(_)
-            | TypeKind::IntegerLiteral(_)
-            | TypeKind::TypeParam { .. } => return t,
-        };
-        Type::new(db, kind, t.nullability(db))
+        })
     }
 
     /// What `with` gives at the variable's occurrence `var`: `α?` makes it
     /// nullable, a platform `α!` makes it platform, and `α` keeps the
     /// nullability of `with`. The null type stays nullable.
-    fn occurrence(db: &'db dyn Db, var: Type<'db>, with: Type<'db>) -> Type<'db> {
+    pub(crate) fn occurrence(db: &'db dyn Db, var: Type<'db>, with: Type<'db>) -> Type<'db> {
         match var.nullability(db) {
             Nullability::NotNull => with,
             Nullability::Nullable => with.or_null(db),
@@ -239,67 +227,325 @@ impl<'db> InferenceSession<'db> {
         }
     }
 
-    /// Substitute every fixed variable into `t`.
+    /// Substitute every fixed variable into `t`, following chained
+    /// instantiations (`α := List<β>`, `β := String`) with cycle protection.
     pub(crate) fn substitute(&self, db: &'db dyn Db, t: Type<'db>) -> Type<'db> {
         if !t.has_infer_var(db) {
             return t;
         }
-        let recur = |x| self.substitute(db, x);
-        let kind = match t.kind(db) {
-            TypeKind::InferVar { id, .. } => {
-                return match self.var(*id).and_then(|v| v.instantiation) {
-                    Some(instantiation) => Self::occurrence(db, t, instantiation),
-                    None => t,
-                };
+        let mut current = t;
+        // At most `vars.len() + 1` hops can expand distinct fixed variables.
+        for _ in 0..=self.vars.len() {
+            let next = self.rewrite_type(db, current, &|var_ty, var_id| {
+                self.var(var_id)
+                    .and_then(|v| v.instantiation)
+                    .map(|inst| Self::occurrence(db, var_ty, inst))
+            });
+            if next == current || !next.has_infer_var(db) {
+                return next;
             }
-            TypeKind::Applied { base, args, outer } => TypeKind::Applied {
-                base: *base,
-                args: args
-                    .iter()
-                    .map(|a| match a {
-                        TypeArg::Invariant(x) => TypeArg::Invariant(recur(*x)),
-                        TypeArg::Covariant(x) => TypeArg::Covariant(recur(*x)),
-                        TypeArg::Contravariant(x) => TypeArg::Contravariant(recur(*x)),
-                        TypeArg::Star => TypeArg::Star,
-                    })
-                    .collect(),
-                outer: outer.map(recur),
-            },
-            TypeKind::Array(elem) => TypeKind::Array(recur(*elem)),
-            TypeKind::Function {
-                receiver,
-                params,
-                ret,
-                suspend,
-            } => TypeKind::Function {
-                receiver: receiver.map(recur),
-                params: params.iter().map(|p| recur(*p)).collect(),
-                ret: recur(*ret),
-                suspend: *suspend,
-            },
-            TypeKind::Intersection(parts) => {
-                TypeKind::Intersection(parts.iter().map(|p| recur(*p)).collect())
+            current = next;
+        }
+        current
+    }
+
+    /// Iterative, DAG-memoized postorder rewriter over compound `Type`s that
+    /// preserves subtree sharing and [`WarningEnhancement`] payloads without
+    /// growing the native call stack.
+    fn rewrite_type(
+        &self,
+        db: &'db dyn Db,
+        root: Type<'db>,
+        on_var: &dyn Fn(Type<'db>, InferVarId) -> Option<Type<'db>>,
+    ) -> Type<'db> {
+        enum Frame<'db> {
+            Enter(Type<'db>),
+            Build(Type<'db>),
+        }
+
+        let mut memo: FxHashMap<Type<'db>, Type<'db>> = FxHashMap::default();
+        let mut visiting: FxHashSet<Type<'db>> = FxHashSet::default();
+        let mut stack = vec![Frame::Enter(root)];
+
+        while let Some(frame) = stack.pop() {
+            salsa::Database::unwind_if_revision_cancelled(db);
+            match frame {
+                Frame::Enter(ty) => {
+                    if memo.contains_key(&ty) {
+                        continue;
+                    }
+                    if !ty.has_infer_var(db) || !visiting.insert(ty) {
+                        memo.insert(ty, ty);
+                        continue;
+                    }
+                    stack.push(Frame::Build(ty));
+                    if let Some(ew) = ty.warning_enhancement(db) {
+                        stack.push(Frame::Enter(ew.ty));
+                    }
+                    match ty.kind(db) {
+                        TypeKind::Applied { args, outer, .. } => {
+                            if let Some(outer) = outer {
+                                stack.push(Frame::Enter(*outer));
+                            }
+                            for arg in args.iter().rev() {
+                                if let Some(inner) = arg.inner() {
+                                    stack.push(Frame::Enter(inner));
+                                }
+                            }
+                        }
+                        TypeKind::Array(elem) => stack.push(Frame::Enter(*elem)),
+                        TypeKind::Function {
+                            receiver,
+                            params,
+                            ret,
+                            ..
+                        } => {
+                            stack.push(Frame::Enter(*ret));
+                            for p in params.iter().rev() {
+                                stack.push(Frame::Enter(*p));
+                            }
+                            if let Some(r) = receiver {
+                                stack.push(Frame::Enter(*r));
+                            }
+                        }
+                        TypeKind::Intersection(parts) => {
+                            for p in parts.iter().rev() {
+                                stack.push(Frame::Enter(*p));
+                            }
+                        }
+                        captured @ TypeKind::Captured { .. } => {
+                            for b in captured.capture_bounds() {
+                                stack.push(Frame::Enter(b));
+                            }
+                        }
+                        TypeKind::Flexible { lower, upper } => {
+                            stack.push(Frame::Enter(*upper));
+                            stack.push(Frame::Enter(*lower));
+                        }
+                        TypeKind::Alias { expansion, .. } => stack.push(Frame::Enter(*expansion)),
+                        TypeKind::InferVar { .. }
+                        | TypeKind::Error
+                        | TypeKind::Never
+                        | TypeKind::Unit
+                        | TypeKind::Primitive(_)
+                        | TypeKind::IntegerLiteral(_)
+                        | TypeKind::TypeParam { .. } => {}
+                    }
+                }
+                Frame::Build(ty) => {
+                    visiting.remove(&ty);
+                    let lookup = |child: Type<'db>| memo.get(&child).copied().unwrap_or(child);
+                    let orig_warning = ty.warning_enhancement(db);
+                    let new_warning = orig_warning.map(|ew| WarningEnhancement {
+                        ty: lookup(ew.ty),
+                        origin: ew.origin,
+                    });
+                    let warning_changed = orig_warning != new_warning;
+
+                    let built = match ty.kind(db) {
+                        TypeKind::InferVar { id, .. } => match on_var(ty, *id) {
+                            Some(replacement) => match new_warning {
+                                Some(ew) => {
+                                    replacement.with_warning_enhancement(db, ew.ty, ew.origin)
+                                }
+                                None => replacement,
+                            },
+                            None if warning_changed => match new_warning {
+                                Some(ew) => ty.with_warning_enhancement(db, ew.ty, ew.origin),
+                                None => ty,
+                            },
+                            None => ty,
+                        },
+                        TypeKind::Applied { base, args, outer } => {
+                            let mut changed = warning_changed;
+                            let new_args: Box<[TypeArg<'db>]> = args
+                                .iter()
+                                .map(|a| match a {
+                                    TypeArg::Invariant(x) => {
+                                        let nx = lookup(*x);
+                                        changed |= nx != *x;
+                                        TypeArg::Invariant(nx)
+                                    }
+                                    TypeArg::Covariant(x) => {
+                                        let nx = lookup(*x);
+                                        changed |= nx != *x;
+                                        TypeArg::Covariant(nx)
+                                    }
+                                    TypeArg::Contravariant(x) => {
+                                        let nx = lookup(*x);
+                                        changed |= nx != *x;
+                                        TypeArg::Contravariant(nx)
+                                    }
+                                    TypeArg::Star => TypeArg::Star,
+                                })
+                                .collect();
+                            let new_outer = outer.map(|o| {
+                                let no = lookup(o);
+                                changed |= no != o;
+                                no
+                            });
+                            if !changed {
+                                ty
+                            } else {
+                                Type::new_with_warning(
+                                    db,
+                                    TypeKind::Applied {
+                                        base: *base,
+                                        args: new_args,
+                                        outer: new_outer,
+                                    },
+                                    ty.nullability(db),
+                                    new_warning,
+                                )
+                            }
+                        }
+                        TypeKind::Array(elem) => {
+                            let ne = lookup(*elem);
+                            if ne == *elem && !warning_changed {
+                                ty
+                            } else {
+                                Type::new_with_warning(
+                                    db,
+                                    TypeKind::Array(ne),
+                                    ty.nullability(db),
+                                    new_warning,
+                                )
+                            }
+                        }
+                        TypeKind::Function {
+                            receiver,
+                            params,
+                            ret,
+                            suspend,
+                        } => {
+                            let mut changed = warning_changed;
+                            let new_receiver = receiver.map(|r| {
+                                let nr = lookup(r);
+                                changed |= nr != r;
+                                nr
+                            });
+                            let new_params: Box<[Type<'db>]> = params
+                                .iter()
+                                .map(|p| {
+                                    let np = lookup(*p);
+                                    changed |= np != *p;
+                                    np
+                                })
+                                .collect();
+                            let new_ret = lookup(*ret);
+                            changed |= new_ret != *ret;
+                            if !changed {
+                                ty
+                            } else {
+                                Type::new_with_warning(
+                                    db,
+                                    TypeKind::Function {
+                                        receiver: new_receiver,
+                                        params: new_params,
+                                        ret: new_ret,
+                                        suspend: *suspend,
+                                    },
+                                    ty.nullability(db),
+                                    new_warning,
+                                )
+                            }
+                        }
+                        TypeKind::Intersection(parts) => {
+                            let mut changed = warning_changed;
+                            let new_parts: Box<[Type<'db>]> = parts
+                                .iter()
+                                .map(|p| {
+                                    let np = lookup(*p);
+                                    changed |= np != *p;
+                                    np
+                                })
+                                .collect();
+                            if !changed {
+                                ty
+                            } else {
+                                Type::new_with_warning(
+                                    db,
+                                    TypeKind::Intersection(new_parts),
+                                    ty.nullability(db),
+                                    new_warning,
+                                )
+                            }
+                        }
+                        captured @ TypeKind::Captured { .. } => {
+                            let mut changed = warning_changed;
+                            let new_kind = captured.map_capture_bounds(|b| {
+                                let nb = lookup(b);
+                                changed |= nb != b;
+                                nb
+                            });
+                            if !changed {
+                                ty
+                            } else {
+                                Type::new_with_warning(
+                                    db,
+                                    new_kind,
+                                    ty.nullability(db),
+                                    new_warning,
+                                )
+                            }
+                        }
+                        TypeKind::Flexible { lower, upper } => {
+                            let nl = lookup(*lower);
+                            let nu = lookup(*upper);
+                            if nl == *lower && nu == *upper && !warning_changed {
+                                ty
+                            } else {
+                                Type::new_with_warning(
+                                    db,
+                                    TypeKind::Flexible {
+                                        lower: nl,
+                                        upper: nu,
+                                    },
+                                    ty.nullability(db),
+                                    new_warning,
+                                )
+                            }
+                        }
+                        TypeKind::Alias {
+                            alias_id,
+                            expansion,
+                        } => {
+                            let ne = lookup(*expansion);
+                            if ne == *expansion && !warning_changed {
+                                ty
+                            } else {
+                                Type::new_with_warning(
+                                    db,
+                                    TypeKind::Alias {
+                                        alias_id: *alias_id,
+                                        expansion: ne,
+                                    },
+                                    ty.nullability(db),
+                                    new_warning,
+                                )
+                            }
+                        }
+                        TypeKind::Error
+                        | TypeKind::Never
+                        | TypeKind::Unit
+                        | TypeKind::Primitive(_)
+                        | TypeKind::IntegerLiteral(_)
+                        | TypeKind::TypeParam { .. } => {
+                            if warning_changed {
+                                match new_warning {
+                                    Some(ew) => ty.with_warning_enhancement(db, ew.ty, ew.origin),
+                                    None => ty,
+                                }
+                            } else {
+                                ty
+                            }
+                        }
+                    };
+                    memo.insert(ty, built);
+                }
             }
-            captured @ TypeKind::Captured { .. } => captured.map_capture_bounds(recur),
-            TypeKind::Flexible { lower, upper } => TypeKind::Flexible {
-                lower: recur(*lower),
-                upper: recur(*upper),
-            },
-            TypeKind::Alias {
-                alias_id,
-                expansion,
-            } => TypeKind::Alias {
-                alias_id: *alias_id,
-                expansion: recur(*expansion),
-            },
-            TypeKind::Error
-            | TypeKind::Never
-            | TypeKind::Unit
-            | TypeKind::Primitive(_)
-            | TypeKind::IntegerLiteral(_)
-            | TypeKind::TypeParam { .. } => return t,
-        };
-        Type::new(db, kind, t.nullability(db))
+        }
+        memo.get(&root).copied().unwrap_or(root)
     }
 }
 

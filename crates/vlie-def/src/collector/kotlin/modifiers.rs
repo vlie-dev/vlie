@@ -7,18 +7,16 @@ use rowan::NodeOrToken;
 use vlie_common::SyntaxKind;
 use vlie_parser::SyntaxNode;
 
-use crate::collector::{Modifiers, Visibility, child_node};
+use crate::collector::{Modifiers, Visibility};
 
 pub(super) fn kt_modifiers(node: &SyntaxNode) -> (Visibility, Modifiers) {
-    let Some(ml) = child_node(node, SyntaxKind::KT_MODIFIER_LIST) else {
-        return (Visibility::Public, Modifiers::EMPTY);
-    };
-
     let mut vis = Visibility::Public;
     let mut mods = Modifiers::EMPTY;
     let mut written = false;
 
-    for child in ml.children_with_tokens() {
+    for child in crate::decl_syntax::kotlin_declaration_modifier_lists(node)
+        .flat_map(|list| list.children_with_tokens())
+    {
         if let NodeOrToken::Token(t) = child {
             match t.kind() {
                 SyntaxKind::KT_FUN_KW => mods |= Modifiers::FUN,

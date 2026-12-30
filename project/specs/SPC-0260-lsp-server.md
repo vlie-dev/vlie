@@ -350,25 +350,31 @@ While a document is poisoned:
 
 ### Server state and protocol caches
 
-`ServerState` (`crates/vlie-lsp/src/server.rs`) owns the mutable
-main-loop state: `db: VlieDatabase`, `vfs: Vfs`, `client: Client`,
-workspace `roots` and `source_roots`, file-watcher handles
-(`watchers_registered`, `native_watcher`), `settings: EditorSettings`,
-`recency: recency::Recency` (the symbols accepted from completion lists,
-kept for the server session and not cleared when a document closes; see
-`SPC-0300`), `client_trust: vlie_project::TrustPolicy`,
-`trust_config_dir: Option<PathBuf>`,
+`ServerState` (`crates/vlie-lsp/src/server.rs`) holds connection-local
+protocol state and borrows the writer's mutable `WorkspaceData` for each
+serialized turn. `WorkspaceData` contains `db: VlieDatabase`,
+`vfs: Vfs`, workspace `roots` and `source_roots`, `watch: watch::Watch`,
 `project_configs: Vec<(PathBuf, vlie_project::Config)>`,
-`encoding: Encoding`, `open: FxHashMap<PathBuf, OpenDocument>`,
-`delivery: Delivery`, `registrations: Registrations`, `window: Window`,
-`semantic: SemanticCache`, `completions: executor::Superseding`,
 `usages: usages::Collector`,
 `diagnostics: Arc<Mutex<vlie_service::diagnostics::DiagnosticCache>>`,
-`library: library::Served`, `library_root: PathBuf`,
-`internal_changes: u64`, `db_mutations: u64`,
-`background: Option<priority::Budget>`, `jobs: executor::Jobs`,
+`internal_changes: u64`, `db_mutations: u64`, `jobs: executor::Jobs`,
 `snapshots: guard::SnapshotGuard`, `rebuilds: executor::Rebuilds`,
-`indexing: Option<Progress>`, `syncs: sync::Syncs`, and
+`indexing: Option<Progress>`, and `idle: idle::Idle`. The shared watch
+holds the watch generation, `ClientCoverage` (connection owner, desired
+and confirmed revisions and pending request), native watcher, scanner,
+and covered configuration and build inputs (`SPC-0266`).
+
+Each `ServerState` owns `client: Client`, `connection_roots`, the view
+of workspace `roots`, `settings: EditorSettings`,
+`recency: recency::Recency` (the symbols accepted from completion lists,
+kept for the connection and across document closes; see `SPC-0300`),
+`client_trust: vlie_project::TrustPolicy`,
+`trust_config_dir: Option<PathBuf>`, `encoding: Encoding`,
+`open: FxHashMap<PathBuf, OpenDocument>`, `delivery: Delivery`,
+`registrations: Registrations`, `window: Window`,
+`semantic: SemanticCache`, `completions: executor::Superseding`,
+`library: library::Served`, `library_root: PathBuf`,
+`background: Option<priority::Budget>`, `syncs: sync::Syncs`, and
 `refresh: refresh::Refresh`.
 
 Protocol caches hold only wire identifiers, versions, hashes, and delta
@@ -537,7 +543,9 @@ to `vlie-service` and `vlie-formatter` (`SPC-0340`).
   Neovim and Helix. `PositionCodec` performs all boundary conversions
   and clamps out-of-range lines and columns to end while mapping
   positions inside a multi-unit character or UTF-16 surrogate pair to
-  the character's start.
+  the character's start. Byte offsets within a UTF-8 character also map
+  to its start, and offsets within a CRLF break map to the end of its
+  preceding line.
 - **Empty-file, EOF, and empty-result safety (`REQ-8801`)**: Every LSP
   request handler answers cleanly for an empty file, a cursor at EOF,
   and no results, enforced by `PositionCodec::offset` clamping
@@ -572,8 +580,10 @@ to `vlie-service` and `vlie-formatter` (`SPC-0340`).
   guards, and parses the whole file otherwise, such as for an edit that
   spans two bodies. A batch that holds a whole-document change, leaves
   the text unchanged or is empty replaces the text instead, and an
-  unchanged text writes no input. Every notification records its
-  document version.
+  unchanged text writes no input. Each accepted notification records its
+  document version. A notification with a non-increasing version is
+  ignored and reported through `window/logMessage` at Error, directing
+  the editor to close and reopen the document.
 - `didClose` drops cached semantic tokens and served library state,
   removes the VFS overlay (`Vfs::remove_overlay`, which reloads current
   on-disk content through `Vfs::load_file`), and then acts on its
@@ -654,14 +664,16 @@ to `vlie-service` and `vlie-formatter` (`SPC-0340`).
   current generation ends, and the files, directories and paths that
   wait on them are held in `ServerState::membership` (`SPC-0140`).
   `reload` stops the watcher and scanner, starts a new generation and
-  forgets what `membership` held. Each indexing starts the watchers,
-  native or the client's registration, before it walks the folders
+  forgets what `membership` held. Each indexing starts native watching
+  and requests client coverage before it walks the folders
   (`watch::begin`, `REQ-8633`), so a folder change's reload and the
   indexing it starts watch the new set of folders from the first step.
   The changes reported while the source scan is in flight, by the native
   watcher or by `workspace/didChangeWatchedFiles`, wait in a buffer and
   replay in `install_index` once the scan is applied. A later indexing
-  or a reload drops that buffer. The scanner starts when the indexing
+  or a reload drops that buffer. Loss of buffered or disk-channel events
+  and watch handoffs recover the complete covered configuration, build
+  inputs and sources (`SPC-0266`). The scanner starts when the indexing
   ends (`watch::indexed`), and the watchers cover the configuration
   names and files of the extensions indexing loaded without restarting
   (`SPC-0266`).
@@ -694,9 +706,17 @@ a private scheduler and transport runtime:
 
 - **Dispatch and snapshot handoff (`REQ-1300`)**. Handlers pass a
   request type and a closure to the executor. The type supplies the
-  method for cancellation policy. During synchronous dispatch,
-  `Priority::call` makes the background semaphore available to the
-  executor. Interactive requests and admitted background work start
+  method for cancellation policy. The session writer defers a request
+  arriving during an unsettled editor file-operation batch before
+  invoking its handler, so file IDs and URIs are read after the batch
+  applies. The wait holds no snapshot or analysis permit, and later
+  notifications can still run. The writer admits the handler on its
+  original connection when the batch settles, or the request fails
+  explicitly if the stage fails or the workspace reloads. If a
+  file-operation handler unwinds, the writer reloads the workspace
+  before the isolation layer reports the failure. During synchronous
+  dispatch, `Priority::call` makes the background semaphore available to
+  the executor. Interactive requests and admitted background work start
   immediately. When the pool is full, the request waits asynchronously
   without a snapshot or worker. After acquiring a permit, it requests
   its first snapshot through a `SnapshotWanted` event on the main loop.
@@ -1160,6 +1180,11 @@ begins:
 | No document open + 2 s quiet                           | Soft flush: clears `workspace.diagnostics` (`REQ-9897`), applies `MemoBudget::Flush` (sets bounded LRU caps to `1`), sweeps, restores pool capacities (including `[analysis] diet_trees`), and purges allocator pages (`mi_collect`); the main loop purges its heap and requests a purge on all shared analysis workers |
 | Document open + 30 s quiet                             | Runs `gc_sweep()`, retaining open-document memos up to each query's capacity                                                                                                                                                                                                                                            |
 | 5 min quiet + >250,000 Salsa structs or >100,000 memos | Clears `workspace.diagnostics` (`REQ-9897`), rebuilds `VlieDatabase` in place via `rebuild_into` (preserving `FileId`s, VFS, per-file durabilities, open documents, and published diagnostics without disk I/O), then runs a soft flush                                                                                 |
+
+The workspace owns one idle ticker, bound to its current leader.
+Rehoming or reattaching a connection replaces the ticker and binds the
+daemon memory link to the new transport. Departure of the leader stops
+the old ticker.
 
 The server loads per-folder persisted handles before reapplying open
 documents. Each folder’s store tracks files under its canonical VFS

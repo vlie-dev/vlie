@@ -163,7 +163,8 @@ for a clean file.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-common/src/diagnostics/mod.rs]
+- tests: [crates/vlie-testsuite/tests/it/single_emitter.rs,
+  crates/vlie-common/src/diagnostics/mod.rs]
 
 A semantic layer MUST NOT emit a diagnostic for a condition the syntax
 analysis already detects.
@@ -188,6 +189,7 @@ diagnostic.
 - tests:
   [tests/diagnostics/kotlin/09-generics-and-type-arguments/RedundantProjection_suppressed-on-declaration.kt,
   tests/diagnostics/kotlin/09-generics-and-type-arguments/RedundantProjection_suppressed-for-file.kt,
+  tests/diagnostics/java/09-generics-and-type-arguments/RawTypeUse_suppression_annotation.java,
   crates/vlie-common/src/diagnostics/tests.rs]
 
 When a containing declaration carries `@Suppress("code")` in Kotlin or
@@ -240,7 +242,7 @@ NOT report a diagnostic the baseline records as pre-existing.
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [crates/vlie-analysis/src/lib.rs,
+- tests: [crates/vlie-analysis/src/composition.rs,
   crates/vlie-lsp/tests/it/session.rs,
   crates/vlie-testsuite/tests/layers.rs,
   crates/vlie-testsuite/tests/counts.rs]
@@ -255,8 +257,8 @@ availability level that phase needs is reached.
 - revised: 2026-12-29
 - verification: behavioural
 - tests:
-  [tests/diagnostics/java/28-documentation-comment-syntax/DocProvidesInvalid.java,
-  crates/vlie-analysis/src/lib.rs]
+  [tests/diagnostics/java/01-syntax/NotAStatement_unresolved_name_at_the_same_position.java,
+  tests/diagnostics/java/28-documentation-comment-syntax/DocProvidesInvalid.java]
 
 Vlie MUST report at most one Error-severity diagnostic per Java source
 position javac reports at, keeping the one of the earliest stage, the
@@ -276,7 +278,7 @@ reports `dc.invalid.uses` and `dc.service.not.found` at one position.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-analysis/src/lib.rs,
+- tests: [crates/vlie-analysis/src/composition.rs,
   crates/vlie-parser/src/analysis/mod.rs,
   crates/vlie-parser/src/queries.rs]
 
@@ -489,7 +491,7 @@ diagnostic it corresponds to or that it has none.
 - verification: behavioural
 - tests: [crates/vlie-common/src/diagnostics/tests.rs,
   crates/vlie-lsp/src/diagnostics.rs,
-  crates/vlie-workspace/src/bootstrap.rs,
+  crates/vlie-workspace/src/bootstrap/model/version_tests.rs,
   crates/vlied/src/diagnostics/tests.rs,
   tests/diagnostics/kotlin/01-syntax/WrappedLhsInAssignment.kt,
   tests/diagnostics/kotlin/01-syntax/WrappedLhsInAssignment_forbid_feature.kt]
@@ -603,6 +605,7 @@ reference compiler doesn't report as an error.
   tests/diagnostics/kotlin/29-unused-and-redundant-code-warnings/UnusedVariable_file_suppression.kt,
   tests/diagnostics/kotlin/29-unused-and-redundant-code-warnings/UnusedVariable_unsuppressed_sibling.kt,
   tests/diagnostics/kotlin/32-suspicious-construct-warnings/DivisionByZero_suppressed.kt,
+  tests/diagnostics/kotlin/32-suspicious-construct-warnings/DivisionByZero_suppression_annotation.kt,
   tests/diagnostics/kotlin/32-suspicious-construct-warnings/EmptyRange_suppressed.kt,
   tests/diagnostics/kotlin/32-suspicious-construct-warnings/TrimMarginBlankPrefix_suppressed.kt]
 
@@ -610,9 +613,11 @@ When a Kotlin declaration, expression, accessor, parameter, or file
 carries a `@Suppress` annotation naming a kotlinc diagnostic, Vlie MUST
 match the name against the descriptor's kotlinc names ignoring ASCII
 case and suppress each match in that scope whose per-file base level is
-configurable. A kotlinc name of an invisible reference, setter, or type
-(`INVISIBLE_REFERENCE`, `INVISIBLE_SETTER`) or of an unimplemented
-abstract member (`ABSTRACT_MEMBER_NOT_IMPLEMENTED`,
+configurable. The names `"warnings"` and `"infos"`, in lower case, MUST
+suppress every configurable diagnostic that has a kotlinc name and that
+per-file base level. A kotlinc name of an invisible reference, setter,
+or type (`INVISIBLE_REFERENCE`, `INVISIBLE_SETTER`) or of an
+unimplemented abstract member (`ABSTRACT_MEMBER_NOT_IMPLEMENTED`,
 `ABSTRACT_CLASS_MEMBER_NOT_IMPLEMENTED`,
 `ABSTRACT_MEMBER_NOT_IMPLEMENTED_BY_ENUM_ENTRY`,
 `INVISIBLE_ABSTRACT_MEMBER_FROM_SUPER_ERROR`) MUST also suppress Vlie's
@@ -711,6 +716,8 @@ in every consumer.
 - verification: behavioural
 - tests: [crates/vlie-common/src/diagnostics/tests.rs,
   tests/diagnostics/java/00-lexical/InconsistentTextBlockIndentation_mixed_tab_and_space_indent.java,
+  tests/diagnostics/java/09-generics-and-type-arguments/RawTypeUse_suppression_annotation.java,
+  tests/diagnostics/java/09-generics-and-type-arguments/RawTypeUse_suppression_constants_negative.java,
   tests/diagnostics/java/09-generics-and-type-arguments/UncheckedCast.java,
   tests/diagnostics/java/13-overriding-and-inheritance/UncheckedOverrideReturn_method_suppression.java,
   tests/diagnostics/java/13-overriding-and-inheritance/UncheckedOverrideReturn_class_suppression_negative.java,
@@ -823,7 +830,7 @@ flicker.
   crates/vlie-lsp/src/delivery.rs, crates/vlie-lsp/tests/it/session.rs,
   crates/vlie-lsp/tests/it/session/diagnostics.rs,
   crates/vlie-testsuite/tests/disabled_checks.rs,
-  crates/vlie-workspace/src/bootstrap.rs,
+  crates/vlie-workspace/src/bootstrap/classpath/tests.rs,
   crates/vlied/src/diagnostics/tests.rs,
   tests/diagnostics/java/33-compilation/IncompleteClasspath.java,
   tests/diagnostics/java/33-compilation/MissingKotlinStdlib.kt,
@@ -957,7 +964,8 @@ trigger predicate, with any compiler key only in a trailing
 - status: approved
 - revised: 2026-12-19
 - verification: static
-- tests: [crates/vlie-testsuite/tests/it/main.rs]
+- tests: [crates/vlie-analysis/src/semantic/kotlin/mod.rs,
+  crates/vlie-testsuite/tests/it/main.rs]
 
 Each diagnostic MUST be emitted in exactly one way: as a by-product of
 the query that builds its model, or by one analytics pass (the CST

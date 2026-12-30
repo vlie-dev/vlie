@@ -12,8 +12,8 @@ revised: 2026-12-30
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [crates/vlie-stubs/src/disk_cache.rs,
-  crates/vlie-workspace/src/bootstrap.rs]
+- tests: [crates/vlie-workspace/src/bootstrap/classpath/tests.rs,
+  crates/vlie-stubs/src/disk_cache.rs]
 
 When a JAR's content hash changes, the cache MUST remove the old hash's
 class stubs and archive indexes unless another registered path still
@@ -47,6 +47,7 @@ MUST fall back to a full reparse.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests: [crates/vlie-lsp/tests/it/invalidation.rs]
 
 An edit that changes only trivia, whitespace or comments, MUST NOT
 invalidate the reparsed tree's downstream queries.
@@ -200,13 +201,17 @@ cache corrupt rather than crash.
 
 - class: functional
 - status: approved
-- revised: 2026-12-23
+- revised: 2026-12-29
 - verification: behavioural
 - tests: [crates/vlie-lsp/src/server/tests.rs,
+  crates/vlie-lsp/tests/it/lifecycle.rs,
+  crates/vlie-lsp/src/watch/registration.rs,
   crates/vlie-lsp/src/watch.rs]
 
 Warm start MUST start the file system watcher before walking for new
-files, and process the events accumulated during the walk.
+files, and process the events accumulated during the walk. When events
+are lost, it MUST recover source membership and reread covered build and
+configuration inputs, including inputs outside workspace roots.
 
 ## REQ-8634
 
@@ -271,7 +276,7 @@ path identify the same files.
 - status: approved
 - revised: 2026-12-30
 - verification: evaluation
-- tests: [crates/vlie-def/src/decl_queries.rs,
+- tests: [crates/vlie-def/src/decl_queries/tests.rs,
   crates/vlie-def/src/persist/tests.rs,
   crates/vlie-infer/src/supertypes.rs,
   crates/vlie-lsp/src/delivery/batch.rs,

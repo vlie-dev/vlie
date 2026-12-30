@@ -1,0 +1,63 @@
+## Source
+"hello\qworld" "\uGGGG" "\u12" '\q'
+'\uGG' """\uGG""" 'a' "\78" '\78' "\377" "\477" "\08"
+"\x1" "\x" "\x1F" "\xGH" ''
+
+## Lexer
+STRING_LITERAL              14  ""hello\qworld""
+WHITESPACE                   1  " "
+STRING_LITERAL               8  ""\uGGGG""
+WHITESPACE                   1  " "
+STRING_LITERAL               6  ""\u12""
+WHITESPACE                   1  " "
+CHAR_LITERAL                 4  "'\q'"
+NEWLINE                      1  "\n"
+CHAR_LITERAL                 3  "'\u"
+IDENT                        2  "GG"
+CHAR_LITERAL                 2  "' "
+TEXT_BLOCK                   3  """""
+ERROR                        1  "\"
+IDENT                        3  "uGG"
+TEXT_BLOCK                   4  """" "
+CHAR_LITERAL                 3  "'a'"
+WHITESPACE                   1  " "
+STRING_LITERAL               5  ""\78""
+WHITESPACE                   1  " "
+CHAR_LITERAL                 3  "'\7"
+INT_LITERAL                  1  "8"
+CHAR_LITERAL                 2  "' "
+STRING_LITERAL               6  ""\377""
+WHITESPACE                   1  " "
+STRING_LITERAL               6  ""\477""
+WHITESPACE                   1  " "
+STRING_LITERAL               5  ""\08""
+NEWLINE                      1  "\n"
+STRING_LITERAL               5  ""\x1""
+WHITESPACE                   1  " "
+STRING_LITERAL               4  ""\x""
+WHITESPACE                   1  " "
+STRING_LITERAL               6  ""\x1F""
+WHITESPACE                   1  " "
+STRING_LITERAL               6  ""\xGH""
+WHITESPACE                   1  " "
+CHAR_LITERAL                 2  "''"
+NEWLINE                      1  "\n"
+
+## Lexer diagnostics
+J00006 JInvalidEscape 0..14
+J00007 JInvalidUnicodeEscape 18..19
+J00027 JLexerInvalidHexDigits 29..30
+J00006 JInvalidEscape 31..35
+J00004 JUnterminatedString 36..39
+J00007 JInvalidUnicodeEscape 39..40
+J00004 JUnterminatedString 41..43
+J00019 JIllegalTextBlockOpen 43..46
+J00007 JInvalidUnicodeEscape 48..49
+J00019 JIllegalTextBlockOpen 50..54
+J00004 JUnterminatedString 64..67
+J00004 JUnterminatedString 68..70
+J00024 JUnsupportedHexEscape 90..95
+J00024 JUnsupportedHexEscape 96..100
+J00024 JUnsupportedHexEscape 101..107
+J00024 JUnsupportedHexEscape 108..114
+J00008 JEmptyCharLiteral 115..117

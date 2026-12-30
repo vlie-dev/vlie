@@ -1,0 +1,22 @@
+## Source
+@Target(AnnotationTarget.TYPE)
+annotation class Mark
+private class Hidden
+fun expose(value: @Mark Hidden) {} //~ K04001
+class Outer {
+    private class Outer
+}
+fun local() {
+    class Local {
+        private val value: @Mark Outer.Outer? = null //~ K04004
+    }
+}
+
+@Target(AnnotationTarget.TYPE)
+annotation class TypeTag(val type: kotlin.reflect.KClass<*>)
+fun annotationOnly(x: (@TypeTag(Array<Hidden>::class) Int) -> Unit) {}
+
+## Diagnostics
+  (count: 2)
+K04001    KExposedVisibility                   'expose' exposes the parameter type 'Hidden', which is less visible than 'expose' itself. Widen 'Hidden', or reduce the visibility of 'expose'.  4:25..4:31    "Hidden"
+K04004    KInaccessibleType                    'Outer' has private access and cannot be used here. Widen its visibility, or reference it from within its declaring file.  10:40..10:45  "Outer"

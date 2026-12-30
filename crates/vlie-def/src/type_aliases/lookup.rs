@@ -10,13 +10,14 @@
 //! resolution boundary acyclic: inherited hierarchy edges come through
 //! [`crate::DeclarationResolver`].
 
+use rustc_hash::FxHashSet;
 use smallvec::SmallVec;
 use smol_str::SmolStr;
 use vlie_salsa::{Db, FileId, SourceFile, TypeId};
 
 use crate::decl_provider::{CompanionFact, DeclKind};
 use crate::decl_queries::{ClassViewKey, companion_type_id_in, type_decl_in};
-use crate::declaration_resolver::supertypes_in;
+use crate::declaration_resolver::{TypeParameterScope, supertypes_in};
 use crate::item_tree::{ImportItem, Name};
 use crate::queries::file_header;
 
@@ -40,6 +41,8 @@ pub struct ClassifierScope<'a, 'db> {
     pub type_params: &'a [Name],
     /// The class whose header contains the name, when resolving a header.
     pub header: Option<TypeId<'db>>,
+    /// Whether enclosing class type parameters participate at this use.
+    pub type_parameters: TypeParameterScope,
 }
 
 /// The companion classifier scope visible from `class`. Kotlin's class
@@ -259,16 +262,18 @@ fn lookup_enclosing_simple_inner<'db>(
         file,
         enclosing,
         header,
+        type_parameters,
         ..
     } = scope;
     if enclosing.is_empty() || name.is_empty() {
         return ClassifierLookup::Unresolved;
     }
     let view = ClassViewKey::of_file(db, file);
-    let mut type_params_in_scope = true;
-    for &class in enclosing {
+    // Outer class type parameters are visible only inside `inner` classes.
+    // A static nested alias or a non-inner header starts without capture.
+    for (class, parameters) in type_parameters.classes(db, view, enclosing) {
         // 1. Enclosing class's own type parameters (when still in scope).
-        if type_params_in_scope
+        if parameters.includes()
             && let Some(index) = type_decl_in(db, view, class)
                 .type_params(db)
                 .iter()
@@ -306,21 +311,19 @@ fn lookup_enclosing_simple_inner<'db>(
             in_subclass: true,
             include_inaccessible,
         };
-        let mut seen = vec![class];
+        let mut seen = FxHashSet::default();
+        seen.insert(class);
         let mut at = class;
         while let Some(superclass) = supertypes_in(db, view, at).superclass
-            && !seen.contains(&superclass)
+            && seen.insert(superclass)
         {
             if let Some(found) =
                 declared_classifier_visible(db, view, super_site, superclass, name, Some(class))
             {
                 return found;
             }
-            seen.push(superclass);
             at = superclass;
         }
-        // Outer class type parameters are visible only inside `inner` classes.
-        type_params_in_scope &= type_decl_in(db, view, class).is_inner_class(db);
     }
     ClassifierLookup::Unresolved
 }

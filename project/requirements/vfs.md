@@ -16,6 +16,7 @@ revised: 2026-12-20
   crates/vlie-vfs/tests/change_pipeline.rs,
   crates/vlie-vfs/src/validate.rs,
   crates/vlie-lsp/src/disk_sync/rescan.rs,
+  crates/vlie-lsp/src/workspace.rs,
   crates/vlie-lsp/tests/it/lifecycle.rs]
 
 While a file has an editor overlay, the VFS MUST ignore disk events for
@@ -64,9 +65,10 @@ without debouncing.
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [crates/vlie-vfs/src/validate.rs,
-  crates/vlie-vfs/src/exclusion.rs, crates/vlie-vfs/src/reader.rs,
-  crates/vlie-vfs/tests/vfs.rs, crates/vlie-workspace/tests/changes.rs]
+- tests: [crates/vlie-lsp/src/workspace.rs,
+  crates/vlie-vfs/src/validate.rs, crates/vlie-vfs/src/exclusion.rs,
+  crates/vlie-vfs/src/reader.rs, crates/vlie-vfs/tests/vfs.rs,
+  crates/vlie-workspace/tests/changes.rs]
 
 The VFS MUST NOT intern files under VCS directories, build outputs,
 dependency caches, or `.vlie/cache`, or files above the configured size
@@ -178,9 +180,7 @@ persisted reader before removal.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests:
-  [crates/vlie-parser/tests/it/java_lexer_error_recovery_basic.rs,
-  crates/vlie-parser/tests/it/kotlin_lexer_errors.rs]
+- tests: [crates/vlie-parser/src/line_index.rs]
 
 `LineIndex` MUST count `\n`, a lone `\r`, and `\r\n` each as exactly one
 line break.
@@ -378,7 +378,8 @@ deleted ones.
 - verification: behavioural
 - elaborates: [REQ-8254]
 - tests: [crates/vlie-lsp/src/workspace.rs,
-  crates/vlie-vfs/src/reader.rs, crates/vlie-workspace/src/bootstrap.rs]
+  crates/vlie-workspace/src/bootstrap/model/version_tests.rs,
+  crates/vlie-vfs/src/reader.rs]
 
 Whenever the VFS reads a Java source file from disk, for the workspace
 scan, a watcher event, a created file or a closed editor buffer, it MUST
@@ -401,7 +402,9 @@ given, and nothing else.
 - verification: behavioural
 - elaborates: [REQ-1091]
 - tests: [crates/vlie-common/src/undecodable.rs,
-  crates/vlie-vfs/src/reader.rs, crates/vlie-workspace/src/bootstrap.rs]
+  crates/vlie-workspace/src/bootstrap/model/version_tests.rs,
+  crates/vlie-workspace/src/bootstrap/dedup/tests.rs,
+  crates/vlie-vfs/src/reader.rs]
 
 The VFS MUST record, for a file it decodes from disk, the encoding's
 name and each byte sequence the encoding can't map, by the byte offset

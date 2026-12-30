@@ -83,7 +83,7 @@ pub(crate) fn collect<'db>(
         declared.contains(&binding)
             && !ignored
             && !bwsm.scopes.is_try_resource(binding)
-            && !bwsm.source_map.unlowered_capture_names.contains(name)
+            && !bwsm.source_map.may_capture_name(name)
     });
     let source_map = &bwsm.source_map;
     let name_of = |binding: BindingId<'db>| bwsm.body.bindings[binding].name.clone();
@@ -158,10 +158,9 @@ fn plain_local_declarations<'db>(
                     binding,
                     subpat: None,
                 } => source_map
-                    .stmt_map_back
-                    .get(id)
+                    .stmt_source(id)
                     .and_then(|ptr| ptr.as_ref())
-                    .filter(|ptr| kinds.contains(&ptr.kind))
+                    .filter(|ptr| kinds.contains(&ptr.kind()))
                     .map(|_| *binding),
                 _ => None,
             },

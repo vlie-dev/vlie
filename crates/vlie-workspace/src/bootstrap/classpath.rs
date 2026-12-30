@@ -1,0 +1,268 @@
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+//! Scan and install the dependency archive pool.
+
+use super::*;
+
+/// Detect the JDK and Kotlin stdlib, and load project dependency JARs, then
+/// register them as the Salsa [`ClasspathInput`] so that `workspace_type_index`
+/// can include bytecode types.
+///
+/// Safe to call even when no JDK/stdlib is found (classpath will contain only dep
+/// JARs) or when `.vlie/project.json` is absent (classpath will contain only the
+/// JDK/stdlib). Sets availability to [`vlie_salsa::AvailabilityLevel::FullSemantic`],
+/// and returns each warning the scan raised: a toolchain JDK whose platform it
+/// couldn't read (REQ-9471), or a dependency archive it couldn't resolve.
+#[must_use = "report every ClasspathWarning where the user reads warnings (REQ-8661)"]
+pub fn bootstrap_classpath<D: Db>(db: &mut D, workspace_root: &Path) -> Vec<ClasspathWarning> {
+    bootstrap_classpath_roots(db, std::slice::from_ref(&workspace_root.to_path_buf()))
+}
+
+/// [`bootstrap_classpath`] for a workspace of several roots: one classpath
+/// holding the JDK, the Kotlin stdlib and every root's dependency JARs,
+/// each JAR once, in root order.
+///
+/// The classpath is one input for the whole database, so indexing roots one
+/// at a time would leave only the last root's dependencies on it.
+#[must_use = "report every ClasspathWarning where the user reads warnings (REQ-8661)"]
+pub fn bootstrap_classpath_roots<D: Db>(
+    db: &mut D,
+    workspace_roots: &[PathBuf],
+) -> Vec<ClasspathWarning> {
+    apply_classpath(db, scan_classpath(workspace_roots))
+}
+
+/// The classpath scanning the workspace roots found, each archive hashed,
+/// before it becomes the database's input. Hashing every archive is the
+/// costly part, so the language server scans on a background job
+/// (ADR-0457).
+#[must_use = "pass to apply_classpath and report every ClasspathWarning (REQ-8661)"]
+pub struct ClasspathScan(Vec<JarEntry>, Vec<ClasspathWarning>);
+
+impl ClasspathScan {
+    /// The scan of `jars`, with the library caches brought in line with
+    /// them: the shared cache records the content each path holds and drops
+    /// replaced content no path holds any more, and each root's project
+    /// cache keeps only the scanned content (REQ-1155). This waits for the
+    /// caches' cross-process write lock, so it runs where the scan runs,
+    /// never on a thread that answers requests (REQ-6049).
+    fn reconciled(
+        jars: Vec<JarEntry>,
+        warnings: Vec<ClasspathWarning>,
+        workspace_roots: &[PathBuf],
+        shared_cache_dir: &Path,
+    ) -> Self {
+        if let Err(error) = vlie_stubs::record_archives(shared_cache_dir, &jars) {
+            tracing::warn!(%error, "shared classpath cache unavailable");
+        }
+        let valid: Vec<_> = jars.iter().map(|j| j.hash).collect();
+        for root in workspace_roots {
+            if let Err(error) = vlie_stubs::invalidate_stale_cache(
+                &vlie_stubs::default_cache_dir(Some(root)),
+                &valid,
+            ) {
+                tracing::warn!(%error, "project classpath cache unavailable");
+            }
+        }
+        Self(jars, warnings)
+    }
+}
+
+/// Set the scanned classpath as the one [`ClasspathInput`], and return each
+/// warning the scan raised, for the caller to report where its user reads
+/// warnings.
+#[must_use = "report every ClasspathWarning where the user reads warnings (REQ-8661)"]
+pub fn apply_classpath<D: Db>(db: &mut D, scan: ClasspathScan) -> Vec<ClasspathWarning> {
+    let jars_arc: Arc<[JarEntry]> = Arc::from(scan.0);
+    let classpath = ClasspathInput::builder(jars_arc)
+        .durability(vlie_salsa::Durability::HIGH)
+        .new(db);
+    db.set_classpath(classpath);
+    db.set_availability(vlie_salsa::AvailabilityLevel::FullSemantic);
+    scan.1
+}
+
+/// Find the JDK view, the Kotlin stdlib and every root's dependency
+/// archives, and hash each, touching no database.
+pub fn scan_classpath(workspace_roots: &[PathBuf]) -> ClasspathScan {
+    // The library cache opens here, outside every query, so the queries
+    // reading the classpath's stubs and indexes read it from their first
+    // call and never open the store themselves (REQ-3114).
+    vlie_stubs::open_stub_cache();
+    let mut jars: Vec<JarEntry> = Vec::new();
+    let mut warnings: Vec<ClasspathWarning> = Vec::new();
+    let mut seen_toolchains: FxHashSet<PathBuf> = FxHashSet::default();
+    let mut seen_unresolved: FxHashSet<vlie_project::UnresolvedArchive> = FxHashSet::default();
+    // A model that doesn't load gives no classpath; `synced_model` warns of
+    // it once, as the load falls back to convention detection.
+    let configs: Vec<(&PathBuf, vlie_project::ProjectConfig)> = workspace_roots
+        .iter()
+        .filter_map(|root| Some((root, vlie_project::load_project_config(root).ok()??)))
+        .collect();
+    // The classpath is one input, so it holds one default JDK view across
+    // all modeled roots: the highest `--release` when every Java compilation
+    // across every root is release-filtered, else the runtime image.
+    let release = jdk_view_release_across(configs.iter().map(|(_, config)| config));
+
+    // JDK: its `ct.sym` view at the release every Java module compiles with,
+    // as `javac --release` reads it, else the runtime image (jimage or rt.jar).
+    if let Some((path, view_release)) = platform_view(release) {
+        let companions = vlie_stubs::jdk_boot_companion_jars(&path);
+        let hash = compute_file_hash(&path);
+        jars.push(match view_release {
+            Some(release) => JarEntry::at_release(path, hash, release),
+            None => JarEntry::new(path, hash),
+        });
+        for companion in companions {
+            push_jdk_companion(&mut jars, companion);
+        }
+    }
+    // `ct.sym` at each other release a compilation's `--release` names, and
+    // the runtime image of each other JDK a compilation's toolchain compiles
+    // against, each of which only its compilations read (REQ-9985,
+    // ADR-0571, ADR-0645).
+    let host = detected_compiler();
+    let host_platform =
+        platform_view(None).map(|(path, release)| vlie_salsa::PlatformArchive { path, release });
+    let mut releases: FxHashMap<PathBuf, BTreeSet<u16>> = FxHashMap::default();
+    let mut patches = Vec::new();
+    for (root, config) in &configs {
+        vlie_common::cancellation::checkpoint();
+        for module in &config.modules {
+            let module_dir = root.join(module.path.as_deref().unwrap_or(""));
+            let module_archives = module.module_archives(config);
+            for compilation in module.effective_compilations() {
+                let comp_args = compilation
+                    .java_compiler_args
+                    .as_ref()
+                    .or(module.compiler.as_ref().map(|c| &c.java_compiler_args));
+                let options = comp_args
+                    .map(|args| vlie_salsa::JavacOptions::parse(args))
+                    .unwrap_or_default();
+                let preview = options.enable_preview;
+                let view = jar_release(module, &compilation, host);
+                for path in module
+                    .compilation_archives(config, &compilation)
+                    .into_iter()
+                    .chain(module_path_archives(&module_archives, &options.module_path))
+                {
+                    releases.entry(path).or_default().insert(view);
+                }
+                for patch in patch_archives(&options, &module_dir) {
+                    releases.entry(patch.path.clone()).or_default().insert(view);
+                    patches.push(patch.path);
+                }
+                let (java_platform, java_unreadable) = java_compilation_platform(
+                    module,
+                    &compilation,
+                    preview,
+                    host,
+                    host_platform.as_ref(),
+                    &mut |release, java_home| {
+                        release_ct_sym(release.into(), java_home).map(|path| {
+                            vlie_salsa::PlatformArchive {
+                                path,
+                                release: Some(release.into()),
+                            }
+                        })
+                    },
+                );
+                if let Some(warning) = java_unreadable
+                    && seen_toolchains.insert(warning.home.clone())
+                {
+                    warnings.push(ClasspathWarning::UnreadableToolchain(warning));
+                }
+                if let Some(platform) = java_platform {
+                    push_platform_archive(&mut jars, platform);
+                }
+                let kotlin_jdk_release = compilation
+                    .kotlin_compiler_args
+                    .as_ref()
+                    .or_else(|| module.compiler.as_ref().map(|c| &c.kotlin_compiler_args))
+                    .and_then(|args| vlie_salsa::KotlincOptions::parse(args).jdk_release);
+                let (kotlin_platform, kotlin_unreadable) = kotlin_compilation_platform(
+                    module,
+                    &compilation,
+                    kotlin_jdk_release,
+                    host_platform.as_ref(),
+                );
+                if let Some(warning) = kotlin_unreadable
+                    && seen_toolchains.insert(warning.home.clone())
+                {
+                    warnings.push(ClasspathWarning::UnreadableToolchain(warning));
+                }
+                if let Some(platform) = kotlin_platform {
+                    push_platform_archive(&mut jars, platform);
+                }
+            }
+        }
+    }
+
+    // One pool entry per physical dependency, except for JEP 238 archives
+    // whose class entries depend on the referencing compilation's release.
+    let mut listed: FxHashSet<PathBuf> = jars.iter().map(|jar| jar.path.clone()).collect();
+    let mut add_archive = |path: PathBuf, hash, sources: Option<PathBuf>| {
+        // A composite metadata archive is read one source set at a time,
+        // each its own entry, as the compilations that read it choose.
+        if let Some(composite) = vlie_stubs::CompositeArchive::open(&path) {
+            for source_set in composite.source_sets {
+                jars.push(
+                    JarEntry::source_set_of(path.clone(), hash, source_set)
+                        .with_sources(sources.clone()),
+                );
+            }
+        } else if vlie_stubs::is_multi_release_jar(&path) {
+            let views = releases
+                .remove(&path)
+                .unwrap_or_else(|| BTreeSet::from([u16::from(host.0)]));
+            for release in views {
+                jars.push(
+                    JarEntry::at_release(path.clone(), hash, release).with_sources(sources.clone()),
+                );
+            }
+        } else {
+            jars.push(JarEntry::new(path, hash).with_sources(sources));
+        }
+    };
+    // The fallback Kotlin stdlib can itself be a multi-release dependency.
+    if let Some(path) = vlie_stubs::detect_kotlin_stdlib()
+        && listed.insert(path.clone())
+    {
+        let hash = compute_file_hash(&path);
+        add_archive(path, hash, None);
+    }
+    for (_, config) in &configs {
+        vlie_common::cancellation::checkpoint();
+        let resolved = vlie_project::resolve_classpath(config);
+        for unresolved in resolved.unresolved {
+            if !seen_unresolved.contains(&unresolved) {
+                seen_unresolved.insert(unresolved.clone());
+                warnings.push(ClasspathWarning::UnresolvedArchive(unresolved));
+            }
+        }
+        for jar in resolved.jars {
+            if listed.insert(jar.path.clone()) {
+                add_archive(jar.path, jar.hash, jar.source_path);
+            }
+        }
+    }
+    for patch in patches {
+        if listed.insert(patch.clone()) {
+            let hash = compute_file_hash(&patch);
+            add_archive(patch, hash, None);
+        }
+    }
+    ClasspathScan::reconciled(
+        jars,
+        warnings,
+        workspace_roots,
+        &vlie_stubs::default_cache_dir(None),
+    )
+}
+
+#[cfg(test)]
+mod tests;
+
+#[cfg(test)]
+mod platform_tests;

@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 
 use rustc_hash::FxHashSet;
 
-use super::GradleRelease;
+use super::wrapper::GradleRelease;
 
 /// Local Gradle distribution installed by mise or a wrapper.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -74,13 +74,7 @@ pub(super) fn same_binary(a: &Path, b: &Path) -> bool {
 }
 
 fn parse_gradle_version(name: &str) -> Option<(GradleRelease, u32)> {
-    let trimmed = name.strip_prefix("gradle-").unwrap_or(name);
-    let version = trimmed.split('-').next()?;
-    let mut parts = version.split('.');
-    let major = parts.next()?.parse().ok()?;
-    let minor = parts.next().map_or(Some(0), |m| m.parse().ok())?;
-    let patch = parts.next().map_or(Some(0), |p| p.parse().ok())?;
-    Some((GradleRelease::new(major, minor), patch))
+    GradleRelease::parse_version(name.strip_prefix("gradle-").unwrap_or(name))
 }
 
 fn gradle_binary_in(install_dir: &Path) -> Option<(PathBuf, Option<(GradleRelease, u32)>)> {
@@ -201,8 +195,58 @@ pub(super) fn newest_gradle_8(installed: &[InstalledGradle]) -> Option<&Installe
         .max_by(|a, b| (a.release, a.patch, &a.binary).cmp(&(b.release, b.patch, &b.binary)))
 }
 
-/// Read a Gradle version from a local distribution directory.
+/// Read the version from the distribution directory of the resolved
+/// launcher, including one reached through an installation alias.
 pub(super) fn installed_release(executable: &Path) -> Option<GradleRelease> {
+    let executable = executable.canonicalize().ok()?;
     let dir = executable.parent()?.parent()?;
     parse_gradle_version(dir.file_name()?.to_str()?).map(|(release, _)| release)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn installed_gradle_versions_match_wrapper_distribution_versions() {
+        for (name, expected) in [
+            ("8.14.6", Some((GradleRelease::new(8, 14), 6))),
+            ("gradle-9.1.0-rc-2", Some((GradleRelease::new(9, 1), 0))),
+            ("gradle-6.0.invalid", None),
+            ("gradle-6.0.1.2", None),
+            ("gradle-4294967296.0", None),
+        ] {
+            assert_eq!(parse_gradle_version(name), expected, "{name}");
+        }
+    }
+
+    #[test]
+    fn discovers_only_completed_wrapper_distributions_and_chooses_newest_gradle_8() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let mise = tmp.path().join("mise");
+        let gradle = tmp.path().join("gradle");
+        let binary = if cfg!(windows) {
+            "gradle.bat"
+        } else {
+            "gradle"
+        };
+        let install = |dir: &Path| {
+            let bin = dir.join("bin").join(binary);
+            std::fs::create_dir_all(bin.parent().unwrap()).unwrap();
+            std::fs::write(&bin, "").unwrap();
+            bin
+        };
+        install(&mise.join("installs/gradle/8.6"));
+        install(&mise.join("installs/gradle/9.1"));
+        let completed = gradle.join("wrapper/dists/gradle-8.14.6-bin/hash");
+        let expected = install(&completed.join("gradle-8.14.6"))
+            .canonicalize()
+            .unwrap();
+        std::fs::write(completed.join("gradle-8.14.6-bin.zip.ok"), "").unwrap();
+        let incomplete = gradle.join("wrapper/dists/gradle-8.15-bin/hash");
+        install(&incomplete.join("gradle-8.15"));
+        let found = discover_gradle_installations_under(&mise, &gradle);
+        assert_eq!(found.len(), 3);
+        assert_eq!(newest_gradle_8(&found).unwrap().binary, expected);
+    }
 }

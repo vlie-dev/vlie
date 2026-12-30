@@ -160,7 +160,8 @@ impl<'a, 'db> TypeImports<'a, 'db> {
     fn on_demand(self, db: &'db dyn Db, tier: Tier) -> Cow<'a, [StarImport<'db>]> {
         let scope = match self {
             Self::Map(map) => {
-                let (written, implicit) = map.on_demand.split_at(map.first_implicit);
+                let split = map.first_implicit.min(map.on_demand.len());
+                let (written, implicit) = map.on_demand.split_at(split);
                 return Cow::Borrowed(match tier {
                     Tier::Written => written,
                     Tier::Implicit => implicit,
@@ -276,6 +277,7 @@ fn class_named_in_file_bounded<'db>(
             enclosing: &[],
             type_params: &[],
             header: None,
+            type_parameters: vlie_def::TypeParameterScope::for_file(db, file),
         };
         return match vlie_def::resolve_kotlin_classifier(db, scope, qualifier, name) {
             vlie_def::ClassifierLookup::Class { type_id, .. } => Some(type_id),
@@ -510,7 +512,8 @@ fn search_tier<'db>(
         // Kotlin is excluded: `class_visibility_from_flags` (vlie-stubs)
         // reads Kotlin's module-scoped `internal` as package-private in a
         // class file, so the check would reject a visible `internal` class.
-        let Some(class) = class.filter(|&class| !java || importable(db, view, class, &package))
+        let Some(class) =
+            class.filter(|&class| !java || is_java_importable_type(db, view, class, &package))
         else {
             continue;
         };
@@ -523,11 +526,13 @@ fn search_tier<'db>(
     }
 }
 
-/// Whether a Java on-demand import in `package` brings in `class`. An
-/// `internal` Kotlin class is public in its class file, and reading that off
-/// the declaration keeps this lookup off the file's JVM projection, whose own
-/// supertypes resolve through it.
-fn importable<'db>(
+/// Whether a Java on-demand or module import in `package` brings in `class`
+/// (JLS 7.5.2, 7.5.4, 7.5.5, 6.6.1, 6.6.2).
+///
+/// An `internal` Kotlin source class is `public` in its class file, and
+/// reading that off the declared view keeps this lookup off the file's JVM
+/// projection, whose own supertypes resolve through it.
+pub(crate) fn is_java_importable_type<'db>(
     db: &'db dyn Db,
     view: ClassViewKey<'db>,
     class: TypeId<'db>,

@@ -1,0 +1,19 @@
+## Source
+//! cst: full
+import module java.base;
+
+## CST Full
+SOURCE_FILE
+  IMPORT_MODULE_DECL
+    IMPORT_KW "import"
+    WHITESPACE " "
+    IDENT "module"
+    NAME_REF
+      WHITESPACE " "
+      IDENT "java"
+    DOT "."
+    NAME_REF
+      IDENT "base"
+    SEMICOLON ";"
+
+## CST Full diagnostics (count: 0)

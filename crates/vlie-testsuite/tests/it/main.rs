@@ -21,5 +21,6 @@ mod markdown;
 mod projects;
 mod requirements;
 mod semantic_tier_reads_no_inference;
+mod single_emitter;
 mod template_arguments;
 mod workspace_lints;

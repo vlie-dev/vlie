@@ -67,7 +67,8 @@ fn block_completion<'db>(
     {
         return None;
     }
-    let range = expr_range(&bwsm.source_map, bwsm.body.body_expr?)?;
+    let range =
+        expr_range(&bwsm.source_map, bwsm.body.body_expr?)? + vlie_hir::body_base_offset(db, func);
     let infer = inference(db, func);
     let fim = vlie_resolve::file_import_map(db, file);
     let exhaustive = crate::exhaustiveness::expected_exhaustive_switches(

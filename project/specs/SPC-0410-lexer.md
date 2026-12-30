@@ -2,7 +2,7 @@
 id: SPC-0410
 artifact: spec
 status: live
-revised: 2026-12-28
+revised: 2026-12-29
 states:
   [
     REQ-1500,
@@ -56,11 +56,11 @@ states:
 ## Scope
 
 This specification defines how `vlie-parser` turns UTF-8 Java (through
-Java 27, `SPC-0180`) and Kotlin source text into a lossless token
-stream, a `LineIndex`, and lexical diagnostics. Lexers classify bytes
-and understand no grammar. Incremental re-lexing belongs to `SPC-0420`,
-`TokenSource` to `SPC-0430`, and full diagnostic rule cards to
-`SPC-1020` and the Kotlin theme-00 catalog. Part of `SPC-0400`.
+Java 27, `SPC-0180`) and Kotlin source text into a lossless token stream
+and lexical diagnostics. Lexers classify bytes and understand no
+grammar. Incremental re-lexing belongs to `SPC-0420`, `TokenSource` to
+`SPC-0430`, and full diagnostic rule cards to `SPC-1020` and the Kotlin
+theme-00 catalog. Part of `SPC-0400`.
 
 ## Boundary
 
@@ -87,7 +87,6 @@ pub struct Token {
 
 pub struct LexOutput {
  pub tokens: Vec<Token>,
- pub line_index: LineIndex,
  pub diagnostics: Vec<Diagnostic>,
 }
 ```
@@ -145,15 +144,15 @@ Kotlin. For tokens wholly inside a malformed Java Unicode escape, the
 lexer reports the malformed escape. Kotlin applies recovery in code and
 string templates and clears any pending interpolation prefix.
 
-### Shared infrastructure (`lexer/cursor.rs`, `lexer/shared.rs`)
+### Shared infrastructure (`lexer/cursor.rs`, `lexer/kotlin_helpers.rs`)
 
 `vlie-parser` intentionally shares only the output types (`Token`,
-`LexOutput`, `LineIndex`) across Java and Kotlin while keeping
-per-language cursors and literal, whitespace, and identifier scanners
-separate, because Java's JLS §3.3 Unicode-escape decoding and Kotlin's
-stateful string-template and literal grammar diverge enough that shared
-literal helpers would require per-language flags and compromise clarity
-and throughput. Each contested lexical boundary (`REQ-1511`, `REQ-1512`,
+`LexOutput`) across Java and Kotlin while keeping per-language cursors
+and literal, whitespace, and identifier scanners separate, because
+Java's JLS §3.3 Unicode-escape decoding and Kotlin's stateful
+string-template and literal grammar diverge enough that shared literal
+helpers would require per-language flags and compromise clarity and
+throughput. Each contested lexical boundary (`REQ-1511`, `REQ-1512`,
 `REQ-1514`, `REQ-1515`, `REQ-1516`, `REQ-1517`) stays in its language's
 own lexer rather than a shared table because each depends on
 language-specific lexer state (`JavaCursor`'s decoded Unicode stream vs.
@@ -162,13 +161,18 @@ Kotlin's `dollar_count` and comment-nesting stack).
 - `Cursor<'a>` wraps `std::str::Chars<'a>` with `first`, `second`,
   `third` (`'\0'` at EOF), `advance`, `eat_while(pred)`, `is_eof`,
   `pos_within_token`, and `remaining`. Used by the Kotlin lexer.
-- `lexer/shared.rs` provides `is_ident_start` (`XID_Start` plus `_` and
-  `$`), `is_ident_continue` (`XID_Continue` plus `$`),
-  `lex_line_comment`, and `lex_block_comment(cursor, nested)` — called
-  by the Kotlin lexer (which filters out `$` before calling identifier
-  helpers).
-- `lexer/shared.rs` holds no whitespace, identifier, escape, or numeric
-  scanner; the Java and Kotlin lexers implement their own.
+- `lexer/kotlin_helpers.rs` provides the Kotlin lexer's
+  `lex_line_comment`, nesting `lex_block_comment` and `lex_operator`,
+  and the public `is_kotlin_identifier_start` and
+  `is_kotlin_identifier_part`, which the syntax constructors and the
+  declaration renderer share to decide whether a name needs backticks.
+- Neither lexer reads a stretch of text again for each repetition of an
+  unfinished construct, so lexing time grows with the length of the
+  text. A Java file scans to its end for the closing delimiter of a text
+  block once: every later block that is unclosed too ends after its
+  first line without a scan. The Kotlin lexer counts a run of `$` once,
+  and a backtick looks past its line only when no backtick closes it on
+  that line.
 
 ### Java lexer (`lexer/java/`, `lexer/java_cursor.rs`, `lexer/java_literal.rs`)
 
@@ -204,21 +208,32 @@ Kotlin's `dollar_count` and comment-nesting stack).
   (ASCII fast path + Unicode Lu/Ll/Lt/Lm/Lo/Nl/Sc/Pc) and
   `is_java_identifier_part` (adds Nd/Mn/Mc and
   `is_java_identifier_ignorable`: `U+0000..=U+0008`, `U+000E..=U+001B`,
-  `U+007F..=U+009F`, and category Cf). Between tokens, `is_illegal_char`
-  rejects NUL, `U+0001..=U+0008`, `U+000B`, `U+000E..=U+001F`, and
-  `U+007F` as `ERROR` (`J00002`); form feed (`U+000C`) is whitespace,
-  and a trailing `Ctrl-Z` (`U+001A`) at EOF is ignored as `WHITESPACE`
-  per JLS §3.5.
+  `U+007F..=U+009F`, and category Cf). Both live in
+  `crates/vlie-common/src/java_identifier.rs`, beside
+  `is_java_identifier`, which every other crate that checks a Java name
+  uses. Between tokens, `is_illegal_char` rejects NUL,
+  `U+0001..=U+0008`, `U+000B`, `U+000E..=U+001F`, and `U+007F` as
+  `ERROR` (`J00002`); form feed (`U+000C`) is whitespace, and a trailing
+  `Ctrl-Z` (`U+001A`) at EOF is ignored as `WHITESPACE` per JLS §3.5.
 - **Whitespace, BOM, and comments**: `U+FEFF` becomes `BOM`; spaces,
   tabs, and `U+000C` become `WHITESPACE`; `\n`, `\r`, and `\r\n` become
   `NEWLINE`. `//` produces `LINE_COMMENT`; `/*` produces `BLOCK_COMMENT`
-  and does not nest (`REQ-1514`); `/**` (including `/**/`) produces
-  `DOC_COMMENT`, matching javac's `JAVADOC_BLOCK`.
+  and does not nest (`REQ-1514`,
+  `tests/layers/lexer/java/lex_block_comment_not_nested.java`); `/**`
+  (including `/**/`) produces `DOC_COMMENT`, matching javac's
+  `JAVADOC_BLOCK`.
 - **Numbers (`REQ-8004`, `REQ-9741`)**: Decimal, hex (`0x`/`0X`), binary
   (`0b`/`0B`), leading-zero octal (`0755`; no `0o` prefix, so `0o17`
   lexes as `0` plus `o17`), and floats (`1.0`, `.5`, `1e10`, hex floats
   requiring `p`/`P`), with suffixes `L`/`l`, `F`/`f`, `D`/`d` and JLS
-  §3.10.1 underscore validation.
+  §3.10.1 underscore validation. `lexer/java/number.rs` scans a number
+  as javac does: hexadecimal fraction digits include `f` and `d`
+  (`0x1.5fp1`), a digit outside ASCII belongs to the literal in every
+  part and radix, and each part of a floating-point literal rejects a
+  leading and a trailing `_`. A literal reports one fault: its shape
+  first (a missing digit or exponent, a digit of a higher radix), then a
+  digit outside ASCII, then an underscore. Only ASCII digits are checked
+  against the radix.
 - **Strings, chars, and text blocks (`REQ-1512`, `REQ-8007`,
   `REQ-9741`)**: `"..."` ends at `"`, newline, or EOF so the next line
   lexes freshly (`REQ-8007`). `"""..."""` requires only horizontal
@@ -227,7 +242,11 @@ Kotlin's `dollar_count` and comment-nesting stack).
   Valid escapes are `b t n f r " ' \ s`, octal `\0`–`\377` (stopping at
   non-octal digits), and Unicode escapes; a `char` literal holds one
   UTF-16 code unit (lone surrogate accepted; supplementary code point
-  rejected as `J00010`). `java_literal::java_string_value` decodes
+  rejected as `J00010`). When a character or escape is followed by
+  another character instead of its closing quote, the unclosed literal
+  ends there and the remaining characters are lexed anew. A literal
+  whose character already has a lexer diagnostic consumes through its
+  closing quote or line end. `java_literal::java_string_value` decodes
   string and text-block values (including incidental indentation
   stripping).
 - **Operators and parser fault handoff**: Covers all Java compound and
@@ -241,18 +260,24 @@ Kotlin's `dollar_count` and comment-nesting stack).
 
 - **Cursor, shebang, whitespace, and comments**: Uses plain `Cursor`
   with no Unicode pre-scan. A leading `#!` line becomes `SHEBANG`
-  (`REQ-1515`). Horizontal whitespace covers space, tab, `U+000B`, and
-  `U+000C`; line terminators are LF, CR, CRLF, NEL (`U+0085`), LS
-  (`U+2028`), and PS (`U+2029`), each emitting `NEWLINE`. Block comments
-  nest (`REQ-1513`); `/**` not followed by `/` emits `DOC_COMMENT`.
+  (`REQ-1515`); a later `#!` is two tokens, as pinned by
+  `tests/layers/lexer/kotlin/lex_shebang.kt`. As in kotlinc, whitespace
+  is space, tab, and `U+000C`, and the line terminators are LF, CR, and
+  CRLF, each emitting `NEWLINE`. A vertical tab (`U+000B`) and NEL
+  (`U+0085`) are illegal control characters, and LS (`U+2028`) and PS
+  (`U+2029`) are unexpected characters. Block comments nest
+  (`REQ-1513`); `/**` not followed by `/` emits `DOC_COMMENT`.
 - **Keywords and identifiers**: `kotlin_keyword` matches Kotlin's hard
   keywords
   (`as break class continue do else false for fun if in interface is null object package return super this throw true try typealias typeof val var when while`);
   `as?` lexes as `KT_AS_SAFE_KW`. Soft keywords (~40) lex as `IDENT`
-  (`REQ-1503`). `$` is excluded from identifiers and emits `ERROR`
-  outside templates (`REQ-1516`). Backtick identifiers produce `IDENT`
-  (or `ERROR` with `K00031`/`K00033` if unterminated or containing a
-  newline; empty ` ` `` emits `IDENT` with `K00032`).
+  (`REQ-1503`). An identifier starts with a letter (Unicode Lu, Ll, Lt,
+  Lm, Lo) or `_` and goes on with letters, decimal digits (Nd), and `_`,
+  so a combining mark, a letter number, or a connector other than `_` is
+  an unexpected character. `$` is excluded from identifiers and emits
+  `ERROR` outside templates (`REQ-1516`). Backtick identifiers produce
+  `IDENT` (or `ERROR` with `K00031`/`K00033` if unterminated or
+  containing a newline; empty ` ` `` emits `IDENT` with `K00032`).
 - **String templates (`REQ-1517`, `REQ-8011`, `REQ-8012`, `REQ-8013`,
   `REQ-8015`)**: Stateful lexer with
   `Mode::{Normal, SingleLineString { dollar_count }, MultiLineString { dollar_count }}`,
@@ -269,11 +294,12 @@ Kotlin's `dollar_count` and comment-nesting stack).
   `kotlin_literal` decodes template parts and `$name` references.
 - **Chars and escapes**: Both single-line strings and char literals
   route escapes through `lex_kotlin_escape` (`n r t \ ' " $ b \uXXXX`).
-  Each Unicode escape consumes four hex digits and accepts any UTF-16
-  code unit. The string decoder combines surrogate pairs into one scalar
-  and keeps an unpaired surrogate as its code unit. Extra hex digits
-  count as string content in quoted strings and produce `K00026` in char
-  literals.
+  A backslash at the end of a line is an invalid escape, and the line
+  end stays outside the literal. Each Unicode escape consumes four hex
+  digits and accepts any UTF-16 code unit. The string decoder combines
+  surrogate pairs into one scalar and keeps an unpaired surrogate as its
+  code unit. Extra hex digits count as string content in quoted strings
+  and produce `K00026` in char literals.
 - **Numbers (`REQ-7606`)**: Decimal, hex (`0x`), and binary (`0b`) with
   no octal form; leading zeros on multi-digit decimal integers emit
   `K00035` (`KLeadingZeroInDecimalLiteral`), while floating-point
@@ -294,15 +320,16 @@ Kotlin's `dollar_count` and comment-nesting stack).
 
 ### `LineIndex` (`crates/vlie-parser/src/line_index.rs`)
 
-`LineIndex::new(source)` scans bytes once per lex call: `\n` and bare
-`\r` record the next line start, while `\r\n` records one line start
-after `\n` (`REQ-1631`, `REQ-8003`). Internal positions stay UTF-8 byte
-offsets; `vlie-lsp` converts at its boundary via `PositionCodec`.
+`LineIndex::new(source)` scans the text's bytes once, for the consumers
+that report positions as lines: the LSP server, the command line, and
+the script host. `\n` and bare `\r` record the next line start, while
+`\r\n` records one line start after `\n` (`REQ-1631`, `REQ-8003`).
+Internal positions stay UTF-8 byte offsets; `vlie-lsp` converts at its
+boundary via `PositionCodec`.
 
 | Method                                           | Behavior                                      |
 | ------------------------------------------------ | --------------------------------------------- |
 | `line_col(offset) -> (u32, u32)`                 | Binary search to 0-indexed `(line, byte_col)` |
-| `offset(line, col) -> u32`                       | `line_starts[line] + col`                     |
 | `line_count -> u32`                              | Total line count (`>= 1`)                     |
 | `line_start(line) -> u32`                        | Starting byte offset of `line`                |
 | `to_utf16_col(source, line, byte_col) -> u32`    | Byte column to UTF-16 code units              |
@@ -331,7 +358,7 @@ lexer chooses recovery by fault category. Java classifies the faults in
 | -------- | ---------------------------- | ----------------------------------------------------------------------- |
 | `J00001` | `JUnexpectedChar`            | Character that cannot begin any token                                   |
 | `J00002` | `JIllegalChar`               | NUL or illegal control character between tokens (not `U+000C`)          |
-| `J00003` | `JIllegalNonAsciiDigit`      | Non-ASCII digit consumed inside a decimal literal                       |
+| `J00003` | `JIllegalNonAsciiDigit`      | Non-ASCII digit anywhere in a numeric literal                           |
 | `J00004` | `JUnterminatedString`        | String or char literal unclosed before line end or EOF                  |
 | `J00005` | `JUnterminatedBlockComment`  | `/*` or `/**` unclosed before EOF                                       |
 | `J00006` | `JInvalidEscape`             | Unrecognized escape sequence                                            |
@@ -360,40 +387,40 @@ closes a text block, so no distinct diagnostic exists for it.
 
 #### Kotlin lexer diagnostics
 
-| Code     | Variant                           | Condition                                                            |
-| -------- | --------------------------------- | -------------------------------------------------------------------- |
-| `K00001` | `KUnexpectedChar`                 | Character that cannot begin any token                                |
-| `K00002` | `KIllegalChar`                    | NUL or non-whitespace control character outside a literal            |
-| `K00003` | `KIllegalNonAsciiDigit`           | Non-ASCII digit starting its own one-character `ERROR` token         |
-| `K00004` | `KUnterminatedString`             | Single-line string or char literal unclosed before line end or EOF   |
-| `K00005` | `KUnterminatedBlockComment`       | `/*` or `/**` unclosed before EOF                                    |
-| `K00006` | `KInvalidEscape`                  | Unrecognized escape sequence                                         |
-| `K00007` | `KInvalidUnicodeEscape`           | `\u` with zero hex digits                                            |
-| `K00008` | `KEmptyCharLiteral`               | `''`                                                                 |
-| `K00009` | `KIllegalLineEndInCharLit`        | Line break inside a char literal followed by closing `'`             |
-| `K00010` | `KMultipleSurrogates`             | Supplementary code point in a char literal                           |
-| `K00011` | `KInvalidNumericLiteral`          | Empty `0b` with any follower or empty `0x` before a delimiter or EOF |
-| `K00012` | `KExpectedHexDigit`               | `0x` with no hex digits followed by an alphanumeric character        |
-| `K00013` | `KExpectedDigit`                  | Missing digits after `e`/`E`                                         |
-| `K00014` | `KNumericUnderscoreSequence`      | Integer digits that start or end with an underscore                  |
-| `K00015` | `KIllegalBinaryDigit`             | Digit `2`–`9` in a binary literal                                    |
-| `K00017` | `KMalformedFpLit`                 | Floating-point part that starts or ends with an underscore           |
-| `K00024` | `KUnsupportedHexEscape`           | `\x` escape                                                          |
-| `K00026` | `KLexerInvalidUnicodeOverflow`    | Extra hex digits after a character literal's Unicode escape          |
-| `K00027` | `KLexerInvalidHexDigits`          | `\u` followed by 1–3 hex digits                                      |
-| `K00028` | `KUnterminatedInterpolation`      | `${` not closed before EOF                                           |
-| `K00030` | `KUnterminatedMultilineString`    | `"""` not closed before EOF                                          |
-| `K00031` | `KUnterminatedBacktickIdentifier` | Backtick identifier not closed before EOF                            |
-| `K00032` | `KEmptyBacktickIdentifier`        | Empty backticks ` ` ``                                               |
-| `K00033` | `KNewlineInBacktickIdentifier`    | Newline inside a backtick identifier                                 |
-| `K00034` | `KWrongLongSuffix`                | Lowercase `l` long suffix (e.g., `1l`, `1ul`)                        |
-| `K00035` | `KLeadingZeroInDecimalLiteral`    | Integer with a leading zero and more digits (e.g., `0123`)           |
+| Code     | Variant                           | Condition                                                              |
+| -------- | --------------------------------- | ---------------------------------------------------------------------- |
+| `K00001` | `KUnexpectedChar`                 | Character that cannot begin any token, `U+2028` and `U+2029` included  |
+| `K00002` | `KIllegalChar`                    | NUL or control character outside a literal, except tab, LF, CR, and FF |
+| `K00003` | `KIllegalNonAsciiDigit`           | Decimal digit (Nd) outside ASCII starting its own `ERROR` token        |
+| `K00004` | `KUnterminatedString`             | Single-line string or char literal unclosed before line end or EOF     |
+| `K00005` | `KUnterminatedBlockComment`       | `/*` or `/**` unclosed before EOF                                      |
+| `K00006` | `KInvalidEscape`                  | Unrecognized escape sequence, or `\` at the end of a line              |
+| `K00007` | `KInvalidUnicodeEscape`           | `\u` with zero hex digits                                              |
+| `K00008` | `KEmptyCharLiteral`               | `''`                                                                   |
+| `K00009` | `KIllegalLineEndInCharLit`        | Line break inside a char literal followed by closing `'`               |
+| `K00010` | `KMultipleSurrogates`             | Supplementary code point in a char literal                             |
+| `K00011` | `KInvalidNumericLiteral`          | Empty `0b` with any follower or empty `0x` before a delimiter or EOF   |
+| `K00012` | `KExpectedHexDigit`               | `0x` with no hex digits followed by an alphanumeric character          |
+| `K00013` | `KExpectedDigit`                  | Missing digits after `e`/`E`                                           |
+| `K00014` | `KNumericUnderscoreSequence`      | Integer digits that start or end with an underscore                    |
+| `K00015` | `KIllegalBinaryDigit`             | Digit `2`–`9` in a binary literal                                      |
+| `K00017` | `KMalformedFpLit`                 | Floating-point part that starts or ends with an underscore             |
+| `K00024` | `KUnsupportedHexEscape`           | `\x` escape                                                            |
+| `K00026` | `KLexerInvalidUnicodeOverflow`    | Extra hex digits after a character literal's Unicode escape            |
+| `K00027` | `KLexerInvalidHexDigits`          | `\u` followed by 1–3 hex digits                                        |
+| `K00028` | `KUnterminatedInterpolation`      | `${` not closed before EOF                                             |
+| `K00030` | `KUnterminatedMultilineString`    | `"""` not closed before EOF                                            |
+| `K00031` | `KUnterminatedBacktickIdentifier` | Backtick identifier not closed before EOF                              |
+| `K00032` | `KEmptyBacktickIdentifier`        | Empty backticks ` ` ``                                                 |
+| `K00033` | `KNewlineInBacktickIdentifier`    | Newline inside a backtick identifier                                   |
+| `K00034` | `KWrongLongSuffix`                | Lowercase `l` long suffix (e.g., `1l`, `1ul`)                          |
+| `K00035` | `KLeadingZeroInDecimalLiteral`    | Integer with a leading zero and more digits (e.g., `0123`)             |
 
 Notes on Java vs. Kotlin lexical differences:
 
 - `J00003` vs. `K00003`: Java consumes non-ASCII digits inside the
-  decimal literal and flags the literal; Kotlin stops before non-ASCII
-  digits and flags them as one-character `ERROR` tokens.
+  literal and flags the literal; Kotlin stops before non-ASCII digits
+  and flags them as one-character `ERROR` tokens.
 - A Kotlin binary prefix with no digits or underscores emits `K00011`
   regardless of what follows. In `0bz` and `0Bfoo`, the prefix forms an
   `INT_LITERAL` and the full identifier starts the next token. An empty
@@ -405,17 +432,28 @@ Notes on Java vs. Kotlin lexical differences:
 
 - The `layers` harness runs lexer snapshots under
   `tests/layers/lexer/<lang>/`. The `diagnostics` harness runs lexical
-  fixtures under `tests/diagnostics/<lang>/00-lexical/`.
-- `lexer::test_utils` provides `format_tokens` (`KIND LEN "text"`
-  aligned format, `REQ-8931`), `format_lex_output`, `assert_lossless`,
-  `assert_no_empty_tokens`, and `assert_valid_kinds`.
-  (`crates/vlie-gold/src/lex_parse.rs::format_lexer_section` formats
-  lexer gold output without asserting losslessness directly.)
+  fixtures under `tests/diagnostics/<lang>/00-lexical/`. Lexer layer
+  snapshots pin token kinds, original byte lengths and lexical
+  diagnostic codes, kinds and byte ranges. Each fixture also asserts
+  losslessness and token progress. The Java comment and Kotlin shebang
+  fixtures pin their language-specific boundaries.
+- The `files_lexed` and `tokens_lexed` work counters (`SPC-0830`) are
+  pinned on the counting fixture by
+  `crates/vlie-testsuite/tests/counts.rs`, so a change that lexes more
+  fails CI (`REQ-8934`). Lexing time is measured locally with
+  `cargo xtask bench`.
+- `crates/vlie-gold/src/lex_parse.rs::format_lexer_section` writes the
+  lexer golds in the aligned `KIND LEN "text"` format and asserts that
+  each token advances and the tokens hold every byte of the source
+  (`REQ-8931`).
 - Property tests in
   `crates/vlie-parser/tests/it/{java_lexer_error_recovery_diagnostics,kotlin_lexer_errors}.rs`
   check that every token is nonempty and that token lengths sum to the
   input length on generated ASCII and Unicode strings.
   `parser_properties.rs` also exercises token mixtures (`REQ-8930`).
+  `lexer_properties.rs` checks that every token and every diagnostic
+  range starts and ends at a character boundary, and lexes hundreds of
+  thousands of repetitions of each unfinished construct.
 - Unit tests in both lexer modules inject stalled token dispatches to
   check recovery, byte ranges, and the next token, including Java
   Unicode escapes and Kotlin string templates.

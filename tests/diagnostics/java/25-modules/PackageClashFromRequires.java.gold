@@ -10,4 +10,4 @@ module m { requires a; requires b; }
 
 ## Diagnostics
   (count: 1)
-J25007    PackageClashFromRequires             Package 'pkg' is read from both 'a' and 'b'. A module may read a package from only one source — drop one 'requires', or restructure the exports.  7:1..7:7      "module"
+J25007    PackageClashFromRequires             Module 'm' reads package 'pkg' from both 'a' and 'b'. A module may read a package from only one source — drop one 'requires', or restructure the exports.  7:1..7:7      "module"

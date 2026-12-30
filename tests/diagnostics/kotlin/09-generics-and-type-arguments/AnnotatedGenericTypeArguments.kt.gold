@@ -1,0 +1,21 @@
+## Source
+//! verdict: kotlinc 2.4.20 reject h=296678f2c182c5af UPPER_BOUND_VIOLATED@8:24 WRONG_NUMBER_OF_TYPE_ARGUMENTS@9:20 TYPE_ARGUMENTS_NOT_ALLOWED@10:27 UPPER_BOUND_VIOLATED@12:21
+//! varies: annotated classifiers and type arguments in signatures
+import kotlin.reflect.KClass
+
+@Target(AnnotationTarget.TYPE)
+annotation class A
+
+fun klass(k: @A KClass<@A String?>) {} //~ K09013
+fun arity(m: @A Map<Int>) {} //~ K09002
+fun <T> nonGeneric(m: @A T<Int>) {} //~ K09003
+class Holder<T : Number>
+fun bound(): Holder<@A String>? = null //~ K09006
+fun accepted(k: @A KClass<@A String>, m: @A Map<Int, String>) {}
+
+## Diagnostics
+  (count: 4)
+K09013    KNullableTypeParameterInKClassSignature  Type argument 'String' to 'KClass' cannot be nullable. Use the non-nullable type.  8:27..8:34    "String?"
+K09002    KWrongNumberOfTypeArguments          2 type argument(s) expected for 'Map'. Supply the correct number of type arguments.  9:20..9:25    "<Int>"
+K09003    KTypeArgumentsNotAllowed             Type arguments are not allowed here. Remove the angle-bracket arguments.  10:27..10:32  "<Int>"
+K09006    KUpperBoundViolated                  Type argument 'String' is not within the bound of type parameter 'T': it must be a subtype of 'Number'. Use a conforming type.  12:21..12:30  "@A String"

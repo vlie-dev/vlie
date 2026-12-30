@@ -238,8 +238,8 @@ well_known! {
 }
 
 well_known! {
-    /// An annotation of the JDK or the Kotlin standard library whose
-    /// presence a rule of either language reads.
+    /// An annotation of the JDK, the Kotlin standard library or the Android
+    /// SDK whose presence a rule of either language reads.
     pub enum WellKnownAnnotation {
         /// `java.lang.Override`.
         Override = ("java.lang", ["Override"]),
@@ -257,6 +257,8 @@ well_known! {
         KotlinDeprecated = ("kotlin", ["Deprecated"]),
         /// `kotlin.Suppress`.
         Suppress = ("kotlin", ["Suppress"]),
+        /// `android.annotation.SuppressLint`.
+        AndroidSuppressLint = ("android.annotation", ["SuppressLint"]),
         /// `kotlin.jvm.JvmStatic`.
         JvmStatic = ("kotlin.jvm", ["JvmStatic"]),
         /// `kotlin.jvm.JvmField`.
@@ -296,7 +298,7 @@ impl TypeId<'_> {
     /// Whether this type is the well-known type `ty`, whichever source or
     /// class file declares it.
     pub fn is(self, db: &dyn Db, ty: WellKnownType) -> bool {
-        self.fqn(db).is(ty)
+        self.fqn_ref(db).is(ty)
     }
 }
 
@@ -354,5 +356,21 @@ mod tests {
         let count = annotations.len();
         annotations.dedup();
         assert_eq!(annotations.len(), count);
+    }
+
+    #[test]
+    fn fq_name_and_type_id_match_well_known_types_and_annotations() {
+        let db = crate::VlieDatabase::new();
+        let override_fqn = FqName::from_segments("java.lang", &["Override"]);
+        assert!(override_fqn.is_annotation(WellKnownAnnotation::Override));
+        assert!(!override_fqn.is_annotation(WellKnownAnnotation::JavaDeprecated));
+
+        let tid = TypeId::new(
+            &db,
+            crate::DeclOrigin::Bytecode,
+            FqName::from_segments("java.lang", &["String"]),
+        );
+        assert!(tid.is(&db, WellKnownType::JavaLangString));
+        assert!(!tid.is(&db, WellKnownType::JavaLangObject));
     }
 }

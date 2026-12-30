@@ -81,28 +81,64 @@ fn platform_shadowable_files(db: &dyn Db) -> FxHashSet<FileId> {
         files.extend(
             archive
                 .iter()
-                .filter_map(|(name, _)| member_class_file(db, &index, name)),
+                .flat_map(|(name, _)| member_class_files(db, &index, name)),
         );
     }
     files
 }
 
-/// The workspace file declaring the member class of binary name `name`,
-/// `p.Outer$Inner`, or `None` when no source class has it as a member.
-fn member_class_file(db: &dyn Db, index: &TypeIndex<'_>, name: &str) -> Option<FileId> {
+/// Every workspace file declaring the member class of binary name `name`.
+/// Dollar signs can also be part of a source class's simple name, so try
+/// each possible top-level prefix and match the actual member names.
+fn member_class_files(db: &dyn Db, index: &TypeIndex<'_>, name: &str) -> Vec<FileId> {
     let (package, relative) = crate::decl_provider::split_stub_fqn(name);
-    let (top, _) = relative.split_once('$')?;
-    let fqn = FqName::new(
-        SmolStr::new(package),
-        relative.split('$').map(SmolStr::new).collect(),
-    );
-    index.lookup(package, top).iter().find_map(|tid| {
-        let DeclOrigin::Source(file) = tid.origin(db) else {
-            return None;
-        };
-        let tree = crate::extensions::source_declarations(db, db.lookup_file(file)?);
-        crate::class_item_for_fqn(tree, &fqn).map(|_| file)
-    })
+    let mut files = Vec::new();
+    for (split, _) in relative.match_indices('$') {
+        let top = &relative[..split];
+        let remainder = &relative[split + 1..];
+        for &tid in index.lookup(package, top) {
+            let DeclOrigin::Source(file) = tid.origin(db) else {
+                continue;
+            };
+            let Some(source) = db.lookup_file(file) else {
+                continue;
+            };
+            let tree = crate::extensions::source_declarations(db, source);
+            let Some(class) = crate::class_item_for_fqn(tree, tid.fqn_ref(db)) else {
+                continue;
+            };
+            if has_member_binary_name(class, remainder) {
+                files.push(file);
+            }
+        }
+    }
+    files
+}
+
+/// Match a member's binary name against the declaration tree, including
+/// names containing literal dollar signs.
+fn has_member_binary_name(class: &crate::ClassItem, name: &str) -> bool {
+    let mut pending = vec![(class, name)];
+    while let Some((class, suffix)) = pending.pop() {
+        for member in &class.members {
+            let crate::MemberItem::Nested(child) = member else {
+                continue;
+            };
+            let Some(simple) = &child.name else {
+                continue;
+            };
+            if simple.as_str() == suffix {
+                return true;
+            }
+            if let Some(rest) = suffix
+                .strip_prefix(simple.as_str())
+                .and_then(|s| s.strip_prefix('$'))
+            {
+                pending.push((child, rest));
+            }
+        }
+    }
+    false
 }
 
 /// Whether compilations in this workspace can resolve a Kotlin builtin

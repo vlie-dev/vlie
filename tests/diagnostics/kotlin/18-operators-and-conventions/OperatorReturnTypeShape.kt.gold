@@ -1,0 +1,30 @@
+## Source
+//! tests: K18002 nullable-and-generic-returns
+//! varies: nullable, generic, aliased, parenthesized and annotated return types
+typealias MaybeUnit = Unit?
+typealias MaybeInt = Int?
+@Target(AnnotationTarget.TYPE) annotation class Mark
+
+class C {
+    operator fun plusAssign(n: Int): Unit? = null //~ K18002
+    operator fun minusAssign(n: List<Unit>): List<Unit> = n //~ K18002
+    operator fun timesAssign(n: Int): MaybeUnit = null //~ K18002
+    operator fun divAssign(n: Int): (Unit?) = null //~ K18002
+    operator fun remAssign(n: Int): (Unit) {}
+    operator fun remAssign(n: Boolean): (@Mark Unit)? = null //~ K18002
+    operator fun compareTo(n: Int): Int? = null //~ K18002
+    operator fun compareTo(n: List<Int>): List<Int> = n //~ K18002
+    operator fun compareTo(n: String): MaybeInt = null //~ K18002
+    operator fun compareTo(n: Boolean): (Int) = 0
+}
+
+## Diagnostics
+  (count: 8)
+K18002    KInapplicableOperatorModifier        'operator' modifier does not apply to 'plusAssign' as it is declared. Match the name, receiver, parameters and return type of an operator convention, or remove 'operator'.  8:5..8:13     "operator"
+K18002    KInapplicableOperatorModifier        'operator' modifier does not apply to 'minusAssign' as it is declared. Match the name, receiver, parameters and return type of an operator convention, or remove 'operator'.  9:5..9:13     "operator"
+K18002    KInapplicableOperatorModifier        'operator' modifier does not apply to 'timesAssign' as it is declared. Match the name, receiver, parameters and return type of an operator convention, or remove 'operator'.  10:5..10:13   "operator"
+K18002    KInapplicableOperatorModifier        'operator' modifier does not apply to 'divAssign' as it is declared. Match the name, receiver, parameters and return type of an operator convention, or remove 'operator'.  11:5..11:13   "operator"
+K18002    KInapplicableOperatorModifier        'operator' modifier does not apply to 'remAssign' as it is declared. Match the name, receiver, parameters and return type of an operator convention, or remove 'operator'.  13:5..13:13   "operator"
+K18002    KInapplicableOperatorModifier        'operator' modifier does not apply to 'compareTo' as it is declared. Match the name, receiver, parameters and return type of an operator convention, or remove 'operator'.  14:5..14:13   "operator"
+K18002    KInapplicableOperatorModifier        'operator' modifier does not apply to 'compareTo' as it is declared. Match the name, receiver, parameters and return type of an operator convention, or remove 'operator'.  15:5..15:13   "operator"
+K18002    KInapplicableOperatorModifier        'operator' modifier does not apply to 'compareTo' as it is declared. Match the name, receiver, parameters and return type of an operator convention, or remove 'operator'.  16:5..16:13   "operator"

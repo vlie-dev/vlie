@@ -75,7 +75,7 @@ pub use dominators::{DominanceFrontiers, Dominators};
 pub use effective_finality::not_effectively_final_locals;
 pub use exhaustiveness::SwitchCoverage;
 pub use flow::{file_flow_diagnostics, flow_diagnostics, set_memo_capacity};
-pub use flow_body::FlowBody;
+pub use flow_body::{FlowBody, body_cfg};
 pub use liveness::{DeadStore, Liveness, LivenessResult, UnreadLocal, liveness};
 pub use nullability::{FlowNullability, NullabilityFlowResult, nullability_flow};
 pub use reachability::{UnreachableResult, reachable_blocks, unreachable_blocks, unreachable_code};

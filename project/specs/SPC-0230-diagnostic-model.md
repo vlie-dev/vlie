@@ -30,10 +30,10 @@ states:
 
 ## Status
 
-| Property                | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
-| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Implementation state    | **Implemented**                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
-| Owning crates / modules | `crates/vlie-common/src/diagnostics/` (`diagnostic.rs`, `descriptor.rs`, `keymap.rs`, `kind.rs`, `category.rs`, `meta/mod.rs`, `severity.rs`), `crates/vlie-parser/src/positioning.rs`, `crates/vlie-parser/src/queries.rs`, `crates/vlie-hir/src/lib.rs`, `crates/vlie-hir/src/source_map.rs`, `crates/vlie-resolve/src/import_map.rs`, `crates/vlie-infer/src/lib.rs`, `crates/vlie-infer/src/context.rs`, `crates/vlie-cfg/src/flow_diagnostics.rs`, `crates/vlie-cfg/src/initializers.rs`, `crates/vlie-analysis/src/` (`lib.rs`, `semantic.rs`, `hir.rs`, `module_graph.rs`, `external.rs`, `compilation.rs`, `configuration.rs`, `class_files.rs`), `crates/vlie-gold/src/diag.rs`, `crates/vlie-lsp/src/diagnostics.rs` |
+| Property                | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| ----------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Implementation state    | **Implemented**                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| Owning crates / modules | `crates/vlie-common/src/diagnostics/` (`diagnostic.rs`, `descriptor.rs`, `keymap.rs`, `kind.rs`, `category.rs`, `meta/mod.rs`, `severity.rs`), `crates/vlie-parser/src/positioning.rs`, `crates/vlie-parser/src/queries.rs`, `crates/vlie-hir/src/lib.rs`, `crates/vlie-hir/src/source_map.rs`, `crates/vlie-resolve/src/import_map.rs`, `crates/vlie-infer/src/lib.rs`, `crates/vlie-infer/src/context.rs`, `crates/vlie-cfg/src/flow_diagnostics.rs`, `crates/vlie-cfg/src/initializers.rs`, `crates/vlie-analysis/src/` (`composition.rs`, `composition/javac.rs`, `semantic.rs`, `hir.rs`, `module_graph/diagnostics.rs`, `external.rs`, `compilation.rs`, `configuration.rs`, `class_files.rs`), `crates/vlie-gold/src/diag.rs`, `crates/vlie-lsp/src/diagnostics.rs` |
 
 The unified `Diagnostic` type, static descriptor table, range trimming,
 Java positioning rules, desugared-construct range resolution,
@@ -239,7 +239,8 @@ Additional metadata is derived statically in
   `Counterpart::VlieOnly` diagnostics, and declared suppression names
   and tool forms via `SuppressionIndex` (`REQ-7140`). Kotlin `@Suppress`
   also matches names in `Counterpart::Kotlinc` ignoring ASCII case
-  through `suppressed_by_kotlinc_or_code` (`REQ-3427`), `"all"` for
+  through `suppressed_by_kotlinc_or_code` (`REQ-3427`), kotlinc's
+  severity names `"warnings"` and `"infos"` in lower case, `"all"` for
   configurable `Counterpart::VlieOnly` diagnostics, and declared
   suppression names and tool forms case-sensitively. For a diagnostic
   not configurable at `base`, `suppressed_by_kotlinc_or_code` matches
@@ -342,8 +343,9 @@ Default-level coverage across the descriptor table, which
 A diagnostic's range starts at the first character of a significant
 token and ends at the last character of one, never inside whitespace or
 a comment (REQ-3419). The CST retains its leading-trivia attachment, and
-`all_diagnostics` runs `trim_ranges` (`crates/vlie-analysis/src/lib.rs`)
-using `vlie_parser::positioning::significant_range` against the file's
+`all_diagnostics` runs `trim_ranges`
+(`crates/vlie-analysis/src/composition.rs`) using
+`vlie_parser::positioning::significant_range` against the file's
 memoized `full_cst`:
 
 - Leading and trailing trivia are trimmed from every diagnostic range
@@ -396,7 +398,7 @@ call, or the block around a Kotlin `when` that declares its subject),
 use emptiness to detect synthetic expressions. Diagnostic emitters
 instead call `InferenceContext::expr_diagnostic_range`
 (`crates/vlie-infer/src/context.rs`), which checks `expr_range`, falls
-back to `BodySourceMap::report_sites`
+back to `BodySourceMap::report_site`
 (`crates/vlie-hir/src/source_map.rs`), and then walks `Call` and
 `FieldAccess` receiver chains and `LocalRef` -> `binding_range` so every
 diagnostic highlights real, actionable source text rather than an

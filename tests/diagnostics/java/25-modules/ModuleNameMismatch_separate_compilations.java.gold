@@ -1,0 +1,14 @@
+## Source
+//! test-modules: :b
+//! tests: J25036 separate-compilations
+//! verdict: javac 27.0.1.1 reject h=24de175edd83da95 compiler.err.module.name.mismatch@9:8
+// ===== file: a/module-info.java =====
+// MODULE: :a ->
+module a {}
+// ===== file: b/module-info.java =====
+// MODULE: :b ->
+module a {} //~ J25006 directory-name-differs
+
+## Diagnostics
+  (count: 1)
+J25006    ModuleNameMismatch                   Module name 'a' does not match the expected name 'b' derived from its location. Rename the module declaration to match its directory.  9:8..9:9      "a"

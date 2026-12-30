@@ -731,9 +731,11 @@ pub(crate) fn load_until(
 fn has_cached_item_tree(db: &VlieDatabase, file: vlie_salsa::SourceFile) -> bool {
     let hash = file.content_hash(db);
     let language = file.language(db);
+    let module_info = language == vlie_common::Language::Java
+        && vlie_common::is_java_module_info_path(file.path(db));
     file.shared(db)
         .and_then(|shared| shared.matching(hash, language).cloned())
-        .is_some_and(|artifacts| artifacts.item_tree().is_some())
+        .is_some_and(|artifacts| artifacts.item_tree(module_info).is_some())
 }
 
 /// Whether an unwind is how a cancelled call leaves its work.

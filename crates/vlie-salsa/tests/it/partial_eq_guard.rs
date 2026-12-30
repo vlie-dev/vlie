@@ -54,10 +54,11 @@ const REVIEWED: &[(&str, &str)] = &[
     ),
     (
         "Persisted",
-        "holds a type-erased `Arc<dyn Any>` item tree read from the store, so \
-         structural comparison is not derivable; compares the content hash \
-         plus `Arc::ptr_eq`, which is sound (same allocation implies same \
-         value) and errs toward re-running when the store is read again",
+        "holds a type-erased `Arc<dyn PersistedReader>` store reader, so \
+         structural comparison is not derivable; compares the content hash, \
+         table mask, and `Arc::ptr_eq`, which is sound (same allocation \
+         implies same reader) and errs toward re-running when the store is \
+         attached again",
     ),
     (
         "SharedContent",

@@ -6,7 +6,7 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use rustc_hash::FxHashSet;
+use rustc_hash::{FxHashMap, FxHashSet};
 use serde::{Deserialize, Serialize};
 
 #[cfg(test)]
@@ -16,6 +16,17 @@ use super::model_file::{
 };
 #[cfg(test)]
 use super::options::SyncError;
+
+/// The names of the entries of `dir`, in order.
+#[cfg(test)]
+fn files_in(dir: &Path) -> Vec<String> {
+    let mut names: Vec<String> = std::fs::read_dir(dir)
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+        .collect();
+    names.sort();
+    names
+}
 
 fn default_scope() -> String {
     "compile".into()
@@ -251,27 +262,50 @@ impl ProjectConfig {
 /// Whether `text` matches `pattern`, where `*` matches any run of characters,
 /// including none, and every other character matches itself.
 fn glob_matches(pattern: &str, text: &str) -> bool {
-    let (p, t): (Vec<char>, Vec<char>) = (pattern.chars().collect(), text.chars().collect());
-    let (mut pi, mut ti) = (0, 0);
-    // The last `*` seen and the text position it was tried at, so a failed
-    // match backs up and lets that star swallow one more character.
-    let mut star: Option<(usize, usize)> = None;
-    while ti < t.len() {
-        if pi < p.len() && p[pi] == '*' {
-            star = Some((pi, ti));
-            pi += 1;
-        } else if pi < p.len() && p[pi] == t[ti] {
-            pi += 1;
-            ti += 1;
-        } else if let Some((sp, st)) = star {
-            pi = sp + 1;
-            ti = st + 1;
-            star = Some((sp, st + 1));
-        } else {
-            return false;
+    let pattern: Vec<char> = pattern.chars().collect();
+    let text: Vec<char> = text.chars().collect();
+    wildcard_matches(&pattern, &text, |p| *p == '*', |p, c| p == c)
+}
+
+/// Whether the whole of `text` matches `pattern`, where an element `is_run`
+/// accepts stands for any run of elements, including none, and any other
+/// one takes a single element that `matches` it.
+///
+/// A mismatch only makes the last run take one more element, because a match
+/// of what stands before that run never has to move. The match so takes at
+/// most `pattern.len() * text.len()` steps and no recursion, whatever the
+/// pattern a build file or a hand-edited model holds.
+fn wildcard_matches<P, T>(
+    pattern: &[P],
+    text: &[T],
+    is_run: impl Fn(&P) -> bool,
+    matches: impl Fn(&P, &T) -> bool,
+) -> bool {
+    let (mut at_pattern, mut at_text) = (0, 0);
+    // Where the pattern goes on after the last run, and the first element
+    // that run doesn't take.
+    let mut last_run: Option<(usize, usize)> = None;
+    while let Some(element) = text.get(at_text) {
+        match pattern.get(at_pattern) {
+            Some(part) if is_run(part) => {
+                at_pattern += 1;
+                last_run = Some((at_pattern, at_text));
+            }
+            Some(part) if matches(part, element) => {
+                at_pattern += 1;
+                at_text += 1;
+            }
+            _ => {
+                let Some((after_run, taken)) = last_run else {
+                    return false;
+                };
+                last_run = Some((after_run, taken + 1));
+                at_pattern = after_run;
+                at_text = taken + 1;
+            }
         }
     }
-    p[pi..].iter().all(|&c| c == '*')
+    pattern.iter().skip(at_pattern).all(is_run)
 }
 
 #[cfg(test)]
@@ -288,6 +322,38 @@ mod working_set_tests {
         assert!(glob_matches("*", ""));
     }
 
+    /// A pattern with many runs that almost matches ends at once: a build
+    /// file or a hand-edited model can hold any pattern.
+    #[test]
+    fn a_pattern_with_many_runs_ends_at_once() {
+        let started = std::time::Instant::now();
+        let stars = "*a".repeat(40) + "b";
+        let text = "a".repeat(200);
+        assert!(!glob_matches(&stars, &text));
+        assert!(!excluded_by(std::slice::from_ref(&stars), Path::new(&text)));
+        let deep = "**/a/".repeat(40) + "b";
+        let path: PathBuf = std::iter::repeat_n("a", 200).collect();
+        assert!(!excluded_by(std::slice::from_ref(&deep), &path));
+        assert!(excluded_by(&[deep], &path.join("b")));
+        assert!(started.elapsed() < std::time::Duration::from_secs(10));
+    }
+
+    /// REQ-9903: a run gives back what it took too much of, within one
+    /// segment and across directories.
+    #[test]
+    fn a_run_takes_as_much_as_the_rest_of_the_pattern_leaves() {
+        let matches =
+            |pattern: &str, path: &str| excluded_by(&[pattern.to_owned()], Path::new(path));
+        assert!(matches("**/gen/**/A?.java", "gen/x/gen/y/z/AB.java"));
+        assert!(matches("**/gen/A.java", "gen/gen/A.java"));
+        assert!(matches("a/**", "a"));
+        assert!(matches("*Test*.java", "MyTestTests.java"));
+        assert!(!matches("**/gen/A.java", "gen/x/A.java"));
+        assert!(!matches("A?.java", "A.java"));
+        assert!(!matches("a/*/b", "a/b"));
+        assert!(!matches("a/b", "a/b/c"));
+    }
+
     #[test]
     fn a_resync_keeps_the_working_set_on_disk() {
         let dir = tempfile::TempDir::new().unwrap();
@@ -300,6 +366,115 @@ mod working_set_tests {
         write_project_config(dir.path(), &config).unwrap();
         let loaded = load_project_config(dir.path()).unwrap().unwrap();
         assert_eq!(loaded.working_set, [":core"]);
+    }
+
+    /// REQ-9907: a working set outlives a model that breaks a rule, which a
+    /// sync replaces: neither its write nor a resync's removal loses it.
+    #[test]
+    fn a_working_set_outlives_a_model_that_breaks_a_rule() {
+        let broken = r#"{"version": 4, "working_set": [":core"], "modules": [
+            {"id": ":core", "source_roots": []}, {"id": ":core", "source_roots": []}]}"#;
+        let dir = tempfile::TempDir::new().unwrap();
+        let path = dir.path().join(PROJECT_CONFIG_PATH);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, broken).unwrap();
+        assert!(load_project_config(dir.path()).is_err());
+
+        let synced: ProjectConfig =
+            serde_json::from_str(r#"{"version": 4, "modules": []}"#).unwrap();
+        let written = write_synced(dir.path(), synced).unwrap();
+        assert_eq!(written.working_set, [":core"]);
+
+        std::fs::write(&path, broken).unwrap();
+        assert_eq!(discard_project_config(dir.path()).unwrap(), [":core"]);
+        assert!(!path.exists());
+    }
+
+    /// A model that can't be written says which file and why.
+    #[test]
+    fn a_failed_write_names_the_model() {
+        let dir = tempfile::TempDir::new().unwrap();
+        std::fs::write(dir.path().join(".vlie"), "").unwrap();
+        let model: ProjectConfig =
+            serde_json::from_str(r#"{"version": 4, "modules": []}"#).unwrap();
+        let error = write_project_config(dir.path(), &model).unwrap_err();
+        assert!(matches!(error, SyncError::IoError(_)), "{error:?}");
+        let expected = dir.path().join(PROJECT_CONFIG_PATH);
+        assert!(
+            error.to_string().contains(&expected.display().to_string()),
+            "{error}"
+        );
+    }
+
+    /// A model that fails to replace the one on disk leaves no staging file.
+    #[test]
+    fn a_model_that_cannot_be_renamed_leaves_no_staging_file() {
+        let dir = tempfile::TempDir::new().unwrap();
+        std::fs::create_dir_all(dir.path().join(PROJECT_CONFIG_PATH).join("blocks")).unwrap();
+        let model: ProjectConfig =
+            serde_json::from_str(r#"{"version": 4, "modules": []}"#).unwrap();
+        assert!(write_project_config(dir.path(), &model).is_err());
+        assert_eq!(files_in(&dir.path().join(".vlie")), ["project.json"]);
+    }
+
+    /// REQ-1127: a module directory outside the workspace is refused, by the
+    /// write and by the loader; the oracle's absolute ones stay.
+    #[test]
+    fn a_module_directory_may_not_climb_out_of_the_workspace() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let model = |path: &str| -> ProjectConfig {
+            serde_json::from_value(serde_json::json!({
+                "version": 4,
+                "modules": [{"id": ":lib", "path": path, "source_roots": []}]
+            }))
+            .unwrap()
+        };
+        let result = write_project_config(dir.path(), &model("../lib"));
+        let Err(SyncError::InvalidModel(violation)) = result else {
+            panic!("a module outside the workspace was written: {result:?}");
+        };
+        assert_eq!(violation.rule, "invalid module directory");
+        assert_eq!(violation.module.as_deref(), Some(":lib"));
+        for path in ["", ".", "lib", "/abs/lib"] {
+            write_project_config(dir.path(), &model(path)).unwrap();
+        }
+        std::fs::write(
+            dir.path().join(PROJECT_CONFIG_PATH),
+            serde_json::to_string(&model("a/../../lib")).unwrap(),
+        )
+        .unwrap();
+        let error = load_project_config(dir.path()).unwrap_err().to_string();
+        assert!(error.contains("`a/../../lib`"), "{error}");
+    }
+
+    /// A relative archive path of a model is read from the workspace, not
+    /// from the directory the process runs in.
+    #[test]
+    fn a_relative_archive_path_starts_at_the_workspace() {
+        let dir = tempfile::TempDir::new().unwrap();
+        std::fs::create_dir_all(dir.path().join(".vlie")).unwrap();
+        std::fs::write(
+            dir.path().join(PROJECT_CONFIG_PATH),
+            r#"{"version": 4,
+              "jar_pool": [{"id": "a", "group": "g", "artifact": "a", "version": "1",
+                "path": "libs/a.jar", "source_path": "libs/a-sources.jar"},
+                {"id": "b", "group": "g", "artifact": "b", "version": "1", "path": "/m2/b.jar"}],
+              "modules": [{"id": ":app", "source_roots": [], "compilations": [
+                {"name": "main", "source_roots": [], "scopes": [], "java_output": "out/main"}]}]}"#,
+        )
+        .unwrap();
+        let model = load_project_config(dir.path()).unwrap().unwrap();
+        let at_root = |path: &str| dir.path().join(path).to_string_lossy().into_owned();
+        assert_eq!(model.jar_pool[0].path, at_root("libs/a.jar"));
+        assert_eq!(
+            model.jar_pool[0].source_path,
+            Some(at_root("libs/a-sources.jar"))
+        );
+        assert_eq!(model.jar_pool[1].path, "/m2/b.jar");
+        assert_eq!(
+            model.modules[0].compilations[0].java_output,
+            Some(at_root("out/main"))
+        );
     }
 
     /// A model the loader rejects is never written: the write fails naming
@@ -334,11 +509,7 @@ mod working_set_tests {
             std::fs::read(dir.path().join(PROJECT_CONFIG_PATH)).unwrap(),
             before
         );
-        let leftovers: Vec<_> = std::fs::read_dir(dir.path().join(".vlie"))
-            .unwrap()
-            .map(|e| e.unwrap().file_name())
-            .collect();
-        assert_eq!(leftovers, ["project.json"]);
+        assert_eq!(files_in(&dir.path().join(".vlie")), ["project.json"]);
     }
 
     /// A Kotlin variant record that names no `group:name` library is refused
@@ -632,7 +803,8 @@ pub struct CompilationConfig {
     /// [`DependencyConfig::scope`] and [`DependencyRef::scope`] spell them.
     pub scopes: Vec<String>,
     /// The names of the same module's compilations it depends on, as `test`
-    /// depends on `main`.
+    /// depends on `main`. These are source visibility edges, which may be
+    /// mutual for mixed-language compilations.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub depends_on: Vec<String>,
     /// The ABI and platform library set of this compilation.
@@ -866,60 +1038,20 @@ impl ModuleConfig {
                 .filter(|s| s.as_str() != TEST_SCOPE)
                 .cloned()
                 .collect(),
-            depends_on: Vec::new(),
-            target_platform: Default::default(),
-            friend_module_compilations: Vec::new(),
-            friend_compilations: Vec::new(),
-            kmp_depends_on: Vec::new(),
-            kmp_variants: None,
-            kmp_metadata_visibility: None,
-            kmp_default_source_set: false,
-            kotlin_compiler_args: None,
-            java_release: None,
-            java_source: None,
-            java_compiler_args: None,
-            java_compiler_command_line: false,
-            java_home: None,
-            java_output: None,
-            other_outputs: Vec::new(),
-            classpath: Vec::new(),
-            source_filter: None,
-            classpath_incomplete: false,
-            generated_sources_incomplete: false,
+            ..CompilationConfig::default()
         };
-        let has_main = !main.source_roots.is_empty();
+        let read_main = if main.source_roots.is_empty() {
+            Vec::new()
+        } else {
+            vec![main.name.clone()]
+        };
         let test = CompilationConfig {
-            kmp_variants: None,
-            kmp_metadata_visibility: None,
-            kmp_default_source_set: false,
             name: "test".into(),
             source_roots: roots(true),
             scopes,
-            target_platform: Default::default(),
-            friend_module_compilations: Vec::new(),
-            friend_compilations: if has_main {
-                vec!["main".into()]
-            } else {
-                Vec::new()
-            },
-            kmp_depends_on: Vec::new(),
-            kotlin_compiler_args: None,
-            depends_on: if has_main {
-                vec!["main".into()]
-            } else {
-                Vec::new()
-            },
-            java_release: None,
-            java_source: None,
-            java_compiler_args: None,
-            java_compiler_command_line: false,
-            java_home: None,
-            java_output: None,
-            other_outputs: Vec::new(),
-            classpath: Vec::new(),
-            source_filter: None,
-            classpath_incomplete: false,
-            generated_sources_incomplete: false,
+            depends_on: read_main.clone(),
+            friend_compilations: read_main,
+            ..CompilationConfig::default()
         };
         [main, test]
             .into_iter()
@@ -985,40 +1117,53 @@ impl ModuleConfig {
         config: &ProjectConfig,
         compilation: &CompilationConfig,
     ) -> Vec<PathBuf> {
-        let compilation_of = |module: &str, name: &str| -> Option<CompilationConfig> {
-            let module = config.modules.iter().find(|m| m.id == module)?;
-            module
-                .effective_compilations()
-                .into_iter()
-                .find(|c| c.name == name)
-        };
-        let mut read: Vec<CompilationConfig> = vec![compilation.clone()];
+        // Only a compilation the sync names has other outputs, and few do.
+        let producers: FxHashMap<(&str, &str), &CompilationConfig> = config
+            .modules
+            .iter()
+            .flat_map(|module| {
+                module
+                    .compilations
+                    .iter()
+                    .filter(|c| c.other_outputs.iter().any(|o| !o.analyzed_from_source()))
+                    .map(move |c| ((module.id.as_str(), c.name.as_str()), c))
+            })
+            .collect();
+        if producers.is_empty() && compilation.other_outputs.is_empty() {
+            return Vec::new();
+        }
+        let mut read: Vec<&CompilationConfig> = vec![compilation];
         if compilation.classpath.is_empty() {
             read.extend(
                 compilation
                     .depends_on
                     .iter()
-                    .filter_map(|name| compilation_of(&self.id, name)),
+                    .filter_map(|name| producers.get(&(self.id.as_str(), name.as_str())).copied()),
             );
             read.extend(
                 self.module_deps
                     .iter()
                     .filter(|d| compilation.scopes.contains(&d.scope))
                     .filter_map(|d| {
-                        compilation_of(&d.id, d.compilation.as_deref().unwrap_or("main"))
+                        let name = d.compilation.as_deref().unwrap_or("main");
+                        producers.get(&(d.id.as_str(), name)).copied()
                     }),
             );
         } else {
-            read.extend(compilation.classpath.iter().filter_map(|item| match item {
-                ClasspathItem::Compilation {
-                    module,
-                    compilation,
-                } => compilation_of(module, compilation),
-                ClasspathItem::Archive { .. } => None,
+            read.extend(compilation.classpath.iter().filter_map(|item| {
+                match item {
+                    ClasspathItem::Compilation {
+                        module,
+                        compilation,
+                    } => producers
+                        .get(&(module.as_str(), compilation.as_str()))
+                        .copied(),
+                    ClasspathItem::Archive { .. } => None,
+                }
             }));
         }
         let mut out: Vec<PathBuf> = Vec::new();
-        for output in read.iter().flat_map(|c| &c.other_outputs) {
+        for output in read.into_iter().flat_map(|c| &c.other_outputs) {
             let path = PathBuf::from(&output.path);
             if !output.analyzed_from_source() && !out.contains(&path) {
                 out.push(path);
@@ -1160,34 +1305,19 @@ fn ant_pattern_matches(pattern: &str, segments: &[String]) -> bool {
         pattern.push_str("**");
     }
     let parts: Vec<&str> = pattern.split('/').filter(|p| !p.is_empty()).collect();
-    match_segments(&parts, segments)
-}
-
-fn match_segments(parts: &[&str], segments: &[String]) -> bool {
-    match parts.split_first() {
-        None => segments.is_empty(),
-        Some((&"**", rest)) => {
-            (0..=segments.len()).any(|skip| match_segments(rest, &segments[skip..]))
-        }
-        Some((part, rest)) => segments.split_first().is_some_and(|(segment, tail)| {
-            match_segment(part, segment) && match_segments(rest, tail)
-        }),
-    }
+    wildcard_matches(
+        &parts,
+        segments,
+        |part| *part == "**",
+        |part, segment| segment_matches(part, segment),
+    )
 }
 
 /// Whether one pattern segment, with `*` and `?`, matches one path segment.
-fn match_segment(part: &str, segment: &str) -> bool {
+fn segment_matches(part: &str, segment: &str) -> bool {
     let part: Vec<char> = part.chars().collect();
     let segment: Vec<char> = segment.chars().collect();
-    fn go(p: &[char], s: &[char]) -> bool {
-        match p.split_first() {
-            None => s.is_empty(),
-            Some(('*', rest)) => (0..=s.len()).any(|skip| go(rest, &s[skip..])),
-            Some(('?', rest)) => !s.is_empty() && go(rest, &s[1..]),
-            Some((c, rest)) => s.first() == Some(c) && go(rest, &s[1..]),
-        }
-    }
-    go(&part, &segment)
+    wildcard_matches(&part, &segment, |p| *p == '*', |p, c| *p == '?' || p == c)
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -1814,7 +1944,7 @@ mod tests {
         write_project_config(dir.path(), &config).unwrap();
         let loaded = load_project_config(dir.path()).unwrap().unwrap();
         assert_eq!(loaded.synced_at.as_deref(), Some("now"));
-        assert!(!dir.path().join(".vlie/project.json.tmp").exists());
+        assert_eq!(files_in(&dir.path().join(".vlie")), ["project.json"]);
     }
 
     fn root(path: &str, kind: &str) -> SourceRootConfig {
@@ -2039,6 +2169,41 @@ mod tests {
         assert_eq!(
             app.compilation_archives(&config, &compilation(1, "main")),
             [PathBuf::from("/r/b.jar"), PathBuf::from("/r/a.jar")]
+        );
+    }
+
+    /// REQ-9993: a module without named compilations reads the classes of the
+    /// modules its edges name, for the scopes a compilation takes.
+    #[test]
+    fn a_derived_compilation_reads_unanalyzed_classes_through_its_module_edges() {
+        let config: ProjectConfig = serde_json::from_str(
+            r#"{"version": 4, "modules": [
+                {"id": ":groovy", "source_roots": [], "compilations": [
+                  {"name": "main", "source_roots": [], "scopes": [],
+                   "other_outputs": [{"compiler": "groovyc", "path": "/o/groovy/main"}]},
+                  {"name": "testFixtures", "source_roots": [], "scopes": [],
+                   "other_outputs": [{"compiler": "groovyc", "path": "/o/groovy/fixtures"}]}]},
+                {"id": ":app",
+                 "source_roots": [{"path": "app/src", "kind": "source", "language": "java"},
+                                  {"path": "app/test", "kind": "test", "language": "java"}],
+                 "module_deps": [{"id": ":groovy"},
+                   {"id": ":groovy", "scope": "test", "compilation": "testFixtures"}]}]}"#,
+        )
+        .unwrap();
+        let app = &config.modules[1];
+        let read: Vec<_> = app
+            .effective_compilations()
+            .iter()
+            .map(|c| (c.name.clone(), app.unanalyzed_outputs(&config, c)))
+            .collect();
+        let main = PathBuf::from("/o/groovy/main");
+        let fixtures = PathBuf::from("/o/groovy/fixtures");
+        assert_eq!(
+            read,
+            [
+                ("main".to_owned(), vec![main.clone()]),
+                ("test".to_owned(), vec![main, fixtures]),
+            ]
         );
     }
 
