@@ -38,19 +38,19 @@ RecursionInInline at the call.
   tests/diagnostics/kotlin/11-call-application/CompilerExtensionReceiversReflectiveInvocation.kt,
   tests/diagnostics/kotlin/11-call-application/CompilerExtensionReceiversRegistration.kt,
   tests/diagnostics/kotlin/11-call-application/ContextAnonymousFunctionValue.kt,
-  tests/diagnostics/kotlin/11-call-application/GenericCompanionCallOverloadedReferenceIsClean.kt,
   tests/diagnostics/kotlin/11-call-application/InapplicableCandidate_factory-function-takes-leading-vararg.kt,
   tests/diagnostics/kotlin/11-call-application/InapplicableCandidate_factory-function-takes-trailing-lambda.kt,
   tests/diagnostics/kotlin/11-call-application/InapplicableCandidate_implicit-receiver-function-value-errors.kt,
   tests/diagnostics/kotlin/11-call-application/InapplicableCandidate_trailing-lambda-after-arguments.kt,
-  tests/diagnostics/kotlin/11-call-application/InheritedInvokeOfImplicitFactoryResult.kt,
   tests/diagnostics/kotlin/11-call-application/InvalidArgumentCount_constructor-beside-factory-function.kt,
   tests/diagnostics/kotlin/11-call-application/InvalidArgumentCount_constructor-too-many-args.kt,
   tests/diagnostics/kotlin/11-call-application/InvalidArgumentCount_factory-function-beside-interface-arity.kt,
   tests/diagnostics/kotlin/11-call-application/InvalidArgumentCount_function-value-invoke-over-unfit-extension.kt,
+  tests/diagnostics/kotlin/11-call-application/InvalidArgumentCount_generic-companion-call-overloaded-reference.kt,
   tests/diagnostics/kotlin/11-call-application/InvalidArgumentCount_hidden-receiver-property-getter-near-miss.kt,
   tests/diagnostics/kotlin/11-call-application/InvalidArgumentCount_hidden-receiver-property-getter-sibling-near-miss.kt,
   tests/diagnostics/kotlin/11-call-application/InvalidArgumentCount_inherited-default-override.kt,
+  tests/diagnostics/kotlin/11-call-application/InvalidArgumentCount_inherited-invoke-of-implicit-factory-result.kt,
   tests/diagnostics/kotlin/11-call-application/InvalidArgumentCount_missing-required-after-default.kt,
   tests/diagnostics/kotlin/11-call-application/InvalidArgumentCount_package-qualified-constructor-beside-function.kt,
   tests/diagnostics/kotlin/11-call-application/InvalidArgumentCount_unclosed-list-too-few.kt,
@@ -100,18 +100,19 @@ the functions' parameters alone.
   tests/diagnostics/kotlin/11-call-application/CompilerExtensionReceiversIr.kt,
   tests/diagnostics/kotlin/11-call-application/CompilerExtensionReceiversPhases.kt,
   tests/diagnostics/kotlin/11-call-application/ContravariantReceiverBoundedByTypeParameterIsClean.kt,
-  tests/diagnostics/kotlin/11-call-application/GenericCallbackLabeledReturn.kt,
   tests/diagnostics/kotlin/11-call-application/InapplicableCandidate_bound-object-reference-predicate.kt,
   tests/pipeline/kotlin/01-expressions/expr_multiline_type_arguments.kt,
   tests/diagnostics/kotlin/11-call-application/InapplicableCandidate_byte-literal-out-of-range.kt,
   tests/diagnostics/kotlin/11-call-application/InapplicableCandidate_callable-ref-arity-mismatch.kt,
   tests/diagnostics/kotlin/11-call-application/InapplicableCandidate_callable-ref-recovery.kt,
+  tests/diagnostics/kotlin/11-call-application/InapplicableCandidate_explicit-member-type-argument-mismatch.kt,
   tests/diagnostics/kotlin/11-call-application/InapplicableCandidate_explicit-receiver.kt,
   tests/diagnostics/kotlin/11-call-application/InapplicableCandidate_extension-invoke-of-a-function-value.kt,
   tests/diagnostics/kotlin/11-call-application/InapplicableCandidate_generic-call-callable-ref-joint-output-solve.kt,
   tests/diagnostics/kotlin/11-call-application/InapplicableCandidate_generic-call-extension-bound-callable-ref.kt,
   tests/diagnostics/kotlin/11-call-application/InapplicableCandidate_generic-call-inapplicable-overloaded-callable-ref.kt,
   tests/diagnostics/kotlin/11-call-application/InapplicableCandidate_generic-call-overloaded-bound-callable-ref.kt,
+  tests/diagnostics/kotlin/11-call-application/InapplicableCandidate_generic-callback-labeled-return.kt,
   tests/diagnostics/kotlin/11-call-application/InapplicableCandidate_implicit-receiver-function-value-errors.kt,
   tests/diagnostics/kotlin/11-call-application/InapplicableCandidate_integer-literal-takes-integral-parameter-type.kt,
   tests/diagnostics/kotlin/11-call-application/InapplicableCandidate_java-generic-member-platform-arguments.kt,
@@ -128,6 +129,7 @@ the functions' parameters alone.
   tests/diagnostics/kotlin/11-call-application/InapplicableCandidate_wrong-type-named-after-default.kt,
   tests/diagnostics/kotlin/11-call-application/InvalidArgumentCount_constructor-too-many-args.kt,
   tests/diagnostics/kotlin/11-call-application/InvalidArgumentCount_default-call-with-unknown-initializer.kt,
+  tests/diagnostics/kotlin/11-call-application/InvalidArgumentCount_explicit-type-argument-recovery-and-mapping.kt,
   tests/diagnostics/kotlin/11-call-application/InvalidArgumentCount_generic-library-call-with-one-arity-match.kt,
   tests/diagnostics/kotlin/11-call-application/InvalidArgumentCount_source-overloads-with-defaults-are.kt,
   tests/diagnostics/kotlin/11-call-application/InvalidArgumentCount_stdlib-replace-char-default.kt,
@@ -151,15 +153,17 @@ the functions' parameters alone.
 When no candidate of a scope-resolved Kotlin call passes applicability
 on the mapped argument types, type inference MUST report K11003
 InapplicableCandidate if a non-generic candidate, multiple generic
-candidates, or a single classpath generic candidate receiving a
-judgeable callable-reference argument accepts the call's argument
-mapping, or when an overloaded callable reference with complete known
-candidates fits no overload of a concrete expected callable type. If
-just one source generic candidate accepts the call's argument mapping,
-generic inference owns constraint diagnostics. A scope-resolved Kotlin
-candidate whose supplied arguments map to its value parameters MUST
-remain eligible when all unbound parameters are defaulted (including
-inherited defaults on overrides) or empty varargs.
+candidates, a generic candidate with resolved explicit type arguments
+matching its type-parameter count, or a single classpath generic
+candidate receiving a judgeable callable-reference argument accepts the
+call's argument mapping, or when an overloaded callable reference with
+complete known candidates fits no overload of a concrete expected
+callable type. If just one source generic candidate needs inference and
+accepts the call's argument mapping, generic inference owns constraint
+diagnostics. A scope-resolved Kotlin candidate whose supplied arguments
+map to its value parameters MUST remain eligible when all unbound
+parameters are defaulted (including inherited defaults on overrides) or
+empty varargs.
 
 ## REQ-6104
 

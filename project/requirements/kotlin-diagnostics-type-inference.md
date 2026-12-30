@@ -13,7 +13,6 @@ revised: 2026-12-29
 - revised: 2026-12-24
 - verification: behavioural
 - tests: [crates/vlie-infer/src/lib.rs,
-  tests/diagnostics/kotlin/10-type-inference/ImplicitResultOverloadedFunctionReceivers.kt,
   tests/diagnostics/kotlin/10-type-inference/NoInformationForTypeParameter_scalar-operands-take-extension-operators.kt,
   tests/diagnostics/kotlin/10-type-inference/NoInformationForTypeParameter_targeted-generic-overload-probe.kt,
   tests/diagnostics/kotlin/10-type-inference/NoInformationForTypeParameter_values-are-called-through-their-invoke.kt,
@@ -32,6 +31,7 @@ revised: 2026-12-29
   tests/diagnostics/kotlin/10-type-inference/RecursionInImplicitTypes_extension-receiver.kt,
   tests/diagnostics/kotlin/10-type-inference/RecursionInImplicitTypes_generic-self-recursion.kt,
   tests/diagnostics/kotlin/10-type-inference/RecursionInImplicitTypes_implicit-property-written-getter.kt,
+  tests/diagnostics/kotlin/10-type-inference/RecursionInImplicitTypes_implicit-result-overloaded-function-receivers.kt,
   tests/diagnostics/kotlin/10-type-inference/RecursionInImplicitTypes_indirect-recursion-edit-declaring-one-return-type-breaks-the-cycle.kt,
   tests/diagnostics/kotlin/10-type-inference/RecursionInImplicitTypes_indirect-recursion-indirect-recursive-implicit-returns-are-flagged.kt,
   tests/diagnostics/kotlin/10-type-inference/RecursionInImplicitTypes_indirect-recursion.kt,
@@ -106,7 +106,10 @@ ImplicitNothingType.
   tests/diagnostics/kotlin/10-type-inference/NoInformationForTypeParameter_builder-inference-multi-lambda-004.kt,
   tests/diagnostics/kotlin/10-type-inference/NoInformationForTypeParameter_builder-inference-multi-lambda.kt,
   tests/diagnostics/kotlin/10-type-inference/NoInformationForTypeParameter_builder-inference-stub-receiver-escapes-002.kt,
+  tests/diagnostics/kotlin/10-type-inference/NoInformationForTypeParameter_discarded-builder-call-informed.kt,
+  tests/diagnostics/kotlin/10-type-inference/NoInformationForTypeParameter_discarded-unconstrained-builder-call.kt,
   tests/diagnostics/kotlin/10-type-inference/NoInformationForTypeParameter_explicit-call-type-arguments-are.kt,
+  tests/diagnostics/kotlin/10-type-inference/NoInformationForTypeParameter_generic-factory-nested-lambda-targets.kt,
   tests/diagnostics/kotlin/10-type-inference/NoInformationForTypeParameter_generic-source-extension-receiver-informs.kt,
   tests/diagnostics/kotlin/10-type-inference/NoInformationForTypeParameter_inference-cause-no-information.kt,
   tests/diagnostics/kotlin/10-type-inference/NoInformationForTypeParameter_multiple-builder-lambdas-builder-inference-multi-lambda-003.kt,
@@ -115,6 +118,7 @@ ImplicitNothingType.
   tests/diagnostics/kotlin/10-type-inference/NoInformationForTypeParameter_nested-partial-call-beside-lambda.kt,
   tests/diagnostics/kotlin/10-type-inference/NoInformationForTypeParameter_nested-partial-call-expected-type.kt,
   tests/diagnostics/kotlin/10-type-inference/NoInformationForTypeParameter_null-argument-informs-type-parameter.kt,
+  tests/diagnostics/kotlin/10-type-inference/NoInformationForTypeParameter_ordinary-lambda-receiver-unconstrained.kt,
   tests/diagnostics/kotlin/10-type-inference/NoInformationForTypeParameter_nullable-any-bound-has-no-information.kt,
   tests/diagnostics/kotlin/10-type-inference/NoInformationForTypeParameter_postponed-atom-failed-suspension.kt,
   tests/diagnostics/kotlin/10-type-inference/NoInformationForTypeParameter_postponed-atom-partial-instantiation.kt,
@@ -145,7 +149,6 @@ ImplicitNothingType.
   tests/diagnostics/kotlin/10-type-inference/CannotInferParameterType_trailing-lambda-after-arguments-infers-return-type.kt,
   tests/diagnostics/kotlin/10-type-inference/GenericConstructorInfersClassTypeArgsIsClean.kt,
   tests/diagnostics/kotlin/10-type-inference/GenericConstructorUnconstrainedTypeArgFires.kt,
-  tests/diagnostics/kotlin/10-type-inference/GenericFactoryNestedLambdaTargets.kt,
   tests/diagnostics/kotlin/10-type-inference/CannotInferParameterType_mapped-overloaded-trailing-lambda.kt,
   tests/diagnostics/kotlin/10-type-inference/BranchArgumentsElvisLabeledLazyAndGenericCastIsClean.kt,
   tests/diagnostics/kotlin/10-type-inference/BuilderCallsBoundTypeVariable.kt,
@@ -194,8 +197,8 @@ MUST NOT supply that information.
   tests/diagnostics/kotlin/10-type-inference/IncompatibleInferenceBounds_cyclic-sibling-bounds-fork.kt,
   tests/diagnostics/kotlin/10-type-inference/IncompatibleInferenceBounds_consistent-invariant-arguments.kt,
   tests/diagnostics/kotlin/10-type-inference/IncompatibleInferenceBounds_chained-bounds-contradiction.kt,
+  tests/diagnostics/kotlin/10-type-inference/IncompatibleInferenceBounds_consistent-bounds-across-mapped-calls.kt,
   tests/diagnostics/kotlin/10-type-inference/IncompatibleInferenceBounds_chained-bounds-consistent.kt,
-  tests/diagnostics/kotlin/10-type-inference/ConsistentBoundsAcrossMappedCalls.kt,
   tests/diagnostics/kotlin/10-type-inference/ForkhandlesReceiverInferenceBounds.kt,
   tests/diagnostics/kotlin/10-type-inference/ForkhandlesReceiverInferenceOverloadedInfix.kt,
   crates/vlie-infer/src/walk/tests.rs]
@@ -255,7 +258,7 @@ parameter.
   tests/diagnostics/kotlin/10-type-inference/CannotInferParameterType_untyped-member-lambda.kt,
   tests/diagnostics/kotlin/10-type-inference/CannotInferParameterType_kotlin-callback-competing-any.kt,
   tests/diagnostics/kotlin/10-type-inference/CannotInferParameterType_java-sam-competing-object-overloads.kt,
-  tests/diagnostics/kotlin/10-type-inference/GenericFactoryNestedLambdaTargets.kt,
+  tests/diagnostics/kotlin/10-type-inference/NoInformationForTypeParameter_generic-factory-nested-lambda-targets.kt,
   tests/diagnostics/kotlin/10-type-inference/CannotInferParameterType_untyped-multiple-lambda-parameters.kt]
 
 When a Kotlin lambda parameter has no declared type, neither the lambda

@@ -1,3 +1,4 @@
+//! verdict: kotlinc 2.4.20 accept h=1accb5d30643b1ef
 //! expect: none
 //! tests: K09015 factory-object-expression-override
 interface Equality<T> {

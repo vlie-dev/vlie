@@ -1460,7 +1460,7 @@ variables.
   tests/diagnostics/kotlin/06-resolution/CallableReferenceExtensionReceiverSpecificity.kt,
   tests/diagnostics/kotlin/06-resolution/LocalCallableReferenceReceiverSpecificity.kt,
   tests/diagnostics/kotlin/06-resolution/TrimReferencesOnInferredCollectionReceivers.kt,
-  tests/diagnostics/kotlin/11-call-application/GenericCompanionCallOverloadedReferenceIsClean.kt,
+  tests/diagnostics/kotlin/11-call-application/InvalidArgumentCount_generic-companion-call-overloaded-reference.kt,
   tests/layers/types/kotlin/FunctionReceiverExtensionOverloads.kt,
   tests/layers/types/kotlin/GenericCompanionCallOverloadedReference.kt,
   tests/layers/types/kotlin/LocalGenericExtensionReferenceResult.kt]
@@ -1527,12 +1527,17 @@ normally MUST contribute the bottom type `Never` as its return, not
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-30
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs]
+- tests:
+  [tests/diagnostics/kotlin/10-type-inference/NoInformationForTypeParameter_discarded-unconstrained-builder-call.kt,
+  tests/diagnostics/kotlin/10-type-inference/NoInformationForTypeParameter_discarded-builder-call-informed.kt,
+  crates/vlie-testsuite/tests/layers.rs]
 
-A block MUST give its statements no target type, while its tail
-expression keeps the enclosing target.
+A block MUST give its statements no target type, while its
+value-producing tail expression keeps the enclosing target. The last
+statement of a written Kotlin function body MUST also have no target
+type.
 
 ## REQ-2456
 

@@ -1396,7 +1396,7 @@ impl<'db> InferenceContext<'db> {
                 .flatten()
                 .collect()
         };
-        let mut lambda_results = lambda_result_expressions(&bwsm.body, !java);
+        let mut lambda_results = lambda_result_expressions(&bwsm, !java);
         add_poly_operands(&bwsm.body, !java, &mut call_arguments);
         add_poly_operands(&bwsm.body, !java, &mut lambda_results);
         let kotlin_branch_results = if java {
@@ -3343,15 +3343,28 @@ pub(crate) fn switch_results<'db>(
     results
 }
 
+/// A written Kotlin block, distinguished from synthetic blocks that lower
+/// value expressions such as `when (val x = e) { ... }`.
+fn is_written_kotlin_block<'db>(
+    bwsm: &BodyWithSourceMap<'db>,
+    body: ExprId<'db>,
+) -> bool {
+    bwsm.source_map
+        .expr_source(body)
+        .and_then(|p| p.as_ref())
+        .is_some_and(|ptr| ptr.kind() == vlie_common::SyntaxKind::KT_BLOCK)
+}
+
 /// The result expressions of every lambda in the body, excluding returns
 /// belonging to nested lambdas.
 fn lambda_result_expressions<'db>(
-    body: &vlie_hir::Body<'db>,
+    bwsm: &BodyWithSourceMap<'db>,
     kotlin: bool,
 ) -> FxHashSet<ExprId<'db>> {
     use vlie_hir::{Expr, HirNode, each_child};
+    let body = &bwsm.body;
     let mut results = FxHashSet::default();
-    for (_, e) in body.exprs.iter() {
+    for (lambda, e) in body.exprs.iter() {
         let Expr::Lambda {
             body: lambda_body, ..
         } = e
@@ -3362,7 +3375,10 @@ fn lambda_result_expressions<'db>(
             results.insert(*lambda_body);
             continue;
         }
-        if kotlin {
+        if kotlin
+            && !(bwsm.is_function_expression(lambda)
+                && is_written_kotlin_block(bwsm, *lambda_body))
+        {
             let mut tail = *lambda_body;
             while let Expr::Block {
                 tail: Some(next), ..

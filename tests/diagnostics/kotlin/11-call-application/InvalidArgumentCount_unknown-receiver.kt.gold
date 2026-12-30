@@ -2,7 +2,7 @@
 //! tests: K11002 unknown-receiver
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
-
+// No standalone verdict: embedded class files depend on types supplied only in the edit.
 // ===== file: Route.java =====
 package a;
 public interface Route {

@@ -582,6 +582,10 @@ verdicts. For a kotlinc verdict that accepts a fixture whose analyzed
 file is Kotlin, the harness checks that neither that file nor the
 compilation has a Vlie `Error` (`REQ-9424`).
 
+Kotlin diagnostics fixtures also record direct kotlinc runs in the same
+header grammar, with the compiler version, outcome, fixture hash and
+source-positioned diagnostics.
+
 `vlie_gold::compare_with_verdict` (`crates/vlie-gold/src/agreement.rs`)
 compares a recorded verdict with Vlie's diagnostics, each placed in the
 whole fixture, without invoking a compiler. It returns one sentence per
