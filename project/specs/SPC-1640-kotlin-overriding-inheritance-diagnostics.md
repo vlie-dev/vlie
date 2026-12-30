@@ -114,7 +114,9 @@ table, with Kotlin qualifiers already substituted through the owner
   stays flexible. Kotlin types also agree on nullability; a Java or
   platform type accepts either. A predefined definitely non-null Java
   signature component remains distinct from a Kotlin type variable whose
-  bounds admit null, including nested generic arguments. Types that
+  bounds admit null, including nested generic arguments. An unannotated
+  Java platform variable matches the definitely non-null occurrence of
+  the same variable so its override inherits that qualifier. Types that
   differ in nullability, a classifier or an argument's classifier make
   two signatures, also when their JVM erasures agree. `<S> set(S)` and
   `<S : Any> set(S)` so are two functions. Upper bounds are read from

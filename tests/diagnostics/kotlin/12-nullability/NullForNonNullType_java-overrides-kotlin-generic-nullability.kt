@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 reject h=cf097cc6146ba1c0 NULL_FOR_NONNULL_TYPE@32:19 NULL_FOR_NONNULL_TYPE@38:19 NULL_FOR_NONNULL_TYPE@39:25 NULL_FOR_NONNULL_TYPE@46:19 NULL_FOR_NONNULL_TYPE@55:16
+//! verdict: kotlinc 2.5.0 reject h=cf097cc6146ba1c0 NULL_FOR_NONNULL_TYPE@32:19 NULL_FOR_NONNULL_TYPE@38:19 NULL_FOR_NONNULL_TYPE@39:25 NULL_FOR_NONNULL_TYPE@46:19 NULL_FOR_NONNULL_TYPE@55:16
 //! tests: K12002 java-overrides-kotlin-generic-nullability
 //! tests: K12002 java-override-plain-type-variable
 //! varies: a Java override of a plain Kotlin type variable
