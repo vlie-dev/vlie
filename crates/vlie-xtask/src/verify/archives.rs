@@ -10,7 +10,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::Write as _;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::{Command, Stdio};
 
 use anyhow::{Context, Result, bail, ensure};
@@ -89,7 +89,7 @@ fn include_config(list: &TestList, graph: &WorkspaceGraph, krate: &str) -> Resul
 }
 
 /// The ids of the test binaries in the archive `file`.
-fn held_binaries(file: &PathBuf) -> Result<BTreeSet<String>> {
+fn held_binaries(file: &Path) -> Result<BTreeSet<String>> {
     let output = Command::new("tar")
         .args(["--zstd", "--occurrence=1", "-xOf"])
         .arg(file)

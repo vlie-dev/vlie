@@ -75,10 +75,10 @@ pub fn compare_with_verdict(
                 && codes_of(d).is_some_and(|codes| codes.iter().any(|c| c == code))
         })
     };
-    let read_no_file = verdict.diagnostics.iter().any(|d| {
-        d.key.starts_with("compiler.err.")
-            && codes_of(d).is_some_and(|codes| rejects_options(codes))
-    });
+    let read_no_file = verdict
+        .diagnostics
+        .iter()
+        .any(|d| d.key.starts_with("compiler.err.") && codes_of(d).is_some_and(rejects_options));
     // The line each error answers.
     let answered: Vec<usize> = errors
         .iter()
