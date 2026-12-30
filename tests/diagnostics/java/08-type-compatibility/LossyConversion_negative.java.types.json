@@ -1,0 +1,16 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"0baf7519d80d4a1c",
+"files":["LossyConversion_negative.java"],
+"records":[
+["4:31-34","e",":int"],
+["4:31-34","x",":byte"],
+["4:45-49","e",":int"],
+["4:45-49","x",":byte"],
+["4:60-62","e",":int"],
+["4:60-62","x",":char"],
+["4:74-79","e",":int"],
+["4:74-79","x",":short"]
+]
+}

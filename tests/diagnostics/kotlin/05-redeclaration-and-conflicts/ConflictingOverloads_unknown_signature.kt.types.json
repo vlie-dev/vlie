@@ -1,0 +1,12 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"358f9bfd8ed7ec31",
+"files":["ConflictingOverloads_unknown_signature.kt"],
+"records":[
+["3:5-9","d","kotlin.Unit!"],
+["3:22-24","e","kotlin.Unit!"],
+["4:5-9","d","kotlin.Unit!"],
+["4:18-20","e","kotlin.Unit!"]
+]
+}

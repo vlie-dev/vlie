@@ -1,0 +1,22 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"a2f4e3f18752b268",
+"files":["AnnotationValueMustBeNameValue_comparison_among_several.java"],
+"records":[
+["3:27-33","e","java.lang.String"],
+["3:27-33","x","java.lang.String"],
+["4:30-36","e","java.lang.String"],
+["4:30-36","x","java.lang.String"],
+["7:7-11","e",":error"],
+["7:7-21","e",":error"],
+["7:15-21","e","java.lang.String"],
+["7:33-40","e","java.lang.String"],
+["7:33-40","x","java.lang.String"]
+],
+"known_differences":[
+["3:27-33","x",["java.lang.String"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
+["4:30-36","x",["java.lang.String"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
+["7:33-40","x",["java.lang.String"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."]
+]
+}

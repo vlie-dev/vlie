@@ -1,0 +1,24 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"2a441f5672685dc2",
+"files":["TypeMismatch_mutually_bounded_captures.java"],
+"records":[
+["12:9-10","e","R<*,*>"],
+["12:9-15:11","e",":void"],
+["12:9-15:11","s","f(;java.util.function.BiConsumer<c(,java.lang.Comparable<c(,java.lang.Comparable<:ref>)>),c(,java.lang.Comparable<c(,java.lang.Comparable<:ref>)>)>;:void)"],
+["12:16-15:10","e","java.util.function.BiConsumer<c(,java.lang.Comparable<c(,java.lang.Comparable<:ref>)>),c(,java.lang.Comparable<c(,java.lang.Comparable<:ref>)>)>"],
+["12:16-15:10","s","f(;c(,java.lang.Comparable<c(,java.lang.Comparable<:ref>)>),c(,java.lang.Comparable<c(,java.lang.Comparable<:ref>)>);:void)"],
+["12:16-15:10","x","java.util.function.BiConsumer<c(,java.lang.Comparable<c(,java.lang.Comparable<:ref>)>),c(,java.lang.Comparable<c(,java.lang.Comparable<:ref>)>)>"],
+["12:17-18","d","c(,java.lang.Comparable<c(,java.lang.Comparable<:ref>)>)"],
+["12:20-21","d","c(,java.lang.Comparable<c(,java.lang.Comparable<:ref>)>)"],
+["13:13-14","e","c(,java.lang.Comparable<c(,java.lang.Comparable<:ref>)>)"],
+["13:13-18","e","c(,java.lang.Comparable<c(,java.lang.Comparable<:ref>)>)"],
+["13:17-18","e",":error"],
+["13:17-18","x","c(,java.lang.Comparable<c(,java.lang.Comparable<:ref>)>)"]
+],
+"known_differences":[
+["12:9-10","e",["R<*,*>"],["R<c(,java.lang.Comparable<c(,java.lang.Comparable<:ref>)>),c(,java.lang.Comparable<c(,java.lang.Comparable<:ref>)>)>"],3777,"Capture conversion, wildcard projection or generic substitution leaves a different attributed structural type or retained solved type-argument vector."],
+["13:17-18","e",[":error"],["c(,java.lang.Comparable<c(,java.lang.Comparable<:ref>)>)"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."]
+]
+}

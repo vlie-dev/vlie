@@ -1,0 +1,30 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"ecebc1015bfddaa8",
+"files":["p/QualifiedNew.java"],
+"records":[
+["5:9-46","e",":void"],
+["5:9-46","s","f(;java.lang.Object;:void)"],
+["5:22-26","e","p.QualifiedNew"],
+["5:22-45","e","p.QualifiedNew.PrivateInner{p.QualifiedNew}"],
+["5:22-45","s","f(;;:void)"],
+["5:22-45","x","java.lang.Object"],
+["10:9-41","e",":void"],
+["10:9-41","s","f(;java.lang.Object;:void)"],
+["10:22-40","e","p.QualifiedNew.PrivateInner{p.QualifiedNew}"],
+["10:22-40","s","f(;;:void)"],
+["10:22-40","x","java.lang.Object"],
+["14:9-45","e",":void"],
+["14:9-45","s","f(;java.lang.Object;:void)"],
+["14:22-26","e","p.QualifiedNew"],
+["14:22-44","e","p.QualifiedNew.PublicInner{p.QualifiedNew}"],
+["14:22-44","s","f(;;:void)"],
+["14:22-44","x","java.lang.Object"]
+],
+"known_differences":[
+["5:22-45","e",["p.QualifiedNew.PrivateInner{p.QualifiedNew}"],["p.QualifiedNew.PrivateInner"],3799,"Both structural type sets agree after excluding the differing lexical enclosing-instance type; preserve the attributed outer type and local declaration identity."],
+["10:22-40","e",["p.QualifiedNew.PrivateInner{p.QualifiedNew}"],["p.QualifiedNew.PrivateInner"],3799,"Both structural type sets agree after excluding the differing lexical enclosing-instance type; preserve the attributed outer type and local declaration identity."],
+["14:22-44","e",["p.QualifiedNew.PublicInner{p.QualifiedNew}"],["p.QualifiedNew.PublicInner"],3799,"Both structural type sets agree after excluding the differing lexical enclosing-instance type; preserve the attributed outer type and local declaration identity."]
+]
+}

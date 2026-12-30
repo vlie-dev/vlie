@@ -91,7 +91,7 @@ pub use jar::{
 pub use nullability::is_null_unmarked_fqn;
 pub use prefetch::{Prefetch, prefetch_archives};
 pub use proprietary::jdk_proprietary_packages;
-pub use queries::{jdk_has_class_at, jdk_release_view};
+pub use queries::{has_kotlin_metadata, jdk_has_class_at, jdk_release_view};
 
 /// Accounting for time spent lazily decoding the classpath into stubs.
 pub use timing::{reset_stub_decode_elapsed, stub_decode_elapsed};

@@ -1,0 +1,24 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"177e502434e3f988",
+"files":["TypeArgumentsWithoutQualifier_unqualified_call_with_type_arguments.java"],
+"records":[
+["3:32-37","e","'T"],
+["3:32-37","x","'T"],
+["6:28-35","e","java.lang.String"],
+["6:28-35","t","t(java.lang.String)"],
+["6:28-35","s","f(;java.lang.String;java.lang.String)"],
+["6:31-34","e","java.lang.String"],
+["6:31-34","x","java.lang.String"]
+],
+"known_differences":[
+["6:20-35","e",[],["java.lang.String"],3780,"The same attributed type occurs at a neighboring overlapping source range; javac and Vlie associate its written expression with different boundaries."],
+["6:20-35","t",[],["t(java.lang.String)"],3780,"The same attributed type occurs at a neighboring overlapping source range; javac and Vlie associate its written expression with different boundaries."],
+["6:20-35","s",[],["f(;java.lang.String;java.lang.String)"],3780,"The same attributed type occurs at a neighboring overlapping source range; javac and Vlie associate its written expression with different boundaries."],
+["6:20-35","x",[],["java.lang.String"],3778,"The pinned javac lexical/syntax recovery attributes a different recovered subtree or error type; Vlie retains its recovered HIR and associated best-effort value type."],
+["6:28-35","e",["java.lang.String"],[],3780,"The same attributed type occurs at a neighboring overlapping source range; javac and Vlie associate its written expression with different boundaries."],
+["6:28-35","t",["t(java.lang.String)"],[],3780,"The same attributed type occurs at a neighboring overlapping source range; javac and Vlie associate its written expression with different boundaries."],
+["6:28-35","s",["f(;java.lang.String;java.lang.String)"],[],3780,"The same attributed type occurs at a neighboring overlapping source range; javac and Vlie associate its written expression with different boundaries."]
+]
+}

@@ -1,0 +1,23 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"5c2fdbd9a23a86dd",
+"files":["InheritedFunctionValueSuspendSamConversion.kt"],
+"records":[
+["5:17-24","d","kotlin.Unit!"],
+["9:17-23","d","kotlin.Unit!"],
+["13:18-24","d","kotlin.Unit!"],
+["16:27-34","d","kotlin.Unit!"],
+["16:84-19:2","e","kotlin.Unit!"],
+["17:5-19","e","kotlin.Unit!"],
+["17:5-19","s","s(;SuspendCollector<'T>!;kotlin.Unit!)"],
+["17:13-18","e","f(;'T;kotlin.Unit!)!"],
+["18:5-23","e","kotlin.Unit!"],
+["18:5-23","s","s(;SuspendCollector<'T>!;kotlin.Unit!)"],
+["18:13-22","e","FunctionValue<'T>!"]
+],
+"known_differences":[
+["17:13-18","x",[],["SuspendCollector<'T>!"],3760,"K2 records the original function value at the written argument while the SAM/suspend conversion wrapper is separate; Vlie retains the invocation’s SAM formal target on the written expression."],
+["18:13-22","x",[],["SuspendCollector<'T>!"],3760,"K2 records the original function value at the written argument while the SAM/suspend conversion wrapper is separate; Vlie retains the invocation’s SAM formal target on the written expression."]
+]
+}

@@ -1,0 +1,24 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"c2f49b83209aa98a",
+"files":["InvalidEscape_before_line_end.kt"],
+"records":[
+["3:5-9","d","kotlin.String!"],
+["3:12-17","e","kotlin.String!"],
+["3:13-16","e","kotlin.String!"],
+["3:16-17","e",":error"],
+["6:5-14","d",":error"],
+["6:17-19","e",":error"],
+["8:5-10","d","kotlin.Int!"],
+["8:13-14","e","kotlin.Int!"]
+],
+"known_differences":[
+["3:12-17","e",["kotlin.String!"],[],3783,"The opposite-only observation has the same semantic type and role at an overlapping source range; align the real attributed source ranges in the HIR/FIR collectors."],
+["3:12-4:1","e",[],["kotlin.String!"],3783,"The opposite-only observation has the same semantic type and role at an overlapping source range; align the real attributed source ranges in the HIR/FIR collectors."],
+["3:13-16","e",["kotlin.String!"],[],3783,"The opposite-only observation has the same semantic type and role at an overlapping source range; align the real attributed source ranges in the HIR/FIR collectors."],
+["3:16-17","e",[":error"],[],3788,"The compiler and Vlie recover malformed source with different attributed error/value nodes or source ranges; align recovery attribution at the written construct."],
+["6:5-14","d",[":error"],["kotlin.Char!"],3788,"The compiler and Vlie recover malformed source with different attributed error/value nodes or source ranges; align recovery attribution at the written construct."],
+["6:17-19","e",[":error"],["kotlin.Char!"],3788,"The compiler and Vlie recover malformed source with different attributed error/value nodes or source ranges; align recovery attribution at the written construct."]
+]
+}

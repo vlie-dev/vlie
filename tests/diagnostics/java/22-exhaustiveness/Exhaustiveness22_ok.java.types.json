@@ -1,0 +1,14 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"1239014bddd15422",
+"files":["Exhaustiveness22_ok.java"],
+"records":[
+["9:31-34","e","S"],
+["9:32-33","e","S"],
+["10:28-31","e","S"],
+["10:29-30","e","S"],
+["11:39-42","e","Animal"],
+["11:40-41","e","Animal"]
+]
+}

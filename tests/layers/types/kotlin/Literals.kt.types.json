@@ -1,0 +1,12 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"b9731cce6eb7f9ca",
+"files":["Literals.kt"],
+"records":[
+["2:21-23","e","kotlin.Int!"],
+["2:21-23","x","kotlin.Int!"],
+["3:26-30","e",":bottom?"],
+["3:26-30","x","kotlin.String?"]
+]
+}

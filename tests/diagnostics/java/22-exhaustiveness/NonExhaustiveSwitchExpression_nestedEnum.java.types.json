@@ -1,0 +1,24 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"e4cbc69f2ad175b6",
+"files":["NonExhaustiveSwitchExpression_nestedEnum.java"],
+"records":[
+["6:16-62","e",":int"],
+["6:16-62","x",":int"],
+["6:23-26","e","S.Color"],
+["6:24-25","e","S.Color"],
+["6:34-37","e","S.Color"],
+["6:41-42","e",":int"],
+["6:41-42","x",":int"],
+["6:49-54","e","S.Color"],
+["6:58-59","e",":int"],
+["6:58-59","x",":int"]
+],
+"known_differences":[
+["3:18-21","e",[],["S.Color"],3801,"Vlie’s enum initializer lowers an implicit synthetic creation at the constant name; javac has no written expression there or associates the actual creation elsewhere."],
+["3:23-28","e",[],["S.Color"],3801,"Vlie’s enum initializer lowers an implicit synthetic creation at the constant name; javac has no written expression there or associates the actual creation elsewhere."],
+["3:30-34","e",[],["S.Color"],3801,"Vlie’s enum initializer lowers an implicit synthetic creation at the constant name; javac has no written expression there or associates the actual creation elsewhere."],
+["6:16-62","x",[":int"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."]
+]
+}

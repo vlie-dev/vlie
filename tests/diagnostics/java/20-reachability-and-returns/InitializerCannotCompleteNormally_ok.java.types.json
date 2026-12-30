@@ -1,0 +1,37 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"f649634791d9f450",
+"files":["InitializerCannotCompleteNormally_ok.java"],
+"records":[
+["7:5-6","e",":int"],
+["7:5-10","e",":int"],
+["7:9-10","e",":int"],
+["7:9-10","x",":int"],
+["8:25-26","e",":int"],
+["8:25-26","x",":int"],
+["8:28-29","e",":int"],
+["8:28-33","e",":boolean"],
+["8:28-33","x",":boolean"],
+["8:32-33","e",":int"],
+["8:35-36","e",":int"],
+["8:35-44","e",":int"],
+["8:39-40","e",":int"],
+["8:39-44","e",":int"],
+["8:39-44","x",":int"],
+["8:43-44","e",":int"],
+["10:8-11","e",":boolean"],
+["10:8-11","x",":boolean"],
+["10:9-10","e",":boolean"],
+["10:18-19","e","E"],
+["10:18-19","x","java.lang.Throwable"],
+["11:11-14","e",":boolean"],
+["11:11-14","x",":boolean"],
+["11:12-13","e",":boolean"]
+],
+"known_differences":[
+["8:28-33","x",[":boolean"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."],
+["10:8-11","x",[":boolean"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."],
+["11:11-14","x",[":boolean"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."]
+]
+}

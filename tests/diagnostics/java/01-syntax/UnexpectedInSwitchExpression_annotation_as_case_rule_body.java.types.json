@@ -1,0 +1,21 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"02b551f8a26ab363",
+"files":["UnexpectedInSwitchExpression_annotation_as_case_rule_body.java"],
+"records":[
+["2:33-75","e",":int"],
+["2:33-75","x",":int"],
+["2:40-43","e",":int"],
+["2:41-42","e",":int"],
+["2:51-52","e",":int"],
+["2:56-58","e",":error"],
+["2:56-58","x",":int"],
+["2:71-72","e",":int"],
+["2:71-72","x",":int"]
+],
+"known_differences":[
+["2:33-75","e",[":int"],[":error"],3778,"The pinned javac lexical/syntax recovery attributes a different recovered subtree or error type; Vlie retains its recovered HIR and associated best-effort value type."],
+["2:33-75","x",[":int"],[],3778,"The pinned javac lexical/syntax recovery attributes a different recovered subtree or error type; Vlie retains its recovered HIR and associated best-effort value type."]
+]
+}

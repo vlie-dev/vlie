@@ -1,0 +1,18 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"ebbe92597dc13b7e",
+"files":["TypeMismatch_f_bounded_capture.java"],
+"records":[
+["6:16-20","e",":bottom?"],
+["6:16-20","x","'E"],
+["12:20-23","e","Box<*>"],
+["12:20-31","e",":error"],
+["12:20-31","s","f(;;c(,java.lang.Enum<:ref>))"],
+["12:20-31","x","java.lang.String"]
+],
+"known_differences":[
+["12:20-23","e",["Box<*>"],["Box<c(,java.lang.Enum<:ref>)>"],3777,"Capture conversion, wildcard projection or generic substitution leaves a different attributed structural type or retained solved type-argument vector."],
+["12:20-31","e",[":error"],["c(,java.lang.Enum<:ref>)"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."]
+]
+}

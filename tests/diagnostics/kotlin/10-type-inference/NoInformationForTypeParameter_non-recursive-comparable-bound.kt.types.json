@@ -1,0 +1,13 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"17764344a61cd469",
+"files":["NoInformationForTypeParameter_non-recursive-comparable-bound.kt"],
+"records":[
+["5:5-9","d","kotlin.Unit!"],
+["5:12-8:2","e","Ordinary<:error>!"],
+["6:5-15","e","Ordinary<:error>!"],
+["6:5-15","t","t(:error)"],
+["6:5-15","s","f(;;Ordinary<:error>!)"]
+]
+}

@@ -1,0 +1,24 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"a632cca54c0f1441",
+"files":["main.kt"],
+"records":[
+["10:5-8","d","kotlin.Boolean!"],
+["10:23-28","e","kotlin.Any!"],
+["10:23-38","e","kotlin.Boolean!"],
+["11:5-9","d","kotlin.Boolean!"],
+["11:25-30","e","app.Root!"],
+["11:25-40","e","kotlin.Boolean!"],
+["12:5-11","d","kotlin.Int!"],
+["12:27-15:2","e","kotlin.Int!"],
+["12:33-38","e","app.Root!"],
+["13:5-14","e","app.Root!"],
+["13:5-14","e","kotlin.Boolean!"],
+["13:18-19","e","kotlin.Int!"],
+["14:13-14","e","kotlin.Int!"]
+],
+"known_differences":[
+["13:5-14","e",["app.Root!","kotlin.Boolean!"],[],3784,"The attributed result or source role of a statement/lowered control-flow expression differs; retain the real Unit/bottom/value observation according to its source construct."]
+]
+}

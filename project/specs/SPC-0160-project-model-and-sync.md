@@ -299,13 +299,14 @@ reports it, and its own message. The kinds are a refused or unreachable
 proxy, refused credentials, an untrusted certificate, a missing
 artifact, an unreachable host, and an offline cache miss. A line that
 names no host takes the one of the report it is nested under, never that
-of another. A sync that still produced a model warns with the same text
-and keeps the failures in the `downloads` of the build's `failed_builds`
-entry, which the incomplete report lists for the command line and the
-language server. The Gradle init script prints the cause chain of
-everything a resolution fails on or drops, so those failures are
-reported too. A model recovered from an interrupted run has the errors
-the script wrote and no `downloads`.
+of another. Maven Resolver's primary and additional repository failures
+on one line each keep their own host and failure kind. A sync that still
+produced a model warns with the same text and keeps the failures in the
+`downloads` of the build's `failed_builds` entry, which the incomplete
+report lists for the command line and the language server. The Gradle
+init script prints the cause chain of everything a resolution fails on
+or drops, so those failures are reported too. A model recovered from an
+interrupted run has the errors the script wrote and no `downloads`.
 
 **Credentials.** The process runner replaces credentials in a tool's
 output before anything reads it, progress lines pass the same filter,

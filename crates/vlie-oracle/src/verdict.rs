@@ -12,20 +12,29 @@
 //! line states or the selected javac's own release (REQ-9426), by the JDK whose version
 //! `tests/oracle/reference.toml` pins, through `tools/javac-verdict`, which
 //! reports each diagnostic with its source's full path, so two embedded files
-//! of one name stay apart. The command rewrites only the fixture's header: it
-//! writes one verdict line and, when that line is new, moves each `//! at:`
-//! position down with the code. It reports each verdict that changed and each
-//! recorded key no descriptor maps (REQ-9428). Mixed fixtures with an explicit
-//! Kotlin module name compile their Kotlin sources before javac runs.
+//! of one name stay apart. The command writes the verdict and type sidecar,
+//! moving each `//! at:` position down with the code when needed.
+//! Types-layer fixtures without a diagnostic verdict keep that header absent.
+//! Attributed types are recorded separately beside the fixture, using the
+//! same compiler inputs and a source hash. The command reports each changed
+//! verdict and each recorded key no descriptor maps (REQ-9428). Mixed fixtures
+//! with an explicit Kotlin module name compile Kotlin before javac runs.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
+use std::ffi::OsString;
 use std::fs;
+use std::io::{Cursor, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use anyhow::{Context, Result, bail};
 use clap::Args;
+use parking_lot::Mutex;
 use rayon::prelude::*;
+use vlie_common::inferred_types::{
+    CompilerTypeRow, TYPE_ROW_PREFIX, TYPE_SIDECAR_SUFFIX, TypeCoordinates, TypeSnapshot,
+    decode_type_json, fixture_type_hash,
+};
 use vlie_common::{
     FixtureCompiler, FixtureFile, FixtureHeaderEncoding, FixtureHeaderSplit, KotlinVersion,
     Language, ReferencePins, Verdict, VerdictDiagnostic, build_modules, carries_javac_verdict,
@@ -36,19 +45,22 @@ use walkdir::WalkDir;
 
 use crate::oracle::{KeyMap, workspace_root};
 
-mod kotlin;
+mod compact;
+mod java;
+pub(crate) mod kotlin;
 
 /// The header key this command owns.
 const VERDICT_KEY: &str = "verdict";
 /// The line that opens a stated edit, which the verdict leaves out, as the
 /// harness analyzes only the text before it first.
 const AFTER_EDIT: &str = "// ===== after edit";
-/// The packages the helper reads diagnostics' arguments and the
-/// documentation-comment message tables from.
-pub(crate) const EXPORTS: [&str; 5] = [
+/// The compiler packages needed for diagnostic arguments, doclint keys,
+/// and the attributed-tree type comparison.
+pub(crate) const EXPORTS: [&str; 6] = [
     "jdk.compiler/com.sun.tools.javac.util=ALL-UNNAMED",
     "jdk.compiler/com.sun.tools.javac.code=ALL-UNNAMED",
     "jdk.compiler/com.sun.tools.javac.api=ALL-UNNAMED",
+    "jdk.compiler/com.sun.tools.javac.tree=ALL-UNNAMED",
     "jdk.compiler/com.sun.tools.javac.resources=ALL-UNNAMED",
     "jdk.javadoc/jdk.javadoc.internal.doclint.resources=ALL-UNNAMED",
 ];
@@ -68,17 +80,29 @@ pub struct VerdictArgs {
     /// Report what would change and write nothing.
     #[arg(long)]
     dry_run: bool,
+    /// Append the path of each successfully published fixture to this file.
+    #[arg(long)]
+    completed: Option<PathBuf>,
+    /// Convert existing type snapshots to the current compact representation
+    /// without invoking either reference compiler.
+    #[arg(long, conflicts_with_all = ["java", "completed"])]
+    compact_types: bool,
+    /// Apply an explicit, reviewed exact-difference manifest during migration.
+    #[arg(long, requires = "compact_types")]
+    type_notes: Option<PathBuf>,
 }
 
 /// What capturing one fixture's verdict did.
 enum Outcome {
     Unchanged {
         keys: Vec<String>,
+        types: TypeSnapshot,
     },
     Changed {
         /// The fixture's new bytes.
         text: Vec<u8>,
         keys: Vec<String>,
+        types: TypeSnapshot,
     },
     /// A fixture no reference compiler judges alone: Java and Kotlin files
     /// with no Kotlin module name to compile them in order.
@@ -88,6 +112,9 @@ enum Outcome {
 pub fn run(args: &VerdictArgs) -> Result<()> {
     let root = workspace_root()?;
     let pins = crate::jdk::pins(&root)?;
+    if args.compact_types {
+        return compact::run(&args.paths, &pins, args.dry_run, args.type_notes.as_deref());
+    }
     let java = find_java(args.java.as_deref())?;
     let version = java_version(&java)?;
     if !pins.javac.pins(&version) {
@@ -97,10 +124,12 @@ pub fn run(args: &VerdictArgs) -> Result<()> {
         );
     }
     let helper = root.join(HELPER);
-    let work = root.join("target/oracle/verdict");
-    if work.exists() {
-        fs::remove_dir_all(&work).with_context(|| format!("clearing {}", work.display()))?;
-    }
+    let scratch = root.join("target/oracle/verdict");
+    fs::create_dir_all(&scratch).with_context(|| format!("creating {}", scratch.display()))?;
+    let work = tempfile::Builder::new()
+        .prefix("run-")
+        .tempdir_in(&scratch)
+        .with_context(|| format!("creating a verdict run directory in {}", scratch.display()))?;
 
     let mut fixtures = Vec::new();
     for path in &args.paths {
@@ -117,20 +146,68 @@ pub fn run(args: &VerdictArgs) -> Result<()> {
     }
 
     let kotlin_helper = root.join(kotlin::HELPER);
-    let compilers = kotlin::Compilers::new(&java, &kotlin_helper);
+    let compilers = kotlin::Compilers::new(&java, &kotlin_helper, work.path());
+    let java_compilers = java::Compilers::new(&java, &helper, work.path());
+    let completed = args
+        .completed
+        .as_ref()
+        .map(|path| {
+            fs::OpenOptions::new()
+                .create(true)
+                .append(true)
+                .open(path)
+                .with_context(|| format!("opening completion manifest {}", path.display()))
+                .map(Mutex::new)
+        })
+        .transpose()?;
     let tool = Tool {
         java: &java,
         helper: &helper,
         version: &version,
         pins: &pins,
         kotlinc: &compilers,
+        javac: &java_compilers,
     };
-    let outcomes: Vec<(PathBuf, Result<Outcome>)> = fixtures
+    fixtures.sort();
+    fixtures.dedup();
+    let outcomes: Vec<_> = fixtures
         .par_iter()
         .enumerate()
         .map(|(index, fixture)| {
-            let dir = work.join(index.to_string());
-            (fixture.clone(), capture(fixture, &dir, &tool))
+            let dir = work.path().join(index.to_string());
+            let shown = fixture.strip_prefix(&root).unwrap_or(fixture);
+            let published = capture(fixture, &dir, &tool).and_then(|outcome| {
+                let result = match outcome {
+                    Outcome::Unchanged { keys, types } => {
+                        record_types(fixture, types, args.dry_run)?;
+                        Some((false, keys))
+                    }
+                    Outcome::Changed { text, keys, types } => {
+                        println!("changed: {}", shown.display());
+                        record_types(fixture, types, args.dry_run)?;
+                        if !args.dry_run {
+                            vlie_common::fs::write_atomic(fixture, |writer| {
+                                writer.write_all(&text)
+                            })
+                            .with_context(|| format!("writing {}", fixture.display()))?;
+                        }
+                        Some((true, keys))
+                    }
+                    Outcome::Skipped => None,
+                };
+                if result.is_some()
+                    && !args.dry_run
+                    && let Some(manifest) = &completed
+                {
+                    let mut manifest = manifest.lock();
+                    // A single append keeps a complete path together even
+                    // when independent recorder invocations share a manifest.
+                    manifest.write_all(format!("{}\n", shown.display()).as_bytes())?;
+                    manifest.flush()?;
+                }
+                Ok(result)
+            });
+            (shown, published)
         })
         .collect();
 
@@ -138,24 +215,15 @@ pub fn run(args: &VerdictArgs) -> Result<()> {
     let (mut unchanged, mut changed, mut skipped) = (0, 0, 0);
     let mut unmapped = BTreeSet::new();
     let mut failures = Vec::new();
-    for (fixture, outcome) in outcomes {
-        let shown = fixture.strip_prefix(&root).unwrap_or(&fixture).display();
+    for (shown, outcome) in outcomes {
         match outcome {
-            Ok(Outcome::Unchanged { keys }) => {
-                unchanged += 1;
+            Ok(Some((was_changed, keys))) => {
+                changed += usize::from(was_changed);
+                unchanged += usize::from(!was_changed);
                 unmapped.extend(keys.into_iter().filter(|k| key_map.is_unmapped(k)));
             }
-            Ok(Outcome::Skipped) => skipped += 1,
-            Ok(Outcome::Changed { text, keys }) => {
-                changed += 1;
-                println!("changed: {shown}");
-                unmapped.extend(keys.into_iter().filter(|k| key_map.is_unmapped(k)));
-                if !args.dry_run {
-                    fs::write(&fixture, text)
-                        .with_context(|| format!("writing {}", fixture.display()))?;
-                }
-            }
-            Err(error) => failures.push(format!("{shown}: {error:#}")),
+            Ok(None) => skipped += 1,
+            Err(error) => failures.push(format!("{}: {error:#}", shown.display())),
         }
     }
     println!(
@@ -173,9 +241,13 @@ pub fn run(args: &VerdictArgs) -> Result<()> {
         }
     }
     if !failures.is_empty() {
+        drop(compilers);
+        drop(java_compilers);
+        let preserved = work.keep();
         bail!(
-            "{} fixture(s) failed:\n{}",
+            "{} fixture(s) failed (compiler inputs retained in {}):\n{}",
             failures.len(),
+            preserved.display(),
             failures.join("\n")
         );
     }
@@ -189,6 +261,7 @@ struct Tool<'a> {
     version: &'a str,
     pins: &'a ReferencePins,
     kotlinc: &'a kotlin::Compilers<'a>,
+    javac: &'a java::Compilers<'a>,
 }
 
 /// What a fixture's header states about how javac runs on it.
@@ -321,10 +394,14 @@ fn capture(fixture: &Path, dir: &Path, tool: &Tool<'_>) -> Result<Outcome> {
         .copied()
         .filter(|l| !is_verdict(l))
         .collect();
+    let types_layer = fixture
+        .ancestors()
+        .any(|dir| dir.ends_with("tests/layers/types"));
+    let write_verdict = !types_layer || recorded.is_some();
     let placeholder_index = recorded.unwrap_or(kept.len()).min(kept.len());
     // When the verdict changes the header's length, every position below it
     // moves by the difference.
-    let delta = (kept.len() + 1) as isize - header_len as isize;
+    let delta = (kept.len() + usize::from(write_verdict)) as isize - header_len as isize;
     let mut header: Vec<String> = kept.iter().map(|l| shift_at(l, delta)).collect();
     let CompilerInputs {
         release,
@@ -342,7 +419,9 @@ fn capture(fixture: &Path, dir: &Path, tool: &Tool<'_>) -> Result<Outcome> {
         no_module_source_path,
         no_class_output,
     } = CompilerInputs::read(&header)?;
-    header.insert(placeholder_index, format!("//! {VERDICT_KEY}: pending\n"));
+    if write_verdict {
+        header.insert(placeholder_index, format!("//! {VERDICT_KEY}: pending\n"));
+    }
     let body: String = match split.encoding {
         FixtureHeaderEncoding::Ascii => String::from_utf8_lossy(split.body).into_owned(),
         FixtureHeaderEncoding::Utf16 { big_endian, .. } => {
@@ -369,7 +448,7 @@ fn capture(fixture: &Path, dir: &Path, tool: &Tool<'_>) -> Result<Outcome> {
     };
     let files = split_multi_file_fixture(analyzed, language);
     let java = carries_javac_verdict(&files, kotlin_module_name.is_some());
-    if !java && language == Language::Java {
+    if !java && language == Language::Java && !types_layer {
         return Ok(Outcome::Skipped);
     }
     let level = release.or(source).map(vlie_common::JavaVersion);
@@ -458,12 +537,23 @@ fn capture(fixture: &Path, dir: &Path, tool: &Tool<'_>) -> Result<Outcome> {
         .into_iter()
         .partition(|f| f.class_path_class().is_some());
     let class_dir = dir.join("classfiles");
+    let mut embedded_kotlin = false;
+    let mut supplied_package_index = false;
     for (path, bytes) in class_files.iter().filter_map(|f| f.class_path_class()) {
+        supplied_package_index |= path.ends_with(".kotlin_module");
+        embedded_kotlin |= supplied_package_index || vlie_stubs::has_kotlin_metadata(&bytes);
         let target = class_dir.join(path);
         if let Some(parent) = target.parent() {
             fs::create_dir_all(parent)?;
         }
         fs::write(&target, bytes)?;
+    }
+    if embedded_kotlin
+        && !supplied_package_index
+        && files.iter().any(|file| file.language.is_kotlin())
+    {
+        tool.kotlinc
+            .materialize_package_parts(kotlinc_version, &class_dir)?;
     }
     // A `classpath/<name>.jar` file is a JAR put on the class path as its
     // bytes are, as the gold harness puts it.
@@ -497,6 +587,7 @@ fn capture(fixture: &Path, dir: &Path, tool: &Tool<'_>) -> Result<Outcome> {
     }
     for (name, bytes) in prebuilt.iter().filter_map(FixtureFile::prebuilt_jar) {
         let bytes = bytes.with_context(|| format!("{name} spells no hexadecimal bytes"))?;
+        embedded_kotlin |= archive_has_kotlin_bytecode(&bytes);
         let jar = dir.join("prebuilt").join(name);
         fs::create_dir_all(dir.join("prebuilt"))?;
         fs::write(&jar, bytes)?;
@@ -504,6 +595,13 @@ fn capture(fixture: &Path, dir: &Path, tool: &Tool<'_>) -> Result<Outcome> {
     }
     if !class_files.is_empty() {
         class_path.push(class_dir);
+    }
+    if java && embedded_kotlin && kotlin_module_name.is_none() {
+        // The gold harness includes the pinned Kotlin stdlib alongside the
+        // JDK. A Java source using embedded Kotlin bytecode needs the same
+        // dependency, even though no Kotlin source is compiled here.
+        let home = tool.kotlinc.home(&tool.pins.kotlinc.version)?;
+        class_path.push(home.join("lib/kotlin-stdlib.jar"));
     }
     if !source_path_files.is_empty() {
         let source_path = src.join(vlie_common::SOURCE_PATH_DIR);
@@ -536,7 +634,9 @@ fn capture(fixture: &Path, dir: &Path, tool: &Tool<'_>) -> Result<Outcome> {
         let path = fs::canonicalize(&path)?;
         written.push((path, file.first_line));
     }
-    let verdict = if java {
+    let mut type_rows = Vec::new();
+    let mut capture_notes = BTreeMap::new();
+    let mut verdict = if java {
         // `module-source-path: none` compiles every file in javac's
         // single-module mode, as the gold harness then reads the fixture.
         let modular = !no_module_source_path
@@ -568,7 +668,7 @@ fn capture(fixture: &Path, dir: &Path, tool: &Tool<'_>) -> Result<Outcome> {
             // at a time, each against only the modules it depends on, because
             // that is what keeps a type of an unrelated module out of reach.
             Some(order) => {
-                let mut reported = String::new();
+                let mut reported = JavacRun::default();
                 for (module, deps) in order {
                     let module_out = out.join(module_dir(module));
                     fs::create_dir_all(&module_out)?;
@@ -619,7 +719,7 @@ fn capture(fixture: &Path, dir: &Path, tool: &Tool<'_>) -> Result<Outcome> {
                         .iter()
                         .find(|(m, _)| m == module)
                         .map_or(&[], |(_, words)| words.as_slice());
-                    reported.push_str(&javac.run(
+                    reported.extend(javac.run(
                         &module_out,
                         &classpath,
                         &module_path,
@@ -643,7 +743,14 @@ fn capture(fixture: &Path, dir: &Path, tool: &Tool<'_>) -> Result<Outcome> {
         };
 
         let mut diagnostics = Vec::new();
-        for line in reported.lines() {
+        type_rows.extend(reported.types);
+        if !reported.capture_notes.is_empty() {
+            capture_notes.insert("javac".to_string(), reported.capture_notes);
+        }
+        if !reported.kotlin_capture_notes.is_empty() {
+            capture_notes.insert("kotlinc".to_string(), reported.kotlin_capture_notes);
+        }
+        for line in reported.diagnostics.lines() {
             let cells: Vec<&str> = line.split('\t').collect();
             let [source, row, column, kind, key, fragment, symbol] = cells[..] else {
                 bail!("unexpected helper line {line:?}");
@@ -710,29 +817,249 @@ fn capture(fixture: &Path, dir: &Path, tool: &Tool<'_>) -> Result<Outcome> {
             written: &written,
             out: &out,
         };
-        let (accepts, diagnostics) = compilation.run(tool)?;
+        let result = compilation.run(tool)?;
+        type_rows.extend(result.types);
+        capture_notes.extend(result.capture_notes);
         Verdict {
             compiler: "kotlinc".to_string(),
             version: kotlinc_version.to_string(),
-            accepts,
+            accepts: result.accepts,
             source_hash: fixture_source_hash(&draft_bytes),
-            diagnostics,
+            diagnostics: result.diagnostics,
         }
     };
+    if capture_notes.contains_key("kotlinc") && write_verdict {
+        // A compiler crash may leave genuine FIR observations but does not
+        // establish a new verdict. Keep the existing valid reference verdict.
+        let previous = recorded
+            .and_then(|index| fixture_header_line(header_lines[index]))
+            .context("kotlinc crashed before a reference verdict was available")?;
+        let previous = Verdict::parse(previous.1).map_err(anyhow::Error::msg)?;
+        if previous.compiler != verdict.compiler
+            || previous.version != verdict.version
+            || previous.source_hash != verdict.source_hash
+        {
+            bail!("kotlinc crashed and the prior reference verdict is stale");
+        }
+        verdict = previous;
+    }
     let keys = verdict.diagnostics.iter().map(|d| d.key.clone()).collect();
-    header[placeholder_index] = format!("//! {VERDICT_KEY}: {}\n", verdict.render());
+    if write_verdict {
+        header[placeholder_index] = format!("//! {VERDICT_KEY}: {}\n", verdict.render());
+    }
     let new_text: Vec<u8> = match raw_body {
         Some(body) => encode_raw_fixture(&header, body),
         None => format!("{}{body}", header.concat()).into_bytes(),
     };
+    let mut compilers = BTreeMap::new();
+    if files.iter().any(|file| file.language == Language::Java) {
+        compilers.insert("javac".to_string(), tool.version.to_string());
+    }
+    if files.iter().any(|file| file.language.is_kotlin()) {
+        compilers.insert("kotlinc".to_string(), kotlinc_version.to_string());
+    }
+    let mut types = normalize_types(
+        type_rows,
+        &files,
+        &written,
+        &fixture_name,
+        compilers,
+        &new_text,
+    )?;
+    types.capture_notes = capture_notes;
     if new_text == raw {
-        Ok(Outcome::Unchanged { keys })
+        Ok(Outcome::Unchanged { keys, types })
     } else {
         Ok(Outcome::Changed {
             text: new_text,
             keys,
+            types,
         })
     }
+}
+
+fn archive_has_kotlin_bytecode(bytes: &[u8]) -> bool {
+    let Ok(mut archive) = zip::ZipArchive::new(Cursor::new(bytes)) else {
+        return false;
+    };
+    for index in 0..archive.len() {
+        let Ok(mut entry) = archive.by_index(index) else {
+            continue;
+        };
+        let Ok(name) = entry.name() else {
+            continue;
+        };
+        if name.ends_with(".kotlin_module") {
+            return true;
+        }
+        if name.ends_with(".class") {
+            let mut class = Vec::new();
+            if entry.read_to_end(&mut class).is_ok() && vlie_stubs::has_kotlin_metadata(&class) {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+/// Convert the compiler's paths and UTF-16 offsets to the same named source
+/// files and coordinates that the gold harness compares. Only the primary
+/// compiled fixture files participate; sourcepath helpers and generated
+/// sources supply declarations for attribution.
+fn normalize_types(
+    rows: Vec<CompilerTypeRow>,
+    files: &[FixtureFile],
+    written: &[(PathBuf, usize)],
+    fixture_name: &str,
+    compilers: BTreeMap<String, String>,
+    source: &[u8],
+) -> Result<TypeSnapshot> {
+    let mapped: BTreeMap<_, _> = files
+        .iter()
+        .zip(written)
+        .map(|(file, (path, _))| (path.as_path(), (file, TypeCoordinates::new(&file.content))))
+        .collect();
+    let mut records = Vec::new();
+    for row in rows {
+        // Compiler recovery can expose a synthetic tree without a source
+        // token. It has no range at which a type can be compared.
+        if row.start >= row.end
+            || row
+                .start_position
+                .zip(row.end_position)
+                .is_some_and(|(start, end)| start >= end)
+        {
+            continue;
+        }
+        let path = PathBuf::from(&row.path);
+        let mapped_file = mapped.get(path.as_path()).or_else(|| {
+            let canonical = fs::canonicalize(&path).ok()?;
+            mapped.get(canonical.as_path())
+        });
+        if let Some((file, coordinates)) = mapped_file {
+            let name = file
+                .name
+                .clone()
+                .unwrap_or_else(|| fixture_name.to_string());
+            records.push(
+                row.into_record_at(name, coordinates)
+                    .map_err(anyhow::Error::msg)?,
+            );
+        }
+    }
+    Ok(TypeSnapshot::new(
+        compilers,
+        fixture_type_hash(source),
+        records,
+    ))
+}
+
+/// Record the compiler observations beside the fixture, carrying forward only
+/// known differences that a maintainer has already classified. Renewing a
+/// record must not silently accept new differences or forget resolved ones.
+fn record_types(fixture: &Path, mut snapshot: TypeSnapshot, dry_run: bool) -> Result<()> {
+    let mut name = fixture.as_os_str().to_os_string();
+    name.push(TYPE_SIDECAR_SUFFIX);
+    let path = PathBuf::from(name);
+    let previous = match fs::read(&path) {
+        Ok(bytes) => {
+            let record = TypeSnapshot::from_compact_json(&bytes)
+                .map_err(anyhow::Error::msg)
+                .with_context(|| {
+                    format!("reading {}; migrate old snapshots with `cargo xtask verdict --compact-types {}`", path.display(), fixture.display())
+                })?;
+            snapshot.known_differences = record.known_differences;
+            Some(bytes)
+        }
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
+        Err(error) => return Err(error).with_context(|| format!("reading {}", path.display())),
+    };
+    let bytes = snapshot.to_compact_json().map_err(anyhow::Error::msg)?;
+    if previous.as_deref() != Some(&bytes) {
+        println!("types changed: {}", path.display());
+        if !dry_run {
+            vlie_common::fs::write_atomic(&path, |writer| writer.write_all(&bytes))
+                .with_context(|| format!("writing {}", path.display()))?;
+        }
+    }
+    Ok(())
+}
+
+/// Attribute the same Java sources and compiler options that the oracle gave
+/// javac, without generating classes or perturbing its diagnostic verdict.
+pub(crate) fn capture_javac_types(
+    java: &Path,
+    helper: &Path,
+    options: &[OsString],
+    sources: &[PathBuf],
+) -> Result<Vec<CompilerTypeRow>> {
+    let captured = capture_javac_types_at(java, helper, options, sources, None)?;
+    for note in &captured.notes {
+        eprintln!("{note}");
+    }
+    Ok(captured.rows)
+}
+
+#[derive(Default)]
+pub(crate) struct CapturedTypes {
+    pub(crate) rows: Vec<CompilerTypeRow>,
+    pub(crate) notes: Vec<String>,
+}
+
+pub(crate) fn capture_javac_types_at(
+    java: &Path,
+    helper: &Path,
+    options: &[OsString],
+    sources: &[PathBuf],
+    cwd: Option<&Path>,
+) -> Result<CapturedTypes> {
+    if sources.is_empty() {
+        return Ok(CapturedTypes::default());
+    }
+    let mut command = Command::new(java);
+    for export in EXPORTS {
+        command.arg("--add-exports").arg(export);
+    }
+    if let Some(cwd) = cwd {
+        command.current_dir(cwd);
+    }
+    let output = command
+        .arg(helper)
+        .arg("--vlie-types-only")
+        .args(options)
+        .arg("--")
+        .args(sources)
+        .output()
+        .with_context(|| format!("running javac attribution helper {}", java.display()))?;
+    if !output.status.success() {
+        bail!(
+            "javac type extraction failed: {}",
+            String::from_utf8_lossy(&output.stderr).trim()
+        );
+    }
+    let output =
+        String::from_utf8(output.stdout).context("javac attribution output is not UTF-8")?;
+    parse_javac_types(&output)
+}
+
+fn parse_javac_types(output: &str) -> Result<CapturedTypes> {
+    if output.lines().last() != Some("VLIE_TYPES_COMPLETE") {
+        bail!("javac type extraction returned incomplete output");
+    }
+    let rows = output
+        .lines()
+        .filter_map(|line| line.strip_prefix(TYPE_ROW_PREFIX))
+        .map(|line| {
+            decode_type_json(line.as_bytes())
+                .with_context(|| format!("malformed compiler type row {line:?}"))
+        })
+        .collect::<Result<Vec<_>>>()?;
+    let notes = output
+        .lines()
+        .filter_map(|line| line.strip_prefix("VLIE_TYPES_PARTIAL\t"))
+        .map(str::to_string)
+        .collect();
+    Ok(CapturedTypes { rows, notes })
 }
 
 /// Compiles each module path JAR of a fixture, from its `modulepath/<jar>/`
@@ -955,6 +1282,24 @@ fn build_patch_archives(
     Ok(built)
 }
 
+/// One module's diagnostics and attributed type rows.
+#[derive(Default)]
+struct JavacRun {
+    diagnostics: String,
+    types: Vec<CompilerTypeRow>,
+    capture_notes: Vec<String>,
+    kotlin_capture_notes: Vec<String>,
+}
+
+impl JavacRun {
+    fn extend(&mut self, other: Self) {
+        self.diagnostics.push_str(&other.diagnostics);
+        self.types.extend(other.types);
+        self.capture_notes.extend(other.capture_notes);
+        self.kotlin_capture_notes.extend(other.kotlin_capture_notes);
+    }
+}
+
 /// One javac configuration a fixture compiles under.
 struct Javac<'a> {
     tool: &'a Tool<'a>,
@@ -999,7 +1344,8 @@ impl Javac<'_> {
         sources: &[&Path],
         patch: Option<(&str, &Path)>,
         own: &[String],
-    ) -> Result<String> {
+    ) -> Result<JavacRun> {
+        let mut types = Vec::new();
         let mut classpath: Vec<PathBuf> =
             classpath.iter().chain(self.class_path).cloned().collect();
         if let Some(module) = self.kotlin_module_name {
@@ -1027,7 +1373,19 @@ impl Javac<'_> {
                     args.extend(["-api-version".to_string(), version.to_string()]);
                 }
                 args.extend(sources.iter().map(|p| p.to_string_lossy().into_owned()));
-                let output = self.tool.kotlinc.compile(self.kotlinc_version, &args)?;
+                let output = self
+                    .tool
+                    .kotlinc
+                    .compile_with_types(self.kotlinc_version, &args)?;
+                types.extend(output.types);
+                if let Some(note) = output.capture_note {
+                    return Ok(JavacRun {
+                        diagnostics: String::new(),
+                        types,
+                        capture_notes: Vec::new(),
+                        kotlin_capture_notes: vec![note],
+                    });
+                }
                 if !output.succeeded {
                     bail!("compiling Kotlin sources failed: {}", output.text.trim());
                 }
@@ -1040,7 +1398,12 @@ impl Javac<'_> {
             .filter(|p| p.extension().is_none_or(|e| e != "kt"))
             .collect();
         if java_sources.is_empty() {
-            return Ok(String::new());
+            return Ok(JavacRun {
+                diagnostics: String::new(),
+                types,
+                capture_notes: Vec::new(),
+                kotlin_capture_notes: Vec::new(),
+            });
         }
         let mut command = Command::new(self.tool.java);
         for export in EXPORTS {
@@ -1077,6 +1440,10 @@ impl Javac<'_> {
             let categories: Vec<&str> = categories.iter().map(|c| c.as_str()).collect();
             command.arg(format!("-Xlint:{}", categories.join(",")));
         }
+        let worker_eligible = option_lints.is_empty()
+            && self.options.is_empty()
+            && own.is_empty()
+            && std::env::var_os("CLASSPATH").is_none();
         command.args(option_lints);
         command.args(self.options);
         command.args(own);
@@ -1092,6 +1459,7 @@ impl Javac<'_> {
                 }
             }
         }
+        let implicit_classpath = classpath.is_empty();
         if !classpath.is_empty() {
             command
                 .arg("-classpath")
@@ -1102,8 +1470,34 @@ impl Javac<'_> {
                 .arg("--module-path")
                 .arg(std::env::join_paths(module_path)?);
         }
+        let mut options: Vec<OsString> = command
+            .get_args()
+            .skip(EXPORTS.len() * 2 + 1)
+            .map(OsString::from)
+            .collect();
+        let java_sources: Vec<PathBuf> = java_sources.into_iter().map(Path::to_path_buf).collect();
+        if worker_eligible
+            && options.iter().all(|arg| arg.to_str().is_some())
+            && java_sources.iter().all(|path| path.to_str().is_some())
+        {
+            // The one-shot launcher runs in the fixture source directory. Its
+            // implicit class path is that directory, never the shared worker's.
+            if implicit_classpath {
+                options.push("-classpath".into());
+                options.push(self.root.as_os_str().to_os_string());
+            }
+            let (diagnostics, output) = self.tool.javac.capture(&options, &java_sources)?;
+            let captured = parse_javac_types(&output)?;
+            types.extend(captured.rows);
+            return Ok(JavacRun {
+                diagnostics,
+                types,
+                capture_notes: captured.notes,
+                kotlin_capture_notes: Vec::new(),
+            });
+        }
         command.arg("--");
-        command.args(java_sources);
+        command.args(&java_sources);
         let output = command
             .output()
             .with_context(|| format!("running {}", self.tool.java.display()))?;
@@ -1113,7 +1507,20 @@ impl Javac<'_> {
                 String::from_utf8_lossy(&output.stderr).trim()
             );
         }
-        Ok(String::from_utf8_lossy(&output.stdout).into_owned())
+        let captured = capture_javac_types_at(
+            self.tool.java,
+            self.tool.helper,
+            &options,
+            &java_sources,
+            Some(self.root),
+        )?;
+        types.extend(captured.rows);
+        Ok(JavacRun {
+            diagnostics: String::from_utf8_lossy(&output.stdout).into_owned(),
+            types,
+            capture_notes: captured.notes,
+            kotlin_capture_notes: Vec::new(),
+        })
     }
 }
 
@@ -1183,6 +1590,295 @@ fn java_version(java: &Path) -> Result<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn persistent_javac_worker_isolates_each_compilation() {
+        let root = workspace_root().unwrap();
+        let pins = crate::jdk::pins(&root).unwrap();
+        let java = find_java(None).unwrap();
+        let version = java_version(&java).unwrap_or_default();
+        if !pins.javac.pins(&version) {
+            assert!(std::env::var_os("CI").is_none(), "CI requires pinned javac");
+            return;
+        }
+        let scratch = tempfile::tempdir().unwrap();
+        let helper = root.join(HELPER);
+        let workers = java::Compilers::new(&java, &helper, scratch.path());
+        for (index, value) in ["1", "\"text\""].into_iter().enumerate() {
+            let dir = scratch.path().join(index.to_string());
+            fs::create_dir(&dir).unwrap();
+            let source = dir.join("Same.java");
+            fs::write(
+                &source,
+                format!("class Same {{ void f() {{ var value = {value}; }} }}"),
+            )
+            .unwrap();
+            let options = vec![
+                "-proc:none".into(),
+                "-classpath".into(),
+                dir.as_os_str().to_os_string(),
+            ];
+            let (diagnostics, types) = workers
+                .capture(&options, std::slice::from_ref(&source))
+                .unwrap();
+            assert!(diagnostics.contains("vlie.verdict.parsed\t1"));
+            let worker_rows = parse_javac_types(&types).unwrap().rows;
+            let separate = capture_javac_types(&java, &helper, &options, &[source]).unwrap();
+            assert_eq!(worker_rows, separate);
+            assert!(!worker_rows.is_empty());
+        }
+    }
+
+    #[test]
+    fn javac_attribution_retains_written_value_contexts() {
+        use vlie_common::inferred_types::{SemanticShape, TypeRole};
+
+        let root = workspace_root().unwrap();
+        let pins = crate::jdk::pins(&root).unwrap();
+        let java = find_java(None).unwrap();
+        let version = java_version(&java).unwrap_or_default();
+        if !pins.javac.pins(&version) {
+            assert!(std::env::var_os("CI").is_none(), "CI requires pinned javac");
+            return;
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let source = dir.path().join("Annotations.java");
+        let text = r#"@interface A { String[] value(); int number() default 0; }
+@A("single") class One {}
+@A(value={"first", "second"}, number=1) class Two {
+    String joined = "left" + "right";
+    int target(int x) { return switch(x) { case 0 -> 2; default -> { yield 3; } }; }
+    void standalone(int x) { var n = switch(x) { case 0 -> 4; default -> 5; }; }
+    String conditional(boolean b) { return b ? "yes" : "no"; }
+    int contexts(boolean check, int index, int[] values) {
+        if (check) throw new IllegalStateException();
+        int[] array = new int[index];
+        return values[index];
+    }
+}
+"#;
+        fs::write(&source, text).unwrap();
+        let rows =
+            capture_javac_types(&java, &root.join(HELPER), &["-proc:none".into()], &[source])
+                .unwrap();
+        let at = |row: &CompilerTypeRow, written: &str| &text[row.start..row.end] == written;
+        assert!(rows.iter().any(|row| row.role == TypeRole::Expected
+            && at(row, "\"single\"")
+            && matches!(&row.ty.shape, SemanticShape::Nominal { name, .. } if name == "java.lang.String")));
+        assert!(rows.iter().any(|row| row.role == TypeRole::Expected
+            && at(row, "{\"first\", \"second\"}")
+            && matches!(&row.ty.shape, SemanticShape::Array { .. })));
+        assert!(!rows.iter().any(|row| row.role == TypeRole::Expression
+            && text[row.start..row.end].starts_with("value=")));
+        assert!(!rows.iter().any(|row| row.role == TypeRole::Expected
+            && matches!(&row.ty.shape, SemanticShape::Function { .. })));
+        for written in ["\"left\"", "\"right\"", "\"left\" + \"right\""] {
+            assert!(
+                rows.iter()
+                    .any(|row| row.role == TypeRole::Expression && at(row, written))
+            );
+        }
+        for written in ["2", "3"] {
+            assert!(rows.iter().any(|row| row.role == TypeRole::Expected
+                && at(row, written)
+                && matches!(&row.ty.shape, SemanticShape::Primitive { name } if name == "int")));
+        }
+        assert!(
+            !rows
+                .iter()
+                .any(|row| row.role == TypeRole::Expected && (at(row, "4") || at(row, "5")))
+        );
+        for written in ["\"yes\"", "\"no\""] {
+            assert!(rows.iter().any(|row| row.role == TypeRole::Expected && at(row, written)
+                && matches!(&row.ty.shape, SemanticShape::Nominal { name, .. } if name == "java.lang.String")));
+        }
+        assert!(rows.iter().any(|row| row.role == TypeRole::Expected
+            && at(row, "(check)")
+            && matches!(&row.ty.shape, SemanticShape::Primitive { name } if name == "boolean")));
+        assert_eq!(
+            rows.iter()
+                .filter(|row| row.role == TypeRole::Expected
+                    && at(row, "index")
+                    && matches!(&row.ty.shape, SemanticShape::Primitive { name } if name == "int"))
+                .count(),
+            2
+        );
+        assert!(rows.iter().any(|row| row.role == TypeRole::Expected && at(row, "new IllegalStateException()")
+            && matches!(&row.ty.shape, SemanticShape::Nominal { name, .. } if name == "java.lang.Throwable")));
+    }
+
+    #[test]
+    fn concurrent_verdicts_keep_separate_compiler_inputs() {
+        let root = workspace_root().unwrap();
+        let pins = crate::jdk::pins(&root).unwrap();
+        let java = find_java(None).unwrap();
+        let version = java_version(&java).unwrap_or_default();
+        if !pins.javac.pins(&version) {
+            assert!(std::env::var_os("CI").is_none(), "CI requires pinned javac");
+            return;
+        }
+        let dirs = [tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap()];
+        let inputs = dirs.each_ref().map(|dir| dir.path().join("Types.kt"));
+        fs::write(&inputs[0], "fun answer() = 42\n").unwrap();
+        fs::write(&inputs[1], "fun answer() = \"different\"\n").unwrap();
+        std::thread::scope(|scope| {
+            let workers = inputs.each_ref().map(|input| {
+                let java = java.clone();
+                scope.spawn(move || {
+                    run(&VerdictArgs {
+                        paths: vec![input.clone()],
+                        java: Some(java),
+                        dry_run: false,
+                        completed: None,
+                        compact_types: false,
+                        type_notes: None,
+                    })
+                    .unwrap();
+                })
+            });
+            for worker in workers {
+                worker.join().unwrap();
+            }
+        });
+        let snapshots = dirs.each_ref().map(|dir| {
+            let sidecar = dir.path().join(format!("Types.kt{TYPE_SIDECAR_SUFFIX}"));
+            TypeSnapshot::from_compact_json(&fs::read(sidecar).unwrap()).unwrap()
+        });
+        assert!(
+            snapshots
+                .iter()
+                .all(|snapshot| !snapshot.records.is_empty())
+        );
+        assert_ne!(snapshots[0].source_hash, snapshots[1].source_hash);
+        assert_ne!(snapshots[0].records, snapshots[1].records);
+        for (input, snapshot) in inputs.iter().zip(&snapshots) {
+            let source = fs::read_to_string(input).unwrap();
+            let verdict = Verdict::parse(
+                source
+                    .lines()
+                    .find_map(|line| line.strip_prefix("//! verdict: "))
+                    .unwrap(),
+            )
+            .unwrap();
+            assert!(verdict.accepts);
+            assert!(verdict.diagnostics.is_empty());
+            assert!(snapshot.capture_notes.is_empty());
+        }
+    }
+
+    #[test]
+    fn rejected_kotlin_module_retains_java_and_kotlin_attribution() {
+        let root = workspace_root().unwrap();
+        let pins = crate::jdk::pins(&root).unwrap();
+        let java = find_java(None).unwrap();
+        let version = java_version(&java).unwrap_or_default();
+        if !pins.javac.pins(&version) {
+            assert!(std::env::var_os("CI").is_none(), "CI requires pinned javac");
+            return;
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let input = dir.path().join("Types.kt");
+        fs::write(
+            &input,
+            "// ===== file: lib/Support.java =====\n\
+             // MODULE: lib ->\n\
+             package shared;\n\
+             public class Support { public static int value() { return 1; } }\n\
+             // ===== file: app/Rejected.kt =====\n\
+             // MODULE: app -> lib\n\
+             fun broken(): String = shared.Support.value()\n",
+        )
+        .unwrap();
+        run(&VerdictArgs {
+            paths: vec![input.clone()],
+            java: Some(java),
+            dry_run: false,
+            completed: None,
+            compact_types: false,
+            type_notes: None,
+        })
+        .unwrap();
+
+        let source = fs::read_to_string(input).unwrap();
+        let verdict = Verdict::parse(
+            source
+                .lines()
+                .find_map(|line| line.strip_prefix("//! verdict: "))
+                .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(verdict.compiler, "kotlinc");
+        assert!(!verdict.accepts);
+        assert!(verdict.diagnostics.iter().any(|diagnostic| {
+            diagnostic.key == "RETURN_TYPE_MISMATCH"
+                && source
+                    .lines()
+                    .nth(diagnostic.line - 1)
+                    .is_some_and(|line| line.contains("fun broken"))
+        }));
+        let sidecar = dir.path().join(format!("Types.kt{TYPE_SIDECAR_SUFFIX}"));
+        let snapshot = TypeSnapshot::from_compact_json(&fs::read(sidecar).unwrap()).unwrap();
+        assert!(snapshot.capture_notes.is_empty());
+        assert_eq!(snapshot.compilers["javac"], version);
+        assert_eq!(snapshot.compilers["kotlinc"], verdict.version);
+        for file in ["lib/Support.java", "app/Rejected.kt"] {
+            assert!(
+                snapshot
+                    .records
+                    .iter()
+                    .any(|record| record.range.file == file)
+            );
+        }
+    }
+
+    #[test]
+    fn attributed_javac_types_include_generic_calls_and_rejected_sources() {
+        use vlie_common::inferred_types::{SemanticShape, TypeRole};
+
+        let root = workspace_root().unwrap();
+        let pins = crate::jdk::pins(&root).unwrap();
+        let java = find_java(None).unwrap();
+        let Ok(version) = java_version(&java) else {
+            assert!(
+                std::env::var_os("CI").is_none(),
+                "CI requires the pinned javac"
+            );
+            return;
+        };
+        if !pins.javac.pins(&version) {
+            assert!(
+                std::env::var_os("CI").is_none(),
+                "CI requires pinned javac, found {version}"
+            );
+            return;
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let source = dir.path().join("Attributed.java");
+        let content = "class Attributed { static <T> T id(T t) { return t; } \
+            void test() { var x = id(\"text\"); int i = x.length(); missing(); } }";
+        fs::write(&source, content).unwrap();
+        let options: Vec<OsString> = ["-proc:none", "--release", "17"]
+            .into_iter()
+            .map(OsString::from)
+            .collect();
+        let rows = capture_javac_types(&java, &root.join(HELPER), &options, &[source]).unwrap();
+        let at_call = content.find("id(\"text\")").unwrap();
+        let has_string = |shape: &SemanticShape| {
+            matches!(shape,
+            SemanticShape::Nominal { name, .. } if name == "java.lang.String")
+        };
+        assert!(
+            rows.iter()
+                .any(|row| row.role == TypeRole::Declaration && has_string(&row.ty.shape))
+        );
+        assert!(rows.iter().any(|row| row.role == TypeRole::Signature && row.start == at_call
+            && matches!(&row.ty.shape, SemanticShape::Function { result, .. } if has_string(&result.shape))));
+        assert!(rows.iter().any(|row| row.role == TypeRole::TypeArguments && row.start == at_call
+            && matches!(&row.ty.shape, SemanticShape::Tuple { types } if types.len() == 1 && has_string(&types[0].shape))));
+        assert!(rows.iter().any(|row| row.role == TypeRole::Expression
+            && row.start == content.find("x.length()").unwrap()
+            && matches!(&row.ty.shape, SemanticShape::Primitive { name } if name == "int")));
+    }
 
     #[test]
     fn at_positions_move_down_with_the_code() {

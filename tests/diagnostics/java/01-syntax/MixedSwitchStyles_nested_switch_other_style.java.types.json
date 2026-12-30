@@ -1,0 +1,14 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"98be64ebda1df5d7",
+"files":["MixedSwitchStyles_nested_switch_other_style.java"],
+"records":[
+["6:16-19","e",":int"],
+["6:17-18","e",":int"],
+["7:18-19","e",":int"],
+["8:24-27","e",":int"],
+["8:25-26","e",":int"],
+["9:26-27","e",":int"]
+]
+}

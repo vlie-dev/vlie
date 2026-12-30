@@ -1,0 +1,22 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"2d8890f234a42dd1",
+"files":["ExpectedLParen_do_while.kt"],
+"records":[
+["2:5-6","d","kotlin.Unit!"],
+["2:19-5:2","e",":error"],
+["3:5-17","e",":error"],
+["3:5-19","e",":error"],
+["3:8-11","e","kotlin.Unit!"],
+["7:5-10","d","kotlin.Unit!"],
+["7:13-32","e","kotlin.Unit!"],
+["7:28-30","e","kotlin.String!"],
+["7:28-30","x","kotlin.Int!"]
+],
+"known_differences":[
+["3:5-17","e",[":error"],[],3788,"The compiler and Vlie recover malformed source with different attributed error/value nodes or source ranges; align recovery attribution at the written construct."],
+["3:5-19","e",[":error"],[],3783,"The opposite-only observation has the same semantic type and role at an overlapping source range; align the real attributed source ranges in the HIR/FIR collectors."],
+["3:18-19","e",[],[":error"],3783,"The opposite-only observation has the same semantic type and role at an overlapping source range; align the real attributed source ranges in the HIR/FIR collectors."]
+]
+}

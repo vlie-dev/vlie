@@ -1,0 +1,17 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"c92b7be2e773a9e3",
+"files":["AnnotationValueNotEnumConstant.java"],
+"records":[
+["4:33-35","e","Mode"],
+["4:33-35","x","Mode"],
+["8:13-25","e","Mode"],
+["8:13-25","x","Mode"]
+],
+"known_differences":[
+["3:5-7","e",[],["Mode"],3801,"Vlie’s enum initializer lowers an implicit synthetic creation at the constant name; javac has no written expression there or associates the actual creation elsewhere."],
+["3:9-12","e",[],["Mode"],3801,"Vlie’s enum initializer lowers an implicit synthetic creation at the constant name; javac has no written expression there or associates the actual creation elsewhere."],
+["8:13-25","x",["Mode"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."]
+]
+}

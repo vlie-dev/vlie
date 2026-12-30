@@ -71,6 +71,8 @@ pub mod lex_parse;
 pub mod module_path;
 pub mod resolve;
 mod test_modules;
+/// Reference compiler type records in fixtures.
+pub mod type_records;
 mod unwind;
 mod withheld;
 mod worker;

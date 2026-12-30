@@ -1,0 +1,29 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"e89a8dbe978a0a15",
+"files":["VarWithMultipleDeclarators_annotated_brackets.java"],
+"records":[
+["2:30-71","e","java.lang.annotation.ElementType"],
+["2:30-71","x","java.lang.annotation.ElementType"],
+["7:20-21","d",":int[]"],
+["7:24-34","e",":int[]"],
+["7:32-33","e",":int"],
+["7:32-33","x",":int"],
+["7:36-37","d",":int[]"],
+["7:40-50","e",":int[]"],
+["7:48-49","e",":int"],
+["7:48-49","x",":int"]
+],
+"known_differences":[
+["2:30-34","e",[],[":error"],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
+["2:30-39","e",[],[":error"],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
+["2:30-50","e",[],[":error"],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
+["2:30-71","x",["java.lang.annotation.ElementType"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
+["7:20-21","d",[":int[]"],[],3798,"The inferred declaration or lambda parameter type differs or is observed only on one side at its written name."],
+["7:24-34","x",[],[":error[]"],3779,"Vlie retains an error-bearing recovery type or observation while javac’s attributed value or absence differs."],
+["7:32-33","x",[":int"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."],
+["7:36-37","d",[":int[]"],[],3798,"The inferred declaration or lambda parameter type differs or is observed only on one side at its written name."],
+["7:48-49","x",[":int"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."]
+]
+}

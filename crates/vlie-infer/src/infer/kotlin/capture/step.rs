@@ -317,9 +317,11 @@ pub(super) fn eval_type_arg<'db>(
             Variance::Contravariant => {
                 if is_active_placeholder(db, inner, active_self) {
                     let next = match dir {
-                        ApproxDirection::ToSupertype => {
-                            TypeArg::Invariant(nothing_with_nullability(db, inner.nullability(db)))
-                        }
+                        // A recursively bounded argument is existential.
+                        // Its contravariant supertype has a star projection,
+                        // whose lower bound is Nothing and whose own upper
+                        // bound remains recursive for subsequent capture.
+                        ApproxDirection::ToSupertype => TypeArg::Star,
                         ApproxDirection::ToSubtype => {
                             TypeArg::Invariant(kotlin_any_nullable(db, view))
                         }

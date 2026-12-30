@@ -1,0 +1,10 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"b3190ca7183b6457",
+"files":["InconsistentTextBlockIndentation_same_indent_characters.java"],
+"records":[
+["6:19-9:16","e","java.lang.String"],
+["6:19-9:16","x","java.lang.String"]
+]
+}

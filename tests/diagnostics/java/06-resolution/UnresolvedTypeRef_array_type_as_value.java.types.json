@@ -1,0 +1,26 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"3857676edd94a1ab",
+"files":["UnresolvedTypeRef_array_type_as_value.java"],
+"records":[
+["5:20-24","e",":error"],
+["5:20-30","e",":error"],
+["5:20-30","x","java.lang.Object"],
+["5:29-30","e",":int"],
+["9:20-21","e",":error"],
+["9:20-27","e",":error"],
+["9:20-27","x","java.lang.Object"],
+["9:26-27","e",":int"],
+["13:20-32","e",":error"],
+["13:20-32","x","java.lang.Object"],
+["13:31-32","e",":int"]
+],
+"known_differences":[
+["5:20-24","e",[":error"],[],3780,"The same attributed type occurs at a neighboring overlapping source range; javac and Vlie associate its written expression with different boundaries."],
+["5:20-26","e",[],[":error"],3780,"The same attributed type occurs at a neighboring overlapping source range; javac and Vlie associate its written expression with different boundaries."],
+["9:20-21","e",[":error"],[],3780,"The same attributed type occurs at a neighboring overlapping source range; javac and Vlie associate its written expression with different boundaries."],
+["9:20-23","e",[],[":error"],3780,"The same attributed type occurs at a neighboring overlapping source range; javac and Vlie associate its written expression with different boundaries."],
+["13:20-28","e",[],[":error"],3779,"Vlie retains an error-bearing recovery type or observation while javac’s attributed value or absence differs."]
+]
+}

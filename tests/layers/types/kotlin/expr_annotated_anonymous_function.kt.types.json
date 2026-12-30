@@ -1,0 +1,17 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"73152c1e18a55473",
+"files":["expr_annotated_anonymous_function.kt"],
+"records":[
+["1:5-6","d","kotlin.Unit!"],
+["1:9-3:2","e","kotlin.Unit!"],
+["2:9-10","d","f(;;kotlin.Unit!)!"],
+["2:13-17","e",":error"],
+["2:13-26","e","f(;;kotlin.Unit!)!"],
+["2:24-26","e","kotlin.Unit!"]
+],
+"known_differences":[
+["2:13-17","e",[":error"],[],3787,"FIR annotation constructor/value attribution differs from the HIR annotation observations; retain the resolved annotation owner, element mapping and contextual target type."]
+]
+}

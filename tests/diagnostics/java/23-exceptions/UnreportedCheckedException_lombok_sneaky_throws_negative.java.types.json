@@ -1,0 +1,26 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"c855d4848e9d85ec",
+"files":["lombok/Lombok.java","lombok/SneakyThrows.java","p/Sneaky.java"],
+"records":[
+[0,"2:94-98","e",":bottom?"],
+[0,"2:94-98","x","java.lang.RuntimeException"],
+[1,"2:79-104","e","java.lang.Class<java.lang.Throwable>"],
+[1,"2:79-104","x","java.lang.Class<+java.lang.Throwable>"],
+[2,"9:15-32","e","java.io.IOException"],
+[2,"9:15-32","s","f(;;:void)"],
+[2,"9:15-32","x","java.lang.Throwable"],
+[2,"12:19-36","e","java.lang.Class<java.io.IOException>"],
+[2,"12:19-36","x","java.lang.Class<+java.lang.Throwable>"],
+[2,"14:15-32","e","java.io.IOException"],
+[2,"14:15-32","s","f(;;:void)"],
+[2,"14:15-32","x","java.lang.Throwable"],
+[2,"18:9-14","e",":void"],
+[2,"18:9-14","s","f(;;:void)"]
+],
+"known_differences":[
+[1,"2:79-104","x",["java.lang.Class<+java.lang.Throwable>"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
+[2,"12:19-36","x",["java.lang.Class<+java.lang.Throwable>"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."]
+]
+}

@@ -1,10 +1,11 @@
 ## Source
+//! verdict: kotlinc 2.5.0 reject h=0ddd2848bd118459 SMARTCAST_IMPOSSIBLE@13:16 UNSAFE_CALL@27:17
 class Box {
     val size: Int = 0
 }
 
 fun f(p: Box?): Int {
-    var x = p
+    var x: Box? = p
     val outer = {
         val inner = { x = null }
         inner()
@@ -17,6 +18,21 @@ fun f(p: Box?): Int {
     return 0
 }
 
+fun inferredAlias(p: Box?): Int {
+    var x = p
+    val outer = {
+        val inner = { x = null }
+        inner()
+    }
+    if (x != null) {
+        return x.size
+            // ^ K12004 alias-written-by-closure
+    }
+    outer()
+    return 0
+}
+
 ## Diagnostics
-  (count: 1)
-K17005    KCapturedVariableSmartcastImpossible  Smart cast to 'Box' is impossible because 'x' is a local 'var' captured and reassigned by a closure. Copy it to a local 'val' before the closure, then use that.  12:16..12:17  "x"
+  (count: 2)
+K17005    KCapturedVariableSmartcastImpossible  Smart cast to 'Box' is impossible because 'x' is a local 'var' captured and reassigned by a closure. Copy it to a local 'val' before the closure, then use that.  13:16..13:17  "x"
+K12004    KUnsafeCall                          Only safe (?.) or non-null asserted (!!) calls are allowed on a receiver of nullable type 'Box?'. Use '?.', assert non-null with '!!', or guard with a null check.  27:16..27:17  "x"

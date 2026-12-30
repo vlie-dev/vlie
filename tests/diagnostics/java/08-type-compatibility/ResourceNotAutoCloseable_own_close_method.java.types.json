@@ -1,0 +1,28 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"cab7cc85759b2b4a",
+"files":["ResourceNotAutoCloseable_own_close_method.java"],
+"records":[
+["16:28-39","e","Session.Plain"],
+["16:28-39","s","f(;;:void)"],
+["16:28-39","x","Session.Plain"],
+["18:13-18","e","Session.Plain"],
+["18:13-26","e",":void"],
+["18:13-26","s","f(;;:void)"],
+["20:24-35","e","Session.Plain"],
+["20:24-35","s","f(;;:void)"],
+["20:24-35","x","Session.Plain"],
+["21:14-21","e",":error"],
+["21:22-29","e","Session.Closing"],
+["23:13-19","e","Session.Plain"],
+["23:13-27","e",":void"],
+["23:13-27","s","f(;;:void)"]
+],
+"known_differences":[
+["16:28-39","s",["f(;;:void)"],[],3773,"The selected constructor signature is not published at the same written invocation site; default, delegated, qualified and anonymous constructors use special selection paths."],
+["20:24-35","s",["f(;;:void)"],[],3773,"The selected constructor signature is not published at the same written invocation site; default, delegated, qualified and anonymous constructors use special selection paths."],
+["21:14-20","e",[],["Session.Plain"],3779,"The rejected resource or instance field type is still inspected by Vlie’s recovery inference, while javac omitted attribution of that operand in the rejected declaration."],
+["21:14-21","e",[":error"],[],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."]
+]
+}

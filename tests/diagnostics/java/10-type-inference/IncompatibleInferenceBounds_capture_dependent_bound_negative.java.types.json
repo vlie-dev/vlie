@@ -1,0 +1,18 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"30bd2c113105ee75",
+"files":["IncompatibleInferenceBounds_capture_dependent_bound_negative.java"],
+"records":[
+["3:58-62","e",":void"],
+["3:58-62","t","t(c(,java.lang.Object),c(,c(,java.lang.Object)))"],
+["3:58-62","s","f(;O.A<c(,java.lang.Object),c(,c(,java.lang.Object))>{O};:void)"],
+["3:60-61","e","O.A<c(,java.lang.Object),c(,c(,java.lang.Object))>{O}"],
+["3:60-61","x","O.A<c(,java.lang.Object),c(,c(,java.lang.Object))>{O}"]
+],
+"known_differences":[
+["3:58-62","s",["f(;O.A<c(,java.lang.Object),c(,c(,java.lang.Object))>{O};:void)"],["f(;O.A<c(,java.lang.Object),c(,c(,java.lang.Object))>;:void)"],3799,"Both structural type sets agree after excluding the differing lexical enclosing-instance type; preserve the attributed outer type and local declaration identity."],
+["3:60-61","e",["O.A<c(,java.lang.Object),c(,c(,java.lang.Object))>{O}"],["O.A<c(,java.lang.Object),c(,c(,java.lang.Object))>"],3799,"Both structural type sets agree after excluding the differing lexical enclosing-instance type; preserve the attributed outer type and local declaration identity."],
+["3:60-61","x",["O.A<c(,java.lang.Object),c(,c(,java.lang.Object))>{O}"],["O.A<c(,java.lang.Object),c(,c(,java.lang.Object))>"],3799,"Both structural type sets agree after excluding the differing lexical enclosing-instance type; preserve the attributed outer type and local declaration identity."]
+]
+}

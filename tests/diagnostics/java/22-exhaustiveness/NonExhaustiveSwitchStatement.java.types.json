@@ -1,0 +1,10 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"e2a5dccf1fcb9b3a",
+"files":["NonExhaustiveSwitchStatement.java"],
+"records":[
+["3:32-35","e","S"],
+["3:33-34","e","S"]
+]
+}

@@ -4,13 +4,14 @@
 //! Builder inference constraint import and publication.
 
 use rustc_hash::{FxHashMap, FxHashSet};
-use vlie_hir::{ExprId, ScopeIdx};
+use vlie_hir::{ExprId, FunctionLoc, ScopeIdx};
 use vlie_types::{InferTy, InferVarFlavour, InferVarId, Type, TypeKind};
 
 use crate::context::{DeferredAssignability, InferenceContext, LambdaReceiver};
 use crate::infer::kotlin::KotlinPolicy;
 use crate::infer::{
-    Bound, BoundSource, CompletionMode, InferenceSession, KotlinCompletionMode, PendingCheckpoint,
+    Bound, BoundKind, BoundSource, CompletionMode, InferenceSession, KotlinCompletionMode,
+    PendingCheckpoint,
 };
 
 /// The common base of the candidate constraint systems in postponed bodies.
@@ -20,7 +21,38 @@ pub(crate) struct Pcla<'db> {
     session: InferenceSession<'db>,
     completed: FxHashMap<InferVarId, Type<'db>>,
     committed_calls: FxHashSet<ExprId<'db>>,
+    input_views: Vec<Vec<(InferVarId, Type<'db>)>>,
     trials: Vec<BodyTrial<'db>>,
+    namespace: BodyNamespace<'db>,
+    namespaces: Vec<BodyNamespace<'db>>,
+    next_expression: u32,
+    /// Variables imported from a child body, associated with the class
+    /// declaration in this body's source coordinates.
+    inner_variables: FxHashMap<InferVarId, rowan::TextRange>,
+}
+
+/// A body's expression identities occupy a disjoint range within a live
+/// postponed constraint environment. The low bits of a variable identify
+/// the parameter of its invocation; the high bits identify the invocation
+/// and, through this range, its owning HIR body.
+#[derive(Copy, Clone)]
+struct BodyNamespace<'db> {
+    body: FunctionLoc<'db>,
+    first: u32,
+    count: u32,
+}
+
+impl<'db> BodyNamespace<'db> {
+    fn call(self, id: InferVarId) -> Option<ExprId<'db>> {
+        let expression = (id.0 >> 8).checked_sub(self.first)?;
+        (expression < self.count).then(|| ExprId::from_raw(la_arena::RawIdx::from_u32(expression)))
+    }
+
+    fn expression(self, expr: ExprId<'db>) -> u32 {
+        let raw = expr.into_raw().into_u32();
+        debug_assert!(raw < self.count);
+        self.first + raw
+    }
 }
 
 /// The changes made during a speculative call attribution. Pending bounds
@@ -32,19 +64,151 @@ struct BodyTrial<'db> {
     consumed: FxHashSet<ExprId<'db>>,
     receivers: FxHashMap<ScopeIdx<'db>, Option<LambdaReceiver<'db>>>,
     checks: FxHashMap<InferVarId, Option<Vec<DeferredAssignability<'db>>>>,
+    inner_variables: FxHashSet<InferVarId>,
+    namespace_count: usize,
+    next_expression: u32,
 }
 
 impl<'db> Pcla<'db> {
     /// A body's constraint storage, kept open until its calls are completed.
-    pub(crate) fn new(view: vlie_def::ClassViewKey<'db>) -> Self {
+    pub(crate) fn new(
+        view: vlie_def::ClassViewKey<'db>,
+        body: FunctionLoc<'db>,
+        expressions: usize,
+    ) -> Self {
+        let namespace = BodyNamespace {
+            body,
+            first: 0,
+            count: u32::try_from(expressions).expect("HIR expression count"),
+        };
         let mut session = InferenceSession::new(view);
         session.nullable_occurrences = true;
         Self {
             session,
             completed: FxHashMap::default(),
             committed_calls: FxHashSet::default(),
+            input_views: Vec::new(),
             trials: Vec::new(),
+            namespace,
+            namespaces: vec![namespace],
+            next_expression: namespace.count,
+            inner_variables: FxHashMap::default(),
         }
+    }
+
+    /// Identity of an invocation parameter in the current HIR body.
+    pub(crate) fn variable(&self, call: ExprId<'db>, index: u16) -> InferVarId {
+        debug_assert!(index < 256);
+        let expression = self.namespace.expression(call);
+        assert!(
+            expression <= u32::MAX >> 8,
+            "postponed expression identity overflow"
+        );
+        InferVarId::new((expression << 8) | u32::from(index))
+    }
+
+    /// The invocation owning an open variable, if it belongs to this body.
+    pub(super) fn local_call(&self, id: InferVarId) -> Option<ExprId<'db>> {
+        self.namespace.call(id)
+    }
+
+    /// A variable belonging to an inner attributed body whose declaration
+    /// stands within this body's invocation range.
+    pub(super) fn inner_variable_in(&self, id: InferVarId, range: rowan::TextRange) -> bool {
+        self.inner_variables
+            .get(&id)
+            .is_some_and(|site| range.contains_range(*site))
+    }
+
+    /// A variable carried into this body from a lexical ancestor.
+    pub(super) fn ancestor_variable(&self, id: InferVarId) -> bool {
+        self.local_call(id).is_none() && !self.inner_variables.contains_key(&id)
+    }
+
+    /// The body-qualified invocation identity used in connected components.
+    fn owner(&self, id: InferVarId) -> Option<(FunctionLoc<'db>, ExprId<'db>)> {
+        self.namespaces
+            .iter()
+            .find_map(|namespace| namespace.call(id).map(|call| (namespace.body, call)))
+    }
+
+    /// Begin attribution of a class member with the parent's pending
+    /// constraint component and a new namespace for the member's calls.
+    /// The copy is private to the live walk; only its selected constraints
+    /// are merged into the parent.
+    pub(super) fn fork_body(&mut self, body: FunctionLoc<'db>, expressions: usize) -> Self {
+        let namespace = BodyNamespace {
+            body,
+            first: self.next_expression,
+            count: u32::try_from(expressions).expect("HIR expression count"),
+        };
+        let next_expression = namespace
+            .first
+            .checked_add(namespace.count)
+            .expect("postponed expression namespace overflow");
+        self.next_expression = next_expression;
+        let mut namespaces = self.namespaces.clone();
+        namespaces.push(namespace);
+        Self {
+            session: self.session.clone(),
+            completed: self.completed.clone(),
+            committed_calls: FxHashSet::default(),
+            input_views: self.input_views.clone(),
+            trials: Vec::new(),
+            namespace,
+            namespaces,
+            next_expression,
+            inner_variables: FxHashMap::default(),
+        }
+    }
+
+    /// Import the child constraints connected to the captured open
+    /// variables. Independent components are attributed again by the
+    /// child's normal query once the enclosing body has completed.
+    pub(super) fn merge_body(
+        &mut self,
+        db: &'db dyn vlie_salsa::Db,
+        child: Self,
+        captured: &[InferVarId],
+        declaration: rowan::TextRange,
+    ) -> Vec<(InferVarId, Type<'db>)> {
+        let component = child.component(db, captured);
+        let connected: FxHashSet<_> = component.vars().iter().map(|var| var.id).collect();
+        let previous_count = self.session.pending_bounds().count();
+        self.next_expression = child.next_expression;
+        self.namespaces = child.namespaces;
+        for var in component.vars() {
+            if self.session.var(var.id).is_none() {
+                self.session.register_var(var.id, var.flavour);
+                if var.id.0 >> 8 >= child.namespace.first {
+                    self.inner_variables.insert(var.id, declaration);
+                    for trial in &mut self.trials {
+                        trial.inner_variables.insert(var.id);
+                    }
+                }
+            }
+        }
+        let mut receiver_fixes = Vec::new();
+        for (id, bound) in child.session.pending_bounds().skip(previous_count) {
+            if connected.contains(&id) {
+                self.session.push_bound(id, bound);
+                if bound.kind == BoundKind::Equal && !bound.ty.has_solver_state(db) {
+                    receiver_fixes.push((id, bound.ty));
+                }
+            }
+        }
+        let fixed: Vec<_> = child
+            .completed
+            .into_iter()
+            .filter(|(id, ty)| {
+                connected.contains(id)
+                    && self.completed.get(id) != Some(ty)
+                    && !ty.has_solver_state(db)
+            })
+            .collect();
+        self.complete(&fixed);
+        receiver_fixes.extend(fixed);
+        receiver_fixes
     }
 
     /// Begin a speculative attribution without cloning the body's storage.
@@ -56,6 +220,9 @@ impl<'db> Pcla<'db> {
             consumed: FxHashSet::default(),
             receivers: FxHashMap::default(),
             checks: FxHashMap::default(),
+            inner_variables: FxHashSet::default(),
+            namespace_count: self.namespaces.len(),
+            next_expression: self.next_expression,
         });
     }
 
@@ -74,6 +241,11 @@ impl<'db> Pcla<'db> {
             return;
         }
         self.session.restore_pending(trial.pending);
+        self.namespaces.truncate(trial.namespace_count);
+        self.next_expression = trial.next_expression;
+        for id in trial.inner_variables {
+            self.inner_variables.remove(&id);
+        }
         restore_entries(&mut self.completed, trial.completed);
         restore_entries(scopes, trial.receivers);
         restore_entries(checks, trial.checks);
@@ -159,7 +331,7 @@ impl<'db> Pcla<'db> {
         if bound.ty.has_error(db) {
             return false;
         }
-        bound.source = BoundSource::BuilderBody(expr.into_raw().into_u32());
+        bound.source = BoundSource::BuilderBody(self.namespace.expression(expr));
         self.session
             .register_var(id, InferVarFlavour::BuilderReceiver);
         self.register_type(db, bound.ty);
@@ -189,23 +361,19 @@ impl<'db> Pcla<'db> {
         }
         for index in 0..count {
             if let Ok(index) = u8::try_from(index) {
-                self.session.register_var(
-                    InferVarId::new(super::call::mint_postponed_var_id(call, u16::from(index))),
-                    InferVarFlavour::BuilderReceiver,
-                );
+                let id = self.variable(call, u16::from(index));
+                self.session
+                    .register_var(id, InferVarFlavour::BuilderReceiver);
             }
         }
         for &(id, mut bound) in bounds {
             bound.source = match bound.source {
                 BoundSource::Argument(index) => BoundSource::BuilderBody(
-                    args.get(usize::from(index))
-                        .copied()
-                        .unwrap_or(call)
-                        .into_raw()
-                        .into_u32(),
+                    self.namespace
+                        .expression(args.get(usize::from(index)).copied().unwrap_or(call)),
                 ),
                 BoundSource::ExpectedType | BoundSource::Receiver => {
-                    BoundSource::BuilderBody(call.into_raw().into_u32())
+                    BoundSource::BuilderBody(self.namespace.expression(call))
                 }
                 source => source,
             };
@@ -223,9 +391,13 @@ impl<'db> Pcla<'db> {
             .vars()
             .iter()
             .filter_map(|var| {
-                let owner = super::call::postponed_var_call(var.id);
-                (owner != call && self.committed(owner) && ctx.encloses(call, owner))
-                    .then_some(var.id)
+                let included = self.local_call(var.id).is_some_and(|owner| {
+                    owner != call && self.committed(owner) && ctx.encloses(call, owner)
+                }) || self
+                    .inner_variables
+                    .get(&var.id)
+                    .is_some_and(|site| ctx.expr_diagnostic_range(call).contains_range(*site));
+                included.then_some(var.id)
             })
             .collect()
     }
@@ -255,9 +427,78 @@ impl<'db> Pcla<'db> {
         }
     }
 
-    /// Copy the connected constraint component of a variable into a fresh
+    /// Read a body expression using already fixed variables, leaving the
+    /// other variables open for later calls to constrain.
+    pub(crate) fn substitute_fixed(&self, db: &'db dyn vlie_salsa::Db, ty: Type<'db>) -> Type<'db> {
+        if self.completed.is_empty() {
+            return ty;
+        }
+        super::call::replace_infer_vars(db, ty, &|id, occurrence| {
+            let Some(&fixed) = self.completed.get(&id) else {
+                return occurrence;
+            };
+            match occurrence.nullability(db) {
+                vlie_types::Nullability::Nullable => fixed.or_null(db),
+                vlie_types::Nullability::Unknown if !matches!(fixed.kind(db), TypeKind::Never) => {
+                    fixed.with_top_nullability(db, vlie_types::Nullability::Unknown)
+                }
+                _ => fixed,
+            }
+        })
+    }
+
+    /// While attributing a selected callback, retain its enclosing input
+    /// variable in value types. Member lookup alone may use the proper
+    /// representative known at that point. This does not fix a variable.
+    pub(super) fn push_input_view(&mut self, representatives: Vec<(InferVarId, Type<'db>)>) {
+        self.input_views.push(representatives);
+    }
+
+    pub(super) fn pop_input_view(&mut self) {
+        self.input_views.pop().expect("callback member lookup view");
+    }
+
+    fn input_representative(&self, id: InferVarId) -> Option<Type<'db>> {
+        self.input_views
+            .iter()
+            .rev()
+            .flatten()
+            .find_map(|&(variable, ty)| (variable == id).then_some(ty))
+    }
+
+    /// Resolve directly exposed callback input variables for member lookup.
+    /// A nominal receiver still carries its type arguments into constraints.
+    pub(crate) fn receiver_lookup_type(
+        &self,
+        db: &'db dyn vlie_salsa::Db,
+        ty: Type<'db>,
+    ) -> Type<'db> {
+        if self.input_views.is_empty() || receiver_variable(db, ty).is_none() {
+            return ty;
+        }
+        super::call::replace_infer_vars(db, ty, &|id, occurrence| {
+            let Some(representative) = self.input_representative(id) else {
+                return occurrence;
+            };
+            match occurrence.nullability(db) {
+                vlie_types::Nullability::Nullable => representative.or_null(db),
+                vlie_types::Nullability::Unknown
+                    if !matches!(representative.kind(db), TypeKind::Never) =>
+                {
+                    representative.with_top_nullability(db, vlie_types::Nullability::Unknown)
+                }
+                _ => representative,
+            }
+        })
+    }
+
+    /// Copy the connected constraint components of variables into a fresh
     /// candidate system. Unrelated builders in the same body stay separate.
-    fn component(&self, db: &'db dyn vlie_salsa::Db, root: InferVarId) -> InferenceSession<'db> {
+    fn component(
+        &self,
+        db: &'db dyn vlie_salsa::Db,
+        roots: &[InferVarId],
+    ) -> InferenceSession<'db> {
         let mut references: FxHashMap<InferVarId, Vec<InferVarId>> = FxHashMap::default();
         for (id, bound) in self.session.pending_bounds() {
             for other in self.session.vars_in(db, bound.ty) {
@@ -266,7 +507,7 @@ impl<'db> Pcla<'db> {
             }
         }
         let mut visited = FxHashSet::default();
-        let mut work = vec![root];
+        let mut work = roots.to_vec();
         while let Some(id) = work.pop() {
             db.unwind_if_revision_cancelled();
             if visited.insert(id) {
@@ -296,34 +537,81 @@ impl<'db> Pcla<'db> {
         db: &'db dyn vlie_salsa::Db,
         id: InferVarId,
     ) -> bool {
-        let owner = super::call::postponed_var_call(id);
-        self.component(db, id)
+        let owner = self.owner(id);
+        self.component(db, &[id])
             .vars()
             .iter()
-            .any(|var| super::call::postponed_var_call(var.id) != owner)
+            .any(|var| self.owner(var.id) != owner)
     }
 
-    /// Test an extension's receiver equality against the connected body
+    /// Test an extension's receiver constraints against the connected body
     /// constraints without committing it or approximating integer literals.
     pub(super) fn receiver_fits(
         &self,
         db: &'db dyn vlie_salsa::Db,
-        id: InferVarId,
-        ty: Type<'db>,
+        bounds: &[(InferVarId, Bound<'db>)],
     ) -> bool {
-        let mut candidate = self.component(db, id);
-        candidate.register_var(id, InferVarFlavour::BuilderReceiver);
-        candidate.push_bound(id, Bound::equal(ty, BoundSource::Receiver));
+        if bounds.is_empty() {
+            return true;
+        }
+        let roots: Vec<_> = bounds.iter().map(|(id, _)| *id).collect();
+        let mut candidate = self.component(db, &roots);
+        for &(id, bound) in bounds {
+            candidate.register_var(id, InferVarFlavour::BuilderReceiver);
+            candidate.push_bound(id, bound);
+        }
         candidate.incorporate(db, &KotlinPolicy);
         !candidate.inconsistent && !candidate.unsettled
     }
 
-    /// Resolve a postponed receiver from the constraints known at the use
-    /// site. K2 semi-fixes only a variable with a proper constraint, not the
-    /// type arguments of an already nominal receiver.
-    fn receiver_type(&self, db: &'db dyn vlie_salsa::Db, id: InferVarId) -> Option<Type<'db>> {
+    /// A prospective proper argument constraint conflicts with the bounds
+    /// already contributed by the body. An earlier erroneous statement
+    /// must not make every subsequent invocation inapplicable.
+    pub(super) fn argument_conflicts(
+        &self,
+        db: &'db dyn vlie_salsa::Db,
+        bounds: &[(InferVarId, Bound<'db>)],
+    ) -> bool {
+        let proper: Vec<_> = bounds
+            .iter()
+            .copied()
+            .filter(|(_, bound)| !bound.ty.has_solver_state(db) && !bound.ty.has_error(db))
+            .collect();
+        if proper.is_empty() {
+            return false;
+        }
+        let roots: Vec<_> = proper.iter().map(|(id, _)| *id).collect();
+        let mut candidate = self.component(db, &roots);
+        candidate.incorporate(db, &KotlinPolicy);
+        if candidate.inconsistent || candidate.unsettled {
+            return false;
+        }
+        for (id, bound) in proper {
+            candidate.register_var(id, InferVarFlavour::BuilderReceiver);
+            candidate.push_bound(id, bound);
+        }
+        candidate.incorporate(db, &KotlinPolicy);
+        candidate.inconsistent && !candidate.unsettled
+    }
+
+    /// The proper type available from the body's constraints before this
+    /// nested callback is analyzed, and whether it is grounded by a lower
+    /// or equality bound. A purely upper-constrained variable can type a
+    /// callback input but may still narrow in the enclosing body.
+    pub(super) fn callback_input_type(
+        &self,
+        db: &'db dyn vlie_salsa::Db,
+        id: InferVarId,
+    ) -> Option<(Type<'db>, bool)> {
         self.session.var(id)?;
-        let mut candidate = self.component(db, id);
+        let mut candidate = self.component(db, &[id]);
+        candidate.incorporate(db, &KotlinPolicy);
+        let lower = candidate.var(id)?.bounds.all().any(|bound| {
+            matches!(bound.kind, BoundKind::Lower | BoundKind::Equal)
+                && !bound.source.is_from_declared_bound()
+                && candidate.is_ground(db, bound.ty)
+                && !bound.ty.has_error(db)
+        });
         candidate.solve(
             db,
             &KotlinPolicy,
@@ -332,11 +620,30 @@ impl<'db> Pcla<'db> {
         if candidate.inconsistent || candidate.unsettled {
             return None;
         }
-        candidate
-            .var(id)?
-            .instantiation
-            .map(|ty| candidate.substitute(db, ty))
-            .filter(|ty| !ty.has_error(db) && !ty.has_solver_state(db))
+        let ty = candidate.substitute(db, candidate.var(id)?.instantiation?);
+        (!ty.has_error(db) && !ty.has_solver_state(db)).then_some((ty, lower))
+    }
+
+    /// An open callback result constrained above by Unit already has the
+    /// lambda-literal Unit adaptation, before the result variable is fixed.
+    pub(super) fn has_unit_upper_bound(&self, db: &'db dyn vlie_salsa::Db, id: InferVarId) -> bool {
+        let mut candidate = self.component(db, &[id]);
+        candidate.incorporate(db, &KotlinPolicy);
+        candidate.var(id).is_some_and(|var| {
+            var.bounds.all().any(|bound| {
+                matches!(bound.kind, BoundKind::Upper | BoundKind::Equal)
+                    && (crate::kotlin_view::is_unit(db, self.session.view, bound.ty)
+                        || bound.ty.is_bare(db, vlie_salsa::WellKnownType::KotlinUnit))
+                    && bound.ty.nullability(db) == vlie_types::Nullability::NotNull
+            })
+        })
+    }
+
+    /// Resolve a postponed receiver from the constraints known at the use
+    /// site. K2 semi-fixes only a variable with a proper constraint, not the
+    /// type arguments of an already nominal receiver.
+    fn receiver_type(&self, db: &'db dyn vlie_salsa::Db, id: InferVarId) -> Option<Type<'db>> {
+        self.callback_input_type(db, id).map(|(ty, _)| ty)
     }
 }
 
@@ -471,6 +778,37 @@ fn receiver_variable<'db>(db: &'db dyn vlie_salsa::Db, ty: Type<'db>) -> Option<
     None
 }
 
+/// A selected callable on a still unfixed explicit PCLA receiver receives
+/// K2's TypeVariableAsExplicitReceiver diagnostic at the receiver source.
+pub(super) fn unfixed_explicit_receiver<'db>(
+    ctx: &InferenceContext<'db>,
+    receiver: ExprId<'db>,
+) -> Option<rowan::TextRange> {
+    if super::flow::is_java(ctx) {
+        return None;
+    }
+    let InferTy::Resolved(ty) = ctx.receiver_ty(receiver) else {
+        return None;
+    };
+    receiver_variable(ctx.db, ty)?;
+    let range = ctx.expr_diagnostic_range(receiver);
+    (!range.is_empty()).then_some(range)
+}
+
+pub(super) fn report_stub_receiver(ctx: &mut InferenceContext<'_>, range: rowan::TextRange) {
+    let kind = vlie_common::DiagnosticKind::KBuilderInferenceStubReceiverEscapes;
+    if !ctx
+        .in_progress
+        .diagnostics
+        .iter()
+        .any(|d| d.kind == kind && d.range == range)
+    {
+        ctx.in_progress
+            .diagnostics
+            .push(vlie_common::Diagnostic::new(kind, range));
+    }
+}
+
 /// Semi-fix an explicit receiver at the point where its members are needed.
 /// A successful fixation contributes an equality to all later body calls.
 pub(super) fn semi_fix_receiver<'db>(ctx: &mut InferenceContext<'db>, receiver: ExprId<'db>) {
@@ -483,6 +821,9 @@ pub(super) fn semi_fix_receiver<'db>(ctx: &mut InferenceContext<'db>, receiver: 
     let Some(id) = receiver_variable(ctx.db, ty) else {
         return;
     };
+    if ctx.pcla.input_representative(id).is_some() {
+        return;
+    }
     let Some(fixed) = ctx.pcla.receiver_type(ctx.db, id) else {
         return;
     };
@@ -491,34 +832,24 @@ pub(super) fn semi_fix_receiver<'db>(ctx: &mut InferenceContext<'db>, receiver: 
         receiver,
         vec![(id, Bound::equal(fixed, BoundSource::Receiver))],
     );
-    let fixed = super::call::replace_infer_vars(ctx.db, ty, &|other, occurrence| {
-        if other != id {
-            return occurrence;
-        }
-        if occurrence.nullability(ctx.db) == vlie_types::Nullability::Nullable {
-            fixed.or_null(ctx.db)
-        } else {
-            fixed
-        }
-    });
+    ctx.pcla.complete(&[(id, fixed)]);
+    let fixed = ctx.pcla.substitute_fixed(ctx.db, ty);
     ctx.in_progress
         .record_expr(receiver, InferTy::Resolved(fixed));
 }
 
 /// Allocate a trial's variable for a stable invocation identity. Other
 /// inference variables, including Java captures, have session-local IDs.
-pub(super) fn candidate_var(
-    session: &mut InferenceSession<'_>,
-    call: Option<ExprId<'_>>,
+pub(super) fn candidate_var<'db>(
+    ctx: &InferenceContext<'db>,
+    session: &mut InferenceSession<'db>,
+    call: Option<ExprId<'db>>,
     index: usize,
 ) -> InferVarId {
     if let Some(call) = call
         && let Ok(index) = u8::try_from(index)
     {
-        return session.postponed_alias(InferVarId::new(super::call::mint_postponed_var_id(
-            call,
-            u16::from(index),
-        )));
+        return session.postponed_alias(ctx.pcla.variable(call, u16::from(index)));
     }
     session.new_var(InferVarFlavour::Invocation)
 }
@@ -546,7 +877,7 @@ fn import_component<'db>(
     if session.known_postponed_alias(id).is_some() {
         return;
     }
-    let component = ctx.pcla.component(ctx.db, id);
+    let component = ctx.pcla.component(ctx.db, &[id]);
     let mut imported = FxHashSet::default();
     for var in component.vars() {
         if session.known_postponed_alias(var.id).is_none() {
@@ -618,6 +949,10 @@ pub(super) fn import_bounds<'db>(
     for &(external, bound) in recorded {
         let id = match session.known_postponed_alias(external) {
             Some(id) => id,
+            None if ctx.pcla.session.var(external).is_some() => {
+                import_component(ctx, session, external);
+                session.postponed_alias(external)
+            }
             None => {
                 let Some(&id) = ids.get(super::call::postponed_var_index(external)) else {
                     continue;
@@ -725,8 +1060,7 @@ pub(crate) fn complete_body_variables<'db>(
                 continue;
             };
             if !ty.has_solver_state(ctx.db) && !ty.has_error(ctx.db) {
-                let id =
-                    InferVarId::new(super::call::mint_postponed_var_id(call, u16::from(index)));
+                let id = ctx.pcla.variable(call, u16::from(index));
                 solved.insert(id, ty);
             }
         }

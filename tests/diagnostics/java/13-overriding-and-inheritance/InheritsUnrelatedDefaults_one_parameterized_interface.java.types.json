@@ -1,0 +1,14 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"b5d9a9e32187316b",
+"files":["InheritsUnrelatedDefaults_one_parameterized_interface.java"],
+"records":[
+["4:38-39","e",":int"],
+["4:38-39","x",":int"],
+["5:43-44","e",":int"],
+["5:43-44","x",":int"],
+["15:36-37","e",":int"],
+["15:36-37","x",":int"]
+]
+}

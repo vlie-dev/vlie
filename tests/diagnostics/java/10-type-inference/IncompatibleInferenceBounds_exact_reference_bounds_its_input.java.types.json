@@ -1,0 +1,25 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"41feab2d0627f1ac",
+"files":["IncompatibleInferenceBounds_exact_reference_bounds_its_input.java"],
+"records":[
+["11:9-13","e",":error"],
+["11:9-28","e",":error"],
+["11:26-27","e",":int"],
+["12:9-33","e",":void"],
+["12:9-33","t","t(java.lang.String)"],
+["12:9-33","s","f(;java.util.function.Consumer<java.lang.String>,java.lang.String;:void)"],
+["12:14-24","e","java.util.function.Consumer<java.lang.String>"],
+["12:14-24","s","f(;java.lang.String;:void)"],
+["12:14-24","x","java.util.function.Consumer<java.lang.String>"],
+["12:26-32","e","java.lang.String"],
+["12:26-32","x","java.lang.String"]
+],
+"known_differences":[
+["11:9-13","e",[":error"],[],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["11:9-28","e",[":error"],[":void"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["11:14-24","e",[],["f(;java.lang.String;:void)"],3775,"The Java functional expression publishes a natural function type, an ungrounded wildcard target, or a differently adapted descriptor instead of javac’s ground target attribution."],
+["12:14-24","s",["f(;java.lang.String;:void)"],[],3774,"The selected Java method-reference member/adapted signature is not published as an invocation fact at its written site."]
+]
+}

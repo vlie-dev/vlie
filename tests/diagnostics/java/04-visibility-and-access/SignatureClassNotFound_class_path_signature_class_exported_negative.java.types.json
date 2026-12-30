@@ -1,0 +1,18 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"6ae944e8ee428063",
+"files":["app/use/Use.java","lib/api/Api.java"],
+"records":[
+[0,"5:16-32","e","sun.nio.ch.DirectBuffer"],
+[0,"5:16-32","s","f(;;sun.nio.ch.DirectBuffer)"],
+[0,"5:16-42","e",":long"],
+[0,"5:16-42","s","f(;;:long)"],
+[0,"5:16-42","x",":long"],
+[1,"7:16-20","e",":bottom?"],
+[1,"7:16-20","x","sun.nio.ch.DirectBuffer"]
+],
+"known_differences":[
+[0,"5:16-19","e",[],[":error"],3779,"Vlie retains an error-bearing recovery type or observation while javac’s attributed value or absence differs."]
+]
+}

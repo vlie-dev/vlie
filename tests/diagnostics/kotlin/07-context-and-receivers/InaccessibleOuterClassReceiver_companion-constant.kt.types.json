@@ -1,0 +1,12 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"df3a11fa314ce8ca",
+"files":["InaccessibleOuterClassReceiver_companion-constant.kt"],
+"records":[
+["6:28-29","e","kotlin.Int!"],
+["6:28-29","x","kotlin.Int!"],
+["9:22-23","e","kotlin.Int!"],
+["9:22-23","x","kotlin.Int!"]
+]
+}

@@ -1,0 +1,19 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"7ce45a4c2ef03ec4",
+"files":["CannotInferLocalVariableType_negative.java"],
+"records":[
+["4:26-27","d","java.lang.Runnable"],
+["4:30-49","e","java.lang.Runnable"],
+["4:41-49","e","java.lang.Runnable"],
+["4:41-49","s","f(;;:void)"],
+["4:55-56","d","java.lang.String"],
+["4:59-72","e","java.lang.String"],
+["4:68-72","e",":bottom?"]
+],
+"known_differences":[
+["4:41-49","e",["java.lang.Runnable"],["f(;;:void)"],3775,"The Java functional expression publishes a natural function type, an ungrounded wildcard target, or a differently adapted descriptor instead of javac’s ground target attribution."],
+["4:41-49","x",[],["java.lang.Runnable"],3775,"The Java functional expression publishes a natural function type, an ungrounded wildcard target, or a differently adapted descriptor instead of javac’s ground target attribution."]
+]
+}

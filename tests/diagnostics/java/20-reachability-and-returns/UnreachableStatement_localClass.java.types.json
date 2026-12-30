@@ -1,0 +1,12 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"8c854ba5ced5112f",
+"files":["UnreachableStatement_localClass.java"],
+"records":[
+["9:17-23","e",":void"],
+["9:17-23","s","f(;:int;:void)"],
+["9:21-22","e",":int"],
+["9:21-22","x",":int"]
+]
+}

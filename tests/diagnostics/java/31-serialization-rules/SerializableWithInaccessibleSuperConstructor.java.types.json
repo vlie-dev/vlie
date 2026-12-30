@@ -1,0 +1,14 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"c6f4edd6f1160dc5",
+"files":["SerializableWithInaccessibleSuperConstructor.java"],
+"records":[
+["10:50-52","e",":int"],
+["10:50-52","x",":long"],
+["11:20-28","e",":void"],
+["11:20-28","s","f(;:int;:void)"],
+["11:26-27","e",":int"],
+["11:26-27","x",":int"]
+]
+}

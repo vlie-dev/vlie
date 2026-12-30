@@ -1,0 +1,40 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1","kotlinc":"2.5.0"},
+"source_hash":"f442b71c9bc8dff0",
+"files":["a.kt"],
+"records":[
+["3:22-25","d","Version!"],
+["3:50-51","d","kotlin.Int!"],
+["3:54-55","e","kotlin.Int!"],
+["4:5-13","d","Version!"],
+["4:18-25","e","Version.Companion!"],
+["4:18-35","e","Version!"],
+["4:18-35","s","f(;kotlin.String!;Version!)"],
+["6:5-10","d",":error"],
+["6:15-28","e",":error"],
+["8:19-22","d","Bare!"],
+["9:5-14","d",":error"],
+["9:19-29","e",":error"],
+["11:5-16","d",":error"],
+["11:21-30","e",":error"],
+["13:35-36","e","kotlin.Int!"],
+["13:35-36","x","kotlin.Int!"],
+["14:5-13","d","kotlin.Int!"],
+["14:18-24","e","kotlin.String.Companion!"],
+["14:18-34","e","kotlin.Int!"],
+["17:5-11","d",":error"],
+["17:16-29","e",":error"]
+],
+"known_differences":[
+["3:22-25","d",["Version!"],[],3791,"The inferred binding or declaration type is present on only one side; retain its actual declaration source mapping and final inference result."],
+["3:22-26","e",[],["kotlin.Unit!"],3784,"The attributed result or source role of a statement/lowered control-flow expression differs; retain the real Unit/bottom/value observation according to its source construct."],
+["4:18-25","e",["Version.Companion!"],[],3783,"One source attribution path omits this written value observation; provide its real source-range mapping from the corresponding attributed expression."],
+["4:18-35","s",["f(;kotlin.String!;Version!)"],[],3785,"The selected invocation signature is present on only one side at the written call; preserve the selected member and its complete substituted signature in lowering facts."],
+["8:19-22","e",[],["kotlin.Unit!"],3784,"The attributed result or source role of a statement/lowered control-flow expression differs; retain the real Unit/bottom/value observation according to its source construct."],
+["8:19-22","d",["Bare!"],[],3791,"The inferred binding or declaration type is present on only one side; retain its actual declaration source mapping and final inference result."],
+["14:5-13","d",["kotlin.Int!"],[":error"],3788,"An erroneous or recovered declaration retains a different attributed type or lacks a source observation; publish the recovered declaration type and preserve later valid attribution."],
+["14:18-24","e",["kotlin.String.Companion!"],[],3783,"One source attribution path omits this written value observation; provide its real source-range mapping from the corresponding attributed expression."],
+["14:18-34","e",["kotlin.Int!"],[":error"],3790,"The erroneous or partially resolved value has a different recovery observation; preserve real value attribution and distinguish it from non-value qualifiers."]
+]
+}

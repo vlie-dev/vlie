@@ -103,6 +103,55 @@ pub(crate) fn function_value_signature<'db>(
     }
 }
 
+/// A Kotlin nominal value can inherit a function class rather than be a
+/// FunctionN itself. Read the actual substituted inherited signature for
+/// invocation conversions. An unrelated fun interface does not acquire a
+/// function value signature simply because it has a single abstract method.
+pub(crate) fn function_value_signature_in_view<'db>(
+    db: &'db dyn Db,
+    view: vlie_def::ClassViewKey<'db>,
+    ty: Type<'db>,
+    include_receiver: bool,
+) -> Option<(Vec<Type<'db>>, Type<'db>, bool)> {
+    if let Some(signature) = function_value_signature(db, ty, include_receiver) {
+        return Some(signature);
+    }
+    if !crate::kotlin_view::is_kotlin(view) {
+        return None;
+    }
+    let mut pending = vec![ty];
+    let mut seen = rustc_hash::FxHashSet::default();
+    while let Some(part) = pending.pop() {
+        if !seen.insert(part) {
+            continue;
+        }
+        if let Some(signature) = function_value_signature(db, part, include_receiver) {
+            return Some(signature);
+        }
+        match part.kind(db) {
+            TypeKind::Applied { .. } | TypeKind::Intersection(_) => {
+                if let Some(signature) = crate::parameterized_supertypes(db, view, part)
+                    .iter()
+                    .find_map(|&supertype| {
+                        function_value_signature(db, supertype, include_receiver)
+                    })
+                {
+                    return Some(signature);
+                }
+            }
+            TypeKind::TypeParam { owner, index } => {
+                if let Some(bounds) =
+                    crate::declared_bounds::declared_bound_types(db, view, *owner, *index)
+                {
+                    pending.extend(bounds);
+                }
+            }
+            _ => {}
+        }
+    }
+    None
+}
+
 /// Whether `class` is a class a Kotlin function type stands for.
 pub(super) fn is_function_class<'db>(db: &'db dyn Db, class: TypeId<'db>) -> bool {
     let fqn = class.fqn_ref(db);

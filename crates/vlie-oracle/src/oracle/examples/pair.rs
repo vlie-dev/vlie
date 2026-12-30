@@ -18,7 +18,7 @@ use super::Example;
 use crate::oracle::KeyMap;
 use crate::oracle::keymap::ToolCodes;
 use crate::oracle::parse::{Level, ToolDiagnostic};
-use crate::oracle::report::LevelVerdict;
+use crate::oracle::report::{FileTypeComparison, LevelVerdict};
 
 /// What Vlie reports on the line of one javac diagnostic.
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize)]
@@ -72,6 +72,12 @@ pub(crate) struct ExampleReport {
     /// processor, with its output.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) setup_failure: Option<String>,
+    /// Attribution failures are independent of the diagnostic verdict.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) type_capture_error: Option<String>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub(crate) type_capture_notes: Vec<String>,
+    pub(crate) inferred_types: Vec<FileTypeComparison>,
     pub(crate) lines: Vec<Line>,
     /// Distinct non-zero source lines (`<file>:<line>`) where javac reports
     /// only warnings (no error) and Vlie reports at least one error.
@@ -382,6 +388,9 @@ pub(crate) fn pair(
         declared: example.keys.iter().cloned().collect(),
         not_reported: example.keys.difference(&reported).cloned().collect(),
         setup_failure: None,
+        type_capture_error: None,
+        type_capture_notes: Vec::new(),
+        inferred_types: Vec::new(),
         lines,
         warning_only_error_lines,
         vlie_only: vlie_only.iter().map(|o| o.key.clone()).collect(),

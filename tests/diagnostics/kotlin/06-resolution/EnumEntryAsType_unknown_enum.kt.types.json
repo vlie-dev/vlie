@@ -1,0 +1,10 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"74d6ed23a9ab35fd",
+"files":["EnumEntryAsType_unknown_enum.kt"],
+"records":[
+["3:5-11","d","kotlin.Unit!"],
+["3:34-36","e","kotlin.Unit!"]
+]
+}

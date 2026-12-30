@@ -684,7 +684,7 @@ diagnostics! {
     KCannotInferParameterType = "K10006" => kotlinc["CANNOT_INFER_VALUE_PARAMETER_TYPE", "VALUE_PARAMETER_WITHOUT_EXPLICIT_TYPE"], "Cannot infer a type for parameter '{0}'. Declare it explicitly.";
     /// Reserved identity for a legacy builder-inference restriction.
     KBuilderInferenceMultiLambdaRestriction = "K10007" => kotlinc["BUILDER_INFERENCE_MULTI_LAMBDA_RESTRICTION"], "Builder inference allows only one builder lambda argument per call. Add an explicit type argument, or restructure the call to use a single builder lambda.";
-    /// Reserved identity for a builder receiver whose type variable is unfixed.
+    /// An explicit receiver exposes an unfixed builder type variable.
     KBuilderInferenceStubReceiverEscapes = "K10008" => kotlinc["BUILDER_INFERENCE_STUB_RECEIVER"], "Builder inference cannot determine the explicit receiver's type here. Add a type argument or constrain the receiver before accessing its members.";
     /// Reserved identity for a legacy builder-inference restriction.
     KBuilderInferenceAnonymousType = "K10009" => kotlinc["AMBIGUOUS_ANONYMOUS_TYPE_INFERRED"], "Builder inference could not complete here: the inferred type is an anonymous object, which has no name to write down. Add an explicit type argument.";

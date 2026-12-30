@@ -1,0 +1,33 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"61c2abe6c278ae4b",
+"files":["ArgumentTypeMismatch_record_constructors.java"],
+"records":[
+["4:44-48","e","Explicit"],
+["4:44-50","e",":int"],
+["4:44-54","e",":int"],
+["4:53-54","e",":int"],
+["4:53-54","x",":int"],
+["8:9-27","e",":error"],
+["8:25-26","e",":int"],
+["9:9-27","e",":error"],
+["9:21-26","e",":boolean"],
+["10:9-28","e",":error"],
+["10:22-27","e",":boolean"],
+["11:9-29","e",":error"],
+["11:27-28","e",":int"],
+["12:9-24","e",":error"],
+["12:19-20","e",":int"],
+["12:22-23","e",":int"]
+],
+"known_differences":[
+["8:9-27","e",[":error"],["Box<java.lang.String>"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["8:9-27","t",[],["t(java.lang.String)"],3777,"The attributed call’s class/method type-argument vector is retained on only one side at the written invocation site."],
+["9:9-27","e",[":error"],["Compact"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["10:9-28","e",[":error"],["Explicit"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["11:9-29","e",[":error"],["Local<java.lang.String>"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["11:9-29","t",[],["t(java.lang.String)"],3777,"The attributed call’s class/method type-argument vector is retained on only one side at the written invocation site."],
+["12:9-24","e",[":error"],["Box"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."]
+]
+}

@@ -1,0 +1,10 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"72c13a7604463c4d",
+"files":["UnexpectedInTypeArgumentList_unclosed_before_declaration.kt"],
+"records":[
+["4:5-9","d","kotlin.Int!"],
+["4:12-13","e","kotlin.Int!"]
+]
+}

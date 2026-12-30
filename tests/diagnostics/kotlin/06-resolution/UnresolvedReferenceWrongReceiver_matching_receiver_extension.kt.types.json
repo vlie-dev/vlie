@@ -1,0 +1,13 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"94c3c02a38c8bc9d",
+"files":["UnresolvedReferenceWrongReceiver_matching_receiver_extension.kt"],
+"records":[
+["6:34-35","e","kotlin.Int!"],
+["6:34-35","x","kotlin.Int!"],
+["8:25-26","e","Reader!"],
+["8:25-35","e","kotlin.Int!"],
+["8:25-35","x","kotlin.Int!"]
+]
+}

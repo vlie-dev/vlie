@@ -1,0 +1,16 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"facd0300d4da3805",
+"files":["ExpectedSemicolon_incomplete_statement.java"],
+"records":[
+["5:19-24","e",":int"],
+["5:19-24","x",":int"],
+["9:16-21","e",":error"],
+["9:16-25","e",":error"],
+["9:24-25","e",":int"],
+["9:24-25","x",":error"],
+["12:16-19","e",":int"],
+["12:16-19","x",":int"]
+]
+}

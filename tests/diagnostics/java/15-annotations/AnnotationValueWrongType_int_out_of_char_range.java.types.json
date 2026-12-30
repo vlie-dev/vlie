@@ -1,0 +1,18 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"33a82ff3446cb770",
+"files":["AnnotationValueWrongType_int_out_of_char_range.java"],
+"records":[
+["7:15-20","e",":error"],
+["7:15-20","x",":char"],
+["10:15-17","e",":error"],
+["10:15-17","x",":char"]
+],
+"known_differences":[
+["7:15-20","e",[":error"],[":int"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["7:15-20","x",[":char"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
+["10:15-17","e",[":error"],[":long"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["10:15-17","x",[":char"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."]
+]
+}

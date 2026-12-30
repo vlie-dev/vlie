@@ -1,0 +1,24 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"e5226c5d93526a4c",
+"files":["SuperCallWithDefaultParameters_trailing_lambda_fills_last.kt"],
+"records":[
+["5:28-29","d","kotlin.Unit!"],
+["5:58-60","e","f(;;kotlin.Unit!)!"],
+["5:62-64","e","kotlin.Unit!"],
+["6:11-17","e","kotlin.Unit!"],
+["7:9-12","d","kotlin.Unit!"],
+["7:15-9:6","e","kotlin.Unit!"],
+["8:9-14","e","Base!"],
+["8:9-22","e","kotlin.Unit!"],
+["8:9-22","s","f(;kotlin.Int!,f(;;kotlin.Unit!)!;kotlin.Unit!)"],
+["8:17-18","e","kotlin.Int!"],
+["8:17-18","x","kotlin.Int!"],
+["8:20-22","e","f(;;kotlin.Unit!)!"],
+["8:20-22","x","f(;;kotlin.Unit!)!"]
+],
+"known_differences":[
+["5:58-60","x",[],["f(;;kotlin.Unit!)!"],3763,"The attributed function/SAM callback descriptor differs from the selected target/body type publication; publish the selected descriptor with its actual parameters, receiver, nullability and result."]
+]
+}

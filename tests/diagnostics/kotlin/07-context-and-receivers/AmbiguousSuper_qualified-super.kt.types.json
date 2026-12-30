@@ -1,0 +1,17 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"ef34b30a8b403caf",
+"files":["AmbiguousSuper_qualified-super.kt"],
+"records":[
+["4:19-20","d","kotlin.Unit!"],
+["4:23-25","e","kotlin.Unit!"],
+["5:19-20","d","kotlin.Unit!"],
+["5:23-25","e","kotlin.Unit!"],
+["7:18-19","d","kotlin.Unit!"],
+["7:22-38","e","kotlin.Unit!"],
+["7:24-32","e","A!"],
+["7:24-36","e","kotlin.Unit!"],
+["7:24-36","s","f(;;kotlin.Unit!)"]
+]
+}

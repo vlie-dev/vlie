@@ -1,0 +1,15 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"b1b995bedbeddda6",
+"files":["LossyConversion_floating_narrowing.java"],
+"records":[
+["2:33-36","e",":double"],
+["2:33-36","x",":double"],
+["2:48-49","e",":error"],
+["2:48-49","x",":float"]
+],
+"known_differences":[
+["2:48-49","e",[":error"],[":double"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."]
+]
+}

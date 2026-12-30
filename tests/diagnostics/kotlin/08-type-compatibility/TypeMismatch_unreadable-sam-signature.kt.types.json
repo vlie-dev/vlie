@@ -1,0 +1,24 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"9047119cdf1c5183",
+"files":["TypeMismatch_unreadable-sam-signature.kt"],
+"records":[
+["4:9-12","d","kotlin.Unit!"],
+["8:9-12","d","kotlin.Unit!"],
+["13:9-12","d","kotlin.Unit!"],
+["17:9-12","d","kotlin.Unit!"],
+["21:5-8","d","kotlin.Unit!"],
+["21:11-25:2","e","kotlin.Unit!"],
+["22:21-37","e","f(;kotlin.String!;kotlin.Unit!)!"],
+["23:26-39","e","f(;kotlin.Any!;kotlin.Unit!)!"],
+["24:31-44","e","f(;kotlin.Any!;kotlin.Unit!)!"],
+["24:31-44","x","BrokenOverride!"]
+],
+"known_differences":[
+["22:21-37","e",["f(;kotlin.String!;kotlin.Unit!)!"],["Known!"],3763,"The attributed function/SAM callback descriptor differs from the selected target/body type publication; publish the selected descriptor with its actual parameters, receiver, nullability and result."],
+["22:21-37","x",[],["Known!"],662,"Kotlin contextual target publication differs from FIR at this expression; the owning expected-type framing of assignments, operands, returns and blocks needs to supply the attributed target."],
+["23:26-39","e",["f(;kotlin.Any!;kotlin.Unit!)!"],["Broken!"],3763,"The attributed function/SAM callback descriptor differs from the selected target/body type publication; publish the selected descriptor with its actual parameters, receiver, nullability and result."],
+["23:26-39","x",[],["Broken!"],662,"Kotlin contextual target publication differs from FIR at this expression; the owning expected-type framing of assignments, operands, returns and blocks needs to supply the attributed target."]
+]
+}

@@ -1,0 +1,20 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"6b3365e2a91193a3",
+"files":["Types.kt"],
+"records":[
+["1:20-43","e","kotlin.Unit!"],
+["2:15-37","e","kotlin.Unit!"],
+["3:18-22","d","kotlin.Int!"],
+["3:25-26","e","kotlin.Int!"],
+["4:44-77","e",":bottom"],
+["4:44-77","x","kotlin.String!"],
+["4:50-77","e","java.lang.IndexOutOfBoundsException!"],
+["4:50-77","s","f(;;java.lang.IndexOutOfBoundsException!)"]
+],
+"known_differences":[
+["4:50-77","e",["java.lang.IndexOutOfBoundsException!"],[":error"],3789,"The selected invocation or its recovery has a different error/result type or signature; retain the attributed candidate, including on rejected application paths."],
+["4:50-77","s",["f(;;java.lang.IndexOutOfBoundsException!)"],[],3785,"The selected invocation signature is present on only one side at the written call; preserve the selected member and its complete substituted signature in lowering facts."]
+]
+}

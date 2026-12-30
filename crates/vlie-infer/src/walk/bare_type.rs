@@ -30,14 +30,14 @@ pub(super) fn complete<'db>(
     let mut completed = vec![TypeArg::Star; count];
     let generic = super::resolve::identity_class_type(ctx, *base);
     let supertypes = crate::supertypes::parameterized_supertypes(ctx.db, ctx.view, generic);
-    for class in super::receivers::member_classes(ctx, *operand) {
+    let complete_from = |class: Type<'db>, completed: &mut [TypeArg<'db>]| {
         let TypeKind::Applied {
             base: known,
             args: known_args,
             ..
         } = class.kind(ctx.db)
         else {
-            continue;
+            return;
         };
         let Some(inherited) = std::iter::once(&generic)
             .chain(supertypes.iter())
@@ -46,15 +46,31 @@ pub(super) fn complete<'db>(
                 _ => None,
             })
         else {
-            continue;
+            return;
         };
         for (parameter, argument) in inherited.iter().zip(known_args.iter()) {
             if let TypeArg::Invariant(parameter) = parameter
                 && let TypeKind::TypeParam { owner, index } = parameter.kind(ctx.db)
                 && owner == base
                 && let Some(slot) = completed.get_mut(usize::from(*index))
+                && matches!(slot, TypeArg::Star)
             {
                 *slot = argument.clone();
+            }
+        }
+    };
+    let classes = super::receivers::member_classes(ctx, *operand);
+    for &class in &classes {
+        complete_from(class, &mut completed);
+    }
+    // Sibling sealed subtypes can prove the same type argument through
+    // their common generic supertype, including on an impossible branch.
+    if completed.iter().any(|arg| matches!(arg, TypeArg::Star)) {
+        for class in classes {
+            for &ancestor in
+                crate::supertypes::parameterized_supertypes(ctx.db, ctx.view, class).iter()
+            {
+                complete_from(ancestor, &mut completed);
             }
         }
     }

@@ -1,0 +1,15 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"5b35cd289591f9a9",
+"files":["ReturnInFunctionWithExpressionBody_setter.kt"],
+"records":[
+["5:18-19","e","kotlin.Int!"],
+["5:18-19","x","kotlin.Int!"],
+["6:9-13","d","kotlin.Int!"],
+["6:17-23","e",":bottom"]
+],
+"known_differences":[
+["6:9-13","d",["kotlin.Int!"],[],3791,"The inferred binding or declaration type is present on only one side; retain its actual declaration source mapping and final inference result."]
+]
+}

@@ -1,0 +1,20 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"a1b2ab8d85e3db74",
+"files":["AssignmentToFinal_multicatch.java"],
+"records":[
+["6:13-17","e",":void"],
+["6:13-17","s","f(;;:void)"],
+["8:13-14","e","u(java.lang.IllegalArgumentException,java.lang.NullPointerException)"],
+["8:13-39","e","u(java.lang.IllegalArgumentException,java.lang.NullPointerException)"],
+["8:17-39","e","java.lang.RuntimeException"],
+["8:17-39","s","f(;;:void)"],
+["8:17-39","x","u(java.lang.IllegalArgumentException,java.lang.NullPointerException)"]
+],
+"known_differences":[
+["8:13-14","e",["u(java.lang.IllegalArgumentException,java.lang.NullPointerException)"],["java.lang.RuntimeException"],3803,"javac retains the attributed multi-catch union while Vlie publishes the common nominal type; preserve the union alternatives and common member type."],
+["8:13-39","e",["u(java.lang.IllegalArgumentException,java.lang.NullPointerException)"],["java.lang.RuntimeException"],3803,"javac retains the attributed multi-catch union while Vlie publishes the common nominal type; preserve the union alternatives and common member type."],
+["8:17-39","x",["u(java.lang.IllegalArgumentException,java.lang.NullPointerException)"],["java.lang.RuntimeException"],3803,"javac retains the attributed multi-catch union while Vlie publishes the common nominal type; preserve the union alternatives and common member type."]
+]
+}

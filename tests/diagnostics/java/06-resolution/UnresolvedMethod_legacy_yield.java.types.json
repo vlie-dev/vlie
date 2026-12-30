@@ -1,0 +1,16 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"91ad9df715302da0",
+"files":["UnresolvedMethod_legacy_yield.java"],
+"records":[
+["5:9-14","e",":error"],
+["5:9-17","e",":error"],
+["5:15-16","e",":int"]
+],
+"known_differences":[
+["5:9-14","e",[":error"],[],3780,"The same attributed type occurs at a neighboring overlapping source range; javac and Vlie associate its written expression with different boundaries."],
+["5:9-17","e",[":error"],[],3780,"The same attributed type occurs at a neighboring overlapping source range; javac and Vlie associate its written expression with different boundaries."],
+["5:9-18","e",[],[":error"],3780,"The same attributed type occurs at a neighboring overlapping source range; javac and Vlie associate its written expression with different boundaries."]
+]
+}

@@ -1,0 +1,17 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"3f76e4fd6ec4f545",
+"files":["AbstractMethodWithBody_after_failed_parse.java"],
+"records":[
+["24:13-14","e",":int"],
+["24:13-17","e",":error"],
+["24:13-17","x",":int"]
+],
+"known_differences":[
+["24:13-16","e",[],[":error"],3780,"The same attributed type occurs at a neighboring overlapping source range; javac and Vlie associate its written expression with different boundaries."],
+["24:13-16","x",[],[":int"],3780,"The same attributed type occurs at a neighboring overlapping source range; javac and Vlie associate its written expression with different boundaries."],
+["24:13-17","e",[":error"],[],3780,"The same attributed type occurs at a neighboring overlapping source range; javac and Vlie associate its written expression with different boundaries."],
+["24:13-17","x",[":int"],[],3780,"The same attributed type occurs at a neighboring overlapping source range; javac and Vlie associate its written expression with different boundaries."]
+]
+}

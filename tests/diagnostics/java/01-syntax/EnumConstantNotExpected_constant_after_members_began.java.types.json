@@ -1,0 +1,11 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"0b5820bf58b5552c",
+"files":["EnumConstantNotExpected_constant_after_members_began.java"],
+"records":[
+],
+"known_differences":[
+["5:5-8","e",[],["Colors"],3778,"The pinned javac lexical/syntax recovery attributes a different recovered subtree or error type; Vlie retains its recovered HIR and associated best-effort value type."]
+]
+}

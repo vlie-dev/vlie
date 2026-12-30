@@ -1,0 +1,36 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"ee52505271cb3801",
+"files":["PlatformTypeCoercion_iterator_receiver.kt"],
+"records":[
+["3:5-6","d","kotlin.Unit!"],
+["3:9-8:2","e","kotlin.Unit!"],
+["4:9-13","d","x(kotlin.collections.MutableList<x(kotlin.Int!,kotlin.Int?)>!,kotlin.collections.List<x(kotlin.Int!,kotlin.Int?)>?)"],
+["4:16-45","e","x(kotlin.collections.MutableList<x(kotlin.Int!,kotlin.Int?)>!,kotlin.collections.List<x(kotlin.Int!,kotlin.Int?)>?)"],
+["4:16-45","t","t(x(kotlin.Int!,kotlin.Int?))"],
+["4:16-45","s","f(;x(kotlin.Array<x(kotlin.Int!,kotlin.Int?)>!,kotlin.Array<+x(kotlin.Int!,kotlin.Int?)>?);x(kotlin.collections.MutableList<x(kotlin.Int!,kotlin.Int?)>!,kotlin.collections.List<x(kotlin.Int!,kotlin.Int?)>?))"],
+["4:40-41","e","kotlin.Int!"],
+["4:40-41","x","x(kotlin.Int!,kotlin.Int?)"],
+["4:43-44","e","kotlin.Int!"],
+["4:43-44","x","x(kotlin.Int!,kotlin.Int?)"],
+["5:10-15","d","x(kotlin.Int!,kotlin.Int?)"],
+["5:19-23","e","x(kotlin.collections.MutableList<x(kotlin.Int!,kotlin.Int?)>!,kotlin.collections.List<x(kotlin.Int!,kotlin.Int?)>?)"],
+["5:25-7:6","e","kotlin.Unit!"],
+["6:9-23","e","kotlin.Unit!"],
+["6:9-23","s","f(;kotlin.Int!;kotlin.Unit!)"],
+["6:17-22","e","x(kotlin.Int!,kotlin.Int?)"],
+["6:17-22","x","kotlin.Int!"]
+],
+"known_differences":[
+["4:9-13","d",["x(kotlin.collections.MutableList<x(kotlin.Int!,kotlin.Int?)>!,kotlin.collections.List<x(kotlin.Int!,kotlin.Int?)>?)"],["x(kotlin.collections.List<x(kotlin.Int!,kotlin.Int?)>!,kotlin.collections.List<x(kotlin.Int!,kotlin.Int?)>?)"],3782,"The published platform bounds, nested projections or Kotlin/Java mapped type differ from FIR; preserve the actual flexible lower and upper bounds through member substitution and contextual conversion."],
+["4:16-20","e",[],[":error"],3790,"Resolution exposes a different attributed value or an extra erroneous qualifier observation; use resolved real value/qualifier classification and selected member types."],
+["4:16-25","e",[],[":error"],3790,"Resolution exposes a different attributed value or an extra erroneous qualifier observation; use resolved real value/qualifier classification and selected member types."],
+["4:16-45","e",["x(kotlin.collections.MutableList<x(kotlin.Int!,kotlin.Int?)>!,kotlin.collections.List<x(kotlin.Int!,kotlin.Int?)>?)"],["x(kotlin.collections.List<x(kotlin.Int!,kotlin.Int?)>!,kotlin.collections.List<x(kotlin.Int!,kotlin.Int?)>?)"],3782,"The published platform bounds, nested projections or Kotlin/Java mapped type differ from FIR; preserve the actual flexible lower and upper bounds through member substitution and contextual conversion."],
+["4:16-45","t",["t(x(kotlin.Int!,kotlin.Int?))"],["t(kotlin.Int!)"],3782,"The published platform bounds, nested projections or Kotlin/Java mapped type differ from FIR; preserve the actual flexible lower and upper bounds through member substitution and contextual conversion."],
+["4:16-45","s",["f(;x(kotlin.Array<x(kotlin.Int!,kotlin.Int?)>!,kotlin.Array<+x(kotlin.Int!,kotlin.Int?)>?);x(kotlin.collections.MutableList<x(kotlin.Int!,kotlin.Int?)>!,kotlin.collections.List<x(kotlin.Int!,kotlin.Int?)>?))"],[],3782,"The published platform bounds, nested projections or Kotlin/Java mapped type differ from FIR; preserve the actual flexible lower and upper bounds through member substitution and contextual conversion."],
+["4:40-41","x",["x(kotlin.Int!,kotlin.Int?)"],[],3782,"The published platform bounds, nested projections or Kotlin/Java mapped type differ from FIR; preserve the actual flexible lower and upper bounds through member substitution and contextual conversion."],
+["4:43-44","x",["x(kotlin.Int!,kotlin.Int?)"],[],3782,"The published platform bounds, nested projections or Kotlin/Java mapped type differ from FIR; preserve the actual flexible lower and upper bounds through member substitution and contextual conversion."],
+["5:19-23","e",["x(kotlin.collections.MutableList<x(kotlin.Int!,kotlin.Int?)>!,kotlin.collections.List<x(kotlin.Int!,kotlin.Int?)>?)"],["x(kotlin.collections.List<x(kotlin.Int!,kotlin.Int?)>!,kotlin.collections.List<x(kotlin.Int!,kotlin.Int?)>?)"],3782,"The published platform bounds, nested projections or Kotlin/Java mapped type differ from FIR; preserve the actual flexible lower and upper bounds through member substitution and contextual conversion."]
+]
+}

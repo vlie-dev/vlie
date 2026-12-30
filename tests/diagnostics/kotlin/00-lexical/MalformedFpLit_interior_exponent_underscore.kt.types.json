@@ -1,0 +1,12 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"c5e5fe70e1958f25",
+"files":["MalformedFpLit_interior_exponent_underscore.kt"],
+"records":[
+["5:5-6","d","kotlin.Double!"],
+["5:9-14","e","kotlin.Double!"],
+["6:5-6","d","kotlin.Double!"],
+["6:9-14","e","kotlin.Double!"]
+]
+}

@@ -26,7 +26,7 @@ states:
 | Theme             | `17` (`smart-casts`, compiler rule)                                                             |
 | Implemented codes | `7` (`K17001`–`K17007`; severity: `7` errors, `0` warnings)                                     |
 | Counterparts      | `7` mapped, `0` unmapped in `kind.rs`                                                           |
-| Gold fixtures     | `215` in `tests/diagnostics/kotlin/17-smart-casts`, the theme's flow-typing fixtures among them |
+| Gold fixtures     | `245` in `tests/diagnostics/kotlin/17-smart-casts`, the theme's flow-typing fixtures among them |
 | Emitting crate    | `vlie-infer` (`crates/vlie-infer/src/walk/resolve.rs`, `flow.rs` and `unstable_smartcast.rs`)   |
 
 ## Scope
@@ -84,12 +84,19 @@ lint category, and `Counterpart::Kotlinc` in
 
 ### Shared machinery
 
-- `TypeRefinementMap` (`crates/vlie-infer/src/refinements.rs`) keys
-  local facts by `BindingId` and property facts by receiver identity and
-  property name. `resolve_narrow_target` selects the same key for
-  implicit and explicit reads of a single receiver, including labeled
-  `this` (`SPC-0560`). Facts transferred from a non-null safe-call or
-  safe-cast result use these same keys and stability checks.
+- `InferenceFlow` (`crates/vlie-infer/src/refinements.rs`) applies
+  smart-cast transfers to the persistent `FlowFacts` of graph nodes.
+  Facts and implications use their value representative as a key. Locals
+  use `BindingId` and properties use receiver identity and property
+  name. `resolve_narrow_target` selects a place for reads and writes,
+  and `resolve_fact_target` checks alias identity before it selects the
+  representative for guards. A guard on an unstable alias establishes no
+  fact; a use needing the missing type fact reports the ordinary
+  unresolved-reference, nullability, or argument diagnostic.
+  `resolve_narrow_target` selects the same place for implicit and
+  explicit reads of a single receiver, including labeled `this`
+  (`SPC-0560`). Facts transferred from a non-null safe-call or safe-cast
+  result use these same keys and stability checks.
 - `resolve::member_smartcast` (`crates/vlie-infer/src/walk/resolve.rs`),
   invoked for `ResolvedName::Member` and `ResolvedName::Extension`
   single-segment paths and (through `resolve::field_smartcast`) for
@@ -123,13 +130,17 @@ lint category, and `Counterpart::Kotlinc` in
   `K17006` implicit-invoke check. It is not applied to a plain
   assignment target (looking through `Annotated`). An update also reads
   its target and can require a smart cast when the operator depends on
-  the narrowed type.
+  the narrowed type. `local_property_instability` recognizes property
+  bindings in this local-looking representation, including mutable
+  primary constructor properties read in member initializers and `init`
+  blocks. Constructor header reads remain parameter reads.
 - `flow::check_unsafe_implicit_invoke`
   (`crates/vlie-infer/src/walk/flow.rs`) checks a bare-call local callee
   (`g`), reporting `K12006` when the narrowed type stays `Nullable` and
   deferring `K17006` to `fixup` via `pending_local_smartcasts` when the
   base type is `Nullable`, the narrowing reaches non-null, and the
-  binding has candidate closure writes.
+  binding has candidate closure writes. A local-looking property invokes
+  with its appropriate property stability diagnostic instead.
 
 - `resolve::member_callee_cast`
   (`crates/vlie-infer/src/walk/resolve.rs`) and
@@ -343,7 +354,8 @@ kotlinc does, and the first that applies names the code:
   otherwise stable `val` of a Kotlin class file, or of a source module
   whose internals the reading file can't see. A property that is
   unstable in itself takes the code of that reason. Plain Java fields
-  return false from `member_is_kotlin_property` and are skipped.
+  return false from `member_is_kotlin_property` and are skipped. A local
+  or anonymous class is source in its enclosing body's module.
   (REQ-6407)
 - **Stage and range**: type inference
   (`crates/vlie-infer/src/walk/resolve.rs`); anchored on the
@@ -359,6 +371,10 @@ kotlinc does, and the first that applies names the code:
 - `TypeDecl` serves bytecode member types and property identities from
   the stub, including Kotlin metadata and generic type arguments. The
   smart-cast check reads the same member index as ordinary type lookup.
+- For a local or anonymous class, the same member index selects the
+  source property and accessor declarations in HIR. Its mutability,
+  delegation, custom getter and openness are judged by the ordinary
+  property stability rule.
 - `member_type_from_index` and `lookup_field_in_type` in
   `crates/vlie-infer/src/walk/resolve.rs` read `member_type_ref` for
   non-`Source` owners so both unqualified reads and `this`-qualified
@@ -386,11 +402,11 @@ kotlinc does, and the first that applies names the code:
   changes the type of a local `var` that a closure reassigns, when the
   read is unstable as **Position** describes. (REQ-6405, REQ-8517)
 - **Capture scan**: `compute_captured_mutated_locals`
-  (`crates/vlie-infer/src/refinements/writes.rs`) runs once per Kotlin
-  body before the inference walk and returns `CapturedLocals`: each
-  captured binding with its capturing writes, each with the closure it
-  runs in and the body and expression that store the value. A write is
-  an `Assign`, `CompoundAssign`, or increment/decrement whose target
+  (`crates/vlie-infer/src/refinements/writes/scan.rs`) runs once per
+  Kotlin body before the inference walk and returns `CapturedLocals`:
+  each captured binding with its capturing writes, each with the closure
+  it runs in and the body and expression that store the value. A write
+  is an `Assign`, `CompoundAssign`, or increment/decrement whose target
   names a mutable local of the body. The local and captured binding
   lookup skips same-named local functions. It captures the local when it
   can run after the code around it, following kotlinc's
@@ -414,6 +430,17 @@ kotlinc does, and the first that applies names the code:
     `InnerMember::Property`), or accessor (`InnerMember::Accessor`)
     captures nothing, because kotlinc runs the first two in place and
     records no capture for an accessor body.
+- **Writes after a closure**: The capture relation also reads the HIR
+  `flow_skeleton` for writes that may run after a local function,
+  lambda, or class is declared. It follows abrupt jump destinations,
+  including paths that leave a loop, and lexical continuations needed by
+  the compiler's conservative pre-resolution assignment analysis. A
+  non-in-place closure inherits these potential writes from enclosing
+  closures. The check compares the resolution position of a write with
+  the position of the read. Every active write breaks alias identity,
+  even one that preserves the narrowed type. Copy identity and typed
+  read stability are separate demands on the same ordered assignment
+  relation.
 - **Stored values**: a capturing write breaks a smart cast when its
   stored type fails Kotlin's subtype check against the narrowed type,
   following kotlinc's `allAssignmentsPreserveType`. Flexible Java
@@ -545,6 +572,7 @@ nothing. A row with `-` names a kind of condition the code cannot have.
 | `K17001` | `implicit-extension-still-narrowed`                | fires     | writing `this@Enclosing.p` leaves the implicit extension receiver's `p` narrowing active                                                                                                          |
 | `K17001` | `enclosing-receiver-only`                          | fires     | guarding `this@Enclosing.p` narrows only `this@Enclosing.p` and not the extension receiver                                                                                                        |
 | `K17001` | `loop-write-on-other-receiver`                     | fires     | a loop write to `this@Enclosing.p` preserves the extension receiver's `this.p` narrowing                                                                                                          |
+| `K17001` | `loop-property-write`                              | fires     | A property guard remains a candidate smart cast before the actual loop write and on a possible zero-iteration exit.                                                                               |
 | `K17001` | `same-type-dispatch-only`                          | fires     | in `Same.distinct()`, guarding `this@Same.p` narrows only the dispatch receiver and not the extension receiver of the same type                                                                   |
 | `K17001` | `contract-on-extension`                            | fires     | `checkNotNull(this@fn.p)` narrows the extension receiver's `this.p`                                                                                                                               |
 | `K17001` | `contract-on-implicit-extension`                   | fires     | `checkNotNull(this@fn.p)` narrows the implicit extension receiver's `p`                                                                                                                           |
@@ -576,6 +604,8 @@ nothing. A row with `-` names a kind of condition the code cannot have.
 | `K17001` | `receiver-takes-declared-type`                     | near-miss | an extension takes the declared type of the receiver, or a `for` loop runs over it                                                                                                                |
 | `K17001` | `receiver-needs-smartcast`                         | fires     | neither a member nor an extension takes the declared type of the receiver                                                                                                                         |
 | `K17001` | `non-null-lambda-return`                           | fires     | a guarded nullable `var` property returned from a lambda (via labeled return, loop, or `try`/`catch` tail) targeting a non-null return type                                                       |
+| `K17001` | `unstable-copy`                                    | fires     | A mutable property under a type test cannot be used as that type, and its inferred copy has the declared type.                                                                                    |
+| `K17001` | `local-class-property`                             | fires     | A mutable property of a local class is an unstable smart-cast sink.                                                                                                                               |
 | `K17002` | `nullable-when-subject`                            | near-miss | a guarded custom-getter property used as the nullable subject of `when`                                                                                                                           |
 | `K17002` | `implicit-invoke`                                  | fires     | a custom-getter nullable function property invoked directly after a null check                                                                                                                    |
 | `K17002` | `unqualified-read`                                 | fires     | a `val` with a custom getter read by bare name after a null check, alone or under `&&`                                                                                                            |
@@ -588,6 +618,7 @@ nothing. A row with `-` names a kind of condition the code cannot have.
 | `K17002` | `binary-custom-getter`                             | binary    | a class-file `val` with a custom getter                                                                                                                                                           |
 | `K17002` | `binary-delegated`                                 | binary    | a class-file delegated `val`, whose getter is not the default one                                                                                                                                 |
 | `K17002` | `reported-once`                                    | recovery  | the read has the narrowed type, so a later mismatch reports once                                                                                                                                  |
+| `K17002` | `local-class-getter`                               | fires     | A custom getter declared by a local class makes the property unstable.                                                                                                                            |
 | `K17003` | `implicit-invoke`                                  | fires     | a delegated nullable function property invoked directly after a null check                                                                                                                        |
 | `K17003` | `unqualified-read`                                 | fires     | a delegated `val` read by bare name after a null check, alone or under `&&`                                                                                                                       |
 | `K17003` | `this-qualified`                                   | fires     | the same property read as `this.x`                                                                                                                                                                |
@@ -618,6 +649,7 @@ nothing. A row with `-` names a kind of condition the code cannot have.
 | `K17004` | `loop-variable-write`                              | near-miss | a loop variable read from an open property that its class delegates, declared with the variable's type                                                                                            |
 | `K17004` | `open-property-indexof-declared-type`              | near-miss | A generic `indexOf` extension accepts an unstable property at its declared type without requiring the tested refinement.                                                                          |
 | `K17004` | `nullable-open-property-toString`                  | near-miss | A nullable extension accepts an open property in the guarded right operand without requiring a smart cast.                                                                                        |
+| `K17005` | `alias-guarded-elsewhere`                          | fires     | A narrowing established before a closure or through a stable copy is broken by a capturing assignment with an incompatible value type.                                                            |
 | `K17005` | `lambda-write`                                     | fires     | a lambda that reassigns the local                                                                                                                                                                 |
 | `K17005` | `nested-lambda-write`                              | fires     | a lambda nested in another lambda that reassigns the local                                                                                                                                        |
 | `K17005` | `local-function-write`                             | fires     | a local function that reassigns the local                                                                                                                                                         |
@@ -654,6 +686,9 @@ nothing. A row with `-` names a kind of condition the code cannot have.
 | `K17005` | `branch-needs-smartcast`                           | fires     | only the narrowed type of the captured `var` that gives a branch its value fits the use                                                                                                           |
 | `K17005` | `receiver-takes-declared-type`                     | near-miss | a member or an extension takes the declared type of the captured `var`                                                                                                                            |
 | `K17005` | `receiver-needs-smartcast`                         | fires     | neither a member nor an extension takes the declared type of the captured `var`                                                                                                                   |
+| `K17005` | `typed-write-after-loop`                           | fires     | A class declared in a loop can read a narrowed typed local after an assignment beyond the loop.                                                                                                   |
+| `K17005` | `unstable-receiver`                                | fires     | A property read requires a smart cast through a mutable receiver whose identity a capturing write can change.                                                                                     |
+| `K17005` | `written-after-closure`                            | fires     | An escaping closure can run after a later narrowing-breaking assignment on a possible path.                                                                                                       |
 | `K17006` | `lambda-write`                                     | fires     | a lambda that reassigns the callee local, with and without an `&&` guard                                                                                                                          |
 | `K17006` | `local-function-write`                             | fires     | a local function that reassigns the callee local                                                                                                                                                  |
 | `K17006` | `anonymous-object-method-write`                    | fires     | a method of an anonymous object that reassigns the callee local                                                                                                                                   |

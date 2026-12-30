@@ -1,0 +1,12 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"8ef517182e378f14",
+"files":["Redeclaration_member_scoped_typealias_receiver.kt"],
+"records":[
+["5:32-34","e","kotlin.Long!"],
+["5:32-34","x","kotlin.Long!"],
+["6:37-39","e","kotlin.Long!"],
+["6:37-39","x","kotlin.Long!"]
+]
+}

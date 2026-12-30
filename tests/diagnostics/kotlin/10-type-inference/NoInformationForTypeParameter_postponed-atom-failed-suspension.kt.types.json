@@ -1,0 +1,41 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"35689ebf30a2d3cf",
+"files":["NoInformationForTypeParameter_postponed-atom-failed-suspension.kt"],
+"records":[
+["3:88-99","e","kotlin.collections.List<'U>!"],
+["3:88-99","t","t('U)"],
+["3:88-99","s","f(;;kotlin.collections.List<'U>!)"],
+["3:88-99","x","kotlin.collections.List<'U>!"],
+["4:33-35","e","kotlin.collections.List<'U>!"],
+["4:33-43","e","'U"],
+["4:33-43","t","t('U)"],
+["4:33-43","s","f(kotlin.collections.List<'U>!;;'U)"],
+["4:33-43","x","'U"],
+["5:5-9","d","kotlin.Unit!"],
+["5:55-8:2","e","kotlin.Unit!"],
+["6:9-15","d",":error"],
+["6:18-48","e",":error"],
+["6:18-48","t","t(:error)"],
+["6:18-48","s","f(;kotlin.collections.List<:error>!;:error)"],
+["6:24-47","e","kotlin.collections.List<:error>!"],
+["6:24-47","t","t(kotlin.String!,:error)"],
+["6:24-47","s","f(;kotlin.collections.MutableList<kotlin.String!>!,kotlin.collections.MutableList<kotlin.String!>!,f(;:error;kotlin.Int!)!;kotlin.collections.List<:error>!)"],
+["6:24-47","x","kotlin.collections.List<:error>!"],
+["6:36-37","e","kotlin.collections.MutableList<kotlin.String!>!"],
+["6:36-37","x","kotlin.collections.MutableList<kotlin.String!>!"],
+["6:39-40","e","kotlin.collections.MutableList<kotlin.Int!>!"],
+["6:39-40","x","kotlin.collections.MutableList<kotlin.String!>!"],
+["6:42-47","e","f(;:error;kotlin.Int!)!"],
+["6:42-47","x","f(;:error;kotlin.Int!)!"],
+["6:44-45","e","kotlin.Int!"]
+],
+"known_differences":[
+["6:24-47","t",["t(kotlin.String!,:error)"],[],3789,"The rejected invocation has a different recovery candidate/result or attributable signature; preserve K2-compatible rejected-call attribution independently of its diagnostic."],
+["6:24-47","s",["f(;kotlin.collections.MutableList<kotlin.String!>!,kotlin.collections.MutableList<kotlin.String!>!,f(;:error;kotlin.Int!)!;kotlin.collections.List<:error>!)"],[],3789,"The rejected invocation has a different recovery candidate/result or attributable signature; preserve K2-compatible rejected-call attribution independently of its diagnostic."],
+["6:36-37","x",["kotlin.collections.MutableList<kotlin.String!>!"],[],662,"Kotlin contextual target publication differs from FIR at this expression; the owning expected-type framing of assignments, operands, returns and blocks needs to supply the attributed target."],
+["6:39-40","x",["kotlin.collections.MutableList<kotlin.String!>!"],[],662,"Kotlin contextual target publication differs from FIR at this expression; the owning expected-type framing of assignments, operands, returns and blocks needs to supply the attributed target."],
+["6:42-47","x",["f(;:error;kotlin.Int!)!"],[],3790,"The erroneous or partially resolved value has a different recovery observation; preserve real value attribution and distinguish it from non-value qualifiers."]
+]
+}

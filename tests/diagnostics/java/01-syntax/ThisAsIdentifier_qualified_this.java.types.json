@@ -1,0 +1,11 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"ab18bb12f70301c9",
+"files":["ThisAsIdentifier_qualified_this.java"],
+"records":[
+["10:20-30","e","Outer"],
+["10:20-36","e",":int"],
+["10:20-36","x",":int"]
+]
+}

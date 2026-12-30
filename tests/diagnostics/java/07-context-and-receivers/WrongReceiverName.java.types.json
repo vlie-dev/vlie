@@ -1,0 +1,14 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"0a688cb7db2f4c12",
+"files":["WrongReceiverName.java"],
+"records":[
+["4:20-24","e","Node"],
+["4:20-29","e","Node"]
+],
+"known_differences":[
+["4:20-24","e",["Node"],[],3801,"The malformed declared receiver name and its qualifier are visited as expression nodes by javac; Vlie retains them only in the receiver parameter declaration."],
+["4:20-29","e",["Node"],[],3801,"The malformed declared receiver name and its qualifier are visited as expression nodes by javac; Vlie retains them only in the receiver parameter declaration."]
+]
+}

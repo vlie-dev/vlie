@@ -1,0 +1,38 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"b556d7383a2bbab5",
+"files":["UncheckedAssignToField_generic_local_class_this_negative.java"],
+"records":[
+["18:17-21","e","Holder<'D>{Locals}"],
+["18:17-26","e","'D"],
+["18:17-33","e","'D"],
+["18:29-33","e","'D"],
+["18:29-33","x","'D"],
+["22:17-21","e","Holder<'D>{Locals}"],
+["22:17-27","e","java.util.List<'D>"],
+["22:17-35","e","java.util.List<'D>"],
+["22:30-35","e","java.util.List<'D>"],
+["22:30-35","x","java.util.List<'D>"],
+["23:17-21","e","Holder<'D>{Locals}"],
+["23:17-32","e",":void"],
+["23:17-32","s","f(;java.util.List<'D>;:void)"],
+["23:26-31","e","java.util.List<'D>"],
+["23:26-31","x","java.util.List<'D>"],
+["35:17-21","e","Builder<'This>{Locals}"],
+["35:17-25","e","java.lang.String"],
+["35:17-31","e","java.lang.String"],
+["35:28-31","e","java.lang.String"],
+["35:28-31","x","java.lang.String"],
+["36:24-28","e","Builder<'This>{Locals}"],
+["36:24-37","e","'This"],
+["36:24-37","x","'This"]
+],
+"known_differences":[
+["18:17-21","e",["Holder<'D>{Locals}"],["Holder<'D>"],3799,"Both structural type sets agree after excluding the differing lexical enclosing-instance type; preserve the attributed outer type and local declaration identity."],
+["22:17-21","e",["Holder<'D>{Locals}"],["Holder<'D>"],3799,"Both structural type sets agree after excluding the differing lexical enclosing-instance type; preserve the attributed outer type and local declaration identity."],
+["23:17-21","e",["Holder<'D>{Locals}"],["Holder<'D>"],3799,"Both structural type sets agree after excluding the differing lexical enclosing-instance type; preserve the attributed outer type and local declaration identity."],
+["35:17-21","e",["Builder<'This>{Locals}"],["Builder<'This>"],3799,"Both structural type sets agree after excluding the differing lexical enclosing-instance type; preserve the attributed outer type and local declaration identity."],
+["36:24-28","e",["Builder<'This>{Locals}"],["Builder<'This>"],3799,"Both structural type sets agree after excluding the differing lexical enclosing-instance type; preserve the attributed outer type and local declaration identity."]
+]
+}

@@ -1,0 +1,14 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"171da405e7238f65",
+"files":["LeadingZeroInDecimalLiteral_leading_zero_float.kt"],
+"records":[
+["4:5-13","d","kotlin.Double!"],
+["4:16-22","e","kotlin.Double!"],
+["5:5-13","d","kotlin.Double!"],
+["5:16-20","e","kotlin.Double!"],
+["6:5-11","d","kotlin.Float!"],
+["6:14-19","e","kotlin.Float!"]
+]
+}

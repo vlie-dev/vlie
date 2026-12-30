@@ -1,5 +1,5 @@
 ## Source
-//! verdict: kotlinc 2.5.0 accept h=c212306bd342af50
+//! verdict: kotlinc 2.5.0 accept h=c212306bd342af50 USELESS_IS_CHECK@23:13 REDUNDANT_ELSE_IN_WHEN@24:13
 //! at: K46001@16:19
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0

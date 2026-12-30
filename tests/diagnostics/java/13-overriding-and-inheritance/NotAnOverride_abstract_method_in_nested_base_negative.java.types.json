@@ -1,0 +1,14 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"22f8eb11494c6440",
+"files":["NotAnOverride_abstract_method_in_nested_base_negative.java"],
+"records":[
+["16:20-28","e","java.lang.String"],
+["16:20-28","x","java.lang.String"],
+["21:42-47","e","java.lang.String"],
+["21:42-47","x","java.lang.String"],
+["27:20-27","e","java.lang.String"],
+["27:20-27","x","java.lang.String"]
+]
+}

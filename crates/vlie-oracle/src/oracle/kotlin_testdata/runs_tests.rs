@@ -45,7 +45,7 @@ echo '{"file":"a.kt","severity":"error","code":"K08001","range":{"start":{"line"
         }],
     };
 
-    let found = run_vlie_test(&vlie, &test, &dir.path().join("stdlib.jar")).unwrap();
+    let found = run_vlie_test(&vlie, &test, &dir.path().join("stdlib.jar"), false).unwrap();
     assert_eq!(found.diagnostics.len(), 1);
 }
 
@@ -159,10 +159,10 @@ impl Scripted {
     fn compare(&self) -> report::Report {
         let jar = self.dir.path().join("stdlib.jar");
         let compiler = (self.tests.iter().zip(&self.kotlinc))
-            .map(|(test, tool)| run_kotlinc_test(tool, test))
+            .map(|(test, tool)| run_kotlinc_test(tool, test, None, None))
             .collect();
         let analyzer = (self.tests.iter().zip(&self.vlie))
-            .map(|(test, tool)| run_vlie_test(tool, test, &jar))
+            .map(|(test, tool)| run_vlie_test(tool, test, &jar, false))
             .collect();
         let runs = collect_runs(&self.tests, compiler, analyzer);
         let mut report = report::compare(
@@ -381,7 +381,7 @@ fn multiplatform_unit_runs_kotlinc_once_and_maps_diagnostics_across_fragments() 
         ],
     };
 
-    let run = run_kotlinc_test(&kotlinc, &test).unwrap();
+    let run = run_kotlinc_test(&kotlinc, &test, None, None).unwrap();
     assert!(run.failure.is_none(), "{:?}", run.failure);
     let log = fs::read_to_string(&invocations).unwrap();
     assert_eq!(log.lines().count(), 1, "expected one kotlinc run: {log}");

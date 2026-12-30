@@ -1,0 +1,12 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"c8e094bd793bfd57",
+"files":["DefaultLabelNotAllowed_bare_case_default.java"],
+"records":[
+["4:16-19","e","java.lang.Object"],
+["4:17-18","e","java.lang.Object"],
+["10:16-19","e","java.lang.Object"],
+["10:17-18","e","java.lang.Object"]
+]
+}

@@ -1,0 +1,30 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"3e4b81192a860dcf",
+"files":["ArrayRequired_array_switch_index_negative.java"],
+"records":[
+["11:13-20","d","java.lang.Enum<+java.lang.Enum<*>>[]"],
+["11:23-14:10","e","java.lang.Enum<+java.lang.Enum<*>>[]"],
+["11:30-37","e",":int"],
+["11:31-36","e",":int"],
+["12:18-19","e",":int"],
+["12:23-37","e","ArraySwitchJoin.First[]"],
+["12:23-37","s","f(;;ArraySwitchJoin.First[])"],
+["13:24-39","e","ArraySwitchJoin.Second[]"],
+["13:24-39","s","f(;;ArraySwitchJoin.Second[])"],
+["15:16-23","e","java.lang.Enum<+java.lang.Enum<*>>[]"],
+["15:16-47","e","java.lang.Enum<+java.lang.Enum<*>>"],
+["15:16-47","x","java.lang.Object"],
+["15:24-29","e",":int"],
+["15:24-46","e",":int"],
+["15:24-46","x",":int"],
+["15:32-39","e","java.lang.Enum<+java.lang.Enum<*>>[]"],
+["15:32-46","e",":int"]
+],
+"known_differences":[
+["7:18-19","e",[],["ArraySwitchJoin.First"],3801,"Vlie’s enum initializer lowers an implicit synthetic creation at the constant name; javac has no written expression there or associates the actual creation elsewhere."],
+["8:19-20","e",[],["ArraySwitchJoin.Second"],3801,"Vlie’s enum initializer lowers an implicit synthetic creation at the constant name; javac has no written expression there or associates the actual creation elsewhere."],
+["15:24-46","x",[":int"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."]
+]
+}

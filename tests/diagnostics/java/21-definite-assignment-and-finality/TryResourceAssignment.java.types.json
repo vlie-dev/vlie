@@ -1,0 +1,15 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"293c24fec387f65c",
+"files":["TryResourceAssignment.java"],
+"records":[
+["5:27-45","e","java.io.StringWriter"],
+["5:27-45","s","f(;;:void)"],
+["5:27-45","x","java.io.Writer"],
+["6:13-16","e","java.io.Writer"],
+["6:13-23","e","java.io.Writer"],
+["6:19-23","e",":bottom?"],
+["6:19-23","x","java.io.Writer"]
+]
+}

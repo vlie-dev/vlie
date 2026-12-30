@@ -1,0 +1,10 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"2a6f741bd02d4cd0",
+"files":["IllegalCharForEncoding_overlong_form.java"],
+"records":[
+["3:16-20","e","java.lang.String"],
+["3:16-20","x","java.lang.String"]
+]
+}

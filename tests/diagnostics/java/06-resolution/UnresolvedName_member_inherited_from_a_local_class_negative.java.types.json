@@ -1,0 +1,17 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"d416541af921ec16",
+"files":["UnresolvedName_member_inherited_from_a_local_class_negative.java"],
+"records":[
+["8:25-26","e",":int"],
+["8:25-26","x",":int"],
+["11:24-29","e",":int"],
+["11:24-29","x",":int"],
+["16:24-29","e",":int"],
+["16:24-29","s","f(;;:int)"],
+["16:24-37","e",":int"],
+["16:24-37","x",":int"],
+["16:32-37","e",":int"]
+]
+}

@@ -1,0 +1,30 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"318a87f2ebbeef02",
+"files":["Use.kt"],
+"records":[
+["1:17-18","e","kotlin.Int!"],
+["1:17-18","x","kotlin.Int!"],
+["3:31-7:2","e","kotlin.Int!"],
+["3:31-7:2","x","kotlin.Int!"],
+["3:37-41","e","Root!"],
+["4:5-9","e","Root!"],
+["4:5-9","e","kotlin.Int!"],
+["4:13-14","e","kotlin.Int!"],
+["6:13-14","e","kotlin.Int!"],
+["10:23-24","e","kotlin.Int!"],
+["10:23-24","x","kotlin.Int!"],
+["12:35-16:6","e","kotlin.Int!"],
+["12:35-16:6","x","kotlin.Int!"],
+["12:41-45","e","Root!"],
+["13:9-13","e","Root!"],
+["13:9-13","e","kotlin.Int!"],
+["13:17-18","e","kotlin.Int!"],
+["15:17-18","e","kotlin.Int!"]
+],
+"known_differences":[
+["4:5-9","e",["Root!","kotlin.Int!"],["kotlin.Int!"],3796,"The tools retain distinct sets of contextual/when-source observations at this range; preserve each genuine attributed value and its role."],
+["13:9-13","e",["Root!","kotlin.Int!"],["kotlin.Int!"],3796,"The tools retain distinct sets of contextual/when-source observations at this range; preserve each genuine attributed value and its role."]
+]
+}

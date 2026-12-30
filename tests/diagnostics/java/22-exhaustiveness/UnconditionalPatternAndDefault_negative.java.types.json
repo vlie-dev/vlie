@@ -1,0 +1,21 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"a11a5db1def801dd",
+"files":["UnconditionalPatternAndDefault_negative.java"],
+"records":[
+["6:16-19","e","java.lang.Object"],
+["6:17-18","e","java.lang.Object"],
+["7:34-37","e","java.lang.Object"],
+["7:34-48","e",":int"],
+["7:34-48","s","f(;;:int)"],
+["7:34-52","e",":boolean"],
+["7:34-52","x",":boolean"],
+["7:51-52","e",":int"],
+["12:16-19","e","java.lang.Object"],
+["12:17-18","e","java.lang.Object"]
+],
+"known_differences":[
+["7:34-52","x",[":boolean"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."]
+]
+}

@@ -1,0 +1,13 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"aa34c0bfcaed3163",
+"files":["main.kt"],
+"records":[
+["3:5-9","d","kotlin.Unit!"],
+["3:12-5:2","e","kotlin.Unit!"],
+["4:33-40","e","q.Constructible!"],
+["4:33-40","s","f(;;q.Constructible!)"],
+["4:33-40","x","q.Constructible!"]
+]
+}

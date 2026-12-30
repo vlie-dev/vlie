@@ -1,0 +1,13 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"ed3be68329cd4b51",
+"files":["InaccessibleOuterClassReceiver_unresolved-nearer-supertype.kt"],
+"records":[
+["4:9-14","d","kotlin.Int!"],
+["4:17-18","e","kotlin.Int!"],
+["5:20-29","e","kotlin.Unit!"],
+["7:13-17","d","kotlin.Int!"],
+["7:22-27","e","kotlin.Int!"]
+]
+}

@@ -1,0 +1,20 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"137631ad6805f695",
+"files":["ReferenceTypeRequired_constructor_reference.java"],
+"records":[
+["8:16-17","e","Refs.Sig"],
+["8:16-17","x","Refs.Sig"],
+["12:17-24","e",":error"],
+["12:17-34","e",":error"],
+["12:17-34","x","Refs.Sig"],
+["12:25-33","e",":error"]
+],
+"known_differences":[
+["12:17-24","e",[":error"],[],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["12:17-34","e",[":error"],["Refs.Sig"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["12:17-34","s",[],["f(;Refs.Sig;Refs.Sig)"],3774,"The selected Java method-reference member/adapted signature is not published as an invocation fact at its written site."],
+["12:25-33","x",[],["Refs.Sig"],3775,"The Java functional expression publishes a natural function type, an ungrounded wildcard target, or a differently adapted descriptor instead of javac’s ground target attribution."]
+]
+}

@@ -1,0 +1,19 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"dfd01dc3064bd392",
+"files":["UncheckedAssignment.java"],
+"records":[
+["8:23-33","e","java.lang.String"],
+["8:23-33","x","java.lang.String"],
+["10:30-33","e","java.util.List"],
+["10:30-33","x","java.util.List<java.lang.String>"],
+["13:9-13","e","java.util.List<java.lang.String>"],
+["13:9-24","e","java.util.List<java.lang.String>"],
+["13:16-24","e","java.util.ArrayList"],
+["13:16-24","x","java.util.List<java.lang.String>"]
+],
+"known_differences":[
+["8:23-33","x",["java.lang.String"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."]
+]
+}

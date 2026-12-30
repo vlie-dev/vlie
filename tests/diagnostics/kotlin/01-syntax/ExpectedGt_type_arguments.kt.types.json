@@ -1,0 +1,15 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"547d87e0c6fca5d9",
+"files":["ExpectedGt_type_arguments.kt"],
+"records":[
+["2:19-25","e",":bottom"],
+["2:19-25","s","f(;;:bottom)"],
+["2:19-25","x","kotlin.collections.List<kotlin.Int!>!"],
+["5:5-10","d","kotlin.Unit!"],
+["5:13-32","e","kotlin.Unit!"],
+["5:28-30","e","kotlin.String!"],
+["5:28-30","x","kotlin.Int!"]
+]
+}

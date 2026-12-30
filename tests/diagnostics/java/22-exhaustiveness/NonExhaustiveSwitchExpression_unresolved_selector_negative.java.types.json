@@ -1,0 +1,19 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"40df7346164c3b30",
+"files":["NonExhaustiveSwitchExpression_unresolved_selector_negative.java"],
+"records":[
+["6:16-54","e",":int"],
+["6:16-54","x",":int"],
+["6:23-30","e",":error"],
+["6:24-29","e",":error"],
+["6:50-51","e",":int"],
+["6:50-51","x",":int"],
+["9:16-23","e",":error"],
+["9:17-22","e",":error"]
+],
+"known_differences":[
+["6:16-54","x",[":int"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."]
+]
+}

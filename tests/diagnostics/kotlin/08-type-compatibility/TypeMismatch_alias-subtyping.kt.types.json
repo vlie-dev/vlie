@@ -1,0 +1,16 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"30ed6e256095a74a",
+"files":["TypeMismatch_alias-subtyping.kt"],
+"records":[
+["8:30-34","e","kotlin.String!"],
+["8:30-34","x","kotlin.Any!"],
+["9:42-46","e","kotlin.String!"],
+["9:42-46","x","kotlin.String?"],
+["10:42-47","e","kotlin.Array<kotlin.String!>!"],
+["10:42-47","x","kotlin.Array<kotlin.String!>!"],
+["12:40-45","e","'T"],
+["12:40-45","x","kotlin.CharSequence!"]
+]
+}

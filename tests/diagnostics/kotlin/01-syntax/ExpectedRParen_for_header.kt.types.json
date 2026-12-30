@@ -1,0 +1,17 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"1584790e2e6c4de8",
+"files":["ExpectedRParen_for_header.kt"],
+"records":[
+["2:5-6","d","kotlin.Unit!"],
+["2:21-6:2","e","kotlin.Unit!"],
+["3:10-11","d",":error"],
+["3:15-20","e",":error"],
+["3:17-20","e","f(;;kotlin.Unit!)!"],
+["8:5-10","d","kotlin.Unit!"],
+["8:13-32","e","kotlin.Unit!"],
+["8:28-30","e","kotlin.String!"],
+["8:28-30","x","kotlin.Int!"]
+]
+}

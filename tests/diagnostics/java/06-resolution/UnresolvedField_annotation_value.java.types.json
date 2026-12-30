@@ -1,0 +1,21 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"f6e5400b8ac538e0",
+"files":["UnresolvedField_annotation_value.java"],
+"records":[
+["3:25-26","e",":int"],
+["3:25-26","x",":int"],
+["7:30-31","e",":int"],
+["7:30-31","x",":int"],
+["9:11-25","e",":error"],
+["9:11-25","x",":int"],
+["11:11-32","e",":error"],
+["11:11-32","x",":int"]
+],
+"known_differences":[
+["3:25-26","x",[":int"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
+["9:11-25","x",[":int"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
+["11:11-32","x",[":int"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."]
+]
+}

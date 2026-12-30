@@ -1,0 +1,12 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"b39d4865a453ff55",
+"files":["NullForNonNullType_return-null-for-non-null-return-type.kt"],
+"records":[
+["3:17-6:2","e",":bottom"],
+["4:5-16","e",":bottom"],
+["4:12-16","e",":bottom?"],
+["4:12-16","x","kotlin.String!"]
+]
+}

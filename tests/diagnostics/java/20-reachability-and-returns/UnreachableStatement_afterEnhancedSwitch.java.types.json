@@ -1,0 +1,13 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"0e9dab574ff59174",
+"files":["UnreachableStatement_afterEnhancedSwitch.java"],
+"records":[
+["8:16-19","e","S.Shape"],
+["8:17-18","e","S.Shape"],
+["12:9-19","e","java.io.PrintStream"],
+["12:9-29","e",":void"],
+["12:9-29","s","f(;;:void)"]
+]
+}

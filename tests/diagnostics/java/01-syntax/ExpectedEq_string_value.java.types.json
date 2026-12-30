@@ -1,0 +1,20 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"53ada6077c79147e",
+"files":["ExpectedEq_string_value.java"],
+"records":[
+["3:42-44","e","java.lang.String"],
+["3:42-44","x","java.lang.String"],
+["3:62-63","e",":int"],
+["3:62-63","x",":int"],
+["4:12-13","e",":int"],
+["4:12-13","x",":int"],
+["4:15-19","e",":error"]
+],
+"known_differences":[
+["3:42-44","x",["java.lang.String"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
+["3:62-63","x",[":int"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
+["4:12-13","x",[":int"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."]
+]
+}

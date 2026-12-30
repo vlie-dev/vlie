@@ -1,0 +1,26 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"1d47826dbdcb3f59",
+"files":["PatternMatchingSwitch_ok_003.java"],
+"records":[
+["3:39-140","e","java.lang.String"],
+["3:39-140","x","java.lang.String"],
+["3:46-49","e","java.lang.Object"],
+["3:47-48","e","java.lang.Object"],
+["3:71-72","e","java.lang.String"],
+["3:71-82","e",":boolean"],
+["3:71-82","s","f(;;:boolean)"],
+["3:71-82","x",":boolean"],
+["3:86-93","e","java.lang.String"],
+["3:86-93","x","java.lang.String"],
+["3:112-117","e","java.lang.String"],
+["3:112-117","x","java.lang.String"],
+["3:130-137","e","java.lang.String"],
+["3:130-137","x","java.lang.String"]
+],
+"known_differences":[
+["3:39-140","x",["java.lang.String"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."],
+["3:71-82","x",[":boolean"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."]
+]
+}

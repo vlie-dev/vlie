@@ -1,0 +1,17 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"bbd26ab3f847f53a",
+"files":["b/Use.java"],
+"records":[
+["14:16-46","e","java.lang.String"],
+["14:16-46","s","f(;java.util.Locale,java.lang.String,java.lang.Object[];java.lang.String)"],
+["14:16-46","x","java.lang.String"],
+["14:23-34","e","java.util.Locale"],
+["14:23-34","x","java.util.Locale"],
+["14:36-40","e","java.lang.String"],
+["14:36-40","x","java.lang.String"],
+["14:42-45","e","java.lang.String"],
+["14:42-45","x","java.lang.Object"]
+]
+}

@@ -1,0 +1,10 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"7e7b62b7b62e3ef5",
+"files":["NotAnEnclosingClass_negative.java"],
+"records":[
+["4:49-59","e","Outer"],
+["4:49-59","x","java.lang.Object"]
+]
+}

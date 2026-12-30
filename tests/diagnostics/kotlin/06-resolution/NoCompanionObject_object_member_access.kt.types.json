@@ -1,0 +1,13 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"fd0960aa382042a0",
+"files":["NoCompanionObject_object_member_access.kt"],
+"records":[
+["5:24-26","e","kotlin.Int!"],
+["5:24-26","x","kotlin.Int!"],
+["8:19-27","e","Settings!"],
+["8:19-35","e","kotlin.Int!"],
+["8:19-35","x","kotlin.Int!"]
+]
+}

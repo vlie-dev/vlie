@@ -6,6 +6,7 @@
 //! Maven and Gradle builds that resolve one library from it. The library's
 //! tests and the client's share this file.
 
+use std::fmt::Write as _;
 use std::fs;
 use std::io::{BufRead as _, BufReader};
 use std::path::{Path, PathBuf};
@@ -55,6 +56,21 @@ pub fn java_home() -> Option<PathBuf> {
 fn run(command: &mut Command) {
     let output = command.output().expect("the tool starts");
     assert!(output.status.success(), "{command:?}: {output:?}");
+}
+
+/// A Unix fixture directory as a local Maven repository URL. Escaping
+/// path bytes also keeps XML punctuation out of the settings file.
+fn local_repository_url(path: &Path) -> String {
+    let path = path.canonicalize().expect("fixture");
+    let mut url = String::from("file://");
+    for &byte in path.as_os_str().as_encoded_bytes() {
+        if byte.is_ascii_alphanumeric() || matches!(byte, b'/' | b'-' | b'_' | b'.' | b'~') {
+            url.push(char::from(byte));
+        } else {
+            write!(url, "%{byte:02X}").expect("writing a String");
+        }
+    }
+    url
 }
 
 /// The proxy and repository, with the trust store that knows their authority.
@@ -125,14 +141,22 @@ impl Network {
 
     /// Writes the user's Maven settings with these passwords.
     pub fn write_maven_settings(&self, proxy: &str, repository: &str) {
+        // A missing or refused private artifact must not turn this test into
+        // a real request to Maven Central. Keep Central's repository id so
+        // Maven can still read the prewarmed plugins from its local tail.
+        let central = self.dir.path().join("empty-central");
+        fs::create_dir_all(&central).expect("fixture");
         fs::write(
             self.settings_xml(),
             format!(
                 "<settings><proxies><proxy><protocol>https</protocol><host>127.0.0.1</host>\
                  <port>{}</port><username>proxy-user</username><password>{proxy}</password>\
                  </proxy></proxies><servers><server><id>private</id><username>repo-user</username>\
-                 <password>{repository}</password></server></servers></settings>",
-                self.port
+                 <password>{repository}</password></server></servers>\
+                 <mirrors><mirror><id>central</id><mirrorOf>central</mirrorOf>\
+                 <url>{}</url></mirror></mirrors></settings>",
+                self.port,
+                local_repository_url(&central)
             ),
         )
         .expect("fixture");
@@ -280,15 +304,29 @@ fn publish(java: &Path, root: &Path) {
 }
 
 /// A Maven project whose parent has `version` and whose library comes from
-/// the private repository.
+/// the private repository. The model and lifecycle plugins match the versions
+/// prewarmed by `xtask maven-test-repository`; none of their versions or
+/// metadata depends on the network during the private repository tests.
 pub fn maven_pom(parent_version: &str) -> String {
     format!(
         "<project><modelVersion>4.0.0</modelVersion>\
          <parent><groupId>com.acme</groupId><artifactId>parent</artifactId>\
-         <version>{parent_version}</version></parent><artifactId>app</artifactId>\
+         <version>{parent_version}</version><relativePath/></parent><artifactId>app</artifactId>\
          <repositories><repository><id>private</id><url>https://{HOST}/</url></repository>\
          </repositories><dependencies><dependency><groupId>com.acme</groupId>\
          <artifactId>lib</artifactId><version>1.0</version></dependency></dependencies>\
+         <build><plugins>\
+         <plugin><groupId>org.apache.maven.plugins</groupId><artifactId>maven-help-plugin</artifactId>\
+         <version>3.5.1</version></plugin>\
+         <plugin><groupId>org.apache.maven.plugins</groupId><artifactId>maven-dependency-plugin</artifactId>\
+         <version>3.8.1</version></plugin>\
+         <plugin><groupId>org.apache.maven.plugins</groupId><artifactId>maven-compiler-plugin</artifactId>\
+         <version>3.13.0</version></plugin>\
+         <plugin><groupId>org.apache.maven.plugins</groupId><artifactId>maven-resources-plugin</artifactId>\
+         <version>3.3.1</version><executions>\
+         <execution><id>default-resources</id><phase>none</phase></execution>\
+         <execution><id>default-testResources</id><phase>none</phase></execution>\
+         </executions></plugin></plugins></build>\
          </project>"
     )
 }

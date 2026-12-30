@@ -1,0 +1,41 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"910aea938d192e21",
+"files":["IncompatibleInferenceBounds_raw_in_nested_type_argument.java"],
+"records":[
+["8:19-29","e","java.lang.String"],
+["8:19-29","x","java.lang.String"],
+["11:19-29","e","java.lang.String"],
+["11:19-29","x","java.lang.String"],
+["27:9-15","e",":error"],
+["27:9-23","e",":error"],
+["27:16-22","e","Box<java.util.List>"],
+["29:9-15","e",":error"],
+["29:9-23","e",":error"],
+["29:16-22","e","Box<java.util.List>"],
+["31:9-15","e",":error"],
+["31:9-26","e",":error"],
+["31:16-25","e","Box<c(,java.util.List)>"],
+["33:9-15","e",":error"],
+["33:9-26","e",":error"],
+["33:16-25","e","Box<RawSubList>"],
+["35:9-15","e",":error"],
+["35:9-26","e",":error"],
+["35:16-25","e","Box<java.util.List[]>"]
+],
+"known_differences":[
+["8:19-29","x",["java.lang.String"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
+["11:19-29","x",["java.lang.String"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
+["27:9-15","e",[":error"],[],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["27:9-23","e",[":error"],[":void"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["29:9-15","e",[":error"],[],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["29:9-23","e",[":error"],[":void"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["31:9-15","e",[":error"],[],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["31:9-26","e",[":error"],[":void"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["33:9-15","e",[":error"],[],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["33:9-26","e",[":error"],[":void"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["35:9-15","e",[":error"],[],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["35:9-26","e",[":error"],[":void"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."]
+]
+}

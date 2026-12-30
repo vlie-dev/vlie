@@ -1,0 +1,35 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"7268bc2afe25e9b7",
+"files":["InferredTypeViolatesBounds_generic_method_of_a_raw_local_or_anonymous_subclass_negative.java"],
+"records":[
+["11:19-44","e","java.lang.String[]"],
+["11:19-44","x","java.lang.String[]"],
+["11:20-30","e","java.lang.String"],
+["11:20-30","x","java.lang.String"],
+["11:32-43","e","java.lang.String"],
+["11:32-43","x","java.lang.String"],
+["16:17-25","e",":void"],
+["16:17-25","t","t(java.lang.CharSequence)"],
+["16:17-25","s","f(;java.lang.CharSequence;:void)"],
+["16:21-24","e","java.lang.String"],
+["16:21-24","x","java.lang.CharSequence"],
+["19:9-23:10","e","a(Box)"],
+["19:9-23:10","s","f(;;:void)"],
+["21:17-25","e",":void"],
+["21:17-25","t","t(java.lang.CharSequence)"],
+["21:17-25","s","f(;java.lang.CharSequence;:void)"],
+["21:21-24","e","java.lang.String"],
+["21:21-24","x","java.lang.CharSequence"]
+],
+"known_differences":[
+["11:19-44","e",["java.lang.String[]"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
+["11:19-44","x",["java.lang.String[]"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
+["11:20-30","x",["java.lang.String"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
+["11:32-43","x",["java.lang.String"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
+["16:17-25","t",["t(java.lang.CharSequence)"],[],3777,"The attributed call’s class/method type-argument vector is retained on only one side at the written invocation site."],
+["19:9-23:10","s",["f(;;:void)"],[],3773,"The selected constructor signature is not published at the same written invocation site; default, delegated, qualified and anonymous constructors use special selection paths."],
+["21:17-25","t",["t(java.lang.CharSequence)"],[],3777,"The attributed call’s class/method type-argument vector is retained on only one side at the written invocation site."]
+]
+}

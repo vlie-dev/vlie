@@ -1,0 +1,15 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1","kotlinc":"2.5.0"},
+"source_hash":"cac051b259a9c9c0",
+"files":["Shadowed.java","Use.kt"],
+"records":[
+[0,"3:39-41","e",":int"],
+[0,"3:39-41","x",":int"],
+[1,"1:24-40","e","kotlin.Int!"],
+[1,"1:24-40","x","kotlin.Int!"]
+],
+"known_differences":[
+[0,"2:5-6","e",[],["Shadowed"],3801,"Vlie’s enum initializer lowers an implicit synthetic creation at the constant name; javac has no written expression there or associates the actual creation elsewhere."]
+]
+}

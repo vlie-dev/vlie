@@ -1,0 +1,34 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"ea5481fdbe077fff",
+"files":["CyclicInheritance_type_variables_bounded_by_each_other.java"],
+"records":[
+["11:9-14","e","'A"],
+["11:9-21","e",":error"],
+["11:9-23","e",":error"],
+["12:23-28","e","'A"],
+["12:23-28","x","java.lang.String"],
+["18:9-15","e","Cyclic<*,*>"],
+["18:9-21","e","c(,:error)"],
+["18:9-28","e",":error"],
+["18:9-30","e",":error"],
+["19:23-29","e","Cyclic<*,*>"],
+["19:23-35","e","c(,:error)"],
+["19:23-35","x","java.lang.String"],
+["20:13-21","d",":error"],
+["20:24-30","e","Cyclic<*,*>"],
+["20:24-36","e","c(,:error)"],
+["21:9-17","e",":error"],
+["21:9-24","e",":error"],
+["21:9-26","e",":error"]
+],
+"known_differences":[
+["11:9-21","e",[":error"],[],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["18:9-15","e",["Cyclic<*,*>"],["Cyclic<c(,:error),c(,:error)>"],3779,"Vlie retains an error-bearing recovery type or observation while javac’s attributed value or absence differs."],
+["18:9-28","e",[":error"],[],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["19:23-29","e",["Cyclic<*,*>"],["Cyclic<c(,:error),c(,:error)>"],3779,"Vlie retains an error-bearing recovery type or observation while javac’s attributed value or absence differs."],
+["20:24-30","e",["Cyclic<*,*>"],["Cyclic<c(,:error),c(,:error)>"],3779,"Vlie retains an error-bearing recovery type or observation while javac’s attributed value or absence differs."],
+["21:9-24","e",[":error"],[],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."]
+]
+}

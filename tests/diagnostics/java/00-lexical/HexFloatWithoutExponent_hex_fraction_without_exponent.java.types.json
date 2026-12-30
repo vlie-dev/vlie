@@ -1,0 +1,10 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"8109b10d41c4c9c0",
+"files":["HexFloatWithoutExponent_hex_fraction_without_exponent.java"],
+"records":[
+["2:22-27","e",":double"],
+["2:22-27","x",":double"]
+]
+}

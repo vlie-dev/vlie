@@ -1,0 +1,10 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"52d53d6adc96afe6",
+"files":["UnresolvedTypeRef_002.java"],
+"records":[
+["2:31-47","e",":error"],
+["2:31-47","x","java.lang.Object"]
+]
+}

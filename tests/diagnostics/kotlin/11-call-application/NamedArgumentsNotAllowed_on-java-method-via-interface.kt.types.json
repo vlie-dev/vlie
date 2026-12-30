@@ -1,0 +1,16 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1","kotlinc":"2.5.0"},
+"source_hash":"fcdde07299fb1988",
+"files":["main.kt"],
+"records":[
+["3:9-10","d","kotlin.Unit!"],
+["3:13-6:6","e","kotlin.Unit!"],
+["4:9-25","e","kotlin.Unit!"],
+["4:9-25","s","f(;kotlin.Int!,kotlin.Int!;kotlin.Unit!)"],
+["4:16-17","e","kotlin.Int!"],
+["4:16-17","x","kotlin.Int!"],
+["4:23-24","e","kotlin.Int!"],
+["4:23-24","x","kotlin.Int!"]
+]
+}

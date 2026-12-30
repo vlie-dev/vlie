@@ -1,0 +1,14 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"6feb9af3d1b26100",
+"files":["WrongLongSuffix_unsigned_uppercase_suffix.kt"],
+"records":[
+["4:5-6","d","kotlin.ULong!"],
+["4:9-13","e","kotlin.ULong!"],
+["5:5-6","d","kotlin.Long!"],
+["5:9-13","e","kotlin.Long!"],
+["6:5-6","d","kotlin.Long!"],
+["6:9-13","e","kotlin.Long!"]
+]
+}

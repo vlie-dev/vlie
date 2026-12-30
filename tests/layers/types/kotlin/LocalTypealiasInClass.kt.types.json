@@ -1,0 +1,11 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"4f22b9279f897eb8",
+"files":["LocalTypealiasInClass.kt"],
+"records":[
+["6:22-26","e","A!"],
+["6:22-26","s","f(;;A!)"],
+["6:22-26","x","A!"]
+]
+}

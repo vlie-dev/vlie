@@ -1,0 +1,10 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"34b149a6f4069312",
+"files":["LexerInvalidUnicodeOverflow_extra_digit_in_string.kt"],
+"records":[
+["4:5-9","d","kotlin.String!"],
+["4:12-21","e","kotlin.String!"]
+]
+}

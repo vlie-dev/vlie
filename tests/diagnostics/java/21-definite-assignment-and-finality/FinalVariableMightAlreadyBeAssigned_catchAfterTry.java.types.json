@@ -1,0 +1,16 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"a38c42dc798be0f7",
+"files":["FinalVariableMightAlreadyBeAssigned_catchAfterTry.java"],
+"records":[
+["5:15-16","e",":int"],
+["5:15-20","e",":int"],
+["5:19-20","e",":int"],
+["5:19-20","x",":int"],
+["5:53-54","e",":int"],
+["5:53-58","e",":int"],
+["5:57-58","e",":int"],
+["5:57-58","x",":int"]
+]
+}

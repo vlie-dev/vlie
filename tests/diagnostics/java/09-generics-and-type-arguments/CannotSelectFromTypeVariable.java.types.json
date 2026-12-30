@@ -1,0 +1,13 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"91f8d84a593a0dd1",
+"files":["CannotSelectFromTypeVariable.java"],
+"records":[
+["2:25-32","e",":error"],
+["2:25-32","x","java.lang.Object"]
+],
+"known_differences":[
+["2:25-32","e",[":error"],["java.lang.Class<java.lang.Object>"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."]
+]
+}

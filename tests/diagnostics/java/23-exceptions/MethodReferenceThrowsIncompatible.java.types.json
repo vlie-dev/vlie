@@ -1,0 +1,18 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"bf3740d4d85693f9",
+"files":["MethodReferenceThrowsIncompatible.java"],
+"records":[
+["7:17-21","e","T.SAM"],
+["7:17-21","s","f(;;:void)"],
+["7:17-21","x","T.SAM"],
+["9:22-26","e","java.lang.Runnable"],
+["9:22-26","s","f(;;:void)"],
+["9:22-26","x","java.lang.Runnable"]
+],
+"known_differences":[
+["7:17-21","s",["f(;;:void)"],[],3774,"The selected Java method-reference member/adapted signature is not published as an invocation fact at its written site."],
+["9:22-26","s",["f(;;:void)"],[],3774,"The selected Java method-reference member/adapted signature is not published as an invocation fact at its written site."]
+]
+}

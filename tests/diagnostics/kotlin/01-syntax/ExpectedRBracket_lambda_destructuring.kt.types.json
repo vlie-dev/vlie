@@ -1,0 +1,25 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"dd901f25936003cf",
+"files":["ExpectedRBracket_lambda_destructuring.kt"],
+"records":[
+["2:30-42","e","f(;kotlin.collections.List<kotlin.Int!>!;kotlin.Unit!)!"],
+["2:30-42","x","f(;kotlin.collections.List<kotlin.Int!>!;kotlin.Unit!)!"],
+["2:33-34","d","kotlin.Int!"],
+["2:36-37","d","kotlin.Int!"],
+["8:5-10","d","kotlin.Unit!"],
+["8:13-32","e","kotlin.Unit!"],
+["8:28-30","e","kotlin.String!"],
+["8:28-30","x","kotlin.Int!"]
+],
+"known_differences":[
+["2:32-37","e",[],["kotlin.Array<:error>!"],3788,"The compiler and Vlie recover malformed source with different attributed error/value nodes or source ranges; align recovery attribution at the written construct."],
+["2:32-40","e",[],["kotlin.Unit!"],3788,"The compiler and Vlie recover malformed source with different attributed error/value nodes or source ranges; align recovery attribution at the written construct."],
+["2:33-34","e",[],[":error"],3788,"The compiler and Vlie recover malformed source with different attributed error/value nodes or source ranges; align recovery attribution at the written construct."],
+["2:33-34","d",["kotlin.Int!"],[],3788,"The compiler and Vlie recover malformed source with different attributed error/value nodes or source ranges; align recovery attribution at the written construct."],
+["2:36-37","e",[],[":error"],3788,"The compiler and Vlie recover malformed source with different attributed error/value nodes or source ranges; align recovery attribution at the written construct."],
+["2:36-37","d",["kotlin.Int!"],[],3788,"The compiler and Vlie recover malformed source with different attributed error/value nodes or source ranges; align recovery attribution at the written construct."],
+["2:38-40","e",[],[":error"],3788,"The compiler and Vlie recover malformed source with different attributed error/value nodes or source ranges; align recovery attribution at the written construct."]
+]
+}

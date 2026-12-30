@@ -1,0 +1,16 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"0eae76cda6ee7d0d",
+"files":["LambdaMissingReturnValue_value_returned.java"],
+"records":[
+["7:27-9:6","e","java.util.function.Supplier<java.lang.Integer>"],
+["7:27-9:6","s","f(;;java.lang.Integer)"],
+["7:27-9:6","x","java.util.function.Supplier<java.lang.Integer>"],
+["8:16-17","e",":int"],
+["8:16-17","x","java.lang.Integer"]
+],
+"known_differences":[
+["7:27-9:6","e",["java.util.function.Supplier<java.lang.Integer>"],["f(;;:int)"],3775,"The Java functional expression publishes a natural function type, an ungrounded wildcard target, or a differently adapted descriptor instead of javac’s ground target attribution."]
+]
+}

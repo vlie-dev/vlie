@@ -1,0 +1,12 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"7ee98603828b527e",
+"files":["DocBadEntity_negative.java"],
+"records":[
+["8:13-14","e",":int"],
+["8:13-14","x",":int"],
+["11:13-14","e",":int"],
+["11:13-14","x",":int"]
+]
+}

@@ -1,0 +1,15 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"4d68a00783ccb482",
+"files":["SuperCallInEnumConstructor.java"],
+"records":[
+["2:19-26","e",":void"],
+["2:19-26","s","f(;java.lang.String,:int;:void)"]
+],
+"known_differences":[
+["2:10-11","e",[],["E"],3801,"Vlie’s enum initializer lowers an implicit synthetic creation at the constant name; javac has no written expression there or associates the actual creation elsewhere."],
+["2:10-11","s",[],["f(;;:void)"],3801,"Vlie’s synthetic constructor call uses a bare written enum constant name, whereas javac has no corresponding written invocation signature at that name."],
+["2:19-26","s",["f(;java.lang.String,:int;:void)"],[],3773,"The selected constructor signature is not published at the same written invocation site; default, delegated, qualified and anonymous constructors use special selection paths."]
+]
+}

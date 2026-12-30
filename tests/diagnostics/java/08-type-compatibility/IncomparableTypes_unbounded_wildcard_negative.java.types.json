@@ -1,0 +1,12 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"269eb56d15513e68",
+"files":["IncomparableTypes_unbounded_wildcard_negative.java"],
+"records":[
+["8:16-17","e","Deser<java.lang.Object>"],
+["8:16-22","e",":boolean"],
+["8:16-22","x",":boolean"],
+["8:21-22","e","Deser<c(,java.lang.Object)>"]
+]
+}

@@ -1,0 +1,10 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"cc1726b8ffaf0d9c",
+"files":["VarInference.java"],
+"records":[
+["1:30-31","d",":int"],
+["1:34-35","e",":int"]
+]
+}

@@ -1,0 +1,13 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"6e1f0bab0218cf47",
+"files":["PreviewApiDisabled_preview_enabled_negative.java"],
+"records":[
+["6:23-33","e","java.lang.String"],
+["6:23-33","x","java.lang.String"]
+],
+"known_differences":[
+["6:23-33","x",["java.lang.String"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."]
+]
+}

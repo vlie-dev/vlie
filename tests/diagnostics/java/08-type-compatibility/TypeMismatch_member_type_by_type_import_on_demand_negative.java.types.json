@@ -1,0 +1,19 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"12a359474953e8db",
+"files":["TypeMismatch_member_type_by_type_import_on_demand_negative.java"],
+"records":[
+["20:16-20","e",":bottom?"],
+["20:16-20","x","java.util.concurrent.Flow.Publisher<'U>"],
+["26:16-22","e","app.Source"],
+["26:16-22","x","java.util.concurrent.Flow.Publisher<java.lang.String>"],
+["30:16-28","e","app.Into<'T,'U>"],
+["30:16-28","t","t('T,'U)"],
+["30:16-28","s","f(;;:void)"],
+["30:16-28","x","app.Fn<'T,java.util.concurrent.Flow.Publisher<'U>>"]
+],
+"known_differences":[
+["30:16-28","s",["f(;;:void)"],[],3773,"The selected constructor signature is not published at the same written invocation site; default, delegated, qualified and anonymous constructors use special selection paths."]
+]
+}

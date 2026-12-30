@@ -1,0 +1,32 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"ff490d9ee1a070dc",
+"files":["UnstableSubjectAsMapIndexIsClean.kt"],
+"records":[
+["13:5-17:6","e","java.lang.reflect.Type?"],
+["13:5-17:6","x","java.lang.reflect.Type?"],
+["13:11-20","e","kotlin.reflect.KParameter!"],
+["13:11-25","e","kotlin.reflect.KType!"],
+["13:11-36","e","kotlin.reflect.KClassifier?"],
+["14:9-21","e","kotlin.Boolean!"],
+["14:9-21","e","kotlin.reflect.KClassifier?"],
+["14:25-29","e",":bottom?"],
+["15:9-26","e","kotlin.reflect.KClassifier?"],
+["15:30-37","e","kotlin.collections.Map<kotlin.reflect.KClassifier!,java.lang.reflect.Type!>!"],
+["15:30-64","e","java.lang.reflect.Type?"],
+["15:30-64","t","t(kotlin.reflect.KClassifier?,java.lang.reflect.Type!)"],
+["15:30-64","s","f(kotlin.collections.Map<+kotlin.reflect.KClassifier?,java.lang.reflect.Type!>!;kotlin.reflect.KClassifier?;java.lang.reflect.Type?)"],
+["15:30-76","e","java.lang.reflect.Type!"],
+["15:38-47","e","kotlin.reflect.KParameter!"],
+["15:38-52","e","kotlin.reflect.KType!"],
+["15:38-63","e","kotlin.reflect.KClassifier?"],
+["15:38-63","x","kotlin.reflect.KClassifier?"],
+["15:68-76","e","java.lang.reflect.Type!"],
+["16:17-21","e",":bottom?"]
+],
+"known_differences":[
+["14:9-21","e",["kotlin.Boolean!","kotlin.reflect.KClassifier?"],[],3784,"The attributed result or source role of a statement/lowered control-flow expression differs; retain the real Unit/bottom/value observation according to its source construct."],
+["15:9-26","e",["kotlin.reflect.KClassifier?"],[],3784,"The attributed result or source role of a statement/lowered control-flow expression differs; retain the real Unit/bottom/value observation according to its source construct."]
+]
+}

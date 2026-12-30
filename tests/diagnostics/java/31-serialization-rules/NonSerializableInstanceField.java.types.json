@@ -1,0 +1,16 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"de6a13266fd66d2b",
+"files":["NonSerializableInstanceField.java"],
+"records":[
+["15:50-52","e",":long"],
+["15:50-52","x",":long"],
+["34:50-52","e",":long"],
+["34:50-52","x",":long"],
+["38:50-52","e",":long"],
+["38:50-52","x",":long"],
+["44:50-52","e",":long"],
+["44:50-52","x",":long"]
+]
+}

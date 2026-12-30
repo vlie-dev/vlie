@@ -149,6 +149,9 @@ pub use spelling::closest_name;
 pub use syntax_kind::SyntaxKind;
 pub use token::Token;
 pub use undecodable::{Undecodable, UndecodableSequence};
+/// Semantic compiler type records and comparison.
+#[cfg(feature = "serde")]
+pub mod inferred_types;
 pub use verdict::{
     FixtureHeaderEncoding, FixtureHeaderSplit, Verdict, VerdictDiagnostic, fixture_header_line,
     fixture_source_hash, is_kotlin_fixture_option, javac_column_offset,

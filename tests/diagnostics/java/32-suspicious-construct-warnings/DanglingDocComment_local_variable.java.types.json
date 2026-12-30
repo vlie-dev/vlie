@@ -1,0 +1,25 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"681f9539af747771",
+"files":["DanglingDocComment_local_variable.java"],
+"records":[
+["29:48-49","e",":int"],
+["29:48-49","x",":int"],
+["30:50-51","e",":int"],
+["30:50-51","x",":int"],
+["33:9-19","e","java.io.PrintStream"],
+["33:9-34","e",":void"],
+["33:9-34","s","f(;:int;:void)"],
+["33:28-29","e",":int"],
+["33:28-33","e",":int"],
+["33:28-33","x",":int"],
+["33:32-33","e",":int"],
+["34:22-37:10","e","java.lang.Runnable"],
+["34:22-37:10","s","f(;;:void)"],
+["34:22-37:10","x","java.lang.Runnable"]
+],
+"known_differences":[
+["34:22-37:10","e",["java.lang.Runnable"],["f(;;:void)"],3775,"The Java functional expression publishes a natural function type, an ungrounded wildcard target, or a differently adapted descriptor instead of javac’s ground target attribution."]
+]
+}

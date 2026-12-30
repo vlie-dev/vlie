@@ -1,0 +1,12 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"f5e9a0e2aa883b77",
+"files":["SyntheticNameConflict_nested_capture.java"],
+"records":[
+["10:31-41","e","Outer"],
+["10:31-41","x","java.lang.Object"],
+["15:28-32","e",":bottom?"],
+["15:28-32","x","java.lang.Object"]
+]
+}

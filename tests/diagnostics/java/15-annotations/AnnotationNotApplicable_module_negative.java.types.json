@@ -1,0 +1,13 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"6a3d5167c0d65f2e",
+"files":["m/q/OnModule.java"],
+"records":[
+["6:9-27","e","java.lang.annotation.ElementType"],
+["6:9-27","x","java.lang.annotation.ElementType"]
+],
+"known_differences":[
+["6:9-27","x",["java.lang.annotation.ElementType"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."]
+]
+}

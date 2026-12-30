@@ -1,0 +1,15 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"111a214842ffb990",
+"files":["m/m/api/D.java","m/m/internal/DocUse.java"],
+"records":[
+[0,"13:43-47","e",":bottom?"],
+[0,"13:43-47","x","java.lang.String"],
+[1,"8:9-29","e","java.lang.annotation.ElementType"],
+[1,"8:9-29","x","java.lang.annotation.ElementType"]
+],
+"known_differences":[
+[1,"8:9-29","x",["java.lang.annotation.ElementType"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."]
+]
+}

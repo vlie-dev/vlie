@@ -229,6 +229,53 @@ fn unknown_host(line: &str) -> Option<&str> {
 /// A failure as a line reports it: its kind, host and line.
 type Report = (DownloadFailureKind, Option<String>, String);
 
+/// Maven Resolver's `ArtifactResolutionException` appends independent
+/// repository failures as ` (additional failures: ...)`. Each entry is an
+/// artifact coordinate, ` from <repository id>: ` and the cause's message.
+/// The entries are joined with `; `, which may also occur inside a cause.
+/// Preserve the primary report and each additional repository's own text.
+fn maven_reports(line: &str) -> (&str, impl Iterator<Item = &str>) {
+    let (primary, additional) = line
+        .split_once(" (additional failures: ")
+        .unwrap_or((line, ""));
+    let mut depth = 1u32;
+    let end = additional.char_indices().find_map(|(i, ch)| {
+        match ch {
+            '(' => depth += 1,
+            ')' => depth -= 1,
+            _ => {}
+        }
+        (depth == 0).then_some(i)
+    });
+    let mut remaining = &additional[..end.unwrap_or(additional.len())];
+    let starts_report = |text: &str| {
+        text.split_once(" from ").is_some_and(|(artifact, rest)| {
+            artifact.contains(':')
+                && !artifact.contains(char::is_whitespace)
+                && rest.split_once(": ").is_some_and(|(repository, _)| {
+                    !repository.is_empty() && !repository.contains(char::is_whitespace)
+                })
+        })
+    };
+    let reports = std::iter::from_fn(move || {
+        if remaining.is_empty() {
+            return None;
+        }
+        let boundary = remaining.match_indices("; ").find_map(|(i, separator)| {
+            starts_report(&remaining[i + separator.len()..]).then_some((i, separator.len()))
+        });
+        Some(match boundary {
+            Some((i, separator)) => {
+                let report = &remaining[..i];
+                remaining = &remaining[i + separator..];
+                report
+            }
+            None => std::mem::take(&mut remaining),
+        })
+    });
+    (primary, reports)
+}
+
 /// Every download failure the lines of one stream report. A line that names
 /// no host takes the one of the report it is nested under, which its deeper
 /// indentation shows, and never that of another.
@@ -254,6 +301,7 @@ fn read_stream(text: &str, proxy: Option<&str>, offline: bool, found: &mut Vec<R
         while enclosing.last().is_some_and(|(at, _)| *at >= indent) {
             enclosing.pop();
         }
+        let (line, additional) = maven_reports(line);
         let own = url_host(line).or_else(|| unknown_host(line));
         let host = own.or_else(|| enclosing.last().map(|(_, host)| *host));
         if let Some(own) = own {
@@ -261,6 +309,12 @@ fn read_stream(text: &str, proxy: Option<&str>, offline: bool, found: &mut Vec<R
         }
         if let Some(kind) = kind_of(line, proxy, offline) {
             found.push((kind, host.map(str::to_owned), line.to_owned()));
+        }
+        for report in additional {
+            if let Some(kind) = kind_of(report, proxy, offline) {
+                let host = url_host(report).or_else(|| unknown_host(report));
+                found.push((kind, host.map(str::to_owned), report.to_owned()));
+            }
         }
     }
 }
@@ -488,6 +542,54 @@ mod tests {
                 (Kind::Credentials, host("one.example")),
                 (Kind::NotFound, None),
                 (Kind::Unreachable, host("three.example")),
+            ]
+        );
+    }
+
+    /// REQ-1140: Maven Resolver puts failures from several repositories on
+    /// one line. The selected cause keeps its own host, even when a fallback
+    /// repository is a local file URL or reports a more severe error.
+    #[test]
+    fn maven_additional_failures_keep_their_own_hosts() {
+        use DownloadFailureKind as Kind;
+        let host = |name: &str| Some(name.to_owned());
+        let read_reports = |text: &str| {
+            let output = Output {
+                status: ExitStatus::default(),
+                stdout: text.as_bytes().to_vec(),
+                stderr: Vec::new(),
+            };
+            read(&output, None, false)
+                .into_iter()
+                .map(|(kind, host, _)| (kind, host))
+                .collect::<Vec<_>>()
+        };
+        let primary = "[FATAL] Non-resolvable parent POM for com.acme:app:1.0: Could not transfer \
+            artifact com.acme:parent:pom:1.0 from/to private (https://repo.vlie.test/): HTTP Status: 407 \
+            (additional failures: com.acme:parent:pom:1.0 from central: Could not find artifact \
+            com.acme:parent:pom:1.0 in central (file:///tmp/empty-central); \
+            com.acme:parent:pom:1.0 from secondary: Could not transfer artifact com.acme:parent:pom:1.0 \
+            from/to secondary (https://secondary.example/): HTTP Status: 401) and 'parent.relativePath' \
+            points at no local POM";
+        assert_eq!(
+            read_reports(primary),
+            [
+                (Kind::Proxy, host("repo.vlie.test")),
+                (Kind::Credentials, host("secondary.example")),
+                (Kind::NotFound, None),
+            ]
+        );
+        let reverse = "[ERROR] Could not find artifact a:b:pom:1 in primary (https://first.example/) \
+            (additional failures: a:b:pom:1 from private: Could not transfer artifact a:b:pom:1 \
+            from/to private (https://private.example/): HTTP Status: 401; reason: Unauthorized; \
+            a:b:pom:1 from another: Could not transfer artifact a:b:pom:1 from/to another \
+            (https://another.example/): HTTP Status: 401)";
+        assert_eq!(
+            read_reports(reverse),
+            [
+                (Kind::Credentials, host("private.example")),
+                (Kind::Credentials, host("another.example")),
+                (Kind::NotFound, host("first.example")),
             ]
         );
     }

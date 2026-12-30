@@ -1,0 +1,10 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"5f9260e316e4a4f1",
+"files":["InvalidEscape_supported_escapes.kt"],
+"records":[
+["4:5-9","d","kotlin.String!"],
+["4:12-30","e","kotlin.String!"]
+]
+}

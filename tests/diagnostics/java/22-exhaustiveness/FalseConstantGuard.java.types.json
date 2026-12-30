@@ -1,0 +1,25 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"922724e9d82dc116",
+"files":["FalseConstantGuard.java"],
+"records":[
+["3:32-37","e",":boolean"],
+["3:32-37","x",":boolean"],
+["5:16-19","e","java.lang.Object"],
+["5:17-18","e","java.lang.Object"],
+["6:32-37","e",":boolean"],
+["6:32-37","x",":boolean"],
+["8:33-34","e",":int"],
+["8:33-38","e",":boolean"],
+["8:33-38","x",":boolean"],
+["8:37-38","e",":int"],
+["10:30-33","e",":boolean"],
+["10:30-33","x",":boolean"]
+],
+"known_differences":[
+["6:32-37","x",[":boolean"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."],
+["8:33-38","x",[":boolean"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."],
+["10:30-33","x",[":boolean"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."]
+]
+}

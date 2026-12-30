@@ -1,0 +1,22 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"bb9abb377fabf78e",
+"files":["loop.kts"],
+"records":[
+["5:47-53","e",":bottom"],
+["5:47-53","s","f(;;:bottom)"],
+["5:47-53","x","kotlin.collections.Iterator<kotlin.Int!>!"],
+["6:51-57","e",":bottom"],
+["6:51-57","s","f(;;:bottom)"],
+["6:51-57","x","kotlin.collections.Iterator<kotlin.String!>!"],
+["8:5-8","d","kotlin.Unit!"],
+["8:18-11:2","e","kotlin.Unit!"],
+["9:10-11","d",":error"],
+["9:15-16","e","Both!"],
+["9:18-10:6","e","kotlin.Unit!"]
+],
+"known_differences":[
+["9:10-11","d",[":error"],["kotlin.Int!"],3788,"An erroneous or recovered declaration retains a different attributed type or lacks a source observation; publish the recovered declaration type and preserve later valid attribution."]
+]
+}

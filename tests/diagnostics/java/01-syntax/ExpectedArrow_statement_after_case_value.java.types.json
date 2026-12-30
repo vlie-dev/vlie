@@ -1,0 +1,11 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"3ac291fa3de4ca12",
+"files":["ExpectedArrow_statement_after_case_value.java"],
+"records":[
+["2:38-41","e",":int"],
+["2:39-40","e",":int"],
+["2:49-50","e",":int"]
+]
+}

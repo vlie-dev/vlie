@@ -1,0 +1,12 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"debca4aaa8b961b5",
+"files":["ReferenceBeforeConstructorCalled.java"],
+"records":[
+["2:32-33","e",":int"],
+["2:32-33","x",":int"],
+["2:35-42","e",":void"],
+["2:35-42","s","f(;;:void)"]
+]
+}

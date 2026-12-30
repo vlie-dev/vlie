@@ -1,0 +1,10 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"501b34a4ce11b5cf",
+"files":["ThisExpr.java"],
+"records":[
+["2:30-34","e","ThisExpr"],
+["2:30-34","x","ThisExpr"]
+]
+}

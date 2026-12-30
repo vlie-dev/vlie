@@ -1,0 +1,11 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"c7eb3e803faed2dd",
+"files":["TypeMismatch_compoundString.java"],
+"records":[
+["4:9-10","e",":int"],
+["4:9-17","e",":int"],
+["4:14-17","e","java.lang.String"]
+]
+}

@@ -1,0 +1,10 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"2ef5d59db63013cf",
+"files":["MethodAlreadyDefined.java"],
+"records":[
+["7:29-30","e",":int"],
+["7:29-30","x",":int"]
+]
+}

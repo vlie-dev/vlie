@@ -1,0 +1,28 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"3e7853d01257b8a3",
+"files":["UnresolvedQualifierSegment_annotation_value.java"],
+"records":[
+["5:11-22","e",":error"],
+["5:11-24","e",":error"],
+["5:11-24","x",":int"],
+["7:11-21","e",":error"],
+["7:11-23","e",":error"],
+["7:11-23","x",":int"],
+["10:15-25","e",":error"],
+["10:15-27","e",":error"],
+["10:15-27","x",":int"],
+["10:41-42","e",":int"],
+["10:41-42","x",":int"]
+],
+"known_differences":[
+["5:11-13","e",[],[":error"],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
+["5:11-18","e",[],[":error"],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
+["5:11-24","x",[":int"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
+["7:11-15","e",[],[":error"],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
+["7:11-23","x",[":int"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
+["10:15-19","e",[],[":error"],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
+["10:15-27","x",[":int"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."]
+]
+}

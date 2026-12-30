@@ -1,0 +1,17 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"19f49e9a8954c975",
+"files":["UnresolvedDocReference_negative.java"],
+"records":[
+["31:13-14","e",":int"],
+["31:13-14","x",":int"],
+["71:16-74:6","e","a(Base)"],
+["71:16-74:6","s","f(;;:void)"],
+["71:16-74:6","x","java.lang.Object"]
+],
+"known_differences":[
+["42:9-10","e",[],["Negative.E"],3801,"Vlie’s enum initializer lowers an implicit synthetic creation at the constant name; javac has no written expression there or associates the actual creation elsewhere."],
+["71:16-74:6","s",["f(;;:void)"],[],3773,"The selected constructor signature is not published at the same written invocation site; default, delegated, qualified and anonymous constructors use special selection paths."]
+]
+}

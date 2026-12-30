@@ -1,0 +1,40 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"c37965d6d5f4d4e3",
+"files":["UnresolvedMethod_covariant_clone_recursive_wildcard_missing_member.java"],
+"records":[
+["13:16-20","e",":bottom?"],
+["13:16-20","x","Probe.Builder<*>"],
+["17:16-20","e",":bottom?"],
+["17:16-20","x","Probe.BareBuilder<*>"],
+["21:13-21","d","Probe.Builder<*>"],
+["21:24-33","e","Probe.Builder<c(,Probe.Builder<:ref>)>"],
+["21:24-33","s","f(;;Probe.Builder<*>)"],
+["21:24-50","e","c(,Probe.Builder<:ref>)"],
+["21:24-50","s","f(;java.lang.String;c(,Probe.Builder<:ref>))"],
+["21:40-49","e","java.lang.String"],
+["21:40-49","x","java.lang.String"],
+["22:9-17","e","Probe.Builder<*>"],
+["22:9-25","e","c(,Probe.Builder<:ref>)"],
+["22:9-25","s","f(;;c(,Probe.Builder<:ref>))"],
+["22:9-33","e",":error"],
+["22:9-35","e",":error"],
+["27:13-21","d","Probe.BareBuilder<*>"],
+["27:24-37","e","Probe.BareBuilder<c(,Probe.BareBuilder<:ref>)>"],
+["27:24-37","s","f(;;Probe.BareBuilder<*>)"],
+["27:24-54","e","c(,Probe.BareBuilder<:ref>)"],
+["27:24-54","s","f(;java.lang.String;c(,Probe.BareBuilder<:ref>))"],
+["27:44-53","e","java.lang.String"],
+["27:44-53","x","java.lang.String"],
+["28:9-17","e","Probe.BareBuilder<*>"],
+["28:9-23","e",":error"],
+["28:9-25","e",":error"]
+],
+"known_differences":[
+["22:9-17","e",["Probe.Builder<*>"],["Probe.Builder<c(,Probe.Builder<:ref>)>"],3777,"Capture conversion, wildcard projection or generic substitution leaves a different attributed structural type or retained solved type-argument vector."],
+["22:9-33","e",[":error"],[],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["28:9-17","e",["Probe.BareBuilder<*>"],["Probe.BareBuilder<c(,Probe.BareBuilder<:ref>)>"],3777,"Capture conversion, wildcard projection or generic substitution leaves a different attributed structural type or retained solved type-argument vector."],
+["28:9-23","e",[":error"],[],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."]
+]
+}

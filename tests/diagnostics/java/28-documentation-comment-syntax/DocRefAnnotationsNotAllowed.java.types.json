@@ -1,0 +1,10 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"a59d5f306fa13b00",
+"files":["DocRefAnnotationsNotAllowed.java"],
+"records":[
+["8:13-14","e",":int"],
+["8:13-14","x",":int"]
+]
+}

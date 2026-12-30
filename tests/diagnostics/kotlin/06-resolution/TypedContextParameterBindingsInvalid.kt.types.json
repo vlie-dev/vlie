@@ -1,0 +1,12 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"6bb4631300229c8e",
+"files":["TypedContextParameterBindingsInvalid.kt"],
+"records":[
+["7:5-12","d","kotlin.Unit!"],
+["7:15-36","e",":error"],
+["7:17-24","e","kotlin.String!"],
+["7:17-34","e",":error"]
+]
+}

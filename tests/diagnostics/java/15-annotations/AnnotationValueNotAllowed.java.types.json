@@ -1,0 +1,42 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"f4c16799c4bffcca",
+"files":["AnnotationValueNotAllowed.java"],
+"records":[
+["5:33-36","e",":int[]"],
+["5:33-36","x",":int[]"],
+["5:34-35","e",":int"],
+["5:34-35","x",":int"],
+["7:12-18","e",":error"],
+["7:12-30","e",":error"],
+["7:12-42","e",":error"],
+["7:12-42","x","java.lang.String"],
+["7:31-41","e",":error"],
+["10:12-18","e",":error"],
+["10:12-21","e",":error"],
+["10:12-21","x",":int"],
+["10:19-20","e",":error"],
+["10:19-20","x",":int"],
+["13:12-19","e",":error"],
+["13:12-21","e",":error"],
+["13:12-21","x",":int"]
+],
+"known_differences":[
+["7:12-18","e",[":error"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
+["7:12-30","e",[":error"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
+["7:12-42","e",[":error"],["java.lang.String"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["7:12-42","s",[],["f(;java.lang.String;java.lang.String)"],3781,"The invocation-selection facts do not contain the attributed executable signature at this written call site."],
+["7:12-42","x",["java.lang.String"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
+["7:31-41","e",[":error"],["java.lang.String"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["7:31-41","x",[],["java.lang.String"],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
+["10:12-18","e",[":error"],[":int[]"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["10:12-21","e",[":error"],[":int"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["10:12-21","x",[":int"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
+["10:19-20","e",[":error"],[":int"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["10:19-20","x",[":int"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
+["13:12-19","e",[":error"],[":int"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["13:12-21","e",[":error"],[":int"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["13:12-21","x",[":int"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."]
+]
+}

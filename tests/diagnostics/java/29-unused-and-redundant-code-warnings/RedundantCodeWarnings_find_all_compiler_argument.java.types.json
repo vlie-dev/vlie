@@ -1,0 +1,30 @@
+{
+"schema":2,
+"compilers":{"javac":"25.0.5"},
+"source_hash":"685d25ea04ddf9d0",
+"files":["RedundantCodeWarnings_find_all_compiler_argument.java"],
+"records":[
+["9:30-31","e","'Z"],
+["9:30-31","x","'Z"],
+["10:26-45","e","Finds<java.lang.String>"],
+["10:26-45","t","t(java.lang.String)"],
+["10:26-45","s","f(;;:void)"],
+["10:26-45","x","Finds<java.lang.String>"],
+["11:17-53","e","a(Finds.Task,java.lang.Object)"],
+["11:17-53","s","f(;;:void)"],
+["11:17-53","x","Finds.Task"],
+["14:23-25","e","java.lang.String"],
+["14:23-25","x","java.lang.String"],
+["16:20-24","e","Finds<'X>"],
+["16:20-41","e","java.lang.String"],
+["16:20-41","t","t(java.lang.String)"],
+["16:20-41","s","f(;java.lang.String;java.lang.String)"],
+["16:20-41","x","java.lang.Object"],
+["16:38-40","e","java.lang.String"],
+["16:38-40","x","java.lang.String"]
+],
+"known_differences":[
+["10:26-45","s",["f(;;:void)"],[],3773,"The selected constructor signature is not published at the same written invocation site; default, delegated, qualified and anonymous constructors use special selection paths."],
+["11:17-53","s",["f(;;:void)"],[],3773,"The selected constructor signature is not published at the same written invocation site; default, delegated, qualified and anonymous constructors use special selection paths."]
+]
+}

@@ -1,0 +1,24 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"5f0f3a6211643ab6",
+"files":["UnreportedCheckedException_lambda_body_outside_function_type_throws.java"],
+"records":[
+["9:22-32","e","java.lang.Runnable"],
+["9:22-32","s","f(;;:void)"],
+["9:22-32","x","java.lang.Runnable"],
+["9:28-32","e",":void"],
+["9:28-32","s","f(;;:void)"],
+["9:28-32","x",":void"],
+["10:22-56","e","java.lang.Runnable"],
+["10:22-56","s","f(;;:void)"],
+["10:22-56","x","java.lang.Runnable"],
+["10:36-53","e","java.io.IOException"],
+["10:36-53","s","f(;;:void)"],
+["10:36-53","x","java.lang.Throwable"]
+],
+"known_differences":[
+["9:22-32","e",["java.lang.Runnable"],["f(;;:void)"],3775,"The Java functional expression publishes a natural function type, an ungrounded wildcard target, or a differently adapted descriptor instead of javac’s ground target attribution."],
+["10:22-56","e",["java.lang.Runnable"],["f(;;:bottom)"],3775,"The Java functional expression publishes a natural function type, an ungrounded wildcard target, or a differently adapted descriptor instead of javac’s ground target attribution."]
+]
+}

@@ -1,0 +1,10 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"a52c569cbf8a2587",
+"files":["ExceptionAlreadyCaught.java"],
+"records":[
+["3:43-49","e",":void"],
+["3:43-49","s","f(;;:void)"]
+]
+}

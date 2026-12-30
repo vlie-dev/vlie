@@ -1,0 +1,27 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"53a1d49b07a7519c",
+"files":["IncompatibleBounds_nested_wildcard_return_negative.java"],
+"records":[
+["11:16-33","e","Holder<'T>"],
+["11:16-33","t","t('T)"],
+["11:16-33","s","f(;Box<'T>;Holder<'T>)"],
+["11:16-33","x","Holder<'T>"],
+["11:22-32","e","Box<'T>"],
+["11:22-32","t","t('T)"],
+["11:22-32","s","f(;Box<'T>;Box<'T>)"],
+["11:22-32","x","Box<'T>"],
+["11:28-31","e","Box<'T>"],
+["11:28-31","x","Box<'T>"],
+["15:16-19","e","Box<'T>"],
+["15:16-19","x","Box<+'T>"],
+["19:16-20","e",":bottom?"],
+["19:16-20","x","Holder<'U>"]
+],
+"known_differences":[
+["11:22-32","e",["Box<'T>"],["Box<c(,'T)>"],3777,"Capture conversion, wildcard projection or generic substitution leaves a different attributed structural type or retained solved type-argument vector."],
+["11:22-32","t",["t('T)"],[],3777,"The attributed call’s class/method type-argument vector is retained on only one side at the written invocation site."],
+["11:22-32","s",["f(;Box<'T>;Box<'T>)"],["f(;Box<'T>;Box<+'T>)"],3777,"Capture conversion, wildcard projection or generic substitution leaves a different attributed structural type or retained solved type-argument vector."]
+]
+}

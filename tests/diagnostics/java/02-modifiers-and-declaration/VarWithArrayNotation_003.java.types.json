@@ -1,0 +1,18 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"20beaf485a9a3f26",
+"files":["VarWithArrayNotation_003.java"],
+"records":[
+["2:40-53","e",":int[][]"],
+["2:40-53","x",":error[][]"],
+["2:48-49","e",":int"],
+["2:48-49","x",":int"],
+["2:51-52","e",":int"],
+["2:51-52","x",":int"]
+],
+"known_differences":[
+["2:48-49","x",[":int"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."],
+["2:51-52","x",[":int"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."]
+]
+}

@@ -1,0 +1,36 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"726fb56aee747dbd",
+"files":["lombok/AccessLevel.java","lombok/Getter.java","p/Container.java","p/Reader.java"],
+"records":[
+[1,"2:56-74","e","lombok.AccessLevel"],
+[1,"2:56-74","x","lombok.AccessLevel"],
+[1,"2:99-104","e",":boolean"],
+[1,"2:99-104","x",":boolean"],
+[2,"7:34-45","e","java.lang.String"],
+[2,"7:34-45","x","java.lang.String"],
+[2,"11:35-36","e",":int"],
+[2,"11:35-36","x",":int"],
+[3,"5:16-25","e","p.Container"],
+[3,"5:16-36","e","java.lang.String"],
+[3,"5:16-36","s","f(;;java.lang.String)"],
+[3,"5:16-45","e",":int"],
+[3,"5:16-45","s","f(;;:int)"],
+[3,"5:16-65","e",":int"],
+[3,"5:16-65","x",":int"],
+[3,"5:48-54","e","p.Container.Nested"],
+[3,"5:48-65","e",":int"],
+[3,"5:48-65","s","f(;;:int)"]
+],
+"known_differences":[
+[0,"2:27-33","e",[],["lombok.AccessLevel"],3801,"Vlie’s enum initializer lowers an implicit synthetic creation at the constant name; javac has no written expression there or associates the actual creation elsewhere."],
+[0,"2:35-41","e",[],["lombok.AccessLevel"],3801,"Vlie’s enum initializer lowers an implicit synthetic creation at the constant name; javac has no written expression there or associates the actual creation elsewhere."],
+[0,"2:43-52","e",[],["lombok.AccessLevel"],3801,"Vlie’s enum initializer lowers an implicit synthetic creation at the constant name; javac has no written expression there or associates the actual creation elsewhere."],
+[0,"2:54-61","e",[],["lombok.AccessLevel"],3801,"Vlie’s enum initializer lowers an implicit synthetic creation at the constant name; javac has no written expression there or associates the actual creation elsewhere."],
+[0,"2:63-70","e",[],["lombok.AccessLevel"],3801,"Vlie’s enum initializer lowers an implicit synthetic creation at the constant name; javac has no written expression there or associates the actual creation elsewhere."],
+[0,"2:72-76","e",[],["lombok.AccessLevel"],3801,"Vlie’s enum initializer lowers an implicit synthetic creation at the constant name; javac has no written expression there or associates the actual creation elsewhere."],
+[1,"2:56-74","x",["lombok.AccessLevel"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
+[1,"2:99-104","x",[":boolean"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."]
+]
+}

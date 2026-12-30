@@ -1,0 +1,14 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"f00117e705ec5a8d",
+"files":["StaticMemberOfUnnamedClassThroughInstance.java"],
+"records":[
+["5:13-19","d","a(java.lang.Object)"],
+["5:22-7:10","e","a(java.lang.Object)"],
+["5:22-7:10","s","f(;;:void)"],
+["8:9-15","e","a(java.lang.Object)"],
+["8:9-23","e",":void"],
+["8:9-23","s","f(;;:void)"]
+]
+}

@@ -543,7 +543,7 @@ impl<'a, 'db> Search<'a, 'db> {
         if let [name] = &names[..]
             && let ResolvedName::Local(binding) = name.name
         {
-            return super::call::local_extension(ctx, binding, self.call)
+            return super::call::local_extension(ctx, binding, self.call, Some(receiver))
                 .map(|function| Selection::Unique(Box::new(Selected::Local(function))));
         }
         // Neither the overloads of a body's own functions nor those of the
@@ -711,7 +711,7 @@ impl<'a, 'db> Search<'a, 'db> {
     fn extension_takes_arguments(&self, name: &Reached<'db>) -> bool {
         match &name.name {
             ResolvedName::Local(binding) => {
-                super::call::local_extension(self.ctx, *binding, self.call).is_some()
+                super::call::local_extension(self.ctx, *binding, self.call, None).is_some()
             }
             ResolvedName::Captured { .. } => true,
             _ => self

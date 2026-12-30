@@ -1,0 +1,30 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"9d05af26d15f10eb",
+"files":["RecursionInImplicitTypes_call-into-cycle-safe-call-reaching-an-implicit-return-cycle.kt"],
+"records":[
+["4:5-6","d",":error"],
+["4:11-14","e",":error"],
+["4:11-14","s","f(;;:error)"],
+["6:5-6","d",":error"],
+["6:11-14","e",":error"],
+["6:11-14","s","f(;;:error)"],
+["8:12-15","d",":error"],
+["8:20-23","e",":error"],
+["8:20-23","s","f(;;:error)"],
+["11:9-10","d",":error"],
+["11:15-18","e",":error"],
+["11:15-18","s","f(;;:error)"],
+["14:5-6","d","kotlin.Unit!"],
+["14:26-20:2","e",":error"],
+["16:5-6","e","kotlin.String?"],
+["16:5-13","e",":error"],
+["18:5-6","e","V?"],
+["18:5-11","e",":error"]
+],
+"known_differences":[
+["4:5-6","d",[":error"],[],3788,"An erroneous or recovered declaration retains a different attributed type or lacks a source observation; publish the recovered declaration type and preserve later valid attribution."],
+["6:5-6","d",[":error"],[],3788,"An erroneous or recovered declaration retains a different attributed type or lacks a source observation; publish the recovered declaration type and preserve later valid attribution."]
+]
+}

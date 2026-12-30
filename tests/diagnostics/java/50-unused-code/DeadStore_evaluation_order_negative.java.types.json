@@ -1,0 +1,26 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"74a9fee965881844",
+"files":["DeadStore_evaluation_order_negative.java"],
+"records":[
+["9:17-18","e",":int"],
+["9:17-18","x",":int"],
+["10:9-10","e",":int[]"],
+["10:9-13","e",":int"],
+["10:9-23","e",":int"],
+["10:11-12","e",":int"],
+["10:11-12","x",":int"],
+["10:16-23","e",":int"],
+["10:16-23","x",":int"],
+["10:17-18","e",":int"],
+["10:17-22","e",":int"],
+["10:21-22","e",":int"],
+["10:21-22","x",":int"],
+["11:16-17","e",":int"],
+["11:16-17","x",":int"]
+],
+"known_differences":[
+["10:11-12","x",[":int"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."]
+]
+}

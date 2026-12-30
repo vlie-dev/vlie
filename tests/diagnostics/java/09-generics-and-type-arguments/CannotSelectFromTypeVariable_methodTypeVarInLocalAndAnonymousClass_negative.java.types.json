@@ -1,0 +1,11 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"11e7d5acb761f25d",
+"files":["CannotSelectFromTypeVariable_methodTypeVarInLocalAndAnonymousClass_negative.java"],
+"records":[
+["9:20-11:10","e","a(java.lang.Object)"],
+["9:20-11:10","s","f(;;:void)"],
+["9:20-11:10","x","java.lang.Object"]
+]
+}

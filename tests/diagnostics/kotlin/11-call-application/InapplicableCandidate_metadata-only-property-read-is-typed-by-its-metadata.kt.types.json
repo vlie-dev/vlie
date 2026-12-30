@@ -1,0 +1,21 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"f1dee380bec39b3e",
+"files":["InapplicableCandidate_metadata-only-property-read-is-typed-by-its-metadata.kt"],
+"records":[
+["7:5-12","d","kotlin.Unit!"],
+["7:21-23","e","kotlin.Unit!"],
+["9:1-35","e","kotlin.OptIn!"],
+["9:8-34","e","kotlin.reflect.KClass<kotlin.uuid.ExperimentalUuidApi!>!"],
+["10:5-6","d","kotlin.Unit!"],
+["10:11-45","e","kotlin.Unit!"],
+["10:11-45","s","f(;kotlin.Int!;kotlin.Unit!)"],
+["10:19-33","e","kotlin.uuid.Uuid.Companion!"],
+["10:19-44","e","kotlin.Int!"],
+["10:19-44","x","kotlin.Int!"]
+],
+"known_differences":[
+["9:1-35","e",["kotlin.OptIn!"],[],3787,"FIR annotation constructor/value attribution differs from the HIR annotation observations; retain the resolved annotation owner, element mapping and contextual target type."]
+]
+}

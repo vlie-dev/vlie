@@ -1,0 +1,11 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"a597553a1a041b30",
+"files":["NullableTypeMultiple_redundant-nullable-does-not-suppress-errors.kt"],
+"records":[
+["4:25-6:6","e","kotlin.Unit!"],
+["8:5-6","d","kotlin.Unit!"],
+["8:19-21","e","kotlin.Unit!"]
+]
+}

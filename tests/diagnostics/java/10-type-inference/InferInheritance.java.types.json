@@ -1,0 +1,23 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"d0a6c906a511eb0b",
+"files":["InferInheritance.java"],
+"records":[
+["12:16-21","e","test.Sound"],
+["12:16-21","x","test.Sound"],
+["18:19-28","e","test.Dog"],
+["18:19-28","s","f(;;:void)"],
+["18:19-28","x","test.Dog"],
+["19:19-22","e","test.Dog"],
+["19:19-30","e","test.Sound"],
+["19:19-30","s","f(;;test.Sound)"],
+["19:19-30","x","test.Sound"],
+["20:19-22","e","test.Dog"],
+["20:19-28","e","test.Sound"],
+["20:19-28","x","test.Sound"]
+],
+"known_differences":[
+["18:19-28","s",["f(;;:void)"],[],3773,"The selected constructor signature is not published at the same written invocation site; default, delegated, qualified and anonymous constructors use special selection paths."]
+]
+}

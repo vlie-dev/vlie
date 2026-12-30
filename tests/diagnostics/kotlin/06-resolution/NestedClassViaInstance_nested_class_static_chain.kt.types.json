@@ -1,0 +1,14 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"60f7bc4495b7766f",
+"files":["NestedClassViaInstance_nested_class_static_chain.kt"],
+"records":[
+["11:16-13:2","e",":bottom"],
+["12:5-29","e",":bottom"],
+["12:12-29","x","kotlin.Any!"]
+],
+"known_differences":[
+["12:12-29","x",["kotlin.Any!"],[],662,"Kotlin contextual target publication differs from FIR at this expression; the owning expected-type framing of assignments, operands, returns and blocks needs to supply the attributed target."]
+]
+}

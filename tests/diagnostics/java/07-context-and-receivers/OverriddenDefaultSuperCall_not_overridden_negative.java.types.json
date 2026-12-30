@@ -1,0 +1,14 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"02d7493263491832",
+"files":["OverriddenDefaultSuperCall_not_overridden_negative.java"],
+"records":[
+["17:9-20","e","Plain"],
+["17:9-27","e",":void"],
+["17:9-27","s","f(;;:void)"],
+["18:9-21","e","Faster"],
+["18:9-27","e",":void"],
+["18:9-27","s","f(;;:void)"]
+]
+}

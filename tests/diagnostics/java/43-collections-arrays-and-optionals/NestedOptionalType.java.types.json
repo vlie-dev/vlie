@@ -1,0 +1,15 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"4ec2a4572d56cc40",
+"files":["NestedOptionalType.java"],
+"records":[
+["9:16-32","e","java.util.Optional<java.util.Optional<java.lang.Integer>>"],
+["9:16-32","t","t(java.util.Optional<java.lang.Integer>)"],
+["9:16-32","s","f(;;java.util.Optional<java.util.Optional<java.lang.Integer>>)"],
+["9:16-32","x","java.util.Optional<java.util.Optional<java.lang.Integer>>"]
+],
+"known_differences":[
+["9:16-32","s",["f(;;java.util.Optional<java.util.Optional<java.lang.Integer>>)"],["f(;;java.util.Optional<'T>)"],3777,"Capture conversion, wildcard projection or generic substitution leaves a different attributed structural type or retained solved type-argument vector."]
+]
+}

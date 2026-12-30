@@ -1,0 +1,41 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"493f47fcd8d5b8e0",
+"files":["UnresolvedReference_enum_implicit_superclass_near_miss.kt"],
+"records":[
+["7:5-6","d","JavaVersion!"],
+["7:8-9","d","JavaVersion!"],
+["8:31-35","e","kotlin.String!"],
+["8:31-35","x","kotlin.String!"],
+["9:45-49","e","JavaVersion!"],
+["9:45-57","e","kotlin.Int!"],
+["9:45-72","e","kotlin.Boolean!"],
+["9:45-72","x","kotlin.Boolean!"],
+["9:60-64","e","JavaVersion!"],
+["9:60-72","e","kotlin.Int!"],
+["9:60-72","x","kotlin.Int!"],
+["10:20-33","e",":error"],
+["10:20-33","x","kotlin.Int!"],
+["12:44-48","e","JavaVersion!"],
+["12:44-59","e",":error"],
+["12:44-59","x","kotlin.Int!"],
+["17:5-10","d","PlainVersion!"],
+["17:12-18","d","PlainVersion!"],
+["18:31-35","e","kotlin.String!"],
+["18:31-35","x","kotlin.String!"],
+["19:20-35","e",":error"],
+["19:20-35","x","kotlin.Int!"]
+],
+"known_differences":[
+["7:5-6","d",["JavaVersion!"],[],3791,"The inferred binding or declaration type is present on only one side; retain its actual declaration source mapping and final inference result."],
+["7:5-7","e",[],["kotlin.Unit!"],3784,"The attributed result or source role of a statement/lowered control-flow expression differs; retain the real Unit/bottom/value observation according to its source construct."],
+["7:8-9","d",["JavaVersion!"],[],3791,"The inferred binding or declaration type is present on only one side; retain its actual declaration source mapping and final inference result."],
+["7:8-10","e",[],["kotlin.Unit!"],3784,"The attributed result or source role of a statement/lowered control-flow expression differs; retain the real Unit/bottom/value observation according to its source construct."],
+["9:60-72","x",["kotlin.Int!"],[],662,"Kotlin contextual target publication differs from FIR at this expression; the owning expected-type framing of assignments, operands, returns and blocks needs to supply the attributed target."],
+["17:5-10","d",["PlainVersion!"],[],3791,"The inferred binding or declaration type is present on only one side; retain its actual declaration source mapping and final inference result."],
+["17:5-11","e",[],["kotlin.Unit!"],3784,"The attributed result or source role of a statement/lowered control-flow expression differs; retain the real Unit/bottom/value observation according to its source construct."],
+["17:12-18","d",["PlainVersion!"],[],3791,"The inferred binding or declaration type is present on only one side; retain its actual declaration source mapping and final inference result."],
+["17:12-19","e",[],["kotlin.Unit!"],3784,"The attributed result or source role of a statement/lowered control-flow expression differs; retain the real Unit/bottom/value observation according to its source construct."]
+]
+}

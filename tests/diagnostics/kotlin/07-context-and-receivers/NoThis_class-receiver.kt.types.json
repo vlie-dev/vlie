@@ -1,0 +1,10 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"147f5c063eb29409",
+"files":["NoThis_class-receiver.kt"],
+"records":[
+["5:19-23","e","A!"],
+["5:19-23","x","A!"]
+]
+}

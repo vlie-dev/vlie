@@ -1,0 +1,26 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"c5cd11f1649267c2",
+"files":["app/Use.java"],
+"records":[
+["1:71-82","e","lib.Outer"],
+["1:71-82","s","f(;;:void)"],
+["1:71-82","x","lib.Outer"],
+["1:104-109","e","lib.Outer"],
+["1:104-121","e","lib.Outer.Inner{lib.Outer}"],
+["1:104-121","s","f(;;:void)"],
+["1:104-121","x","lib.Outer.Inner{lib.Outer}"],
+["1:137-142","e","lib.Outer.Inner{lib.Outer}"],
+["1:137-153","e","lib.Outer.Inner.Deep{lib.Outer.Inner{lib.Outer}}"],
+["1:137-153","s","f(;;:void)"],
+["1:137-153","x","java.lang.Object"]
+],
+"known_differences":[
+["1:71-82","s",["f(;;:void)"],[],3773,"The selected constructor signature is not published at the same written invocation site; default, delegated, qualified and anonymous constructors use special selection paths."],
+["1:104-121","e",["lib.Outer.Inner{lib.Outer}"],["lib.Outer.Inner"],3799,"Both structural type sets agree after excluding the differing lexical enclosing-instance type; preserve the attributed outer type and local declaration identity."],
+["1:104-121","x",["lib.Outer.Inner{lib.Outer}"],["lib.Outer.Inner"],3799,"Both structural type sets agree after excluding the differing lexical enclosing-instance type; preserve the attributed outer type and local declaration identity."],
+["1:137-142","e",["lib.Outer.Inner{lib.Outer}"],["lib.Outer.Inner"],3799,"Both structural type sets agree after excluding the differing lexical enclosing-instance type; preserve the attributed outer type and local declaration identity."],
+["1:137-153","e",["lib.Outer.Inner.Deep{lib.Outer.Inner{lib.Outer}}"],["lib.Outer.Inner.Deep"],3799,"Both structural type sets agree after excluding the differing lexical enclosing-instance type; preserve the attributed outer type and local declaration identity."]
+]
+}

@@ -1,0 +1,43 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"f57a1475bb415aa9",
+"files":["FeatureBelowMinVersion_unconditional_instanceof_pattern.java"],
+"records":[
+["9:12-41","e",":boolean"],
+["9:12-41","x",":boolean"],
+["9:13-17","e","java.lang.String"],
+["9:13-40","e",":boolean"],
+["11:20-24","e","java.lang.String"],
+["11:20-33","e",":int"],
+["11:20-33","s","f(;;:int)"],
+["11:20-33","x",":int"],
+["13:16-17","e",":int"],
+["13:16-17","x",":int"],
+["17:12-48","e",":boolean"],
+["17:12-48","x",":boolean"],
+["17:13-18","e","java.util.ArrayList<java.lang.String>"],
+["17:13-47","e",":boolean"],
+["18:20-24","e","java.util.List<java.lang.String>"],
+["18:20-31","e",":int"],
+["18:20-31","s","f(;;:int)"],
+["18:20-31","x",":int"],
+["20:16-17","e",":int"],
+["20:16-17","x",":int"],
+["24:12-42","e",":boolean"],
+["24:12-42","x",":boolean"],
+["24:13-18","e","java.lang.Object"],
+["24:13-41","e",":boolean"],
+["25:20-24","e","java.lang.String"],
+["25:20-33","e",":int"],
+["25:20-33","s","f(;;:int)"],
+["25:20-33","x",":int"],
+["27:16-17","e",":int"],
+["27:16-17","x",":int"]
+],
+"known_differences":[
+["9:12-41","x",[":boolean"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."],
+["17:12-48","x",[":boolean"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."],
+["24:12-42","x",[":boolean"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."]
+]
+}

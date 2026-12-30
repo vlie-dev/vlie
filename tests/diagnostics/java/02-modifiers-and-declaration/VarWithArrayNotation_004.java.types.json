@@ -1,0 +1,12 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"28c8f28e0f8c92ac",
+"files":["VarWithArrayNotation_004.java"],
+"records":[
+["2:36-48","e",":int[]"],
+["2:36-48","x",":error[]"],
+["2:46-47","e",":int"],
+["2:46-47","x",":int"]
+]
+}

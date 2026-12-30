@@ -1,0 +1,24 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"e88f3ec2d0cc162c",
+"files":["InconvertibleCast_type_variable_bound.java"],
+"records":[
+["6:16-20","e",":bottom?"],
+["6:16-20","x","'T"],
+["10:20-41","e",":error"],
+["10:20-41","x","java.lang.Object"],
+["10:35-41","e","'T"],
+["10:35-41","t","t('T)"],
+["10:35-41","s","f(;;'T)"],
+["12:16-31","e",":error"],
+["12:16-31","x","java.lang.Object"],
+["12:25-31","e","'N"]
+],
+"known_differences":[
+["10:20-41","e",[":error"],["java.util.List<java.lang.String>"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["10:35-41","e",["'T"],["java.util.List<c(,java.util.List<*>)>"],3777,"Capture conversion, wildcard projection or generic substitution leaves a different attributed structural type or retained solved type-argument vector."],
+["10:35-41","t",["t('T)"],["t(java.util.List<+java.util.List<*>>)"],3777,"Capture conversion, wildcard projection or generic substitution leaves a different attributed structural type or retained solved type-argument vector."],
+["12:16-31","e",[":error"],["java.lang.String"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."]
+]
+}

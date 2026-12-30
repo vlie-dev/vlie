@@ -1,0 +1,12 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"82564edfa500126e",
+"files":["ExpectedRParen_call_arguments.java"],
+"records":[
+["2:26-31","e",":void"],
+["2:26-31","s","f(;:int;:void)"],
+["2:30-31","e",":int"],
+["2:30-31","x",":int"]
+]
+}

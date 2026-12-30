@@ -1,0 +1,96 @@
+## Source
+//! verdict: kotlinc 2.5.0 reject h=665df62ea4469040 UNSAFE_CALL@25:17 UNSAFE_CALL@33:17 UNSAFE_CALL@41:13 UNSAFE_CALL@47:13 UNSAFE_CALL@53:13 UNSAFE_CALL@66:13 UNSAFE_CALL@74:13
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+fun conjunctionAfterNothing(x: String?, y: String?): Int {
+    TODO("later")
+    if (x != null && y != null) return x.length + y.length //~ K20003 after-nothing-call
+    return 0
+}
+
+fun conjunctionAfterLoop(x: String?, open: Boolean): Int {
+    while (true) { }
+    if (x != null && open) return x.length //~ K20003 after-infinite-loop
+    return 0
+}
+
+fun disjunctionAfterNothing(x: String?, y: String?): Int {
+    TODO("later")
+    if (x == null || y == null) return 0 else return x.length + y.length //~ K20003 after-nothing-call
+}
+
+fun insufficientGuard(x: String?, y: String?, open: Boolean): Int {
+    TODO("later")
+    if (x != null && open) { //~ K20003 after-nothing-call
+        return y.length //~ K12004 dead-condition-near-miss
+    }
+    return 0
+}
+
+fun insufficientDisjunction(x: String?, y: String?): Int {
+    TODO("later")
+    if (x != null || y != null) { //~ K20003 after-nothing-call
+        return x.length //~ K12004 dead-condition-near-miss
+    }
+    return 0
+}
+
+fun elvisInDeadCode(x: String?): Int {
+    TODO("later")
+    val y = x ?: "" //~ K20003 after-nothing-call
+    return x.length + y.length //~ K12004 dead-elvis
+}
+
+fun elvisReturnInDeadCode(x: String?): Int {
+    TODO("later")
+    val y = x ?: return 0 //~ K20003 after-nothing-call
+    return x.length + y.length //~ K12004 dead-elvis
+}
+
+fun standaloneElvisReturnInDeadCode(x: String?): Int {
+    TODO("later")
+    x ?: return 0 //~ K20003 after-nothing-call
+    return x.length //~ K12004 dead-elvis
+}
+
+fun elvisReturnLive(x: String?): Int {
+    val y = x ?: return 0
+    return x.length + y.length
+}
+
+fun optionalWriteInDeadCode(p: String?, open: Boolean): Int {
+    var x: String? = p
+    if (x == null) return 0
+    TODO("later")
+    open && if (open) { x = null; true } else false //~ K20003 after-nothing-call
+    return x.length //~ K12004 dead-right-operand-write
+}
+
+fun inPlaceWriteInDeadCode(p: String?, open: Boolean): Int {
+    var x: String? = p
+    if (x == null) return 0
+    TODO("later")
+    open && run { x = null; true } //~ K20003 after-nothing-call
+    return x.length //~ K12004 dead-right-operand-write
+}
+
+## Diagnostics
+  (count: 17)
+K20003    KUnreachableCode                     This code is unreachable: control flow can never reach it. Remove it, or fix the preceding control flow.  7:5..7:59     "if (x != null && y != null) return x.length + y.length"
+K20003    KUnreachableCode                     This code is unreachable: control flow can never reach it. Remove it, or fix the preceding control flow.  13:5..13:43   "if (x != null && open) return x.length"
+K20003    KUnreachableCode                     This code is unreachable: control flow can never reach it. Remove it, or fix the preceding control flow.  19:5..19:73   "if (x == null || y == null) return 0 else return x.length + y.length"
+K20003    KUnreachableCode                     This code is unreachable: control flow can never reach it. Remove it, or fix the preceding control flow.  24:5..26:6    "if (x != null && open) { //~ K20003 after-nothing-call\n        return y.length //~ K12004 dead-condition-near-miss\n    }"
+K12004    KUnsafeCall                          Only safe (?.) or non-null asserted (!!) calls are allowed on a receiver of nullable type 'String?'. Use '?.', assert non-null with '!!', or guard with a null check.  25:16..25:17  "y"
+K20003    KUnreachableCode                     This code is unreachable: control flow can never reach it. Remove it, or fix the preceding control flow.  32:5..34:6    "if (x != null || y != null) { //~ K20003 after-nothing-call\n        return x.length //~ K12004 dead-condition-near-miss\n    }"
+K12004    KUnsafeCall                          Only safe (?.) or non-null asserted (!!) calls are allowed on a receiver of nullable type 'String?'. Use '?.', assert non-null with '!!', or guard with a null check.  33:16..33:17  "x"
+K20003    KUnreachableCode                     This code is unreachable: control flow can never reach it. Remove it, or fix the preceding control flow.  40:13..40:14  "x"
+K12004    KUnsafeCall                          Only safe (?.) or non-null asserted (!!) calls are allowed on a receiver of nullable type 'String?'. Use '?.', assert non-null with '!!', or guard with a null check.  41:12..41:13  "x"
+K20003    KUnreachableCode                     This code is unreachable: control flow can never reach it. Remove it, or fix the preceding control flow.  46:13..46:14  "x"
+K12004    KUnsafeCall                          Only safe (?.) or non-null asserted (!!) calls are allowed on a receiver of nullable type 'String?'. Use '?.', assert non-null with '!!', or guard with a null check.  47:12..47:13  "x"
+K20003    KUnreachableCode                     This code is unreachable: control flow can never reach it. Remove it, or fix the preceding control flow.  52:5..52:6    "x"
+K12004    KUnsafeCall                          Only safe (?.) or non-null asserted (!!) calls are allowed on a receiver of nullable type 'String?'. Use '?.', assert non-null with '!!', or guard with a null check.  53:12..53:13  "x"
+K20003    KUnreachableCode                     This code is unreachable: control flow can never reach it. Remove it, or fix the preceding control flow.  65:5..65:9    "open"
+K12004    KUnsafeCall                          Only safe (?.) or non-null asserted (!!) calls are allowed on a receiver of nullable type 'String?'. Use '?.', assert non-null with '!!', or guard with a null check.  66:12..66:13  "x"
+K20003    KUnreachableCode                     This code is unreachable: control flow can never reach it. Remove it, or fix the preceding control flow.  73:5..73:9    "open"
+K12004    KUnsafeCall                          Only safe (?.) or non-null asserted (!!) calls are allowed on a receiver of nullable type 'String?'. Use '?.', assert non-null with '!!', or guard with a null check.  74:12..74:13  "x"

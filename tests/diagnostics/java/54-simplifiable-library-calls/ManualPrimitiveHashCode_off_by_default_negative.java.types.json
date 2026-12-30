@@ -1,0 +1,17 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"bac2a4c8d5e5dbd0",
+"files":["ManualPrimitiveHashCode_off_by_default_negative.java"],
+"records":[
+["6:16-38","e",":int"],
+["6:16-38","x",":int"],
+["6:22-38","e",":long"],
+["6:23-24","e",":long"],
+["6:23-37","e",":long"],
+["6:27-37","e",":long"],
+["6:28-29","e",":long"],
+["6:28-36","e",":long"],
+["6:34-36","e",":int"]
+]
+}

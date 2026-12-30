@@ -131,7 +131,21 @@ ImplicitNothingType.
   tests/diagnostics/kotlin/10-type-inference/NoInformationForTypeParameter_unknown-argument.kt,
   tests/diagnostics/kotlin/10-type-inference/NoInformationForTypeParameter_unknown-types-report-no-missing-information.kt,
   tests/diagnostics/kotlin/10-type-inference/PclaBuildeeSupertypeInPropertiesIsClean.kt,
+  tests/diagnostics/kotlin/10-type-inference/PclaTypedWildcardAndExtensionProperty.kt,
+  tests/diagnostics/kotlin/10-type-inference/PclaCompoundCallbackInputs.kt,
+  tests/diagnostics/kotlin/10-type-inference/PclaBoundCallableReferenceInBuilder.kt,
+  tests/diagnostics/kotlin/10-type-inference/PclaUninformedGenericBase.kt,
+  tests/diagnostics/kotlin/10-type-inference/ProjectedSelfBoundMemberInference.kt,
+  tests/diagnostics/kotlin/10-type-inference/NoInformationForTypeParameter_projected_nonrecursive_receiver_bound.kt,
+  tests/diagnostics/kotlin/10-type-inference/RecursiveConstructorExtensionReceiver.kt,
+  tests/diagnostics/kotlin/10-type-inference/NoInformationForTypeParameter_non-recursive-comparable-bound.kt,
+  tests/diagnostics/kotlin/10-type-inference/DependentCapturedEnumExtension.kt,
+  tests/diagnostics/kotlin/10-type-inference/PclaConstructorArgumentsConstrainBuilder.kt,
+  tests/diagnostics/kotlin/10-type-inference/PclaCrossBodyDelegation.kt,
+  tests/diagnostics/kotlin/10-type-inference/PclaImplicitFunctionReceiverConstrainBuilder.kt,
+  tests/diagnostics/kotlin/10-type-inference/PclaDelegateConventionConstraints.kt,
   tests/diagnostics/kotlin/10-type-inference/PclaRelatedBuilderVariablesUninformed.kt,
+  tests/diagnostics/kotlin/10-type-inference/PclaValueParameterConstraintsAreClean.kt,
   tests/diagnostics/kotlin/10-type-inference/PclaClasspathEmptyBuilderFires.kt,
   tests/diagnostics/kotlin/10-type-inference/PclaClasspathMultiLambdaAndNestedBuildersIsClean.kt,
   tests/diagnostics/kotlin/10-type-inference/RdDelegatedCollectionConstructors.kt,
@@ -143,6 +157,7 @@ ImplicitNothingType.
   crates/vlie-infer/src/infer/kotlin/completion.rs,
   tests/diagnostics/kotlin/10-type-inference/InferredTypeViolatesBounds_nullable-any-bound-informed-by-argument.kt,
   tests/diagnostics/kotlin/10-type-inference/LeakCanaryReceiverConstructors.kt,
+  tests/diagnostics/kotlin/10-type-inference/NestedGenericVarargCommonSupertype.kt,
   tests/diagnostics/kotlin/10-type-inference/InferredTypeViolatesBounds_bounded-type-parameter-receiver-infers.kt,
   tests/diagnostics/kotlin/10-type-inference/InferredTypeViolatesBounds_bound-rewritten-from-informed-variable.kt,
   tests/diagnostics/kotlin/10-type-inference/InferredTypeViolatesBounds_binary-bound.kt,
@@ -152,6 +167,9 @@ ImplicitNothingType.
   tests/diagnostics/kotlin/10-type-inference/GenericConstructorUnconstrainedTypeArgFires.kt,
   tests/diagnostics/kotlin/10-type-inference/CannotInferParameterType_mapped-overloaded-trailing-lambda.kt,
   tests/diagnostics/kotlin/10-type-inference/BranchArgumentsElvisLabeledLazyAndGenericCastIsClean.kt,
+  tests/diagnostics/kotlin/10-type-inference/UnitContextualCompletion.kt,
+  tests/diagnostics/kotlin/10-type-inference/StandaloneBranchCompletion.kt,
+  tests/diagnostics/kotlin/10-type-inference/OperatorAssignmentValueTargets.kt,
   tests/diagnostics/kotlin/10-type-inference/BuilderCallsBoundTypeVariable.kt,
   tests/diagnostics/kotlin/10-type-inference/BuilderInferenceOfCallReceiverIsClean.kt,
   crates/vlie-infer/src/walk/tests.rs,
@@ -165,8 +183,15 @@ between two otherwise uninformed variables of joined Kotlin calls MUST
 leave both variables eligible for this diagnostic after joint
 completion. A nontrivial enclosing declared upper bound passed to a
 nested argument through a lower or equality constraint MUST inform the
-linked variables. An otherwise unconstrained or contravariant relation
-MUST NOT supply that information.
+linked variables. A recursive receiver capture supplied as a dependent
+method type parameter's bound MUST also inform that parameter. A
+recursive invariant class parameter whose own declared upper bound names
+that class and itself MUST supply a captured argument during full
+completion where no ordinary argument or target supplies a constraint.
+An otherwise unconstrained or contravariant relation MUST NOT supply
+that information. Fixing an informed common type from call-site bounds
+MUST propagate its constraints to all nested variables it determines,
+including compound generic vararg element types.
 
 ## REQ-6054
 
@@ -203,6 +228,9 @@ MUST NOT supply that information.
   tests/diagnostics/kotlin/10-type-inference/IncompatibleInferenceBounds_chained-bounds-consistent.kt,
   tests/diagnostics/kotlin/10-type-inference/ForkhandlesReceiverInferenceBounds.kt,
   tests/diagnostics/kotlin/10-type-inference/ForkhandlesReceiverInferenceOverloadedInfix.kt,
+  tests/diagnostics/kotlin/10-type-inference/PclaUpperUnitCallbackResult.kt,
+  tests/diagnostics/kotlin/10-type-inference/LambdaReturnOverloadIntegerContext.kt,
+  tests/diagnostics/kotlin/10-type-inference/PclaNestedRevisableCallbackResult.kt,
   crates/vlie-infer/src/walk/tests.rs]
 
 When the bounds on a Kotlin inference variable for a call with only
@@ -213,10 +241,11 @@ inference MUST report K10004 IncompatibleInferenceBounds.
 
 - class: functional
 - status: approved
-- revised: 2026-12-29
+- revised: 2026-12-30
 - verification: behavioural
 - tests: [crates/vlie-infer/src/walk/tests.rs,
   tests/diagnostics/kotlin/10-type-inference/ActualOverrideGenericBoundsInPlatformView.kt,
+  tests/diagnostics/kotlin/10-type-inference/UnitContextualCompletion.kt,
   tests/diagnostics/kotlin/10-type-inference/InferredTypeViolatesBounds_argument-outside-class-bound.kt,
   tests/diagnostics/kotlin/10-type-inference/InferredTypeViolatesBounds_binary-bound.kt,
   tests/diagnostics/kotlin/10-type-inference/InferredTypeViolatesBounds_captured-type-violates-bound.kt,
@@ -248,7 +277,7 @@ parameter.
 
 - class: functional
 - status: approved
-- revised: 2026-12-29
+- revised: 2026-12-30
 - verification: behavioural
 - tests:
   [tests/diagnostics/kotlin/10-type-inference/CannotInferParameterType_lambda-in-nested-call-takes-outer-target.kt,
@@ -261,6 +290,9 @@ parameter.
   tests/diagnostics/kotlin/10-type-inference/CannotInferParameterType_kotlin-callback-competing-any.kt,
   tests/diagnostics/kotlin/10-type-inference/CannotInferParameterType_java-sam-competing-object-overloads.kt,
   tests/diagnostics/kotlin/10-type-inference/NoInformationForTypeParameter_generic-factory-nested-lambda-targets.kt,
+  tests/diagnostics/kotlin/10-type-inference/PclaValueParameterConstraintsAreClean.kt,
+  tests/diagnostics/kotlin/10-type-inference/ExtensionLambdaReceiverParameter.kt,
+  tests/diagnostics/kotlin/10-type-inference/OperatorAssignmentValueTargets.kt,
   tests/diagnostics/kotlin/10-type-inference/CannotInferParameterType_untyped-multiple-lambda-parameters.kt]
 
 When a Kotlin lambda parameter has no declared type, neither the lambda
@@ -272,12 +304,13 @@ inference MUST report K10006 CannotInferParameterType at that parameter.
 
 - class: functional
 - status: approved
-- revised: 2026-12-29
+- revised: 2026-12-30
 - verification: behavioural
 - tests:
   [tests/diagnostics/kotlin/10-type-inference/NoInformationForTypeParameter_builder-inference-multi-lambda-002.kt,
   tests/diagnostics/kotlin/10-type-inference/NoInformationForTypeParameter_builder-inference-multi-lambda-003.kt,
   tests/diagnostics/kotlin/10-type-inference/PclaClasspathMultiLambdaAndNestedBuildersIsClean.kt,
+  tests/diagnostics/kotlin/10-type-inference/PclaValueParameterConstraintsAreClean.kt,
   tests/diagnostics/kotlin/10-type-inference/NoInformationForTypeParameter_builder-inference-multi-lambda.kt]
 
 When multiple builder-shaped lambda arguments contribute to the same
@@ -295,17 +328,47 @@ K10007 restriction is no longer emitted in supported language versions.
   [tests/diagnostics/kotlin/10-type-inference/NoInformationForTypeParameter_builder-inference-stub-receiver-escapes-002.kt,
   tests/diagnostics/kotlin/10-type-inference/NoInformationForTypeParameter_postponed-value-usage-003.kt,
   tests/diagnostics/kotlin/10-type-inference/NoInformationForTypeParameter_postponed-value-usage-basic.kt,
-  tests/diagnostics/kotlin/10-type-inference/PclaRelatedBuilderVariablesAreClean.kt]
+  tests/diagnostics/kotlin/10-type-inference/PclaRelatedBuilderVariablesAreClean.kt,
+  tests/diagnostics/kotlin/10-type-inference/PclaNestedCallbackReceiverIsClean.kt,
+  tests/diagnostics/kotlin/10-type-inference/PclaNestedCallbackReceiverReject.kt,
+  tests/diagnostics/kotlin/10-type-inference/PclaNestedCollectionCallbacks.kt,
+  tests/diagnostics/kotlin/10-type-inference/PclaNestedCollectionCallbacksReject.kt,
+  tests/diagnostics/kotlin/10-type-inference/PclaForwardedCallbackInputReject.kt,
+  tests/diagnostics/kotlin/10-type-inference/PclaCompoundCallbackInputs.kt,
+  tests/diagnostics/kotlin/10-type-inference/PclaBoundCallableReferenceInBuilder.kt,
+  tests/diagnostics/kotlin/10-type-inference/PclaNestedRevisableCallbackResult.kt,
+  tests/diagnostics/kotlin/10-type-inference/PclaTypedWildcardAndExtensionProperty.kt,
+  tests/diagnostics/kotlin/10-type-inference/PclaUpperUnitCallbackResult.kt,
+  tests/diagnostics/kotlin/10-type-inference/PclaExplicitStubReceiver.kt,
+  tests/diagnostics/kotlin/10-type-inference/PclaExplicitStubReceiverNearMiss.kt,
+  tests/diagnostics/kotlin/10-type-inference/PclaExplicitStubReceiverUnknown.kt]
 
 When a postponed builder value is passed to another call or returned
 from the builder lambda, type inference MUST use the ordinary constraint
-solver to determine whether the call is valid. K10008 MUST remain
-reserved until the explicit-receiver check can match K2. The check
-concerns a still-unfixed original type parameter at an explicit
-receiver, including a variable exposed through a flexible lower bound, a
-definitely non-null type or an intersection. Delegate operators are
-exempt. Passing or returning an open builder value is not a K10008
-trigger.
+solver to determine whether the call is valid. Following K2, inference
+MUST report K10008 at the explicit receiver of a selected callable when
+its original inference variable remains unfixed after receiver
+semi-fixation, including a variable exposed through a flexible lower
+bound, a definitely non-null type or an intersection. Delegate
+convention operators and the synthetic `iterator()` of a Kotlin `for`
+loop are exempt. Written iteration calls and selected prefix and postfix
+updates check the explicit receiver. Passing or returning an open
+builder value instead contributes ordinary constraints. A bare callback
+input with a shallow lower or equal dependency on an enclosing builder
+variable MUST use the proper input type available at the time its body
+is attributed. A matching lower-grounded solution fixes the enclosing
+variable for subsequent body calls. A proper upper-only solution
+supplies the callback's input while permitting later lower bounds on the
+enclosing variable. The attributed lookup type MUST preserve the open
+variable in callback input value types, including forwarded local reads,
+until the enclosing solution is published. The partial solve MUST
+incorporate a nested builder's return target containing an enclosing
+inference variable and its accumulated bounds. A sole open dependency
+supplies a callback input as an open variable, so forwarding it through
+further calls preserves the relation. A nominal input or function-shaped
+result may carry open enclosing variables into a nested callback. Its
+expected shape MUST remain available through attribution and joint
+completion.
 
 ## REQ-6059
 

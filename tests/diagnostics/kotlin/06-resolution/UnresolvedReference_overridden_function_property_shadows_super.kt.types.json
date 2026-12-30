@@ -1,0 +1,25 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"08c382e5bce2bae2",
+"files":["UnresolvedReference_overridden_function_property_shadows_super.kt"],
+"records":[
+["7:35-41","e","f(;kotlin.String!;kotlin.Any!)!"],
+["7:35-41","x","f(;kotlin.String!;kotlin.Any!)!"],
+["7:37-39","e","kotlin.String!"],
+["10:11-14","e","kotlin.Unit!"],
+["11:39-56","e","f(;kotlin.Any!;kotlin.String!)!"],
+["11:39-56","x","f(;kotlin.Any!;kotlin.String!)!"],
+["11:41-43","e","kotlin.Any!"],
+["11:41-54","e","kotlin.String!"],
+["11:41-54","s","f(;;kotlin.String!)"],
+["13:25-31","e","kotlin.String!"],
+["13:25-31","s","f(;kotlin.Any!;kotlin.String!)"],
+["13:25-31","x","kotlin.String!"],
+["13:27-30","e","kotlin.String!"],
+["13:27-30","x","kotlin.Any!"]
+],
+"known_differences":[
+["7:35-41","e",["f(;kotlin.String!;kotlin.Any!)!"],["f(;kotlin.String!;kotlin.String!)!"],3763,"The attributed function/SAM callback descriptor differs from the selected target/body type publication; publish the selected descriptor with its actual parameters, receiver, nullability and result."]
+]
+}

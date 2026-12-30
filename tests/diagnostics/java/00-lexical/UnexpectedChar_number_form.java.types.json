@@ -1,0 +1,12 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"cd73ff0899ea5cbd",
+"files":["UnexpectedChar_number_form.java"],
+"records":[
+],
+"known_differences":[
+["4:16-17","e",[],[":error"],3778,"The pinned javac lexical/syntax recovery attributes a different recovered subtree or error type; Vlie retains its recovered HIR and associated best-effort value type."],
+["4:16-17","x",[],[":int"],3778,"The pinned javac lexical/syntax recovery attributes a different recovered subtree or error type; Vlie retains its recovered HIR and associated best-effort value type."]
+]
+}

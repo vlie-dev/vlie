@@ -1,0 +1,33 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"4adc7287e6903f9e",
+"files":["Eq.java","org/jspecify/annotations/NonNull.java","org/jspecify/annotations/Nullable.java"],
+"records":[
+[0,"13:9-13","e","Wrapper<'T>"],
+[0,"13:9-25","e","Equivalence<-'T>"],
+[0,"13:9-39","e","Equivalence<c('T,java.lang.Object)>"],
+[0,"13:28-39","e","Equivalence<c('T,java.lang.Object)>"],
+[0,"13:28-39","x","Equivalence<-'T>"],
+[0,"14:9-13","e","Wrapper<'T>"],
+[0,"14:9-23","e","'T"],
+[0,"14:9-35","e","'T"],
+[0,"14:26-35","e","'T"],
+[0,"14:26-35","x","'T"],
+[0,"19:16-27","e","Equivalence<-'T>"],
+[0,"19:16-43","e",":int"],
+[0,"19:16-43","s","f(;c('T,java.lang.Object);:int)"],
+[0,"19:16-43","x",":int"],
+[0,"19:33-42","e","'T"],
+[0,"19:33-42","x","c('T,java.lang.Object)"],
+[1,"6:9-29","e","java.lang.annotation.ElementType"],
+[1,"6:9-29","x","java.lang.annotation.ElementType"],
+[2,"6:9-29","e","java.lang.annotation.ElementType"],
+[2,"6:9-29","x","java.lang.annotation.ElementType"]
+],
+"known_differences":[
+[0,"19:16-27","e",["Equivalence<-'T>"],["Equivalence<c('T,java.lang.Object)>"],3777,"Capture conversion, wildcard projection or generic substitution leaves a different attributed structural type or retained solved type-argument vector."],
+[1,"6:9-29","x",["java.lang.annotation.ElementType"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
+[2,"6:9-29","x",["java.lang.annotation.ElementType"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."]
+]
+}

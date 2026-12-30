@@ -1,0 +1,16 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"e96f90fdf60ef3a6",
+"files":["SpreadOfNullableArray_spread-of-non-null-array.kt"],
+"records":[
+["4:5-6","d","kotlin.Unit!"],
+["4:22-24","e","kotlin.Unit!"],
+["5:5-6","d","kotlin.Unit!"],
+["5:24-32","e","kotlin.Unit!"],
+["5:24-32","s","f(;kotlin.IntArray!;kotlin.Unit!)"],
+["5:27-29","e","kotlin.IntArray?"],
+["5:27-31","e","kotlin.IntArray!"],
+["5:27-31","x","kotlin.IntArray!"]
+]
+}

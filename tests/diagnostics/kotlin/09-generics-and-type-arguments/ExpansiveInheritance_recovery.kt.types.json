@@ -1,0 +1,12 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"8b24b1df9053ef63",
+"files":["ExpansiveInheritance_recovery.kt"],
+"records":[
+["8:5-25","d","kotlin.Unit!"],
+["8:28-10:2","e","kotlin.Unit!"],
+["9:22-28","e","kotlin.String!"],
+["9:22-28","x","kotlin.Int!"]
+]
+}

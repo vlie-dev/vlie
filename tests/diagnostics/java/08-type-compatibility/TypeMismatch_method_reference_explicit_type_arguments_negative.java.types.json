@@ -1,0 +1,38 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"3efb80ba527e637c",
+"files":["TypeMismatch_method_reference_explicit_type_arguments_negative.java"],
+"records":[
+["11:16-20","e",":bottom?"],
+["11:16-20","x","'T"],
+["19:9-17","e","java.util.List<'T>"],
+["19:9-21:42","e","java.util.List<'T>"],
+["19:20-30","e","java.util.List<Registered>"],
+["19:20-39","e","java.util.stream.Stream<Registered>"],
+["19:20-39","s","f(;;java.util.stream.Stream<Registered>)"],
+["19:20-20:45","e","java.util.stream.Stream<'T>"],
+["19:20-20:45","t","t('T)"],
+["19:20-20:45","s","f(;java.util.function.Function<-Registered,+'T>;java.util.stream.Stream<'T>)"],
+["19:20-21:42","e","java.util.List<'T>"],
+["19:20-21:42","t","t(java.util.List<'T>,c(,java.lang.Object))"],
+["19:20-21:42","s","f(;java.util.stream.Collector<-'T,c(,java.lang.Object),java.util.List<'T>>;java.util.List<'T>)"],
+["19:20-21:42","x","java.util.List<'T>"],
+["20:18-44","e","java.util.function.Function<Registered,'T>"],
+["20:18-44","t","t('T)"],
+["20:18-44","s","f(;;'T)"],
+["20:18-44","x","java.util.function.Function<-Registered,+'T>"],
+["21:22-41","e","java.util.stream.Collector<'T,c(,java.lang.Object),java.util.List<'T>>"],
+["21:22-41","t","t('T)"],
+["21:22-41","s","f(;;java.util.stream.Collector<'T,c(,java.lang.Object),java.util.List<'T>>)"],
+["21:22-41","x","java.util.stream.Collector<-'T,c(,java.lang.Object),java.util.List<'T>>"]
+],
+"known_differences":[
+["19:20-21:42","t",["t(java.util.List<'T>,c(,java.lang.Object))"],["t(java.util.List<'T>,java.lang.Object)"],3777,"Capture conversion, wildcard projection or generic substitution leaves a different attributed structural type or retained solved type-argument vector."],
+["19:20-21:42","s",["f(;java.util.stream.Collector<-'T,c(,java.lang.Object),java.util.List<'T>>;java.util.List<'T>)"],["f(;java.util.stream.Collector<-'T,java.lang.Object,java.util.List<'T>>;java.util.List<'T>)"],3777,"Capture conversion, wildcard projection or generic substitution leaves a different attributed structural type or retained solved type-argument vector."],
+["20:18-44","e",["java.util.function.Function<Registered,'T>"],["java.util.function.Function<-Registered,+'T>"],3775,"The Java functional expression publishes a natural function type, an ungrounded wildcard target, or a differently adapted descriptor instead of javac’s ground target attribution."],
+["20:18-44","t",["t('T)"],[],3777,"The attributed call’s class/method type-argument vector is retained on only one side at the written invocation site."],
+["21:22-41","s",["f(;;java.util.stream.Collector<'T,c(,java.lang.Object),java.util.List<'T>>)"],["f(;;java.util.stream.Collector<'T,*,java.util.List<'T>>)"],3777,"Capture conversion, wildcard projection or generic substitution leaves a different attributed structural type or retained solved type-argument vector."],
+["21:22-41","x",["java.util.stream.Collector<-'T,c(,java.lang.Object),java.util.List<'T>>"],["java.util.stream.Collector<-'T,*,java.util.List<'T>>"],3777,"Capture conversion, wildcard projection or generic substitution leaves a different attributed structural type or retained solved type-argument vector."]
+]
+}

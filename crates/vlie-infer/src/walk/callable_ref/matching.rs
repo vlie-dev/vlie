@@ -254,11 +254,17 @@ fn match_aligned<'db>(
             return None;
         }
         for (&given, &formal) in rest.iter().zip(&paired_formals) {
-            if is_concrete_type(ctx, given)
-                && !formal.has_error(db)
-                && !checker.is_assignable(given, formal)
-            {
-                return None;
+            if is_concrete_type(ctx, given) && !formal.has_error(db) {
+                if !checker.is_assignable(given, formal) {
+                    return None;
+                }
+                if super::super::call::type_contains_any_postponed(ctx, formal) {
+                    let mut bounds = Vec::new();
+                    super::super::call::extract_postponed_bindings(ctx, formal, given, &mut bounds);
+                    if !ctx.pcla.receiver_fits(db, &bounds) {
+                        return None;
+                    }
+                }
             }
         }
     }

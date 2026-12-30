@@ -1,0 +1,27 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"e7b609894c22ad5a",
+"files":["CallbackProjection_supplier_lambda.java"],
+"records":[
+["7:16-28","e",":void"],
+["7:16-28","t","t(java.util.Map<java.lang.Object,c(,java.lang.Object)>)"],
+["7:16-28","s","f(;java.util.function.Supplier<java.util.Map<java.lang.Object,c(,java.lang.Object)>>;:void)"],
+["7:18-27","e","java.util.function.Supplier<java.util.Map<java.lang.Object,c(,java.lang.Object)>>"],
+["7:18-27","s","f(;;java.util.Map<java.lang.Object,c(,java.lang.Object)>)"],
+["7:18-27","x","java.util.function.Supplier<java.util.Map<java.lang.Object,c(,java.lang.Object)>>"],
+["7:24-27","e","java.util.Map<java.lang.Object,c(,java.lang.Object)>"],
+["7:24-27","t","t(java.lang.Object)"],
+["7:24-27","s","f(;;java.util.Map<java.lang.Object,c(,java.lang.Object)>)"],
+["7:24-27","x","java.util.Map<java.lang.Object,c(,java.lang.Object)>"]
+],
+"known_differences":[
+["7:16-28","t",["t(java.util.Map<java.lang.Object,c(,java.lang.Object)>)"],["t(java.util.Map<java.lang.Object,*>)"],3777,"Capture conversion, wildcard projection or generic substitution leaves a different attributed structural type or retained solved type-argument vector."],
+["7:16-28","s",["f(;java.util.function.Supplier<java.util.Map<java.lang.Object,c(,java.lang.Object)>>;:void)"],["f(;java.util.function.Supplier<java.util.Map<java.lang.Object,*>>;:void)"],3777,"Capture conversion, wildcard projection or generic substitution leaves a different attributed structural type or retained solved type-argument vector."],
+["7:18-27","e",["java.util.function.Supplier<java.util.Map<java.lang.Object,c(,java.lang.Object)>>"],["f(;;java.util.Map<java.lang.Object,*>)"],3775,"The Java functional expression publishes a natural function type, an ungrounded wildcard target, or a differently adapted descriptor instead of javac’s ground target attribution."],
+["7:18-27","s",["f(;;java.util.Map<java.lang.Object,c(,java.lang.Object)>)"],["f(;;java.util.Map<java.lang.Object,*>)"],3775,"The Java functional expression publishes a natural function type, an ungrounded wildcard target, or a differently adapted descriptor instead of javac’s ground target attribution."],
+["7:18-27","x",["java.util.function.Supplier<java.util.Map<java.lang.Object,c(,java.lang.Object)>>"],["java.util.function.Supplier<java.util.Map<java.lang.Object,*>>","java.util.function.Supplier<+java.util.Map<java.lang.Object,*>>"],3775,"The Java functional expression publishes a natural function type, an ungrounded wildcard target, or a differently adapted descriptor instead of javac’s ground target attribution."],
+["7:24-27","s",["f(;;java.util.Map<java.lang.Object,c(,java.lang.Object)>)"],["f(;;java.util.Map<'K,*>)"],3777,"Capture conversion, wildcard projection or generic substitution leaves a different attributed structural type or retained solved type-argument vector."],
+["7:24-27","x",["java.util.Map<java.lang.Object,c(,java.lang.Object)>"],["java.util.Map<java.lang.Object,*>"],3777,"Capture conversion, wildcard projection or generic substitution leaves a different attributed structural type or retained solved type-argument vector."]
+]
+}

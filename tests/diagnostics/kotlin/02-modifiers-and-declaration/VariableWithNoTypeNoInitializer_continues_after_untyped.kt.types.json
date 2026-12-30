@@ -1,0 +1,15 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"0c1b5364f35725f4",
+"files":["VariableWithNoTypeNoInitializer_continues_after_untyped.kt"],
+"records":[
+["2:14-5:2","e",":bottom"],
+["4:5-13","e",":bottom"],
+["4:12-13","e","kotlin.Int!"],
+["4:12-13","x","kotlin.Int!"]
+],
+"known_differences":[
+["3:9-10","d",[],[":error"],3788,"An erroneous or recovered declaration retains a different attributed type or lacks a source observation; publish the recovered declaration type and preserve later valid attribution."]
+]
+}

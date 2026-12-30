@@ -1,0 +1,13 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"cbf3b18419308348",
+"files":["NonConstantAnnotationValue_null.java"],
+"records":[
+["4:12-16","e",":bottom?"],
+["4:12-16","x","java.lang.String"]
+],
+"known_differences":[
+["4:12-16","x",["java.lang.String"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."]
+]
+}

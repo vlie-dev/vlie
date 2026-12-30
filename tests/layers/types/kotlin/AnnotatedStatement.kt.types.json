@@ -1,0 +1,40 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"fcbec05c864e979c",
+"files":["AnnotatedStatement.kt"],
+"records":[
+["3:5-9","d","kotlin.Unit!"],
+["3:12-12:2","e","kotlin.Unit!"],
+["4:5-9","e","Ann!"],
+["5:12-13","e","kotlin.Int!"],
+["5:12-17","e","kotlin.Boolean!"],
+["5:16-17","e","kotlin.Int!"],
+["5:16-17","x","kotlin.Int!"],
+["5:19-21","e","kotlin.Unit!"],
+["7:5-9","e","Ann!"],
+["8:8-10","e","kotlin.Unit!"],
+["8:18-19","e","kotlin.Int!"],
+["8:18-23","e","kotlin.Boolean!"],
+["8:22-23","e","kotlin.Int!"],
+["8:22-23","x","kotlin.Int!"],
+["10:5-9","e","Ann!"],
+["11:10-11","d","kotlin.Int!"],
+["11:15-16","e","kotlin.Int!"],
+["11:15-19","e","kotlin.ranges.IntRange!"],
+["11:15-19","s","f(;kotlin.Int!;kotlin.ranges.IntRange!)"],
+["11:18-19","e","kotlin.Int!"],
+["11:18-19","x","kotlin.Int!"],
+["11:21-23","e","kotlin.Unit!"]
+],
+"known_differences":[
+["4:5-9","e",["Ann!"],[],3787,"FIR annotation constructor/value attribution differs from the HIR annotation observations; retain the resolved annotation owner, element mapping and contextual target type."],
+["4:5-5:21","e",[],["kotlin.Unit!"],3787,"FIR annotation constructor/value attribution differs from the HIR annotation observations; retain the resolved annotation owner, element mapping and contextual target type."],
+["5:16-17","x",["kotlin.Int!"],[],662,"Kotlin contextual target publication differs from FIR at this expression; the owning expected-type framing of assignments, operands, returns and blocks needs to supply the attributed target."],
+["7:5-9","e",["Ann!"],[],3787,"FIR annotation constructor/value attribution differs from the HIR annotation observations; retain the resolved annotation owner, element mapping and contextual target type."],
+["7:5-8:24","e",[],["kotlin.Unit!"],3787,"FIR annotation constructor/value attribution differs from the HIR annotation observations; retain the resolved annotation owner, element mapping and contextual target type."],
+["8:22-23","x",["kotlin.Int!"],[],662,"Kotlin contextual target publication differs from FIR at this expression; the owning expected-type framing of assignments, operands, returns and blocks needs to supply the attributed target."],
+["10:5-9","e",["Ann!"],[],3787,"FIR annotation constructor/value attribution differs from the HIR annotation observations; retain the resolved annotation owner, element mapping and contextual target type."],
+["10:5-11:23","e",[],["kotlin.Unit!"],3787,"FIR annotation constructor/value attribution differs from the HIR annotation observations; retain the resolved annotation owner, element mapping and contextual target type."]
+]
+}

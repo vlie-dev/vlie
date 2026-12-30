@@ -3,11 +3,12 @@
 
 use smallvec::SmallVec;
 use vlie_hir::{
-    BinaryOp, BindingId, ClassRefTarget, Expr, ExprId, Pat, PatId, SafeSelector, Stmt, StmtId,
+    BindingId, ClassRefTarget, Expr, ExprId, HirNode, Pat, PatId, SafeSelector, Stmt, StmtId,
+    flow::{FlowControl, FlowJumpKind, FlowPoint},
 };
 
 use super::{CfgBuilder, Jump, Task};
-use crate::{BasicBlockId, CfgOp};
+use crate::{BasicBlockId, CfgOp, Terminator};
 
 impl<'a, 'db> CfgBuilder<'a, 'db> {
     /// Record that `expr` is evaluated from `current`.
@@ -24,17 +25,20 @@ impl<'a, 'db> CfgBuilder<'a, 'db> {
 
     /// Schedule the arguments of the call `expr` and then the call.
     fn schedule_call(&mut self, expr: ExprId<'db>, args: &'a [ExprId<'db>]) {
-        // A call of non-null Nothing cannot complete normally (Kotlin
-        // specification, control-flow graph and kotlin.Nothing).
-        if self
-            .kotlin
-            .as_ref()
-            .is_some_and(|flow| flow.nothing_calls.contains(&expr))
-        {
-            self.tasks.push(Task::Jump(Jump::Throw));
-        }
         self.tasks.push(Task::Emit(CfgOp::Expr(expr)));
+        self.tasks.push(Task::InvokeCallLambdas(expr));
         self.schedule_exprs(args);
+    }
+
+    /// A typed value with no normal exit takes the same exceptional path as
+    /// a throw, including the dead continuation used by assignment analysis.
+    fn schedule_typed_exit(&mut self, expr: ExprId<'db>) {
+        if self.typed_flow.value_exception(expr).is_some() {
+            self.tasks.push(Task::Jump {
+                jump: Jump::Throw,
+                source: expr,
+            });
+        }
     }
 
     /// Lower the selector of a safe call on `receiver`, which the null test
@@ -50,6 +54,7 @@ impl<'a, 'db> CfgBuilder<'a, 'db> {
             return;
         };
         self.record_block(selector, current);
+        self.schedule_typed_exit(selector);
         match shape {
             SafeSelector::Property => self.emit(current, CfgOp::Expr(selector)),
             SafeSelector::Method { args } => self.schedule_call(selector, args),
@@ -65,8 +70,99 @@ impl<'a, 'db> CfgBuilder<'a, 'db> {
         }
     }
 
+    /// Materialize a shared control instruction into operation blocks. The
+    /// structural stage owns expression order, branch shape and jump targets;
+    /// the materialized graph adds scopes, writes and handler-specific blocks.
+    fn lower_control(&mut self, expr: ExprId<'db>, current: BasicBlockId<'db>) -> bool {
+        let skeleton = self.skeleton;
+        let Some(control) = skeleton.control(HirNode::Expr(expr)) else {
+            return false;
+        };
+        match control {
+            FlowControl::Sequence(_) | FlowControl::Not(_) => return false,
+            FlowControl::Block {
+                stmts, tail, label, ..
+            } => {
+                self.schedule_block(expr, stmts, *tail, label.is_some());
+            }
+            FlowControl::If { .. } => self.lower_if(expr, current),
+            FlowControl::Loop { .. } => self.lower_loop(expr, current),
+            FlowControl::NullBranch { .. } => {
+                let first = self.entered_successor(FlowPoint::Enter(HirNode::Expr(expr)));
+                self.tasks.push(Task::NullBranch(expr));
+                self.tasks.extend(first.map(Task::Expr));
+            }
+            FlowControl::Boolean { .. } => {
+                let merge = self.new_block();
+                self.tasks.push(Task::SetCurrent(merge));
+                self.schedule_condition(current, expr, merge, merge, false);
+            }
+            FlowControl::Match { .. } => {
+                let scrutinee = self.entered_successor(FlowPoint::Enter(HirNode::Expr(expr)));
+                self.tasks.push(Task::Match(expr));
+                self.tasks.extend(scrutinee.map(Task::Expr));
+            }
+            FlowControl::Assert { .. } => self.lower_assert(expr, current),
+            FlowControl::Try { .. } => {
+                let Expr::Try {
+                    catches, resource, ..
+                } = &self.body.exprs[expr]
+                else {
+                    unreachable!("structural try instruction owns a try expression");
+                };
+                self.lower_try(expr, catches, resource.is_some(), current);
+            }
+            FlowControl::Lambda { body, .. } => {
+                let Expr::Lambda { params, .. } = &self.body.exprs[expr] else {
+                    unreachable!("structural callable instruction owns a literal");
+                };
+                self.start_lambda(expr, *body, params, current);
+            }
+            FlowControl::Synchronized { lock, body } => {
+                self.tasks.push(Task::Expr(*body));
+                self.tasks.push(Task::Expr(*lock));
+            }
+            FlowControl::Jump {
+                kind,
+                value,
+                transfer,
+            } => {
+                let jump = match kind {
+                    FlowJumpKind::Yield => {
+                        self.tasks.push(Task::Yield(expr));
+                        self.tasks.extend(value.map(Task::Expr));
+                        return true;
+                    }
+                    FlowJumpKind::Throw => Jump::Throw,
+                    FlowJumpKind::Return => match transfer.target() {
+                        FlowPoint::LambdaReturn(left) => self.route_return(expr, Some(left)),
+                        FlowPoint::ReturnExit => self.route_return(expr, None),
+                        _ => Jump::Nowhere,
+                    },
+                    FlowJumpKind::Break | FlowJumpKind::Continue => {
+                        self.external_jump(expr).unwrap_or_else(|| {
+                            skeleton
+                                .jump_targets()
+                                .owner(expr)
+                                .map_or(Jump::Nowhere, |owner| match kind {
+                                    FlowJumpKind::Break => Jump::Break(owner),
+                                    _ => Jump::Continue(owner),
+                                })
+                        })
+                    }
+                };
+                self.schedule_jump(jump, expr, *value);
+            }
+        }
+        true
+    }
+
     pub(super) fn lower_expr(&mut self, expr: ExprId<'db>, current: BasicBlockId<'db>) {
         self.record_block(expr, current);
+        self.schedule_typed_exit(expr);
+        if self.lower_control(expr, current) {
+            return;
+        }
 
         // Arena entries outlive the worklist, so a sequence can borrow its
         // operands directly while the builder allocates blocks and edges.
@@ -171,15 +267,6 @@ impl<'a, 'db> CfgBuilder<'a, 'db> {
                 self.tasks.extend(initializer.map(Task::Expr));
                 self.schedule_exprs(dimensions);
             }
-            Expr::Synchronized { lock, body } => {
-                self.tasks.push(Task::Expr(*body));
-                self.tasks.push(Task::Expr(*lock));
-            }
-            Expr::Yield { value } => {
-                self.tasks.push(Task::Yield(expr));
-                self.tasks.push(Task::Expr(*value));
-            }
-            Expr::Lambda { body, params, .. } => self.start_lambda(expr, *body, params, current),
 
             // Write a local once its value is computed. A nonlocal target's
             // operands run before the right-hand side (JLS 15.26.1).
@@ -220,88 +307,27 @@ impl<'a, 'db> CfgBuilder<'a, 'db> {
                     self.tasks.push(Task::Expr(*target));
                 }
             }
-            Expr::BinaryOp {
-                op: BinaryOp::And | BinaryOp::Or,
-                ..
-            } => {
-                let merge = self.new_block();
-                self.tasks.push(Task::SetCurrent(merge));
-                // A folded condition can evaluate this expression as a value.
-                // Its short circuits run here before the caller wires the taken edge.
-                self.schedule_condition(current, expr, merge, merge, false);
-            }
             Expr::BinaryOp { lhs, rhs, .. } => {
                 self.tasks.push(Task::Emit(CfgOp::Expr(expr)));
                 self.tasks.push(Task::Expr(*rhs));
                 self.tasks.push(Task::Expr(*lhs));
             }
-            Expr::SafeCall { receiver, call } => {
-                self.tasks.push(Task::NullBranch {
-                    tested: *receiver,
-                    deferred: *call,
-                    run_when_non_null: true,
-                });
-                self.tasks.push(Task::Expr(*receiver));
-            }
-            Expr::Elvis {
-                expr: tested,
-                fallback,
-            } => {
-                self.tasks.push(Task::NullBranch {
-                    tested: *tested,
-                    deferred: *fallback,
-                    run_when_non_null: false,
-                });
-                self.tasks.push(Task::Expr(*tested));
-            }
-
-            Expr::Block { stmts, tail, label } => {
-                self.schedule_block(stmts, *tail, *label);
-            }
-            Expr::If {
-                condition,
-                then_branch,
-                else_branch,
-            } => {
-                self.lower_if(expr, *condition, *then_branch, *else_branch, current);
-            }
-            Expr::Loop { body, step, label } => {
-                self.lower_loop(expr, *body, *step, *label, current);
-            }
-            Expr::Assert { condition, message } => self.lower_assert(*condition, *message, current),
-            Expr::Match { scrutinee, .. } => {
-                self.tasks.push(Task::Match(expr));
-                self.tasks.push(Task::Expr(*scrutinee));
-            }
-            Expr::Try {
-                body,
-                catches,
-                finally,
-                resource,
-            } => {
-                self.lower_try(*body, catches, *finally, resource.is_some(), current);
-            }
-
-            Expr::Return { value, .. } => {
-                let jump = self.return_jump(expr);
-                self.schedule_jump(jump, *value);
-            }
-            Expr::Throw(operand) => self.schedule_jump(Jump::Throw, Some(*operand)),
-            Expr::Break { .. } | Expr::Continue { .. }
-                if self
-                    .kotlin
-                    .as_ref()
-                    .is_some_and(|kotlin| kotlin.names_unknown_label(expr)) =>
-            {
-                self.schedule_jump(Jump::Nowhere, None);
-            }
-            Expr::Break { label, value } => {
-                let jump = self.external_jump(expr).unwrap_or(Jump::Break(*label));
-                self.schedule_jump(jump, *value);
-            }
-            Expr::Continue { label } => {
-                let jump = self.external_jump(expr).unwrap_or(Jump::Continue(*label));
-                self.schedule_jump(jump, None);
+            Expr::SafeCall { .. }
+            | Expr::Elvis { .. }
+            | Expr::Block { .. }
+            | Expr::If { .. }
+            | Expr::Loop { .. }
+            | Expr::Assert { .. }
+            | Expr::Match { .. }
+            | Expr::Try { .. }
+            | Expr::Return { .. }
+            | Expr::Throw(_)
+            | Expr::Break { .. }
+            | Expr::Continue { .. }
+            | Expr::Yield { .. }
+            | Expr::Lambda { .. }
+            | Expr::Synchronized { .. } => {
+                unreachable!("lowered control expression has a structural instruction");
             }
         }
     }
@@ -310,18 +336,6 @@ impl<'a, 'db> CfgBuilder<'a, 'db> {
         if !exprs.is_empty() {
             self.tasks.push(Task::Exprs(exprs));
         }
-    }
-
-    /// Where the `return` expression `expr` goes: a Kotlin one leaves the
-    /// lambda whose graph this is, one around it, or the function around them.
-    fn return_jump(&mut self, expr: ExprId<'db>) -> Jump<'db> {
-        let Some(flow) = &self.kotlin else {
-            return Jump::Return;
-        };
-        let scopes = flow.literals.iter().map(|(_, scope)| scope);
-        let left = flow.source.returned_scope(expr, scopes);
-        let left = left.and_then(|index| flow.literals.get(index).map(|&(literal, _)| literal));
-        self.route_return(expr, left)
     }
 
     /// Where the Kotlin `return` expression `expr`, which returns from the
@@ -342,31 +356,29 @@ impl<'a, 'db> CfgBuilder<'a, 'db> {
     /// A `break` or `continue` out of the graph currently being lowered.
     fn external_jump(&self, expr: ExprId<'db>) -> Option<Jump<'db>> {
         let lambda = self.enclosing_lambda?;
-        let flow = self.kotlin.as_ref()?;
-        (flow.nonlocal_loop_jumps)(lambda)
+        self.typed_flow
+            .nonlocal_loop_jumps(lambda)
             .iter()
             .any(|jump| jump.source == expr)
             .then_some(Jump::External(expr))
     }
 
-    fn schedule_jump(&mut self, jump: Jump<'db>, value: Option<ExprId<'db>>) {
-        self.tasks.push(Task::Jump(jump));
+    fn schedule_jump(&mut self, jump: Jump<'db>, source: ExprId<'db>, value: Option<ExprId<'db>>) {
+        self.tasks.push(Task::Jump { jump, source });
         self.tasks.extend(value.map(Task::Expr));
     }
 
     fn schedule_block(
         &mut self,
+        expr: ExprId<'db>,
         stmts: &'a [StmtId<'db>],
         tail: Option<ExprId<'db>>,
-        label: Option<vlie_hir::LabelId>,
+        labeled: bool,
     ) {
-        if let Some(label) = label {
+        if labeled {
             let break_target = self.new_block();
-            self.labeled_block_stack.push(super::LabeledBlockFrame {
-                label,
-                break_target,
-                finally_depth: self.finally_stack.len(),
-            });
+            self.labeled_block_stack
+                .push(super::LabeledBlockFrame { expr, break_target });
             // An unreferenced target can stay predecessor-less after divergence.
             self.tasks.push(Task::FinishLabel(break_target));
         }
@@ -478,13 +490,24 @@ impl<'a, 'db> CfgBuilder<'a, 'db> {
     pub(super) fn finish_yield(&mut self, expr: ExprId<'db>) {
         if let Some(block) = self.current {
             self.emit(block, CfgOp::Expr(expr));
-            if let Some((join, yielded)) = self.switch_join_stack.last_mut() {
-                *yielded = true;
-                let target = *join;
-                self.set_goto(block, target);
-                self.current = None;
+            let owner = match self.skeleton.control(HirNode::Expr(expr)) {
+                Some(FlowControl::Jump { transfer, .. }) => match transfer.target() {
+                    FlowPoint::Exit(HirNode::Expr(owner)) => Some(owner),
+                    _ => None,
+                },
+                _ => None,
+            };
+            if let Some(frame) = self
+                .switch_join_stack
+                .iter_mut()
+                .rev()
+                .find(|frame| Some(frame.expr) == owner)
+            {
+                frame.yielded = true;
+                let target = frame.target;
+                self.lower_transfer(block, Terminator::Goto(target), expr, None);
             } else {
-                self.lower_jump(Jump::Nowhere);
+                self.lower_jump(Jump::Nowhere, expr);
             }
         }
     }

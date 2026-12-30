@@ -1,0 +1,18 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"d4d013e69837ca8f",
+"files":["ExpectedRBracket_closed_annotation_lists.kt"],
+"records":[
+["4:8-21","e","kotlin.Suppress!"],
+["4:17-20","e","kotlin.String!"],
+["6:3-16","e","kotlin.Suppress!"],
+["6:12-15","e","kotlin.String!"],
+["7:5-6","d","kotlin.Unit!"],
+["7:9-11","e","kotlin.Unit!"]
+],
+"known_differences":[
+["4:8-21","e",["kotlin.Suppress!"],[],3783,"The written call or annotation value range is present in only one set of expression observations; retain the attributed value at the real call source range."],
+["6:3-16","e",["kotlin.Suppress!"],[],3783,"The written call or annotation value range is present in only one set of expression observations; retain the attributed value at the real call source range."]
+]
+}

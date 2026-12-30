@@ -1,0 +1,18 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"9be804fe9d59057a",
+"files":["ExpectedArrow_value_after_default.java"],
+"records":[
+["2:35-60","e",":int"],
+["2:35-60","x",":int"],
+["2:42-45","e",":int"],
+["2:43-44","e",":int"],
+["2:56-57","e",":error"]
+],
+"known_differences":[
+["2:35-60","e",[":int"],[":void"],3797,"The Java switch expression value type differs from javac’s result attribution; distinguish statement and expression yields."],
+["2:35-60","x",[":int"],[],3778,"The pinned javac lexical/syntax recovery attributes a different recovered subtree or error type; Vlie retains its recovered HIR and associated best-effort value type."],
+["2:56-57","e",[":error"],[],3778,"The pinned javac lexical/syntax recovery attributes a different recovered subtree or error type; Vlie retains its recovered HIR and associated best-effort value type."]
+]
+}

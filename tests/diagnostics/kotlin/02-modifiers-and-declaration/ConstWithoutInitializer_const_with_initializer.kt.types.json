@@ -1,0 +1,10 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"662e20a7934fa78f",
+"files":["ConstWithoutInitializer_const_with_initializer.kt"],
+"records":[
+["4:24-26","e","kotlin.Int!"],
+["4:24-26","x","kotlin.Int!"]
+]
+}

@@ -1,0 +1,20 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"e0ce2a451e2567fa",
+"files":["GenericArrayCreation_negative.java"],
+"records":[
+["8:31-45","e","Box<*>[]"],
+["8:31-45","x","java.lang.Object"],
+["8:42-44","e",":int"],
+["8:42-44","x",":int"],
+["9:38-54","e","java.lang.Class<*>[]"],
+["9:38-54","x","java.lang.Object"],
+["9:51-53","e",":int"],
+["9:51-53","x",":int"]
+],
+"known_differences":[
+["8:42-44","x",[":int"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."],
+["9:51-53","x",[":int"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."]
+]
+}

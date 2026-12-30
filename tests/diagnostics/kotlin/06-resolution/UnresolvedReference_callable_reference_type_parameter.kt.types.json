@@ -1,0 +1,15 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"d8525bda615e857e",
+"files":["UnresolvedReference_callable_reference_type_parameter.kt"],
+"records":[
+["6:18-32","d","kotlin.reflect.KFunction0<kotlin.String!>!"],
+["6:45-50","e","'T"],
+["6:45-55","e","kotlin.reflect.KFunction0<kotlin.String!>!"]
+],
+"known_differences":[
+["6:18-32","d",["kotlin.reflect.KFunction0<kotlin.String!>!"],[":error"],3790,"Resolution exposes a different attributed value or an extra erroneous qualifier observation; use resolved real value/qualifier classification and selected member types."],
+["6:45-55","e",["kotlin.reflect.KFunction0<kotlin.String!>!"],[":error"],3759,"The expected or reflected callable-reference shape differs; retain target-driven adaptation and the selected reference’s actual type."]
+]
+}

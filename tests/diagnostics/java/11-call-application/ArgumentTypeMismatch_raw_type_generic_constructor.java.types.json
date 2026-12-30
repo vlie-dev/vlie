@@ -1,0 +1,29 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"737ad7271e143402",
+"files":["ArgumentTypeMismatch_raw_type_generic_constructor.java"],
+"records":[
+["17:19-44","e","java.lang.String[]"],
+["17:19-44","x","java.lang.String[]"],
+["17:20-30","e","java.lang.String"],
+["17:20-30","x","java.lang.String"],
+["17:32-43","e","java.lang.String"],
+["17:32-43","x","java.lang.String"],
+["20:17-27","e",":error"],
+["20:17-27","x","Box"],
+["20:25-26","e",":int"],
+["22:18-32","e",":error"],
+["22:18-32","x","Pair"],
+["22:27-28","e",":int"],
+["22:30-31","e",":int"]
+],
+"known_differences":[
+["17:19-44","e",["java.lang.String[]"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
+["17:19-44","x",["java.lang.String[]"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
+["17:20-30","x",["java.lang.String"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
+["17:32-43","x",["java.lang.String"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
+["20:17-27","e",[":error"],["Box"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["22:18-32","e",[":error"],["Pair"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."]
+]
+}

@@ -1,0 +1,12 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"2e13eef272b7018e",
+"files":["IncomparableTypes_jdk_classes.java"],
+"records":[
+["2:51-52","e","java.lang.String"],
+["2:51-57","e",":boolean"],
+["2:51-57","x",":boolean"],
+["2:56-57","e","java.lang.Integer"]
+]
+}

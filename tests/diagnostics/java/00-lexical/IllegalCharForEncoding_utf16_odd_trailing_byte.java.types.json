@@ -1,0 +1,12 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"4951f5464346dcfa",
+"files":["IllegalCharForEncoding_utf16_odd_trailing_byte.java"],
+"records":[
+["6:16-19","e","java.lang.String"],
+["6:16-19","x","java.lang.String"],
+["8:16-19","e","java.lang.String"],
+["8:16-19","x","java.lang.String"]
+]
+}

@@ -1,0 +1,26 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1","kotlinc":"2.5.0"},
+"source_hash":"bad26a962b4af5c4",
+"files":["Use.kt","library/Api.java"],
+"records":[
+[0,"3:49-51","e","kotlin.String!"],
+[0,"3:49-51","x","kotlin.String!"],
+[0,"5:23-33","e","kotlin.Unit!"],
+[0,"6:11-20","d",":error"],
+[0,"6:25-39","e",":error"],
+[0,"6:34-38","e",":bottom?"],
+[1,"7:68-73","e","library.Api.Provider<library.Api.Item>"],
+[1,"7:68-73","x","library.Api.Provider<library.Api.Item>"],
+[1,"8:71-76","e","library.Api.Convertible<library.Api.Item>"],
+[1,"8:71-89","e","library.Api.Provider<library.Api.Item>"],
+[1,"8:71-89","s","f(;;library.Api.Provider<library.Api.Item>)"],
+[1,"8:71-89","x","library.Api.Provider<library.Api.Item>"]
+],
+"known_differences":[
+[0,"6:11-20","d",[":error"],["x(library.Api.Provider<x(library.Api.Item!,library.Api.Item?)>!,library.Api.Provider<x(library.Api.Item!,library.Api.Item?)>?)"],3782,"The published platform bounds, nested projections or Kotlin/Java mapped type differ from FIR; preserve the actual flexible lower and upper bounds through member substitution and contextual conversion."],
+[0,"6:25-39","e",[":error"],["x(library.Api.Provider<x(library.Api.Item!,library.Api.Item?)>!,library.Api.Provider<x(library.Api.Item!,library.Api.Item?)>?)"],3782,"The published platform bounds, nested projections or Kotlin/Java mapped type differ from FIR; preserve the actual flexible lower and upper bounds through member substitution and contextual conversion."],
+[0,"6:25-39","s",[],["f(;x(library.Api.Provider<x(library.Api.Item!,library.Api.Item?)>!,library.Api.Provider<x(library.Api.Item!,library.Api.Item?)>?);x(library.Api.Provider<x(library.Api.Item!,library.Api.Item?)>!,library.Api.Provider<x(library.Api.Item!,library.Api.Item?)>?))"],3782,"The published platform bounds, nested projections or Kotlin/Java mapped type differ from FIR; preserve the actual flexible lower and upper bounds through member substitution and contextual conversion."],
+[0,"6:34-38","x",[],["x(library.Api.Provider<x(library.Api.Item!,library.Api.Item?)>!,library.Api.Provider<x(library.Api.Item!,library.Api.Item?)>?)"],3782,"The published platform bounds, nested projections or Kotlin/Java mapped type differ from FIR; preserve the actual flexible lower and upper bounds through member substitution and contextual conversion."]
+]
+}

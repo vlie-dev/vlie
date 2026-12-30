@@ -1,0 +1,25 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.4.21"},
+"source_hash":"a130abe27bd5f640",
+"files":["Use.kt"],
+"records":[
+["3:1-20","e","kotlin.SinceKotlin!"],
+["3:14-19","e","kotlin.String!"],
+["8:5-10","d","kotlin.Unit!"],
+["8:13-13:2","e","kotlin.Unit!"],
+["9:9-10","d",":error"],
+["9:13-30","e",":error"],
+["9:28-29","e","kotlin.Int!"],
+["10:9-10","d",":error"],
+["10:13-30","e",":error"],
+["10:28-29","e","kotlin.Int!"],
+["11:9-11","d",":error"],
+["11:14-30","e",":error"],
+["12:9-11","d",":error"],
+["12:14-30","e",":error"]
+],
+"known_differences":[
+["3:1-20","e",["kotlin.SinceKotlin!"],[],3787,"FIR annotation constructor/value attribution differs from the HIR annotation observations; retain the resolved annotation owner, element mapping and contextual target type."]
+]
+}

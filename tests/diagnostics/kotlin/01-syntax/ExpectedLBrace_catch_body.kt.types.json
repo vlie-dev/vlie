@@ -1,0 +1,21 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"2178f6982b1d10d0",
+"files":["ExpectedLBrace_catch_body.kt"],
+"records":[
+["2:5-6","d","kotlin.Unit!"],
+["2:9-5:2","e","kotlin.Unit!"],
+["3:5-32","e","kotlin.Unit!"],
+["3:9-11","e","kotlin.Unit!"],
+["7:5-10","d","kotlin.Unit!"],
+["7:13-32","e","kotlin.Unit!"],
+["7:28-30","e","kotlin.String!"],
+["7:28-30","x","kotlin.Int!"]
+],
+"known_differences":[
+["2:9-5:2","e",["kotlin.Unit!"],[":error"],3788,"The compiler and Vlie recover malformed source with different attributed error/value nodes or source ranges; align recovery attribution at the written construct."],
+["3:12-32","e",[],["kotlin.Unit!"],3788,"The compiler and Vlie recover malformed source with different attributed error/value nodes or source ranges; align recovery attribution at the written construct."],
+["3:33-34","e",[],[":error"],3788,"The compiler and Vlie recover malformed source with different attributed error/value nodes or source ranges; align recovery attribution at the written construct."]
+]
+}

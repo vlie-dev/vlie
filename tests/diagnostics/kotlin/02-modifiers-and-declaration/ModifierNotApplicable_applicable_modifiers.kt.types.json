@@ -1,0 +1,17 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"67d6133709cf4132",
+"files":["ModifierNotApplicable_applicable_modifiers.kt"],
+"records":[
+["4:24-26","e","kotlin.Int!"],
+["4:24-26","x","kotlin.Int!"],
+["7:37-39","e","kotlin.IntArray!"],
+["7:37-44","e","kotlin.Int!"],
+["7:37-51","e","kotlin.Int!"],
+["7:37-51","s","f(;kotlin.Int!;kotlin.Int!)"],
+["7:37-51","x","kotlin.Int!"],
+["7:47-51","e","kotlin.Int!"],
+["7:47-51","x","kotlin.Int!"]
+]
+}

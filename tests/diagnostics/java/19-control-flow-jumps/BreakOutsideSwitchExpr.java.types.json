@@ -1,0 +1,19 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"32d8af1112dded97",
+"files":["BreakOutsideSwitchExpr.java"],
+"records":[
+["2:35-83","e",":int"],
+["2:35-83","x",":int"],
+["2:41-44","e",":int"],
+["2:42-43","e",":int"],
+["2:52-53","e",":int"],
+["2:79-80","e",":int"],
+["2:79-80","x",":int"]
+],
+"known_differences":[
+["2:35-83","e",[":int"],[":void"],3797,"The Java switch expression value type differs from javac’s result attribution; distinguish statement and expression yields."],
+["2:35-83","x",[":int"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."]
+]
+}

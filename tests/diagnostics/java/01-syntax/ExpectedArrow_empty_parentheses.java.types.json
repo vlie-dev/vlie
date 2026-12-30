@@ -1,0 +1,22 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"d0f018b607650679",
+"files":["ExpectedArrow_empty_parentheses.java"],
+"records":[
+["3:26-31","e",":void"],
+["3:26-31","s","f(;java.lang.Runnable;:void)"],
+["3:28-30","e","java.lang.Runnable"],
+["3:28-30","s","f(;;:void)"],
+["3:28-30","x","java.lang.Runnable"],
+["4:29-33","e","java.lang.Runnable"],
+["4:29-33","x","java.lang.Runnable"],
+["4:30-32","e","java.lang.Runnable"],
+["4:30-32","s","f(;;:void)"]
+],
+"known_differences":[
+["3:28-30","e",["java.lang.Runnable"],["f(;;:void)"],3800,"Primitive promotion, boxing/unboxing or conversion semantics publish a different expression or target type at the same written site."],
+["4:29-33","e",["java.lang.Runnable"],["f(;;:error)"],3778,"The pinned javac lexical/syntax recovery attributes a different recovered subtree or error type; Vlie retains its recovered HIR and associated best-effort value type."],
+["4:30-32","e",["java.lang.Runnable"],["f(;;:error)"],3778,"The pinned javac lexical/syntax recovery attributes a different recovered subtree or error type; Vlie retains its recovered HIR and associated best-effort value type."]
+]
+}

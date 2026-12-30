@@ -1,0 +1,29 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"b60a8ac16c756ced",
+"files":["IneffectiveDeprecatedAnnotation_catch_foreach_resource.java"],
+"records":[
+["8:58-63","e","java.util.List<java.lang.String>"],
+["11:19-34","e","java.lang.Exception"],
+["11:19-34","s","f(;;:void)"],
+["11:19-34","x","java.lang.Throwable"],
+["15:19-34","e","java.lang.Exception"],
+["15:19-34","s","f(;;:void)"],
+["15:19-34","x","java.lang.Throwable"],
+["18:44-48","e",":bottom?"],
+["18:44-48","x","java.lang.AutoCloseable"],
+["21:12-47","e",":boolean"],
+["21:12-47","x",":boolean"],
+["21:13-14","e","java.lang.Object"],
+["21:13-46","e",":boolean"],
+["22:12-59","e",":boolean"],
+["22:12-59","x",":boolean"],
+["22:13-14","e","java.lang.Object"],
+["22:13-58","e",":boolean"]
+],
+"known_differences":[
+["21:12-47","x",[":boolean"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."],
+["22:12-59","x",[":boolean"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."]
+]
+}

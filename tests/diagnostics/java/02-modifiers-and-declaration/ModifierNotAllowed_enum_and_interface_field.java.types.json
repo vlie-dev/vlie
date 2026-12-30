@@ -1,0 +1,13 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"6302b539766deff9",
+"files":["ModifierNotAllowed_enum_and_interface_field.java"],
+"records":[
+["6:21-22","e",":int"],
+["6:21-22","x",":int"]
+],
+"known_differences":[
+["2:19-20","e",[],["F"],3801,"Vlie’s enum initializer lowers an implicit synthetic creation at the constant name; javac has no written expression there or associates the actual creation elsewhere."]
+]
+}

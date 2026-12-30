@@ -12,12 +12,9 @@ use rustc_hash::FxHashSet;
 use vlie_common::{Diagnostic, DiagnosticKind};
 use vlie_hir::{
     Body, BodySourceMap, BodyWithSourceMap, Expr, ExprId, FunctionLoc, InferenceResult, MatchArm,
-    Pat, PatId,
 };
-use vlie_infer::SubtypeChecker;
 use vlie_resolve::import_map::file_import_map;
-use vlie_salsa::{Db, TypeId};
-use vlie_types::{Type, TypeKind};
+use vlie_salsa::Db;
 
 /// What inference decides about the switches of a Java body for its graph.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -42,9 +39,8 @@ impl<'db> SwitchCoverage<'db> {
         bwsm: &BodyWithSourceMap<'db>,
         infer: &InferenceResult<'db>,
     ) -> Self {
-        let view = vlie_def::ClassViewKey::of_file(db, func.file(db));
         Self {
-            expected_exhaustive: expected_exhaustive_switches(db, view, &bwsm.body, infer),
+            expected_exhaustive: infer.java_exhaustive_switches().iter().copied().collect(),
             uncovered_groups: uncovered_groups(db, func, bwsm, infer),
         }
     }
@@ -165,84 +161,4 @@ pub(crate) fn collect_exhaustiveness<'db>(
 /// there reports the code after it as unreachable. `view` is the class view
 /// of the body's compilation, which reads a library selector class
 /// (ADR-0620).
-pub(crate) fn expected_exhaustive_switches<'db>(
-    db: &'db dyn Db,
-    view: vlie_def::ClassViewKey<'db>,
-    body: &Body<'db>,
-    infer: &InferenceResult<'db>,
-) -> FxHashSet<ExprId<'db>> {
-    body.exprs
-        .iter()
-        .filter(|(_, expr)| match expr {
-            Expr::Match {
-                scrutinee,
-                arms,
-                is_expression,
-            } => {
-                *is_expression
-                    || arms.iter().any(|a| has_pattern_or_null_label(body, a.pat))
-                    || infer.expr_types.get(*scrutinee).is_some_and(|ty| {
-                        vlie_resolve::completion::selector_type_is_enhanced(
-                            db,
-                            view,
-                            ty.capture_upper_bound(db),
-                        )
-                    })
-            }
-            _ => false,
-        })
-        .map(|(id, _)| id)
-        .collect()
-}
-
-pub(crate) fn has_pattern_or_null_label<'db>(body: &Body<'db>, pat: PatId<'db>) -> bool {
-    match &body.pats[pat] {
-        Pat::TypeTest { .. } | Pat::Destructure { .. } => true,
-        Pat::Literal(e) => matches!(
-            &body.exprs[*e],
-            Expr::Literal(lit) if matches!(lit.kind, vlie_hir::LiteralKind::Null)
-        ),
-        Pat::Or(pats) => pats.iter().any(|p| has_pattern_or_null_label(body, *p)),
-        _ => false,
-    }
-}
-
-pub(crate) fn has_default_pat(body: &Body<'_>, pat: PatId<'_>) -> bool {
-    match &body.pats[pat] {
-        Pat::Wild => true,
-        Pat::Or(pats) => pats.iter().any(|p| has_default_pat(body, *p)),
-        _ => false,
-    }
-}
-
-/// The base `TypeId` of a nominal (`Applied`) selector type.
-pub(crate) fn base_type_id<'db>(db: &'db dyn Db, ty: Type<'db>) -> Option<TypeId<'db>> {
-    match ty.kind(db) {
-        TypeKind::Applied { base, .. } => Some(*base),
-        _ => None,
-    }
-}
-
-/// Whether `sub` is a subtype of `sup`, comparing bare nominal types by `TypeId`.
-pub(crate) fn is_subtype_id<'db>(
-    db: &'db dyn Db,
-    checker: &mut SubtypeChecker<'db>,
-    sub: TypeId<'db>,
-    sup: TypeId<'db>,
-) -> bool {
-    if sub == sup {
-        return true;
-    }
-    let mk = |t: TypeId<'db>| {
-        Type::new(
-            db,
-            TypeKind::Applied {
-                base: t,
-                args: Box::new([]),
-                outer: None,
-            },
-            vlie_types::Nullability::NotNull,
-        )
-    };
-    checker.is_subtype(mk(sub), mk(sup))
-}
+pub(crate) use vlie_infer::flow_match::{base_type_id, has_default_pat, has_pattern_or_null_label};

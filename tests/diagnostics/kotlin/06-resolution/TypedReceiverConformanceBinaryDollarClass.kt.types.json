@@ -1,0 +1,39 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"dbb6baa972afa9b0",
+"files":["Use.kt"],
+"records":[
+["3:30-37","e","x(binary.Factory$!,binary.Factory$?)"],
+["3:30-53","e","x(binary.Builder<x('T,'T?)>!,binary.Builder<x('T,'T?)>?)"],
+["3:30-53","t","t('T)"],
+["3:30-53","s","f(;;x(binary.Builder<x('T,'T?)>!,binary.Builder<x('T,'T?)>?))"],
+["3:30-76","e","x(binary.Builder<x('T,'T?)>!,binary.Builder<x('T,'T?)>?)"],
+["3:30-76","t","t(x(binary.Builder<x('T,'T?)>!,binary.Builder<x('T,'T?)>?))"],
+["3:30-76","s","f(x(binary.Builder<x('T,'T?)>!,binary.Builder<x('T,'T?)>?);f(x(binary.Builder<x('T,'T?)>!,binary.Builder<x('T,'T?)>?);;kotlin.Unit!)!;x(binary.Builder<x('T,'T?)>!,binary.Builder<x('T,'T?)>?))"],
+["3:30-85","e","x('T,'T?)"],
+["3:30-85","s","f(;;x('T,'T?))"],
+["3:30-85","x","'T?"],
+["3:60-76","e","f(x(binary.Builder<x('T,'T?)>!,binary.Builder<x('T,'T?)>?);;kotlin.Unit!)!"],
+["3:60-76","x","f(x(binary.Builder<x('T,'T?)>!,binary.Builder<x('T,'T?)>?);;kotlin.Unit!)!"],
+["3:62-74","e","kotlin.Unit!"],
+["3:62-74","s","f(;x('T,'T?);kotlin.Unit!)"],
+["3:69-73","e","'T"],
+["3:69-73","x","x('T,'T?)"],
+["4:53-58","e","binary.Factory<'T>!"],
+["4:53-58","x","binary.Factory<'T>!"]
+],
+"known_differences":[
+["3:30-53","e",["x(binary.Builder<x('T,'T?)>!,binary.Builder<x('T,'T?)>?)"],["x(binary.Builder<'T>!,binary.Builder<'T>?)"],3782,"The published platform bounds, nested projections or Kotlin/Java mapped type differ from FIR; preserve the actual flexible lower and upper bounds through member substitution and contextual conversion."],
+["3:30-53","s",["f(;;x(binary.Builder<x('T,'T?)>!,binary.Builder<x('T,'T?)>?))"],["f(;;x(binary.Builder<'T>!,binary.Builder<'T>?))"],3782,"The published platform bounds, nested projections or Kotlin/Java mapped type differ from FIR; preserve the actual flexible lower and upper bounds through member substitution and contextual conversion."],
+["3:30-76","e",["x(binary.Builder<x('T,'T?)>!,binary.Builder<x('T,'T?)>?)"],["x(binary.Builder<'T>!,binary.Builder<'T>?)"],3782,"The published platform bounds, nested projections or Kotlin/Java mapped type differ from FIR; preserve the actual flexible lower and upper bounds through member substitution and contextual conversion."],
+["3:30-76","t",["t(x(binary.Builder<x('T,'T?)>!,binary.Builder<x('T,'T?)>?))"],["t(x(binary.Builder<'T>!,binary.Builder<'T>?))"],3782,"The published platform bounds, nested projections or Kotlin/Java mapped type differ from FIR; preserve the actual flexible lower and upper bounds through member substitution and contextual conversion."],
+["3:30-76","s",["f(x(binary.Builder<x('T,'T?)>!,binary.Builder<x('T,'T?)>?);f(x(binary.Builder<x('T,'T?)>!,binary.Builder<x('T,'T?)>?);;kotlin.Unit!)!;x(binary.Builder<x('T,'T?)>!,binary.Builder<x('T,'T?)>?))"],["f(x(binary.Builder<'T>!,binary.Builder<'T>?);f(x(binary.Builder<'T>!,binary.Builder<'T>?);;kotlin.Unit!)!;x(binary.Builder<'T>!,binary.Builder<'T>?))"],3782,"The published platform bounds, nested projections or Kotlin/Java mapped type differ from FIR; preserve the actual flexible lower and upper bounds through member substitution and contextual conversion."],
+["3:30-85","e",["x('T,'T?)"],["'T"],3782,"The published platform bounds, nested projections or Kotlin/Java mapped type differ from FIR; preserve the actual flexible lower and upper bounds through member substitution and contextual conversion."],
+["3:30-85","s",["f(;;x('T,'T?))"],["f(;;'T)"],3782,"The published platform bounds, nested projections or Kotlin/Java mapped type differ from FIR; preserve the actual flexible lower and upper bounds through member substitution and contextual conversion."],
+["3:60-76","e",["f(x(binary.Builder<x('T,'T?)>!,binary.Builder<x('T,'T?)>?);;kotlin.Unit!)!"],["f(x(binary.Builder<'T>!,binary.Builder<'T>?);;kotlin.Unit!)!"],3782,"The published platform bounds, nested projections or Kotlin/Java mapped type differ from FIR; preserve the actual flexible lower and upper bounds through member substitution and contextual conversion."],
+["3:60-76","x",["f(x(binary.Builder<x('T,'T?)>!,binary.Builder<x('T,'T?)>?);;kotlin.Unit!)!"],["f(x(binary.Builder<'T>!,binary.Builder<'T>?);;kotlin.Unit!)!"],3782,"The published platform bounds, nested projections or Kotlin/Java mapped type differ from FIR; preserve the actual flexible lower and upper bounds through member substitution and contextual conversion."],
+["3:62-74","s",["f(;x('T,'T?);kotlin.Unit!)"],["f(;'T;kotlin.Unit!)"],3782,"The published platform bounds, nested projections or Kotlin/Java mapped type differ from FIR; preserve the actual flexible lower and upper bounds through member substitution and contextual conversion."],
+["3:69-73","x",["x('T,'T?)"],["'T"],3782,"The published platform bounds, nested projections or Kotlin/Java mapped type differ from FIR; preserve the actual flexible lower and upper bounds through member substitution and contextual conversion."]
+]
+}

@@ -1,0 +1,39 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.0.0"},
+"source_hash":"e9ab3736168ba93e",
+"files":["InvisibleSetter_update_before_compiler_2_0_10.kt"],
+"records":[
+["7:22-23","e","kotlin.Int!"],
+["7:22-23","x","kotlin.Int!"],
+["9:24-26","e","kotlin.String!"],
+["9:24-26","x","kotlin.String!"],
+["13:5-11","d","kotlin.Unit!"],
+["13:30-18:2","e","kotlin.Unit!"],
+["14:5-12","e","Counter!"],
+["14:5-18","e","kotlin.Int!"],
+["14:22-23","e","kotlin.Int!"],
+["14:22-23","x","kotlin.Int!"],
+["15:5-12","e","Counter!"],
+["15:18-20","e","kotlin.Int!"],
+["15:18-20","s","f(;;kotlin.Int!)"],
+["15:18-20","x","kotlin.Int!"],
+["16:5-7","e","kotlin.Int!"],
+["16:5-7","s","f(;;kotlin.Int!)"],
+["16:5-7","x","kotlin.Int!"],
+["16:7-14","e","Counter!"],
+["17:5-12","e","Counter!"],
+["17:5-17","e","kotlin.String!"],
+["17:21-24","e","kotlin.String!"],
+["17:21-24","x","kotlin.Any?"]
+],
+"known_differences":[
+["13:30-18:2","e",["kotlin.Unit!"],["kotlin.String!"],3784,"The attributed result or source role of a statement/lowered control-flow expression differs; retain the real Unit/bottom/value observation according to its source construct."],
+["14:5-18","e",["kotlin.Int!"],[],3783,"One source attribution path omits this written value observation; provide its real source-range mapping from the corresponding attributed expression."],
+["14:22-23","x",["kotlin.Int!"],[],662,"Kotlin contextual target publication differs from FIR at this expression; the owning expected-type framing of assignments, operands, returns and blocks needs to supply the attributed target."],
+["15:18-20","x",["kotlin.Int!"],[],662,"Kotlin contextual target publication differs from FIR at this expression; the owning expected-type framing of assignments, operands, returns and blocks needs to supply the attributed target."],
+["16:5-7","x",["kotlin.Int!"],[],662,"Kotlin contextual target publication differs from FIR at this expression; the owning expected-type framing of assignments, operands, returns and blocks needs to supply the attributed target."],
+["17:5-17","e",["kotlin.String!"],[],3783,"One source attribution path omits this written value observation; provide its real source-range mapping from the corresponding attributed expression."],
+["17:21-24","x",["kotlin.Any?"],[],662,"Kotlin contextual target publication differs from FIR at this expression; the owning expected-type framing of assignments, operands, returns and blocks needs to supply the attributed target."]
+]
+}

@@ -1,0 +1,10 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"c8cb7ecf00d82a8f",
+"files":["NullableTypeMultiple_redundant-nullable-triple.kt"],
+"records":[
+["3:5-6","d","kotlin.Unit!"],
+["3:21-23","e","kotlin.Unit!"]
+]
+}

@@ -1,0 +1,12 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"517e8c5022ab011f",
+"files":["TypeMismatch_intersection_bound_covariant_return_negative.java"],
+"records":[
+["4:113-114","e","'T"],
+["4:113-118","e","java.lang.String"],
+["4:113-118","s","f(;;java.lang.String)"],
+["4:113-118","x","java.lang.String"]
+]
+}

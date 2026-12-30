@@ -1,0 +1,17 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"94e81016d095588f",
+"files":["TryWithoutCatchFinally_syntax_error_in_body.java"],
+"records":[
+["6:23-24","e",":int"],
+["6:23-27","e",":error"],
+["6:23-27","x",":int"]
+],
+"known_differences":[
+["6:23-26","e",[],[":error"],3780,"The same attributed type occurs at a neighboring overlapping source range; javac and Vlie associate its written expression with different boundaries."],
+["6:23-26","x",[],[":int"],3780,"The same attributed type occurs at a neighboring overlapping source range; javac and Vlie associate its written expression with different boundaries."],
+["6:23-27","e",[":error"],[],3780,"The same attributed type occurs at a neighboring overlapping source range; javac and Vlie associate its written expression with different boundaries."],
+["6:23-27","x",[":int"],[],3780,"The same attributed type occurs at a neighboring overlapping source range; javac and Vlie associate its written expression with different boundaries."]
+]
+}

@@ -1,0 +1,38 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"9376d844a472f7bf",
+"files":["OpenDelegatedPropertyReadIntoItsLoopVariableIsClean.kt"],
+"records":[
+["14:57-70","e","kotlin.Unit!"],
+["14:83-87","e","JdbcApi!"],
+["14:83-87","x","JdbcApi!"],
+["18:15-26:10","e",":bottom"],
+["19:17-22","d","kotlin.Int!"],
+["19:25-26","e","kotlin.Int!"],
+["20:17-24","d","JdbcTransaction?"],
+["20:27-32","e","JdbcTransaction?"],
+["21:20-27","e","JdbcTransaction?"],
+["21:20-34","e","JdbcTransaction?"],
+["21:20-42","e","kotlin.Boolean!"],
+["21:38-42","e",":bottom?"],
+["21:44-24:14","e","kotlin.Unit!"],
+["22:22-24","e","kotlin.Int!"],
+["22:22-24","s","f(;;kotlin.Int!)"],
+["22:22-24","x","kotlin.Int!"],
+["23:17-24","e","JdbcTransaction?"],
+["23:27-34","e","JdbcTransaction!"],
+["23:27-40","e","JdbcTransaction?"],
+["23:27-40","x","JdbcTransaction?"],
+["25:13-38","e",":bottom"],
+["25:20-38","e","kotlin.String!"],
+["25:20-38","x","kotlin.String!"],
+["25:21-31","e","kotlin.String!"],
+["25:32-37","e","kotlin.Int!"]
+],
+"known_differences":[
+["22:22-24","x",["kotlin.Int!"],[],662,"Kotlin contextual target publication differs from FIR at this expression; the owning expected-type framing of assignments, operands, returns and blocks needs to supply the attributed target."],
+["25:20-38","x",["kotlin.String!"],[],662,"Kotlin contextual target publication differs from FIR at this expression; the owning expected-type framing of assignments, operands, returns and blocks needs to supply the attributed target."],
+["25:21-31","e",["kotlin.String!"],[],3783,"One source attribution path omits this written value observation; provide its real source-range mapping from the corresponding attributed expression."]
+]
+}

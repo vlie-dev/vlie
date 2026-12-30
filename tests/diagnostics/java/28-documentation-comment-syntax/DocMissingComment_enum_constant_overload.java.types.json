@@ -1,0 +1,17 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"397ff6d882a8a62a",
+"files":["DocMissingComment_enum_constant_overload.java"],
+"records":[
+["7:10-13:6","e","a(Mode)"],
+["7:10-13:6","s","f(;;:void)"],
+["7:10-13:6","x","Mode"]
+],
+"known_differences":[
+["7:5-9","e",[],["a(Mode)"],3801,"The compiler and HIR associate a specialized enum constant’s implicit anonymous creation with different written parts of its declaration."],
+["7:10-13:6","e",["a(Mode)"],[],3799,"A written anonymous-class creation or its body association is attributed only on one side; reconcile the actual anonymous type identity and source site."],
+["7:10-13:6","s",["f(;;:void)"],[],3781,"The invocation-selection facts do not contain the attributed executable signature at this written call site."],
+["7:10-13:6","x",["Mode"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."]
+]
+}

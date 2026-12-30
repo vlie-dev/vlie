@@ -1,0 +1,11 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"4a235bd4eae0e178",
+"files":["UnexpectedInExpression_binary_operator_at_start.java"],
+"records":[
+["2:21-25","e",":error"],
+["2:21-25","x",":int"],
+["2:24-25","e",":int"]
+]
+}

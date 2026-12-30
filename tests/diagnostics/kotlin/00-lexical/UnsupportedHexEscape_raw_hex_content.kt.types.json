@@ -1,0 +1,10 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"f203b7b5e28726bc",
+"files":["UnsupportedHexEscape_raw_hex_content.kt"],
+"records":[
+["4:5-6","d","kotlin.String!"],
+["4:9-19","e","kotlin.String!"]
+]
+}

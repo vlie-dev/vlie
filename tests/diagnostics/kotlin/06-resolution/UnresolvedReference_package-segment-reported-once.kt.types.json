@@ -1,0 +1,17 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"5edf822a6422e37c",
+"files":["UnresolvedReference_package-segment-reported-once.kt"],
+"records":[
+["2:5-12","d","kotlin.Unit!"],
+["2:15-7:2","e",":error"],
+["3:5-18","e",":error"],
+["5:5-18","e",":error"],
+["5:5-23","e",":error"]
+],
+"known_differences":[
+["3:5-11","e",[],[":error"],3790,"The erroneous or partially resolved value has a different recovery observation; preserve real value attribution and distinguish it from non-value qualifiers."],
+["5:5-11","e",[],[":error"],3790,"The erroneous or partially resolved value has a different recovery observation; preserve real value attribution and distinguish it from non-value qualifiers."]
+]
+}

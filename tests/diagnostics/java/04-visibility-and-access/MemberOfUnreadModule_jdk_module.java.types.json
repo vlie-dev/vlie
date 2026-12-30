@@ -1,0 +1,17 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"a8e8b344f0eb8108",
+"files":["apib/api2/Api.java","impl/impl/Impl.java"],
+"records":[
+[0,"5:16-20","e",":bottom?"],
+[0,"5:16-20","x","java.sql.Connection"],
+[1,"5:9-30","e","java.sql.Connection"],
+[1,"5:9-30","s","f(;;java.sql.Connection)"],
+[1,"5:9-38","e",":void"],
+[1,"5:9-38","s","f(;;:void)"]
+],
+"known_differences":[
+[1,"5:9-13","e",[],[":error"],3779,"Vlie retains an error-bearing recovery type or observation while javac’s attributed value or absence differs."]
+]
+}

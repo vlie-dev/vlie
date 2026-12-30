@@ -1,0 +1,43 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"e9c9374aec71f09b",
+"files":["AccessToMemberFromSerializableLambda_intersection_cast.java"],
+"records":[
+["7:39-41","e","java.lang.String"],
+["7:39-41","x","java.lang.String"],
+["8:32-33","e",":int"],
+["8:32-33","x",":int"],
+["10:16-58","e","i(java.io.Serializable,java.lang.Runnable)"],
+["10:16-58","x","java.lang.Runnable"],
+["10:42-58","e","i(java.io.Serializable,java.lang.Runnable)"],
+["10:42-58","s","f(;;:void)"],
+["10:48-56","e",":int"],
+["10:48-58","e",":int"],
+["10:48-58","x",":void"],
+["14:16-65","e","i(java.io.Serializable,java.lang.Runnable)"],
+["14:16-65","x","java.lang.Object"],
+["14:42-65","e","i(java.io.Serializable,java.lang.Runnable)"],
+["14:42-65","s","f(;;:void)"],
+["14:48-65","e",":void"],
+["14:48-65","s","f(;:int,:int;:void)"],
+["14:48-65","x",":void"],
+["14:60-61","e",":int"],
+["14:60-61","x",":int"],
+["14:63-64","e",":int"],
+["14:63-64","x",":int"],
+["18:16-43","e","java.lang.Runnable"],
+["18:16-43","x","java.lang.Object"],
+["18:27-43","e","java.lang.Runnable"],
+["18:27-43","s","f(;;:void)"],
+["18:33-41","e",":int"],
+["18:33-43","e",":int"],
+["18:33-43","x",":void"]
+],
+"known_differences":[
+["10:42-58","e",["i(java.io.Serializable,java.lang.Runnable)"],["f(;;:int)"],3775,"The Java functional expression publishes a natural function type, an ungrounded wildcard target, or a differently adapted descriptor instead of javac’s ground target attribution."],
+["14:42-65","e",["i(java.io.Serializable,java.lang.Runnable)"],["f(;;:void)"],3775,"The Java functional expression publishes a natural function type, an ungrounded wildcard target, or a differently adapted descriptor instead of javac’s ground target attribution."],
+["18:27-43","e",["java.lang.Runnable"],["f(;;:int)"],3775,"The Java functional expression publishes a natural function type, an ungrounded wildcard target, or a differently adapted descriptor instead of javac’s ground target attribution."],
+["18:27-43","x",[],["java.lang.Runnable"],3775,"The Java functional expression publishes a natural function type, an ungrounded wildcard target, or a differently adapted descriptor instead of javac’s ground target attribution."]
+]
+}

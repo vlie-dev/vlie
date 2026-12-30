@@ -1,0 +1,11 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"e202ae0a1cb83560",
+"files":["RecursionInInline_unknown-callee.kt"],
+"records":[
+["3:12-13","d","kotlin.Unit!"],
+["3:16-4:2","e",":error"],
+["3:18-27","e",":error"]
+]
+}

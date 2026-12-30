@@ -1,0 +1,17 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"3190074e7dffd93e",
+"files":["NoInformationForTypeParameter_infer-literals.kt"],
+"records":[
+["4:5-15","d","kotlin.Int!"],
+["4:20-22","e","kotlin.Int!"],
+["5:5-16","d","kotlin.Boolean!"],
+["5:21-25","e","kotlin.Boolean!"],
+["6:5-16","d","kotlin.Char!"],
+["6:21-24","e","kotlin.Char!"],
+["7:5-18","d","kotlin.String!"],
+["7:23-30","e","kotlin.String!"],
+["8:25-27","e","kotlin.Unit!"]
+]
+}

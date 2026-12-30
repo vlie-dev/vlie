@@ -1,0 +1,10 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"a94b890227230e5b",
+"files":["DuplicateDefaultLabel_second_default_release_17.java"],
+"records":[
+["4:34-37","e",":int"],
+["4:35-36","e",":int"]
+]
+}

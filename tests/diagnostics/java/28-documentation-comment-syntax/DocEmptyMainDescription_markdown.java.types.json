@@ -1,0 +1,10 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"b4f88db496820128",
+"files":["DocEmptyMainDescription_markdown.java"],
+"records":[
+["8:13-14","e",":int"],
+["8:13-14","x",":int"]
+]
+}

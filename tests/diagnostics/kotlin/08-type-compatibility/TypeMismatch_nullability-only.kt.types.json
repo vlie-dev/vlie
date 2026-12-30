@@ -1,0 +1,17 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"593a50000d8d816f",
+"files":["TypeMismatch_nullability-only.kt"],
+"records":[
+["3:27-31","e",":bottom?"],
+["3:27-31","x","kotlin.String?"],
+["4:5-8","d","kotlin.Unit!"],
+["4:11-7:2","e","kotlin.Unit!"],
+["5:24-34","e","kotlin.String?"],
+["5:24-34","s","f(;;kotlin.String?)"],
+["5:24-34","x","kotlin.String!"],
+["6:25-29","e",":bottom?"],
+["6:25-29","x","kotlin.String!"]
+]
+}

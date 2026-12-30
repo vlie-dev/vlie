@@ -1,0 +1,14 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"89f9ca55efdaaf10",
+"files":["NullableTypeMultiple_redundant-nullable-suspend-receiver.kt"],
+"records":[
+["3:5-6","d","kotlin.Unit!"],
+["3:39-41","e","kotlin.Unit!"],
+["5:5-6","d","kotlin.Unit!"],
+["5:38-40","e","kotlin.Unit!"],
+["6:5-6","d","kotlin.Unit!"],
+["6:44-46","e","kotlin.Unit!"]
+]
+}

@@ -1,0 +1,15 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"26f2f2fa32bb944d",
+"files":["TypeMismatch_unbounded_wildcard_outside_a_bounded_wildcard.java"],
+"records":[
+["6:50-55","e",":error"],
+["6:50-55","x","java.lang.Iterable<+java.lang.Iterable<*>>"],
+["8:47-52","e","java.util.List<c(,java.lang.Object)>"],
+["8:47-52","x","java.lang.Iterable<+java.lang.Object>"]
+],
+"known_differences":[
+["6:50-55","e",[":error"],["java.util.List<c(,java.lang.Object)>"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."]
+]
+}

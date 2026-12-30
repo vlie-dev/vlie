@@ -1,0 +1,15 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"cd3f3dc4866a60db",
+"files":["UnsafeImplicitInvokeCall_recovery.kt"],
+"records":[
+["3:33-36","e","kotlin.Int!"],
+["3:33-36","s","f(;;kotlin.Int!)"],
+["3:33-36","x","kotlin.Int!"],
+["6:5-25","d","kotlin.Unit!"],
+["6:28-8:2","e","kotlin.Unit!"],
+["7:22-28","e","kotlin.String!"],
+["7:22-28","x","kotlin.Int!"]
+]
+}

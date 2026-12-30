@@ -1,0 +1,10 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"893740a3c1310841",
+"files":["m/m/api/A.java"],
+"records":[
+["9:58-62","e",":bottom?"],
+["9:58-62","x","java.util.Map<m.internal.Box<java.util.List<m.internal.I>>,-m.internal.I[]>"]
+]
+}

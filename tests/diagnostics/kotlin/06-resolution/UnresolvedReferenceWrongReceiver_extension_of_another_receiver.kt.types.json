@@ -1,0 +1,21 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"23a0e2974b371d6b",
+"files":["p/Sheet.kt","p/Use.kt"],
+"records":[
+[0,"6:38-42","e","kotlin.String!"],
+[0,"6:38-49","e","kotlin.Int!"],
+[0,"6:38-49","x","kotlin.Int!"],
+[1,"4:30-35","e","p.Sheet!"],
+[1,"4:30-47","e","kotlin.Int!"],
+[1,"4:30-47","s","f(p.Rule!;kotlin.String!;kotlin.Int!)"],
+[1,"4:30-47","x","kotlin.Int!"],
+[1,"4:43-46","e","kotlin.String!"],
+[1,"4:43-46","x","kotlin.String!"]
+],
+"known_differences":[
+[1,"4:30-47","s",["f(p.Rule!;kotlin.String!;kotlin.Int!)"],[],3785,"The selected invocation signature is present on only one side at the written call; preserve the selected member and its complete substituted signature in lowering facts."],
+[1,"4:43-46","x",["kotlin.String!"],[],662,"Kotlin contextual target publication differs from FIR at this expression; the owning expected-type framing of assignments, operands, returns and blocks needs to supply the attributed target."]
+]
+}

@@ -1,0 +1,10 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"80169b2177c5e6bb",
+"files":["ExpectedHexDigit_punctuation_after_hex_prefix.java"],
+"records":[
+["2:19-21","e",":int"],
+["2:19-21","x",":int"]
+]
+}

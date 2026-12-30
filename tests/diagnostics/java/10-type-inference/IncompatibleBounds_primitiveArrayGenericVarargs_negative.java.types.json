@@ -1,0 +1,14 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"1c004b25601128c4",
+"files":["IncompatibleBounds_primitiveArrayGenericVarargs_negative.java"],
+"records":[
+["8:16-34","e","java.util.List<:byte[]>"],
+["8:16-34","t","t(:byte[])"],
+["8:16-34","s","f(;:byte[][];java.util.List<:byte[]>)"],
+["8:16-34","x","java.util.List<:byte[]>"],
+["8:30-33","e",":byte[]"],
+["8:30-33","x",":byte[]"]
+]
+}

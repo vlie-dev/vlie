@@ -1,0 +1,19 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"9730d07b8a6f12d5",
+"files":["RedundantDiamondArguments.java"],
+"records":[
+["7:27-46","e","Lists<java.lang.String>"],
+["7:27-46","t","t(java.lang.String)"],
+["7:27-46","s","f(;;:void)"],
+["7:27-46","x","Lists<java.lang.String>"],
+["11:36-60","e","java.util.ArrayList<java.lang.Integer>"],
+["11:36-60","t","t(java.lang.Integer)"],
+["11:36-60","s","f(;;:void)"],
+["11:36-60","x","java.util.ArrayList<java.lang.Integer>"]
+],
+"known_differences":[
+["7:27-46","s",["f(;;:void)"],[],3773,"The selected constructor signature is not published at the same written invocation site; default, delegated, qualified and anonymous constructors use special selection paths."]
+]
+}

@@ -1,0 +1,24 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"ba593391d7007ba7",
+"files":["AbstractMethodNotImplemented_qualified_anonymous_class.java"],
+"records":[
+["10:38-43","e","Outer<java.lang.String>"],
+["10:38-12:10","e","a(Outer.Task{Outer<java.lang.String>})"],
+["10:38-12:10","s","f(;Outer<java.lang.String>;:void)"],
+["10:38-12:10","x","Outer.Task{Outer<java.lang.String>}"],
+["13:35-40","e","Outer<java.lang.String>"],
+["13:35-18:10","e","a(Outer.Task{Outer<java.lang.String>})"],
+["13:35-18:10","s","f(;Outer<java.lang.String>;:void)"],
+["13:35-18:10","x","Outer.Task{Outer<java.lang.String>}"],
+["16:24-30","e","java.lang.String"],
+["16:24-30","x","java.lang.String"]
+],
+"known_differences":[
+["10:38-12:10","e",["a(Outer.Task{Outer<java.lang.String>})"],["Outer.Task{Outer<java.lang.String>}"],3799,"Local/anonymous type identity or the attributed base type differs in the structural representation."],
+["10:38-12:10","s",["f(;Outer<java.lang.String>;:void)"],[],3773,"The selected constructor signature is not published at the same written invocation site; default, delegated, qualified and anonymous constructors use special selection paths."],
+["13:35-18:10","e",["a(Outer.Task{Outer<java.lang.String>})"],["Outer.Task{Outer<java.lang.String>}"],3799,"Local/anonymous type identity or the attributed base type differs in the structural representation."],
+["13:35-18:10","s",["f(;Outer<java.lang.String>;:void)"],[],3773,"The selected constructor signature is not published at the same written invocation site; default, delegated, qualified and anonymous constructors use special selection paths."]
+]
+}

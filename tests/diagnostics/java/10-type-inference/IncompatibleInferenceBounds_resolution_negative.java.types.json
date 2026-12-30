@@ -1,0 +1,32 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"9a8a9c4ac9aa6ccd",
+"files":["IncompatibleInferenceBounds_resolution_negative.java"],
+"records":[
+["9:34-38","e",":bottom?"],
+["9:34-38","x","'X"],
+["10:86-90","e",":bottom?"],
+["10:86-90","x","'Y"],
+["13:17-23","e","java.lang.Object"],
+["13:17-23","t","t(java.lang.Object)"],
+["13:17-23","s","f(;;java.lang.Object)"],
+["13:17-34","e",":int"],
+["13:17-34","s","f(;;:int)"],
+["13:17-34","x",":int"],
+["14:21-30","e","java.lang.Integer"],
+["14:21-30","t","t(java.lang.Integer)"],
+["14:21-30","s","f(;java.util.List<+java.lang.Integer>;java.lang.Integer)"],
+["14:21-30","x","java.lang.Integer"],
+["14:27-29","e","java.util.List<java.lang.Integer>"],
+["14:27-29","x","java.util.List<+java.lang.Integer>"],
+["15:26-32","e","java.io.Serializable"],
+["15:26-32","t","t(java.io.Serializable)"],
+["15:26-32","s","f(;;java.io.Serializable)"],
+["15:26-32","x","java.io.Serializable"]
+],
+"known_differences":[
+["13:17-23","s",["f(;;java.lang.Object)"],["f(;;'X)"],3777,"Capture conversion, wildcard projection or generic substitution leaves a different attributed structural type or retained solved type-argument vector."],
+["15:26-32","s",["f(;;java.io.Serializable)"],["f(;;'X)"],3777,"Capture conversion, wildcard projection or generic substitution leaves a different attributed structural type or retained solved type-argument vector."]
+]
+}

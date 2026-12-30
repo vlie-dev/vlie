@@ -1,0 +1,26 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"7e3ec802baa23139",
+"files":["DiamondInferenceFailure_anonymous_poly_conditional_intersection.java"],
+"records":[
+["10:9-37","e","a(AnonymousConditional.Box<i(java.io.Serializable,java.lang.Comparable<+i(java.io.Serializable,java.lang.Comparable<*>,java.lang.constant.Constable,java.lang.constant.ConstantDesc)>,java.lang.constant.Constable,java.lang.constant.ConstantDesc)>)"],
+["10:9-37","t","t(i(java.io.Serializable,java.lang.Comparable<+i(java.io.Serializable,java.lang.Comparable<*>,java.lang.constant.Constable,java.lang.constant.ConstantDesc)>,java.lang.constant.Constable,java.lang.constant.ConstantDesc))"],
+["10:9-37","s","f(;i(java.io.Serializable,java.lang.Comparable<+i(java.io.Serializable,java.lang.Comparable<*>,java.lang.constant.Constable,java.lang.constant.ConstantDesc)>,java.lang.constant.Constable,java.lang.constant.ConstantDesc);:void)"],
+["10:19-23","e",":boolean"],
+["10:19-23","x",":boolean"],
+["10:19-33","e","i(java.io.Serializable,java.lang.Comparable<+i(java.io.Serializable,java.lang.Comparable<*>,java.lang.constant.Constable,java.lang.constant.ConstantDesc)>,java.lang.constant.Constable,java.lang.constant.ConstantDesc)"],
+["10:19-33","x","i(java.io.Serializable,java.lang.Comparable<+i(java.io.Serializable,java.lang.Comparable<*>,java.lang.constant.Constable,java.lang.constant.ConstantDesc)>,java.lang.constant.Constable,java.lang.constant.ConstantDesc)"],
+["10:26-27","e",":int"],
+["10:26-27","x","i(java.io.Serializable,java.lang.Comparable<+i(java.io.Serializable,java.lang.Comparable<*>,java.lang.constant.Constable,java.lang.constant.ConstantDesc)>,java.lang.constant.Constable,java.lang.constant.ConstantDesc)"],
+["10:30-33","e","java.lang.String"],
+["10:30-33","x","i(java.io.Serializable,java.lang.Comparable<+i(java.io.Serializable,java.lang.Comparable<*>,java.lang.constant.Constable,java.lang.constant.ConstantDesc)>,java.lang.constant.Constable,java.lang.constant.ConstantDesc)"]
+],
+"known_differences":[
+["10:9-37","e",["a(AnonymousConditional.Box<i(java.io.Serializable,java.lang.Comparable<+i(java.io.Serializable,java.lang.Comparable<*>,java.lang.constant.Constable,java.lang.constant.ConstantDesc)>,java.lang.constant.Constable,java.lang.constant.ConstantDesc)>)"],["a(AnonymousConditional.Box<:error>)"],3779,"Vlie retains an error-bearing recovery type or observation while javac’s attributed value or absence differs."],
+["10:9-37","t",["t(i(java.io.Serializable,java.lang.Comparable<+i(java.io.Serializable,java.lang.Comparable<*>,java.lang.constant.Constable,java.lang.constant.ConstantDesc)>,java.lang.constant.Constable,java.lang.constant.ConstantDesc))"],[],3777,"The attributed call’s class/method type-argument vector is retained on only one side at the written invocation site."],
+["10:9-37","s",["f(;i(java.io.Serializable,java.lang.Comparable<+i(java.io.Serializable,java.lang.Comparable<*>,java.lang.constant.Constable,java.lang.constant.ConstantDesc)>,java.lang.constant.Constable,java.lang.constant.ConstantDesc);:void)"],["f(;:error;:void)"],3779,"Vlie retains an error-bearing recovery type or observation while javac’s attributed value or absence differs."],
+["10:19-23","x",[":boolean"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."],
+["10:19-33","x",["i(java.io.Serializable,java.lang.Comparable<+i(java.io.Serializable,java.lang.Comparable<*>,java.lang.constant.Constable,java.lang.constant.ConstantDesc)>,java.lang.constant.Constable,java.lang.constant.ConstantDesc)"],["'T"],3777,"Capture conversion, wildcard projection or generic substitution leaves a different attributed structural type or retained solved type-argument vector."]
+]
+}

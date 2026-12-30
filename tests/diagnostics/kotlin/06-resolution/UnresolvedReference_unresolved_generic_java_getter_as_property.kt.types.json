@@ -1,0 +1,13 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1","kotlinc":"2.5.0"},
+"source_hash":"174970089f96da7e",
+"files":["j/JBase.java","k/K.kt"],
+"records":[
+[0,"3:40-44","e",":bottom?"],
+[0,"3:40-44","x","'T"],
+[1,"6:28-29","e","j.JBase!"],
+[1,"6:28-37","e",":error"],
+[1,"6:28-37","x","kotlin.String?"]
+]
+}

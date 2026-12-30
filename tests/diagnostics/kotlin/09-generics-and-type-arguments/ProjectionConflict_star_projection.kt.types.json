@@ -1,0 +1,14 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"5c51a1ef9dd79cd7",
+"files":["ProjectionConflict_star_projection.kt"],
+"records":[
+["6:5-16","d","kotlin.Unit!"],
+["6:32-34","e","kotlin.Unit!"],
+["7:5-14","d","kotlin.Unit!"],
+["7:36-38","e","kotlin.Unit!"],
+["8:5-10","d","kotlin.Unit!"],
+["8:41-43","e","kotlin.Unit!"]
+]
+}

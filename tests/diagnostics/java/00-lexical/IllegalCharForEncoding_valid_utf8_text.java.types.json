@@ -1,0 +1,10 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"6f8d93331c117395",
+"files":["IllegalCharForEncoding_valid_utf8_text.java"],
+"records":[
+["5:16-27","e","java.lang.String"],
+["5:16-27","x","java.lang.String"]
+]
+}

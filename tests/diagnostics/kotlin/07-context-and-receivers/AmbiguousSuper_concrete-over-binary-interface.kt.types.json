@@ -1,0 +1,16 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"eeee6b552372f5ec",
+"files":["AmbiguousSuper_concrete-over-binary-interface.kt"],
+"records":[
+["6:28-33","d","kotlin.Unit!"],
+["6:36-38","e","kotlin.Unit!"],
+["7:11-17","e","kotlin.Unit!"],
+["8:18-23","d","kotlin.Unit!"],
+["8:26-43","e","kotlin.Unit!"],
+["8:28-33","e","Base!"],
+["8:28-41","e","kotlin.Unit!"],
+["8:28-41","s","f(;;kotlin.Unit!)"]
+]
+}

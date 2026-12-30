@@ -1,0 +1,29 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"5bb5e63be95f21dd",
+"files":["ConstructorCallNotAllowedHere_explicit_type_arguments_negative.java"],
+"records":[
+["8:17-34","e",":void"],
+["8:17-34","t","t(java.lang.String)"],
+["8:17-34","s","f(;java.lang.String;:void)"],
+["8:30-33","e","java.lang.String"],
+["8:30-33","x","java.lang.String"],
+["14:17-35","e",":void"],
+["14:17-35","t","t(java.lang.String)"],
+["14:17-35","s","f(;java.lang.String;:void)"],
+["14:31-34","e","java.lang.String"],
+["14:31-34","x","java.lang.String"],
+["17:31-32","e","Generic"],
+["17:31-51","e",":void"],
+["17:31-51","t","t(java.lang.String)"],
+["17:31-51","s","f(;java.lang.String;:void)"],
+["17:47-50","e","java.lang.String"],
+["17:47-50","x","java.lang.String"]
+],
+"known_differences":[
+["8:17-34","t",["t(java.lang.String)"],["t(java.lang.Object)"],3777,"Capture conversion, wildcard projection or generic substitution leaves a different attributed structural type or retained solved type-argument vector."],
+["14:17-35","t",["t(java.lang.String)"],["t(java.lang.Object)"],3777,"Capture conversion, wildcard projection or generic substitution leaves a different attributed structural type or retained solved type-argument vector."],
+["17:31-51","t",["t(java.lang.String)"],["t(java.lang.Object)"],3777,"Capture conversion, wildcard projection or generic substitution leaves a different attributed structural type or retained solved type-argument vector."]
+]
+}

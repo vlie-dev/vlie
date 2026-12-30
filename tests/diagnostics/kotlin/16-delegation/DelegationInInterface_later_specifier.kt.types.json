@@ -1,0 +1,12 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"79e8673060845d5d",
+"files":["DelegationInInterface_later_specifier.kt"],
+"records":[
+["4:9-10","d","kotlin.Unit!"],
+["8:9-10","d","kotlin.Unit!"],
+["11:23-24","e",":error"],
+["11:23-24","x","B!"]
+]
+}

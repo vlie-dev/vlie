@@ -1,0 +1,13 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"9333858728db66d6",
+"files":["UnclosedAccessorContract.kt"],
+"records":[
+["3:35-5:6","e",":bottom"],
+["4:9-17","e",":bottom"],
+["4:16-17","e","kotlin.Int!"],
+["7:18-19","e","kotlin.Int!"],
+["7:18-19","x","kotlin.Int!"]
+]
+}

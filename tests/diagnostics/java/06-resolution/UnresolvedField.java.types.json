@@ -1,0 +1,11 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"78a08a440901717b",
+"files":["UnresolvedField.java"],
+"records":[
+["3:31-32","e","A"],
+["3:31-40","e",":error"],
+["3:31-40","x",":int"]
+]
+}

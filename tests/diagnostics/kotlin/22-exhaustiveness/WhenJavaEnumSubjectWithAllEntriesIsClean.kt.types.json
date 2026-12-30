@@ -1,0 +1,21 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1","kotlinc":"2.5.0"},
+"source_hash":"fe50df01a3ed8ae9",
+"files":["JavaEnum.java","test.kt"],
+"records":[
+[0,"5:36-42","e","JavaEnum"],
+[0,"5:36-42","x","JavaEnum"],
+[1,"1:5-9","d","kotlin.Int!"],
+[1,"1:29-4:2","e","kotlin.Int!"],
+[1,"1:35-40","e","JavaEnum!"],
+[1,"2:5-19","e","JavaEnum!"],
+[1,"2:23-24","e","kotlin.Int!"],
+[1,"3:5-20","e","JavaEnum!"],
+[1,"3:24-25","e","kotlin.Int!"]
+],
+"known_differences":[
+[0,"2:5-10","e",[],["JavaEnum"],3801,"Vlie’s enum initializer lowers an implicit synthetic creation at the constant name; javac has no written expression there or associates the actual creation elsewhere."],
+[0,"3:5-11","e",[],["JavaEnum"],3801,"Vlie’s enum initializer lowers an implicit synthetic creation at the constant name; javac has no written expression there or associates the actual creation elsewhere."]
+]
+}

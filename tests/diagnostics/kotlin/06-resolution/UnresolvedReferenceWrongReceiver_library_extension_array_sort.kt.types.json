@@ -1,0 +1,22 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"4b10bbd51a0663e5",
+"files":["UnresolvedReferenceWrongReceiver_library_extension_array_sort.kt"],
+"records":[
+["4:24-37","e","kotlin.Array<kotlin.Int!>!"],
+["4:24-37","t","t(kotlin.Int!)"],
+["4:24-37","s","f(;kotlin.Array<+kotlin.Int!>!;kotlin.Array<kotlin.Int!>!)"],
+["4:24-44","e","kotlin.Unit!"],
+["4:24-44","t","t(kotlin.Int!)"],
+["4:24-44","s","f(kotlin.Array<+kotlin.Int!>!;;kotlin.Unit!)"],
+["4:24-44","x","kotlin.Unit!"],
+["4:32-33","e","kotlin.Int!"],
+["4:32-33","x","kotlin.Int!"],
+["4:35-36","e","kotlin.Int!"],
+["4:35-36","x","kotlin.Int!"]
+],
+"known_differences":[
+["4:24-37","s",["f(;kotlin.Array<+kotlin.Int!>!;kotlin.Array<kotlin.Int!>!)"],["f(;x(kotlin.Array<kotlin.Int!>!,kotlin.Array<kotlin.Int!>?);kotlin.Array<kotlin.Int!>!)"],3782,"The published platform bounds, nested projections or Kotlin/Java mapped type differ from FIR; preserve the actual flexible lower and upper bounds through member substitution and contextual conversion."]
+]
+}

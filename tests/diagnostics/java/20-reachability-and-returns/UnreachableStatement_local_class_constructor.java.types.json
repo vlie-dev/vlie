@@ -1,0 +1,20 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"2d1cfad0addfd62f",
+"files":["UnreachableStatement_local_class_constructor.java"],
+"records":[
+["9:17-22","e",":int"],
+["9:17-26","e",":int"],
+["9:25-26","e",":int"],
+["9:25-26","x",":int"],
+["13:17-21","e","Local{Outer}"],
+["13:17-27","e",":int"],
+["13:17-35","e",":int"],
+["13:30-35","e",":int"],
+["13:30-35","x",":int"]
+],
+"known_differences":[
+["13:17-21","e",["Local{Outer}"],["Local"],3799,"Both structural type sets agree after excluding the differing lexical enclosing-instance type; preserve the attributed outer type and local declaration identity."]
+]
+}

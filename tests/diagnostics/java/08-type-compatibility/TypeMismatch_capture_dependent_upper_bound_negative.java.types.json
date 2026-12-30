@@ -1,0 +1,17 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"568706417242b85f",
+"files":["TypeMismatch_capture_dependent_upper_bound_negative.java"],
+"records":[
+["4:59-63","e",":bottom?"],
+["4:59-63","x","'X"],
+["4:108-109","e","C<*,*>"],
+["4:108-115","e","c(,c(,java.lang.String))"],
+["4:108-115","s","f(;;c(,c(,java.lang.String)))"],
+["4:108-115","x","java.lang.String"]
+],
+"known_differences":[
+["4:108-109","e",["C<*,*>"],["C<c(,c(,java.lang.String)),c(,java.lang.String)>"],3777,"Capture conversion, wildcard projection or generic substitution leaves a different attributed structural type or retained solved type-argument vector."]
+]
+}

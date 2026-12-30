@@ -1,0 +1,22 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"d42519bda120494f",
+"files":["ContextSensitiveResolutionAmbiguity_unknown_subject.kt"],
+"records":[
+["4:19-10:2","e",":bottom"],
+["5:9-10","d","kotlin.Int!"],
+["5:13-14","e","kotlin.Int!"],
+["6:5-9:6","e",":bottom"],
+["6:12-9:6","e","kotlin.Int!"],
+["6:12-9:6","x","kotlin.Int!"],
+["6:18-27","e",":error"],
+["7:9-10","e","kotlin.Int!"],
+["7:9-10","e",":error"],
+["7:14-15","e","kotlin.Int!"],
+["8:17-18","e","kotlin.Int!"]
+],
+"known_differences":[
+["7:9-10","e",["kotlin.Int!",":error"],["kotlin.Int!"],3796,"The tools retain distinct sets of contextual/when-source observations at this range; preserve each genuine attributed value and its role."]
+]
+}

@@ -1,0 +1,10 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"9cf25309727773d4",
+"files":["FieldAlreadyDefined_field_and_method_negative.java"],
+"records":[
+["7:25-29","e",":int"],
+["7:25-29","x",":int"]
+]
+}

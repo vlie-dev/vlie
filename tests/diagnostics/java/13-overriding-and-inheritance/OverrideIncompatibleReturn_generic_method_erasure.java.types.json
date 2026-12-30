@@ -1,0 +1,10 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"96f028b224695cab",
+"files":["OverrideIncompatibleReturn_generic_method_erasure.java"],
+"records":[
+["11:27-31","e",":bottom?"],
+["11:27-31","x","Other"]
+]
+}

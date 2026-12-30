@@ -1,0 +1,21 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"80a5144e7c140a7f",
+"files":["MixedSwitchStyles_after_failed_parse.java"],
+"records":[
+["7:16-19","e",":int"],
+["7:17-18","e",":int"],
+["7:27-28","e",":int"],
+["7:42-43","e",":int"],
+["9:17-18","e",":int"],
+["9:17-21","e",":error"],
+["9:17-21","x",":int"]
+],
+"known_differences":[
+["9:17-20","e",[],[":error"],3780,"The same attributed type occurs at a neighboring overlapping source range; javac and Vlie associate its written expression with different boundaries."],
+["9:17-20","x",[],[":int"],3780,"The same attributed type occurs at a neighboring overlapping source range; javac and Vlie associate its written expression with different boundaries."],
+["9:17-21","e",[":error"],[],3780,"The same attributed type occurs at a neighboring overlapping source range; javac and Vlie associate its written expression with different boundaries."],
+["9:17-21","x",[":int"],[],3780,"The same attributed type occurs at a neighboring overlapping source range; javac and Vlie associate its written expression with different boundaries."]
+]
+}

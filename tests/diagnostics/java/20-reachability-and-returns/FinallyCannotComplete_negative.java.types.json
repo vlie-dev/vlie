@@ -1,0 +1,15 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"a70cf00df9ad348b",
+"files":["FinallyCannotComplete_negative.java"],
+"records":[
+["8:20-21","e",":int"],
+["8:20-21","x",":int"],
+["10:13-23","e","java.io.PrintStream"],
+["10:13-39","e",":void"],
+["10:13-39","s","f(;java.lang.String;:void)"],
+["10:32-38","e","java.lang.String"],
+["10:32-38","x","java.lang.String"]
+]
+}

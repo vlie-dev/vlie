@@ -1,0 +1,16 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"3c3260e4820d2916",
+"files":["UnreachableCatch_negative.java"],
+"records":[
+["14:13-19","e",":void"],
+["14:13-19","s","f(;;:void)"],
+["20:13-19","e",":void"],
+["20:13-19","s","f(;;:void)"],
+["25:13-19","e",":void"],
+["25:13-19","s","f(;;:void)"],
+["31:13-19","e",":void"],
+["31:13-19","s","f(;;:void)"]
+]
+}

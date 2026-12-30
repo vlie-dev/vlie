@@ -1,0 +1,12 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"fdb94b5e0f68ac8a",
+"files":["Redeclaration_underscore_member_property.kt"],
+"records":[
+["5:9-10","d","kotlin.Int!"],
+["5:13-14","e","kotlin.Int!"],
+["7:9-10","d","kotlin.Int!"],
+["7:13-14","e","kotlin.Int!"]
+]
+}

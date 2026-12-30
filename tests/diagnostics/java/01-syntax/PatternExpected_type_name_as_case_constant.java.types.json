@@ -1,0 +1,10 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"f2cf0ee481161b3f",
+"files":["PatternExpected_type_name_as_case_constant.java"],
+"records":[
+["5:16-19","e","java.lang.Object"],
+["5:17-18","e","java.lang.Object"]
+]
+}

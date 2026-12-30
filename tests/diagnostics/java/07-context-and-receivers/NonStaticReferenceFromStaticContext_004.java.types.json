@@ -1,0 +1,14 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"20894ae560922530",
+"files":["NonStaticReferenceFromStaticContext_004.java"],
+"records":[
+["6:29-30","e",":int"],
+["6:29-30","x",":int"],
+["8:23-26","e",":void"],
+["8:23-26","s","f(;;:void)"],
+["11:35-42","e",":int"],
+["11:35-42","x",":int"]
+]
+}

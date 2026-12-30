@@ -1,0 +1,28 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"2599bc50a9399ed4",
+"files":["ExpectedExpr_reference_cast_without_operand.java"],
+"records":[
+["3:35-46","e","java.lang.String[]"],
+["3:35-46","x","java.lang.Object"],
+["4:44-52","e",":int[]"],
+["4:44-52","x","java.lang.Object"],
+["5:37-62","e","java.util.List<java.lang.String>"],
+["5:37-62","x","java.lang.Object"]
+],
+"known_differences":[
+["3:35-45","e",[],["java.lang.String[]"],3780,"The same attributed type occurs at a neighboring overlapping source range; javac and Vlie associate its written expression with different boundaries."],
+["3:35-45","x",[],["java.lang.Object"],3780,"The same attributed type occurs at a neighboring overlapping source range; javac and Vlie associate its written expression with different boundaries."],
+["3:35-46","e",["java.lang.String[]"],[],3780,"The same attributed type occurs at a neighboring overlapping source range; javac and Vlie associate its written expression with different boundaries."],
+["3:35-46","x",["java.lang.Object"],[],3780,"The same attributed type occurs at a neighboring overlapping source range; javac and Vlie associate its written expression with different boundaries."],
+["4:44-51","e",[],[":int[]"],3780,"The same attributed type occurs at a neighboring overlapping source range; javac and Vlie associate its written expression with different boundaries."],
+["4:44-51","x",[],["java.lang.Object"],3780,"The same attributed type occurs at a neighboring overlapping source range; javac and Vlie associate its written expression with different boundaries."],
+["4:44-52","e",[":int[]"],[],3780,"The same attributed type occurs at a neighboring overlapping source range; javac and Vlie associate its written expression with different boundaries."],
+["4:44-52","x",["java.lang.Object"],[],3780,"The same attributed type occurs at a neighboring overlapping source range; javac and Vlie associate its written expression with different boundaries."],
+["5:37-61","e",[],["java.util.List<java.lang.String>"],3780,"The same attributed type occurs at a neighboring overlapping source range; javac and Vlie associate its written expression with different boundaries."],
+["5:37-61","x",[],["java.lang.Object"],3780,"The same attributed type occurs at a neighboring overlapping source range; javac and Vlie associate its written expression with different boundaries."],
+["5:37-62","e",["java.util.List<java.lang.String>"],[],3780,"The same attributed type occurs at a neighboring overlapping source range; javac and Vlie associate its written expression with different boundaries."],
+["5:37-62","x",["java.lang.Object"],[],3780,"The same attributed type occurs at a neighboring overlapping source range; javac and Vlie associate its written expression with different boundaries."]
+]
+}

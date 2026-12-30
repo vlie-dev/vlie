@@ -1,0 +1,10 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"9ed1be25c434d2a2",
+"files":["InvalidUnicodeEscape_fifth_hex_digit_is_text_ordinary.java"],
+"records":[
+["4:22-31","e","java.lang.String"],
+["4:22-31","x","java.lang.String"]
+]
+}

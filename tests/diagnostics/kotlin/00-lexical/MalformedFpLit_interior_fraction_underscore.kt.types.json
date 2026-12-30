@@ -1,0 +1,14 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"cbf6ea1ce7022fc8",
+"files":["MalformedFpLit_interior_fraction_underscore.kt"],
+"records":[
+["5:5-13","d","kotlin.Double!"],
+["5:16-21","e","kotlin.Double!"],
+["6:5-12","d","kotlin.Double!"],
+["6:15-28","e","kotlin.Double!"],
+["7:5-15","d","kotlin.Float!"],
+["7:18-21","e","kotlin.Float!"]
+]
+}

@@ -1,0 +1,14 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"0fc3ec4f21a09052",
+"files":["FeatureBelowMinVersion_instanceof_inner_of_generic_class.java"],
+"records":[
+["8:20-21","e","java.lang.Object"],
+["8:20-45","e",":boolean"],
+["8:20-45","x",":boolean"],
+["14:20-21","e","java.lang.Object"],
+["14:20-43","e",":boolean"],
+["14:20-43","x",":boolean"]
+]
+}

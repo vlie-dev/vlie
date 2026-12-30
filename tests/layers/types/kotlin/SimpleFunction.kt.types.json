@@ -1,0 +1,16 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"707befcdf2526fa0",
+"files":["SimpleFunction.kt"],
+"records":[
+["1:30-3:2","e",":bottom"],
+["2:5-17","e",":bottom"],
+["2:12-13","e","kotlin.Int!"],
+["2:12-17","e","kotlin.Int!"],
+["2:12-17","s","f(;kotlin.Int!;kotlin.Int!)"],
+["2:12-17","x","kotlin.Int!"],
+["2:16-17","e","kotlin.Int!"],
+["2:16-17","x","kotlin.Int!"]
+]
+}

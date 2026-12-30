@@ -1,0 +1,14 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"c9dea991aabbb4fb",
+"files":["SyntheticNameConflict_review_ctor_ref.java"],
+"records":[
+["9:43-49","e","java.util.function.Supplier<java.lang.Object>"],
+["9:43-49","s","f(;;:void)"],
+["9:43-49","x","java.util.function.Supplier<java.lang.Object>"]
+],
+"known_differences":[
+["9:43-49","s",["f(;;:void)"],[],3774,"The selected Java method-reference member/adapted signature is not published as an invocation fact at its written site."]
+]
+}

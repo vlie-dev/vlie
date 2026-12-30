@@ -1,0 +1,12 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"4b13ff7d1329d5fd",
+"files":["UnreportedCheckedException_constructor.java"],
+"records":[
+["5:9-33","e","java.io.FileInputStream"],
+["5:9-33","s","f(;java.lang.String;:void)"],
+["5:29-32","e","java.lang.String"],
+["5:29-32","x","java.lang.String"]
+]
+}

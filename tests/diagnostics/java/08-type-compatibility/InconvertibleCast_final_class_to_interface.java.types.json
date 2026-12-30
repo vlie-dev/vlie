@@ -1,0 +1,18 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"4d914d08fa0cc3e8",
+"files":["InconvertibleCast_final_class_to_interface.java"],
+"records":[
+["6:20-39","e",":error"],
+["6:20-39","x","java.lang.Object"],
+["6:35-39","e","java.lang.String"],
+["8:20-46","e",":error"],
+["8:20-46","x","java.lang.Object"],
+["8:42-46","e","java.lang.String"]
+],
+"known_differences":[
+["6:20-39","e",[":error"],["java.util.List<java.lang.String>"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["8:20-46","e",[":error"],["java.lang.Comparable<java.lang.Integer>"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."]
+]
+}

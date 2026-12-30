@@ -1,0 +1,10 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"ded4e8cb5369eb57",
+"files":["AbstractMethodNotImplemented_class_named_as_inherited_member_type_negative.java"],
+"records":[
+["24:24-28","e","AbstractMethodNotImplemented_class_named_as_inherited_member_type_negative.WithDelegation.Substitutable"],
+["24:24-28","x","AbstractMethodNotImplemented_class_named_as_inherited_member_type_negative"]
+]
+}

@@ -1,0 +1,17 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"703dc25d9ca046d7",
+"files":["OptionalAsFieldOrParameterType_off_by_default_negative.java"],
+"records":[
+["10:9-13","e","OptionalAsFieldOrParameterType"],
+["10:9-18","e","java.util.Optional<java.lang.String>"],
+["10:9-25","e","java.util.Optional<java.lang.String>"],
+["10:21-25","e","java.util.Optional<java.lang.String>"],
+["10:21-25","x","java.util.Optional<java.lang.String>"],
+["14:9-13","e","java.util.Optional<java.lang.String>"],
+["14:9-20","e","java.util.Optional<java.lang.String>"],
+["14:16-20","e","java.util.Optional<java.lang.String>"],
+["14:16-20","x","java.util.Optional<java.lang.String>"]
+]
+}

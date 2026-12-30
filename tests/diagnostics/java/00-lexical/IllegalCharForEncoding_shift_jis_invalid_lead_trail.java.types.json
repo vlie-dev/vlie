@@ -1,0 +1,12 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"704c8b2862677d60",
+"files":["IllegalCharForEncoding_shift_jis_invalid_lead_trail.java"],
+"records":[
+["4:16-22","e","java.lang.String"],
+["4:16-22","x","java.lang.String"],
+["6:16-20","e","java.lang.String"],
+["6:16-20","x","java.lang.String"]
+]
+}

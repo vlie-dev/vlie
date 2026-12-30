@@ -1,0 +1,17 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"b6524326a704ec52",
+"files":["AmbiguousMethodInvocation_varargs_method_reference_arity_negative.java"],
+"records":[
+["3:139-149","e",":void"],
+["3:139-149","s","f(;A.I;:void)"],
+["3:141-145","e","A"],
+["3:141-148","e","A.I"],
+["3:141-148","s","f(;java.lang.String,java.lang.Object[];:void)"],
+["3:141-148","x","A.I"]
+],
+"known_differences":[
+["3:141-148","s",["f(;java.lang.String,java.lang.Object[];:void)"],[],3774,"The selected Java method-reference member/adapted signature is not published as an invocation fact at its written site."]
+]
+}

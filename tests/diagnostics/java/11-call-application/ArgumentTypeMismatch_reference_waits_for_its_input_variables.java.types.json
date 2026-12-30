@@ -1,0 +1,35 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"116fb81ddf4097c0",
+"files":["ArgumentTypeMismatch_reference_waits_for_its_input_variables.java"],
+"records":[
+["8:16-20","e",":bottom?"],
+["8:16-20","x","java.util.List<'X>"],
+["12:16-20","e",":bottom?"],
+["12:16-20","x","'R"],
+["16:16-20","e",":bottom?"],
+["16:16-20","x","'R"],
+["20:37-41","e",":error"],
+["20:37-58","e",":error"],
+["20:37-58","x","java.util.List<java.lang.String>"],
+["21:35-65","e","java.util.List<java.lang.String>"],
+["21:35-65","t","t(java.lang.String,java.util.List<java.lang.String>)"],
+["21:35-65","s","f(;java.lang.String,java.util.function.Function<java.lang.String,java.util.List<java.lang.String>>;java.util.List<java.lang.String>)"],
+["21:35-65","x","java.util.List<java.lang.String>"],
+["21:41-47","e","java.lang.String"],
+["21:41-47","x","java.lang.String"],
+["21:49-64","e","java.util.function.Function<java.lang.String,java.util.List<java.lang.String>>"],
+["21:49-64","t","t(java.lang.String)"],
+["21:49-64","s","f(;java.lang.String;java.util.List<java.lang.String>)"],
+["21:49-64","x","java.util.function.Function<java.lang.String,java.util.List<java.lang.String>>"]
+],
+"known_differences":[
+["20:37-41","e",[":error"],[],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["20:37-58","s",[],["f(;java.util.function.Function<'T,'R>;'R)"],3774,"The selected Java method-reference member/adapted signature is not published as an invocation fact at its written site."],
+["20:42-57","e",[],["f(;java.lang.Object;java.util.List<java.lang.Object>)"],3775,"The Java functional expression publishes a natural function type, an ungrounded wildcard target, or a differently adapted descriptor instead of javac’s ground target attribution."],
+["20:42-57","x",[],["java.util.function.Function<java.lang.Object,'R>","java.util.function.Function<'T,'R>"],3775,"The Java functional expression publishes a natural function type, an ungrounded wildcard target, or a differently adapted descriptor instead of javac’s ground target attribution."],
+["21:49-64","t",["t(java.lang.String)"],[],3777,"The attributed call’s class/method type-argument vector is retained on only one side at the written invocation site."],
+["21:49-64","s",["f(;java.lang.String;java.util.List<java.lang.String>)"],[],3774,"The selected Java method-reference member/adapted signature is not published as an invocation fact at its written site."]
+]
+}

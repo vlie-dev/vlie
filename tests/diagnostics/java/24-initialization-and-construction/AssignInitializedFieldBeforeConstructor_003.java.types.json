@@ -1,0 +1,17 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"d86181cd8501ff58",
+"files":["AssignInitializedFieldBeforeConstructor_003.java"],
+"records":[
+["2:19-20","e",":int"],
+["2:19-20","x",":int"],
+["2:33-37","e","C"],
+["2:33-39","e",":int"],
+["2:33-43","e",":int"],
+["2:42-43","e",":int"],
+["2:42-43","x",":int"],
+["2:45-51","e",":void"],
+["2:45-51","s","f(;;:void)"]
+]
+}

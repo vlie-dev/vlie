@@ -1,0 +1,32 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"63faeb60a7476d24",
+"files":["UncheckedAssignToField_checked_assignments_negative.java"],
+"records":[
+["11:23-33","e","java.lang.String"],
+["11:23-33","x","java.lang.String"],
+["13:29-40","e","Boxes.Box<java.lang.String>"],
+["13:29-40","t","t(java.lang.String)"],
+["13:29-40","s","f(;;:void)"],
+["13:29-40","x","Boxes.Box<java.lang.String>"],
+["14:9-14","e","Boxes.Box<java.lang.String>"],
+["14:9-20","e","java.lang.String"],
+["14:9-26","e","java.lang.String"],
+["14:23-26","e","java.lang.String"],
+["14:23-26","x","java.lang.String"],
+["15:19-28","e","Boxes.Box"],
+["15:19-28","s","f(;;:void)"],
+["15:19-28","x","Boxes.Box"],
+["16:9-12","e","Boxes.Box"],
+["16:9-18","e",":int"],
+["16:9-22","e",":int"],
+["16:21-22","e",":int"],
+["16:21-22","x",":int"]
+],
+"known_differences":[
+["11:23-33","x",["java.lang.String"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
+["13:29-40","s",["f(;;:void)"],[],3773,"The selected constructor signature is not published at the same written invocation site; default, delegated, qualified and anonymous constructors use special selection paths."],
+["15:19-28","s",["f(;;:void)"],[],3773,"The selected constructor signature is not published at the same written invocation site; default, delegated, qualified and anonymous constructors use special selection paths."]
+]
+}

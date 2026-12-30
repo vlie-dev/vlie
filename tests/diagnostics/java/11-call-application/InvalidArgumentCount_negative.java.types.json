@@ -1,0 +1,12 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"c76cc882ed06a7ca",
+"files":["InvalidArgumentCount_negative.java"],
+"records":[
+["4:46-47","e",":int"],
+["4:46-47","x",":int"],
+["4:62-67","e",":int"],
+["4:62-67","s","f(;:int[];:int)"]
+]
+}

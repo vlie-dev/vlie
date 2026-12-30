@@ -1,0 +1,35 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"744ecbafe06a3434",
+"files":["ThrowMissingExpression.kt"],
+"records":[
+["2:5-22","d","kotlin.Unit!"],
+["2:25-4:2","e",":bottom"],
+["3:5-10","e",":bottom"],
+["3:5-10","e",":error"],
+["7:5-32","d","kotlin.Unit!"],
+["7:35-12:2","e","kotlin.Unit!"],
+["8:5-10","e",":bottom"],
+["8:5-10","e",":error"],
+["9:9-10","d","kotlin.Int!"],
+["9:13-14","e","kotlin.Int!"],
+["11:5-18","e","kotlin.Unit!"],
+["11:5-18","s","f(;kotlin.Boolean!;kotlin.Unit!)"],
+["11:11-12","e","kotlin.Int!"],
+["11:11-17","e","kotlin.Boolean!"],
+["11:11-17","x","kotlin.Boolean!"],
+["11:16-17","e","kotlin.Int!"],
+["15:5-16:11","e","kotlin.Int!"],
+["15:5-16:11","x","kotlin.Int!"],
+["15:9-13","e","kotlin.Boolean!"],
+["15:15-20","e",":bottom"],
+["15:15-20","e",":error"],
+["16:10-11","e","kotlin.Int!"]
+],
+"known_differences":[
+["3:5-10","e",[":bottom",":error"],[":bottom"],3788,"The compiler and Vlie recover malformed source with different attributed error/value nodes or source ranges; align recovery attribution at the written construct."],
+["8:5-10","e",[":bottom",":error"],[":bottom"],3788,"The compiler and Vlie recover malformed source with different attributed error/value nodes or source ranges; align recovery attribution at the written construct."],
+["15:15-20","e",[":bottom",":error"],[":bottom"],3788,"The compiler and Vlie recover malformed source with different attributed error/value nodes or source ranges; align recovery attribution at the written construct."]
+]
+}

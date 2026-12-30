@@ -1,0 +1,24 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"647400aec6046747",
+"files":["p/AbstractLifeCycle.java","p/Internals.java"],
+"records":[
+[0,"4:39-51","e","java.lang.Object"],
+[0,"4:39-51","s","f(;;:void)"],
+[0,"4:39-51","x","java.lang.Object"],
+[1,"4:39-42","e","java.lang.String"],
+[1,"4:39-42","x","java.lang.String"],
+[1,"8:16-31","e",":boolean"],
+[1,"8:16-31","x",":boolean"],
+[1,"8:17-20","e","java.lang.String"],
+[1,"8:17-30","e",":boolean"],
+[1,"8:17-30","s","f(;;:boolean)"],
+[1,"8:32-35","e","java.lang.String"],
+[1,"8:32-44","e",":int"],
+[1,"8:32-44","s","f(;;:int)"]
+],
+"known_differences":[
+[1,"8:16-31","x",[":boolean"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."]
+]
+}

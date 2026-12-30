@@ -1,0 +1,16 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"972d5344d9fc39c2",
+"files":["app/Use.java"],
+"records":[
+["20:9-27","e",":void"],
+["20:9-27","s","f(;lib.Consumer<-java.lang.String>;:void)"],
+["20:16-26","e","app.Take"],
+["20:16-26","s","f(;;:void)"],
+["20:16-26","x","lib.Consumer<-java.lang.String>"]
+],
+"known_differences":[
+["20:16-26","s",["f(;;:void)"],[],3773,"The selected constructor signature is not published at the same written invocation site; default, delegated, qualified and anonymous constructors use special selection paths."]
+]
+}

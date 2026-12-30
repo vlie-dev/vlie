@@ -1,0 +1,33 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"70c144f804eb9e6d",
+"files":["UnresolvedType_local_class_from_inner_class_method_negative.java"],
+"records":[
+["9:16-14:10","e","a(java.lang.Object,java.util.function.Supplier<java.lang.Object>)"],
+["9:16-14:10","t","t(java.lang.Object)"],
+["9:16-14:10","s","f(;;:void)"],
+["9:16-14:10","x","java.util.function.Supplier<java.lang.Object>"],
+["12:24-35","e","Local{Factory}"],
+["12:24-35","s","f(;;:void)"],
+["12:24-35","x","java.lang.Object"],
+["21:24-34","e","Part{Factory}"],
+["21:24-34","s","f(;;:void)"],
+["21:24-34","x","java.lang.Object"],
+["24:16-27","e","Whole{Factory}"],
+["24:16-27","s","f(;;:void)"],
+["24:16-34","e","java.lang.Object"],
+["24:16-34","s","f(;;java.lang.Object)"],
+["24:16-34","x","java.lang.Object"]
+],
+"known_differences":[
+["9:16-14:10","t",["t(java.lang.Object)"],[],3777,"The attributed call’s class/method type-argument vector is retained on only one side at the written invocation site."],
+["9:16-14:10","s",["f(;;:void)"],[],3773,"The selected constructor signature is not published at the same written invocation site; default, delegated, qualified and anonymous constructors use special selection paths."],
+["12:24-35","e",["Local{Factory}"],["Local"],3799,"Both structural type sets agree after excluding the differing lexical enclosing-instance type; preserve the attributed outer type and local declaration identity."],
+["12:24-35","s",["f(;;:void)"],[],3773,"The selected constructor signature is not published at the same written invocation site; default, delegated, qualified and anonymous constructors use special selection paths."],
+["21:24-34","e",["Part{Factory}"],["Part"],3799,"Both structural type sets agree after excluding the differing lexical enclosing-instance type; preserve the attributed outer type and local declaration identity."],
+["21:24-34","s",["f(;;:void)"],[],3773,"The selected constructor signature is not published at the same written invocation site; default, delegated, qualified and anonymous constructors use special selection paths."],
+["24:16-27","e",["Whole{Factory}"],["Whole"],3799,"Both structural type sets agree after excluding the differing lexical enclosing-instance type; preserve the attributed outer type and local declaration identity."],
+["24:16-27","s",["f(;;:void)"],[],3773,"The selected constructor signature is not published at the same written invocation site; default, delegated, qualified and anonymous constructors use special selection paths."]
+]
+}

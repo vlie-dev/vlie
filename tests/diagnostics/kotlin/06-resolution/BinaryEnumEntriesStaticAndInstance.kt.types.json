@@ -1,0 +1,24 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"aaa1a1b0f37e4d35",
+"files":["Use.kt"],
+"records":[
+["8:5-10","d","kotlin.Unit!"],
+["8:13-13:2","e","kotlin.Unit!"],
+["9:31-42","e","kotlin.enums.EnumEntries<lib.Own!>!"],
+["9:31-42","x","kotlin.enums.EnumEntries<lib.Own!>!"],
+["10:27-32","e","lib.Own!"],
+["10:27-40","e","kotlin.collections.List<kotlin.String!>!"],
+["10:27-40","x","kotlin.collections.List<kotlin.String!>!"],
+["11:27-35","e","lib.Registry!"],
+["11:27-43","e","kotlin.collections.List<kotlin.String!>!"],
+["11:27-43","x","kotlin.collections.List<kotlin.String!>!"],
+["12:27-33","e","lib.Holder.Companion!"],
+["12:27-41","e","kotlin.collections.List<kotlin.String!>!"],
+["12:27-41","x","kotlin.collections.List<kotlin.String!>!"]
+],
+"known_differences":[
+["12:27-33","e",["lib.Holder.Companion!"],[],3783,"One source attribution path omits this written value observation; provide its real source-range mapping from the corresponding attributed expression."]
+]
+}

@@ -1,0 +1,36 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1","kotlinc":"2.4.21"},
+"source_hash":"ee8962f93fd010c9",
+"files":["a/Marked.java","org/jspecify/annotations/NullMarked.java","org/jspecify/annotations/Nullable.java","usage.kt"],
+"records":[
+[0,"8:46-50","e",":bottom?"],
+[0,"8:46-50","x","java.lang.String"],
+[1,"5:9-25","e","java.lang.annotation.ElementType"],
+[1,"5:9-25","x","java.lang.annotation.ElementType"],
+[1,"6:12-35","e","java.lang.annotation.RetentionPolicy"],
+[1,"6:12-35","x","java.lang.annotation.RetentionPolicy"],
+[2,"5:9-29","e","java.lang.annotation.ElementType"],
+[2,"5:9-29","x","java.lang.annotation.ElementType"],
+[2,"6:12-35","e","java.lang.annotation.RetentionPolicy"],
+[2,"6:12-35","x","java.lang.annotation.RetentionPolicy"],
+[3,"3:52-6:2","e",":bottom"],
+[3,"4:5-6","e","a.Marked!"],
+[3,"4:5-14","e","kotlin.Unit!"],
+[3,"4:5-14","s","f(;x(kotlin.String!,kotlin.String?);kotlin.Unit!)"],
+[3,"4:12-13","e","kotlin.String?"],
+[3,"4:12-13","x","x(kotlin.String!,kotlin.String?)"],
+[3,"5:5-28","e",":bottom"],
+[3,"5:12-13","e","a.Marked!"],
+[3,"5:12-21","e","x(kotlin.String!,kotlin.String?)"],
+[3,"5:12-21","s","f(;;x(kotlin.String!,kotlin.String?))"],
+[3,"5:12-28","e","kotlin.Int!"],
+[3,"5:12-28","x","kotlin.Int!"]
+],
+"known_differences":[
+[1,"5:9-25","x",["java.lang.annotation.ElementType"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
+[1,"6:12-35","x",["java.lang.annotation.RetentionPolicy"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
+[2,"5:9-29","x",["java.lang.annotation.ElementType"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
+[2,"6:12-35","x",["java.lang.annotation.RetentionPolicy"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."]
+]
+}

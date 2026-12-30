@@ -1,0 +1,11 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"dd27de5d1668269d",
+"files":["UnsafeCall_nullable-type-parameter-unsafe-member.kt"],
+"records":[
+["6:49-54","e","'T?"],
+["6:49-61","e","kotlin.Int!"],
+["6:49-61","x","kotlin.Int!"]
+]
+}

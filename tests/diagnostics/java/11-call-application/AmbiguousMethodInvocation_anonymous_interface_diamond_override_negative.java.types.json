@@ -1,0 +1,42 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"ee7c64b3855a97ed",
+"files":["AmbiguousMethodInvocation_anonymous_interface_diamond_override_negative.java"],
+"records":[
+["25:16-37:10","e","a(CorePublisher<'T>,java.lang.Object)"],
+["25:16-37:10","t","t('T)"],
+["25:16-37:10","s","f(;;:void)"],
+["25:16-37:10","x","Publisher<'T>"],
+["28:17-23","e","CorePublisher<'T>"],
+["28:17-45","e",":void"],
+["28:17-45","s","f(;CoreSubscriber<-'T>;:void)"],
+["28:34-44","e","CoreSubscriber<c('T,java.lang.Object)>"],
+["28:34-44","x","CoreSubscriber<-'T>"],
+["33:20-74","e",":boolean"],
+["33:20-74","x",":boolean"],
+["33:21-31","e","Subscriber<c('T,java.lang.Object)>"],
+["33:21-73","e",":boolean"],
+["34:21-36","e",":void"],
+["34:21-36","s","f(;CoreSubscriber<-'T>;:void)"],
+["34:31-35","e","CoreSubscriber<c('T,java.lang.Object)>"],
+["34:31-35","x","CoreSubscriber<-'T>"],
+["41:43-50:10","e","a(CorePublisher<java.lang.String>,java.lang.Object)"],
+["41:43-50:10","t","t(java.lang.String)"],
+["41:43-50:10","s","f(;;:void)"],
+["41:43-50:10","x","CorePublisher<java.lang.String>"],
+["48:17-33","e",":void"],
+["48:17-33","s","f(;CoreSubscriber<-java.lang.String>;:void)"],
+["48:27-32","e","CoreSubscriber<c(java.lang.String,java.lang.Object)>"],
+["48:27-32","x","CoreSubscriber<-java.lang.String>"],
+["51:16-25","e","CorePublisher<java.lang.String>"],
+["51:16-25","x","CorePublisher<java.lang.String>"]
+],
+"known_differences":[
+["25:16-37:10","t",["t('T)"],[],3777,"The attributed call’s class/method type-argument vector is retained on only one side at the written invocation site."],
+["25:16-37:10","s",["f(;;:void)"],[],3773,"The selected constructor signature is not published at the same written invocation site; default, delegated, qualified and anonymous constructors use special selection paths."],
+["33:20-74","x",[":boolean"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."],
+["41:43-50:10","t",["t(java.lang.String)"],[],3777,"The attributed call’s class/method type-argument vector is retained on only one side at the written invocation site."],
+["41:43-50:10","s",["f(;;:void)"],[],3773,"The selected constructor signature is not published at the same written invocation site; default, delegated, qualified and anonymous constructors use special selection paths."]
+]
+}

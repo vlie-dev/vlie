@@ -1,0 +1,14 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"2750522106fa5921",
+"files":["RestrictedTypeNameBelowRelease_parameterized_qualifier.java"],
+"records":[
+["10:32-48","e","java.util.function.Supplier<java.lang.Object>"],
+["10:32-48","s","f(;;:void)"],
+["10:32-48","x","java.util.function.Supplier<java.lang.Object>"]
+],
+"known_differences":[
+["10:32-48","s",["f(;;:void)"],[],3774,"The selected Java method-reference member/adapted signature is not published as an invocation fact at its written site."]
+]
+}

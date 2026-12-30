@@ -1,0 +1,10 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"aa8885d80ee3ab7d",
+"files":["DuplicateModifier_continues_after_duplicate.kt"],
+"records":[
+["4:19-20","e","kotlin.Int!"],
+["4:19-20","x","kotlin.Int!"]
+]
+}

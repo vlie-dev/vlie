@@ -1,0 +1,18 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"8bba3b2f619c66b8",
+"files":["GenericLambdaTarget_method_reference_negative.java"],
+"records":[
+["10:16-17","e","'T"],
+["10:16-17","x","'T"],
+["13:26-39","e","Targets.Identity"],
+["13:26-39","t","t('T)"],
+["13:26-39","s","f(;'T;'T)"],
+["13:26-39","x","Targets.Identity"]
+],
+"known_differences":[
+["13:26-39","t",["t('T)"],[],3777,"The attributed call’s class/method type-argument vector is retained on only one side at the written invocation site."],
+["13:26-39","s",["f(;'T;'T)"],[],3774,"The selected Java method-reference member/adapted signature is not published as an invocation fact at its written site."]
+]
+}

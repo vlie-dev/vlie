@@ -1,0 +1,10 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"3d115fe07c48d6da",
+"files":["FinalParameterAssignment_004.java"],
+"records":[
+["2:33-34","e",":int"],
+["2:33-36","e",":int"]
+]
+}

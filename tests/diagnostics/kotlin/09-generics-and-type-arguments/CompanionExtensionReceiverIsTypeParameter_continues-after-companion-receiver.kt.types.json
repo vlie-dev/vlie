@@ -1,0 +1,19 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"25376ee8053e4cac",
+"files":["CompanionExtensionReceiverIsTypeParameter_continues-after-companion-receiver.kt"],
+"records":[
+["3:1-31","e","kotlin.annotation.Target!"],
+["3:9-30","e","kotlin.annotation.AnnotationTarget!"],
+["8:13-20","e","Marker!"],
+["8:23-29","d","kotlin.Unit!"],
+["8:32-34","e","kotlin.Unit!"],
+["9:41-45","e","kotlin.String!"],
+["9:41-45","x","kotlin.String!"]
+],
+"known_differences":[
+["3:1-31","e",["kotlin.annotation.Target!"],[],3787,"FIR annotation constructor/value attribution differs from the HIR annotation observations; retain the resolved annotation owner, element mapping and contextual target type."],
+["8:13-20","e",["Marker!"],[],3787,"FIR annotation constructor/value attribution differs from the HIR annotation observations; retain the resolved annotation owner, element mapping and contextual target type."]
+]
+}

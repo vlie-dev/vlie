@@ -1,0 +1,26 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"449d90745ec23ae1",
+"files":["AbstractMethodNotImplemented_class_file_negative.java"],
+"records":[
+["13:43-46","e","java.lang.String"],
+["13:43-46","x","java.lang.String"],
+["14:32-33","e",":int"],
+["14:32-33","x",":int"],
+["18:49-71","e","java.util.List<java.lang.String>"],
+["18:49-71","t","t(java.lang.String)"],
+["18:49-71","s","f(;java.lang.String;java.util.List<java.lang.String>)"],
+["18:49-82","e","java.util.Iterator<java.lang.String>"],
+["18:49-82","s","f(;;java.util.Iterator<java.lang.String>)"],
+["18:49-82","x","java.util.Iterator<java.lang.String>"],
+["18:67-70","e","java.lang.String"],
+["18:67-70","x","java.lang.String"],
+["19:47-48","e",":int"],
+["19:47-48","x",":int"]
+],
+"known_differences":[
+["18:49-53","e",[],[":error"],3779,"Vlie retains an error-bearing recovery type or observation while javac’s attributed value or absence differs."],
+["18:49-58","e",[],[":error"],3779,"Vlie retains an error-bearing recovery type or observation while javac’s attributed value or absence differs."]
+]
+}

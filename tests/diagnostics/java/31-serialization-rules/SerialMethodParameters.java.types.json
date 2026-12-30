@@ -1,0 +1,12 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"95aff7cf4e89841e",
+"files":["SerialMethodParameters.java"],
+"records":[
+["7:50-52","e",":long"],
+["7:50-52","x",":long"],
+["14:41-45","e","Stream"],
+["14:41-45","x","java.lang.Object"]
+]
+}

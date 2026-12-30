@@ -1,0 +1,17 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"c07b8129ddf840e4",
+"files":["MissingReturnValue_malformed_return_operand.java"],
+"records":[
+["7:18-25","e",":error"],
+["18:16-19","e",":error"],
+["18:16-19","x",":int"],
+["18:18-19","e",":int"],
+["18:18-19","x",":error"]
+],
+"known_differences":[
+["7:16-18","e",[],[":error"],3779,"Vlie retains an error-bearing recovery type or observation while javac’s attributed value or absence differs."],
+["13:16-18","e",[],[":error"],3779,"Vlie retains an error-bearing recovery type or observation while javac’s attributed value or absence differs."]
+]
+}

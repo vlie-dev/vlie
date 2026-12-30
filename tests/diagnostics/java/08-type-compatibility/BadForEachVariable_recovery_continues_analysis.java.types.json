@@ -1,0 +1,15 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"daca53847e4c860f",
+"files":["BadForEachVariable_recovery_continues_analysis.java"],
+"records":[
+["6:21-26","e","java.util.List<java.lang.String>"],
+["8:26-31","e",":error"],
+["8:26-31","x",":int"]
+],
+"known_differences":[
+["6:14-18","d",[],["java.lang.String"],3798,"The inferred declaration or lambda parameter type differs or is observed only on one side at its written name."],
+["8:26-31","e",[":error"],["java.lang.String"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."]
+]
+}

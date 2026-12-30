@@ -1,0 +1,10 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"eae070500fd61fbc",
+"files":["InvalidNumericLiteral_hex_prefix_before_whitespace.java"],
+"records":[
+["2:19-21","e",":int"],
+["2:19-21","x",":int"]
+]
+}

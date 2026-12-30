@@ -1,0 +1,16 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"58c0e2769b0f755f",
+"files":["CannotSelectFromTypeVariable_declared_member_type_negative.java"],
+"records":[
+["13:9-16","e",":int"],
+["13:9-20","e",":int"],
+["13:19-20","e",":int"],
+["13:19-20","x",":int"],
+["14:9-16","e",":void"],
+["14:9-16","s","f(;;:void)"],
+["15:16-23","e","java.lang.Class<Declares.T>"],
+["15:16-23","x","java.lang.Class<*>"]
+]
+}

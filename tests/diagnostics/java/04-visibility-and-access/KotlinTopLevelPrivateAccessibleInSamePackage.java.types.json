@@ -1,0 +1,23 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1","kotlinc":"2.5.0"},
+"source_hash":"028c787683e17603",
+"files":["repro/PrivateTypes.kt","repro/Use.java"],
+"records":[
+[0,"3:25-26","d","repro.V2!"],
+[0,"6:24-25","e","kotlin.Int!"],
+[0,"6:24-25","x","kotlin.Int!"],
+[1,"5:16-20","e","repro.V2"],
+[1,"5:16-20","x","java.lang.Object"],
+[1,"9:16-28","e","repro.Helper"],
+[1,"9:16-28","s","f(;;:void)"],
+[1,"9:16-36","e",":int"],
+[1,"9:16-36","s","f(;;:int)"],
+[1,"9:16-36","x",":int"]
+],
+"known_differences":[
+[0,"3:25-26","e",[],["kotlin.Unit!"],3784,"The attributed result or source role of a statement/lowered control-flow expression differs; retain the real Unit/bottom/value observation according to its source construct."],
+[0,"3:25-26","d",["repro.V2!"],[],3791,"The inferred binding or declaration type is present on only one side; retain its actual declaration source mapping and final inference result."],
+[1,"9:16-28","s",["f(;;:void)"],[],3773,"The selected constructor signature is not published at the same written invocation site; default, delegated, qualified and anonymous constructors use special selection paths."]
+]
+}

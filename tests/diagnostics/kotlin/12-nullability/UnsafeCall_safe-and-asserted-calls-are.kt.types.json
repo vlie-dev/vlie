@@ -1,0 +1,15 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"e77b5bf22ee4f2e7",
+"files":["UnsafeCall_safe-and-asserted-calls-are.kt"],
+"records":[
+["4:27-28","e","kotlin.String?"],
+["4:27-36","e","kotlin.Int?"],
+["4:27-36","x","kotlin.Int?"],
+["5:26-27","e","kotlin.String?"],
+["5:26-29","e","kotlin.String!"],
+["5:26-36","e","kotlin.Int!"],
+["5:26-36","x","kotlin.Int!"]
+]
+}

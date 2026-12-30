@@ -1,0 +1,11 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"c6ac243c429665b1",
+"files":["UnexpectedInEnumBody_member_before_semicolon.java"],
+"records":[
+],
+"known_differences":[
+["4:5-11","e",[],["Shapes"],3778,"The pinned javac lexical/syntax recovery attributes a different recovered subtree or error type; Vlie retains its recovered HIR and associated best-effort value type."]
+]
+}

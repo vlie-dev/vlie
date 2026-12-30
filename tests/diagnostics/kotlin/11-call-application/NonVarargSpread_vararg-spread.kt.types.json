@@ -1,0 +1,15 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"7d17be91fb89e61d",
+"files":["NonVarargSpread_vararg-spread.kt"],
+"records":[
+["4:5-6","d","kotlin.Unit!"],
+["4:22-24","e","kotlin.Unit!"],
+["5:5-6","d","kotlin.Unit!"],
+["5:23-29","e","kotlin.Unit!"],
+["5:23-29","s","f(;kotlin.IntArray!;kotlin.Unit!)"],
+["5:26-28","e","kotlin.IntArray!"],
+["5:26-28","x","kotlin.IntArray!"]
+]
+}

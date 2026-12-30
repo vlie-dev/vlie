@@ -1,0 +1,18 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"a5c8240796ba4771",
+"files":["p/AbstractLifeCycle.java","p/Internals.java"],
+"records":[
+[0,"4:39-42","e","java.lang.String"],
+[0,"4:39-42","x","java.lang.String"],
+[1,"6:20-29","e",":error"],
+[1,"6:20-36","e",":error"],
+[1,"6:20-38","e",":error"],
+[1,"6:20-38","x",":int"]
+],
+"known_differences":[
+[1,"6:20-23","e",[],[":error"],3780,"The same attributed type occurs at a neighboring overlapping source range; javac and Vlie associate its written expression with different boundaries."],
+[1,"6:20-36","e",[":error"],[],3780,"The same attributed type occurs at a neighboring overlapping source range; javac and Vlie associate its written expression with different boundaries."]
+]
+}

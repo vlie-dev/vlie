@@ -37,6 +37,7 @@
 //! - `preview: true` compiles the fixture's Java with `--enable-preview`.
 //! - `verdict:` holds the reference compiler's recorded verdict, written by
 //!   `cargo xtask verdict` in the grammar of [`vlie_common::Verdict`].
+//! - `types: recorded` requires the compiler type sidecar beside the fixture.
 //! - `from:` names the upstream test a reduced fixture came from.
 //! - `varies:` states what a second fixture for one condition varies when its
 //!   other `//!` headers, file layout or name suffix do not already show it.
@@ -218,6 +219,8 @@ pub struct FixtureHeader {
     pub preview: bool,
     /// The recorded compiler verdict from `verdict:`.
     pub verdict: Option<Verdict>,
+    /// Whether a compiler type sidecar is required.
+    pub types_recorded: bool,
     /// The upstream test named by `from:`.
     pub from: Option<String>,
     /// What a second fixture for one condition varies, from `varies:`.
@@ -397,6 +400,12 @@ impl FixtureHeader {
                 "verdict" => {
                     let verdict = Verdict::parse(value).map_err(error)?;
                     set_once(&mut header.verdict, verdict, "verdict").map_err(error)?;
+                }
+                "types" => {
+                    if value != "recorded" || header.types_recorded {
+                        return Err(error("`types:` takes `recorded` once".into()));
+                    }
+                    header.types_recorded = true;
                 }
                 "from" => set_once(&mut header.from, value.to_string(), "from").map_err(error)?,
                 "varies" => {

@@ -1,0 +1,16 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"79ea54918331f21f",
+"files":["PolymorphicSignatureReleaseEight.java"],
+"records":[
+["7:16-43","e",":long"],
+["7:16-43","x",":long"],
+["7:23-29","e","java.lang.invoke.MethodHandle"],
+["7:23-43","e",":long"],
+["7:23-43","s","f(;;:long)"]
+],
+"known_differences":[
+["7:23-43","s",["f(;;:long)"],["f(;java.lang.Object[];java.lang.Object)"],3781,"The retained selected executable signature differs from javac’s substituted executable type."]
+]
+}

@@ -1,0 +1,15 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"7c5526274007489e",
+"files":["BreakOutsideLoop_later_errors.kt"],
+"records":[
+["5:5-6","d","kotlin.Unit!"],
+["5:19-8:2","e","kotlin.Unit!"],
+["6:5-17","e","kotlin.Unit!"],
+["6:9-10","e","kotlin.Boolean!"],
+["6:12-17","e",":bottom"],
+["7:18-20","e","kotlin.String!"],
+["7:18-20","x","kotlin.Int!"]
+]
+}

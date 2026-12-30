@@ -1,0 +1,31 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"1ee892231808eda2",
+"files":["RawTypeUse_method_reference_negative.java"],
+"records":[
+["15:44-54","e","java.util.function.Function<java.util.List<java.lang.String>,java.lang.Integer>"],
+["15:44-54","s","f(;;:int)"],
+["15:44-54","x","java.util.function.Function<java.util.List<java.lang.String>,java.lang.Integer>"],
+["16:49-69","e","java.util.function.Function<java.util.List<java.lang.String>,java.lang.Integer>"],
+["16:49-69","s","f(;;:int)"],
+["16:49-69","x","java.util.function.Function<java.util.List<java.lang.String>,java.lang.Integer>"],
+["17:55-72","e","java.util.function.Function<java.util.Map.Entry<java.lang.String,java.lang.String>,java.lang.String>"],
+["17:55-72","s","f(;;java.lang.String)"],
+["17:55-72","x","java.util.function.Function<java.util.Map.Entry<java.lang.String,java.lang.String>,java.lang.String>"],
+["18:35-49","e","java.util.function.Supplier<java.util.List<java.lang.String>>"],
+["18:35-49","s","f(;;java.util.ArrayList<java.lang.String>)"],
+["18:35-49","x","java.util.function.Supplier<java.util.List<java.lang.String>>"],
+["19:33-41","e","java.util.function.Supplier<java.util.List<java.lang.String>>"],
+["19:33-41","t","t(java.lang.String)"],
+["19:33-41","s","f(;;java.util.List<java.lang.String>)"],
+["19:33-41","x","java.util.function.Supplier<java.util.List<java.lang.String>>"]
+],
+"known_differences":[
+["16:49-53","e",[],[":error"],3779,"Vlie retains an error-bearing recovery type or observation while javac’s attributed value or absence differs."],
+["16:49-58","e",[],[":error"],3779,"Vlie retains an error-bearing recovery type or observation while javac’s attributed value or absence differs."],
+["18:35-49","s",["f(;;java.util.ArrayList<java.lang.String>)"],["f(;;java.util.ArrayList<:error>)"],3779,"Vlie retains an error-bearing recovery type or observation while javac’s attributed value or absence differs."],
+["19:33-41","t",["t(java.lang.String)"],[],3777,"The attributed call’s class/method type-argument vector is retained on only one side at the written invocation site."],
+["19:33-41","s",["f(;;java.util.List<java.lang.String>)"],[],3774,"The selected Java method-reference member/adapted signature is not published as an invocation fact at its written site."]
+]
+}

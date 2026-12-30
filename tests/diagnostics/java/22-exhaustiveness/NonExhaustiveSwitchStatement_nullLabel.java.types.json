@@ -1,0 +1,16 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"3fee4a7178fcc940",
+"files":["NonExhaustiveSwitchStatement_nullLabel.java"],
+"records":[
+["6:16-19","e","S.Color"],
+["6:17-18","e","S.Color"],
+["6:27-31","e",":bottom?"],
+["6:44-47","e","S.Color"]
+],
+"known_differences":[
+["3:18-21","e",[],["S.Color"],3801,"Vlie’s enum initializer lowers an implicit synthetic creation at the constant name; javac has no written expression there or associates the actual creation elsewhere."],
+["3:23-28","e",[],["S.Color"],3801,"Vlie’s enum initializer lowers an implicit synthetic creation at the constant name; javac has no written expression there or associates the actual creation elsewhere."]
+]
+}

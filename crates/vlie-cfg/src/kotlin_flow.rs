@@ -268,13 +268,15 @@ pub(crate) fn collect<'db>(
     // its local unless it selects an assignment operator; when
     // inference leaves the choice open, only a `var` can take the
     // value operator, which reassigns it.
-    let inputs = crate::builder::KotlinInputs::gather(db, func, bwsm, infer);
+    let inputs = crate::builder::KotlinInputs::gather(func, bwsm, infer);
     if clean_parse {
         missing_when_branches(bwsm, &inputs.missing_cases, out);
     }
-    let cfg = {
+    let Some(cfg) = ({
         let _stage = func.stage_span(db, "cfg", "flow_diagnostics");
-        crate::flow_body::kotlin_body_cfg(bwsm, infer, &inputs)
+        crate::body_flow_graph(db, func)
+    }) else {
+        return;
     };
     let _stage = func.stage_span(db, "dataflow", "flow_diagnostics");
 
@@ -329,15 +331,16 @@ pub(crate) fn collect<'db>(
     // assigned already, or to a parameter. Kotlin parameters and `val`
     // locals are both immutable, so every `FinalViolation` variant maps
     // to the one `VAL_REASSIGNMENT` card.
-    let writes = |graph: &Cfg<'db>| {
-        crate::final_write_violations(graph, |b| !bwsm.body.bindings[b].is_mutable)
-    };
-    let written = own_locals(&cfg, writes, |w| w.binding)
-        .into_iter()
-        .map(|w| (w.binding, w.write_expr))
-        .chain(captured_reassignments(bwsm, &cfg));
+    let written = crate::definite_assignment::kotlin_reassignments(&cfg, |b| {
+        !bwsm.body.bindings[b].is_mutable
+    })
+    .into_iter()
+    .chain(captured_reassignments(bwsm, &cfg));
+    let mut seen = FxHashSet::default();
     for (binding, write_expr) in written {
-        if let Some(range) = expr_range(&bwsm.source_map, write_expr) {
+        if seen.insert((binding, write_expr))
+            && let Some(range) = expr_range(&bwsm.source_map, write_expr)
+        {
             let name = bwsm.body.bindings[binding].name.clone();
             out.push(Diagnostic::with_args(
                 DiagnosticKind::KValReassignment,
@@ -407,7 +410,7 @@ pub(crate) fn collect<'db>(
         // end. This is the reachability twin of Java's J20003: the CFG
         // fall-through fact, where a call of type `Nothing`, `TODO()`,
         // ends its path as a `throw` does.
-        missing_returns(db, func, bwsm, infer, &cfg, out);
+        missing_returns(db, func, bwsm, &cfg, out);
     }
 }
 
@@ -418,12 +421,11 @@ fn missing_returns<'db>(
     db: &'db dyn Db,
     func: FunctionLoc<'db>,
     bwsm: &BodyWithSourceMap<'db>,
-    infer: &InferenceResult<'db>,
     cfg: &Cfg<'db>,
     out: &mut Vec<Diagnostic>,
 ) {
     let mut report = |graph: &Cfg<'db>, block: ExprId<'db>, name: &str, ty: &TypeRef| {
-        if !falls_through(db, graph, &bwsm.body, infer) {
+        if !graph.reaches_body_end() {
             return;
         }
         if let Some(range) = expr_range(&bwsm.source_map, block) {
@@ -564,52 +566,4 @@ fn is_destructuring_component<'db>(
         .binding_source(binding)
         .and_then(|ptr| ptr.as_ref())
         .is_some_and(|ptr| ptr.kind() == vlie_common::SyntaxKind::KT_DESTRUCTURING_COMPONENT)
-}
-
-/// Whether a Kotlin body's end is reachable from its entry along a path that
-/// meets no non-completing expression. Non-returning calls and in-place
-/// lambdas that never complete, such as `with(b) { return build(b) }`,
-/// already have abrupt CFG edges, including any exceptional continuation to
-/// a handler.
-/// The builder wires the sole normal fall-through as a `Goto(exit)`;
-/// returns and throws use dedicated
-/// terminators.
-fn falls_through<'db>(
-    db: &'db dyn Db,
-    cfg: &Cfg<'db>,
-    body: &Body<'db>,
-    infer: &InferenceResult<'db>,
-) -> bool {
-    use crate::Terminator;
-    let diverges = |block: crate::BasicBlockId<'db>| {
-        let block = &cfg.blocks[block];
-        block.ops.iter().any(|op| match op {
-            // An abrupt edge already models a Nothing call, including its
-            // exceptional continuation. Preserve divergence of other values.
-            crate::CfgOp::Expr(e)
-                if !matches!(body.exprs[*e], Expr::Call { .. })
-                    && !matches!(block.terminator, Terminator::Throw { .. }) =>
-            {
-                infer.expr_types.get(*e).is_some_and(|ty| ty.is_nothing(db))
-            }
-            _ => false,
-        })
-    };
-    let mut seen = rustc_hash::FxHashSet::default();
-    let mut stack = vec![cfg.entry];
-    seen.insert(cfg.entry);
-    while let Some(block) = stack.pop() {
-        if diverges(block) {
-            continue;
-        }
-        if matches!(cfg.blocks[block].terminator, Terminator::Goto(t) if t == cfg.exit) {
-            return true;
-        }
-        for next in cfg.successors(block) {
-            if seen.insert(next) {
-                stack.push(next);
-            }
-        }
-    }
-    false
 }

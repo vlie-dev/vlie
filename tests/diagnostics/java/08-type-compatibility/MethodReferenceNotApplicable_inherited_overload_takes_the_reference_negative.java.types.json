@@ -1,0 +1,25 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"9ec2ef58b727d147",
+"files":["MethodReferenceNotApplicable_inherited_overload_takes_the_reference_negative.java"],
+"records":[
+["8:25-29","e",":bottom?"],
+["8:25-29","x","'B"],
+["12:92-96","e",":bottom?"],
+["12:92-96","x","java.lang.Iterable<'U>"],
+["19:102-106","e",":bottom?"],
+["19:102-106","x","Tree<'K2,'V2>"],
+["24:16-20","e","Tree<java.lang.String,java.lang.Integer>"],
+["24:16-38","e","java.lang.Iterable<java.lang.Integer>"],
+["24:16-38","t","t(java.lang.Integer)"],
+["24:16-38","s","f(;java.util.function.Function<-Pair<java.lang.String,java.lang.Integer>,+java.lang.Integer>;java.lang.Iterable<java.lang.Integer>)"],
+["24:16-38","x","java.lang.Iterable<java.lang.Integer>"],
+["24:25-37","e","java.util.function.Function<Pair<java.lang.String,java.lang.Integer>,java.lang.Integer>"],
+["24:25-37","s","f(;;java.lang.Integer)"],
+["24:25-37","x","java.util.function.Function<-Pair<java.lang.String,java.lang.Integer>,+java.lang.Integer>"]
+],
+"known_differences":[
+["24:25-37","e",["java.util.function.Function<Pair<java.lang.String,java.lang.Integer>,java.lang.Integer>"],["java.util.function.Function<-Pair<java.lang.String,java.lang.Integer>,+java.lang.Integer>"],3775,"The Java functional expression publishes a natural function type, an ungrounded wildcard target, or a differently adapted descriptor instead of javac’s ground target attribution."]
+]
+}

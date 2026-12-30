@@ -1,0 +1,14 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"12eb9aff0f1b5e8e",
+"files":["VariableMightNotBeInitialized_read_in_unreachable_code.java"],
+"records":[
+["7:16-17","e",":int"],
+["7:16-17","x",":int"],
+["8:9-15","e",":int"],
+["8:9-17","e",":int"],
+["11:9-10","e",":int"],
+["11:9-12","e",":int"]
+]
+}

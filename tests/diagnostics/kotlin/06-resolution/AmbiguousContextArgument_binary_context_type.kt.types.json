@@ -1,0 +1,14 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"f603a851a7fe20e4",
+"files":["AmbiguousContextArgument_binary_context_type.kt"],
+"records":[
+["5:5-8","d","kotlin.Unit!"],
+["5:11-13","e","kotlin.Unit!"],
+["8:5-8","d","kotlin.Unit!"],
+["8:11-20","e","kotlin.Unit!"],
+["8:13-18","e","kotlin.Unit!"],
+["8:13-18","s","f(;;kotlin.Unit!)"]
+]
+}

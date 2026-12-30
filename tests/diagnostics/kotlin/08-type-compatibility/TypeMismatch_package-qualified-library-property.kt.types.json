@@ -1,0 +1,28 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"673c8fb3ba2161ef",
+"files":["TypeMismatch_package-qualified-library-property.kt"],
+"records":[
+["2:5-10","d","kotlin.Unit!"],
+["2:13-5:2","e","kotlin.Unit!"],
+["3:24-38","e","kotlin.Double!"],
+["3:24-38","x","kotlin.Double!"],
+["4:22-36","e","kotlin.Double!"],
+["4:22-44","e","kotlin.Int!"],
+["4:22-44","s","f(;;kotlin.Int!)"],
+["4:22-44","x","kotlin.Int!"],
+["7:5-12","d","kotlin.Unit!"],
+["7:15-10:2","e","kotlin.Unit!"],
+["8:24-38","e","kotlin.Double!"],
+["8:24-38","x","kotlin.String!"]
+],
+"known_differences":[
+["3:24-30","e",[],[":error"],3790,"The erroneous or partially resolved value has a different recovery observation; preserve real value attribution and distinguish it from non-value qualifiers."],
+["3:24-35","e",[],[":error"],3790,"The erroneous or partially resolved value has a different recovery observation; preserve real value attribution and distinguish it from non-value qualifiers."],
+["4:22-28","e",[],[":error"],3790,"The erroneous or partially resolved value has a different recovery observation; preserve real value attribution and distinguish it from non-value qualifiers."],
+["4:22-33","e",[],[":error"],3790,"The erroneous or partially resolved value has a different recovery observation; preserve real value attribution and distinguish it from non-value qualifiers."],
+["8:24-30","e",[],[":error"],3790,"The erroneous or partially resolved value has a different recovery observation; preserve real value attribution and distinguish it from non-value qualifiers."],
+["8:24-35","e",[],[":error"],3790,"The erroneous or partially resolved value has a different recovery observation; preserve real value attribution and distinguish it from non-value qualifiers."]
+]
+}

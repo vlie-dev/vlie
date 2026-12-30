@@ -1,0 +1,24 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"32f8f1b1ca577d52",
+"files":["TypeMismatch_enum_constant_body_method.java"],
+"records":[
+["4:10-11:6","e","a(Mode)"],
+["4:10-11:6","s","f(;;:void)"],
+["4:10-11:6","x","Mode"],
+["7:24-30","e",":error"],
+["7:24-30","x",":int"],
+["9:20-24","e",":int"],
+["9:20-24","x",":int"],
+["14:16-17","e",":int"],
+["14:16-17","x",":int"]
+],
+"known_differences":[
+["4:5-9","e",[],["a(Mode)"],3801,"The compiler and HIR associate a specialized enum constant’s implicit anonymous creation with different written parts of its declaration."],
+["4:10-11:6","e",["a(Mode)"],[],3799,"A written anonymous-class creation or its body association is attributed only on one side; reconcile the actual anonymous type identity and source site."],
+["4:10-11:6","s",["f(;;:void)"],[],3781,"The invocation-selection facts do not contain the attributed executable signature at this written call site."],
+["4:10-11:6","x",["Mode"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."],
+["7:24-30","e",[":error"],["java.lang.String"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."]
+]
+}

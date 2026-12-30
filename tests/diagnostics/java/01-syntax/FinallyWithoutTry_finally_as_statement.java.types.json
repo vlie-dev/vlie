@@ -1,0 +1,13 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"5bc7c0724d61de60",
+"files":["FinallyWithoutTry_finally_as_statement.java"],
+"records":[
+["2:34-37","e",":error"]
+],
+"known_differences":[
+["2:26-37","e",[],[":error"],3780,"The same attributed type occurs at a neighboring overlapping source range; javac and Vlie associate its written expression with different boundaries."],
+["2:34-37","e",[":error"],[],3780,"The same attributed type occurs at a neighboring overlapping source range; javac and Vlie associate its written expression with different boundaries."]
+]
+}

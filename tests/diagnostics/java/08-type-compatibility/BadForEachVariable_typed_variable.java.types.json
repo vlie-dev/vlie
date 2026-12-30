@@ -1,0 +1,11 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"99d442a9bc513066",
+"files":["BadForEachVariable_typed_variable.java"],
+"records":[
+["8:25-30","e","java.util.List<java.lang.String>"],
+["9:18-19","d","java.lang.String"],
+["9:22-27","e","java.util.List<java.lang.String>"]
+]
+}

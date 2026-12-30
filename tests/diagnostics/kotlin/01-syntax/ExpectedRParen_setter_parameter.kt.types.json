@@ -1,0 +1,15 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"d503733fbddafc1d",
+"files":["ExpectedRParen_setter_parameter.kt"],
+"records":[
+["2:14-15","e","kotlin.Int!"],
+["2:14-15","x","kotlin.Int!"],
+["3:15-18","e","kotlin.Unit!"],
+["6:5-10","d","kotlin.Unit!"],
+["6:13-32","e","kotlin.Unit!"],
+["6:28-30","e","kotlin.String!"],
+["6:28-30","x","kotlin.Int!"]
+]
+}

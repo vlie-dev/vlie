@@ -1,7 +1,7 @@
 ---
 artifact: requirements
 topic: kotlin-diagnostics-resolution
-revised: 2026-12-29
+revised: 2026-12-30
 ---
 
 # Kotlin Diagnostics Resolution requirements
@@ -83,7 +83,10 @@ declaration, the semantic analysis MUST report K06003 EnumEntryAsType.
 - status: approved
 - revised: 2026-12-30
 - verification: behavioural
-- tests: [crates/vlie-def/src/decl_provider.rs,
+- tests:
+  [tests/diagnostics/kotlin/17-smart-casts/UnstableReceiverNeedsSmartcast.kt,
+  tests/diagnostics/kotlin/10-type-inference/KotlinRawStarAndFunctionSamNearMissFires.kt,
+  crates/vlie-def/src/decl_provider.rs,
   crates/vlie-def/src/decl_provider/kotlin_api.rs,
   crates/vlie-def/src/type_aliases/tests.rs,
   crates/vlie-resolve/src/resolve/tests.rs,
@@ -117,14 +120,30 @@ declaration, the semantic analysis MUST report K06003 EnumEntryAsType.
   tests/diagnostics/kotlin/06-resolution/NestedMappingReceivers.kt,
   tests/diagnostics/kotlin/23-exceptions/ThrowableTypeMismatch_catch_throwable_subtype.kt,
   tests/diagnostics/kotlin/17-smart-casts/UnresolvedReference_safe_cast_selector_write.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_alias_and_implication.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_alias_identity_boundaries.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_alias_written_by_closure.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_qualified_and_unstable_flow.kt,
   tests/diagnostics/kotlin/18-operators-and-conventions/OperatorModifierRequired_unknown_operand.kt,
   tests/diagnostics/kotlin/17-smart-casts/UnresolvedReference_nested_safe_cast_proves_nothing.kt,
   tests/diagnostics/kotlin/17-smart-casts/BareGenericAliasCastsAreClean.kt,
   tests/diagnostics/kotlin/10-type-inference/NoInformationForTypeParameter_postponed-atom-object-argument-missing-member.kt,
   tests/diagnostics/kotlin/10-type-inference/PclaBodyConstructsAreClean.kt,
   tests/diagnostics/kotlin/10-type-inference/PclaBodyConstructsRejectWrongMembers.kt,
+  tests/diagnostics/kotlin/10-type-inference/PclaConstructorArgumentsConstrainBuilder.kt,
+  tests/diagnostics/kotlin/10-type-inference/PclaCrossBodyDelegation.kt,
+  tests/diagnostics/kotlin/10-type-inference/PclaReceiverFixationThroughBody.kt,
+  tests/diagnostics/kotlin/10-type-inference/PclaDelegateAccessRejectWrongMember.kt,
+  tests/diagnostics/kotlin/10-type-inference/PclaVariantReceiverRejectWrongMember.kt,
+  tests/diagnostics/kotlin/10-type-inference/PclaNestedCallbackReceiverIsClean.kt,
+  tests/diagnostics/kotlin/10-type-inference/PclaNestedCallbackReceiverReject.kt,
+  tests/diagnostics/kotlin/10-type-inference/PclaForwardedCallbackInputReject.kt,
+  tests/diagnostics/kotlin/10-type-inference/PclaExplicitStubReceiverUnknown.kt,
+  tests/diagnostics/kotlin/10-type-inference/PclaConstructorArgumentsRejectWrongMember.kt,
   tests/diagnostics/kotlin/10-type-inference/PclaRelatedBuilderVariablesAreClean.kt,
   tests/diagnostics/kotlin/10-type-inference/PclaRelatedBuilderVariablesRejectWrongMember.kt,
+  tests/diagnostics/kotlin/10-type-inference/PclaValueParameterConstraintsAreClean.kt,
+  tests/diagnostics/kotlin/10-type-inference/PclaValueParameterConstraintsRejectWrongMember.kt,
   tests/diagnostics/kotlin/10-type-inference/StoredExtensionReferenceIsClean.kt,
   tests/diagnostics/kotlin/13-overriding-and-inheritance/MappedJvmSuperScope.kt,
   tests/diagnostics/kotlin/10-type-inference/CannotInferParameterType_postponed-atom-receiver-missing-member.kt,
@@ -292,6 +311,7 @@ type inference MUST report K06007 FunctionExpected.
   tests/diagnostics/kotlin/06-resolution/ValueClassOverrideIsOneMember.kt,
   tests/diagnostics/kotlin/11-call-application/InapplicableCandidate_sum-of-callback-inputs.kt,
   tests/diagnostics/kotlin/11-call-application/InvalidArgumentCount_generic-companion-call-overloaded-reference.kt,
+  tests/diagnostics/kotlin/10-type-inference/UnsolvedCallableTargetInUnitElvisIsClean.kt,
   tests/layers/types/kotlin/CallTowerLibrarySpecificity.kt,
   tests/layers/types/kotlin/FunctionReceiverExtensionOverloads.kt,
   tests/layers/types/kotlin/GenericCompanionCallOverloadedReference.kt,
@@ -349,6 +369,7 @@ ExpressionExpectedPackageFound.
   tests/diagnostics/kotlin/06-resolution/UnresolvedReferenceWrongReceiver_extensions_of_other_receivers_fire_none_applicable.kt,
   tests/diagnostics/kotlin/06-resolution/UnresolvedReferenceWrongReceiver_receiver_meets_type_parameter_bounds.kt,
   tests/diagnostics/kotlin/06-resolution/UnresolvedReferenceWrongReceiver_receiver_type_argument.kt,
+  tests/diagnostics/kotlin/10-type-inference/DependentCapturedEnumExtension.kt,
   tests/diagnostics/kotlin/06-resolution/UnresolvedReferenceWrongReceiver_wrong_receiver_extension.kt,
   tests/diagnostics/kotlin/06-resolution/UnresolvedReference_default_import_of_another_receiver.kt,
   tests/diagnostics/kotlin/06-resolution/WrongReceiverCandidateResult.kt,

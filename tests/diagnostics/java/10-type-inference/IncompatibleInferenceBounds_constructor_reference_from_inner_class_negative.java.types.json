@@ -1,0 +1,30 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"b433275f13953541",
+"files":["IncompatibleInferenceBounds_constructor_reference_from_inner_class_negative.java"],
+"records":[
+["7:67-68","e","java.util.function.BiFunction<java.lang.String,java.lang.Integer,'R>"],
+["7:67-82","e","'R"],
+["7:67-82","s","f(;java.lang.String,java.lang.Integer;'R)"],
+["7:67-82","x","'R"],
+["7:75-78","e","java.lang.String"],
+["7:75-78","x","java.lang.String"],
+["7:80-81","e",":int"],
+["7:80-81","x","java.lang.Integer"],
+["15:23-40","e","Outer.Point"],
+["15:23-40","t","t(Outer.Point)"],
+["15:23-40","s","f(;java.util.function.BiFunction<java.lang.String,java.lang.Integer,Outer.Point>;Outer.Point)"],
+["15:23-40","x","Outer.Point"],
+["15:29-39","e","java.util.function.BiFunction<java.lang.String,java.lang.Integer,Outer.Point>"],
+["15:29-39","s","f(;java.lang.String,java.lang.Integer;:void)"],
+["15:29-39","x","java.util.function.BiFunction<java.lang.String,java.lang.Integer,Outer.Point>"],
+["16:52-62","e","java.util.function.BiFunction<java.lang.String,java.lang.Integer,Outer.Point>"],
+["16:52-62","s","f(;java.lang.String,java.lang.Integer;:void)"],
+["16:52-62","x","java.util.function.BiFunction<java.lang.String,java.lang.Integer,Outer.Point>"]
+],
+"known_differences":[
+["15:29-39","s",["f(;java.lang.String,java.lang.Integer;:void)"],["f(;java.lang.String,java.lang.Integer;Outer.Point)"],3774,"The Java method-reference selected executable signature differs from the adapted callable descriptor, including receiver/varargs/constructor result adaptation."],
+["16:52-62","s",["f(;java.lang.String,java.lang.Integer;:void)"],["f(;java.lang.String,java.lang.Integer;Outer.Point)"],3774,"The Java method-reference selected executable signature differs from the adapted callable descriptor, including receiver/varargs/constructor result adaptation."]
+]
+}

@@ -1,0 +1,10 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"2cdda0f2b71526d1",
+"files":["DelegationInExpectClass_expect_class.kt"],
+"records":[
+["7:32-40","e",":error"],
+["7:32-40","x","Named!"]
+]
+}

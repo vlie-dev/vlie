@@ -1,0 +1,27 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"88f8a7706f2b6f1b",
+"files":["DelegationSuperCallInEnumConstructor_enum_super_arguments.kt"],
+"records":[
+["4:5-10","d","Planet!"],
+["4:10-19","e","kotlin.Unit!"],
+["4:11-18","e","kotlin.Double!"],
+["6:45-61","e","kotlin.Unit!"],
+["6:51-52","e","kotlin.Double!"],
+["6:51-60","e","kotlin.Double!"],
+["6:51-60","s","f(;kotlin.Double!;kotlin.Double!)"],
+["6:55-60","e","kotlin.Double!"],
+["6:55-60","x","kotlin.Double!"]
+],
+"known_differences":[
+["4:5-10","d",["Planet!"],[],3791,"The inferred binding or declaration type is present on only one side; retain its actual declaration source mapping and final inference result."],
+["6:45-61","e",["kotlin.Unit!"],[],3784,"The attributed result or source role of a statement/lowered control-flow expression differs; retain the real Unit/bottom/value observation according to its source construct."],
+["6:51-52","e",["kotlin.Double!"],[],3783,"One source attribution path omits this written value observation; provide its real source-range mapping from the corresponding attributed expression."],
+["6:51-60","e",["kotlin.Double!"],[],3783,"One source attribution path omits this written value observation; provide its real source-range mapping from the corresponding attributed expression."],
+["6:51-60","s",["f(;kotlin.Double!;kotlin.Double!)"],[],3764,"The intrinsic operator has different or missing selected signature/operand target facts; record the actual built-in convention attribution."],
+["6:55-60","e",["kotlin.Double!"],[],3783,"One source attribution path omits this written value observation; provide its real source-range mapping from the corresponding attributed expression."],
+["6:55-60","x",["kotlin.Double!"],[],662,"Kotlin contextual target publication differs from FIR at this expression; the owning expected-type framing of assignments, operands, returns and blocks needs to supply the attributed target."],
+["6:62-64","e",[],["kotlin.Unit!"],3784,"The attributed result or source role of a statement/lowered control-flow expression differs; retain the real Unit/bottom/value observation according to its source construct."]
+]
+}

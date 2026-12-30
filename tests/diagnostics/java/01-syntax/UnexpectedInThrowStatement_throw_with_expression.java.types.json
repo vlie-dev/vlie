@@ -1,0 +1,11 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"0e36877f873b4d94",
+"files":["UnexpectedInThrowStatement_throw_with_expression.java"],
+"records":[
+["4:31-53","e","java.lang.RuntimeException"],
+["4:31-53","s","f(;;:void)"],
+["4:31-53","x","java.lang.Throwable"]
+]
+}

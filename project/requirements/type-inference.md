@@ -17,6 +17,7 @@ revised: 2026-12-30
   tests/diagnostics/kotlin/06-resolution/AdditionalTypedReceiverInferredAnonymousReturn.kt,
   tests/diagnostics/kotlin/06-resolution/AdditionalTypedReceiverAnonymousExposureInvalid.kt,
   tests/diagnostics/kotlin/06-resolution/AdditionalTypedReceiverAnonymousExposure.kt,
+  tests/diagnostics/kotlin/17-smart-casts/IntersectionPropertyWrite.kt,
   crates/vlie-testsuite/tests/layers.rs]
 
 Type inference MUST assign a `Type` to every expression in a function
@@ -174,6 +175,7 @@ the anonymous class, not the top-level enclosing class.
   tests/diagnostics/kotlin/17-smart-casts/UnresolvedReference_check_on_inner_label_only.kt,
   tests/diagnostics/kotlin/17-smart-casts/UnresolvedReference_cast_on_one_path_only.kt,
   tests/diagnostics/kotlin/17-smart-casts/DslReceiverConformanceSmartCast.kt,
+  tests/diagnostics/kotlin/17-smart-casts/ContractIntersectionProperty.kt,
   tests/diagnostics/kotlin/17-smart-casts/BareGenericAliasCastsKeepTypeArguments.kt]
 
 When a condition is an `is` check against type `T`, inference MUST
@@ -185,7 +187,8 @@ a receiver reaches its members and extensions.
 For a bare generic class or type alias in a Kotlin type test or cast,
 including an `is` entry of `when`, inference MUST complete the target's
 type arguments from the operand's type, using star projections for
-arguments that the operand cannot determine.
+arguments that the operand cannot determine. A shared generic ancestor
+MUST supply type arguments for sibling subtypes when it determines them.
 
 ## REQ-2251
 
@@ -193,7 +196,11 @@ arguments that the operand cannot determine.
 - status: approved
 - revised: 2026-12-30
 - verification: behavioural
-- tests: [crates/vlie-infer/src/refinements/tests.rs,
+- tests:
+  [tests/diagnostics/kotlin/17-smart-casts/ClassifierQualifierSmartCasts.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_classifier_qualifier_distinct_receivers.kt,
+  crates/vlie-infer/src/refinements/tests.rs,
+  crates/vlie-infer/src/kotlin_view.rs,
   crates/vlie-infer/tests/refinements.rs,
   tests/diagnostics/kotlin/17-smart-casts/BareGenericAliasCastsAreClean.kt,
   tests/diagnostics/kotlin/17-smart-casts/BareGenericAliasCastsKeepTypeArguments.kt,
@@ -204,9 +211,13 @@ arguments that the operand cannot determine.
   tests/diagnostics/kotlin/17-smart-casts/EqualityWithNothingAfterAssignment.kt,
   tests/diagnostics/kotlin/17-smart-casts/EqualityWithNothingIsNullComparison.kt,
   tests/diagnostics/kotlin/17-smart-casts/EqualityWithTemplateBeforeLanguageVersion25.kt,
+  tests/diagnostics/kotlin/17-smart-casts/ExplicitTypeArgumentsAfterIdentityComparison.kt,
   tests/diagnostics/kotlin/17-smart-casts/InapplicableCandidate_capture_without_smart_cast.kt,
+  tests/diagnostics/kotlin/17-smart-casts/InapplicableCandidate_object_initializer_write.kt,
   tests/diagnostics/kotlin/17-smart-casts/InapplicableCandidate_stable_capture_in_object_member.kt,
   tests/diagnostics/kotlin/17-smart-casts/MutablePropertySmartcastImpossible_stable_path.kt,
+  tests/diagnostics/kotlin/17-smart-casts/NullOnlyEqualitySmartcasts.kt,
+  tests/diagnostics/kotlin/17-smart-casts/ObjectInitializerAssertionIsClean.kt,
   tests/diagnostics/kotlin/17-smart-casts/SmartCastByEquality.kt,
   tests/diagnostics/kotlin/17-smart-casts/SmartCastByEquality_java_overload.kt,
   tests/diagnostics/kotlin/17-smart-casts/SmartCastByEquality_replaced_equals.kt,
@@ -228,62 +239,83 @@ arguments that the operand cannot determine.
   tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_break_before_assertion_inline_loop_exit_before_assertion.kt,
   tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_conditional_contract.kt,
   tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_do_while_reachable_exits.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_elvis_boolean_and_safe_call_boundaries.kt,
   tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_elvis_exit_operand.kt,
   tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_elvis_fallback_completes.kt,
   tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_empty_loop.kt,
   tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_empty_loop_not_null_assertion_continuation.kt,
   tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_finally_sees_early_exit.kt,
   tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_inline_loop_exit_after_assertion.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_loop_back_edge_types.kt,
   tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_loop_compound_condition.kt,
   tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_null_result.kt,
   tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_null_result_safe_call_result_proves_nothing.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_qualified_and_unstable_flow.kt,
   tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_run_assertion.kt,
   tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_safe_call_chain_link.kt,
   tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_safe_call_equality_non_literal.kt,
   tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_safe_call_result.kt,
   tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_safe_call_selector.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_short_circuit_and_elvis_in_dead_code.kt,
   tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_smart_cast_flow.kt,
   tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_when_branch.kt,
   tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_when_branches_in_order.kt,
   tests/diagnostics/kotlin/17-smart-casts/WhenSubjectAssignedInCondition.kt,
-  tests/diagnostics/kotlin/17-smart-casts/WhenSubjectAssignedInCondition_before_compiler_2_2.kt]
+  tests/diagnostics/kotlin/17-smart-casts/WhenSubjectAssignedInCondition_before_compiler_2_2.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_alias_of_mutable_source.kt]
 
 When a binding is tested with `!= null` or `== null`, or asserted with
 `!!`, inference MUST narrow it to non-null in the branch or continuation
-where the test guarantees a value. The same holds after an Elvis whose
-fallback diverges, inside the selector of a safe call and every later
-link of its chain, and for a property read through a chain of stable
-values. When a null comparison, equality with a non-null operand,
-assertion, null-check contract, `when` outcome, diverging Elvis
-fallback, or safe-call selector proves a safe-call or safe-cast result
-non-null, inference MUST propagate the facts to the stable source place.
-A non-null value of a safe call MUST narrow what the call's receiver
-names, as a non-null value of the receiver itself does. Only a safe cast
-applied directly to a place, including the place a safe-call selector
-reads, MUST refine that place's type, retaining the non-null original
-type and the non-null cast target type. An outer cast of a cast result
-proves only that the inner result is non-null. Kotlin equality that
-accepts no value of another class MUST narrow each stable operand to the
-type of the other. A smart cast established inside a lambda MUST stay
-local to its body, even when a contract guarantees that the lambda runs.
+where the test guarantees a value. The equal outcome of a comparison
+with a value known to be null MUST refine the stable operand to a null-
+only value while preserving its member scope. A matching `when`
+condition MUST establish the same fact. Non-null narrowing MUST refine
+every component of an intersection. The non-null refinement of a
+null-only value MUST retain the bottom type and its member scope. The
+same non-null guarantee holds after a live Elvis whose fallback
+diverges, inside the selector of a safe call and every later link of its
+chain, and for a property read through a chain of stable values. When a
+null comparison, equality with a non-null operand, assertion, null-check
+contract, `when` outcome, diverging Elvis fallback, or safe-call
+selector proves a safe-call or safe-cast result non-null, inference MUST
+propagate the facts to the stable source place. A non-null value of a
+safe call MUST narrow what the call's receiver names, as a non-null
+value of the receiver itself does. Only a safe cast applied directly to
+a place, including the place a safe-call selector reads, MUST refine
+that place's type, retaining the non-null original type and the non-null
+cast target type. An outer cast of a cast result proves only that the
+inner result is non-null. Kotlin equality that accepts no value of
+another class MUST narrow each stable operand to the type of the other.
+A smart cast established inside a lambda MUST stay local to its body,
+even when a contract guarantees that the lambda runs. An Elvis reached
+only on dead edges MUST join its alternative paths even when its
+fallback diverges. A completing Elvis fallback MUST join with the
+non-null left path, so a fact that holds on both paths survives. A
+Boolean literal fallback MUST prove the left operand non-null on the
+opposite Boolean outcome. A successful non-null assertion in a qualified
+receiver MUST preserve the identity of the receiver's place.
 
 ## REQ-2252
 
 - class: functional
 - status: approved
-- revised: 2026-12-27
+- revised: 2026-12-30
 - verification: behavioural
 - tests: [crates/vlie-infer/src/refinements/tests.rs,
   tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_reassigned_local.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_short_circuit_and_elvis_in_dead_code.kt,
   tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_null_result.kt,
   tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_conditional_contract.kt,
   tests/diagnostics/kotlin/17-smart-casts/UnresolvedReference_safe_cast_selector_write.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_alias_and_implication.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_alias_of_mutable_source.kt,
   tests/diagnostics/kotlin/17-smart-casts/UnresolvedReference_safe_cast_elvis_write.kt,
   tests/diagnostics/kotlin/17-smart-casts/MutablePropertySmartcastImpossible_qualified_leaf_safe_cast.kt,
   tests/diagnostics/kotlin/17-smart-casts/StoredConditionAndSafeCallValNarrowsIsClean.kt,
   tests/diagnostics/kotlin/17-smart-casts/StoredConditionValNearMiss.kt,
   tests/diagnostics/kotlin/17-smart-casts/MutablePropertySmartcastImpossible_intermediate_chain.kt,
   tests/diagnostics/kotlin/17-smart-casts/MutablePropertySmartcastImpossible_enclosing_receiver_only.kt,
+  tests/diagnostics/kotlin/17-smart-casts/AliasIdentityWritesAreClean.kt,
   crates/vlie-infer/tests/refinements.rs]
 
 When a binding is reassigned, inference MUST clear every narrowing
@@ -293,24 +325,29 @@ recorded for that binding and for every property read through it.
 
 - class: functional
 - status: approved
-- revised: 2026-12-27
+- revised: 2026-12-30
 - verification: behavioural
 - tests:
   [tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_smart_cast_flow.kt,
   tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_reassigned_local.kt,
   tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_loop_compound_condition.kt,
   tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_inline_loop_exit_after_assertion.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_loop_back_edge_types.kt,
   tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_empty_loop.kt,
   tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_do_while_reachable_exits.kt,
   tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_break_before_assertion_inline_loop_exit_before_assertion.kt,
   tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_break_before_assertion_do_while_skipped_assertion.kt,
   tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_break_before_assertion.kt,
   tests/diagnostics/kotlin/17-smart-casts/MutablePropertySmartcastImpossible_enclosing_receiver_only.kt,
+  tests/diagnostics/kotlin/17-smart-casts/MutablePropertySmartcastImpossible_mutable_lambda_receiver_property.kt,
   crates/vlie-infer/src/refinements/tests.rs]
 
 On loop entry, inference MUST clear narrowings only for bindings
-assigned somewhere in the loop body, so a binding the loop never writes
-keeps its narrowing across iterations.
+reassigned in the loop body, so a binding the loop never writes keeps
+its narrowing across iterations. Kotlin's repeatable-scope scan tracks
+effectively local declarations and excludes increment, decrement and
+augmented assignments, as does FIR. Property and operator writes still
+transfer facts at their execution points.
 
 Kotlin inference MUST join facts common to the reachable exits of a
 loop. A pre-test loop can execute zero times, whereas a `do`-`while`
@@ -323,7 +360,7 @@ is inline-transparent and the language feature is enabled.
 
 - class: functional
 - status: approved
-- revised: 2026-12-27
+- revised: 2026-12-30
 - verification: behavioural
 - tests:
   [tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_when_branch.kt,
@@ -332,11 +369,13 @@ is inline-transparent and the language feature is enabled.
   tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_finally_sees_early_exit.kt,
   tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_empty_loop_not_null_assertion_continuation.kt,
   tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_dead_join.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_elvis_boolean_and_safe_call_boundaries.kt,
   tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_common_non_null_join.kt,
   tests/diagnostics/kotlin/17-smart-casts/UnresolvedReference_safe_cast_null_guard.kt,
   tests/diagnostics/kotlin/17-smart-casts/UnresolvedReference_safe_cast_non_null_proofs.kt,
   tests/diagnostics/kotlin/17-smart-casts/UnresolvedReference_nested_safe_cast_proves_nothing.kt,
   tests/diagnostics/kotlin/17-smart-casts/InapplicableCandidate_alternative_type_join.kt,
+  tests/diagnostics/kotlin/17-smart-casts/TypeMismatch_cast_exception_flow.kt,
   crates/vlie-infer/src/refinements/tests.rs]
 
 After an `if` with or without an `else`, inference MUST keep facts
@@ -347,11 +386,12 @@ common to the continuing paths. If one branch diverges with non-null
 
 - class: functional
 - status: approved
-- revised: 2026-12-28
+- revised: 2026-12-30
 - verification: behavioural
 - tests:
   [tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_smart_cast_flow.kt,
   tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_nullable_disjunction.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_short_circuit_and_elvis_in_dead_code.kt,
   tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_nullable_alternative.kt,
   tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_loop_compound_condition.kt,
   tests/diagnostics/kotlin/17-smart-casts/UnresolvedReference_safe_cast_null_guard_escaped.kt,
@@ -368,10 +408,13 @@ MUST narrow both `a` and `b` to non-null in the fall-through
 continuation. A true disjunction or false conjunction MUST retain the
 least upper bound of the type facts, including generic arguments, shared
 interfaces and type-parameter bounds, and non-nullness established for
-the same place on both alternative paths. A non-completing right
-operand, including a nested logical expression or negation, MUST leave
-the short-circuit outcome's facts, and a literal that leaves the other
-operand's boolean value unchanged MUST retain its outcomes.
+the same place on both alternative paths. When the left operand has a
+live exit, a non-completing right operand, including a nested logical
+expression or negation, MUST leave the short-circuit outcome's facts. In
+an already dead expression, inference MUST preserve the condition's
+outcomes and join both alternatives for its normal continuation,
+including possible writes. A literal that leaves the other operand's
+boolean value unchanged MUST retain its outcomes.
 
 ## REQ-2256
 
@@ -393,10 +436,11 @@ normally.
 
 - class: functional
 - status: approved
-- revised: 2026-12-28
+- revised: 2026-12-30
 - verification: behavioural
 - tests: [crates/vlie-hir/src/contracts.rs,
   tests/diagnostics/kotlin/12-nullability/UnsafeCall_infer-check-not-null.kt,
+  tests/diagnostics/kotlin/17-smart-casts/ContractIntersectionProperty.kt,
   tests/diagnostics/kotlin/17-smart-casts/InapplicableCandidate_classpath_getter_contract.kt,
   tests/diagnostics/kotlin/17-smart-casts/InapplicableCandidate_extension_getter_contract_else.kt,
   tests/diagnostics/kotlin/17-smart-casts/InapplicableCandidate_member_getter_contract.kt,
@@ -412,6 +456,8 @@ normally.
   tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_run_assertion.kt,
   tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_shadowed_contract_name.kt,
   tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_stdlib_contract.kt,
+  tests/diagnostics/kotlin/20-reachability-and-returns/UnreachableCode_after_postponed_lambda.kt,
+  tests/layers/flow/kotlin/StagedJumps.kt,
   tests/diagnostics/kotlin/12-nullability/UnsafeCall_infer-check-not-null-stdlib.kt,
   crates/vlie-infer/tests/refinements.rs]
 
@@ -423,25 +469,48 @@ sites and property getter reads on normal return or when the result is
 `require`, `check`, `requireNotNull`, `checkNotNull`, `isNullOrEmpty`,
 and `isNullOrBlank` as well as user and library contracts, transferring
 non-null facts to source places without letting shadowing functions
-establish stdlib contracts).
+establish stdlib contracts). Type tests in contract conclusions MUST
+complete bare generic target arguments from the argument type.
 
 ## REQ-2258
 
 - class: functional
 - status: approved
-- revised: 2026-12-28
+- revised: 2026-12-30
 - verification: behavioural
 - tests: [crates/vlie-infer/tests/refinements.rs,
+  tests/diagnostics/kotlin/17-smart-casts/AliasIdentityWritesAreClean.kt,
+  tests/diagnostics/kotlin/17-smart-casts/AliasStableAtItsGuardIsClean.kt,
+  tests/diagnostics/kotlin/17-smart-casts/CapturedInferredAliasNearMissIsClean.kt,
+  tests/diagnostics/kotlin/17-smart-casts/CapturedVariableSmartcastImpossible_alias_guarded_elsewhere.kt,
   tests/diagnostics/kotlin/17-smart-casts/CapturedVariableSmartcastImpossible_read_in_earlier_closure_member_read_order.kt,
+  tests/diagnostics/kotlin/17-smart-casts/CapturedVariableSmartcastImpossible_receiver_of_property.kt,
   tests/diagnostics/kotlin/17-smart-casts/CapturedVariableSmartcastImpossible_type_breaking_write_completed_types.kt,
   tests/diagnostics/kotlin/17-smart-casts/CapturedVariableSmartcastImpossible_type_preserving_write.kt,
+  tests/diagnostics/kotlin/17-smart-casts/CapturedVariableSmartcastImpossible_written_after_closure.kt,
+  tests/diagnostics/kotlin/17-smart-casts/InapplicableCandidate_alias_carries_condition.kt,
+  tests/diagnostics/kotlin/17-smart-casts/InapplicableCandidate_alias_in_closure.kt,
+  tests/diagnostics/kotlin/17-smart-casts/InapplicableCandidate_object_initializer_write.kt,
+  tests/diagnostics/kotlin/17-smart-casts/ObjectInitializerAssertionIsClean.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_alias_and_implication.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_alias_as_receiver.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_alias_at_join.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_alias_identity_boundaries.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_alias_of_alias.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_alias_of_mutable_source.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_alias_written_by_closure.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_captured_inferred_alias.kt,
   tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_common_non_null_join.kt,
   tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_guarded_assignment_in_loop.kt,
   tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_nullable_join.kt,
   tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_nullable_value.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_safe_read_alias.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_when_join_without_else.kt,
+  tests/diagnostics/kotlin/17-smart-casts/WriteOffTheClosurePathIsClean.kt,
   tests/diagnostics/kotlin/18-operators-and-conventions/TypeMismatch_increment_result_smart_cast.kt,
   tests/diagnostics/kotlin/18-operators-and-conventions/TypeMismatch_initializer_type.kt,
   crates/vlie-infer/src/refinements/tests.rs,
+  crates/vlie-infer/src/walk/class_facts/tests.rs,
   tests/layers/types/kotlin/CapturedVariableCompletedTypes.kt,
   tests/layers/types/kotlin/OperatorSelection.kt]
 
@@ -455,6 +524,11 @@ assignment fact. The completed type MUST reach the callers of a body
 supplying an omitted Kotlin type. The result of a prefix increment or
 decrement MUST have the local's stable post-write read type, or its
 declared type when the post-write narrowing is unstable.
+
+Inference MUST represent stable local copies by a shared value identity,
+end that identity on a write, and retain only identities that hold on
+every incoming path at a join. It MUST judge alias identity separately
+from whether the types written by closures preserve a smart cast.
 
 ## REQ-2259
 
@@ -485,6 +559,8 @@ alias or as a type parameter's bound.
   tests/diagnostics/kotlin/06-resolution/NiaReceiverPlatformOverload.kt,
   tests/diagnostics/kotlin/06-resolution/DslReceiverConformanceBinarySamProperty.kt,
   tests/diagnostics/kotlin/06-resolution/DslReceiverConformanceBinaryProperties.kt,
+  tests/diagnostics/kotlin/10-type-inference/ExtensionLambdaReceiverParameter.kt,
+  tests/diagnostics/kotlin/10-type-inference/OperatorAssignmentValueTargets.kt,
   crates/vlie-testsuite/tests/layers.rs]
 
 When a lambda's expected type is a function type with receiver `T`,
@@ -1072,6 +1148,7 @@ compiler's code nor its structure.
 - verification: behavioural
 - tests: [crates/vlie-infer/src/infer/kotlin/tests.rs,
   tests/diagnostics/kotlin/10-type-inference/KandyOrdinaryReceiversScales.kt,
+  tests/diagnostics/kotlin/10-type-inference/NestedGenericVarargCommonSupertype.kt,
   crates/vlie-testsuite/tests/layers.rs]
 
 A nested generic invocation's inference variables MUST be solved
@@ -2428,9 +2505,14 @@ the code after the guard.
 - tests: [crates/vlie-testsuite/tests/layers.rs,
   tests/diagnostics/kotlin/10-type-inference/PclaAssignmentConstrainsBuilder.kt,
   tests/diagnostics/kotlin/10-type-inference/PclaBodyConstructsAreClean.kt,
+  tests/diagnostics/kotlin/10-type-inference/PclaConstructorArgumentsConstrainBuilder.kt,
+  tests/diagnostics/kotlin/10-type-inference/PclaCrossBodyDelegation.kt,
+  tests/diagnostics/kotlin/10-type-inference/PclaImplicitFunctionReceiverConstrainBuilder.kt,
+  tests/diagnostics/kotlin/10-type-inference/PclaDelegateConventionConstraints.kt,
   tests/diagnostics/kotlin/10-type-inference/PclaReceiverSemiFixationIsClean.kt,
   tests/diagnostics/kotlin/10-type-inference/PclaRejectedCandidateIsIsolated.kt,
   tests/diagnostics/kotlin/10-type-inference/PclaRelatedBuilderVariablesAreClean.kt,
+  tests/diagnostics/kotlin/10-type-inference/PclaValueParameterConstraintsAreClean.kt,
   tests/diagnostics/kotlin/10-type-inference/PclaCommittedCallsAreClean.kt,
   tests/diagnostics/kotlin/10-type-inference/PclaNullableOpenArgumentsAreClean.kt]
 
@@ -2528,11 +2610,13 @@ arguments.
 
 - class: functional
 - status: approved
-- revised: 2026-12-29
+- revised: 2026-12-30
 - verification: behavioural
 - tests:
   [tests/diagnostics/kotlin/10-type-inference/NoInformationForTypeParameter_branch-open-type-argument.kt,
   tests/diagnostics/kotlin/10-type-inference/NoInformationForTypeParameter_branch-pair-empty-list.kt,
+  tests/diagnostics/kotlin/10-type-inference/StandaloneBranchCompletion.kt,
+  tests/diagnostics/kotlin/10-type-inference/BranchSelfTypeIntersectionTarget.kt,
   tests/diagnostics/kotlin/10-type-inference/TypeMismatch_complementary-branches.kt,
   tests/layers/types/kotlin/BranchOfUnknownType.kt,
   tests/layers/types/kotlin/BranchOpenTypeArguments.kt]

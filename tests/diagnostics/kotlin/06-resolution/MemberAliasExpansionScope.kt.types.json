@@ -1,0 +1,16 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"fa87991900019265",
+"files":["MemberAliasExpansionScope.kt"],
+"records":[
+["9:9-14","d","kotlin.Unit!"],
+["9:17-12:6","e","kotlin.Unit!"],
+["11:29-33","e",":bottom?"],
+["11:29-33","x","`<local>.First`?"],
+["20:24-30","e","kotlin.String!"],
+["20:24-30","x","kotlin.String!"],
+["21:31-35","e",":bottom?"],
+["21:31-35","x","f(;kotlin.String!;kotlin.Unit!)?"]
+]
+}

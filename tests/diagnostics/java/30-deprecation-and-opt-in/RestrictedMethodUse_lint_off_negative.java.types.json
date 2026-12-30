@@ -1,0 +1,12 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"edaa51100373e9bb",
+"files":["RestrictedMethodUse_lint_off_negative.java"],
+"records":[
+["6:9-32","e",":void"],
+["6:9-32","s","f(;java.lang.String;:void)"],
+["6:28-31","e","java.lang.String"],
+["6:28-31","x","java.lang.String"]
+]
+}

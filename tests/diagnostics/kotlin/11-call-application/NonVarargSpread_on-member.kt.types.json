@@ -1,0 +1,16 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"e6fccc389ad1e210",
+"files":["NonVarargSpread_on-member.kt"],
+"records":[
+["4:9-10","d","kotlin.Unit!"],
+["4:19-21","e","kotlin.Unit!"],
+["5:9-10","d","kotlin.Unit!"],
+["5:25-8:6","e","kotlin.Unit!"],
+["6:9-15","e","kotlin.Unit!"],
+["6:9-15","s","f(;kotlin.Int!;kotlin.Unit!)"],
+["6:12-14","e","kotlin.IntArray!"],
+["6:12-14","x","kotlin.Int!"]
+]
+}

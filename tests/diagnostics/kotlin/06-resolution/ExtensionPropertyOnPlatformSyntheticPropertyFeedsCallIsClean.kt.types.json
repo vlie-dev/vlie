@@ -1,0 +1,17 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1","kotlinc":"2.5.0"},
+"source_hash":"cc58001f856bd6b5",
+"files":["Use.kt"],
+"records":[
+["5:42-48","e",":bottom"],
+["5:42-48","s","f(;;:bottom)"],
+["5:42-48","x","j.Provider<kotlin.String!>!"],
+["7:31-35","e","j.Host!"],
+["7:31-41","e","x(j.Tasks!,j.Tasks?)"],
+["7:31-46","e","j.Provider<kotlin.String!>!"],
+["7:31-52","e","x(kotlin.String!,kotlin.String?)"],
+["7:31-52","s","f(;;x(kotlin.String!,kotlin.String?))"],
+["7:31-52","x","kotlin.String!"]
+]
+}

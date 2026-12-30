@@ -238,7 +238,7 @@ pub(in crate::walk) fn member_call_receivers<'db>(
                 || match receiver.id {
                     PropertyReceiver::Lambda { owner, .. } => owner == ctx.func,
                     PropertyReceiver::Extension(owner) => owner == ctx.func && in_inner,
-                    PropertyReceiver::Dispatch(_) => false,
+                    PropertyReceiver::Dispatch(_) | PropertyReceiver::Classifier(_) => false,
                 }
         })
         .map(|(_, receiver)| receiver)
@@ -252,14 +252,20 @@ pub(super) fn literals_around_class<'db>(
     site: &vlie_resolve::CaptureSite<'db>,
 ) -> Vec<ScopedReceiver<'db>> {
     let owner = site.owner;
-    let inferred = crate::inference_cyclic(ctx.db, owner);
+    let live = ctx.live_pcla_ancestors.get(&owner);
+    let inferred = live
+        .is_none()
+        .then(|| crate::inference_cyclic(ctx.db, owner));
     site.body
         .scopes
         .lambda_scopes(site.scope)
         .filter_map(|scope| {
             Some(ScopedReceiver {
                 id: PropertyReceiver::Lambda { owner, scope },
-                ty: inferred.lambda_receiver(scope)?,
+                ty: live
+                    .and_then(|frame| frame.receivers.get(&scope))
+                    .map(|entry| entry.ty)
+                    .or_else(|| inferred.as_ref()?.lambda_receiver(scope))?,
                 resolves_members: true,
                 smart_cast: false,
             })

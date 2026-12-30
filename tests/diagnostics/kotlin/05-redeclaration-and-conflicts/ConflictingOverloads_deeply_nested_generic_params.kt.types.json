@@ -1,0 +1,12 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"19f5cb284884dc9d",
+"files":["ConflictingOverloads_deeply_nested_generic_params.kt"],
+"records":[
+["2:5-9","d","kotlin.Unit!"],
+["2:72-74","e","kotlin.Unit!"],
+["3:5-9","d","kotlin.Unit!"],
+["3:72-74","e","kotlin.Unit!"]
+]
+}

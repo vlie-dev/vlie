@@ -1,0 +1,12 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"cd32658242be404e",
+"files":["UnexpectedInTryBlock_annotation_without_statement.java"],
+"records":[
+["2:33-41","e",":error"]
+],
+"known_differences":[
+["2:33-41","e",[":error"],[],3778,"The pinned javac lexical/syntax recovery attributes a different recovered subtree or error type; Vlie retains its recovered HIR and associated best-effort value type."]
+]
+}

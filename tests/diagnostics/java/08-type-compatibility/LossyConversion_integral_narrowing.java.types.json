@@ -1,0 +1,15 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"46510f1c7346288e",
+"files":["LossyConversion_integral_narrowing.java"],
+"records":[
+["2:30-31","e",":int"],
+["2:30-31","x",":int"],
+["2:42-43","e",":error"],
+["2:42-43","x",":byte"]
+],
+"known_differences":[
+["2:42-43","e",[":error"],[":int"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."]
+]
+}

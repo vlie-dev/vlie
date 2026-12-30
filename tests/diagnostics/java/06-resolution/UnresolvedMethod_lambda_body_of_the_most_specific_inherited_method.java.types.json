@@ -1,0 +1,24 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"c749ad728ece892e",
+"files":["UnresolvedMethod_lambda_body_of_the_most_specific_inherited_method.java"],
+"records":[
+["25:16-17","e","GetBuilder"],
+["25:16-38","e","GetResponse"],
+["25:16-38","t","t(java.lang.Object)"],
+["25:16-38","s","f(;java.util.function.Function<java.lang.String,java.lang.Object>;GetResponse)"],
+["25:16-38","x","GetResponse"],
+["25:24-25","d","java.lang.String"],
+["25:24-37","e","java.util.function.Function<java.lang.String,java.lang.Object>"],
+["25:24-37","s","f(;java.lang.String;java.lang.Object)"],
+["25:24-37","x","java.util.function.Function<java.lang.String,java.lang.Object>"],
+["25:29-30","e","java.lang.String"],
+["25:29-35","e",":error"],
+["25:29-37","e",":error"],
+["25:29-37","x","java.lang.Object"]
+],
+"known_differences":[
+["25:29-35","e",[":error"],[],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."]
+]
+}

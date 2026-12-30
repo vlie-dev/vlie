@@ -1,0 +1,38 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"4f757f08b991a64a",
+"files":["lombok/experimental/Delegate.java","p/D.java"],
+"records":[
+[0,"2:57-59","e","java.lang.Class<*>[]"],
+[0,"2:57-59","x","java.lang.Class<*>[]"],
+[0,"2:91-93","e","java.lang.Class<*>[]"],
+[0,"2:91-93","x","java.lang.Class<*>[]"],
+[1,"5:46-53","e","p.Sizes"],
+[1,"5:46-53","s","f(;;:int)"],
+[1,"5:46-53","x","p.Sizes"],
+[1,"5:52-53","e",":int"],
+[1,"5:52-53","x",":int"],
+[1,"7:43-48","e","p.Base"],
+[1,"7:43-55","e",":int"],
+[1,"7:43-55","s","f(;;:int)"],
+[1,"7:43-55","x",":int"],
+[1,"10:46-53","e","p.Sizes"],
+[1,"10:46-53","s","f(;;:int)"],
+[1,"10:46-53","x","p.Sizes"],
+[1,"10:52-53","e",":int"],
+[1,"10:52-53","x",":int"],
+[1,"12:49-54","e","p.Gained"],
+[1,"12:49-61","e",":int"],
+[1,"12:49-61","s","f(;;:int)"],
+[1,"12:49-61","x",":int"]
+],
+"known_differences":[
+[0,"2:57-59","e",["java.lang.Class<*>[]"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
+[0,"2:57-59","x",["java.lang.Class<*>[]"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
+[0,"2:91-93","e",["java.lang.Class<*>[]"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
+[0,"2:91-93","x",["java.lang.Class<*>[]"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
+[1,"5:46-53","e",["p.Sizes"],["f(;;:int)"],3775,"The Java functional expression publishes a natural function type, an ungrounded wildcard target, or a differently adapted descriptor instead of javac’s ground target attribution."],
+[1,"10:46-53","e",["p.Sizes"],["f(;;:int)"],3775,"The Java functional expression publishes a natural function type, an ungrounded wildcard target, or a differently adapted descriptor instead of javac’s ground target attribution."]
+]
+}

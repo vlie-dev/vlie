@@ -1,0 +1,19 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"025814a0e0de74c0",
+"files":["NonExhaustiveSwitchExpression_negative.java"],
+"records":[
+["5:31-75","e",":int"],
+["5:31-75","x",":int"],
+["5:38-41","e","S"],
+["5:39-40","e","S"],
+["5:56-57","e",":int"],
+["5:56-57","x",":int"],
+["5:71-72","e",":int"],
+["5:71-72","x",":int"]
+],
+"known_differences":[
+["5:31-75","x",[":int"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."]
+]
+}

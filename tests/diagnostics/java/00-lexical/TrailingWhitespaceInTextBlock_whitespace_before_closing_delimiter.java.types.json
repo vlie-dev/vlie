@@ -1,0 +1,10 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"482c81a5e3db5737",
+"files":["TrailingWhitespaceInTextBlock_whitespace_before_closing_delimiter.java"],
+"records":[
+["5:16-6:24","e","java.lang.String"],
+["5:16-6:24","x","java.lang.String"]
+]
+}

@@ -1,0 +1,28 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"86f7c892af987800",
+"files":["InterfaceAccessorLocalInitializerIsClean.kt"],
+"records":[
+["6:15-9:10","e",":bottom"],
+["7:17-22","d","kotlin.Int!"],
+["7:25-26","e","kotlin.Int!"],
+["8:13-25","e",":bottom"],
+["8:20-25","e","kotlin.Int!"],
+["8:20-25","x","kotlin.Int!"],
+["11:17-14:10","e","f(;;kotlin.Int!)!"],
+["11:17-14:10","x","f(;;kotlin.Int!)!"],
+["12:13-13:18","e","kotlin.Int!"],
+["12:17-22","d","kotlin.Int!"],
+["12:25-26","e","kotlin.Int!"],
+["13:13-18","e","kotlin.Int!"],
+["16:17-42","e","a(kotlin.Any!)!"],
+["16:17-42","x","kotlin.Any!"],
+["16:30-36","d","kotlin.Int!"],
+["16:39-40","e","kotlin.Int!"]
+],
+"known_differences":[
+["8:20-25","x",["kotlin.Int!"],[],662,"Kotlin contextual target publication differs from FIR at this expression; the owning expected-type framing of assignments, operands, returns and blocks needs to supply the attributed target."],
+["16:17-42","e",["a(kotlin.Any!)!"],["kotlin.Unit!","a(kotlin.Any!)!"],3792,"Anonymous/local classifier attribution differs in identity, supertypes, approximation or corresponding source value; retain the actual classifier/value type."]
+]
+}

@@ -1,0 +1,10 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"24b066f8c0654084",
+"files":["EmptyContextParameterList.kt"],
+"records":[
+["3:21-22","e","kotlin.Int!"],
+["3:21-22","x","kotlin.Int!"]
+]
+}

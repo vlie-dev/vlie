@@ -1,0 +1,39 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"335a4b220646c551",
+"files":["UnresolvedName_annotation_value_in_body.java"],
+"records":[
+["6:15-22","e",":error"],
+["6:15-22","x",":int"],
+["6:32-33","e",":int"],
+["6:32-33","x",":int"],
+["8:15-19","e",":error"],
+["8:15-19","x",":int"],
+["10:20-24","e",":error"],
+["10:20-24","x",":int"],
+["10:34-35","e",":int"],
+["10:34-35","x",":int"],
+["10:37-38","e",":int"],
+["10:37-42","e",":boolean"],
+["10:37-42","x",":boolean"],
+["10:41-42","e",":int"],
+["10:44-45","e",":int"],
+["10:44-47","e",":int"],
+["12:22-15:10","e","java.lang.Runnable"],
+["12:22-15:10","s","f(;;:void)"],
+["12:22-15:10","x","java.lang.Runnable"],
+["13:19-28","e",":error"],
+["13:19-28","x",":int"],
+["13:38-39","e",":int"],
+["13:38-39","x",":int"]
+],
+"known_differences":[
+["6:15-22","x",[":int"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
+["8:15-19","x",[":int"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
+["10:20-24","x",[":int"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
+["10:37-42","x",[":boolean"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."],
+["12:22-15:10","e",["java.lang.Runnable"],["f(;;:void)"],3775,"The Java functional expression publishes a natural function type, an ungrounded wildcard target, or a differently adapted descriptor instead of javac’s ground target attribution."],
+["13:19-28","x",[":int"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."]
+]
+}

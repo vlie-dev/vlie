@@ -1,0 +1,31 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"e144ddd9fc234947",
+"files":["UnexpectedInStatement.kt"],
+"records":[
+["5:5-21","d","kotlin.Unit!"],
+["5:24-29","e","kotlin.Unit!"],
+["7:9-15","d","kotlin.Unit!"],
+["7:18-23","e","kotlin.Unit!"],
+["8:10-26","e","kotlin.Unit!"],
+["8:12-22","e","kotlin.Unit!"],
+["8:12-22","s","f(;kotlin.Int!;kotlin.Unit!)"],
+["8:20-21","e","kotlin.Int!"],
+["8:20-21","x","kotlin.Int!"],
+["10:5-10","d","kotlin.Unit!"],
+["10:13-28","e","kotlin.Unit!"],
+["10:15-25","e","kotlin.Unit!"],
+["10:15-25","s","f(;kotlin.Int!;kotlin.Unit!)"],
+["10:23-24","e","kotlin.Int!"],
+["10:23-24","x","kotlin.Int!"]
+],
+"known_differences":[
+["5:24-29","e",["kotlin.Unit!"],[":error"],3788,"The compiler and Vlie recover malformed source with different attributed error/value nodes or source ranges; align recovery attribution at the written construct."],
+["5:26-27","e",[],[":error"],3788,"The compiler and Vlie recover malformed source with different attributed error/value nodes or source ranges; align recovery attribution at the written construct."],
+["7:18-23","e",["kotlin.Unit!"],[":error"],3788,"The compiler and Vlie recover malformed source with different attributed error/value nodes or source ranges; align recovery attribution at the written construct."],
+["7:20-21","e",[],[":error"],3788,"The compiler and Vlie recover malformed source with different attributed error/value nodes or source ranges; align recovery attribution at the written construct."],
+["8:10-26","e",["kotlin.Unit!"],[":error"],3788,"The compiler and Vlie recover malformed source with different attributed error/value nodes or source ranges; align recovery attribution at the written construct."],
+["8:22-24","e",[],[":error"],3788,"The compiler and Vlie recover malformed source with different attributed error/value nodes or source ranges; align recovery attribution at the written construct."]
+]
+}

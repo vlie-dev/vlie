@@ -1,0 +1,25 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"4ea8face62f01dc6",
+"files":["IncompatibleInferenceBounds_one-of-two-variables-inconsistent.kt"],
+"records":[
+["9:16-17","d","kotlin.Unit!"],
+["9:48-50","e","kotlin.Unit!"],
+["10:9-10","d","kotlin.Unit!"],
+["10:41-52","e","kotlin.Unit!"],
+["10:43-50","e","kotlin.Unit!"],
+["10:43-50","t","t(A!,C!)"],
+["10:43-50","s","f(;Pear<A!,C!>!,Pear<A!,C!>!;kotlin.Unit!)"],
+["10:45-46","e","Pear<A!,C!>!"],
+["10:45-46","x","Pear<A!,C!>!"],
+["10:48-49","e","Pear<B!,C!>!"],
+["10:48-49","x","Pear<A!,C!>!"]
+],
+"known_differences":[
+["10:43-50","t",["t(A!,C!)"],[],3786,"The actual inferred type-argument tuple differs or is absent; publish the final solved arguments in declaration order at the selected invocation."],
+["10:43-50","s",["f(;Pear<A!,C!>!,Pear<A!,C!>!;kotlin.Unit!)"],[],3785,"The selected invocation signature is present on only one side at the written call; preserve the selected member and its complete substituted signature in lowering facts."],
+["10:45-46","x",["Pear<A!,C!>!"],[],662,"Kotlin contextual target publication differs from FIR at this expression; the owning expected-type framing of assignments, operands, returns and blocks needs to supply the attributed target."],
+["10:48-49","x",["Pear<A!,C!>!"],[],662,"Kotlin contextual target publication differs from FIR at this expression; the owning expected-type framing of assignments, operands, returns and blocks needs to supply the attributed target."]
+]
+}

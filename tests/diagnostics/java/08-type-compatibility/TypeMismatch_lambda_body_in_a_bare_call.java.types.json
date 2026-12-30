@@ -1,0 +1,28 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"f64dac16051006dd",
+"files":["TypeMismatch_lambda_body_in_a_bare_call.java"],
+"records":[
+["13:9-16:11","e",":void"],
+["13:9-16:11","s","f(;Calls.Sink;:void)"],
+["13:16-17","d","java.lang.Integer"],
+["13:16-16:10","e","Calls.Sink"],
+["13:16-16:10","s","f(;java.lang.Integer;:void)"],
+["13:16-16:10","x","Calls.Sink"],
+["14:24-25","e",":error"],
+["14:24-25","x","java.lang.String"],
+["17:9-20:11","e",":void"],
+["17:9-20:11","s","f(;Calls.Sink;:void)"],
+["17:15-16","d","java.lang.Integer"],
+["17:15-20:10","e","Calls.Sink"],
+["17:15-20:10","s","f(;java.lang.Integer;:void)"],
+["17:15-20:10","x","Calls.Sink"],
+["18:21-23","e",":error"],
+["18:21-23","x",":int"]
+],
+"known_differences":[
+["14:24-25","e",[":error"],["java.lang.Integer"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["18:21-23","e",[":error"],["java.lang.String"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."]
+]
+}

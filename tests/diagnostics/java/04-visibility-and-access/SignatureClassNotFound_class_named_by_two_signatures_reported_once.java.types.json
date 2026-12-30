@@ -1,0 +1,39 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"c7891325be1bca5c",
+"files":["app/use/Use.java","lib/api/Api.java"],
+"records":[
+[0,"7:22-38","e",":error"],
+[0,"7:22-38","s","f(;;:error)"],
+[0,"7:22-46","e",":error"],
+[0,"7:22-48","e",":error"],
+[0,"7:22-48","x",":long"],
+[0,"9:16-21","e",":long"],
+[0,"9:16-49","e",":error"],
+[0,"9:16-49","x",":long"],
+[0,"9:24-39","e",":error"],
+[0,"9:24-39","s","f(;;:error)"],
+[0,"9:24-47","e",":error"],
+[0,"9:24-49","e",":error"],
+[1,"5:16-20","e",":bottom?"],
+[1,"5:16-20","x","sun.nio.ch.DirectBuffer"],
+[1,"9:16-20","e",":bottom?"],
+[1,"9:16-20","x","sun.nio.ch.DirectBuffer"]
+],
+"known_differences":[
+[0,"7:22-25","e",[],[":error"],3780,"The same attributed type occurs at a neighboring overlapping source range; javac and Vlie associate its written expression with different boundaries."],
+[0,"7:22-38","e",[":error"],["sun.nio.ch.DirectBuffer"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+[0,"7:22-38","s",["f(;;:error)"],["f(;;sun.nio.ch.DirectBuffer)"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+[0,"7:22-46","e",[":error"],[],3780,"The same attributed type occurs at a neighboring overlapping source range; javac and Vlie associate its written expression with different boundaries."],
+[0,"7:22-48","e",[":error"],[":long"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+[0,"7:22-48","s",[],["f(;;:long)"],3781,"The invocation-selection facts do not contain the attributed executable signature at this written call site."],
+[0,"9:16-49","e",[":error"],[":long"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+[0,"9:24-27","e",[],[":error"],3780,"The same attributed type occurs at a neighboring overlapping source range; javac and Vlie associate its written expression with different boundaries."],
+[0,"9:24-39","e",[":error"],["sun.nio.ch.DirectBuffer"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+[0,"9:24-39","s",["f(;;:error)"],["f(;;sun.nio.ch.DirectBuffer)"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+[0,"9:24-47","e",[":error"],[],3780,"The same attributed type occurs at a neighboring overlapping source range; javac and Vlie associate its written expression with different boundaries."],
+[0,"9:24-49","e",[":error"],[":long"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+[0,"9:24-49","s",[],["f(;;:long)"],3781,"The invocation-selection facts do not contain the attributed executable signature at this written call site."]
+]
+}

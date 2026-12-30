@@ -1,0 +1,29 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"7a38de6fcb6d7e4a",
+"files":["EnumConstantNotExpected_constructor_after_semicolon.java"],
+"records":[
+["7:10-13","e","Sizes"],
+["7:10-13","s","f(;:int;:void)"],
+["7:10-13","x","Sizes"],
+["7:11-12","e",":int"],
+["7:11-12","x",":int"],
+["7:20-23","e","Sizes"],
+["7:20-23","s","f(;:int;:void)"],
+["7:20-23","x","Sizes"],
+["7:21-22","e",":int"],
+["7:21-22","x",":int"],
+["12:9-13","e","Sizes"],
+["12:9-20","e",":int"],
+["12:9-29","e",":int"],
+["12:23-29","e",":int"],
+["12:23-29","x",":int"],
+["16:16-22","e",":int"],
+["16:16-22","x",":int"]
+],
+"known_differences":[
+["7:10-13","x",["Sizes"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."],
+["7:20-23","x",["Sizes"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."]
+]
+}

@@ -1,0 +1,18 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"ac0d12ffab380571",
+"files":["InvalidYield_unqualified_call_in_an_expression.java"],
+"records":[
+["5:16-17","e",":int"],
+["5:16-17","x",":int"],
+["9:17-25","e",":error"],
+["9:17-25","x",":int"]
+],
+"known_differences":[
+["9:17-25","e",[":error"],[":int"],3778,"The pinned javac lexical/syntax recovery attributes a different recovered subtree or error type; Vlie retains its recovered HIR and associated best-effort value type."],
+["9:17-25","s",[],["f(;:int;:int)"],3778,"The pinned javac lexical/syntax recovery attributes a different recovered subtree or error type; Vlie retains its recovered HIR and associated best-effort value type."],
+["9:23-24","e",[],[":int"],3778,"The pinned javac lexical/syntax recovery attributes a different recovered subtree or error type; Vlie retains its recovered HIR and associated best-effort value type."],
+["9:23-24","x",[],[":int"],3778,"The pinned javac lexical/syntax recovery attributes a different recovered subtree or error type; Vlie retains its recovered HIR and associated best-effort value type."]
+]
+}

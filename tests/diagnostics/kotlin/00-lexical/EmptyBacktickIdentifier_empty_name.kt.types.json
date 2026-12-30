@@ -1,0 +1,16 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"44732af5dd4515e6",
+"files":["EmptyBacktickIdentifier_empty_name.kt"],
+"records":[
+["4:10-11","e","kotlin.Int!"],
+["6:5-13","d",":error"],
+["6:16-18","e",":error"]
+],
+"known_differences":[
+["4:5-7","d",[],["kotlin.Int!"],3788,"The compiler and Vlie recover malformed source with different attributed error/value nodes or source ranges; align recovery attribution at the written construct."],
+["6:5-13","d",[":error"],["kotlin.Int!"],3788,"The compiler and Vlie recover malformed source with different attributed error/value nodes or source ranges; align recovery attribution at the written construct."],
+["6:16-18","e",[":error"],["kotlin.Int!"],3788,"The compiler and Vlie recover malformed source with different attributed error/value nodes or source ranges; align recovery attribution at the written construct."]
+]
+}

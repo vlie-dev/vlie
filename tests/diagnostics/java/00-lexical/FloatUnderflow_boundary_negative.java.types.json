@@ -1,0 +1,16 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"0ba1ab68ea3fcd72",
+"files":["FloatUnderflow_boundary_negative.java"],
+"records":[
+["4:23-31","e",":double"],
+["4:23-31","x",":double"],
+["5:19-25","e",":double"],
+["5:19-25","x",":double"],
+["6:18-21","e",":double"],
+["6:18-21","x",":double"],
+["7:17-21","e",":double"],
+["7:17-21","x",":double"]
+]
+}

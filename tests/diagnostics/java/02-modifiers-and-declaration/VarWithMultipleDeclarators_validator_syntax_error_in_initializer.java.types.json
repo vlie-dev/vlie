@@ -1,0 +1,25 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"3d36c46408ce1bfd",
+"files":["VarWithMultipleDeclarators_validator_syntax_error_in_initializer.java"],
+"records":[
+["7:13-14","d",":int"],
+["7:17-18","e",":int"],
+["7:20-21","d",":error"],
+["7:24-34","e",":error"],
+["9:13-14","d",":int"],
+["9:17-18","e",":int"],
+["9:20-21","d",":int"],
+["9:24-60","e",":int"],
+["9:31-34","e",":int"],
+["9:32-33","e",":int"],
+["9:42-43","e",":int"],
+["9:56-57","e",":int"]
+],
+"known_differences":[
+["7:20-21","d",[":error"],[":int[]"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["7:24-34","e",[":error"],[],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["7:24-36","e",[],[":int[]"],3778,"The rejected array/record initializer is retained as a recovered expression in Vlie, but javac’s parser rejects the creation or declaration before attributing the written operand."]
+]
+}

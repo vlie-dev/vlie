@@ -1,0 +1,14 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"d0403de1c8710631",
+"files":["TypeMismatch_capture_with_equal_bounds_negative.java"],
+"records":[
+["14:32-35","e","java.util.concurrent.atomic.AtomicReference<java.util.List<-java.lang.Object>>"],
+["14:32-41","e","java.util.List<java.lang.Object>"],
+["14:32-41","s","f(;;java.util.List<-java.lang.Object>)"],
+["14:32-41","x","java.util.List<java.lang.Object>"],
+["15:33-39","e","java.util.List<java.lang.Object>"],
+["15:33-39","x","java.util.List<java.lang.Object>"]
+]
+}

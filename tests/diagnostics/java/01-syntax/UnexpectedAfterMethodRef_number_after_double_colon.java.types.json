@@ -1,0 +1,11 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"e6e528c02becfc18",
+"files":["UnexpectedAfterMethodRef_number_after_double_colon.java"],
+"records":[
+["2:26-29","e",":error"],
+["2:26-31","e",":error"],
+["2:26-31","x","java.lang.Runnable"]
+]
+}

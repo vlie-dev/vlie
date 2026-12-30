@@ -1,0 +1,33 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"40e826c2f2a52033",
+"files":["SyntheticNameConflict_review_pruned.java"],
+"records":[
+["7:27-34","e",":boolean"],
+["7:27-34","x",":boolean"],
+["7:28-33","e",":boolean"],
+["7:48-58","e","Outer"],
+["7:48-58","x","java.lang.Object"],
+["8:24-28","e",":boolean"],
+["8:24-28","x",":boolean"],
+["8:24-48","e","java.lang.Object"],
+["8:24-48","x","java.lang.Object"],
+["8:31-35","e",":bottom?"],
+["8:31-35","x","java.lang.Object"],
+["8:38-48","e","Outer"],
+["8:38-48","x","java.lang.Object"],
+["14:27-34","e",":boolean"],
+["14:27-34","x",":boolean"],
+["14:28-33","e",":boolean"],
+["14:62-72","e","Outer"],
+["14:62-72","x","java.lang.Object"]
+],
+"known_differences":[
+["7:27-34","x",[":boolean"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."],
+["8:24-28","x",[":boolean"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."],
+["8:24-48","e",["java.lang.Object"],["Outer"],3805,"The poly reference conditional has javac’s contextual result while Vlie publishes the more specific branch common type."],
+["8:24-48","x",["java.lang.Object"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."],
+["14:27-34","x",[":boolean"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."]
+]
+}

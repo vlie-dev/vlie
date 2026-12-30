@@ -1,0 +1,9 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"f5526a5390fd9f82",
+"files":[],
+"records":[
+],
+"capture_notes":{"javac":["javac analysis: java.lang.NoSuchMethodException: p.NeedsCount.<init>() at java.base/java.lang.Class.getConstructor0(Class.java:3190)"]}
+}

@@ -1,0 +1,24 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"f4d7bb887faeb55c",
+"files":["p/Coroutines.java"],
+"records":[
+["8:16-20","e",":bottom?"],
+["8:16-20","x","'T"],
+["12:16-60","e","java.lang.Object"],
+["12:16-60","t","t(java.lang.Object)"],
+["12:16-60","s","f(;kotlin.jvm.functions.Function2<-java.lang.String,-kotlin.coroutines.Continuation<-java.lang.Object>,*>;java.lang.Object)"],
+["12:16-60","x","java.lang.Object"],
+["12:28-59","e","kotlin.jvm.functions.Function2<java.lang.String,kotlin.coroutines.Continuation<-java.lang.Object>,java.lang.Object>"],
+["12:28-59","s","f(;java.lang.String,kotlin.coroutines.Continuation<-java.lang.Object>;java.lang.Object)"],
+["12:28-59","x","kotlin.jvm.functions.Function2<-java.lang.String,-kotlin.coroutines.Continuation<-java.lang.Object>,*>"],
+["12:29-34","d","java.lang.String"],
+["12:36-48","d","kotlin.coroutines.Continuation<-java.lang.Object>"],
+["12:53-59","e","java.lang.String"],
+["12:53-59","x","java.lang.Object"]
+],
+"known_differences":[
+["12:28-59","e",["kotlin.jvm.functions.Function2<java.lang.String,kotlin.coroutines.Continuation<-java.lang.Object>,java.lang.Object>"],["kotlin.jvm.functions.Function2<-java.lang.String,-kotlin.coroutines.Continuation<-java.lang.Object>,*>"],3775,"The Java functional expression publishes a natural function type, an ungrounded wildcard target, or a differently adapted descriptor instead of javac’s ground target attribution."]
+]
+}

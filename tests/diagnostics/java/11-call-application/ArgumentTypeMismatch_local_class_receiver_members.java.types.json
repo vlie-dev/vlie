@@ -1,0 +1,40 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"d2620bac225be144",
+"files":["ArgumentTypeMismatch_local_class_receiver_members.java"],
+"records":[
+["17:17-21","e",":void"],
+["17:17-21","s","f(;:int;:void)"],
+["17:19-20","e",":int"],
+["17:19-20","x",":int"],
+["23:9-17","e","L2{LocalReceivers}"],
+["23:9-17","s","f(;;:void)"],
+["23:9-19","e",":error"],
+["23:9-22","e",":error"],
+["23:20-21","e",":int"],
+["28:24-29","e","java.util.ArrayList<java.lang.String>"],
+["28:24-36","e",":boolean"],
+["28:24-36","s","f(;java.lang.String;:boolean)"],
+["28:24-36","x",":boolean"],
+["28:34-35","e","java.lang.String"],
+["28:34-35","x","java.lang.String"],
+["31:9-22","e","Strings{LocalReceivers}"],
+["31:9-22","s","f(;;:void)"],
+["31:9-26","e",":error"],
+["31:9-29","e",":error"],
+["31:27-28","e",":int"]
+],
+"known_differences":[
+["23:9-17","e",["L2{LocalReceivers}"],["L2"],3799,"Both structural type sets agree after excluding the differing lexical enclosing-instance type; preserve the attributed outer type and local declaration identity."],
+["23:9-17","s",["f(;;:void)"],[],3773,"The selected constructor signature is not published at the same written invocation site; default, delegated, qualified and anonymous constructors use special selection paths."],
+["23:9-19","e",[":error"],[],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["23:9-22","e",[":error"],[":void"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["23:20-21","x",[],["java.lang.String"],3776,"Vlie retains a contextual or compatibility target at this written expression that has no corresponding javac target observation; the extraction of actual parent attribution and conversion checks differs."],
+["31:9-22","e",["Strings{LocalReceivers}"],["Strings"],3799,"Both structural type sets agree after excluding the differing lexical enclosing-instance type; preserve the attributed outer type and local declaration identity."],
+["31:9-22","s",["f(;;:void)"],[],3773,"The selected constructor signature is not published at the same written invocation site; default, delegated, qualified and anonymous constructors use special selection paths."],
+["31:9-26","e",[":error"],[],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["31:9-29","e",[":error"],[":boolean"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["31:27-28","x",[],["java.lang.String"],3776,"Vlie retains a contextual or compatibility target at this written expression that has no corresponding javac target observation; the extraction of actual parent attribution and conversion checks differs."]
+]
+}

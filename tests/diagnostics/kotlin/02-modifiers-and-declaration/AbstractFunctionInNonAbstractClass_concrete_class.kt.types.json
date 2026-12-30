@@ -1,0 +1,9 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"97d6bcda87f9985d",
+"files":["AbstractFunctionInNonAbstractClass_concrete_class.kt"],
+"records":[
+["3:18-19","d","kotlin.Unit!"]
+]
+}

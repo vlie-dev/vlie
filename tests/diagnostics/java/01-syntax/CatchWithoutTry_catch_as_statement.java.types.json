@@ -1,0 +1,12 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"7f4d2e7590d2c16c",
+"files":["CatchWithoutTry_catch_as_statement.java"],
+"records":[
+],
+"capture_notes":{"javac":["javac analysis: java.lang.AssertionError at jdk.compiler/com.sun.tools.javac.comp.Attr.visitTree(Attr.java:5310)"]},
+"known_differences":[
+["2:26-48","e",[],[":error"],3778,"The pinned javac lexical/syntax recovery attributes a different recovered subtree or error type; Vlie retains its recovered HIR and associated best-effort value type."]
+]
+}

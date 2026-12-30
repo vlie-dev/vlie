@@ -1,0 +1,9 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"dcdb64e0c82cbbc1",
+"files":[],
+"records":[
+],
+"capture_notes":{"javac":["javac argument validation: error: specified target release 7 is too old for the specified source release 8   --release 7 is recommended when compiling code to run on JDK 7"]}
+}

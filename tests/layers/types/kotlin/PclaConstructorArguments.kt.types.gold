@@ -1,0 +1,51 @@
+## Source
+interface Input<T>
+class Builder<T> : Input<T>
+fun <T> construct(block: Builder<T>.() -> Unit): T = TODO()
+class Primary(input: Input<String>)
+class Generic<U>(input: Input<U>, data: U)
+fun <U> acceptGeneric(input: Input<U>) {}
+
+fun use(accept: (Input<Int>) -> Unit) {
+    val constructed = construct { Primary(this) }
+    val called = construct { accept(this) }
+    val explicitConstructor = construct { Generic<String>(this, "text") }
+    val explicitFunction = construct { acceptGeneric<Int>(this) }
+}
+
+## Inference: construct
+  99..106     " TODO()"             Call                Nothing
+
+## Inference: Primary.<init>
+  (no expressions)
+
+## Inference: Generic.<init>
+  (no expressions)
+
+## Inference: acceptGeneric
+  224..227    " {}"                 Block               Unit
+
+## Inference: use
+  311..315    "this"                This                Builder<String>
+  302..316    " Primary(this)"      Call                Primary
+  302..316    " Primary(this)"      Block               Primary
+  300..318    " { Primary(this) }"  Lambda              () -> Unit
+  290..318    " construct { Primary(this) }"  Call                String
+  355..359    "this"                This                Builder<Int>
+  347..360    " accept(this)"       Call                Unit
+  347..360    " accept(this)"       Block               Unit
+  345..362    " { accept(this) }"   Lambda              () -> Unit
+  335..362    " construct { accept(this) }"  Call                Int
+  421..425    "this"                This                Builder<String>
+  <no range>  <?>                   Literal             String
+  426..433    " \"text\""           StringConcat        String
+  404..434    " Generic<String>(this, \"text\")"  Call                Generic<String>
+  404..434    " Generic<String>(this, \"text\")"  Block               Generic<String>
+  402..436    " { Generic<String>(this, \"text\") }"  Lambda              () -> Unit
+  392..436    " construct { Generic<String>(this, \"text\") }"  Call                String
+  495..499    "this"                This                Builder<Int>
+  475..500    " acceptGeneric<Int>(this)"  Call                Unit
+  475..500    " acceptGeneric<Int>(this)"  Block               Unit
+  473..502    " { acceptGeneric<Int>(this) }"  Lambda              () -> Unit
+  463..502    " construct { acceptGeneric<Int>(this) }"  Call                Int
+  266..504    " {"                  Block               Unit

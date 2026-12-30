@@ -1,0 +1,25 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"1a7f2324ce32bbc5",
+"files":["RecursiveConstructorExtensionReceiver.kt"],
+"records":[
+["6:29-32","d","kotlin.Unit!"],
+["6:35-37","e","kotlin.Unit!"],
+["8:5-9","d","kotlin.Unit!"],
+["8:12-10:2","e","kotlin.Unit!"],
+["9:5-12","e","Klass<c(,Klass<*>!)!>!"],
+["9:5-12","t","t(c(,Klass<*>!)!)"],
+["9:5-12","s","f(;;Klass<c(,Klass<*>!)!>!)"],
+["9:5-18","e","kotlin.Unit!"],
+["9:5-18","t","t(c(,Klass<*>!)!)"],
+["9:5-18","s","f(Klass<c(,Klass<*>!)!>!;;kotlin.Unit!)"]
+],
+"known_differences":[
+["9:5-12","e",["Klass<c(,Klass<*>!)!>!"],["Klass<+Klass<*>!>!"],3754,"The recursive self-bound capture is preserved for solver fixation and extension applicability, then upward-projected for Vlie’s published invocation result and type argument facts; K2 retains the captured variable with its star-projected upper bound."],
+["9:5-12","t",["t(c(,Klass<*>!)!)"],["t(Klass<*>!)"],3754,"The recursive self-bound capture is preserved for solver fixation and extension applicability, then upward-projected for Vlie’s published invocation result and type argument facts; K2 retains the captured variable with its star-projected upper bound."],
+["9:5-12","s",["f(;;Klass<c(,Klass<*>!)!>!)"],["f(;;Klass<+Klass<*>!>!)"],3754,"The recursive self-bound capture is preserved for solver fixation and extension applicability, then upward-projected for Vlie’s published invocation result and type argument facts; K2 retains the captured variable with its star-projected upper bound."],
+["9:5-18","t",["t(c(,Klass<*>!)!)"],["t(Klass<*>!)"],3754,"The recursive self-bound capture is preserved for solver fixation and extension applicability, then upward-projected for Vlie’s published invocation result and type argument facts; K2 retains the captured variable with its star-projected upper bound."],
+["9:5-18","s",["f(Klass<c(,Klass<*>!)!>!;;kotlin.Unit!)"],["f(Klass<Klass<*>!>!;;kotlin.Unit!)"],3754,"The recursive self-bound capture is preserved for solver fixation and extension applicability, then upward-projected for Vlie’s published invocation result and type argument facts; K2 retains the captured variable with its star-projected upper bound."]
+]
+}

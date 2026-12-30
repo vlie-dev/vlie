@@ -1,0 +1,13 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"cd8ea504efb1dae3",
+"files":["FloatUnderflow_float_rounds_to_zero.java"],
+"records":[
+["2:21-27","e",":error"],
+["2:21-27","x",":float"]
+],
+"known_differences":[
+["2:21-27","e",[":error"],[":float"],3778,"The pinned javac lexical/syntax recovery attributes a different recovered subtree or error type; Vlie retains its recovered HIR and associated best-effort value type."]
+]
+}

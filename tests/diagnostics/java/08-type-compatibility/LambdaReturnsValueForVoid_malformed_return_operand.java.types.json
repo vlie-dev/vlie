@@ -1,0 +1,20 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"9ea28741528fb273",
+"files":["LambdaReturnsValueForVoid_malformed_return_operand.java"],
+"records":[
+["7:25-10:10","e","java.lang.Runnable"],
+["7:25-10:10","s","f(;;:void)"],
+["7:25-10:10","x","java.lang.Runnable"],
+["14:25-17:10","e","java.lang.Runnable"],
+["14:25-17:10","s","f(;;:void)"],
+["14:25-17:10","x","java.lang.Runnable"]
+],
+"known_differences":[
+["7:25-10:10","e",["java.lang.Runnable"],["f(;;:error)"],3779,"Vlie retains an error-bearing recovery type or observation while javac’s attributed value or absence differs."],
+["8:20-22","e",[],[":error"],3779,"Vlie retains an error-bearing recovery type or observation while javac’s attributed value or absence differs."],
+["14:25-17:10","e",["java.lang.Runnable"],["f(;;:error)"],3779,"Vlie retains an error-bearing recovery type or observation while javac’s attributed value or absence differs."],
+["15:20-22","e",[],[":error"],3779,"Vlie retains an error-bearing recovery type or observation while javac’s attributed value or absence differs."]
+]
+}

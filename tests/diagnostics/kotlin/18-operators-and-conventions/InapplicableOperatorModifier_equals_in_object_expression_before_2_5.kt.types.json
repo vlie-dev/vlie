@@ -1,0 +1,12 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"374f2c8439b483f9",
+"files":["InapplicableOperatorModifier_equals_in_object_expression_before_2_5.kt"],
+"records":[
+["8:5-13","d","kotlin.Any!"],
+["8:16-10:2","e","a(kotlin.Any!)!"],
+["9:44-48","e","kotlin.Boolean!"],
+["9:44-48","x","kotlin.Boolean!"]
+]
+}

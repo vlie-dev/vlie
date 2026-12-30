@@ -1,0 +1,19 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"330f6fcf87dc6fef",
+"files":["CallableReferenceLhsNotAClass_callable_ref_to_annotation_arg.kt"],
+"records":[
+["5:5-9","d","kotlin.Unit!"],
+["5:24-26","e","kotlin.Unit!"],
+["7:5-6","d","kotlin.Unit!"],
+["7:9-10:2","e","kotlin.Unit!"],
+["8:5-24","e","kotlin.Unit!"],
+["8:5-24","s","f(;f(;;kotlin.Any!)!;kotlin.Unit!)"],
+["8:10-23","e","kotlin.reflect.KFunction0<Deprecated2!>!"],
+["8:10-23","x","f(;;kotlin.Any!)!"]
+],
+"known_differences":[
+["8:10-23","e",["kotlin.reflect.KFunction0<Deprecated2!>!"],[":error"],3759,"The expected or reflected callable-reference shape differs; retain target-driven adaptation and the selected reference’s actual type."]
+]
+}

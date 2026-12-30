@@ -1,0 +1,25 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"22f7fba7a9b31dfb",
+"files":["ExpectedSemicolon_incomplete_declaration.java"],
+"records":[
+["6:20-21","e",":error"],
+["6:20-21","x","java.lang.String"],
+["11:15-16","e",":int"],
+["11:15-16","x",":int"],
+["13:9-15","e",":error"],
+["16:21-27","e",":error"],
+["16:21-27","x",":int"],
+["20:5-22:5","e",":error"],
+["22:16-22","e",":error"],
+["22:16-22","x",":int"]
+],
+"known_differences":[
+["6:20-21","e",[":error"],[":int"],3778,"The pinned javac lexical/syntax recovery attributes a different recovered subtree or error type; Vlie retains its recovered HIR and associated best-effort value type."],
+["13:9-15","e",[":error"],[],3778,"The pinned javac lexical/syntax recovery attributes a different recovered subtree or error type; Vlie retains its recovered HIR and associated best-effort value type."],
+["16:21-27","e",[":error"],["java.lang.String"],3778,"The pinned javac lexical/syntax recovery attributes a different recovered subtree or error type; Vlie retains its recovered HIR and associated best-effort value type."],
+["20:5-22:5","e",[":error"],[],3778,"The pinned javac lexical/syntax recovery attributes a different recovered subtree or error type; Vlie retains its recovered HIR and associated best-effort value type."],
+["22:16-22","e",[":error"],["java.lang.String"],3778,"The pinned javac lexical/syntax recovery attributes a different recovered subtree or error type; Vlie retains its recovered HIR and associated best-effort value type."]
+]
+}

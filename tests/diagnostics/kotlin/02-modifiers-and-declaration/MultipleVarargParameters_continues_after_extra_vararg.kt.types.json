@@ -1,0 +1,16 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"eb7df732c0f6d6ee",
+"files":["MultipleVarargParameters_continues_after_extra_vararg.kt"],
+"records":[
+["2:49-51","e","kotlin.IntArray!"],
+["2:49-56","e","kotlin.Int!"],
+["2:49-66","e","kotlin.Int!"],
+["2:49-66","s","f(;kotlin.Int!;kotlin.Int!)"],
+["2:49-66","x","kotlin.Int!"],
+["2:59-61","e","kotlin.Array<+kotlin.String!>!"],
+["2:59-66","e","kotlin.Int!"],
+["2:59-66","x","kotlin.Int!"]
+]
+}

@@ -1,0 +1,15 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"d95ac98a33b4ba85",
+"files":["ImplicitClassWithoutMain_launchable_negative.java"],
+"records":[
+["4:19-26","e","java.lang.String"],
+["4:19-26","x","java.lang.String"],
+["7:5-15","e","java.io.PrintStream"],
+["7:5-33","e",":void"],
+["7:5-33","s","f(;java.lang.String;:void)"],
+["7:24-32","e","java.lang.String"],
+["7:24-32","x","java.lang.String"]
+]
+}

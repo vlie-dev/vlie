@@ -1,0 +1,10 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"44327aa873dc6a07",
+"files":["IllegalSealedSubtype_jdk_source_16_negative.java"],
+"records":[
+["6:89-93","e",":bottom?"],
+["6:89-93","x","java.lang.Object"]
+]
+}

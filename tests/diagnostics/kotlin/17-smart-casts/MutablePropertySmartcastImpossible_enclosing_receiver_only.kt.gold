@@ -1,4 +1,5 @@
 ## Source
+//! verdict: kotlinc 2.5.0 reject h=4f0ebd861330b704 SMARTCAST_IMPOSSIBLE@8:9 SMARTCAST_IMPOSSIBLE@9:9 UNSAFE_CALL@14:19 UNSAFE_CALL@15:14 SMARTCAST_IMPOSSIBLE@16:13 SMARTCAST_IMPOSSIBLE@24:13 UNSAFE_CALL@32:15 SMARTCAST_IMPOSSIBLE@33:9 SMARTCAST_IMPOSSIBLE@38:9 SMARTCAST_IMPOSSIBLE@39:9 UNSAFE_CALL@40:20 SMARTCAST_IMPOSSIBLE@45:9 SMARTCAST_IMPOSSIBLE@46:9
 class Receiver(var p: String?)
 
 class Enclosing(var p: String?) {
@@ -11,8 +12,8 @@ class Enclosing(var p: String?) {
 
     fun Receiver.guardOuter() {
         if (this@Enclosing.p != null) {
-            this.p.length
-            p.length
+            this.p.length //~ K12004 guard-on-other-receiver
+            p.length //~ K12004 guard-on-other-receiver
             this@Enclosing.p.length //~ K17001 enclosing-receiver-only
         }
     }
@@ -29,7 +30,7 @@ class Enclosing(var p: String?) {
 class Same(var p: String?) {
     fun Same.distinct() {
         if (this@Same.p == null) return
-        this.p.length
+        this.p.length //~ K12004 guard-on-other-receiver
         this@Same.p.length //~ K17001 same-type-dispatch-only
     }
 
@@ -37,7 +38,7 @@ class Same(var p: String?) {
         checkNotNull(this@checkedExtension.p)
         this.p.length //~ K17001 contract-on-extension
         p.length //~ K17001 contract-on-implicit-extension
-        this@Same.p.length
+        this@Same.p.length //~ K12004 guard-on-other-receiver
     }
 
     fun alias() {
@@ -48,13 +49,17 @@ class Same(var p: String?) {
 }
 
 ## Diagnostics
-  (count: 9)
-K17001    KMutablePropertySmartcastImpossible  Smart cast to 'String' is impossible because 'p' is a mutable 'var' that could change. Copy it to a local 'val' first, then use that.  7:9..7:15     "this.p"
-K17001    KMutablePropertySmartcastImpossible  Smart cast to 'String' is impossible because 'p' is a mutable 'var' that could change. Copy it to a local 'val' first, then use that.  8:9..8:10     "p"
-K17001    KMutablePropertySmartcastImpossible  Smart cast to 'String' is impossible because 'p' is a mutable 'var' that could change. Copy it to a local 'val' first, then use that.  15:13..15:29  "this@Enclosing.p"
-K17001    KMutablePropertySmartcastImpossible  Smart cast to 'String' is impossible because 'p' is a mutable 'var' that could change. Copy it to a local 'val' first, then use that.  23:13..23:19  "this.p"
-K17001    KMutablePropertySmartcastImpossible  Smart cast to 'String' is impossible because 'p' is a mutable 'var' that could change. Copy it to a local 'val' first, then use that.  32:9..32:20   "this@Same.p"
-K17001    KMutablePropertySmartcastImpossible  Smart cast to 'String' is impossible because 'p' is a mutable 'var' that could change. Copy it to a local 'val' first, then use that.  37:9..37:15   "this.p"
-K17001    KMutablePropertySmartcastImpossible  Smart cast to 'String' is impossible because 'p' is a mutable 'var' that could change. Copy it to a local 'val' first, then use that.  38:9..38:10   "p"
-K17001    KMutablePropertySmartcastImpossible  Smart cast to 'String' is impossible because 'p' is a mutable 'var' that could change. Copy it to a local 'val' first, then use that.  44:9..44:10   "p"
-K17001    KMutablePropertySmartcastImpossible  Smart cast to 'String' is impossible because 'p' is a mutable 'var' that could change. Copy it to a local 'val' first, then use that.  45:9..45:15   "this.p"
+  (count: 13)
+K17001    KMutablePropertySmartcastImpossible  Smart cast to 'String' is impossible because 'p' is a mutable 'var' that could change. Copy it to a local 'val' first, then use that.  8:9..8:15     "this.p"
+K17001    KMutablePropertySmartcastImpossible  Smart cast to 'String' is impossible because 'p' is a mutable 'var' that could change. Copy it to a local 'val' first, then use that.  9:9..9:10     "p"
+K12004    KUnsafeCall                          Only safe (?.) or non-null asserted (!!) calls are allowed on a receiver of nullable type 'String?'. Use '?.', assert non-null with '!!', or guard with a null check.  14:13..14:19  "this.p"
+K12004    KUnsafeCall                          Only safe (?.) or non-null asserted (!!) calls are allowed on a receiver of nullable type 'String?'. Use '?.', assert non-null with '!!', or guard with a null check.  15:13..15:14  "p"
+K17001    KMutablePropertySmartcastImpossible  Smart cast to 'String' is impossible because 'p' is a mutable 'var' that could change. Copy it to a local 'val' first, then use that.  16:13..16:29  "this@Enclosing.p"
+K17001    KMutablePropertySmartcastImpossible  Smart cast to 'String' is impossible because 'p' is a mutable 'var' that could change. Copy it to a local 'val' first, then use that.  24:13..24:19  "this.p"
+K12004    KUnsafeCall                          Only safe (?.) or non-null asserted (!!) calls are allowed on a receiver of nullable type 'String?'. Use '?.', assert non-null with '!!', or guard with a null check.  32:9..32:15   "this.p"
+K17001    KMutablePropertySmartcastImpossible  Smart cast to 'String' is impossible because 'p' is a mutable 'var' that could change. Copy it to a local 'val' first, then use that.  33:9..33:20   "this@Same.p"
+K17001    KMutablePropertySmartcastImpossible  Smart cast to 'String' is impossible because 'p' is a mutable 'var' that could change. Copy it to a local 'val' first, then use that.  38:9..38:15   "this.p"
+K17001    KMutablePropertySmartcastImpossible  Smart cast to 'String' is impossible because 'p' is a mutable 'var' that could change. Copy it to a local 'val' first, then use that.  39:9..39:10   "p"
+K12004    KUnsafeCall                          Only safe (?.) or non-null asserted (!!) calls are allowed on a receiver of nullable type 'String?'. Use '?.', assert non-null with '!!', or guard with a null check.  40:9..40:20   "this@Same.p"
+K17001    KMutablePropertySmartcastImpossible  Smart cast to 'String' is impossible because 'p' is a mutable 'var' that could change. Copy it to a local 'val' first, then use that.  45:9..45:10   "p"
+K17001    KMutablePropertySmartcastImpossible  Smart cast to 'String' is impossible because 'p' is a mutable 'var' that could change. Copy it to a local 'val' first, then use that.  46:9..46:15   "this.p"

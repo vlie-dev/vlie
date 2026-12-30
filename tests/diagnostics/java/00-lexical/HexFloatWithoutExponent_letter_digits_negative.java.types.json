@@ -1,0 +1,16 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"5cee4c92a57f7d08",
+"files":["HexFloatWithoutExponent_letter_digits_negative.java"],
+"records":[
+["5:16-24","e",":double"],
+["5:16-24","x",":double"],
+["6:16-24","e",":double"],
+["6:16-24","x",":double"],
+["7:22-28","e",":double"],
+["7:22-28","x",":double"],
+["8:20-29","e",":float"],
+["8:20-29","x",":float"]
+]
+}

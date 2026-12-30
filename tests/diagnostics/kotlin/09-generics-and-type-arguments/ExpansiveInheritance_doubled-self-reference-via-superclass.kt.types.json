@@ -1,0 +1,9 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"261100b27181a675",
+"files":["ExpansiveInheritance_doubled-self-reference-via-superclass.kt"],
+"records":[
+["5:16-35","e","kotlin.Unit!"]
+]
+}

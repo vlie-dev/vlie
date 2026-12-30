@@ -1,0 +1,21 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"6203c405a457582e",
+"files":["UnusedVariable_file_suppression.kt"],
+"records":[
+["5:1-34","e","kotlin.Suppress!"],
+["5:16-33","e","kotlin.String!"],
+["7:5-10","d","kotlin.Unit!"],
+["7:13-9:2","e","kotlin.Unit!"],
+["8:9-14","d","kotlin.Int!"],
+["8:17-18","e","kotlin.Int!"],
+["11:5-11","d","kotlin.Unit!"],
+["11:14-13:2","e","kotlin.Unit!"],
+["12:9-14","d","kotlin.Int!"],
+["12:17-18","e","kotlin.Int!"]
+],
+"known_differences":[
+["5:1-34","e",["kotlin.Suppress!"],[],3787,"FIR annotation constructor/value attribution differs from the HIR annotation observations; retain the resolved annotation owner, element mapping and contextual target type."]
+]
+}

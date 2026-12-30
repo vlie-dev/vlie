@@ -1,0 +1,18 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"f847b21577070fec",
+"files":["IllegalBinaryDigit_nonbinary_digit.kt"],
+"records":[
+["4:5-6","d",":error"],
+["4:9-15","e",":error"],
+["6:5-13","d",":error"],
+["6:16-18","e",":error"]
+],
+"known_differences":[
+["4:5-6","d",[":error"],["kotlin.Long!"],3788,"The compiler and Vlie recover malformed source with different attributed error/value nodes or source ranges; align recovery attribution at the written construct."],
+["4:9-15","e",[":error"],["kotlin.Long!"],3788,"The compiler and Vlie recover malformed source with different attributed error/value nodes or source ranges; align recovery attribution at the written construct."],
+["6:5-13","d",[":error"],["kotlin.Int!"],3788,"The compiler and Vlie recover malformed source with different attributed error/value nodes or source ranges; align recovery attribution at the written construct."],
+["6:16-18","e",[":error"],["kotlin.Int!"],3788,"The compiler and Vlie recover malformed source with different attributed error/value nodes or source ranges; align recovery attribution at the written construct."]
+]
+}

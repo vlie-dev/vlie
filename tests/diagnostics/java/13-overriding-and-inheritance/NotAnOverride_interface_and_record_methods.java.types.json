@@ -1,0 +1,21 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"9ca5944286a280c5",
+"files":["NotAnOverride_interface_and_record_methods.java"],
+"records":[
+["23:16-17","e",":int"],
+["23:16-17","x",":int"],
+["28:16-21","e",":boolean"],
+["28:16-21","x",":boolean"],
+["34:16-17","e",":int"],
+["34:16-17","x",":int"],
+["43:16-21","e","java.lang.String"],
+["43:16-21","x","java.lang.String"],
+["49:16-18","e","java.lang.String"],
+["49:16-18","x","java.lang.String"]
+],
+"known_differences":[
+["39:5-8","e",[],["Color"],3801,"Vlie’s enum initializer lowers an implicit synthetic creation at the constant name; javac has no written expression there or associates the actual creation elsewhere."]
+]
+}

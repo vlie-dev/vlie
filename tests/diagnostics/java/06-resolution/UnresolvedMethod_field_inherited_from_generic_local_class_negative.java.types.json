@@ -1,0 +1,28 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"11d7ae9b7aa42339",
+"files":["UnresolvedMethod_field_inherited_from_generic_local_class_negative.java"],
+"records":[
+["13:15-22","e","C{LocalInheritedField}"],
+["13:15-22","s","f(;;:void)"],
+["13:15-22","x","C{LocalInheritedField}"],
+["14:9-10","e","C{LocalInheritedField}"],
+["14:9-16","e","java.lang.String"],
+["14:9-25","e","java.lang.String"],
+["14:19-25","e","java.lang.String"],
+["14:19-25","x","java.lang.String"],
+["15:17-18","e","C{LocalInheritedField}"],
+["15:17-24","e","java.lang.String"],
+["15:17-33","e",":int"],
+["15:17-33","s","f(;;:int)"],
+["15:17-33","x",":int"]
+],
+"known_differences":[
+["13:15-22","e",["C{LocalInheritedField}"],["C"],3799,"Both structural type sets agree after excluding the differing lexical enclosing-instance type; preserve the attributed outer type and local declaration identity."],
+["13:15-22","s",["f(;;:void)"],[],3773,"The selected constructor signature is not published at the same written invocation site; default, delegated, qualified and anonymous constructors use special selection paths."],
+["13:15-22","x",["C{LocalInheritedField}"],["C"],3799,"Both structural type sets agree after excluding the differing lexical enclosing-instance type; preserve the attributed outer type and local declaration identity."],
+["14:9-10","e",["C{LocalInheritedField}"],["C"],3799,"Both structural type sets agree after excluding the differing lexical enclosing-instance type; preserve the attributed outer type and local declaration identity."],
+["15:17-18","e",["C{LocalInheritedField}"],["C"],3799,"Both structural type sets agree after excluding the differing lexical enclosing-instance type; preserve the attributed outer type and local declaration identity."]
+]
+}

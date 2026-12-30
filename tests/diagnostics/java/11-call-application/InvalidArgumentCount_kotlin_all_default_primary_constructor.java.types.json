@@ -1,0 +1,33 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1","kotlinc":"2.5.0"},
+"source_hash":"f670e02af7bfa33d",
+"files":["Models.kt","UseDefaults.java"],
+"records":[
+[0,"1:36-40","e",":bottom?"],
+[0,"1:60-64","e",":bottom?"],
+[0,"2:43-47","e",":bottom?"],
+[0,"3:42-46","e",":bottom?"],
+[0,"3:65-69","e",":bottom?"],
+[0,"4:52-56","e",":bottom?"],
+[1,"2:23-37","e","Defaults"],
+[1,"2:23-37","s","f(;;:void)"],
+[1,"2:23-37","x","Defaults"],
+[1,"3:31-49","e","a(Generic<java.lang.Object>)"],
+[1,"3:31-49","t","t(java.lang.Object)"],
+[1,"3:31-49","s","f(;;:void)"],
+[1,"3:31-49","x","Generic<java.lang.Object>"],
+[1,"5:25-39","e",":error"],
+[1,"5:25-39","x","Required"]
+],
+"known_differences":[
+[0,"1:36-40","x",[],["kotlin.String?"],662,"Kotlin contextual target publication differs from FIR at this expression; the owning expected-type framing of assignments, operands, returns and blocks needs to supply the attributed target."],
+[0,"1:60-64","x",[],["kotlin.Int?"],662,"Kotlin contextual target publication differs from FIR at this expression; the owning expected-type framing of assignments, operands, returns and blocks needs to supply the attributed target."],
+[0,"2:43-47","x",[],["'T?"],662,"Kotlin contextual target publication differs from FIR at this expression; the owning expected-type framing of assignments, operands, returns and blocks needs to supply the attributed target."],
+[0,"3:42-46","x",[],["'T?"],662,"Kotlin contextual target publication differs from FIR at this expression; the owning expected-type framing of assignments, operands, returns and blocks needs to supply the attributed target."],
+[0,"3:65-69","x",[],["'R?"],662,"Kotlin contextual target publication differs from FIR at this expression; the owning expected-type framing of assignments, operands, returns and blocks needs to supply the attributed target."],
+[0,"4:52-56","x",[],["kotlin.Int?"],662,"Kotlin contextual target publication differs from FIR at this expression; the owning expected-type framing of assignments, operands, returns and blocks needs to supply the attributed target."],
+[1,"3:31-49","t",["t(java.lang.Object)"],[],3777,"The attributed call’s class/method type-argument vector is retained on only one side at the written invocation site."],
+[1,"5:25-39","e",[":error"],["Required"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."]
+]
+}

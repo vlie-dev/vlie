@@ -718,7 +718,7 @@ fn takes_types<'db>(
 ) -> bool {
     let witnesses = super::overload::explicit_type_args_at(ctx, call);
     let Some(mut candidate) =
-        super::kotlin_call::with_explicit_type_args(ctx, vec![candidate.clone()], &witnesses)
+        super::kotlin_call::with_explicit_type_args(ctx, vec![candidate.clone()], call, &witnesses)
             .into_iter()
             .next()
     else {

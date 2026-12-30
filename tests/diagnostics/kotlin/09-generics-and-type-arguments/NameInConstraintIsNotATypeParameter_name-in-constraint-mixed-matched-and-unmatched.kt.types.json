@@ -1,0 +1,10 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"1611878622ecf470",
+"files":["NameInConstraintIsNotATypeParameter_name-in-constraint-mixed-matched-and-unmatched.kt"],
+"records":[
+["3:12-13","d","kotlin.Unit!"],
+["3:47-51","e","kotlin.Unit!"]
+]
+}

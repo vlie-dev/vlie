@@ -1,0 +1,28 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"861aed6cf684e785",
+"files":["app/Use.java","lib/Assert.java"],
+"records":[
+[0,"7:16-24","e","lib.Assert<java.lang.String>"],
+[0,"7:16-65","e","java.util.List<java.lang.Object>"],
+[0,"7:16-65","s","f(;java.util.function.Function<-java.lang.String,*>[];java.util.List<java.lang.Object>)"],
+[0,"7:16-72","e",":int"],
+[0,"7:16-72","s","f(;;:int)"],
+[0,"7:16-72","x",":int"],
+[0,"7:36-50","e","java.util.function.Function<java.lang.String,java.lang.Object>"],
+[0,"7:36-50","s","f(;;:int)"],
+[0,"7:36-50","x","java.util.function.Function<-java.lang.String,*>"],
+[0,"7:52-64","e","java.util.function.Function<java.lang.String,java.lang.Object>"],
+[0,"7:52-64","s","f(;;java.lang.String)"],
+[0,"7:52-64","x","java.util.function.Function<-java.lang.String,*>"],
+[1,"8:16-18","e","java.lang.String"],
+[1,"8:16-18","x","java.lang.String"],
+[1,"13:16-20","e",":bottom?"],
+[1,"13:16-20","x","java.util.List<java.lang.Object>"]
+],
+"known_differences":[
+[0,"7:36-50","e",["java.util.function.Function<java.lang.String,java.lang.Object>"],["java.util.function.Function<-java.lang.String,*>"],3775,"The Java functional expression publishes a natural function type, an ungrounded wildcard target, or a differently adapted descriptor instead of javac’s ground target attribution."],
+[0,"7:52-64","e",["java.util.function.Function<java.lang.String,java.lang.Object>"],["java.util.function.Function<-java.lang.String,*>"],3775,"The Java functional expression publishes a natural function type, an ungrounded wildcard target, or a differently adapted descriptor instead of javac’s ground target attribution."]
+]
+}

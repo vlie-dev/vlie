@@ -1,0 +1,15 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"895f8f42b0edde6f",
+"files":["p/Panel.java"],
+"records":[
+["5:9-15","e",":void"],
+["5:9-15","s","f(;;:void)"],
+["10:9-14","e","p.Base"],
+["10:9-25","e","java.lang.String"],
+["10:9-25","s","f(;;java.lang.String)"],
+["15:9-19","e",":int"],
+["15:9-19","s","f(;;:int)"]
+]
+}

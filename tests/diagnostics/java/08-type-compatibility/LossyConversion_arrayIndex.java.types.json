@@ -1,0 +1,17 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"ceef0eed20e0dfe2",
+"files":["LossyConversion_arrayIndex.java"],
+"records":[
+["3:33-34","e",":int[]"],
+["3:33-38","e",":int"],
+["3:33-38","x",":int"],
+["3:35-37","e",":error"],
+["3:35-37","x",":int"]
+],
+"known_differences":[
+["3:35-37","e",[":error"],[":long"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["3:35-37","x",[":int"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."]
+]
+}

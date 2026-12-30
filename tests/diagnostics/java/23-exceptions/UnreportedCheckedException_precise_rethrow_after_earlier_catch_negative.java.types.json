@@ -1,0 +1,17 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"757f61ef8f5ca9ed",
+"files":["UnreportedCheckedException_precise_rethrow_after_earlier_catch_negative.java"],
+"records":[
+["16:13-19","e",":void"],
+["16:13-19","s","f(;;:void)"],
+["18:19-46","e","java.io.UncheckedIOException"],
+["18:19-46","s","f(;java.io.IOException;:void)"],
+["18:19-46","x","java.lang.Throwable"],
+["18:44-45","e","java.io.IOException"],
+["18:44-45","x","java.io.IOException"],
+["20:19-20","e","java.lang.Throwable"],
+["20:19-20","x","java.lang.Throwable"]
+]
+}

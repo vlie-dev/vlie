@@ -1,0 +1,30 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"c62ec1f952651948",
+"files":["InferPlatformType.java"],
+"records":[
+["12:16-25","e","test.Box"],
+["12:16-25","s","f(;;:void)"],
+["12:16-25","x","test.Box"],
+["17:16-20","e",":bottom?"],
+["17:16-20","x","test.Box"],
+["22:16-25","e","test.Box"],
+["22:16-25","s","f(;;:void)"],
+["22:16-25","x","test.Box"],
+["28:9-10","e","test.Factory"],
+["28:9-17","e","test.Box"],
+["28:9-17","s","f(;;test.Box)"],
+["28:9-23","e",":void"],
+["28:9-23","s","f(;;:void)"],
+["29:9-10","e","test.Factory"],
+["29:9-24","e","test.Box"],
+["29:9-24","s","f(;;test.Box)"],
+["29:9-30","e",":void"],
+["29:9-30","s","f(;;:void)"]
+],
+"known_differences":[
+["12:16-25","s",["f(;;:void)"],[],3773,"The selected constructor signature is not published at the same written invocation site; default, delegated, qualified and anonymous constructors use special selection paths."],
+["22:16-25","s",["f(;;:void)"],[],3773,"The selected constructor signature is not published at the same written invocation site; default, delegated, qualified and anonymous constructors use special selection paths."]
+]
+}

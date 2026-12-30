@@ -1,0 +1,43 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"0a13b24ab3ee7250",
+"files":["UncheckedGenericArrayCreation_subclass_qualified_member_class.java"],
+"records":[
+["11:31-42","e","java.lang.String"],
+["11:31-42","x","java.lang.String"],
+["23:19-29","e","java.lang.String"],
+["23:19-29","x","java.lang.String"],
+["29:9-10","e","Out.Mid.In{Out.Mid{Out<java.lang.String>}}"],
+["29:9-22","e",":void"],
+["29:9-22","s","f(;java.lang.String[];:void)"],
+["29:13-16","e","java.lang.String"],
+["29:13-16","x","java.lang.String"],
+["29:18-21","e","java.lang.String"],
+["29:18-21","x","java.lang.String"],
+["30:9-10","e","Out.Mid.In{Out.Mid{Out<java.util.List<java.lang.String>>}}"],
+["30:9-18","e",":void"],
+["30:9-18","s","f(;java.util.List<java.lang.String>[];:void)"],
+["30:13-14","e","java.util.List<java.lang.String>"],
+["30:13-14","x","java.util.List<java.lang.String>"],
+["30:16-17","e","java.util.List<java.lang.String>"],
+["30:16-17","x","java.util.List<java.lang.String>"],
+["32:9-10","e","Out.Mid.In{Out.Mid{Out<java.lang.String>}}"],
+["32:9-22","e",":void"],
+["32:9-22","s","f(;java.lang.String[];:void)"],
+["32:13-16","e","java.lang.String"],
+["32:13-16","x","java.lang.String"],
+["32:18-21","e","java.lang.String"],
+["32:18-21","x","java.lang.String"],
+["35:23-33","e","java.lang.String"],
+["35:23-33","x","java.lang.String"],
+["37:26-27","e","Out.Mid.In{Out.Mid{Out}}"],
+["37:26-29","e","java.util.List"],
+["37:26-29","x","java.util.List<java.lang.String>"]
+],
+"known_differences":[
+["11:31-42","x",["java.lang.String"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
+["23:19-29","x",["java.lang.String"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
+["35:23-33","x",["java.lang.String"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."]
+]
+}

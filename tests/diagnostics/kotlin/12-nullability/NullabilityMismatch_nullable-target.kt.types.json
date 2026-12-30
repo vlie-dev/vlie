@@ -1,0 +1,15 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"0acfac9c8af12fe0",
+"files":["NullabilityMismatch_nullable-target.kt"],
+"records":[
+["4:23-27","e",":bottom?"],
+["4:23-27","x","kotlin.String?"],
+["6:5-6","d","kotlin.Unit!"],
+["6:9-8:2","e","kotlin.Unit!"],
+["7:22-28","e","kotlin.String?"],
+["7:22-28","s","f(;;kotlin.String?)"],
+["7:22-28","x","kotlin.String?"]
+]
+}

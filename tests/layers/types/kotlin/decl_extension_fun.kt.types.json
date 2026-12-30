@@ -1,0 +1,10 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"8cab3bde9cf05c87",
+"files":["decl_extension_fun.kt"],
+"records":[
+["1:25-31","e","kotlin.Int!"],
+["1:25-31","x","kotlin.Int!"]
+]
+}

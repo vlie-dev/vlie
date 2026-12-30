@@ -1,0 +1,12 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"4bb46e1794419356",
+"files":["ConflictingOverloads_binary_distinct_signatures.kt"],
+"records":[
+["4:5-6","d","kotlin.Unit!"],
+["4:15-17","e","kotlin.Unit!"],
+["5:5-6","d","kotlin.Unit!"],
+["5:18-20","e","kotlin.Unit!"]
+]
+}

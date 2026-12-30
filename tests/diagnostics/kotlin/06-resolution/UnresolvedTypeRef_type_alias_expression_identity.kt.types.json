@@ -1,0 +1,40 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"556a62c7dcfa852d",
+"files":["UnresolvedTypeRef_type_alias_expression_identity.kt"],
+"records":[
+["6:48-52","d","aliasuses.Row!"],
+["6:55-61","e","aliasuses.Row!"],
+["6:55-61","s","f(;kotlin.Int!;aliasuses.Row!)"],
+["6:59-60","e","kotlin.Int!"],
+["6:59-60","x","kotlin.Int!"],
+["12:5-6","d","aliasuses.Row!"],
+["12:9-16","e","aliasuses.Row!"],
+["12:9-16","s","f(;kotlin.Int!;aliasuses.Row!)"],
+["12:14-15","e","kotlin.Int!"],
+["12:14-15","x","kotlin.Int!"],
+["13:5-14","d","aliasuses.Row!"],
+["13:17-34","e","aliasuses.Row!"],
+["13:17-34","s","f(;kotlin.Int!;aliasuses.Row!)"],
+["13:32-33","e","kotlin.Int!"],
+["13:32-33","x","kotlin.Int!"],
+["14:5-6","d","aliasuses.Row!"],
+["14:9-13","e","aliasuses.Row.Companion!"],
+["14:9-18","e","aliasuses.Row!"],
+["15:5-6","d","kotlin.reflect.KClass<aliasuses.Row!>!"],
+["15:9-20","e","kotlin.reflect.KClass<aliasuses.Row!>!"],
+["16:5-6","d","kotlin.Int!"],
+["16:9-13","e","kotlin.Int.Companion!"],
+["16:9-23","e","kotlin.Int!"],
+["17:1-3","e","aliasuses.Mark!"],
+["17:8-9","d","kotlin.Unit!"],
+["17:12-14","e","kotlin.Unit!"]
+],
+"known_differences":[
+["13:17-26","e",[],[":error"],3790,"Resolution exposes a different attributed value or an extra erroneous qualifier observation; use resolved real value/qualifier classification and selected member types."],
+["14:9-13","e",["aliasuses.Row.Companion!"],[],3783,"One source attribution path omits this written value observation; provide its real source-range mapping from the corresponding attributed expression."],
+["16:9-13","e",["kotlin.Int.Companion!"],[],3783,"One source attribution path omits this written value observation; provide its real source-range mapping from the corresponding attributed expression."],
+["17:1-3","e",["aliasuses.Mark!"],[],3787,"FIR annotation constructor/value attribution differs from the HIR annotation observations; retain the resolved annotation owner, element mapping and contextual target type."]
+]
+}

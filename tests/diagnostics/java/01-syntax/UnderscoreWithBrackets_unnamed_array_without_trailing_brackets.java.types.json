@@ -1,0 +1,15 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"41449289200e6b10",
+"files":["UnderscoreWithBrackets_unnamed_array_without_trailing_brackets.java"],
+"records":[
+["4:35-45","e",":int[]"],
+["4:35-45","x",":int[]"],
+["4:43-44","e",":int"],
+["4:43-44","x",":int"]
+],
+"known_differences":[
+["4:43-44","x",[":int"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."]
+]
+}

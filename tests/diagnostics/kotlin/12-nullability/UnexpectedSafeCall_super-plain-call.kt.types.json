@@ -1,0 +1,16 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"3de4cf305cb177d1",
+"files":["UnexpectedSafeCall_super-plain-call.kt"],
+"records":[
+["5:14-19","d","kotlin.Unit!"],
+["5:22-24","e","kotlin.Unit!"],
+["8:17-23","e","kotlin.Unit!"],
+["9:18-23","d","kotlin.Unit!"],
+["9:26-11:6","e","kotlin.Unit!"],
+["10:9-14","e","Base!"],
+["10:9-22","e","kotlin.Unit!"],
+["10:9-22","s","f(;;kotlin.Unit!)"]
+]
+}

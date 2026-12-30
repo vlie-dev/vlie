@@ -238,7 +238,7 @@ pub(super) enum TypeArgFit {
 }
 
 /// The declaration facts used to rank a projected Kotlin candidate.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct KotlinArgumentMapping<'db> {
     /// The number of defaulted parameters the call leaves unbound.
     pub(super) omitted_defaults: usize,
@@ -247,6 +247,18 @@ pub(super) struct KotlinArgumentMapping<'db> {
     /// Substituted element type of the declaration's vararg parameter, when
     /// `varargs` is `true`.
     pub(super) vararg_element: Option<Type<'db>>,
+    /// Formals in declaration order before projection, retained only when an
+    /// opt-in lowering consumer needs the actual selected signature.
+    pub(super) declaration_params: Option<Box<[Type<'db>]>>,
+}
+
+impl<'db> KotlinArgumentMapping<'db> {
+    /// The projected mapping used to determine overload equivalence. The
+    /// declaration-order signature is retained for opted-in lowering facts
+    /// and has no bearing on the specificity of the projected arguments.
+    pub(super) fn projection_key(&self) -> (usize, bool, Option<Type<'db>>) {
+        (self.omitted_defaults, self.varargs, self.vararg_element)
+    }
 }
 
 impl<'db> Candidate<'db> {
@@ -563,11 +575,50 @@ impl<'db> Candidate<'db> {
             })
             .collect();
         let extended = declared.extended.map(read);
+        // A method's bound `T : G` on a projected self-typed receiver
+        // denotes that receiver's captured G. Ordinary signature projection
+        // still reads the upper approximation for other member types.
+        let captured_args = if !java
+            && let Some((owner, receiver)) = owner.zip(receiver)
+            && declared.type_params.as_ref().is_some_and(|own| {
+                own.bounds.iter().flatten().any(|bound| {
+                    matches!(bound.kind(ctx.db), TypeKind::TypeParam { owner: bound_owner, .. }
+                        if *bound_owner == owner)
+                })
+            }) {
+            let captured = super::resolve::capture_kotlin_type(
+                ctx,
+                receiver.ty,
+                vlie_types::CaptureSite::Receiver,
+            );
+            owner_arguments(ctx, owner, captured)
+        } else {
+            None
+        };
+        let read_bound = |bound: Type<'db>| {
+            if let TypeKind::TypeParam {
+                owner: bound_owner,
+                index,
+            } = bound.kind(ctx.db)
+                && Some(*bound_owner) == owner
+                && let Some(captured) = captured_args
+                    .as_ref()
+                    .and_then(|args| args.get(usize::from(*index)))
+                    .and_then(TypeArg::inner)
+                && crate::infer::kotlin::recursive_receiver_capture(ctx.db, captured)
+            {
+                if bound.nullability(ctx.db) == Nullability::Nullable {
+                    return crate::context::nullable_type(ctx.db, captured);
+                }
+                return captured;
+            }
+            read(bound)
+        };
         let type_params = declared.type_params.map(|own| OwnTypeParams {
             bounds: own
                 .bounds
                 .into_iter()
-                .map(|bounds| bounds.into_iter().map(read).collect())
+                .map(|bounds| bounds.into_iter().map(read_bound).collect())
                 .collect(),
             ..own
         });
@@ -1415,4 +1466,61 @@ fn throws_type_params(signature: &DeclaredSignature) -> Vec<u16> {
         .filter(|(_, (name, _))| named.contains(&name.as_str()))
         .map(|(i, _)| i as u16)
         .collect()
+}
+
+#[cfg(test)]
+mod argument_mapping_tests {
+    use super::*;
+
+    #[test]
+    fn kotlin_argument_mapping_equality_keeps_declaration_facts() {
+        let db = vlie_salsa::TestDb::default();
+        let db = db.db();
+        let ty = Type::new_unit(db);
+        let mapping = KotlinArgumentMapping {
+            omitted_defaults: 1,
+            varargs: true,
+            vararg_element: Some(ty),
+            declaration_params: None,
+        };
+        let recorded = KotlinArgumentMapping {
+            declaration_params: Some(Box::new([ty])),
+            ..mapping.clone()
+        };
+        assert_ne!(mapping, recorded);
+        assert_eq!(mapping.projection_key(), recorded.projection_key());
+
+        let different_declaration = KotlinArgumentMapping {
+            declaration_params: Some(Box::new([Type::new_error(db)])),
+            ..recorded.clone()
+        };
+        assert_ne!(recorded, different_declaration);
+        assert_eq!(
+            recorded.projection_key(),
+            different_declaration.projection_key()
+        );
+
+        let different_defaults = KotlinArgumentMapping {
+            omitted_defaults: 2,
+            ..recorded.clone()
+        };
+        assert_ne!(
+            recorded.projection_key(),
+            different_defaults.projection_key()
+        );
+        let different_element = KotlinArgumentMapping {
+            vararg_element: Some(Type::new_never(db, Nullability::NotNull)),
+            ..recorded.clone()
+        };
+        assert_ne!(
+            recorded.projection_key(),
+            different_element.projection_key()
+        );
+        let different_vararg = KotlinArgumentMapping {
+            varargs: false,
+            vararg_element: None,
+            ..mapping
+        };
+        assert_ne!(recorded.projection_key(), different_vararg.projection_key());
+    }
 }

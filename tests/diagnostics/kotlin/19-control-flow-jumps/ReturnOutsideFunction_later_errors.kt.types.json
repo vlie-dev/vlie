@@ -1,0 +1,14 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"7046cb85b3b27012",
+"files":["ReturnOutsideFunction_later_errors.kt"],
+"records":[
+["6:10-30","e","kotlin.Unit!"],
+["6:12-28","e","kotlin.Unit!"],
+["6:16-20","e","kotlin.Boolean!"],
+["6:22-28","e",":bottom"],
+["7:18-20","e","kotlin.String!"],
+["7:18-20","x","kotlin.Int!"]
+]
+}

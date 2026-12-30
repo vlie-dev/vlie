@@ -1,0 +1,36 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"8191ce2546ab15e2",
+"files":["CustomGetterSmartcastImpossible_nullable_when_subject.kt"],
+"records":[
+["5:32-36","e",":bottom?"],
+["5:32-36","x","kotlin.String?"],
+["8:36-17:2","e",":bottom"],
+["9:5-15:6","e","kotlin.Unit!"],
+["9:9-10","e","SubjectReader!"],
+["9:9-16","e","kotlin.String?"],
+["9:9-24","e","kotlin.Boolean!"],
+["9:20-24","e",":bottom?"],
+["9:26-15:6","e",":bottom"],
+["10:9-14:10","e",":bottom"],
+["10:16-14:10","e","kotlin.Int!"],
+["10:16-14:10","x","kotlin.Int!"],
+["10:22-23","e","SubjectReader!"],
+["10:22-29","e","kotlin.String?"],
+["11:13-16","e","kotlin.String!"],
+["11:13-16","e","kotlin.String?"],
+["11:20-21","e","kotlin.Int!"],
+["12:13-17","e","kotlin.String?"],
+["12:13-17","e",":bottom?"],
+["12:21-22","e","kotlin.Int!"],
+["13:21-22","e","kotlin.Int!"],
+["16:5-13","e",":bottom"],
+["16:12-13","e","kotlin.Int!"],
+["16:12-13","x","kotlin.Int!"]
+],
+"known_differences":[
+["11:13-16","e",["kotlin.String!","kotlin.String?"],["kotlin.String!"],3796,"The tools retain distinct sets of contextual/when-source observations at this range; preserve each genuine attributed value and its role."],
+["12:13-17","e",["kotlin.String?",":bottom?"],[":bottom?"],3796,"The tools retain distinct sets of contextual/when-source observations at this range; preserve each genuine attributed value and its role."]
+]
+}

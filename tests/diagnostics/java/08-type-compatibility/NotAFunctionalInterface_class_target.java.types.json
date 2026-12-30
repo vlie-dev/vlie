@@ -1,0 +1,15 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"51b7e8aa785c5b27",
+"files":["NotAFunctionalInterface_class_target.java"],
+"records":[
+["13:22-35","e",":error"],
+["13:22-35","x","Targets.Task"]
+],
+"known_differences":[
+["8:19-28","e",[],["f(;;:void)"],3775,"The Java functional expression publishes a natural function type, an ungrounded wildcard target, or a differently adapted descriptor instead of javac’s ground target attribution."],
+["8:19-28","x",[],["Targets.Task"],3775,"The Java functional expression publishes a natural function type, an ungrounded wildcard target, or a differently adapted descriptor instead of javac’s ground target attribution."],
+["13:22-35","e",[":error"],["f(;;:void)"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."]
+]
+}

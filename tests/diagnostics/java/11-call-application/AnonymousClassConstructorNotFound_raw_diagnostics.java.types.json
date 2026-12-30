@@ -1,0 +1,13 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"3ae8856affd14189",
+"files":["AnonymousClassConstructorNotFound_raw_diagnostics.java"],
+"records":[
+["11:9-26","e",":error"],
+["11:17-22","e","java.lang.String"]
+],
+"known_differences":[
+["11:9-26","e",[":error"],["a(Job)"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."]
+]
+}

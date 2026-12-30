@@ -1,0 +1,17 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"157fff268501e5e1",
+"files":["AmbiguousSuper_delegation-and-override.kt"],
+"records":[
+["4:44-45","e","Contract!"],
+["4:44-45","x","Contract!"],
+["5:61-64","e","kotlin.String!"],
+["5:61-64","x","kotlin.String!"],
+["6:30-37","e","kotlin.Unit!"],
+["6:35-36","e","Contract!"],
+["7:36-41","e",":error"],
+["7:36-49","e",":error"],
+["7:36-49","x","kotlin.String!"]
+]
+}

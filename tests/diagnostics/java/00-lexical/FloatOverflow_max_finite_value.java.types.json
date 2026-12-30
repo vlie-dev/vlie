@@ -1,0 +1,12 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"e8af570dac65338b",
+"files":["FloatOverflow_max_finite_value.java"],
+"records":[
+["4:22-44","e",":double"],
+["4:22-44","x",":double"],
+["4:56-69","e",":float"],
+["4:56-69","x",":float"]
+]
+}

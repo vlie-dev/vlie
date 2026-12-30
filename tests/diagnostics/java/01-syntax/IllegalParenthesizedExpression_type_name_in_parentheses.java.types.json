@@ -1,0 +1,23 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"53725322130275b9",
+"files":["IllegalParenthesizedExpression_type_name_in_parentheses.java"],
+"records":[
+["3:16-25","e","java.lang.Integer"],
+["3:16-39","e","java.lang.String"],
+["3:16-39","s","f(;:int;java.lang.String)"],
+["3:16-39","x","java.lang.String"],
+["3:35-38","e",":int"],
+["3:35-38","x",":int"],
+["5:15-34","e","java.lang.Integer"],
+["5:15-44","e",":int"],
+["5:15-44","x",":int"]
+],
+"known_differences":[
+["3:16-25","e",["java.lang.Integer"],[],3778,"The pinned javac lexical/syntax recovery attributes a different recovered subtree or error type; Vlie retains its recovered HIR and associated best-effort value type."],
+["5:15-34","e",["java.lang.Integer"],[],3778,"The pinned javac lexical/syntax recovery attributes a different recovered subtree or error type; Vlie retains its recovered HIR and associated best-effort value type."],
+["5:16-20","e",[],[":error"],3778,"The pinned javac lexical/syntax recovery attributes a different recovered subtree or error type; Vlie retains its recovered HIR and associated best-effort value type."],
+["5:16-25","e",[],[":error"],3778,"The pinned javac lexical/syntax recovery attributes a different recovered subtree or error type; Vlie retains its recovered HIR and associated best-effort value type."]
+]
+}

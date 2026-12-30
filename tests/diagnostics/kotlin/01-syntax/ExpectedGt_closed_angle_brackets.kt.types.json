@@ -1,0 +1,14 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"7d368c6b8d06e985",
+"files":["ExpectedGt_closed_angle_brackets.kt"],
+"records":[
+["5:34-38","e",":bottom?"],
+["5:34-38","x","kotlin.collections.Map<kotlin.String!,kotlin.collections.List<kotlin.Int!>!>?"],
+["7:7-15","e","kotlin.collections.List<kotlin.Int!>!"],
+["7:7-15","t","t(kotlin.Int!)"],
+["7:7-15","s","f(;;kotlin.collections.List<kotlin.Int!>!)"],
+["7:7-15","x","kotlin.collections.List<kotlin.Int!>!"]
+]
+}

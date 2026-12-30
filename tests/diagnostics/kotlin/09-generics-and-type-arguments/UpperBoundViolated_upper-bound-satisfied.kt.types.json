@@ -1,0 +1,10 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"5b7a45eb2265d7c7",
+"files":["UpperBoundViolated_upper-bound-satisfied.kt"],
+"records":[
+["6:22-26","e",":bottom?"],
+["6:22-26","x","Box<kotlin.Int!>?"]
+]
+}

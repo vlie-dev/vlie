@@ -1,0 +1,10 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"fe48846cc7fc8831",
+"files":["NotAnOverride_ok_002.java"],
+"records":[
+["4:55-57","e","java.lang.String"],
+["4:55-57","x","java.lang.String"]
+]
+}

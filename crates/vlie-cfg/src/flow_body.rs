@@ -20,18 +20,24 @@
 use std::borrow::Cow;
 use std::sync::Arc;
 
-use rustc_hash::FxHashSet;
 use vlie_hir::{
-    Body, BodyScopes, BodyWithSourceMap, DefKind, Expr, ExprId, FunctionLoc, InferenceResult,
-    WalkStep, function_body, walk_body,
+    BodyScopes, BodyWithSourceMap, DefKind, Expr, FunctionLoc, InferenceResult, TypedFlow,
+    function_body,
 };
 use vlie_resolve::FileImportMap;
 use vlie_resolve::constant::BodyConstants;
 use vlie_salsa::{Db, SourceFile};
 
 use crate::builder::KotlinInputs;
-use crate::when_coverage::WhenCoverage;
 use crate::{Cfg, DefiniteAssignmentResult, LivenessResult, SwitchCoverage, UnreachableResult};
+use vlie_hir::flow::{FlowSkeleton, WhenCoverage, flow_skeleton};
+
+type JavaConstantsProvider<'db> = fn(
+    &'db dyn Db,
+    FunctionLoc<'db>,
+    &BodyWithSourceMap<'db>,
+    &dyn vlie_resolve::ResolutionFacts<'db>,
+) -> Arc<BodyConstants<'db>>;
 
 /// The inputs of a Java graph beyond the body.
 pub(crate) struct JavaInputs<'a, 'db> {
@@ -50,11 +56,29 @@ impl<'a, 'db> JavaInputs<'a, 'db> {
         bwsm: &'a BodyWithSourceMap<'db>,
         infer: &InferenceResult<'db>,
     ) -> Self {
+        Self::gather_with_constants(
+            db,
+            func,
+            sf,
+            bwsm,
+            infer,
+            vlie_resolve::constant::body_constants_with,
+        )
+    }
+
+    fn gather_with_constants(
+        db: &'db dyn Db,
+        func: FunctionLoc<'db>,
+        sf: SourceFile,
+        bwsm: &'a BodyWithSourceMap<'db>,
+        infer: &InferenceResult<'db>,
+        constants_for: JavaConstantsProvider<'db>,
+    ) -> Self {
         let fim = vlie_resolve::file_import_map(db, sf);
         let switches = SwitchCoverage::of_body(db, func, bwsm, infer);
         let is_enhanced = |switch| switches.expected_exhaustive.contains(&switch);
         let facts = vlie_resolve::SwitchFacts::new(func, &is_enhanced);
-        let constants = vlie_resolve::constant::body_constants_with(db, func, bwsm, &facts);
+        let constants = constants_for(db, func, bwsm, &facts);
         let scopes = vlie_resolve::completion::scopes_in_force(db, &fim, func, bwsm, &is_enhanced);
         Self {
             fim,
@@ -65,8 +89,19 @@ impl<'a, 'db> JavaInputs<'a, 'db> {
     }
 
     /// The graph of `body` from these inputs.
-    pub(crate) fn graph(&self, body: &vlie_hir::Body<'db>) -> Cfg<'db> {
-        crate::cfg(body, &self.scopes, &self.constants, &self.switches)
+    pub(crate) fn graph(
+        &self,
+        body: &vlie_hir::Body<'db>,
+        infer: &InferenceResult<'db>,
+        skeleton: &FlowSkeleton<'db>,
+    ) -> Cfg<'db> {
+        crate::builder::cfg_with_flow(
+            body,
+            &self.scopes,
+            &self.constants,
+            &self.switches,
+            TypedFlow::new(skeleton, infer),
+        )
     }
 
     fn into_owned(self) -> JavaInputs<'db, 'db> {
@@ -81,22 +116,14 @@ impl<'a, 'db> JavaInputs<'a, 'db> {
 
 impl<'db> KotlinInputs<'db> {
     pub(crate) fn gather(
-        db: &'db dyn Db,
         func: FunctionLoc<'db>,
         bwsm: &BodyWithSourceMap<'db>,
         infer: &InferenceResult<'db>,
     ) -> Self {
-        let mut exhaustive = FxHashSet::default();
         let mut missing_cases = Vec::new();
-        for (when, coverage) in
-            crate::when_coverage::kotlin_when_coverage(db, func.file(db), bwsm, infer)
-        {
-            match coverage {
-                WhenCoverage::Exhaustive => {
-                    exhaustive.insert(when);
-                }
-                WhenCoverage::Missing { finite } => missing_cases.push((when, finite)),
-                WhenCoverage::Unknown => {}
+        for &(when, coverage) in infer.when_coverage() {
+            if let WhenCoverage::Missing { finite } = coverage {
+                missing_cases.push((when, finite));
             }
         }
         let value_callees = bwsm
@@ -116,16 +143,41 @@ impl<'db> KotlinInputs<'db> {
             })
             .collect();
         Self {
-            exhaustive,
             missing_cases,
-            nothing_calls: nothing_calls(db, bwsm, infer),
             value_callees,
         }
     }
 }
 
-/// Build the control-flow graph of `func`'s lowered body `bwsm` in `file`
-/// using the same language-specific inputs as `flow_diagnostics`.
+/// The cached materialized stage of a function's structural and typed flow.
+/// Diagnostics and IDE queries can share its blocks without repeating the
+/// control materialization. Synthetic bodies use the explicit-input builder.
+// SAFETY: `la_arena::Idx<T>` is an integer key with a phantom marker.
+// The graph owns its blocks, edges and operation data, including nested graphs;
+// it contains no borrowed HIR or syntax nodes.
+#[salsa::tracked(lru = 128, returns(clone), unsafe(non_salsa_values))]
+pub fn body_flow_graph<'db>(db: &'db dyn Db, func: FunctionLoc<'db>) -> Option<Arc<Cfg<'db>>> {
+    let file = db.lookup_file(func.file(db))?;
+    let body = function_body(db, func);
+    let infer = vlie_infer::inference(db, func);
+    let skeleton = flow_skeleton(db, func);
+    Some(Arc::new(materialize_body(
+        db,
+        func,
+        file,
+        &body,
+        &infer,
+        &skeleton,
+        vlie_resolve::constant::body_constants_with,
+    )))
+}
+
+pub(crate) fn set_lru_capacity(db: &mut dyn Db, capacity: usize) {
+    body_flow_graph::set_lru_capacity(db, capacity);
+}
+
+/// Build the control-flow graph from the supplied body and attribution.
+/// Canonical function bodies use the memoized [`body_flow_graph`] query.
 pub fn body_cfg<'db>(
     db: &'db dyn Db,
     func: FunctionLoc<'db>,
@@ -133,13 +185,39 @@ pub fn body_cfg<'db>(
     bwsm: &BodyWithSourceMap<'db>,
     infer: &InferenceResult<'db>,
 ) -> Cfg<'db> {
+    let skeleton = FlowSkeleton::of_body(bwsm, file.language(db).is_kotlin());
+    materialize_body(
+        db,
+        func,
+        file,
+        bwsm,
+        infer,
+        &skeleton,
+        |db, func, bwsm, facts| {
+            Arc::new(vlie_resolve::constant::constants_of_body_with(
+                db, func, bwsm, facts,
+            ))
+        },
+    )
+}
+
+fn materialize_body<'db>(
+    db: &'db dyn Db,
+    func: FunctionLoc<'db>,
+    file: SourceFile,
+    bwsm: &BodyWithSourceMap<'db>,
+    infer: &InferenceResult<'db>,
+    skeleton: &FlowSkeleton<'db>,
+    constants_for: JavaConstantsProvider<'db>,
+) -> Cfg<'db> {
     match file.language(db) {
         vlie_common::Language::Java => {
-            JavaInputs::gather(db, func, file, bwsm, infer).graph(&bwsm.body)
+            JavaInputs::gather_with_constants(db, func, file, bwsm, infer, constants_for)
+                .graph(&bwsm.body, infer, skeleton)
         }
         vlie_common::Language::Kotlin | vlie_common::Language::KotlinScript => {
-            let inputs = KotlinInputs::gather(db, func, bwsm, infer);
-            kotlin_body_cfg(bwsm, infer, &inputs)
+            let inputs = KotlinInputs::gather(func, bwsm, infer);
+            kotlin_body_cfg(bwsm, infer, &inputs, skeleton)
         }
         _ => crate::cfg(
             &bwsm.body,
@@ -160,6 +238,7 @@ pub(crate) fn kotlin_body_cfg<'db>(
     bwsm: &BodyWithSourceMap<'db>,
     infer: &InferenceResult<'db>,
     inputs: &KotlinInputs<'db>,
+    skeleton: &FlowSkeleton<'db>,
 ) -> Cfg<'db> {
     crate::builder::kotlin_cfg(
         bwsm,
@@ -172,98 +251,9 @@ pub(crate) fn kotlin_body_cfg<'db>(
                     || bwsm.body.bindings[b].is_mutable
             }
         },
-        &|lambda| infer.is_called_in_place(lambda),
-        &|lambda| infer.nonlocal_loop_jumps(lambda).to_vec(),
+        TypedFlow::new(skeleton, infer),
         inputs,
     )
-}
-
-/// Collect calls that cannot return normally from the inferred expression types.
-fn nothing_calls<'db>(
-    db: &'db dyn Db,
-    bwsm: &BodyWithSourceMap<'db>,
-    infer: &InferenceResult<'db>,
-) -> FxHashSet<ExprId<'db>> {
-    let mut calls: FxHashSet<_> = bwsm
-        .body
-        .exprs
-        .iter()
-        .filter_map(|(id, expr)| {
-            let Expr::Call { receiver, .. } = expr else {
-                return None;
-            };
-            // A generic extension can infer Nothing from its fallback lambda
-            // alone when the receiver's type is missing. That is insufficient
-            // evidence that the actual call never returns.
-            (infer.expr_types.get(id).is_some_and(|ty| ty.is_nothing(db))
-                && receiver.is_none_or(|receiver| {
-                    infer
-                        .expr_types
-                        .get(receiver)
-                        .is_some_and(|ty| !ty.has_error(db))
-                }))
-            .then_some(id)
-        })
-        .collect();
-    if !calls.is_empty() {
-        let escaping = loop_escaping_lambdas(&bwsm.body, infer);
-        calls.retain(|id| {
-            let Expr::Call { args, .. } = &bwsm.body.exprs[*id] else {
-                return false;
-            };
-            !args.iter().any(|arg| escaping.contains(arg))
-        });
-    }
-    calls
-}
-
-/// The nested graphs have separate loop stacks. Keep the enclosing call's
-/// continuation when a lambda can jump to a loop outside its own graph.
-fn loop_escaping_lambdas<'db>(
-    body: &Body<'db>,
-    infer: &InferenceResult<'db>,
-) -> FxHashSet<ExprId<'db>> {
-    let mut frames = Vec::new();
-    let mut escaping = FxHashSet::default();
-    walk_body(body, |step| {
-        let (node, entering) = match step {
-            WalkStep::Enter(node) => (node, true),
-            WalkStep::Exit(node) => (node, false),
-        };
-        let Some(id) = node.as_expr() else { return };
-        match &body.exprs[id] {
-            Expr::Loop { .. } | Expr::Lambda { .. } => {
-                if entering {
-                    frames.push(id);
-                } else {
-                    frames.pop();
-                }
-            }
-            Expr::Break { label, .. } | Expr::Continue { label } if entering => {
-                // Find the actual target before recording crossed lambdas;
-                // a jump to a loop inside the lambda does not escape it.
-                let mut crossed = Vec::new();
-                for &frame in frames.iter().rev() {
-                    match &body.exprs[frame] {
-                        Expr::Loop { label: target, .. } if label.is_none() || label == target => {
-                            escaping.extend(crossed);
-                            break;
-                        }
-                        Expr::Lambda { .. } if infer.is_called_in_place(frame) => {
-                            crossed.push(frame);
-                        }
-                        Expr::Lambda { .. } => break,
-                        _ => {}
-                    }
-                }
-            }
-            Expr::Annotated { expr, .. } if !entering && escaping.contains(expr) => {
-                escaping.insert(id);
-            }
-            _ => {}
-        }
-    });
-    escaping
 }
 
 /// One function body with the inputs its flow passes read.
@@ -271,6 +261,7 @@ pub struct FlowBody<'db> {
     body_base: rowan::TextSize,
     bwsm: Arc<BodyWithSourceMap<'db>>,
     infer: Arc<InferenceResult<'db>>,
+    skeleton: Arc<FlowSkeleton<'db>>,
     /// `None` for a Kotlin body.
     java: Option<JavaInputs<'db, 'db>>,
     kotlin: KotlinInputs<'db>,
@@ -293,7 +284,7 @@ impl<'db> FlowBody<'db> {
             _ => return None,
         };
         let kotlin = if java.is_none() {
-            KotlinInputs::gather(db, func, &bwsm, &infer)
+            KotlinInputs::gather(func, &bwsm, &infer)
         } else {
             KotlinInputs::default()
         };
@@ -301,6 +292,7 @@ impl<'db> FlowBody<'db> {
             body_base: vlie_hir::body_base_offset(db, func),
             bwsm,
             infer,
+            skeleton: flow_skeleton(db, func),
             java,
             kotlin,
         })
@@ -328,8 +320,8 @@ impl<'db> FlowBody<'db> {
     /// The body's control-flow graph.
     pub fn graph(&self) -> Cfg<'db> {
         match &self.java {
-            Some(java) => java.graph(&self.bwsm.body),
-            None => kotlin_body_cfg(&self.bwsm, &self.infer, &self.kotlin),
+            Some(java) => java.graph(&self.bwsm.body, &self.infer, &self.skeleton),
+            None => kotlin_body_cfg(&self.bwsm, &self.infer, &self.kotlin, &self.skeleton),
         }
     }
 
@@ -370,5 +362,140 @@ impl<'db> FlowBody<'db> {
     /// The code `graph` cannot reach.
     pub fn reachability(&self, graph: &Cfg<'db>) -> UnreachableResult<'db> {
         crate::unreachable_code(graph)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn explicit_java_graph_uses_supplied_constant_values() {
+        let (mut fixture, file) =
+            vlie_salsa::TestDb::single_java("class C { int f() { while (true) {} } }");
+        fixture.seal_workspace();
+        let (_, func) = vlie_gold::hir::collect_java_functions(&fixture, file)
+            .into_iter()
+            .find(|(label, _)| label.ends_with(".f"))
+            .unwrap();
+        let db = fixture.db();
+        let original = body_flow_graph(db, func).unwrap();
+        assert!(!original.reaches_body_end());
+
+        let mut supplied = function_body(db, func).as_ref().clone();
+        for (_, expr) in supplied.body.exprs.iter_mut() {
+            if let Expr::Literal(literal) = expr
+                && literal.kind == vlie_hir::LiteralKind::Bool(true)
+            {
+                literal.kind = vlie_hir::LiteralKind::Bool(false);
+            }
+        }
+        let infer = vlie_infer::inference(db, func);
+        let graph = body_cfg(db, func, file, &supplied, &infer);
+        assert!(graph.reaches_body_end());
+    }
+
+    #[test]
+    fn materialized_callback_paths_follow_typed_stage() {
+        use crate::{CfgOp, Terminator};
+        use vlie_def::InvocationKind;
+        use vlie_hir::{InferenceExtras, SparseMap};
+
+        let (mut fixture, file) =
+            vlie_salsa::TestDb::single_kotlin("fun f() { callback { 1 }; 0 }");
+        fixture.seal_workspace();
+        let db = fixture.db();
+        let func = vlie_hir::file_functions(db, file)[0];
+        let body = function_body(db, func);
+        let skeleton = flow_skeleton(db, func);
+        let lambda = body
+            .body
+            .exprs
+            .iter()
+            .find_map(|(id, expr)| matches!(expr, Expr::Lambda { .. }).then_some(id))
+            .unwrap();
+        let materialize = |kind, completes| {
+            let infer = InferenceResult::new(
+                Default::default(),
+                Default::default(),
+                Default::default(),
+                Default::default(),
+                Default::default(),
+                Vec::new(),
+                InferenceExtras {
+                    lambda_invocations: SparseMap::from_entries(vec![(lambda, kind)]),
+                    lambda_outcomes: SparseMap::from_entries(vec![(lambda, completes)]),
+                    ..Default::default()
+                },
+            );
+            kotlin_body_cfg(&body, &infer, &KotlinInputs::default(), &skeleton)
+        };
+        let required = materialize(Some(InvocationKind::ExactlyOnce), false);
+        assert!(required.nested[0].called_in_place);
+        assert!(!required.completes_normally());
+        assert!(
+            required
+                .blocks
+                .iter()
+                .any(|(_, block)| block.dead_successor.is_some())
+        );
+
+        let optional = materialize(Some(InvocationKind::Optional), false);
+        assert!(!optional.nested[0].called_in_place);
+        assert!(optional.completes_normally());
+        assert!(optional.blocks.iter().any(|(_, block)| {
+            block.ops.contains(&CfgOp::Nested(0))
+                && matches!(block.terminator, Terminator::Throw { .. })
+        }));
+
+        let repeated = materialize(Some(InvocationKind::AtLeastOnce), true);
+        assert!(repeated.nested[0].called_in_place);
+        assert!(repeated.completes_normally());
+        assert!(repeated.blocks.iter().any(|(ran, block)| {
+            block.ops.contains(&CfgOp::Nested(0))
+                && matches!(&block.terminator, Terminator::Switch { arms, .. }
+                if arms.iter().any(|&(_, target)| {
+                    repeated.blocks[target].terminator == Terminator::Goto(ran)
+                }))
+        }));
+    }
+
+    #[test]
+    fn materialized_flow_matches_fresh_database_after_type_edit() {
+        let before = "fun f(value: Int): Int { value; return 1 }";
+        let (mut fixture, file) = vlie_salsa::TestDb::single_kotlin(before);
+        fixture.seal_workspace();
+        {
+            let db = fixture.db();
+            let func = vlie_hir::file_functions(db, file)[0];
+            let graph = body_flow_graph(db, func).unwrap();
+            assert!(Arc::ptr_eq(&graph, &body_flow_graph(db, func).unwrap()));
+            assert!(crate::unreachable_code(&graph).exprs.is_empty());
+        }
+        let edited = "fun f(value: Nothing): Int { value; return 1 }";
+        fixture.set_file_text(file, edited);
+        let (mut fresh, fresh_file) = vlie_salsa::TestDb::single_kotlin(edited);
+        fresh.seal_workspace();
+        let db = fixture.db();
+        let func = vlie_hir::file_functions(db, file)[0];
+        let graph = body_flow_graph(db, func).unwrap();
+        assert!(!crate::unreachable_code(&graph).exprs.is_empty());
+        let source = function_body(db, func);
+        let infer = vlie_infer::inference(db, func);
+        let skeleton = flow_skeleton(db, func);
+        let typed = TypedFlow::new(&skeleton, &infer);
+        assert!(
+            source
+                .body
+                .exprs
+                .iter()
+                .any(|(expr, _)| typed.value_exception(expr).is_some())
+        );
+        let explicit = body_cfg(db, func, file, &source, &infer);
+        assert_eq!(*graph, explicit);
+        let fresh_db = fresh.db();
+        let fresh_func = vlie_hir::file_functions(fresh_db, fresh_file)[0];
+        let fresh_graph = body_flow_graph(fresh_db, fresh_func).unwrap();
+        assert_eq!(graph, fresh_graph);
     }
 }

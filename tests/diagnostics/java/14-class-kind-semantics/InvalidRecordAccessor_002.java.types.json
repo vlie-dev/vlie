@@ -1,0 +1,10 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"5abd71986e39e5ef",
+"files":["InvalidRecordAccessor_002.java"],
+"records":[
+["2:36-37","e",":int"],
+["2:36-37","x",":int"]
+]
+}

@@ -1,0 +1,14 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"ab10d4069adf8af8",
+"files":["UnexpectedType_initializer.java"],
+"records":[
+["3:33-36","e",":error"],
+["3:33-36","x","java.lang.Object"]
+],
+"known_differences":[
+["3:33-36","e",[":error"],[],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["3:33-36","x",["java.lang.Object"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."]
+]
+}

@@ -1,0 +1,13 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"06c1ceca4cb075bf",
+"files":["TypeParameterInCatchClause_concrete-throwable-catch.kt"],
+"records":[
+["4:9-10","d","kotlin.Unit!"],
+["4:13-8:2","e","kotlin.Unit!"],
+["5:5-7:6","e","kotlin.Unit!"],
+["5:9-6:6","e","kotlin.Unit!"],
+["6:35-7:6","e","kotlin.Unit!"]
+]
+}

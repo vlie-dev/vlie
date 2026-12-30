@@ -1,0 +1,16 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"ff74a494f7ff2d98",
+"files":["InitializerRequiredForDestructuringDeclaration_missing_initializer.kt"],
+"records":[
+["2:5-6","d","kotlin.Unit!"],
+["2:9-4:2","e","kotlin.Unit!"],
+["3:5-62","e",":error"],
+["3:10-11","d",":error"],
+["3:13-14","d",":error"]
+],
+"known_differences":[
+["3:5-62","e",[":error"],[],3789,"The rejected invocation has a different recovery candidate/result or attributable signature; preserve K2-compatible rejected-call attribution independently of its diagnostic."]
+]
+}

@@ -1,0 +1,16 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"249818cabc44e313",
+"files":["MultiCatchAlternativesRelated.java"],
+"records":[
+["5:15-39","e","java.io.FileInputStream"],
+["5:15-39","s","f(;java.lang.String;:void)"],
+["5:35-38","e","java.lang.String"],
+["5:35-38","x","java.lang.String"],
+["8:15-39","e","java.io.FileInputStream"],
+["8:15-39","s","f(;java.lang.String;:void)"],
+["8:35-38","e","java.lang.String"],
+["8:35-38","x","java.lang.String"]
+]
+}

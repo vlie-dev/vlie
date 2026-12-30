@@ -1,0 +1,17 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"fb460fcec20cd00a",
+"files":["InvalidArgumentCount_002.java"],
+"records":[
+["2:56-61","e",":error"],
+["2:56-71","e",":error"],
+["2:62-65","e","java.lang.String"],
+["2:67-70","e","java.lang.String"]
+],
+"known_differences":[
+["2:56-61","e",[":error"],[],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["2:56-71","e",[":error"],[":void"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["2:62-65","x",[],["java.lang.String"],3776,"Vlie retains a contextual or compatibility target at this written expression that has no corresponding javac target observation; the extraction of actual parent attribution and conversion checks differs."]
+]
+}

@@ -1,0 +1,19 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"dd75f7ce806f2eaa",
+"files":["PatternMatchingSwitch.java"],
+"records":[
+["3:36-84","e",":int"],
+["3:36-84","x",":int"],
+["3:43-46","e","java.lang.Object"],
+["3:44-45","e","java.lang.Object"],
+["3:66-67","e",":int"],
+["3:66-67","x",":int"],
+["3:80-81","e",":int"],
+["3:80-81","x",":int"]
+],
+"known_differences":[
+["3:36-84","x",[":int"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."]
+]
+}

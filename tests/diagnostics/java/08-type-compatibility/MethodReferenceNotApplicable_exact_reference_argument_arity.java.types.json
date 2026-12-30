@@ -1,0 +1,26 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"a3170c8e451e8a30",
+"files":["MethodReferenceNotApplicable_exact_reference_argument_arity.java"],
+"records":[
+["13:9-16","e",":error"],
+["13:9-25","e",":error"],
+["13:17-21","e","References"],
+["15:9-14","e",":error"],
+["15:9-23","e",":error"],
+["15:15-19","e","References"],
+["15:15-22","e",":error"]
+],
+"known_differences":[
+["13:9-16","e",[":error"],[],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["13:9-25","e",[":error"],[":void"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["13:9-25","t",[],["t(java.lang.Object)"],3777,"The attributed call’s class/method type-argument vector is retained on only one side at the written invocation site."],
+["13:17-24","e",[],["f(;java.lang.String,java.lang.Integer;:void)"],3775,"The Java functional expression publishes a natural function type, an ungrounded wildcard target, or a differently adapted descriptor instead of javac’s ground target attribution."],
+["13:17-24","x",[],["References.Sink<java.lang.Object>"],3775,"The Java functional expression publishes a natural function type, an ungrounded wildcard target, or a differently adapted descriptor instead of javac’s ground target attribution."],
+["15:9-14","e",[":error"],[],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["15:9-23","e",[":error"],[":void"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["15:15-22","e",[":error"],["f(;java.lang.String,java.lang.Integer;:void)"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["15:15-22","x",[],["References.Sink<java.lang.String>"],3775,"The Java functional expression publishes a natural function type, an ungrounded wildcard target, or a differently adapted descriptor instead of javac’s ground target attribution."]
+]
+}

@@ -1,0 +1,18 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"35a083b2999ae631",
+"files":["AmbiguousMethodInvocation_004.java"],
+"records":[
+["4:9-28","e","java.lang.StringBuilder"],
+["4:9-28","s","f(;;:void)"],
+["4:9-41","e","java.lang.StringBuilder"],
+["4:9-41","s","f(;:char[];java.lang.StringBuilder)"],
+["4:36-40","e",":bottom?"],
+["4:36-40","x",":char[]"]
+],
+"known_differences":[
+["4:9-41","s",["f(;:char[];java.lang.StringBuilder)"],[],3773,"The selected constructor signature is not published at the same written invocation site; default, delegated, qualified and anonymous constructors use special selection paths."],
+["4:36-40","x",[":char[]"],["java.lang.StringBuffer"],3800,"Primitive promotion, boxing/unboxing or conversion semantics publish a different expression or target type at the same written site."]
+]
+}

@@ -1,0 +1,12 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"e62cf96f6ac22c8e",
+"files":["DocMissingSemicolon.java"],
+"records":[
+["8:13-14","e",":int"],
+["8:13-14","x",":int"],
+["12:13-14","e",":int"],
+["12:13-14","x",":int"]
+]
+}

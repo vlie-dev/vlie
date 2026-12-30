@@ -1,0 +1,38 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"b138f8e8a8105c6d",
+"files":["NoCompanionObject_builtin_companion_value.kt"],
+"records":[
+["4:14-9:2","e",":bottom"],
+["5:9-10","d","kotlin.Int.Companion!"],
+["5:13-16","e","kotlin.Int.Companion!"],
+["6:9-10","d","kotlin.String.Companion!"],
+["6:13-19","e","kotlin.String.Companion!"],
+["7:9-10","d","kotlin.Boolean.Companion!"],
+["7:13-20","e","kotlin.Boolean.Companion!"],
+["8:5-31","e",":bottom"],
+["8:12-31","e","kotlin.Pair<kotlin.Int.Companion!,kotlin.Pair<kotlin.String.Companion!,kotlin.Boolean.Companion!>!>!"],
+["8:12-31","t","t(kotlin.Int.Companion!,kotlin.Pair<kotlin.String.Companion!,kotlin.Boolean.Companion!>!)"],
+["8:12-31","s","f(;kotlin.Int.Companion!,kotlin.Pair<kotlin.String.Companion!,kotlin.Boolean.Companion!>!;kotlin.Pair<kotlin.Int.Companion!,kotlin.Pair<kotlin.String.Companion!,kotlin.Boolean.Companion!>!>!)"],
+["8:12-31","x","kotlin.Any!"],
+["8:17-18","e","kotlin.Int.Companion!"],
+["8:17-18","x","kotlin.Int.Companion!"],
+["8:20-30","e","kotlin.Pair<kotlin.String.Companion!,kotlin.Boolean.Companion!>!"],
+["8:20-30","t","t(kotlin.String.Companion!,kotlin.Boolean.Companion!)"],
+["8:20-30","s","f(;kotlin.String.Companion!,kotlin.Boolean.Companion!;kotlin.Pair<kotlin.String.Companion!,kotlin.Boolean.Companion!>!)"],
+["8:20-30","x","kotlin.Pair<kotlin.String.Companion!,kotlin.Boolean.Companion!>!"],
+["8:25-26","e","kotlin.String.Companion!"],
+["8:25-26","x","kotlin.String.Companion!"],
+["8:28-29","e","kotlin.Boolean.Companion!"],
+["8:28-29","x","kotlin.Boolean.Companion!"]
+],
+"known_differences":[
+["8:12-31","s",["f(;kotlin.Int.Companion!,kotlin.Pair<kotlin.String.Companion!,kotlin.Boolean.Companion!>!;kotlin.Pair<kotlin.Int.Companion!,kotlin.Pair<kotlin.String.Companion!,kotlin.Boolean.Companion!>!>!)"],[],3785,"The selected invocation signature is present on only one side at the written call; preserve the selected member and its complete substituted signature in lowering facts."],
+["8:17-18","x",["kotlin.Int.Companion!"],[],662,"Kotlin contextual target publication differs from FIR at this expression; the owning expected-type framing of assignments, operands, returns and blocks needs to supply the attributed target."],
+["8:20-30","s",["f(;kotlin.String.Companion!,kotlin.Boolean.Companion!;kotlin.Pair<kotlin.String.Companion!,kotlin.Boolean.Companion!>!)"],[],3785,"The selected invocation signature is present on only one side at the written call; preserve the selected member and its complete substituted signature in lowering facts."],
+["8:20-30","x",["kotlin.Pair<kotlin.String.Companion!,kotlin.Boolean.Companion!>!"],[],662,"Kotlin contextual target publication differs from FIR at this expression; the owning expected-type framing of assignments, operands, returns and blocks needs to supply the attributed target."],
+["8:25-26","x",["kotlin.String.Companion!"],[],662,"Kotlin contextual target publication differs from FIR at this expression; the owning expected-type framing of assignments, operands, returns and blocks needs to supply the attributed target."],
+["8:28-29","x",["kotlin.Boolean.Companion!"],[],662,"Kotlin contextual target publication differs from FIR at this expression; the owning expected-type framing of assignments, operands, returns and blocks needs to supply the attributed target."]
+]
+}

@@ -1,0 +1,16 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"349f6404bfe2d9bd",
+"files":["FloatUnderflow_rounded_zero.kt"],
+"records":[
+["4:5-20","d","kotlin.Double!"],
+["4:23-29","e","kotlin.Double!"],
+["5:5-19","d","kotlin.Float!"],
+["5:22-28","e","kotlin.Float!"],
+["6:5-27","d","kotlin.Float!"],
+["6:30-37","e","kotlin.Float!"],
+["6:30-37","s","f(;;kotlin.Float!)"],
+["6:31-37","e","kotlin.Float!"]
+]
+}

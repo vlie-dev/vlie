@@ -1,0 +1,10 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"558a45107d94eba7",
+"files":["ContractSyntaxNotEnabled_no_contract_import.kt"],
+"records":[
+["5:5-6","d","kotlin.Unit!"],
+["5:30-32","e","kotlin.Unit!"]
+]
+}

@@ -1,0 +1,12 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"d1624217f0015251",
+"files":["InvalidEscape_unknown_escape_in_char_literal.java"],
+"records":[
+],
+"known_differences":[
+["2:20-24","e",[],[":char"],3778,"The pinned javac lexical/syntax recovery attributes a different recovered subtree or error type; Vlie retains its recovered HIR and associated best-effort value type."],
+["2:20-24","x",[],[":char"],3778,"The pinned javac lexical/syntax recovery attributes a different recovered subtree or error type; Vlie retains its recovered HIR and associated best-effort value type."]
+]
+}

@@ -41,8 +41,15 @@ impl<'db> KotlinCandidate<'db> {
         let mut open = Vec::new();
         let mut joined = Vec::new();
         let mut deferred_refs = Vec::new();
+        let mut body_bounds = Vec::new();
         for (index, (&param, &arg)) in params.iter().zip(args).enumerate() {
             let expr = expressions.get(index).copied();
+            let arg = expr
+                .and_then(|lambda| {
+                    crate::walk::integer_literal::contextual_lambda_type(ctx, lambda, param, arg)
+                })
+                .filter(|_| super::has_lambda_return_resolution(ctx, &self.signature.name))
+                .unwrap_or(arg);
             let is_method_ref = expr.is_some_and(|e| {
                 matches!(ctx.bwsm.body.exprs[e], vlie_hir::Expr::MethodRef { .. })
             });
@@ -80,6 +87,28 @@ impl<'db> KotlinCandidate<'db> {
             ) {
                 return false;
             }
+            if !param.has_error(ctx.db) && !arg.has_error(ctx.db) && !is_method_ref {
+                if crate::walk::call::type_contains_any_postponed(ctx, param) {
+                    crate::walk::call::extract_postponed_bindings(
+                        ctx,
+                        param,
+                        arg,
+                        &mut body_bounds,
+                    );
+                }
+                if crate::walk::call::type_contains_any_postponed(ctx, arg) {
+                    crate::walk::call::extract_postponed_from_expected(
+                        ctx,
+                        arg,
+                        param,
+                        crate::infer::BoundKind::Upper,
+                        &mut body_bounds,
+                    );
+                }
+            }
+        }
+        if ctx.pcla.argument_conflicts(ctx.db, &body_bounds) {
+            return false;
         }
         if !self.check_extension_receiver(ctx, generics.as_ref(), &mut open, &mut rigid) {
             return false;
@@ -555,5 +584,37 @@ fn check_concrete_arg<'db>(
         }
         _ => arg,
     };
+    // A nominal function implementation can undergo both the Kotlin
+    // function-value-to-SAM and suspend conversion in one argument. Compare
+    // its actual inherited signature, not just the SAM's arity. A value
+    // already implementing the target interface needs no conversion.
+    if crate::subtype_checker::function_value_signature(ctx.db, actual, true).is_none()
+        && !checker.is_subtype(actual, param)
+        && let Some(target) = super::super::func::function_type(param, ctx)
+        && let Some((parameters, ret, suspend)) =
+            crate::subtype_checker::function_value_signature_in_view(ctx.db, ctx.view, actual, true)
+    {
+        let actual_fn = Type::new(
+            ctx.db,
+            TypeKind::Function {
+                receiver: None,
+                params: parameters.into_boxed_slice(),
+                ret,
+                suspend: suspend || target.suspend,
+            },
+            actual.nullability(ctx.db),
+        );
+        let target_fn = Type::new(
+            ctx.db,
+            TypeKind::Function {
+                receiver: None,
+                params: target.receiver.into_iter().chain(target.params).collect(),
+                ret: target.ret,
+                suspend: target.suspend,
+            },
+            param.nullability(ctx.db),
+        );
+        return checker.is_assignable(actual_fn, target_fn);
+    }
     checker.is_assignable(actual, param)
 }

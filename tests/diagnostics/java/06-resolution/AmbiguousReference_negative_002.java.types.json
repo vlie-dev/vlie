@@ -1,0 +1,17 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"02c37f3f8f301e9d",
+"files":["p/Single.java","q/Own.java","r/Unused.java"],
+"records":[
+[0,"4:44-54","e","q.String"],
+[0,"4:44-54","x","java.lang.Object"],
+[0,"4:53-54","e","java.lang.Object"],
+[1,"2:41-51","e","q.String"],
+[1,"2:41-51","x","java.lang.Object"],
+[1,"2:50-51","e","java.lang.Object"],
+[2,"3:44-55","e","java.lang.Integer"],
+[2,"3:44-55","x","java.lang.Object"],
+[2,"3:54-55","e","java.lang.Object"]
+]
+}

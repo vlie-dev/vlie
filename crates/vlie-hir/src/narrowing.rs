@@ -34,7 +34,7 @@ pub enum Narrowing<'db> {
     Null,
 }
 
-/// Which implicit receiver a narrowed property belongs to.
+/// Which receiver a narrowed property belongs to.
 ///
 /// Two receivers of the same class — such as nested `with(a) { with(b) { ... } }`
 /// or an extension `fun P.ext(b: P) { with(b) { ... } }` — can refer to
@@ -43,6 +43,10 @@ pub enum Narrowing<'db> {
 pub enum PropertyReceiver<'db> {
     /// A class dispatch receiver (`this`, `this@Class`, or an enclosing class).
     Dispatch(vlie_salsa::TypeId<'db>),
+    /// The written name of a classifier as a static qualifier. A class
+    /// name reaching its companion and the companion's own name are
+    /// different data-flow receivers in Kotlin.
+    Classifier(vlie_salsa::TypeId<'db>),
     /// The extension receiver of a Kotlin function or property body.
     Extension(FunctionLoc<'db>),
     /// The implicit receiver of a Kotlin function literal (`scope` in `owner`).
@@ -69,14 +73,14 @@ pub enum NarrowRoot<'db> {
     },
     /// The implicit parameter `it` of a Kotlin lambda.
     ImplicitIt(ParameterlessLambda<'db>),
-    /// A property on a specific implicit or explicit `this` receiver.
+    /// A property on a specific receiver.
     Property {
         /// Which receiver holds the property.
         receiver: PropertyReceiver<'db>,
         /// The property's name.
         name: smol_str::SmolStr,
     },
-    /// An implicit receiver itself, as `this` reads it.
+    /// The receiver itself, read as `this` or a classifier name.
     Receiver(PropertyReceiver<'db>),
 }
 /// A place whose type a [`Narrowing`] refines.
@@ -95,15 +99,15 @@ pub enum NarrowTarget<'db> {
     /// The implicit parameter `it` of a Kotlin lambda.
     ImplicitIt(ParameterlessLambda<'db>),
     /// A property, whose name identifies one slot only within a specific
-    /// implicit receiver.
+    /// receiver.
     Property {
         /// Which receiver holds the property.
         receiver: PropertyReceiver<'db>,
         /// The property's name.
         name: smol_str::SmolStr,
     },
-    /// An implicit receiver itself, as `this` reads it and as a name without
-    /// a receiver reaches its members. No write changes it.
+    /// A receiver itself, including `this` and classifier qualifiers.
+    /// No write changes it.
     Receiver(PropertyReceiver<'db>),
     /// A property read through a flat root place and non-empty property
     /// segment chain, as `a.b` or `this.a.b.c` reads one. Storing the segments
@@ -125,6 +129,20 @@ impl<'db> NarrowTarget<'db> {
         extra: impl IntoIterator<Item = smol_str::SmolStr>,
     ) -> NarrowTarget<'db> {
         let mut iter = extra.into_iter().peekable();
+        if iter.peek().is_none() {
+            return base;
+        }
+        // An implicit receiver's first property is the same place as a
+        // written `this.name` or an unqualified reference to `name`.
+        let base = match base {
+            NarrowTarget::Receiver(receiver) => {
+                let Some(name) = iter.next() else {
+                    return base;
+                };
+                NarrowTarget::Property { receiver, name }
+            }
+            base => base,
+        };
         if iter.peek().is_none() {
             return base;
         }
@@ -218,7 +236,50 @@ impl<'db> NarrowTarget<'db> {
     /// Whether this place is `other` or is read through it, so that a write
     /// to `other` changes it.
     pub fn is_within(&self, other: &NarrowTarget<'db>) -> bool {
-        self.root_matches(other) && self.segments().starts_with(other.segments())
+        self.suffix_after(other).is_some()
+    }
+
+    /// The number of property reads from a local or implicit receiver.
+    pub fn path_len(&self) -> usize {
+        self.segments().len() + usize::from(self.property_root().is_some())
+    }
+
+    /// Read the same trailing properties on a replacement of `prefix`.
+    /// A property on `this` includes its name when the prefix is the
+    /// receiver, even though its canonical root is a `Property`.
+    pub fn replace_prefix(&self, prefix: &Self, replacement: Self) -> Option<Self> {
+        let (first, rest) = self.suffix_after(prefix)?;
+        Some(Self::qualified(
+            replacement,
+            first.into_iter().chain(rest).cloned(),
+        ))
+    }
+
+    fn property_root(&self) -> Option<(PropertyReceiver<'db>, &smol_str::SmolStr)> {
+        match self {
+            NarrowTarget::Property { receiver, name } => Some((*receiver, name)),
+            NarrowTarget::Qualified { root, .. } => match root.as_ref() {
+                NarrowRoot::Property { receiver, name } => Some((*receiver, name)),
+                _ => None,
+            },
+            _ => None,
+        }
+    }
+
+    fn suffix_after<'a>(
+        &'a self,
+        prefix: &Self,
+    ) -> Option<(Option<&'a smol_str::SmolStr>, &'a [smol_str::SmolStr])> {
+        if let NarrowTarget::Receiver(receiver) = prefix
+            && let Some((owner, name)) = self.property_root()
+            && *receiver == owner
+        {
+            return Some((Some(name), self.segments()));
+        }
+        if !self.root_matches(prefix) {
+            return None;
+        }
+        Some((None, self.segments().strip_prefix(prefix.segments())?))
     }
 
     /// The local binding this place starts at, if its root is
@@ -243,10 +304,10 @@ impl<'db> NarrowTarget<'db> {
         match self {
             NarrowTarget::Qualified { root, segments } => {
                 let mapped = map(root)?;
-                Some(NarrowTarget::Qualified {
-                    root: Box::new(mapped),
-                    segments: segments.clone(),
-                })
+                Some(Self::qualified(
+                    Self::from_root(mapped),
+                    segments.iter().cloned(),
+                ))
             }
             non_qualified => {
                 let root = match non_qualified {
@@ -300,3 +361,6 @@ fn root_equals_target<'db>(root: &NarrowRoot<'db>, target: &NarrowTarget<'db>) -
 
 /// The facts that hold at one point of a body.
 pub type Facts<'db> = Box<[(NarrowTarget<'db>, Narrowing<'db>)]>;
+
+/// Directed copies of a value, in the order they were established.
+pub type ValueAliases<'db> = Box<[(NarrowTarget<'db>, NarrowTarget<'db>)]>;

@@ -1,0 +1,12 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"219f669692b812cc",
+"files":["Redeclaration_shadowed_typealias_in_class.kt"],
+"records":[
+["9:32-34","e","kotlin.Long!"],
+["9:32-34","x","kotlin.Long!"],
+["10:32-34","e","kotlin.Long!"],
+["10:32-34","x","kotlin.Long!"]
+]
+}

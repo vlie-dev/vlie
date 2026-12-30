@@ -1,0 +1,12 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"34a2e998454c4bed",
+"files":["TrailingWhitespaceInTextBlock_blank_line_past_indentation.java"],
+"records":[
+["5:16-9:16","e","java.lang.String"],
+["5:16-9:16","x","java.lang.String"],
+["11:16-14:16","e","java.lang.String"],
+["11:16-14:16","x","java.lang.String"]
+]
+}

@@ -1,0 +1,40 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"8b4f8ff5a0810c12",
+"files":["UnresolvedName_enum_label_of_anonymous_class_member_enum_negative.java"],
+"records":[
+["9:16-35:10","e","a(java.lang.Object,java.util.Iterator<java.lang.String>)"],
+["9:16-35:10","t","t(java.lang.String)"],
+["9:16-35:10","s","f(;;:void)"],
+["9:16-35:10","x","java.util.Iterator<java.lang.String>"],
+["15:27-38","e","State"],
+["15:27-38","x","State"],
+["19:24-31","e","State"],
+["19:25-30","e","State"],
+["20:26-31","e","State"],
+["21:25-30","e","State"],
+["21:25-42","e","State"],
+["21:33-42","e","State"],
+["21:33-42","x","State"],
+["22:32-36","e",":boolean"],
+["22:32-36","x",":boolean"],
+["24:26-29","e","State"],
+["25:32-37","e",":boolean"],
+["25:32-37","x",":boolean"],
+["28:24-29","e",":boolean"],
+["28:24-29","x",":boolean"],
+["33:24-30","e","java.lang.String"],
+["33:24-30","x","java.lang.String"]
+],
+"known_differences":[
+["9:16-35:10","t",["t(java.lang.String)"],[],3777,"The attributed call’s class/method type-argument vector is retained on only one side at the written invocation site."],
+["9:16-35:10","s",["f(;;:void)"],[],3773,"The selected constructor signature is not published at the same written invocation site; default, delegated, qualified and anonymous constructors use special selection paths."],
+["11:17-22","e",[],["State"],3801,"Vlie’s enum initializer lowers an implicit synthetic creation at the constant name; javac has no written expression there or associates the actual creation elsewhere."],
+["12:17-20","e",[],["State"],3801,"Vlie’s enum initializer lowers an implicit synthetic creation at the constant name; javac has no written expression there or associates the actual creation elsewhere."],
+["15:27-32","e",[],[":error"],3779,"Vlie retains an error-bearing recovery type or observation while javac’s attributed value or absence differs."],
+["15:27-38","e",["State"],[":error"],3779,"Vlie retains an error-bearing recovery type or observation while javac’s attributed value or absence differs."],
+["21:33-38","e",[],[":error"],3779,"Vlie retains an error-bearing recovery type or observation while javac’s attributed value or absence differs."],
+["21:33-42","e",["State"],[":error"],3779,"Vlie retains an error-bearing recovery type or observation while javac’s attributed value or absence differs."]
+]
+}

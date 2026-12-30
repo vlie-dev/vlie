@@ -1,0 +1,9 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"20205b61d8f8785d",
+"files":[],
+"records":[
+],
+"capture_notes":{"javac":["javac analysis: java.lang.NullPointerException: Cannot invoke \"java.util.Map.get(Object)\" because \"currModule.visiblePackages\" is null at jdk.compiler/com.sun.tools.javac.comp.Resolve.isAccessible(Resolve.java:350)"]}
+}

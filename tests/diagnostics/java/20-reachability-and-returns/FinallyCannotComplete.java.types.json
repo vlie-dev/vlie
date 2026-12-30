@@ -1,0 +1,26 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"4841ff97a1a2fd4a",
+"files":["FinallyCannotComplete.java"],
+"records":[
+["7:20-21","e",":int"],
+["7:20-21","x",":int"],
+["9:19-46","e","java.lang.IllegalStateException"],
+["9:19-46","s","f(;;:void)"],
+["9:19-46","x","java.lang.Throwable"],
+["15:15-20","e",":boolean"],
+["15:15-20","x",":boolean"],
+["15:16-19","e",":boolean"],
+["15:16-19","s","f(;;:boolean)"],
+["17:17-20","e",":boolean"],
+["17:17-20","s","f(;;:boolean)"],
+["23:16-17","e",":int"],
+["23:16-17","x",":int"],
+["27:16-20","e",":boolean"],
+["27:16-20","x",":boolean"]
+],
+"known_differences":[
+["15:15-20","x",[":boolean"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."]
+]
+}

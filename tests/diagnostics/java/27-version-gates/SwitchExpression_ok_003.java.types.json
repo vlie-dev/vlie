@@ -1,0 +1,20 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"417b459f811f9115",
+"files":["SwitchExpression_ok_003.java"],
+"records":[
+["3:36-87","e","java.lang.String"],
+["3:36-87","x","java.lang.String"],
+["3:43-46","e",":int"],
+["3:44-45","e",":int"],
+["3:54-55","e",":int"],
+["3:59-64","e","java.lang.String"],
+["3:59-64","x","java.lang.String"],
+["3:77-84","e","java.lang.String"],
+["3:77-84","x","java.lang.String"]
+],
+"known_differences":[
+["3:36-87","x",["java.lang.String"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."]
+]
+}

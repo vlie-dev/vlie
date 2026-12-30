@@ -1,0 +1,36 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"e5c16bf3fe013ab9",
+"files":["LambdaReturnNotConvertible_value_not_converted.java"],
+"records":[
+["12:30-38","e","Lambdas.Counter"],
+["12:30-38","s","f(;;java.lang.Integer)"],
+["12:30-38","x","Lambdas.Counter"],
+["12:36-38","e",":error"],
+["12:36-38","x","java.lang.Integer"],
+["14:25-17:10","e","Lambdas.Counter"],
+["14:25-17:10","s","f(;;java.lang.Integer)"],
+["14:25-17:10","x","Lambdas.Counter"],
+["15:20-23","e",":error"],
+["15:20-23","x","java.lang.Integer"],
+["18:34-43","e","java.util.function.Supplier<java.lang.String>"],
+["18:34-43","s","f(;;java.lang.String)"],
+["18:34-43","x","java.util.function.Supplier<java.lang.String>"],
+["20:39-24:10","e","java.util.function.Supplier<java.lang.String>"],
+["20:39-24:10","s","f(;;java.lang.String)"],
+["20:39-24:10","x","java.util.function.Supplier<java.lang.String>"],
+["22:21-22","e",":int"],
+["22:21-22","x",":int"],
+["23:13-14","e",":int"],
+["23:13-16","e",":int"]
+],
+"known_differences":[
+["12:30-38","e",["Lambdas.Counter"],["f(;;java.lang.String)"],3775,"The Java functional expression publishes a natural function type, an ungrounded wildcard target, or a differently adapted descriptor instead of javac’s ground target attribution."],
+["12:36-38","e",[":error"],["java.lang.String"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["14:25-17:10","e",["Lambdas.Counter"],["f(;;java.lang.String)"],3775,"The Java functional expression publishes a natural function type, an ungrounded wildcard target, or a differently adapted descriptor instead of javac’s ground target attribution."],
+["15:20-23","e",[":error"],["java.lang.String"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["18:34-43","e",["java.util.function.Supplier<java.lang.String>"],["f(;;:void)"],3775,"The Java functional expression publishes a natural function type, an ungrounded wildcard target, or a differently adapted descriptor instead of javac’s ground target attribution."],
+["20:39-24:10","e",["java.util.function.Supplier<java.lang.String>"],["f(;;:void)"],3775,"The Java functional expression publishes a natural function type, an ungrounded wildcard target, or a differently adapted descriptor instead of javac’s ground target attribution."]
+]
+}

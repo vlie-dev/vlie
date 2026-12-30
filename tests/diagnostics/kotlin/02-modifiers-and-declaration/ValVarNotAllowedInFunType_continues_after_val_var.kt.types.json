@@ -1,0 +1,10 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"2b42bd7e9725dbff",
+"files":["ValVarNotAllowedInFunType_continues_after_val_var.kt"],
+"records":[
+["4:15-16","e","kotlin.Int!"],
+["4:15-16","x","kotlin.Int!"]
+]
+}

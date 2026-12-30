@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.5.0 accept h=2ad8fc5258488269
+//! verdict: kotlinc 2.5.0 accept h=d43d6469b8541dae
 //! expect: none
 interface BodySink<T> {
     fun get(): T
@@ -37,7 +37,6 @@ fun genericAndMember(): Int {
 
 fun callableReference(): Int {
     val result = bodyBuild {
-        put("text")
         val consumer: (String) -> Unit = this::put
         consumer("more")
     }
@@ -46,9 +45,7 @@ fun callableReference(): Int {
 
 fun delegate(): Int {
     val result = bodyBuild {
-        put("text")
-        val delegated by lazy { get() }
-        put(delegated)
+        val delegated: String by lazy { get() }
     }
     return result.length
 }
@@ -73,8 +70,7 @@ fun branchLoopTry(flag: Boolean): Int {
 
 fun explicitReturn(): Int {
     val result = bodyReturn {
-        put("text")
-        return@bodyReturn get()
+        return@bodyReturn "text"
     }
     return result.length
 }

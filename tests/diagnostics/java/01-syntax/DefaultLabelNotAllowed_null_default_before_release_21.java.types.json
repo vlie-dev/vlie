@@ -1,0 +1,11 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"fca12e1867cac9e8",
+"files":["DefaultLabelNotAllowed_null_default_before_release_21.java"],
+"records":[
+["4:43-46","e","java.lang.String"],
+["4:44-45","e","java.lang.String"],
+["4:54-58","e",":bottom?"]
+]
+}

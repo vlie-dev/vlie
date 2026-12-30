@@ -1,0 +1,39 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1","kotlinc":"2.5.0"},
+"source_hash":"ad11d162e6eb338e",
+"files":["example/Factory.kt","example/JavaFactory.java"],
+"records":[
+[0,"7:20-23","d","example.Color!"],
+[0,"13:9-22","d","kotlin.Unit!"],
+[0,"14:9-18","d","kotlin.Unit!"],
+[0,"15:9-23","d","kotlin.Unit!"],
+[0,"16:9-22","d","kotlin.Unit!"],
+[0,"17:9-17","d","kotlin.Unit!"],
+[0,"18:9-25","d","kotlin.Unit!"],
+[0,"19:9-18","d","kotlin.Unit!"],
+[0,"20:9-20","d","kotlin.Unit!"],
+[0,"21:5-26","e","kotlin.jvm.JvmSuppressWildcards!"],
+[0,"22:9-25","d","kotlin.Unit!"],
+[0,"25:1-29","e","kotlin.jvm.JvmSuppressWildcards!"],
+[0,"25:23-28","e","kotlin.Boolean!"],
+[1,"12:16-20","e",":bottom?"],
+[1,"12:16-20","x","java.lang.Object"],
+[1,"44:16-25","e","java.util.List<java.util.List<+java.lang.Number>>"],
+[1,"44:16-25","t","t(java.util.List<+java.lang.Number>)"],
+[1,"44:16-25","s","f(;;java.util.List<java.util.List<+java.lang.Number>>)"],
+[1,"44:16-25","x","java.util.List<+java.util.List<+java.lang.Number>>"],
+[1,"49:16-25","e","java.util.List<java.lang.Number>"],
+[1,"49:16-25","t","t(java.lang.Number)"],
+[1,"49:16-25","s","f(;;java.util.List<java.lang.Number>)"],
+[1,"49:16-25","x","java.util.List<+java.lang.Number>"]
+],
+"known_differences":[
+[0,"7:20-23","e",[],["kotlin.Unit!"],3784,"The attributed result or source role of a statement/lowered control-flow expression differs; retain the real Unit/bottom/value observation according to its source construct."],
+[0,"7:20-23","d",["example.Color!"],[],3791,"The inferred binding or declaration type is present on only one side; retain its actual declaration source mapping and final inference result."],
+[0,"21:5-26","e",["kotlin.jvm.JvmSuppressWildcards!"],[],3787,"FIR annotation constructor/value attribution differs from the HIR annotation observations; retain the resolved annotation owner, element mapping and contextual target type."],
+[0,"25:1-29","e",["kotlin.jvm.JvmSuppressWildcards!"],[],3787,"FIR annotation constructor/value attribution differs from the HIR annotation observations; retain the resolved annotation owner, element mapping and contextual target type."],
+[1,"44:16-25","s",["f(;;java.util.List<java.util.List<+java.lang.Number>>)"],["f(;;java.util.List<'E>)"],3777,"Capture conversion, wildcard projection or generic substitution leaves a different attributed structural type or retained solved type-argument vector."],
+[1,"49:16-25","s",["f(;;java.util.List<java.lang.Number>)"],["f(;;java.util.List<'E>)"],3777,"Capture conversion, wildcard projection or generic substitution leaves a different attributed structural type or retained solved type-argument vector."]
+]
+}

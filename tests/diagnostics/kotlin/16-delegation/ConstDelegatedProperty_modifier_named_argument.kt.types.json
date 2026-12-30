@@ -1,0 +1,43 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"0cc67d2f97eabf04",
+"files":["ConstDelegatedProperty_modifier_named_argument.kt"],
+"records":[
+["6:11-19","d","kotlin.Int!"],
+["6:22-23","e","kotlin.Int!"],
+["7:11-17","d","kotlin.Int!"],
+["7:20-21","e","kotlin.Int!"],
+["8:11-16","d","kotlin.Int!"],
+["8:19-20","e","kotlin.Int!"],
+["13:5-19","e","Tag!"],
+["13:10-18","e","kotlin.Int!"],
+["14:23-33","e","kotlin.Lazy<kotlin.Int!>!"],
+["14:23-33","t","t(kotlin.Int!)"],
+["14:23-33","s","f(;f(;;kotlin.Int!)!;kotlin.Lazy<kotlin.Int!>!)"],
+["14:28-33","e","f(;;kotlin.Int!)!"],
+["14:28-33","x","f(;;kotlin.Int!)!"],
+["14:30-31","e","kotlin.Int!"],
+["16:5-17","e","Tag!"],
+["16:10-16","e","kotlin.Int!"],
+["17:24-34","e","kotlin.Lazy<kotlin.Int!>!"],
+["17:24-34","t","t(kotlin.Int!)"],
+["17:24-34","s","f(;f(;;kotlin.Int!)!;kotlin.Lazy<kotlin.Int!>!)"],
+["17:29-34","e","f(;;kotlin.Int!)!"],
+["17:29-34","x","f(;;kotlin.Int!)!"],
+["17:31-32","e","kotlin.Int!"],
+["19:5-16","e","Tag!"],
+["19:10-15","e","kotlin.Int!"],
+["20:23-33","e","kotlin.Lazy<kotlin.Int!>!"],
+["20:23-33","t","t(kotlin.Int!)"],
+["20:23-33","s","f(;f(;;kotlin.Int!)!;kotlin.Lazy<kotlin.Int!>!)"],
+["20:28-33","e","f(;;kotlin.Int!)!"],
+["20:28-33","x","f(;;kotlin.Int!)!"],
+["20:30-31","e","kotlin.Int!"]
+],
+"known_differences":[
+["13:5-19","e",["Tag!"],[],3787,"FIR annotation constructor/value attribution differs from the HIR annotation observations; retain the resolved annotation owner, element mapping and contextual target type."],
+["16:5-17","e",["Tag!"],[],3787,"FIR annotation constructor/value attribution differs from the HIR annotation observations; retain the resolved annotation owner, element mapping and contextual target type."],
+["19:5-16","e",["Tag!"],[],3787,"FIR annotation constructor/value attribution differs from the HIR annotation observations; retain the resolved annotation owner, element mapping and contextual target type."]
+]
+}

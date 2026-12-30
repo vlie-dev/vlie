@@ -1,0 +1,23 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"6bdcb8b31915f756",
+"files":["IncompatibleInferenceBounds_distinct_caller_variables_in_an_equality.java"],
+"records":[
+["9:9-13","e",":error"],
+["9:9-28","e",":error"],
+["9:14-19","e","DistinctCallerVariables.Box<DistinctCallerVariables.Cursor<'X>>"],
+["9:21-27","e","DistinctCallerVariables.Box<DistinctCallerVariables.Cursor<'Y>>"],
+["10:9-27","e",":void"],
+["10:9-27","t","t(DistinctCallerVariables.Cursor<'X>)"],
+["10:9-27","s","f(;DistinctCallerVariables.Box<DistinctCallerVariables.Cursor<'X>>,DistinctCallerVariables.Box<DistinctCallerVariables.Cursor<'X>>;:void)"],
+["10:14-19","e","DistinctCallerVariables.Box<DistinctCallerVariables.Cursor<'X>>"],
+["10:14-19","x","DistinctCallerVariables.Box<DistinctCallerVariables.Cursor<'X>>"],
+["10:21-26","e","DistinctCallerVariables.Box<DistinctCallerVariables.Cursor<'X>>"],
+["10:21-26","x","DistinctCallerVariables.Box<DistinctCallerVariables.Cursor<'X>>"]
+],
+"known_differences":[
+["9:9-13","e",[":error"],[],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["9:9-28","e",[":error"],[":void"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."]
+]
+}

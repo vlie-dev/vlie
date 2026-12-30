@@ -1,0 +1,11 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"69dceba038052cd1",
+"files":["PotentiallyAmbiguousOverload_unreadable_abstract_parameter_negative.java"],
+"records":[
+["43:20-46:10","e","a(java.lang.Object)"],
+["43:20-46:10","s","f(;;:void)"],
+["43:20-46:10","x","java.lang.Object"]
+]
+}

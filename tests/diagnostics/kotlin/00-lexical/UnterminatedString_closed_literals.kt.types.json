@@ -1,0 +1,12 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"d47152ee6bb5f5c9",
+"files":["UnterminatedString_closed_literals.kt"],
+"records":[
+["4:5-9","d","kotlin.String!"],
+["4:12-16","e","kotlin.String!"],
+["5:5-7","d","kotlin.Char!"],
+["5:10-13","e","kotlin.Char!"]
+]
+}

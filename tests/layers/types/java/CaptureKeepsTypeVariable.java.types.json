@@ -1,0 +1,24 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"e37566a490cde3ec",
+"files":["CaptureKeepsTypeVariable.java"],
+"records":[
+["9:13-17","d","i(CaptureKeepsTypeVariable.Node,'B)"],
+["9:20-28","e","CaptureKeepsTypeVariable.Stream<+'B>"],
+["9:20-35","e","c(,i(CaptureKeepsTypeVariable.Node,'B))"],
+["9:20-35","s","f(;;c(,i(CaptureKeepsTypeVariable.Node,'B)))"],
+["10:16-20","e","i(CaptureKeepsTypeVariable.Node,'B)"],
+["10:16-20","x","'B"],
+["14:13-17","d","'B"],
+["14:20-28","e","CaptureKeepsTypeVariable.Stream<+'B>"],
+["14:20-35","e","c(,'B)"],
+["14:20-35","s","f(;;c(,'B))"],
+["15:16-20","e","'B"],
+["15:16-20","x","'B"]
+],
+"known_differences":[
+["9:20-28","e",["CaptureKeepsTypeVariable.Stream<+'B>"],["CaptureKeepsTypeVariable.Stream<c(,i(CaptureKeepsTypeVariable.Node,'B))>"],3777,"Capture conversion, wildcard projection or generic substitution leaves a different attributed structural type or retained solved type-argument vector."],
+["14:20-28","e",["CaptureKeepsTypeVariable.Stream<+'B>"],["CaptureKeepsTypeVariable.Stream<c(,'B)>"],3777,"Capture conversion, wildcard projection or generic substitution leaves a different attributed structural type or retained solved type-argument vector."]
+]
+}

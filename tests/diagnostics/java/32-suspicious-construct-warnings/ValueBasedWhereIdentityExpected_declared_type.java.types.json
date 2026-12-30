@@ -1,0 +1,19 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"3b101a05a07861b0",
+"files":["ValueBasedWhereIdentityExpected_declared_type.java"],
+"records":[
+["22:16-20","e",":bottom?"],
+["22:16-20","x","java.lang.ref.WeakReference<java.lang.Integer>"],
+["31:40-44","e",":bottom?"],
+["31:40-44","x","java.lang.ref.WeakReference<java.lang.Integer>"],
+["33:44-48","e","java.util.List<java.lang.ref.WeakReference<java.lang.Integer>>"],
+["36:50-82","e","java.util.function.Consumer<java.lang.ref.WeakReference<java.lang.Integer>>"],
+["36:50-82","s","f(;java.lang.ref.WeakReference<java.lang.Integer>;:void)"],
+["36:50-82","x","java.util.function.Consumer<java.lang.ref.WeakReference<java.lang.Integer>>"]
+],
+"known_differences":[
+["36:50-82","e",["java.util.function.Consumer<java.lang.ref.WeakReference<java.lang.Integer>>"],["f(;java.lang.ref.WeakReference<java.lang.Integer>;:void)"],3775,"The Java functional expression publishes a natural function type, an ungrounded wildcard target, or a differently adapted descriptor instead of javac’s ground target attribution."]
+]
+}

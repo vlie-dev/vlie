@@ -1,0 +1,12 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"374ec0df0e398bf8",
+"files":["BadForEachVariable_name_without_type.java"],
+"records":[
+["7:21-26","e","java.util.List<java.lang.String>"]
+],
+"known_differences":[
+["7:14-18","d",[],["java.lang.String"],3798,"The inferred declaration or lambda parameter type differs or is observed only on one side at its written name."]
+]
+}

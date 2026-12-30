@@ -1,0 +1,20 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"008f9dfa32717f57",
+"files":["SupertypeHeaderSkipsNestedNamesake.kt"],
+"records":[
+["6:9-19","d","kotlin.Unit!"],
+["10:18-28","d","kotlin.Unit!"],
+["10:42-12:6","e","kotlin.Unit!"],
+["11:9-21","e","kotlin.Unit!"],
+["11:9-21","s","f(;kotlin.Any?;kotlin.Unit!)"],
+["11:17-20","e","kotlin.String!"],
+["11:17-20","x","kotlin.Any?"],
+["14:34-41","d","example.WebBrowser.Browser!"]
+],
+"known_differences":[
+["14:34-41","e",[],["kotlin.Unit!"],3784,"The attributed result or source role of a statement/lowered control-flow expression differs; retain the real Unit/bottom/value observation according to its source construct."],
+["14:34-41","d",["example.WebBrowser.Browser!"],[],3791,"The inferred binding or declaration type is present on only one side; retain its actual declaration source mapping and final inference result."]
+]
+}

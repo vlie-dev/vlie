@@ -1,0 +1,16 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"dda8e4fbf2e8b59a",
+"files":["TypeMismatch_recovery_continues_analysis.java"],
+"records":[
+["4:17-24","e",":error"],
+["4:17-24","x",":int"],
+["6:17-25","e",":error"],
+["6:17-25","x",":int"]
+],
+"known_differences":[
+["4:17-24","e",[":error"],["java.lang.String"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["6:17-25","e",[":error"],["java.lang.String"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."]
+]
+}

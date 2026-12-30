@@ -1,0 +1,27 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"11a1619dae117da5",
+"files":["expr_lambda_as_if_else_branch.kt"],
+"records":[
+["1:5-6","d","kotlin.Unit!"],
+["1:9-3:2","e","kotlin.Unit!"],
+["2:9-10","d",":bottom?"],
+["2:13-47","e",":bottom?"],
+["2:17-21","e",":error"],
+["2:23-27","e",":bottom?"],
+["2:33-47","e","f(;:error;:error)!"],
+["2:35-36","d",":error"],
+["2:40-41","e",":error"],
+["2:40-45","e",":error"],
+["2:44-45","e",":error"]
+],
+"known_differences":[
+["2:9-10","d",[":bottom?"],[":error"],3790,"Resolution exposes a different attributed value or an extra erroneous qualifier observation; use resolved real value/qualifier classification and selected member types."],
+["2:13-47","e",[":bottom?"],[":error"],3789,"The selected invocation or its recovery has a different error/result type or signature; retain the attributed candidate, including on rejected application paths."],
+["2:33-47","e",["f(;:error;:error)!"],[":error"],3763,"The attributed function/SAM callback descriptor differs from the selected target/body type publication; publish the selected descriptor with its actual parameters, receiver, nullability and result."],
+["2:40-41","e",[":error"],[],3790,"Resolution exposes a different attributed value or an extra erroneous qualifier observation; use resolved real value/qualifier classification and selected member types."],
+["2:40-45","e",[":error"],[],3790,"Resolution exposes a different attributed value or an extra erroneous qualifier observation; use resolved real value/qualifier classification and selected member types."],
+["2:44-45","e",[":error"],[],3790,"Resolution exposes a different attributed value or an extra erroneous qualifier observation; use resolved real value/qualifier classification and selected member types."]
+]
+}

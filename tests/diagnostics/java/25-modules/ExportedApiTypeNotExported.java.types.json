@@ -1,0 +1,16 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"fda9a871b67adbb4",
+"files":["m/m/api/A.java"],
+"records":[
+["11:29-33","e",":bottom?"],
+["11:29-33","x","m.internal.I"],
+["21:50-54","e",":bottom?"],
+["21:50-54","x","java.util.List<+m.internal.I>"],
+["23:36-40","e",":bottom?"],
+["23:36-40","x","m.internal.I[][]"],
+["25:39-43","e",":bottom?"],
+["25:39-43","x","java.util.Map<m.internal.I,m.internal.I>"]
+]
+}

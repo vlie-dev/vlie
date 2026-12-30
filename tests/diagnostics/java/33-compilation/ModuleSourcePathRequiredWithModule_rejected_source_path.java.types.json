@@ -1,0 +1,14 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"bd27a263f1746f88",
+"files":["ModuleSourcePathRequiredWithModule_rejected_source_path.java"],
+"records":[
+],
+"known_differences":[
+["8:13-14","e",[],[":int"],3779,"The invalid module-source-path compiler setup prevents javac attribution (the capture note preserves the setup error); Vlie still infers the written initializer."],
+["8:13-18","e",[],[":int"],3779,"The invalid module-source-path compiler setup prevents javac attribution (the capture note preserves the setup error); Vlie still infers the written initializer."],
+["8:13-18","x",[],[":int"],3776,"Vlie retains a contextual or compatibility target at this written expression that has no corresponding javac target observation; the extraction of actual parent attribution and conversion checks differs."],
+["8:17-18","e",[],[":int"],3779,"The invalid module-source-path compiler setup prevents javac attribution (the capture note preserves the setup error); Vlie still infers the written initializer."]
+]
+}

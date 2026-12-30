@@ -1,0 +1,10 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"66b0ff392eaef9bd",
+"files":["ExpectedEq_interface_field_without_initializer.java"],
+"records":[
+["6:16-17","e",":int"],
+["6:16-17","x",":int"]
+]
+}

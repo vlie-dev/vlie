@@ -1,0 +1,42 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"3a1f5c8d524f3ffd",
+"files":["UnresolvedMethod_wildcard_receiver_method_reference_bound_negative.java"],
+"records":[
+["3:81-85","e",":bottom?"],
+["3:81-85","x","'T"],
+["3:118-119","e","java.util.Optional<A.S<*>>"],
+["3:118-129","e","java.util.Optional<c(,java.lang.String)>"],
+["3:118-129","t","t(c(,java.lang.String))"],
+["3:118-129","s","f(;java.util.function.Function<-A.S<*>,+c(,java.lang.String)>;java.util.Optional<c(,java.lang.String)>)"],
+["3:118-150","e","java.util.Optional<java.lang.Integer>"],
+["3:118-150","t","t(java.lang.Integer)"],
+["3:118-150","s","f(;java.util.function.Function<-c(,java.lang.String),+java.lang.Integer>;java.util.Optional<java.lang.Integer>)"],
+["3:124-128","e","java.util.function.Function<A.S<*>,c(,java.lang.String)>"],
+["3:124-128","s","f(;;c(,java.lang.String))"],
+["3:124-128","x","java.util.function.Function<-A.S<*>,+c(,java.lang.String)>"],
+["3:134-135","d","c(,java.lang.String)"],
+["3:134-149","e","java.util.function.Function<c(,java.lang.String),java.lang.Integer>"],
+["3:134-149","s","f(;c(,java.lang.String);java.lang.Integer)"],
+["3:134-149","x","java.util.function.Function<-c(,java.lang.String),+java.lang.Integer>"],
+["3:139-140","e","c(,java.lang.String)"],
+["3:139-149","e",":int"],
+["3:139-149","s","f(;;:int)"],
+["3:139-149","x","java.lang.Integer"]
+],
+"known_differences":[
+["3:118-129","e",["java.util.Optional<c(,java.lang.String)>"],["java.util.Optional<java.lang.String>"],3777,"Capture conversion, wildcard projection or generic substitution leaves a different attributed structural type or retained solved type-argument vector."],
+["3:118-129","t",["t(c(,java.lang.String))"],["t(java.lang.String)"],3777,"Capture conversion, wildcard projection or generic substitution leaves a different attributed structural type or retained solved type-argument vector."],
+["3:118-129","s",["f(;java.util.function.Function<-A.S<*>,+c(,java.lang.String)>;java.util.Optional<c(,java.lang.String)>)"],["f(;java.util.function.Function<-A.S<*>,+java.lang.String>;java.util.Optional<java.lang.String>)"],3777,"Capture conversion, wildcard projection or generic substitution leaves a different attributed structural type or retained solved type-argument vector."],
+["3:118-150","s",["f(;java.util.function.Function<-c(,java.lang.String),+java.lang.Integer>;java.util.Optional<java.lang.Integer>)"],["f(;java.util.function.Function<-java.lang.String,+java.lang.Integer>;java.util.Optional<java.lang.Integer>)"],3777,"Capture conversion, wildcard projection or generic substitution leaves a different attributed structural type or retained solved type-argument vector."],
+["3:124-128","e",["java.util.function.Function<A.S<*>,c(,java.lang.String)>"],["java.util.function.Function<-A.S<*>,+java.lang.String>"],3775,"The Java functional expression publishes a natural function type, an ungrounded wildcard target, or a differently adapted descriptor instead of javac’s ground target attribution."],
+["3:124-128","s",["f(;;c(,java.lang.String))"],["f(;;java.lang.String)"],3774,"The Java method-reference selected executable signature differs from the adapted callable descriptor, including receiver/varargs/constructor result adaptation."],
+["3:124-128","x",["java.util.function.Function<-A.S<*>,+c(,java.lang.String)>"],["java.util.function.Function<-A.S<*>,+java.lang.String>"],3775,"The Java functional expression publishes a natural function type, an ungrounded wildcard target, or a differently adapted descriptor instead of javac’s ground target attribution."],
+["3:134-135","d",["c(,java.lang.String)"],["java.lang.String"],3777,"Capture conversion, wildcard projection or generic substitution leaves a different attributed structural type or retained solved type-argument vector."],
+["3:134-149","e",["java.util.function.Function<c(,java.lang.String),java.lang.Integer>"],["java.util.function.Function<-java.lang.String,+java.lang.Integer>"],3775,"The Java functional expression publishes a natural function type, an ungrounded wildcard target, or a differently adapted descriptor instead of javac’s ground target attribution."],
+["3:134-149","s",["f(;c(,java.lang.String);java.lang.Integer)"],["f(;java.lang.String;java.lang.Integer)"],3775,"The Java functional expression publishes a natural function type, an ungrounded wildcard target, or a differently adapted descriptor instead of javac’s ground target attribution."],
+["3:134-149","x",["java.util.function.Function<-c(,java.lang.String),+java.lang.Integer>"],["java.util.function.Function<-java.lang.String,+java.lang.Integer>"],3775,"The Java functional expression publishes a natural function type, an ungrounded wildcard target, or a differently adapted descriptor instead of javac’s ground target attribution."],
+["3:139-140","e",["c(,java.lang.String)"],["java.lang.String"],3777,"Capture conversion, wildcard projection or generic substitution leaves a different attributed structural type or retained solved type-argument vector."]
+]
+}

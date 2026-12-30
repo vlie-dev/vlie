@@ -1,0 +1,35 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"ef14dfc0f907d7e8",
+"files":["TypeMismatch_anonymous_class_own_field_types_negative.java"],
+"records":[
+["12:21-28:10","e","a(Task)"],
+["12:21-28:10","s","f(;;:void)"],
+["12:21-28:10","x","Task"],
+["18:28-32","e","java.lang.String"],
+["18:28-32","x","java.lang.String"],
+["19:34-39","e","java.util.List<java.lang.String>"],
+["19:34-39","x","java.util.List<java.lang.String>"],
+["20:36-40","e","java.util.List<java.lang.String>[]"],
+["20:36-40","x","java.util.List<java.lang.String>[]"],
+["21:30-26:18","e","a(Task)"],
+["21:30-26:18","s","f(;;:void)"],
+["21:30-26:18","x","Task"],
+["24:33-37","e","java.lang.String"],
+["24:33-46","e",":int"],
+["24:33-46","s","f(;;:int)"],
+["24:33-61","e",":int"],
+["24:33-75","e",":int"],
+["24:33-75","x",":int"],
+["24:49-54","e","java.util.List<java.lang.String>"],
+["24:49-61","e",":int"],
+["24:49-61","s","f(;;:int)"],
+["24:64-68","e","java.util.List<java.lang.String>[]"],
+["24:64-75","e",":int"]
+],
+"known_differences":[
+["12:21-28:10","s",["f(;;:void)"],[],3773,"The selected constructor signature is not published at the same written invocation site; default, delegated, qualified and anonymous constructors use special selection paths."],
+["21:30-26:18","s",["f(;;:void)"],[],3773,"The selected constructor signature is not published at the same written invocation site; default, delegated, qualified and anonymous constructors use special selection paths."]
+]
+}

@@ -1,0 +1,10 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"e779c1c8c9381963",
+"files":["ExpectedHexDigit_letter_after_hex_prefix.java"],
+"records":[
+["2:19-21","e",":int"],
+["2:19-21","x",":int"]
+]
+}

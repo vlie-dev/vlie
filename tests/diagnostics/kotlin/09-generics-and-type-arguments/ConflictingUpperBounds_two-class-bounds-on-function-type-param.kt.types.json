@@ -1,0 +1,10 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"f9da0d3fa2531922",
+"files":["ConflictingUpperBounds_two-class-bounds-on-function-type-param.kt"],
+"records":[
+["6:9-10","d","kotlin.Unit!"],
+["6:34-38","e","kotlin.Unit!"]
+]
+}

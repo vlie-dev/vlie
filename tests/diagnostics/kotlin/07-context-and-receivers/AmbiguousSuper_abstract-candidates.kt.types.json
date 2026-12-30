@@ -1,0 +1,14 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"cc99003ea7ecff28",
+"files":["AmbiguousSuper_abstract-candidates.kt"],
+"records":[
+["3:19-20","d","kotlin.Unit!"],
+["4:19-20","d","kotlin.Unit!"],
+["6:18-19","d","kotlin.Unit!"],
+["6:22-35","e",":error"],
+["6:24-29","e",":error"],
+["6:24-33","e",":error"]
+]
+}

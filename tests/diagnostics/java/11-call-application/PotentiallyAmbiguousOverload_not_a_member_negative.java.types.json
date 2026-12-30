@@ -1,0 +1,10 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"d348193d03c9b432",
+"files":["PotentiallyAmbiguousOverload_not_a_member_negative.java"],
+"records":[
+["16:16-21","e",":boolean"],
+["16:16-21","x",":boolean"]
+]
+}

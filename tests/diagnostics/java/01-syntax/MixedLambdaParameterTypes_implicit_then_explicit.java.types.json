@@ -1,0 +1,18 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"0abbb44a65de2f4f",
+"files":["MixedLambdaParameterTypes_implicit_then_explicit.java"],
+"records":[
+["3:82-101","e","java.util.function.BiFunction<java.lang.Integer,java.lang.Integer,java.lang.Integer>"],
+["3:82-101","s","f(;java.lang.Integer,java.lang.Integer;java.lang.Integer)"],
+["3:82-101","x","java.util.function.BiFunction<java.lang.Integer,java.lang.Integer,java.lang.Integer>"],
+["3:96-97","e",":error"],
+["3:96-101","e",":error"],
+["3:96-101","x","java.lang.Integer"],
+["3:100-101","e",":int"]
+],
+"known_differences":[
+["3:82-101","s",["f(;java.lang.Integer,java.lang.Integer;java.lang.Integer)"],[],3778,"The pinned javac lexical/syntax recovery attributes a different recovered subtree or error type; Vlie retains its recovered HIR and associated best-effort value type."]
+]
+}

@@ -1,0 +1,10 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"1b48ed7e734161ac",
+"files":["ConflictingUpperBounds_two-class-bounds-among-multiple-type-params.kt"],
+"records":[
+["6:16-17","d","kotlin.Unit!"],
+["6:41-45","e","kotlin.Unit!"]
+]
+}

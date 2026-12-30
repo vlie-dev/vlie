@@ -1,0 +1,11 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"e34ce891f84114ed",
+"files":["PrefixIncrement.java"],
+"records":[
+["3:16-19","e",":int"],
+["3:16-19","x",":int"],
+["3:18-19","e",":int"]
+]
+}

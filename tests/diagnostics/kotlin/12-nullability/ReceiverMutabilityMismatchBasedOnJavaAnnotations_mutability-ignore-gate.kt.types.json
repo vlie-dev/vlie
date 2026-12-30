@@ -1,0 +1,41 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1","kotlinc":"2.5.0"},
+"source_hash":"134f2822e852acae",
+"files":["a/CollectionsApi.java","org/jetbrains/annotations/Unmodifiable.java","usage.kt"],
+"records":[
+[0,"8:55-78","e","java.util.List<java.lang.String>"],
+[0,"8:55-78","t","t(java.lang.String)"],
+[0,"8:55-78","s","f(;;java.util.List<java.lang.String>)"],
+[0,"8:55-78","x","java.util.List<java.lang.String>"],
+[1,"5:9-51","e","java.lang.annotation.ElementType[]"],
+[1,"5:9-51","x","java.lang.annotation.ElementType[]"],
+[1,"5:10-28","e","java.lang.annotation.ElementType"],
+[1,"5:10-28","x","java.lang.annotation.ElementType"],
+[1,"5:30-50","e","java.lang.annotation.ElementType"],
+[1,"5:30-50","x","java.lang.annotation.ElementType"],
+[1,"6:12-35","e","java.lang.annotation.RetentionPolicy"],
+[1,"6:12-35","x","java.lang.annotation.RetentionPolicy"],
+[2,"3:5-28","d","kotlin.Unit!"],
+[2,"3:50-5:2","e","kotlin.Boolean!"],
+[2,"4:5-8","e","a.CollectionsApi!"],
+[2,"4:5-15","e","x(kotlin.collections.MutableList<x(kotlin.String!,kotlin.String?)>!,kotlin.collections.List<x(kotlin.String!,kotlin.String?)>?)"],
+[2,"4:5-15","s","f(;;x(kotlin.collections.MutableList<x(kotlin.String!,kotlin.String?)>!,kotlin.collections.List<x(kotlin.String!,kotlin.String?)>?))"],
+[2,"4:5-17","e","x(kotlin.collections.MutableList<x(kotlin.String!,kotlin.String?)>!,kotlin.collections.List<x(kotlin.String!,kotlin.String?)>!)"],
+[2,"4:5-26","e","kotlin.Boolean!"],
+[2,"4:5-26","s","f(;x(kotlin.String!,kotlin.String?);kotlin.Boolean!)"],
+[2,"4:22-25","e","kotlin.String!"],
+[2,"4:22-25","x","x(kotlin.String!,kotlin.String?)"]
+],
+"known_differences":[
+[0,"8:55-78","s",["f(;;java.util.List<java.lang.String>)"],["f(;;java.util.List<'T>)"],3777,"Capture conversion, wildcard projection or generic substitution leaves a different attributed structural type or retained solved type-argument vector."],
+[1,"5:9-51","e",["java.lang.annotation.ElementType[]"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
+[1,"5:9-51","x",["java.lang.annotation.ElementType[]"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
+[1,"5:10-28","x",["java.lang.annotation.ElementType"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
+[1,"5:30-50","x",["java.lang.annotation.ElementType"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
+[1,"6:12-35","x",["java.lang.annotation.RetentionPolicy"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
+[2,"4:5-15","e",["x(kotlin.collections.MutableList<x(kotlin.String!,kotlin.String?)>!,kotlin.collections.List<x(kotlin.String!,kotlin.String?)>?)"],["x(kotlin.collections.List<x(kotlin.String!,kotlin.String?)>!,kotlin.collections.List<x(kotlin.String!,kotlin.String?)>?)"],3782,"The published platform bounds, nested projections or Kotlin/Java mapped type differ from FIR; preserve the actual flexible lower and upper bounds through member substitution and contextual conversion."],
+[2,"4:5-15","s",["f(;;x(kotlin.collections.MutableList<x(kotlin.String!,kotlin.String?)>!,kotlin.collections.List<x(kotlin.String!,kotlin.String?)>?))"],["f(;;x(kotlin.collections.List<x(kotlin.String!,kotlin.String?)>!,kotlin.collections.List<x(kotlin.String!,kotlin.String?)>?))"],3782,"The published platform bounds, nested projections or Kotlin/Java mapped type differ from FIR; preserve the actual flexible lower and upper bounds through member substitution and contextual conversion."],
+[2,"4:5-17","e",["x(kotlin.collections.MutableList<x(kotlin.String!,kotlin.String?)>!,kotlin.collections.List<x(kotlin.String!,kotlin.String?)>!)"],["kotlin.collections.List<x(kotlin.String!,kotlin.String?)>!"],3782,"The published platform bounds, nested projections or Kotlin/Java mapped type differ from FIR; preserve the actual flexible lower and upper bounds through member substitution and contextual conversion."]
+]
+}

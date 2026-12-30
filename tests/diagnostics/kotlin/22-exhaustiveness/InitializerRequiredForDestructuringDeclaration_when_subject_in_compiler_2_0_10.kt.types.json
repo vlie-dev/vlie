@@ -1,0 +1,24 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.0.10"},
+"source_hash":"e5b9a68166a5a4be",
+"files":["InitializerRequiredForDestructuringDeclaration_when_subject_in_compiler_2_0_10.kt"],
+"records":[
+["7:44-9:2","e","kotlin.Int!"],
+["7:44-9:2","x","kotlin.Int!"],
+["7:55-56","d",":error"],
+["7:58-59","d",":error"],
+["8:13-14","e","kotlin.Int!"],
+["10:22-12:2","e","kotlin.Int!"],
+["10:22-12:2","x","kotlin.Int!"],
+["10:33-34","d",":error"],
+["10:36-37","d",":error"],
+["11:13-14","e","kotlin.Int!"]
+],
+"known_differences":[
+["7:44-9:2","x",["kotlin.Int!"],[],662,"Kotlin contextual target publication differs from FIR at this expression; the owning expected-type framing of assignments, operands, returns and blocks needs to supply the attributed target."],
+["7:58-59","d",[":error"],[],3788,"An erroneous or recovered declaration retains a different attributed type or lacks a source observation; publish the recovered declaration type and preserve later valid attribution."],
+["10:22-12:2","x",["kotlin.Int!"],[],662,"Kotlin contextual target publication differs from FIR at this expression; the owning expected-type framing of assignments, operands, returns and blocks needs to supply the attributed target."],
+["10:36-37","d",[":error"],[],3788,"An erroneous or recovered declaration retains a different attributed type or lacks a source observation; publish the recovered declaration type and preserve later valid attribution."]
+]
+}

@@ -1,0 +1,20 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"a9a70b7bb4299fc6",
+"files":["MalformedAnnotations.kt"],
+"records":[
+["4:9-18","d","kotlin.Unit!"],
+["4:21-23","e","kotlin.Unit!"],
+["5:32-33","e","kotlin.Int!"],
+["5:32-33","x","kotlin.Int!"],
+["6:24-25","e","kotlin.Int!"],
+["6:24-25","x",":error"],
+["8:5-10","d","kotlin.Unit!"],
+["8:13-15","e","kotlin.Unit!"]
+],
+"known_differences":[
+["6:24-25","e",["kotlin.Int!"],[],3788,"The compiler and Vlie recover malformed source with different attributed error/value nodes or source ranges; align recovery attribution at the written construct."],
+["6:24-25","x",[":error"],[],3788,"The compiler and Vlie recover malformed source with different attributed error/value nodes or source ranges; align recovery attribution at the written construct."]
+]
+}

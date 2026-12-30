@@ -1,0 +1,15 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"f4041a61e7776cf0",
+"files":["AmbiguousMethodInvocation.java"],
+"records":[
+["2:88-95","e",":void"],
+["2:88-95","s","f(;A;:void)"],
+["2:90-94","e",":bottom?"],
+["2:90-94","x","A"]
+],
+"known_differences":[
+["2:88-95","s",["f(;A;:void)"],[],3781,"The invocation-selection facts do not contain the attributed executable signature at this written call site."]
+]
+}

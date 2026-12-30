@@ -1,0 +1,43 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"635f31de2bd1d5d4",
+"files":["TypeMismatch_anonymous_generic_method_type_parameter.java"],
+"records":[
+["10:35-18:6","e","a(Tester.Strategy)"],
+["10:35-18:6","s","f(;;:void)"],
+["10:35-18:6","x","Tester.Strategy"],
+["13:27-35","e","java.util.function.Supplier<'A>"],
+["13:27-41","e",":error"],
+["13:27-41","s","f(;;'A)"],
+["13:27-41","x","java.lang.String"],
+["15:23-31","e","java.util.function.Supplier<'A>"],
+["15:23-37","e","'A"],
+["15:23-37","s","f(;;'A)"],
+["15:23-37","x","'A"],
+["16:20-25","e","'A"],
+["16:20-25","x","'A"],
+["21:14-29:10","e","a(Tester.Order)"],
+["21:14-29:10","s","f(;;:void)"],
+["21:14-29:10","x","Tester.Order"],
+["24:34-42","e","java.util.function.Supplier<'A>"],
+["24:34-48","e",":error"],
+["24:34-48","s","f(;;'A)"],
+["24:34-48","x","java.lang.Integer"],
+["26:27-35","e","java.util.function.Supplier<'A>"],
+["26:27-41","e","'A"],
+["26:27-41","s","f(;;'A)"],
+["26:27-41","x","'A"],
+["27:24-29","e","'A"],
+["27:24-29","x","'A"]
+],
+"known_differences":[
+["10:35-18:6","s",["f(;;:void)"],[],3773,"The selected constructor signature is not published at the same written invocation site; default, delegated, qualified and anonymous constructors use special selection paths."],
+["13:27-41","e",[":error"],["'A"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["21:9-13","e",[],["a(Tester.Order)"],3801,"The compiler and HIR associate a specialized enum constant’s implicit anonymous creation with different written parts of its declaration."],
+["21:14-29:10","e",["a(Tester.Order)"],[],3799,"A written anonymous-class creation or its body association is attributed only on one side; reconcile the actual anonymous type identity and source site."],
+["21:14-29:10","s",["f(;;:void)"],[],3781,"The invocation-selection facts do not contain the attributed executable signature at this written call site."],
+["21:14-29:10","x",["Tester.Order"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."],
+["24:34-48","e",[":error"],["'A"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."]
+]
+}

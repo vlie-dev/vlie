@@ -1,0 +1,19 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"29c9c0065ff2a16b",
+"files":["IllegalLineEndInCharLit_line_feed_character.kt"],
+"records":[
+["5:5-6","d",":error"],
+["5:9-10","e",":error"],
+["7:5-13","d",":error"],
+["7:16-18","e",":error"]
+],
+"known_differences":[
+["5:5-6","d",[":error"],["kotlin.Char!"],3788,"The compiler and Vlie recover malformed source with different attributed error/value nodes or source ranges; align recovery attribution at the written construct."],
+["5:9-10","e",[":error"],[],3788,"The compiler and Vlie recover malformed source with different attributed error/value nodes or source ranges; align recovery attribution at the written construct."],
+["5:9-6:2","e",[],["kotlin.Char!"],3788,"The compiler and Vlie recover malformed source with different attributed error/value nodes or source ranges; align recovery attribution at the written construct."],
+["7:5-13","d",[":error"],["kotlin.Int!"],3788,"The compiler and Vlie recover malformed source with different attributed error/value nodes or source ranges; align recovery attribution at the written construct."],
+["7:16-18","e",[":error"],["kotlin.Int!"],3788,"The compiler and Vlie recover malformed source with different attributed error/value nodes or source ranges; align recovery attribution at the written construct."]
+]
+}

@@ -1,0 +1,12 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"ea22eeee94cc6cb7",
+"files":["ExpectedClassName_class.kt"],
+"records":[
+["6:5-10","d","kotlin.Unit!"],
+["6:13-32","e","kotlin.Unit!"],
+["6:28-30","e","kotlin.String!"],
+["6:28-30","x","kotlin.Int!"]
+]
+}

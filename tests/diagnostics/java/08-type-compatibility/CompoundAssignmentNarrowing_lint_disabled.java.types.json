@@ -1,0 +1,11 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"147f3e7e828fe1e4",
+"files":["CompoundAssignmentNarrowing_lint_disabled.java"],
+"records":[
+["6:9-10","e",":byte"],
+["6:9-15","e",":byte"],
+["6:14-15","e",":long"]
+]
+}

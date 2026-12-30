@@ -1,0 +1,41 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"70d8c93734b8944a",
+"files":["Use.java","a/b/Outer.java"],
+"records":[
+[0,"8:16-20","e","java.util.List<a.b.Outer.Enum>"],
+[0,"8:16-51","e","a.b.Outer.Enum[]"],
+[0,"8:16-51","t","t(a.b.Outer.Enum)"],
+[0,"8:16-51","s","f(;java.util.function.IntFunction<a.b.Outer.Enum[]>;a.b.Outer.Enum[])"],
+[0,"8:16-51","x","a.b.Outer.Enum[]"],
+[0,"8:29-50","e","java.util.function.IntFunction<a.b.Outer.Enum[]>"],
+[0,"8:29-50","s","f(;:int;a.b.Outer.Enum[])"],
+[0,"8:29-50","x","java.util.function.IntFunction<a.b.Outer.Enum[]>"],
+[0,"12:16-22","e","java.util.stream.Stream<a.b.Outer.Enum[]>"],
+[0,"12:16-55","e","a.b.Outer.Enum[][]"],
+[0,"12:16-55","t","t(a.b.Outer.Enum[])"],
+[0,"12:16-55","s","f(;java.util.function.IntFunction<a.b.Outer.Enum[][]>;a.b.Outer.Enum[][])"],
+[0,"12:16-55","x","a.b.Outer.Enum[][]"],
+[0,"12:31-54","e","java.util.function.IntFunction<a.b.Outer.Enum[][]>"],
+[0,"12:31-54","s","f(;:int;a.b.Outer.Enum[][])"],
+[0,"12:31-54","x","java.util.function.IntFunction<a.b.Outer.Enum[][]>"],
+[0,"16:16-20","e","java.util.List<Use.Inner>"],
+[0,"16:16-42","e","Use.Inner[]"],
+[0,"16:16-42","t","t(Use.Inner)"],
+[0,"16:16-42","s","f(;java.util.function.IntFunction<Use.Inner[]>;Use.Inner[])"],
+[0,"16:16-42","x","Use.Inner[]"],
+[0,"16:29-41","e","java.util.function.IntFunction<Use.Inner[]>"],
+[0,"16:29-41","s","f(;:int;Use.Inner[])"],
+[0,"16:29-41","x","java.util.function.IntFunction<Use.Inner[]>"],
+[1,"5:41-51","e","a.b.Outer.Enum"],
+[1,"5:41-51","s","f(;;:void)"],
+[1,"5:41-51","x","a.b.Outer.Enum"]
+],
+"known_differences":[
+[0,"8:29-50","e",["java.util.function.IntFunction<a.b.Outer.Enum[]>"],["f(;:int;a.b.Outer.Enum[])"],3775,"The Java functional expression publishes a natural function type, an ungrounded wildcard target, or a differently adapted descriptor instead of javac’s ground target attribution."],
+[0,"12:31-54","e",["java.util.function.IntFunction<a.b.Outer.Enum[][]>"],["f(;:int;a.b.Outer.Enum[][])"],3775,"The Java functional expression publishes a natural function type, an ungrounded wildcard target, or a differently adapted descriptor instead of javac’s ground target attribution."],
+[0,"16:29-41","e",["java.util.function.IntFunction<Use.Inner[]>"],["f(;:int;Use.Inner[])"],3775,"The Java functional expression publishes a natural function type, an ungrounded wildcard target, or a differently adapted descriptor instead of javac’s ground target attribution."],
+[1,"5:41-51","s",["f(;;:void)"],[],3773,"The selected constructor signature is not published at the same written invocation site; default, delegated, qualified and anonymous constructors use special selection paths."]
+]
+}

@@ -1,0 +1,32 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"1b619b041501aa38",
+"files":["TypeMismatch_rigid_array_arguments.java"],
+"records":[
+["7:16-21","e","java.util.List<'T[][]>"],
+["7:16-21","x","java.util.List<'T[][]>"],
+["11:16-21","e",":error"],
+["11:16-21","x","java.util.List<java.lang.String[][]>"],
+["15:16-21","e","java.util.List<'T[]>"],
+["15:16-21","x","java.util.List<'T[]>"],
+["19:16-21","e",":error"],
+["19:16-21","x","java.util.List<java.lang.String[]>"],
+["23:16-21","e",":error"],
+["23:16-21","x","java.util.List<:int[]>"],
+["27:16-21","e",":error"],
+["27:16-21","x","java.util.List<java.lang.String[][]>"],
+["31:16-21","e",":error"],
+["31:16-21","x","java.util.List<'T[][]>"],
+["35:16-21","e",":error"],
+["35:16-21","x","java.util.List<java.lang.String[]>"]
+],
+"known_differences":[
+["11:16-21","e",[":error"],["java.util.List<'T[][]>"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["19:16-21","e",[":error"],["java.util.List<'T[]>"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["23:16-21","e",[":error"],["java.util.List<'T[]>"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["27:16-21","e",[":error"],["java.util.List<'T[]>"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["31:16-21","e",[":error"],["java.util.List<'T[]>"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["35:16-21","e",[":error"],["java.util.List<'T>"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."]
+]
+}

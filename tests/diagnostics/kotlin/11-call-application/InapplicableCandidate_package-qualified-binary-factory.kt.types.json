@@ -1,0 +1,24 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"70e7884cc68d7d5e",
+"files":["InapplicableCandidate_package-qualified-binary-factory.kt"],
+"records":[
+["6:38-62","e","kotlin.random.Random!"],
+["6:38-62","s","f(;kotlin.Int!;kotlin.random.Random!)"],
+["6:38-62","x","kotlin.random.Random!"],
+["6:59-61","e","kotlin.Int!"],
+["6:59-61","x","kotlin.Int!"],
+["7:41-63","e","kotlin.random.Random!"],
+["7:41-63","s","f(;;kotlin.random.Random!)"],
+["7:41-63","x","kotlin.random.Random!"]
+],
+"known_differences":[
+["6:38-44","e",[],[":error"],3790,"The erroneous or partially resolved value has a different recovery observation; preserve real value attribution and distinguish it from non-value qualifiers."],
+["6:38-51","e",[],[":error"],3790,"The erroneous or partially resolved value has a different recovery observation; preserve real value attribution and distinguish it from non-value qualifiers."],
+["7:41-47","e",[],[":error"],3790,"The erroneous or partially resolved value has a different recovery observation; preserve real value attribution and distinguish it from non-value qualifiers."],
+["7:41-54","e",[],[":error"],3790,"The erroneous or partially resolved value has a different recovery observation; preserve real value attribution and distinguish it from non-value qualifiers."],
+["7:41-63","e",["kotlin.random.Random!"],[":error"],3789,"The rejected invocation has a different recovery candidate/result or attributable signature; preserve K2-compatible rejected-call attribution independently of its diagnostic."],
+["7:41-63","s",["f(;;kotlin.random.Random!)"],[],3785,"The selected invocation signature is present on only one side at the written call; preserve the selected member and its complete substituted signature in lowering facts."]
+]
+}

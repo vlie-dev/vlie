@@ -1,0 +1,12 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"03e441c6b8965699",
+"files":["OverrideIncompatibleReturn_ok.java"],
+"records":[
+["4:58-62","e",":bottom?"],
+["4:58-62","x","P"],
+["4:103-107","e",":bottom?"],
+["4:103-107","x","Q"]
+]
+}

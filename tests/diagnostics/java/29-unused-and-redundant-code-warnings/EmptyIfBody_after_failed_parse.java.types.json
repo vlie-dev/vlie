@@ -1,0 +1,23 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"a04d4cfa5e29fe04",
+"files":["EmptyIfBody_after_failed_parse.java"],
+"records":[
+["8:12-19","e",":boolean"],
+["8:12-19","x",":boolean"],
+["8:13-14","e",":int"],
+["8:13-18","e",":boolean"],
+["8:17-18","e",":int"],
+["10:17-18","e",":int"],
+["10:17-21","e",":error"],
+["10:17-21","x",":int"]
+],
+"known_differences":[
+["8:12-19","x",[":boolean"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."],
+["10:17-20","e",[],[":error"],3780,"The same attributed type occurs at a neighboring overlapping source range; javac and Vlie associate its written expression with different boundaries."],
+["10:17-20","x",[],[":int"],3780,"The same attributed type occurs at a neighboring overlapping source range; javac and Vlie associate its written expression with different boundaries."],
+["10:17-21","e",[":error"],[],3780,"The same attributed type occurs at a neighboring overlapping source range; javac and Vlie associate its written expression with different boundaries."],
+["10:17-21","x",[":int"],[],3780,"The same attributed type occurs at a neighboring overlapping source range; javac and Vlie associate its written expression with different boundaries."]
+]
+}

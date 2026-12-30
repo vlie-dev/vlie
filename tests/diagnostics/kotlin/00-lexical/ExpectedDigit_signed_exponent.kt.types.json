@@ -1,0 +1,12 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"ad9321a0af6195ad",
+"files":["ExpectedDigit_signed_exponent.kt"],
+"records":[
+["4:5-6","d","kotlin.Double!"],
+["4:9-13","e","kotlin.Double!"],
+["5:5-6","d","kotlin.Double!"],
+["5:9-14","e","kotlin.Double!"]
+]
+}

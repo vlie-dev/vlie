@@ -1,0 +1,32 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"3d61257c3f017d35",
+"files":["ContextReceiverBelowMinVersion_soft_keyword_names.kt"],
+"records":[
+["4:5-14","d","f(;kotlin.Int!,kotlin.Int!;kotlin.Int!)!"],
+["4:17-101","e","f(;kotlin.Int!,kotlin.Int!;kotlin.Int!)!"],
+["4:60-65","e","kotlin.Int!"],
+["4:60-71","e","kotlin.Int!"],
+["4:60-71","s","f(;kotlin.Int!;kotlin.Int!)"],
+["4:60-71","x","kotlin.Int!"],
+["4:68-71","e","kotlin.Int!"],
+["4:68-71","x","kotlin.Int!"],
+["5:5-18","d","f(;kotlin.Int!,kotlin.Int!;kotlin.Int!)!"],
+["5:21-97","e","f(;kotlin.Int!,kotlin.Int!;kotlin.Int!)!"],
+["5:59-60","e","kotlin.Int!"],
+["5:59-67","e","kotlin.Int!"],
+["5:59-67","s","f(;kotlin.Int!;kotlin.Int!)"],
+["5:59-67","x","kotlin.Int!"],
+["5:63-67","e","kotlin.Int!"],
+["5:63-67","x","kotlin.Int!"]
+],
+"known_differences":[
+["4:17-71","e",[],["f(;kotlin.Int!,kotlin.Int!;kotlin.Int!)!"],3783,"The opposite-only observation has the same semantic type and role at an overlapping source range; align the real attributed source ranges in the HIR/FIR collectors."],
+["4:17-101","e",["f(;kotlin.Int!,kotlin.Int!;kotlin.Int!)!"],[],3783,"The opposite-only observation has the same semantic type and role at an overlapping source range; align the real attributed source ranges in the HIR/FIR collectors."],
+["4:60-71","x",["kotlin.Int!"],[],662,"Kotlin contextual target publication differs from FIR at this expression; the owning expected-type framing of assignments, operands, returns and blocks needs to supply the attributed target."],
+["5:21-67","e",[],["f(;kotlin.Int!,kotlin.Int!;kotlin.Int!)!"],3783,"The opposite-only observation has the same semantic type and role at an overlapping source range; align the real attributed source ranges in the HIR/FIR collectors."],
+["5:21-97","e",["f(;kotlin.Int!,kotlin.Int!;kotlin.Int!)!"],[],3783,"The opposite-only observation has the same semantic type and role at an overlapping source range; align the real attributed source ranges in the HIR/FIR collectors."],
+["5:59-67","x",["kotlin.Int!"],[],662,"Kotlin contextual target publication differs from FIR at this expression; the owning expected-type framing of assignments, operands, returns and blocks needs to supply the attributed target."]
+]
+}

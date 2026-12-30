@@ -1,0 +1,17 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"36a4c4c04e475129",
+"files":["DelegatedPropertyMemberOperatorReturnTypeMismatch_mismatched_result.kt"],
+"records":[
+["7:65-66","e","kotlin.Int!"],
+["7:65-66","x","kotlin.Int!"],
+["11:22-26","e","Cell!"],
+["12:23-27","e","Cell!"],
+["13:26-30","e","Cell!"],
+["17:5-10","d","kotlin.Unit!"],
+["17:13-21:2","e","kotlin.Unit!"],
+["18:22-26","e","Cell!"],
+["19:26-30","e","Cell!"]
+]
+}

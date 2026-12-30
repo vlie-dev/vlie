@@ -1,0 +1,14 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"61a0df2bfdd90a26",
+"files":["UnexpectedInIfBody_closing_brace_as_if_body.java"],
+"records":[
+["6:12-18","e",":boolean"],
+["6:12-18","x",":boolean"],
+["6:13-17","e",":boolean"]
+],
+"known_differences":[
+["6:12-18","x",[":boolean"],[],3778,"The pinned javac lexical/syntax recovery attributes a different recovered subtree or error type; Vlie retains its recovered HIR and associated best-effort value type."]
+]
+}

@@ -1,0 +1,19 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"b81f4d70036b5bd9",
+"files":["UnexpectedInForBody_annotation_as_body.java"],
+"records":[
+["2:39-40","e",":int"],
+["2:39-40","x",":int"],
+["2:42-43","e",":int"],
+["2:42-48","e",":boolean"],
+["2:42-48","x",":boolean"],
+["2:46-48","e",":int"],
+["2:50-51","e",":int"],
+["2:50-53","e",":int"]
+],
+"known_differences":[
+["2:42-48","x",[":boolean"],[],3778,"The pinned javac lexical/syntax recovery attributes a different recovered subtree or error type; Vlie retains its recovered HIR and associated best-effort value type."]
+]
+}

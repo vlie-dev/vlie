@@ -1,0 +1,14 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"6e8a3fe2ab3b68cf",
+"files":["ConstructorCallOutsideConstructor.java"],
+"records":[
+["8:9-16","e",":void"],
+["8:9-16","s","f(;;:void)"],
+["12:9-16","e",":void"],
+["12:9-16","s","f(;;:void)"],
+["17:9-15","e",":void"],
+["17:9-15","s","f(;;:void)"]
+]
+}

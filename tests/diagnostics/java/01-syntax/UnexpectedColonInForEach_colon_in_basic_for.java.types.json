@@ -1,0 +1,21 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"b52ecfea9fbe6cd5",
+"files":["UnexpectedColonInForEach_colon_in_basic_for.java"],
+"records":[
+["2:39-40","e",":int"],
+["2:39-40","x",":int"],
+["2:42-43","e",":int"],
+["2:42-48","e",":boolean"],
+["2:42-48","x",":boolean"],
+["2:46-48","e",":int"],
+["2:51-52","e",":error"],
+["2:51-54","e",":error"]
+],
+"known_differences":[
+["2:42-48","x",[":boolean"],[],3778,"The pinned javac lexical/syntax recovery attributes a different recovered subtree or error type; Vlie retains its recovered HIR and associated best-effort value type."],
+["2:49-50","e",[],[":error"],3778,"The pinned javac lexical/syntax recovery attributes a different recovered subtree or error type; Vlie retains its recovered HIR and associated best-effort value type."],
+["2:54-55","e",[],[":error"],3778,"The pinned javac lexical/syntax recovery attributes a different recovered subtree or error type; Vlie retains its recovered HIR and associated best-effort value type."]
+]
+}

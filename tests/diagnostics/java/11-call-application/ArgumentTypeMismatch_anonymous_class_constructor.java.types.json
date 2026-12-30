@@ -1,0 +1,13 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"f8d18a92d8ad49d7",
+"files":["ArgumentTypeMismatch_anonymous_class_constructor.java"],
+"records":[
+["9:9-27","e",":error"],
+["9:18-23","e","java.lang.String"]
+],
+"known_differences":[
+["9:9-27","e",[":error"],["a(Task)"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."]
+]
+}

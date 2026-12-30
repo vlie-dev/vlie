@@ -1,0 +1,16 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"c876342161bb1dad",
+"files":["ExpectedRParen_parenthesized_expression.java"],
+"records":[
+["2:34-40","e",":int"],
+["2:34-40","x",":int"],
+["2:35-36","e",":int"],
+["2:35-40","e",":int"],
+["2:39-40","e",":int"]
+],
+"known_differences":[
+["2:34-40","e",[":int"],[],3778,"The pinned javac lexical/syntax recovery attributes a different recovered subtree or error type; Vlie retains its recovered HIR and associated best-effort value type."]
+]
+}

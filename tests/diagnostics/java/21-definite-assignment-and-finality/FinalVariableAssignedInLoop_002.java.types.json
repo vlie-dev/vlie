@@ -1,0 +1,18 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"00d899ca5bdc50f2",
+"files":["FinalVariableAssignedInLoop_002.java"],
+"records":[
+["2:50-53","e",":boolean"],
+["2:50-53","x",":boolean"],
+["2:51-52","e",":boolean"],
+["2:56-57","e",":int"],
+["2:56-61","e",":int"],
+["2:60-61","e",":int"],
+["2:60-61","x",":int"]
+],
+"known_differences":[
+["2:50-53","x",[":boolean"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."]
+]
+}

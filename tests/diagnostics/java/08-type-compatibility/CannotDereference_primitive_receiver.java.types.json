@@ -1,0 +1,17 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"7f567e7ec116529d",
+"files":["CannotDereference_primitive_receiver.java"],
+"records":[
+["2:30-31","e",":int"],
+["2:30-31","x",":int"],
+["2:44-45","e",":int"],
+["2:44-54","e",":error"],
+["2:44-56","e",":error"],
+["2:44-56","x","java.lang.String"]
+],
+"known_differences":[
+["2:44-54","e",[":error"],[],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."]
+]
+}

@@ -1,0 +1,37 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"3fb343dfcfa7b68d",
+"files":["contextual.kts"],
+"records":[
+["1:5-12","d","kotlin.Unit!"],
+["1:22-44","e","kotlin.Unit!"],
+["1:41-42","e","kotlin.Long!"],
+["1:41-42","x","kotlin.Long!"],
+["2:20-33","e",":bottom"],
+["2:22-31","e",":bottom"],
+["2:29-31","e","kotlin.Long!"],
+["2:29-31","x","kotlin.Long!"],
+["3:1-12","e","kotlin.Unit!"],
+["3:1-12","s","f(;kotlin.Long!;kotlin.Unit!)"],
+["3:9-11","e","kotlin.Long!"],
+["3:9-11","x","kotlin.Long!"],
+["4:1-18","e","kotlin.Unit!"],
+["4:1-18","s","f(;kotlin.Long!;kotlin.Unit!)"],
+["4:9-17","e","kotlin.Long!"],
+["4:9-17","s","f(;;kotlin.Long!)"],
+["4:9-17","x","kotlin.Long!"]
+],
+"known_differences":[
+["2:29-31","e",["kotlin.Long!"],["kotlin.Int!"],3794,"The numeric specialization differs; publish the selected concrete literal width/argument conversion and resulting contextual type."],
+["3:1-12","e",["kotlin.Unit!"],[],3784,"The attributed result or source role of a statement/lowered control-flow expression differs; retain the real Unit/bottom/value observation according to its source construct."],
+["3:1-12","s",["f(;kotlin.Long!;kotlin.Unit!)"],[],3785,"The selected invocation signature is present on only one side at the written call; preserve the selected member and its complete substituted signature in lowering facts."],
+["3:9-11","e",["kotlin.Long!"],[],3783,"One source attribution path omits this written value observation; provide its real source-range mapping from the corresponding attributed expression."],
+["3:9-11","x",["kotlin.Long!"],[],662,"Kotlin contextual target publication differs from FIR at this expression; the owning expected-type framing of assignments, operands, returns and blocks needs to supply the attributed target."],
+["4:1-18","e",["kotlin.Unit!"],[],3784,"The attributed result or source role of a statement/lowered control-flow expression differs; retain the real Unit/bottom/value observation according to its source construct."],
+["4:1-18","s",["f(;kotlin.Long!;kotlin.Unit!)"],[],3785,"The selected invocation signature is present on only one side at the written call; preserve the selected member and its complete substituted signature in lowering facts."],
+["4:9-17","e",["kotlin.Long!"],[],3783,"The written call or annotation value range is present in only one set of expression observations; retain the attributed value at the real call source range."],
+["4:9-17","s",["f(;;kotlin.Long!)"],[],3785,"The selected invocation signature is present on only one side at the written call; preserve the selected member and its complete substituted signature in lowering facts."],
+["4:9-17","x",["kotlin.Long!"],[],662,"Kotlin contextual target publication differs from FIR at this expression; the owning expected-type framing of assignments, operands, returns and blocks needs to supply the attributed target."]
+]
+}

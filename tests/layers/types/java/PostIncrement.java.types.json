@@ -1,0 +1,11 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"79c2edad01ee85ac",
+"files":["PostIncrement.java"],
+"records":[
+["3:16-17","e",":int"],
+["3:16-19","e",":int"],
+["3:16-19","x",":int"]
+]
+}

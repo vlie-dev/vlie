@@ -1,0 +1,23 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"0ed407128dff923a",
+"files":["LambdaReturnLossyConversion_fitting_return.java"],
+"records":[
+["7:27-35","e","java.util.function.IntSupplier"],
+["7:27-35","s","f(;;:int)"],
+["7:27-35","x","java.util.function.IntSupplier"],
+["7:33-35","e",":int"],
+["7:33-35","x",":int"],
+["9:16-29","e","java.util.function.IntSupplier"],
+["9:16-29","s","f(;;:int)"],
+["9:16-29","x","java.util.function.IntSupplier"],
+["9:22-29","e",":int"],
+["9:22-29","x",":int"],
+["9:28-29","e",":long"]
+],
+"known_differences":[
+["7:27-35","e",["java.util.function.IntSupplier"],["f(;;:int)"],3775,"The Java functional expression publishes a natural function type, an ungrounded wildcard target, or a differently adapted descriptor instead of javac’s ground target attribution."],
+["9:16-29","e",["java.util.function.IntSupplier"],["f(;;:int)"],3775,"The Java functional expression publishes a natural function type, an ungrounded wildcard target, or a differently adapted descriptor instead of javac’s ground target attribution."]
+]
+}

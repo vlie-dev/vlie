@@ -1,0 +1,33 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"2478474c4e21b4fd",
+"files":["InvalidArgumentCount_package-qualified-constructor-beside-function.kt"],
+"records":[
+["7:21-22","e","kotlin.Int!"],
+["7:21-22","x","kotlin.Int!"],
+["11:22-23","e","kotlin.Int!"],
+["11:22-23","x","kotlin.Int!"],
+["14:21-28","e","a.b.Thing!"],
+["14:21-28","s","f(;;a.b.Thing!)"],
+["14:21-28","x","a.b.Thing!"],
+["19:28-39","e","a.b.Item!"],
+["19:28-39","s","f(;kotlin.Int!;a.b.Item!)"],
+["19:28-44","e","kotlin.Int!"],
+["19:28-44","s","f(;;kotlin.Int!)"],
+["19:28-44","x","kotlin.Int!"],
+["19:37-38","e","kotlin.Int!"],
+["19:37-38","x","kotlin.Int!"],
+["21:23-33","e","a.b.Thing!"],
+["21:23-33","s","f(;;a.b.Thing!)"],
+["21:23-39","e","kotlin.Int!"],
+["21:23-39","s","f(;;kotlin.Int!)"],
+["21:23-39","x","kotlin.Int!"]
+],
+"known_differences":[
+["19:28-29","e",[],[":error"],3790,"Resolution exposes a different attributed value or an extra erroneous qualifier observation; use resolved real value/qualifier classification and selected member types."],
+["19:28-31","e",[],[":error"],3790,"Resolution exposes a different attributed value or an extra erroneous qualifier observation; use resolved real value/qualifier classification and selected member types."],
+["21:23-24","e",[],[":error"],3790,"Resolution exposes a different attributed value or an extra erroneous qualifier observation; use resolved real value/qualifier classification and selected member types."],
+["21:23-26","e",[],[":error"],3790,"Resolution exposes a different attributed value or an extra erroneous qualifier observation; use resolved real value/qualifier classification and selected member types."]
+]
+}

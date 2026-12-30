@@ -1,0 +1,34 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"0ffab354cfe83a03",
+"files":["NoCompanionObject_no_companion_same_name_factory_function.kt"],
+"records":[
+["5:28-45","e","a(Shape!)!"],
+["5:28-45","x","Shape!"],
+["7:5-8","d","kotlin.Unit!"],
+["7:17-19","e","kotlin.Unit!"],
+["9:5-6","d","kotlin.Unit!"],
+["9:9-13:2","e","kotlin.Unit!"],
+["10:9-10","d","Shape!"],
+["10:13-21","e","Shape!"],
+["10:13-21","s","f(;kotlin.Int!;Shape!)"],
+["10:19-20","e","kotlin.Int!"],
+["10:19-20","x","kotlin.Int!"],
+["11:5-15","e","kotlin.Unit!"],
+["11:5-15","s","f(;kotlin.Any!;kotlin.Unit!)"],
+["11:9-14","x","kotlin.Any!"],
+["15:5-6","d","kotlin.Unit!"],
+["15:9-19:2","e","kotlin.Unit!"],
+["16:5-14","e","kotlin.Unit!"],
+["16:5-14","s","f(;kotlin.Any!;kotlin.Unit!)"],
+["16:9-13","x","kotlin.Any!"],
+["18:31-37","e","kotlin.String.Companion!"],
+["18:31-37","x","kotlin.String.Companion!"]
+],
+"known_differences":[
+["5:28-45","e",["a(Shape!)!"],["a(Shape!,kotlin.Any!)!"],3792,"Anonymous/local classifier attribution differs in identity, supertypes, approximation or corresponding source value; retain the actual classifier/value type."],
+["11:9-14","x",["kotlin.Any!"],[],662,"Kotlin contextual target publication differs from FIR at this expression; the owning expected-type framing of assignments, operands, returns and blocks needs to supply the attributed target."],
+["16:9-13","x",["kotlin.Any!"],[],662,"Kotlin contextual target publication differs from FIR at this expression; the owning expected-type framing of assignments, operands, returns and blocks needs to supply the attributed target."]
+]
+}

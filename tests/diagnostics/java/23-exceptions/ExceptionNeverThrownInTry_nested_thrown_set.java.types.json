@@ -1,0 +1,14 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"21551ae4b59d898a",
+"files":["ExceptionNeverThrownInTry_nested_thrown_set.java"],
+"records":[
+["19:21-30","e",":void"],
+["19:21-30","s","f(;;:void)"],
+["21:27-28","e","java.lang.Exception"],
+["21:27-28","x","java.lang.Throwable"],
+["24:17-27","e",":void"],
+["24:17-27","s","f(;;:void)"]
+]
+}

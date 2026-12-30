@@ -1,0 +1,12 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"ce040559f63ee88d",
+"files":["DuplicateModifier_contextual_modifiers_negative.java"],
+"records":[
+["14:16-19","e",":int"],
+["14:16-26","e",":int"],
+["14:16-26","x",":int"],
+["14:20-26","e",":int"]
+]
+}

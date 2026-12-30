@@ -409,8 +409,14 @@ pub fn layer_trials(layer: &str, dump: &str, render: fn(&GoldWriter) -> String) 
     let suffix = format!(".{dump}.gold");
     let shared_suffixes = [".items.gold", ".hir.gold"];
     let single_suffix = [suffix.as_str()];
+    let type_suffixes = [
+        suffix.as_str(),
+        vlie_common::inferred_types::TYPE_SIDECAR_SUFFIX,
+    ];
     let sidecar_suffixes: &[&str] = if layer == "items" {
         &shared_suffixes
+    } else if layer == "types" {
+        &type_suffixes
     } else {
         &single_suffix
     };
@@ -478,8 +484,14 @@ fn run_one(fixture: &Path, suffix: &str, render: fn(&GoldWriter) -> String) -> R
         GoldWriter::try_new(&source, name, language).map_err(|e| Failed::from(e.to_string()))?;
     let mut output = writer.source_section();
     output.push_str(&render(&writer));
-    assert_sidecar(&sidecar(fixture, suffix), &output);
-    Ok(())
+    let problems = if suffix == ".types.gold" {
+        crate::type_records::check_required_fixture(fixture, source.as_bytes(), &writer)
+    } else {
+        Vec::new()
+    };
+    finish_gold_check(problems, || {
+        assert_sidecar(&sidecar(fixture, suffix), &output);
+    })
 }
 
 /// Compare a rendered gold with its sidecar, including source line endings.

@@ -1,0 +1,16 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"7a4a550688b831ef",
+"files":["AnnotationNotApplicable_record_component.java"],
+"records":[
+["6:9-25","e","java.lang.annotation.ElementType"],
+["6:9-25","x","java.lang.annotation.ElementType"],
+["9:9-35","e","java.lang.annotation.ElementType"],
+["9:9-35","x","java.lang.annotation.ElementType"]
+],
+"known_differences":[
+["6:9-25","x",["java.lang.annotation.ElementType"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
+["9:9-35","x",["java.lang.annotation.ElementType"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."]
+]
+}

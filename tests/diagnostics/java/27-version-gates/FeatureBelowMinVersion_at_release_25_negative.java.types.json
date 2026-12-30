@@ -1,0 +1,41 @@
+{
+"schema":2,
+"compilers":{"javac":"25.0.5"},
+"source_hash":"6129f02b5fdfbe27",
+"files":["FeatureBelowMinVersion_at_release_25_negative.java"],
+"records":[
+["9:35-36","e",":int"],
+["9:35-36","x",":int"],
+["18:17-18","e",":int"],
+["18:17-22","e",":int"],
+["18:17-22","x",":int"],
+["18:21-22","e",":int"],
+["19:9-17","e",":void"],
+["19:9-17","s","f(;:int;:void)"],
+["19:15-16","e",":int"],
+["19:15-16","x",":int"],
+["25:47-70","e","java.util.function.BiFunction<java.lang.String,java.lang.String,java.lang.String>"],
+["25:47-70","s","f(;java.lang.String,java.lang.String;java.lang.String)"],
+["25:47-70","x","java.util.function.BiFunction<java.lang.String,java.lang.String,java.lang.String>"],
+["25:65-66","e","java.lang.String"],
+["25:65-70","e","java.lang.String"],
+["25:65-70","x","java.lang.String"],
+["25:69-70","e","java.lang.String"],
+["28:14-20","e","java.io.StringReader"],
+["29:13-19","e","java.io.StringReader"],
+["29:13-26","e",":int"],
+["29:13-26","s","f(;;:int)"],
+["34:16-19","e","java.lang.String"],
+["34:17-18","e","java.lang.String"],
+["35:18-22","e",":bottom?"],
+["38:16-19","e",":int"],
+["38:17-18","e",":int"],
+["39:18-19","e",":int"],
+["39:21-22","e",":int"]
+],
+"known_differences":[
+["25:52-53","d",[],["java.lang.String"],3798,"The inferred declaration or lambda parameter type differs or is observed only on one side at its written name."],
+["25:59-60","d",[],["java.lang.String"],3798,"The inferred declaration or lambda parameter type differs or is observed only on one side at its written name."],
+["44:22-25","e",[],["Color"],3801,"Vlie’s enum initializer lowers an implicit synthetic creation at the constant name; javac has no written expression there or associates the actual creation elsewhere."]
+]
+}

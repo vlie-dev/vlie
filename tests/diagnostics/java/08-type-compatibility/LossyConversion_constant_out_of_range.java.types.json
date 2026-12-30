@@ -1,0 +1,13 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"ec22c09eab974388",
+"files":["LossyConversion_constant_out_of_range.java"],
+"records":[
+["2:31-34","e",":error"],
+["2:31-34","x",":byte"]
+],
+"known_differences":[
+["2:31-34","e",[":error"],[":int"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."]
+]
+}

@@ -1,0 +1,12 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"270c81c4b2ecc4bf",
+"files":["TypeMismatch_thrown_value_on_the_next_line.java"],
+"records":[
+["7:13-14","e",":int"],
+["7:13-14","x","java.lang.Throwable"],
+["12:15-21","e","java.lang.String"],
+["12:15-21","x","java.lang.Throwable"]
+]
+}

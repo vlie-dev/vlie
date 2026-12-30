@@ -1,0 +1,20 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"e1c575dc1da7af7a",
+"files":["InferenceArgLengthMismatch_constructor_delegation.java"],
+"records":[
+["8:9-13","e",":error"],
+["8:9-23","e",":void"],
+["8:14-17","e","java.lang.String"],
+["8:19-22","e","java.lang.String"],
+["17:9-13","e",":error"],
+["17:9-23","e",":void"],
+["17:14-17","e","java.lang.String"],
+["17:19-22","e","java.lang.String"]
+],
+"known_differences":[
+["8:9-13","e",[":error"],[],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["17:9-13","e",[":error"],[],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."]
+]
+}

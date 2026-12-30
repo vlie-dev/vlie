@@ -1,0 +1,16 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"6f2f63a571aa1764",
+"files":["InaccessibleType_private_binary_value.kt"],
+"records":[
+["3:13-16","d","kotlin.reflect.KClass<java.util.Collections.EmptyList<*>!>!"],
+["3:21-59","e","kotlin.reflect.KClass<java.util.Collections.EmptyList<*>!>!"]
+],
+"known_differences":[
+["3:13-16","d",["kotlin.reflect.KClass<java.util.Collections.EmptyList<*>!>!"],["kotlin.reflect.KClass<java.util.Collections.EmptyList!>!"],3782,"The Java-to-Kotlin type view publishes a different mapped nominal type or projection; preserve the selected view and its flexible bounds."],
+["3:21-25","e",[],[":error"],3790,"The erroneous or partially resolved value has a different recovery observation; preserve real value attribution and distinguish it from non-value qualifiers."],
+["3:21-30","e",[],[":error"],3790,"The erroneous or partially resolved value has a different recovery observation; preserve real value attribution and distinguish it from non-value qualifiers."],
+["3:21-59","e",["kotlin.reflect.KClass<java.util.Collections.EmptyList<*>!>!"],["kotlin.reflect.KClass<java.util.Collections.EmptyList!>!"],3795,"The attributed reflection/class-literal type or its projection differs; preserve the actual resolved classifier and reflection type argument."]
+]
+}

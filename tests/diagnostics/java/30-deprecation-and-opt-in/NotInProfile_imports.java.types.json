@@ -1,0 +1,10 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"fe6be3580bccd466",
+"files":["NotInProfile_imports.java"],
+"records":[
+["14:13-19","e",":int"],
+["14:13-19","x",":int"]
+]
+}

@@ -1,0 +1,34 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"409cc0eb7f0bda7d",
+"files":["ArgumentTypeMismatch_inexact_method_reference_with_private_overload_negative.java"],
+"records":[
+["13:31-48","e","java.util.ArrayList<java.lang.String>"],
+["13:31-48","t","t(java.lang.String)"],
+["13:31-48","s","f(;;:void)"],
+["13:31-48","x","java.util.List<java.lang.String>"],
+["14:34-51","e","java.util.ArrayList<java.lang.String>"],
+["14:34-51","t","t(java.lang.String)"],
+["14:34-51","s","f(;;:void)"],
+["14:34-51","x","java.util.ArrayList<java.lang.String>"],
+["15:9-12","e","Seq<java.lang.String>"],
+["15:9-33","e",":void"],
+["15:9-33","s","f(;java.util.function.Consumer<-java.lang.String>;:void)"],
+["15:21-27","e","java.util.List<java.lang.String>"],
+["15:21-32","e","java.util.function.Consumer<java.lang.String>"],
+["15:21-32","s","f(;java.lang.String;:boolean)"],
+["15:21-32","x","java.util.function.Consumer<-java.lang.String>"],
+["16:9-12","e","Seq<java.lang.String>"],
+["16:9-31","e",":void"],
+["16:9-31","s","f(;java.util.function.Consumer<-java.lang.String>;:void)"],
+["16:21-25","e","java.util.ArrayList<java.lang.String>"],
+["16:21-30","e","java.util.function.Consumer<java.lang.String>"],
+["16:21-30","s","f(;java.lang.String;:boolean)"],
+["16:21-30","x","java.util.function.Consumer<-java.lang.String>"]
+],
+"known_differences":[
+["15:21-32","e",["java.util.function.Consumer<java.lang.String>"],["java.util.function.Consumer<-java.lang.String>"],3775,"The Java functional expression publishes a natural function type, an ungrounded wildcard target, or a differently adapted descriptor instead of javac’s ground target attribution."],
+["16:21-30","e",["java.util.function.Consumer<java.lang.String>"],["java.util.function.Consumer<-java.lang.String>"],3775,"The Java functional expression publishes a natural function type, an ungrounded wildcard target, or a differently adapted descriptor instead of javac’s ground target attribution."]
+]
+}

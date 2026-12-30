@@ -1,0 +1,18 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"9d75863982d9098e",
+"files":["UnsafeInfixCall_binary-infix.kt"],
+"records":[
+["3:5-6","d","kotlin.ranges.IntProgression!"],
+["3:18-19","e","kotlin.Int?"],
+["3:18-28","e","kotlin.ranges.IntProgression!"],
+["3:18-28","s","f(kotlin.Int!;kotlin.Int!;kotlin.ranges.IntProgression!)"],
+["3:27-28","e","kotlin.Int!"],
+["3:27-28","x","kotlin.Int!"]
+],
+"known_differences":[
+["3:18-28","s",["f(kotlin.Int!;kotlin.Int!;kotlin.ranges.IntProgression!)"],["f(kotlin.Int!;kotlin.Byte!;kotlin.ranges.IntProgression!)"],3785,"The selected callable signature differs in its declaration formals/result; retain the complete declaration-order parameter and receiver mapping after selection."],
+["3:27-28","x",["kotlin.Int!"],["kotlin.Byte!"],3794,"The numeric specialization differs; publish the selected concrete literal width/argument conversion and resulting contextual type."]
+]
+}

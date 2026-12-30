@@ -1,0 +1,25 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"1f2ad96ac89df0cc",
+"files":["work/Failure.java","work/Tasks.java"],
+"records":[
+[0,"5:9-23","e",":void"],
+[0,"5:9-23","s","f(;java.lang.String;:void)"],
+[0,"5:15-22","e","java.lang.String"],
+[0,"5:15-22","x","java.lang.String"],
+[0,"9:9-21","e",":void"],
+[0,"9:9-21","s","f(;java.lang.Throwable;:void)"],
+[0,"9:15-20","e","java.lang.Throwable"],
+[0,"9:15-20","x","java.lang.Throwable"],
+[1,"5:16-33","e","work.Failure"],
+[1,"5:16-33","s","f(;java.lang.String;:void)"],
+[1,"5:16-33","x","work.Failure"],
+[1,"5:28-32","e",":bottom?"],
+[1,"5:28-32","x","java.lang.String"]
+],
+"known_differences":[
+[1,"5:16-33","s",["f(;java.lang.String;:void)"],[],3773,"The selected constructor signature is not published at the same written invocation site; default, delegated, qualified and anonymous constructors use special selection paths."],
+[1,"5:28-32","x",["java.lang.String"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."]
+]
+}

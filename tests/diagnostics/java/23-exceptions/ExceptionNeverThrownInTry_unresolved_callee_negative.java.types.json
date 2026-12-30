@@ -1,0 +1,23 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"3587c3648ac071a5",
+"files":["ExceptionNeverThrownInTry_unresolved_callee_negative.java"],
+"records":[
+["6:15-22","e",":error"],
+["6:15-24","e",":error"],
+["11:16-19","e",":boolean"],
+["11:16-19","x",":boolean"],
+["11:17-18","e",":boolean"],
+["11:26-61","e","java.io.FileNotFoundException"],
+["11:26-61","s","f(;;:void)"],
+["11:26-61","x","java.lang.Throwable"],
+["12:13-20","e",":error"],
+["12:13-22","e",":error"]
+],
+"known_differences":[
+["6:15-22","e",[":error"],[],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["11:16-19","x",[":boolean"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."],
+["12:13-20","e",[":error"],[],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."]
+]
+}

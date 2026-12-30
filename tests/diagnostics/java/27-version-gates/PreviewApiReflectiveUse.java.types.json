@@ -1,0 +1,15 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"53a4abe2c2ec5c87",
+"files":["PreviewApiReflectiveUse.java"],
+"records":[
+["10:16-83","e","a(javax.lang.model.util.SimpleTypeVisitorPreview<java.lang.Void,java.lang.Void>)"],
+["10:16-83","t","t(java.lang.Void,java.lang.Void)"],
+["10:16-83","s","f(;;:void)"],
+["10:16-83","x","java.lang.Object"]
+],
+"known_differences":[
+["10:16-83","t",["t(java.lang.Void,java.lang.Void)"],[],3777,"The attributed call’s class/method type-argument vector is retained on only one side at the written invocation site."]
+]
+}

@@ -19,11 +19,14 @@ mod parse;
 mod project;
 mod report;
 mod test_dependencies;
+mod type_records;
 
 use std::collections::BTreeMap;
+use std::ffi::OsString;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use vlie_common::inferred_types::TypeRecord;
 
 use anyhow::{Context, Result, bail};
 use clap::Args;
@@ -264,8 +267,10 @@ pub fn run(args: &OracleArgs) -> Result<()> {
     } else {
         None
     };
-    let compiler = run_compilers(&work, &staged, isolate, javac.as_deref(), &pins)?;
-    let vlie_diagnostics = run_vlie(&vlie, &projects, stdlib.as_ref().map(|s| s.jar.as_path()))?;
+    let (compiler, compiler_types) =
+        run_compilers(&work, &staged, isolate, javac.as_deref(), &pins)?;
+    let (vlie_diagnostics, vlie_types) =
+        run_vlie(&vlie, &projects, stdlib.as_ref().map(|s| s.jar.as_path()))?;
 
     let mut versions = BTreeMap::new();
     versions.insert(
@@ -283,13 +288,13 @@ pub fn run(args: &OracleArgs) -> Result<()> {
 
     let key_map = KeyMap::from_descriptors();
     let names: Vec<String> = staged.iter().map(|s| s.name.clone()).collect();
-    let report = report::compare(&names, &compiler, &vlie_diagnostics, &key_map, versions);
+    let mut report = report::compare(&names, &compiler, &vlie_diagnostics, &key_map, versions);
+    report.inferred_types = report::compare_file_types(&names, &compiler_types, &vlie_types);
 
     if let Some(parent) = out.parent() {
         fs::create_dir_all(parent)?;
     }
-    fs::write(&out, serde_json::to_string_pretty(&report)?)
-        .with_context(|| format!("writing {}", out.display()))?;
+    report::write_json_report(&out, &report)?;
 
     let s = &report.summary;
     println!(
@@ -596,7 +601,7 @@ fn run_compilers(
     isolate: bool,
     javac: Option<&Path>,
     pins: &ReferencePins,
-) -> Result<Vec<ToolDiagnostic>> {
+) -> Result<(Vec<ToolDiagnostic>, Vec<TypeRecord>)> {
     let mut batches: Vec<(bool, Vec<&Staged>)> = Vec::new();
     for file in staged {
         let shared = (!isolate).then(|| {
@@ -626,7 +631,13 @@ fn run_compilers(
         }
     }
 
-    let results: Vec<Result<Vec<ToolDiagnostic>>> = batches
+    let mut plugins = BTreeMap::new();
+    for (version, home) in &kotlincs {
+        let scratch = work.join("type-plugins").join(version);
+        fs::create_dir_all(&scratch)?;
+        plugins.insert(*version, type_records::kotlin_plugin(home, &scratch)?);
+    }
+    let results: Vec<Result<(Vec<ToolDiagnostic>, Vec<TypeRecord>)>> = batches
         .par_iter()
         .enumerate()
         .map(|(index, (java, batch))| {
@@ -638,35 +649,56 @@ fn run_compilers(
                 let level = batch.first().and_then(|file| file.language_version);
                 let version = pins.version_for(FixtureCompiler::Kotlinc(level));
                 let home = kotlincs.get(version).context("no kotlinc for a batch")?;
-                run_kotlinc(home, level, &classes, batch)
+                let plugin = plugins
+                    .get(version)
+                    .context("no Kotlin type plugin for batch")?;
+                run_kotlinc(home, level, &classes, batch, plugin)
             }
         })
         .collect();
     let mut diagnostics = Vec::new();
+    let mut types = Vec::new();
     for result in results {
-        diagnostics.extend(result?);
+        let (reported, records) = result?;
+        diagnostics.extend(reported);
+        types.extend(records);
     }
-    Ok(diagnostics)
+    Ok((diagnostics, types))
 }
 
 /// Runs `javac -Xlint:all` over files whose names are distinct, so every
 /// warning javac can give is reported and compared.
-fn run_javac(javac: &Path, classes: &Path, batch: &[&Staged]) -> Result<Vec<ToolDiagnostic>> {
+fn run_javac(
+    javac: &Path,
+    classes: &Path,
+    batch: &[&Staged],
+) -> Result<(Vec<ToolDiagnostic>, Vec<TypeRecord>)> {
+    let flags = [
+        "-XDrawDiagnostics",
+        "-Xlint:all",
+        "-proc:none",
+        "-Xmaxerrs",
+        "1000000",
+        "-Xmaxwarns",
+        "1000000",
+        "-d",
+    ];
+    let options: Vec<OsString> = flags
+        .into_iter()
+        .map(OsString::from)
+        .chain(std::iter::once(classes.as_os_str().to_owned()))
+        .collect();
     let output = Command::new(javac)
-        .args([
-            "-XDrawDiagnostics",
-            "-Xlint:all",
-            "-proc:none",
-            "-Xmaxerrs",
-            "1000000",
-            "-Xmaxwarns",
-            "1000000",
-            "-d",
-        ])
-        .arg(classes)
+        .args(&options)
         .args(batch.iter().map(|s| &s.path))
         .output()
         .with_context(|| format!("running {}", javac.display()))?;
+    if !matches!(output.status.code(), Some(0 | 1)) {
+        bail!(
+            "javac did not complete attribution: {}",
+            String::from_utf8_lossy(&output.stderr).trim()
+        );
+    }
     let mut diagnostics = Vec::new();
     for line in String::from_utf8_lossy(&output.stderr).lines() {
         if let Some(mut diagnostic) = parse_javac_line(line)
@@ -680,7 +712,18 @@ fn run_javac(javac: &Path, classes: &Path, batch: &[&Staged]) -> Result<Vec<Tool
             diagnostics.push(diagnostic);
         }
     }
-    Ok(diagnostics)
+    if !output.status.success() && diagnostics.is_empty() {
+        bail!(
+            "javac rejected the compilation without a source diagnostic: {}",
+            String::from_utf8_lossy(&output.stderr).trim()
+        );
+    }
+    let files: Vec<_> = batch
+        .iter()
+        .map(|s| (s.path.clone(), s.name.clone()))
+        .collect();
+    let types = type_records::java(javac, &options, &files)?;
+    Ok((diagnostics, types))
 }
 
 /// Runs the kotlinc installed at `home` with its default flags, at
@@ -690,8 +733,11 @@ fn run_kotlinc(
     language_version: Option<KotlinVersion>,
     classes: &Path,
     batch: &[&Staged],
-) -> Result<Vec<ToolDiagnostic>> {
+    plugin: &Path,
+) -> Result<(Vec<ToolDiagnostic>, Vec<TypeRecord>)> {
     let mut command = Command::new(crate::kotlinc::launcher(home));
+    let type_output = classes.join("vlie-types.jsonl");
+    type_records::configure_kotlin(&mut command, plugin, &type_output)?;
     if let Some(level) = language_version {
         command.args(["-language-version".to_string(), level.to_string()]);
     }
@@ -702,6 +748,12 @@ fn run_kotlinc(
         .args(batch.iter().map(|s| &s.path))
         .output()
         .context("running kotlinc")?;
+    if !matches!(output.status.code(), Some(0 | 1)) {
+        bail!(
+            "kotlinc did not complete attribution: {}",
+            String::from_utf8_lossy(&output.stderr).trim()
+        );
+    }
     let mut diagnostics = Vec::new();
     for line in String::from_utf8_lossy(&output.stderr).lines() {
         if let Some(mut diagnostic) = parse_kotlinc_line(line)
@@ -711,7 +763,18 @@ fn run_kotlinc(
             diagnostics.push(diagnostic);
         }
     }
-    Ok(diagnostics)
+    if !output.status.success() && diagnostics.is_empty() {
+        bail!(
+            "kotlinc rejected the compilation without a source diagnostic: {}",
+            String::from_utf8_lossy(&output.stderr).trim()
+        );
+    }
+    let files: Vec<_> = batch
+        .iter()
+        .map(|s| (s.path.clone(), s.name.clone()))
+        .collect();
+    let types = type_records::read_kotlin(&type_output, &files)?;
+    Ok((diagnostics, types))
 }
 
 /// Finds the staged file a tool's printed path names. A tool may print the
@@ -738,12 +801,14 @@ fn run_vlie(
     vlie: &Path,
     projects: &[Project<'_>],
     stdlib: Option<&Path>,
-) -> Result<Vec<ToolDiagnostic>> {
+) -> Result<(Vec<ToolDiagnostic>, Vec<TypeRecord>)> {
     let jobs = if projects.len() > 1 { "1" } else { "0" };
-    let results: Vec<Result<Vec<ToolDiagnostic>>> = projects
+    let results: Vec<Result<(Vec<ToolDiagnostic>, Vec<TypeRecord>)>> = projects
         .par_iter()
         .map(|project| {
             let mut command = check_command(vlie);
+            let type_output = project.dir.join(".vlie/oracle-types.json");
+            type_records::configure_vlie(&mut command, &type_output)?;
             command
                 .args(["--jobs", jobs])
                 .arg("--config")
@@ -758,6 +823,12 @@ fn run_vlie(
             let output = command
                 .output()
                 .with_context(|| format!("running {}", vlie.display()))?;
+            if !matches!(output.status.code(), Some(0 | 1)) {
+                bail!(
+                    "vlie check did not complete attribution: {}",
+                    String::from_utf8_lossy(&output.stderr).trim()
+                );
+            }
             let mut diagnostics = Vec::new();
             for line in String::from_utf8_lossy(&output.stdout).lines() {
                 if let Some(mut diagnostic) = parse_vlie_line(line)
@@ -767,14 +838,33 @@ fn run_vlie(
                     diagnostics.push(diagnostic);
                 }
             }
-            Ok(diagnostics)
+            if !output.status.success() && diagnostics.is_empty() {
+                bail!(
+                    "vlie check failed without a source diagnostic: {}",
+                    String::from_utf8_lossy(&output.stderr).trim()
+                );
+            }
+            let records = type_records::read_vlie(&type_output)?;
+            let types = records
+                .into_iter()
+                .filter_map(|mut record| {
+                    record.range.file = find_staged(&project.files, &record.range.file)?
+                        .name
+                        .clone();
+                    Some(record)
+                })
+                .collect();
+            Ok((diagnostics, types))
         })
         .collect();
     let mut diagnostics = Vec::new();
+    let mut types = Vec::new();
     for result in results {
-        diagnostics.extend(result?);
+        let (reported, records) = result?;
+        diagnostics.extend(reported);
+        types.extend(records);
     }
-    Ok(diagnostics)
+    Ok((diagnostics, types))
 }
 
 /// The `vlie check` every oracle mode compares with its compiler: errors and

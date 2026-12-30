@@ -1,0 +1,24 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"78f31440bd92feb5",
+"files":["Use.java"],
+"records":[
+["3:9-33","e","newpkg.Extra"],
+["3:9-33","s","f(;;newpkg.Extra)"],
+["3:9-37","e",":void"],
+["3:9-37","s","f(;;:void)"],
+["7:16-40","e","newpkg.Extra"],
+["7:16-40","s","f(;;newpkg.Extra)"],
+["7:16-45","e",":int"],
+["7:16-45","x",":int"]
+],
+"known_differences":[
+["3:9-12","e",[],[":error"],3779,"Vlie retains an error-bearing recovery type or observation while javac’s attributed value or absence differs."],
+["3:9-16","e",[],[":error"],3779,"Vlie retains an error-bearing recovery type or observation while javac’s attributed value or absence differs."],
+["3:9-19","e",[],[":error"],3779,"Vlie retains an error-bearing recovery type or observation while javac’s attributed value or absence differs."],
+["7:16-19","e",[],[":error"],3779,"Vlie retains an error-bearing recovery type or observation while javac’s attributed value or absence differs."],
+["7:16-23","e",[],[":error"],3779,"Vlie retains an error-bearing recovery type or observation while javac’s attributed value or absence differs."],
+["7:16-26","e",[],[":error"],3779,"Vlie retains an error-bearing recovery type or observation while javac’s attributed value or absence differs."]
+]
+}

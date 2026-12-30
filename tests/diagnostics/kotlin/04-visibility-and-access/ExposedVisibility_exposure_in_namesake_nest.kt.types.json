@@ -1,0 +1,10 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"5fecb55a27644cab",
+"files":["ExposedVisibility_exposure_in_namesake_nest.kt"],
+"records":[
+["10:23-26","d","kotlin.Unit!"],
+["10:38-40","e","kotlin.Unit!"]
+]
+}

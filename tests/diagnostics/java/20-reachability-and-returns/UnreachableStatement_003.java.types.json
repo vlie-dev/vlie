@@ -1,0 +1,20 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"6ac00264e41c6eb7",
+"files":["UnreachableStatement_003.java"],
+"records":[
+["2:33-36","e",":boolean"],
+["2:33-36","x",":boolean"],
+["2:34-35","e",":boolean"],
+["2:44-45","e",":int"],
+["2:44-45","x",":int"],
+["2:59-60","e",":int"],
+["2:59-60","x",":int"],
+["2:69-70","e",":int"],
+["2:69-70","x",":int"]
+],
+"known_differences":[
+["2:33-36","x",[":boolean"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."]
+]
+}

@@ -1,0 +1,25 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"b1f46a6f567baddc",
+"files":["UnresolvedTypeRef_alias_as_qualifier.kt"],
+"records":[
+["4:5-6","d","kotlin.Unit!"],
+["4:9-14:2","e","kotlin.Unit!"],
+["7:32-33","e","kotlin.Int!"],
+["7:32-33","x",":error"],
+["9:47-51","e",":bottom?"],
+["9:47-51","x",":error"],
+["11:43-47","e",":bottom?"],
+["11:43-47","x","kotlin.collections.List<:error>?"],
+["13:29-38","e","kotlin.collections.List<kotlin.Int!>!"],
+["13:29-38","t","t(kotlin.Int!)"],
+["13:29-38","s","f(;kotlin.Int!;kotlin.collections.List<kotlin.Int!>!)"],
+["13:29-38","x","kotlin.collections.List<kotlin.Int!>!"],
+["13:36-37","e","kotlin.Int!"],
+["13:36-37","x","kotlin.Int!"]
+],
+"known_differences":[
+["13:29-38","x",["kotlin.collections.List<kotlin.Int!>!"],["kotlin.collections.List<:error>!"],3789,"The rejected invocation has a different recovery candidate/result or attributable signature; preserve K2-compatible rejected-call attribution independently of its diagnostic."]
+]
+}

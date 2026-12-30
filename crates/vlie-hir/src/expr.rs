@@ -291,6 +291,46 @@ pub enum Expr<'db> {
     },
 }
 
+impl Expr<'_> {
+    /// Whether this expression performs an operation that can itself produce
+    /// a non-returning value. Structural expressions take their completion
+    /// from their children, without introducing another exceptional edge.
+    pub fn produces_own_value(&self) -> bool {
+        matches!(
+            self,
+            Self::Call { .. }
+                | Self::FieldAccess { .. }
+                | Self::Index { .. }
+                | Self::LocalRef(_)
+                | Self::Path(_)
+                | Self::This { .. }
+                | Self::Super { .. }
+                | Self::Cast { .. }
+                | Self::NotNullAssert(_)
+                | Self::BinaryOp {
+                    op: BinaryOp::Add
+                        | BinaryOp::Sub
+                        | BinaryOp::Mul
+                        | BinaryOp::Div
+                        | BinaryOp::Mod
+                        | BinaryOp::BitAnd
+                        | BinaryOp::BitOr
+                        | BinaryOp::Xor
+                        | BinaryOp::Shl
+                        | BinaryOp::Shr
+                        | BinaryOp::UShr,
+                    ..
+                }
+                | Self::UnaryOp { .. }
+                | Self::PreIncrement { .. }
+                | Self::PreDecrement { .. }
+                | Self::PostIncrement { .. }
+                | Self::PostDecrement { .. }
+                | Self::Dynamic(_)
+        )
+    }
+}
+
 /// What a Kotlin class reference is taken of.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ClassRefTarget<'db> {

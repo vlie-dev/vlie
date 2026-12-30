@@ -1,0 +1,27 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"2dedefe7ab434b2a",
+"files":["TypeMismatch_local_class_member_class_parameterized_supertype.java"],
+"records":[
+["9:28-32","e",":bottom?"],
+["9:28-32","x","'T"],
+["16:29-36","e","L.C{L{Holder}}"],
+["16:29-36","s","f(;;:void)"],
+["16:29-42","e","java.lang.String"],
+["16:29-42","s","f(;;java.lang.String)"],
+["16:29-42","x","java.lang.String"],
+["17:31-38","e","L.C{L{Holder}}"],
+["17:31-38","s","f(;;:void)"],
+["17:31-44","e",":error"],
+["17:31-44","s","f(;;java.lang.String)"],
+["17:31-44","x","java.lang.Integer"]
+],
+"known_differences":[
+["16:29-36","e",["L.C{L{Holder}}"],["L.C"],3799,"Both structural type sets agree after excluding the differing lexical enclosing-instance type; preserve the attributed outer type and local declaration identity."],
+["16:29-36","s",["f(;;:void)"],[],3773,"The selected constructor signature is not published at the same written invocation site; default, delegated, qualified and anonymous constructors use special selection paths."],
+["17:31-38","e",["L.C{L{Holder}}"],["L.C"],3799,"Both structural type sets agree after excluding the differing lexical enclosing-instance type; preserve the attributed outer type and local declaration identity."],
+["17:31-38","s",["f(;;:void)"],[],3773,"The selected constructor signature is not published at the same written invocation site; default, delegated, qualified and anonymous constructors use special selection paths."],
+["17:31-44","e",[":error"],["java.lang.String"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."]
+]
+}

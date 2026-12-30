@@ -1,0 +1,10 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"b40c677497fdbc8a",
+"files":["ProjectionConflict_binary-variance.kt"],
+"records":[
+["3:5-6","d","kotlin.Unit!"],
+["3:27-29","e","kotlin.Unit!"]
+]
+}

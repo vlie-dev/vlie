@@ -1,0 +1,10 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"d128a6d042c55e29",
+"files":["WrongNumberOfTypeArguments_wrong-arity-on-map.kt"],
+"records":[
+["4:5-6","d","kotlin.Unit!"],
+["4:20-22","e","kotlin.Unit!"]
+]
+}

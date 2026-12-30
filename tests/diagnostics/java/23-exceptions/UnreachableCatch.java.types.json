@@ -1,0 +1,10 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"3e325de119f8465f",
+"files":["UnreachableCatch.java"],
+"records":[
+["11:13-19","e",":void"],
+["11:13-19","s","f(;;:void)"]
+]
+}

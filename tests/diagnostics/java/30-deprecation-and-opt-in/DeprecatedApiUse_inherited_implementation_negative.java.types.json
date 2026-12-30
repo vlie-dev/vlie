@@ -1,0 +1,10 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"99403e9d20e12c27",
+"files":["q/U.java"],
+"records":[
+["8:16-17","e",":int"],
+["8:16-17","x",":int"]
+]
+}

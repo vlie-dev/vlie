@@ -1,0 +1,12 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"a24fe91946a5f0f6",
+"files":["Shifted.java"],
+"records":[
+["3:16-17","e",":int"],
+["3:16-17","x",":int"],
+["8:13-14","e",":int"],
+["8:13-14","x","java.lang.Throwable"]
+]
+}

@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.5.0 accept h=1bd6116ed7a0b0a9
+//! verdict: kotlinc 2.5.0 accept h=1bd6116ed7a0b0a9 UNNECESSARY_NOT_NULL_ASSERTION@53:30
 //! at: K46001@27:19 K46001@34:60 K46001@35:16
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0

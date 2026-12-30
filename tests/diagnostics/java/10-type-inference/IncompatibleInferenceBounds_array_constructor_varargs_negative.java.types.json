@@ -1,0 +1,26 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"6161b966af3d7f7f",
+"files":["IncompatibleInferenceBounds_array_constructor_varargs_negative.java"],
+"records":[
+["3:134-170","e",":void"],
+["3:134-170","t","t(java.lang.String)"],
+["3:134-170","s","f(;A.F<java.lang.String[]>,java.lang.String[][];:void)"],
+["3:136-149","e","A.F<java.lang.String[]>"],
+["3:136-149","s","f(;:int;java.lang.String[])"],
+["3:136-149","x","A.F<java.lang.String[]>"],
+["3:151-152","e","A.S"],
+["3:151-169","e","java.lang.String[]"],
+["3:151-169","t","t(java.lang.String)"],
+["3:151-169","s","f(;A.F<java.lang.String[]>;java.lang.String[])"],
+["3:151-169","x","java.lang.String[]"],
+["3:155-168","e","A.F<java.lang.String[]>"],
+["3:155-168","s","f(;:int;java.lang.String[])"],
+["3:155-168","x","A.F<java.lang.String[]>"]
+],
+"known_differences":[
+["3:136-149","e",["A.F<java.lang.String[]>"],["f(;:int;java.lang.String[])"],3775,"The Java functional expression publishes a natural function type, an ungrounded wildcard target, or a differently adapted descriptor instead of javac’s ground target attribution."],
+["3:155-168","e",["A.F<java.lang.String[]>"],["f(;:int;java.lang.String[])"],3775,"The Java functional expression publishes a natural function type, an ungrounded wildcard target, or a differently adapted descriptor instead of javac’s ground target attribution."]
+]
+}

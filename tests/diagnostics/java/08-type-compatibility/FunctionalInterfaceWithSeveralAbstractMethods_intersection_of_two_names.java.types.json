@@ -1,0 +1,16 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"c91e35f4041830ba",
+"files":["FunctionalInterfaceWithSeveralAbstractMethods_intersection_of_two_names.java"],
+"records":[
+["21:15-31","e","i(Targets.D,Targets.R)"],
+["21:15-31","x","Targets.D"],
+["23:15-31","e","i(Targets.D,Targets.S)"],
+["23:15-31","x","Targets.D"]
+],
+"known_differences":[
+["21:23-31","e",[],["f(;;:void)"],3775,"The Java functional expression publishes a natural function type, an ungrounded wildcard target, or a differently adapted descriptor instead of javac’s ground target attribution."],
+["23:23-31","e",[],["f(;;:void)"],3775,"The Java functional expression publishes a natural function type, an ungrounded wildcard target, or a differently adapted descriptor instead of javac’s ground target attribution."]
+]
+}

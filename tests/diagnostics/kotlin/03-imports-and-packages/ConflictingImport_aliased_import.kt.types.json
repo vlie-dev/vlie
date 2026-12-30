@@ -1,0 +1,15 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"88b92a434db1d891",
+"files":["main.kt"],
+"records":[
+["4:46-51","e","a.C!"],
+["4:46-61","e","kotlin.Pair<a.C!,b.C!>!"],
+["4:46-61","t","t(a.C!,b.C!)"],
+["4:46-61","s","f(a.C!;b.C!;kotlin.Pair<a.C!,b.C!>!)"],
+["4:46-61","x","kotlin.Pair<a.C!,b.C!>!"],
+["4:55-61","e","b.C!"],
+["4:55-61","x","b.C!"]
+]
+}

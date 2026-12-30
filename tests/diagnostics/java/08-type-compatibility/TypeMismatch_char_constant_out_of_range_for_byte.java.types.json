@@ -1,0 +1,21 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"28b9be555fba34d5",
+"files":["TypeMismatch_char_constant_out_of_range_for_byte.java"],
+"records":[
+["6:30-33","e",":char"],
+["6:30-33","x",":char"],
+["9:21-25","e",":error"],
+["9:21-25","x","java.lang.Byte"],
+["11:25-26","e",":error"],
+["11:25-26","x","java.lang.Byte"],
+["13:21-24","e",":error"],
+["13:21-24","x","java.lang.Short"]
+],
+"known_differences":[
+["9:21-25","e",[":error"],[":char"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["11:25-26","e",[":error"],[":char"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["13:21-24","e",[":error"],[":char"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."]
+]
+}

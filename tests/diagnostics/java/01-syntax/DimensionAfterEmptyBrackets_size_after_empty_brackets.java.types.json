@@ -1,0 +1,16 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"2f1d445ae34025e4",
+"files":["DimensionAfterEmptyBrackets_size_after_empty_brackets.java"],
+"records":[
+["3:20-30","e",":error"],
+["3:20-30","x",":int[][]"]
+],
+"known_differences":[
+["3:20-30","e",[":error"],[],3778,"The pinned javac lexical/syntax recovery attributes a different recovered subtree or error type; Vlie retains its recovered HIR and associated best-effort value type."],
+["3:20-30","x",[":int[][]"],[],3780,"The same attributed type occurs at a neighboring overlapping source range; javac and Vlie associate its written expression with different boundaries."],
+["3:20-32","e",[],[":int[]"],3778,"The pinned javac lexical/syntax recovery attributes a different recovered subtree or error type; Vlie retains its recovered HIR and associated best-effort value type."],
+["3:20-32","x",[],[":int[][]"],3780,"The same attributed type occurs at a neighboring overlapping source range; javac and Vlie associate its written expression with different boundaries."]
+]
+}

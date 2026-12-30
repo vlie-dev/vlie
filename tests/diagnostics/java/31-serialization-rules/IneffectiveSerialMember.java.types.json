@@ -1,0 +1,23 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"6859acf0b4ff3543",
+"files":["IneffectiveSerialMember.java"],
+"records":[
+["10:50-52","e",":long"],
+["10:50-52","x",":long"],
+["14:44-48","e","Kind"],
+["14:44-48","x","java.lang.Object"],
+["16:71-73","e","java.io.ObjectStreamField[]"],
+["16:71-73","x","java.io.ObjectStreamField[]"],
+["22:71-73","e","java.io.ObjectStreamField[]"],
+["22:71-73","x","java.io.ObjectStreamField[]"],
+["26:50-52","e",":long"],
+["26:50-52","x",":long"],
+["32:71-73","e","java.io.ObjectStreamField[]"],
+["32:71-73","x","java.io.ObjectStreamField[]"]
+],
+"known_differences":[
+["9:5-6","e",[],["Kind"],3801,"Vlie’s enum initializer lowers an implicit synthetic creation at the constant name; javac has no written expression there or associates the actual creation elsewhere."]
+]
+}

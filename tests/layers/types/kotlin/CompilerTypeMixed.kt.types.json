@@ -1,0 +1,12 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1","kotlinc":"2.5.0"},
+"source_hash":"e4dc50cf10c4c4b7",
+"files":["JavaPart.java","KotlinPart.kt"],
+"records":[
+[0,"2:24-25","e",":int"],
+[0,"2:24-25","x",":int"],
+[1,"1:5-8","d","kotlin.Int!"],
+[1,"1:13-14","e","kotlin.Int!"]
+]
+}

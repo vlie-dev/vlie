@@ -1,0 +1,14 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"ba27c8f89fb7c0d9",
+"files":["ExpectedDigit_exponent_only_underscores.kt"],
+"records":[
+["3:5-6","d",":error"],
+["3:9-13","e",":error"]
+],
+"known_differences":[
+["3:5-6","d",[":error"],["kotlin.Double!"],3788,"The compiler and Vlie recover malformed source with different attributed error/value nodes or source ranges; align recovery attribution at the written construct."],
+["3:9-13","e",[":error"],["kotlin.Double!"],3788,"The compiler and Vlie recover malformed source with different attributed error/value nodes or source ranges; align recovery attribution at the written construct."]
+]
+}

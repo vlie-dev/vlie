@@ -1,0 +1,15 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"27dd5f648d59690c",
+"files":["UnterminatedInterpolation_nested_expression.kt"],
+"records":[
+["4:5-6","d","kotlin.String!"],
+["4:9-39","e","kotlin.String!"],
+["4:12-37","e","kotlin.String!"],
+["4:16-20","e","kotlin.Boolean!"],
+["4:22-28","e","kotlin.String!"],
+["4:25-26","e","kotlin.Int!"],
+["4:34-37","e","kotlin.String!"]
+]
+}

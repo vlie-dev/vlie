@@ -1,0 +1,11 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"c7d67dbad0807afd",
+"files":["NonStaticReferenceFromStaticContext_type_variable_in_inner_body_class_signature_negative.java"],
+"records":[
+["19:28-22:10","e","a(java.lang.Object)"],
+["19:28-22:10","s","f(;;:void)"],
+["19:28-22:10","x","java.lang.Object"]
+]
+}

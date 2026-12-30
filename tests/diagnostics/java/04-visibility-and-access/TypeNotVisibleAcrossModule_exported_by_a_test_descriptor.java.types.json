@@ -1,0 +1,22 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"7637e89fe6a2b97c",
+"files":["a/a/api/Api.java","a/a/internal/Hidden.java","b/b/Use.java"],
+"records":[
+[0,"5:16-20","e",":bottom?"],
+[0,"5:16-20","x","a.internal.Hidden"],
+[1,"5:16-17","e",":int"],
+[1,"5:16-17","x",":int"],
+[2,"7:16-25","e","a.api.Api"],
+[2,"7:16-25","s","f(;;:void)"],
+[2,"7:16-34","e","a.internal.Hidden"],
+[2,"7:16-34","s","f(;;a.internal.Hidden)"],
+[2,"7:16-41","e",":int"],
+[2,"7:16-41","s","f(;;:int)"],
+[2,"7:16-41","x",":int"]
+],
+"known_differences":[
+[2,"7:16-25","s",["f(;;:void)"],[],3773,"The selected constructor signature is not published at the same written invocation site; default, delegated, qualified and anonymous constructors use special selection paths."]
+]
+}

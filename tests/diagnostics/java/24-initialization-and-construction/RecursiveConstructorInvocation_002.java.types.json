@@ -1,0 +1,10 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"01d14dfe2c003cb4",
+"files":["RecursiveConstructorInvocation_002.java"],
+"records":[
+["2:17-23","e",":void"],
+["2:17-23","s","f(;;:void)"]
+]
+}

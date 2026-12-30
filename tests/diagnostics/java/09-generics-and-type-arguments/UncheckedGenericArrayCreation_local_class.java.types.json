@@ -1,0 +1,21 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"c658d08655a33d78",
+"files":["UncheckedGenericArrayCreation_local_class.java"],
+"records":[
+["9:31-42","e","java.lang.String"],
+["9:31-42","x","java.lang.String"],
+["13:17-27","e",":void"],
+["13:17-27","s","f(;java.util.List<java.lang.String>[];:void)"],
+["13:22-23","e","java.util.List<java.lang.String>"],
+["13:22-23","x","java.util.List<java.lang.String>"],
+["13:25-26","e","java.util.List<java.lang.String>"],
+["13:25-26","x","java.util.List<java.lang.String>"],
+["15:17-23","e",":void"],
+["15:17-23","s","f(;java.util.List<java.lang.String>[];:void)"]
+],
+"known_differences":[
+["9:31-42","x",["java.lang.String"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."]
+]
+}

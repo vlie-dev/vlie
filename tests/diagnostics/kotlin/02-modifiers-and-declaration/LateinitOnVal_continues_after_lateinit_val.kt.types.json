@@ -1,0 +1,10 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"b38a2271d25a9b0c",
+"files":["LateinitOnVal_continues_after_lateinit_val.kt"],
+"records":[
+["4:19-20","e","kotlin.Int!"],
+["4:19-20","x","kotlin.Int!"]
+]
+}

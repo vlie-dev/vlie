@@ -1,0 +1,27 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"11fa217d1288ad58",
+"files":["NonLocalContinueInNonInlineLambda_binary_non_inline.kt"],
+"records":[
+["5:5-6","d","kotlin.Unit!"],
+["5:19-10:2","e","kotlin.Unit!"],
+["6:12-13","e","kotlin.Boolean!"],
+["6:15-9:6","e","java.lang.Thread!"],
+["7:9-26","e","kotlin.Lazy<:bottom>!"],
+["7:9-26","t","t(:bottom)"],
+["7:9-26","s","f(;f(;;:bottom)!;kotlin.Lazy<:bottom>!)"],
+["7:14-26","e","f(;;:bottom)!"],
+["7:14-26","x","f(;;:bottom)!"],
+["7:16-24","e",":bottom"],
+["8:9-28","e","java.lang.Thread!"],
+["8:9-28","s","f(;x(java.lang.Runnable!,java.lang.Runnable?);java.lang.Thread!)"],
+["8:16-28","e","f(;;kotlin.Unit!)!"],
+["8:18-26","e","kotlin.Unit!"],
+["8:18-26","e",":bottom"]
+],
+"known_differences":[
+["8:16-28","e",["f(;;kotlin.Unit!)!"],["x(java.lang.Runnable!,java.lang.Runnable?)"],3782,"The published platform bounds, nested projections or Kotlin/Java mapped type differ from FIR; preserve the actual flexible lower and upper bounds through member substitution and contextual conversion."],
+["8:16-28","x",[],["x(java.lang.Runnable!,java.lang.Runnable?)"],3782,"The published platform bounds, nested projections or Kotlin/Java mapped type differ from FIR; preserve the actual flexible lower and upper bounds through member substitution and contextual conversion."]
+]
+}

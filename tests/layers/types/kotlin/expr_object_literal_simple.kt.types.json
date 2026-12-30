@@ -1,0 +1,12 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"f82c1ee7a25a5f84",
+"files":["expr_object_literal_simple.kt"],
+"records":[
+["1:5-6","d","kotlin.Unit!"],
+["1:9-3:2","e","kotlin.Unit!"],
+["2:9-10","d","a(kotlin.Any!)!"],
+["2:13-22","e","a(kotlin.Any!)!"]
+]
+}

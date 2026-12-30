@@ -1,0 +1,41 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"dac50c96c2214856",
+"files":["RedundantCast_erased_unchecked_invocation_negative.java"],
+"records":[
+["9:19-44","e","java.lang.String[]"],
+["9:19-44","x","java.lang.String[]"],
+["9:20-30","e","java.lang.String"],
+["9:20-30","x","java.lang.String"],
+["9:32-43","e","java.lang.String"],
+["9:32-43","x","java.lang.String"],
+["14:16-50","e","'T"],
+["14:16-50","x","'T"],
+["14:20-50","e","java.lang.Enum"],
+["14:20-50","t","t('T)"],
+["14:20-50","s","f(;java.lang.Class<'T>,java.lang.String;java.lang.Enum)"],
+["14:33-37","e","Converter<'T>"],
+["14:33-46","e","java.lang.Class<'T>"],
+["14:33-46","x","java.lang.Class<'T>"],
+["14:48-49","e","java.lang.String"],
+["14:48-49","x","java.lang.String"],
+["18:16-38","e","'U"],
+["18:16-38","x","'U"],
+["18:20-38","e","java.lang.Enum"],
+["18:20-38","t","t('U)"],
+["18:20-38","s","f(;java.lang.Class<'U>,java.lang.String;java.lang.Enum)"],
+["18:33-34","e","java.lang.Class<'U>"],
+["18:33-34","x","java.lang.Class<'U>"],
+["18:36-37","e","java.lang.String"],
+["18:36-37","x","java.lang.String"]
+],
+"known_differences":[
+["9:19-44","e",["java.lang.String[]"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
+["9:19-44","x",["java.lang.String[]"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
+["9:20-30","x",["java.lang.String"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
+["9:32-43","x",["java.lang.String"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
+["14:20-50","s",["f(;java.lang.Class<'T>,java.lang.String;java.lang.Enum)"],["f(;java.lang.Class<'T>,java.lang.String;'T)"],3777,"Capture conversion, wildcard projection or generic substitution leaves a different attributed structural type or retained solved type-argument vector."],
+["18:20-38","s",["f(;java.lang.Class<'U>,java.lang.String;java.lang.Enum)"],["f(;java.lang.Class<'U>,java.lang.String;'U)"],3777,"Capture conversion, wildcard projection or generic substitution leaves a different attributed structural type or retained solved type-argument vector."]
+]
+}

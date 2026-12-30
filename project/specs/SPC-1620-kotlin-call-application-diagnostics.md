@@ -225,21 +225,32 @@ moving a trailing lambda inside parentheses, or restructuring
   applicability reports `K11003` for incompatible value arguments.
   Invocation inference checks the written type arguments against their
   declared bounds. Candidates rejected by argument mapping do not affect
-  that decision. Generic candidates with platform type parameter
-  occurrences use flexible bounds (SPC-0570), so a nullable fallback
-  does not make an otherwise compatible Java overload inapplicable.
-  Receiver type arguments substituted into unannotated Java member
-  parameter occurrences retain the flexible bounds (SPC-0510), including
-  nested invariant arguments. Where the substituted occurrence is
-  flexible, both nullable and non-null forms of the matching type can
-  satisfy it. Java members that override a Kotlin member or carry
-  predefined JDK qualifiers use their enhanced signature before receiver
-  substitution. Inherited qualifiers follow the overriding owner's
-  supertype arguments and are merged across declarations (SPC-0530). For
-  a single mapped recovery candidate, a null literal rejected by a
-  non-null effective parameter or vararg element is diagnosed as
-  `K12002` (`NULL_FOR_NONNULL_TYPE`) at the literal (SPC-1630).
-  (REQ-6103)
+  that decision. After explicit receiver fixation in a builder body, a
+  later argument incompatible with the fixed parameter is rejected by
+  ordinary applicability (SPC-0560). Generic candidates with platform
+  type parameter occurrences use flexible bounds (SPC-0570), so a
+  nullable fallback does not make an otherwise compatible Java overload
+  inapplicable. Receiver type arguments substituted into unannotated
+  Java member parameter occurrences retain the flexible bounds
+  (SPC-0510), including nested invariant arguments. Where the
+  substituted occurrence is flexible, both nullable and non-null forms
+  of the matching type can satisfy it. Java members that override a
+  Kotlin member or carry predefined JDK qualifiers use their enhanced
+  signature before receiver substitution. Inherited qualifiers follow
+  the overriding owner's supertype arguments and are merged across
+  declarations (SPC-0530). For a single mapped recovery candidate, a
+  null literal rejected by a non-null effective parameter or vararg
+  element is diagnosed as `K12002` (`NULL_FOR_NONNULL_TYPE`) at the
+  literal (SPC-1630). (REQ-6103)
+- A selected value argument in a builder body may contribute an upper
+  bound while its type is open. If completion settles that variable from
+  incompatible lower bounds, replay its deferred assignability check and
+  report `K11003` at the argument's owning call.
+- If an ordinary candidate's proper argument constraint contradicts the
+  body's existing consistent component, the candidate is inapplicable.
+  Recovery reports `K11003` at that call and leaves its new argument
+  bounds out of the body's component. An unresolved formal's placeholder
+  nullability does not establish a separate nullability diagnostic.
 - The applicability diagnostic covers the call. Several incompatible
   arguments to one candidate, including multiple `vararg` elements,
   produce one `K11003` at that call.
@@ -488,6 +499,9 @@ coverage (`REQ-9433`).
 | `K11002` | `reflective-vararg-invocation-on-smart-cast-receiver`         | fires      | A reflective invocation omits its required instance argument. Calls on a smart-cast reflective method receiver with the instance and spread or ordinary vararg arguments succeed. |
 | `K11002` | `inherited-javaexec-main-class-setter`                        | near-miss  | A Java generic property inherited through a task superclass accepts its value setter overload.                                                                                    |
 | `K11003` | -                                                             | gate       | The rule has no language-level gate in the supported Kotlin versions.                                                                                                             |
+| `K11003` | `alias-carries-condition`                                     | fires      | A condition on a typed mutable copy or unstable alias does not narrow the argument to the required type.                                                                          |
+| `K11003` | `alias-in-closure`                                            | fires      | An alias whose identity can change at a closure read does not establish the smart cast required by a call.                                                                        |
+| `K11003` | `alias-written-by-closure`                                    | fires      | The guarded alias remains nullable because a capturing assignment can change its identity.                                                                                        |
 | `K11003` | `argument-type-mismatch`                                      | fires      | Argument Type Mismatch.                                                                                                                                                           |
 | `K11003` | `builtins-are-java-serializable`                              | fires      | Builtins Are Java Serializable.                                                                                                                                                   |
 | `K11003` | `byte-literal-out-of-range`                                   | fires      | an integer literal out of `Byte` range passed to a `Byte` parameter                                                                                                               |
@@ -596,6 +610,7 @@ coverage (`REQ-9433`).
 | `K11003` | `generic-call-overloaded-bound-callable-ref`                  | near-miss  | An overloaded bound or `object` callable reference resolves cleanly against a generic call's solved input                                                                         |
 | `K11003` | `assignment-plugin-argument`                                  | fires      | an `=` that the assignment plugin turns into a call of a member `assign` with an argument that doesn't fit                                                                        |
 | `K11003` | `alternative-type-join`                                       | near-miss  | alternative `is` checks join to a common type the parameter accepts                                                                                                               |
+| `K11003` | `object-init-write`                                           | fires      | An anonymous object writes a nullable captured value, or fails to prove it non-null on every creation path, before a call requiring a non-null argument.                          |
 | `K11003` | `captured-value-in-nested-class`                              | near-miss  | an object or local class reads a captured stable value with its outer smart cast                                                                                                  |
 | `K11003` | `classpath-getter-contract`                                   | near-miss  | the contract of a class-file property getter narrows an argument                                                                                                                  |
 | `K11003` | `extension-getter-contract-else`                              | fires      | the contract of an extension property's getter narrows nothing in the other branch                                                                                                |
@@ -621,10 +636,22 @@ coverage (`REQ-9433`).
 | `K11003` | `nullable-let-member-extension-argument`                      | fires      | Passing a nullable property outside its guarded scope fails the receiver extension taking a non-null parameter.                                                                   |
 | `K11003` | `binary-descriptor-extension-smart-cast`                      | fires      | An uncast extension receiver does not satisfy a substituted binary descriptor parameter. A branch that narrows the receiver to the parameter type accepts the call.               |
 | `K11003` | `local-extension-phase-dispatch`                              | fires      | An uncast phase value cannot select a registration overload. The smart-cast receiver of a local extension inside nested lambdas reaches the overload for its selected phase.      |
+| `K11003` | `local-class-receiver-write`                                  | fires      | Reassigning the receiver of a local-class property invalidates its guarded non-null type.                                                                                         |
+| `K11003` | `null-only-argument`                                          | fires      | A null-only value cannot satisfy a non-null parameter unless a further non-null guard makes the value bottom.                                                                     |
 | `K11003` | `forkhandles-fold`                                            | near-miss  | A generic fold of a covariant result type accepts a callable reference and a lambda appending to the smart-cast successful value.                                                 |
 | `K11003` | `generic-java-callable-map-result`                            | near-miss  | A Java generic Callable built from a Kotlin callback preserves its result type through a mapped Future read.                                                                      |
 | `K11003` | `nullable-takeif-list-concatenation`                          | near-miss  | A nullable takeIf result passed to listOfNotNull and mapped non-null elements give compatible list concatenation.                                                                 |
+| `K11003` | `pcla-value-parameter-receiver-fixed`                         | fires      | A later call passes an incompatible argument after the builder variable is fixed by an operator receiver.                                                                         |
+| `K11003` | `pcla-nested-callback-input-fixed`                            | fires      | A later incompatible argument follows fixation of an enclosing builder variable during nested callback input attribution.                                                         |
+| `K11003` | `pcla-nested-collection-argument`                             | fires      | A nested collection callback fixes the receiver input, and the independently inferred incompatible collection result is rejected.                                                 |
+| `K11003` | `pcla-labeled-outer-receiver`                                 | fires      | A nested builder passes a value from the explicitly labeled outer receiver to an incompatible parameter.                                                                          |
+| `K11003` | `pcla-operator-receiver-fixed`                                | fires      | A later incompatible argument follows fixation through indexing, invoke or compound assignment.                                                                                   |
+| `K11003` | `pcla-value-parameter-receiver-compatible`                    | near-miss  | The later argument is compatible with the fixed type.                                                                                                                             |
 | `K11003` | `untrusted-equals`                                            | fires      | Equality with a left operand whose `equals` a class can replace gives no smart cast.                                                                                              |
+| `K11003` | `fun-interface-without-function-supertype`                    | fires      | A value of a functional interface without a function supertype cannot convert to a suspend SAM.                                                                                   |
+| `K11003` | `inherited-function-parameter-mismatch`                       | fires      | An inherited function value with an incompatible parameter cannot convert to a suspend SAM.                                                                                       |
+| `K11003` | `inherited-function-value-to-suspend-sam`                     | near-miss  | Compatible function values, including those inheriting a function type, convert to a suspend SAM.                                                                                 |
+| `K11003` | `shared-callable-input-with-revisable-result`                 | near-miss  | Overloaded references with a shared input type jointly widen an initially open generic result type.                                                                               |
 | `K11004` | -                                                             | gate       | The rule has no language-level gate in the supported Kotlin versions.                                                                                                             |
 | `K11004` | `constructor-unknown-named-arg`                               | unknown    | a constructor call with a named argument matching no parameter                                                                                                                    |
 | `K11004` | `known-named-argument`                                        | near-miss  | Known Named Argument.                                                                                                                                                             |

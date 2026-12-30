@@ -1,0 +1,14 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"c4d58a1f856c751f",
+"files":["InferMethodRef.java"],
+"records":[
+["11:16-20","e","java.lang.String"],
+["11:16-20","x","java.lang.String"],
+["15:21-25","e","test.MethodRef"],
+["15:21-32","e","test.Greeter"],
+["15:21-32","s","f(;java.lang.String;java.lang.String)"],
+["15:21-32","x","test.Greeter"]
+]
+}

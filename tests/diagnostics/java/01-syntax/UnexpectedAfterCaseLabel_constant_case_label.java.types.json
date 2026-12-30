@@ -1,0 +1,11 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"4aad07ccca87aa0a",
+"files":["UnexpectedAfterCaseLabel_constant_case_label.java"],
+"records":[
+["4:37-40","e",":int"],
+["4:38-39","e",":int"],
+["4:48-49","e",":int"]
+]
+}

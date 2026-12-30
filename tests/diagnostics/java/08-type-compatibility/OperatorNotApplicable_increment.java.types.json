@@ -1,0 +1,16 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"db816722f792cb0d",
+"files":["OperatorNotApplicable_increment.java"],
+"records":[
+["4:9-10","e",":boolean"],
+["4:9-12","e",":error"],
+["6:9-12","e",":error"],
+["6:11-12","e",":boolean"]
+],
+"known_differences":[
+["4:9-12","e",[":error"],[":boolean"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["6:9-12","e",[":error"],[":boolean"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."]
+]
+}

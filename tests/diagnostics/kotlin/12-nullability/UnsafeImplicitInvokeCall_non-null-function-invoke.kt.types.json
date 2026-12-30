@@ -1,0 +1,11 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"ed5c777ff13f98cd",
+"files":["UnsafeImplicitInvokeCall_non-null-function-invoke.kt"],
+"records":[
+["4:30-33","e","kotlin.Int!"],
+["4:30-33","s","f(;;kotlin.Int!)"],
+["4:30-33","x","kotlin.Int!"]
+]
+}

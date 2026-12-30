@@ -1121,6 +1121,10 @@ fn record_invocation<'db>(
             member: (owner, member_index),
             vararg_element,
             method_type_params,
+            signature_parameters: ctx
+                .record_lowering_facts
+                .then(|| sig.params.clone().into_boxed_slice()),
+            signature_result: ctx.record_lowering_facts.then(|| sig.result.probe()),
             unchecked_args,
             unchecked_bound,
         },
@@ -2145,6 +2149,42 @@ pub(super) fn explicit_type_args_at<'db>(
         written_type_args(ctx, expr_id),
         ctx.expr_position(expr_id),
     )
+}
+
+/// A Kotlin `_` at an invocation's type argument position leaves that
+/// parameter for inference. Its resolved `Error` is not a written witness.
+pub(super) fn inferred_type_witness(ty: &vlie_def::TypeRef) -> bool {
+    matches!(ty.unannotated(), vlie_def::TypeRef::Named { qualifier, name, type_args, .. }
+        if qualifier.is_empty() && name.as_str() == "_" && type_args.is_empty())
+}
+
+/// A partial explicit instantiation substitutes only the arguments actually
+/// written. The remaining arguments retain the candidate's own variables.
+pub(super) fn kotlin_witness_substitution<'db>(
+    ctx: &InferenceContext<'db>,
+    call: ExprId<'db>,
+    own: &OwnTypeParams<'db>,
+    witnesses: &[Type<'db>],
+) -> Vec<Type<'db>> {
+    let written = written_type_args(ctx, call);
+    witnesses
+        .iter()
+        .enumerate()
+        .map(|(i, &ty)| {
+            if written.get(i).is_some_and(inferred_type_witness) {
+                Type::new(
+                    ctx.db,
+                    TypeKind::TypeParam {
+                        owner: own.owner,
+                        index: i as u16,
+                    },
+                    Nullability::NotNull,
+                )
+            } else {
+                ty
+            }
+        })
+        .collect()
 }
 
 /// The types of a call's explicit type arguments, `C.<String>m(...)` or

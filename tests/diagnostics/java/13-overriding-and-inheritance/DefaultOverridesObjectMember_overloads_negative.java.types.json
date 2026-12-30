@@ -1,0 +1,12 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"9d9f1a2ede781d95",
+"files":["DefaultOverridesObjectMember_overloads_negative.java"],
+"records":[
+["5:50-57","e","java.lang.String"],
+["5:50-57","x","java.lang.String"],
+["6:50-55","e",":boolean"],
+["6:50-55","x",":boolean"]
+]
+}

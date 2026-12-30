@@ -1,0 +1,20 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"b3be80a0ef1bd3b5",
+"files":["AnonymousFunNoBody.kt"],
+"records":[
+["1:5-8","d","f(;;kotlin.Unit!)!"],
+["1:19-25","e","f(;;kotlin.Unit!)!"],
+["3:5-10","d","kotlin.Unit!"],
+["3:13-5:2","e","f(;;kotlin.Unit!)!"],
+["4:5-16","e","f(;;kotlin.Unit!)!"],
+["4:5-16","s","f(;kotlin.Any!;f(;;kotlin.Unit!)!)"],
+["4:9-15","e","f(;;kotlin.Unit!)!"],
+["4:9-15","x","kotlin.Any!"]
+],
+"known_differences":[
+["1:19-25","e",["f(;;kotlin.Unit!)!"],["kotlin.Unit!","f(;;kotlin.Unit!)!"],3796,"The tools retain distinct sets of contextual/when-source observations at this range; preserve each genuine attributed value and its role."],
+["4:9-15","e",["f(;;kotlin.Unit!)!"],["kotlin.Unit!","f(;;kotlin.Unit!)!"],3796,"The tools retain distinct sets of contextual/when-source observations at this range; preserve each genuine attributed value and its role."]
+]
+}

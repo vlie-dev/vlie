@@ -1,0 +1,20 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1","kotlinc":"2.4.21"},
+"source_hash":"99bfb00d2b49af21",
+"files":["j/Circle.java","k/Use.kt"],
+"records":[
+[0,"4:35-38","e",":double"],
+[0,"4:35-38","x",":double"],
+[1,"5:5-8","d","kotlin.Unit!"],
+[1,"5:11-7:2","e","kotlin.Unit!"],
+[1,"6:5-24","e","kotlin.Unit!"],
+[1,"6:5-24","s","f(;x(j.Shape!,j.Shape?);kotlin.Unit!)"],
+[1,"6:17-24","e","f(;;kotlin.Double!)!"],
+[1,"6:19-22","e","kotlin.Double!"]
+],
+"known_differences":[
+[1,"6:17-24","e",["f(;;kotlin.Double!)!"],["x(j.Shape!,j.Shape?)"],3782,"The published platform bounds, nested projections or Kotlin/Java mapped type differ from FIR; preserve the actual flexible lower and upper bounds through member substitution and contextual conversion."],
+[1,"6:17-24","x",[],["x(j.Shape!,j.Shape?)"],3782,"The published platform bounds, nested projections or Kotlin/Java mapped type differ from FIR; preserve the actual flexible lower and upper bounds through member substitution and contextual conversion."]
+]
+}

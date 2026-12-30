@@ -1,0 +1,10 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"8c297aee727baeac",
+"files":["AbstractPropertyInNonAbstractClass_continues_after_abstract.kt"],
+"records":[
+["4:19-20","e","kotlin.Int!"],
+["4:19-20","x","kotlin.Int!"]
+]
+}

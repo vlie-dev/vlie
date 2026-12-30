@@ -1,0 +1,12 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"f9188d6bccefedd1",
+"files":["NoCompanionObject_classifier_builtin_as_value.kt"],
+"records":[
+["4:14-6:2","e",":bottom"],
+["5:5-18","e",":bottom"],
+["5:12-18","e","kotlin.String.Companion!"],
+["5:12-18","x","kotlin.Any!"]
+]
+}

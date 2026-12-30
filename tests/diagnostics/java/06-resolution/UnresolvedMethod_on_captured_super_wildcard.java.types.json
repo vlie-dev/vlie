@@ -1,0 +1,25 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"97063c0c2e66298c",
+"files":["UnresolvedMethod_on_captured_super_wildcard.java"],
+"records":[
+["6:44-45","e","java.util.List<'X>"],
+["6:44-52","e","'X"],
+["6:44-52","s","f(;:int;'X)"],
+["6:44-52","x","'X"],
+["6:50-51","e",":int"],
+["6:50-51","x",":int"],
+["9:16-24","e","c(java.lang.Integer,java.lang.Object)"],
+["9:16-24","t","t(c(java.lang.Integer,java.lang.Object))"],
+["9:16-24","s","f(;java.util.List<c(java.lang.Integer,java.lang.Object)>;c(java.lang.Integer,java.lang.Object))"],
+["9:16-33","e",":error"],
+["9:16-35","e",":error"],
+["9:16-35","x",":int"],
+["9:22-23","e","java.util.List<c(java.lang.Integer,java.lang.Object)>"],
+["9:22-23","x","java.util.List<c(java.lang.Integer,java.lang.Object)>"]
+],
+"known_differences":[
+["9:16-33","e",[":error"],[],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."]
+]
+}

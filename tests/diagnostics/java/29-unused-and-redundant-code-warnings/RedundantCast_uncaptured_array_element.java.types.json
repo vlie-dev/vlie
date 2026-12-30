@@ -1,0 +1,20 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"96cea0131637cd61",
+"files":["RedundantCast_uncaptured_array_element.java"],
+"records":[
+["10:24-42","e","java.util.List<c(,java.lang.Object)>"],
+["10:24-42","x","java.lang.Object"],
+["10:34-39","e","java.util.List<*>[]"],
+["10:34-42","e","java.util.List<*>"],
+["10:40-41","e",":int"],
+["10:40-41","x",":int"],
+["12:16-30","e","java.util.List<c(,java.lang.Object)>"],
+["12:16-30","x","java.lang.Object"],
+["12:26-30","e","java.util.List<c(,java.lang.Object)>"]
+],
+"known_differences":[
+["10:40-41","x",[":int"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."]
+]
+}

@@ -1,0 +1,15 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"8f23dbfac2acd1eb",
+"files":["HashOfHashCode_off_by_default_negative.java"],
+"records":[
+["8:16-46","e",":int"],
+["8:16-46","s","f(;java.lang.Object[];:int)"],
+["8:16-46","x",":int"],
+["8:29-34","e","java.lang.Object"],
+["8:29-45","e",":int"],
+["8:29-45","s","f(;;:int)"],
+["8:29-45","x","java.lang.Object"]
+]
+}

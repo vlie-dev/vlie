@@ -1,0 +1,19 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"e08e541582876da8",
+"files":["AnnotationValueNotClassLiteral.java"],
+"records":[
+["4:34-46","e","java.lang.Class<java.lang.Object>"],
+["4:34-46","x","java.lang.Class<*>"],
+["5:11-15","e","java.lang.Class<c(,java.lang.Object)>"],
+["5:11-15","x","java.lang.Class<*>"],
+["8:11-25","e","java.lang.Class<Holder>"],
+["8:11-25","x","java.lang.Class<*>"],
+["8:12-24","e","java.lang.Class<Holder>"]
+],
+"known_differences":[
+["5:11-15","x",["java.lang.Class<*>"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
+["8:11-25","x",["java.lang.Class<*>"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."]
+]
+}

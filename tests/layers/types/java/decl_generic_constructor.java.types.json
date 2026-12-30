@@ -1,0 +1,16 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"0d40d3fa3efb6d98",
+"files":["decl_generic_constructor.java"],
+"records":[
+["3:9-24","e",":void"],
+["3:9-24","s","f(;;:void)"],
+["6:9-23","e",":void"],
+["6:9-23","t","t(java.lang.String)"],
+["6:9-23","s","f(;;:void)"]
+],
+"known_differences":[
+["6:9-23","t",["t(java.lang.String)"],["t(java.lang.Object)"],3777,"Capture conversion, wildcard projection or generic substitution leaves a different attributed structural type or retained solved type-argument vector."]
+]
+}

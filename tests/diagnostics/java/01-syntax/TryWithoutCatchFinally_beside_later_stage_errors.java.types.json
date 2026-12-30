@@ -1,0 +1,13 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"644312a32958731e",
+"files":["TryWithoutCatchFinally_beside_later_stage_errors.java"],
+"records":[
+["8:22-26","e",":error"],
+["8:22-26","x",":int"]
+],
+"known_differences":[
+["8:22-26","e",[":error"],[":boolean"],3778,"The pinned javac lexical/syntax recovery attributes a different recovered subtree or error type; Vlie retains its recovered HIR and associated best-effort value type."]
+]
+}

@@ -1,0 +1,26 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"665568e7079149c6",
+"files":["VarargsArgumentMismatch_distinct_captures.java"],
+"records":[
+["7:23-34","e","java.lang.String"],
+["7:23-34","x","java.lang.String"],
+["13:9-13","e","Sink<*>"],
+["13:9-17","e",":error"],
+["13:9-30","e",":error"],
+["13:18-22","e","java.util.List<*>"],
+["13:18-29","e","c(,java.lang.Object)"],
+["13:18-29","s","f(;:int;c(,java.lang.Object))"],
+["13:27-28","e",":int"],
+["13:27-28","x",":int"]
+],
+"known_differences":[
+["7:23-34","x",["java.lang.String"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
+["13:9-13","e",["Sink<*>"],["Sink<c(,java.lang.Object)>"],3777,"Capture conversion, wildcard projection or generic substitution leaves a different attributed structural type or retained solved type-argument vector."],
+["13:9-17","e",[":error"],[],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["13:9-30","e",[":error"],[":void"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["13:18-22","e",["java.util.List<*>"],["java.util.List<c(,java.lang.Object)>"],3777,"Capture conversion, wildcard projection or generic substitution leaves a different attributed structural type or retained solved type-argument vector."],
+["13:18-29","x",[],["c(,java.lang.Object)"],3776,"Vlie retains a contextual or compatibility target at this written expression that has no corresponding javac target observation; the extraction of actual parent attribution and conversion checks differs."]
+]
+}

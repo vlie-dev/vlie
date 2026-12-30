@@ -1,0 +1,14 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"613ce4638a5c1617",
+"files":["ExceptionNeverThrownInTry_jdk.java"],
+"records":[
+["2:42-43","e","java.lang.String"],
+["2:42-52","e",":int"],
+["2:42-52","s","f(;;:int)"],
+["2:42-52","x",":int"],
+["2:95-96","e",":int"],
+["2:95-96","x",":int"]
+]
+}

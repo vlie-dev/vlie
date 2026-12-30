@@ -1,0 +1,10 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"026f049372c4fdee",
+"files":["LexerInvalidHexDigits_one_hex_digit.java"],
+"records":[
+["2:22-27","e","java.lang.String"],
+["2:22-27","x","java.lang.String"]
+]
+}

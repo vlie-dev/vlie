@@ -1,0 +1,12 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"7039d92aeea8c883",
+"files":["RecursionInInline_inline-self-recursion.kt"],
+"records":[
+["3:12-13","d","kotlin.Unit!"],
+["3:16-6:2","e","kotlin.Unit!"],
+["4:5-8","e","kotlin.Unit!"],
+["4:5-8","s","f(;;kotlin.Unit!)"]
+]
+}

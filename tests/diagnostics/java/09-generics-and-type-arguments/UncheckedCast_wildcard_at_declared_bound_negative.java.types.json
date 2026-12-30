@@ -1,0 +1,17 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"cbafd35f13ffa76f",
+"files":["UncheckedCast_wildcard_at_declared_bound_negative.java"],
+"records":[
+["13:16-48","e","NodeList<c(,Node)>"],
+["13:16-48","x","NodeList<+Node>"],
+["13:43-48","e","java.lang.Object"],
+["17:16-50","e","NodeList<c(,Node)>"],
+["17:16-50","x","NodeList<+java.lang.Object>"],
+["17:45-50","e","java.lang.Object"],
+["21:16-49","e","Numbers<c(,i(java.lang.Comparable<:ref>,java.lang.Number))>"],
+["21:16-49","x","Numbers<+java.lang.Number>"],
+["21:44-49","e","java.lang.Object"]
+]
+}

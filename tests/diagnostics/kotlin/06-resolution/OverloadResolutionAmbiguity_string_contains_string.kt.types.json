@@ -1,0 +1,14 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"52ba9a3c48bbedb5",
+"files":["OverloadResolutionAmbiguity_string_contains_string.kt"],
+"records":[
+["4:33-36","e","kotlin.String!"],
+["4:33-50","e","kotlin.Boolean!"],
+["4:33-50","s","f(kotlin.CharSequence!;kotlin.CharSequence!,kotlin.Boolean!;kotlin.Boolean!)"],
+["4:33-50","x","kotlin.Boolean!"],
+["4:46-49","e","kotlin.String!"],
+["4:46-49","x","kotlin.CharSequence!"]
+]
+}

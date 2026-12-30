@@ -1,3 +1,4 @@
+//! types: recorded
 class BinaryOps {
     int add(int a, int b) { return a + b; }
     boolean less(int a, int b) { return a < b; }

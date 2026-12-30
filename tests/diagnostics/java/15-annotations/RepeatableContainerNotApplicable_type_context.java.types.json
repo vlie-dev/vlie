@@ -1,0 +1,26 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"dab4eb8ef3372343",
+"files":["RepeatableContainerNotApplicable_type_context.java"],
+"records":[
+["6:9-51","e","java.lang.annotation.ElementType[]"],
+["6:9-51","x","java.lang.annotation.ElementType[]"],
+["6:10-30","e","java.lang.annotation.ElementType"],
+["6:10-30","x","java.lang.annotation.ElementType"],
+["6:32-50","e","java.lang.annotation.ElementType"],
+["6:32-50","x","java.lang.annotation.ElementType"],
+["7:13-23","e","java.lang.Class<Uses>"],
+["7:13-23","x","java.lang.Class<+java.lang.annotation.Annotation>"],
+["9:9-27","e","java.lang.annotation.ElementType"],
+["9:9-27","x","java.lang.annotation.ElementType"]
+],
+"known_differences":[
+["6:9-51","e",["java.lang.annotation.ElementType[]"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
+["6:9-51","x",["java.lang.annotation.ElementType[]"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
+["6:10-30","x",["java.lang.annotation.ElementType"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
+["6:32-50","x",["java.lang.annotation.ElementType"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
+["7:13-23","x",["java.lang.Class<+java.lang.annotation.Annotation>"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
+["9:9-27","x",["java.lang.annotation.ElementType"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."]
+]
+}

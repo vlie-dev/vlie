@@ -1,0 +1,42 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"46e210b0a9813696",
+"files":["UncheckedMethodInvocation_inferred_type_argument_meets_bound_unchecked.java"],
+"records":[
+["4:19-29","e","java.lang.String"],
+["4:19-29","x","java.lang.String"],
+["14:16-50","e","'T"],
+["14:16-50","x","'T"],
+["14:20-50","e","java.lang.Enum"],
+["14:20-50","t","t('T)"],
+["14:20-50","s","f(;java.lang.Class<'T>,java.lang.String;java.lang.Enum)"],
+["14:33-37","e","Converter<'T>"],
+["14:33-46","e","java.lang.Class<'T>"],
+["14:33-46","x","java.lang.Class<'T>"],
+["14:48-49","e","java.lang.String"],
+["14:48-49","x","java.lang.String"],
+["20:16-38","e","'U"],
+["20:16-38","x","'U"],
+["20:20-38","e","java.lang.Enum"],
+["20:20-38","t","t('U)"],
+["20:20-38","s","f(;java.lang.Class<'U>,java.lang.String;java.lang.Enum)"],
+["20:33-34","e","java.lang.Class<'U>"],
+["20:33-34","x","java.lang.Class<'U>"],
+["20:36-37","e","java.lang.String"],
+["20:36-37","x","java.lang.String"],
+["27:16-34","e","'E"],
+["27:16-34","t","t('E)"],
+["27:16-34","s","f(;java.lang.Class<'E>,java.lang.String;'E)"],
+["27:16-34","x","'E"],
+["27:29-30","e","java.lang.Class<'E>"],
+["27:29-30","x","java.lang.Class<'E>"],
+["27:32-33","e","java.lang.String"],
+["27:32-33","x","java.lang.String"]
+],
+"known_differences":[
+["4:19-29","x",["java.lang.String"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
+["14:20-50","s",["f(;java.lang.Class<'T>,java.lang.String;java.lang.Enum)"],["f(;java.lang.Class<'T>,java.lang.String;'T)"],3777,"Capture conversion, wildcard projection or generic substitution leaves a different attributed structural type or retained solved type-argument vector."],
+["20:20-38","s",["f(;java.lang.Class<'U>,java.lang.String;java.lang.Enum)"],["f(;java.lang.Class<'U>,java.lang.String;'U)"],3777,"Capture conversion, wildcard projection or generic substitution leaves a different attributed structural type or retained solved type-argument vector."]
+]
+}

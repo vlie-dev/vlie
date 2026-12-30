@@ -1,0 +1,16 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"43ecbb594aa7691c",
+"files":["ModifierNotAllowedInForParam_continues_after_modifier.kt"],
+"records":[
+["2:27-6:2","e",":bottom"],
+["3:18-19","d","kotlin.Int!"],
+["3:23-25","e","kotlin.collections.List<kotlin.Int!>!"],
+["3:27-29","e","kotlin.Unit!"],
+["5:5-19","e",":bottom"],
+["5:12-14","e","kotlin.collections.List<kotlin.Int!>!"],
+["5:12-19","e","kotlin.Int!"],
+["5:12-19","x","kotlin.Int!"]
+]
+}

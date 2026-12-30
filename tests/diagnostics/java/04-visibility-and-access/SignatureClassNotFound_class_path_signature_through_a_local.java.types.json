@@ -1,0 +1,27 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"34b18fceec7669da",
+"files":["app/use/Use.java","lib/api/Api.java"],
+"records":[
+[0,"7:13-14","d",":error"],
+[0,"7:17-33","e",":error"],
+[0,"7:17-33","s","f(;;:error)"],
+[0,"9:16-17","e",":error"],
+[0,"9:16-25","e",":error"],
+[0,"9:16-27","e",":error"],
+[0,"9:16-27","x",":long"],
+[1,"7:16-20","e",":bottom?"],
+[1,"7:16-20","x","sun.nio.ch.DirectBuffer"]
+],
+"known_differences":[
+[0,"7:13-14","d",[":error"],["sun.nio.ch.DirectBuffer"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+[0,"7:17-20","e",[],[":error"],3779,"Vlie retains an error-bearing recovery type or observation while javac’s attributed value or absence differs."],
+[0,"7:17-33","e",[":error"],["sun.nio.ch.DirectBuffer"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+[0,"7:17-33","s",["f(;;:error)"],["f(;;sun.nio.ch.DirectBuffer)"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+[0,"9:16-17","e",[":error"],["sun.nio.ch.DirectBuffer"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+[0,"9:16-25","e",[":error"],[],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+[0,"9:16-27","e",[":error"],[":long"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+[0,"9:16-27","s",[],["f(;;:long)"],3781,"The invocation-selection facts do not contain the attributed executable signature at this written call site."]
+]
+}

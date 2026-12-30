@@ -1,0 +1,30 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"c80cfb09b082bba4",
+"files":["UnresolvedTypeRef_reference_through_a_generic_type.kt"],
+"records":[
+["4:42-43","e","kotlin.Int!"],
+["4:42-43","x","kotlin.Int!"],
+["7:47-48","e","kotlin.Int!"],
+["7:47-48","x","kotlin.Int!"],
+["9:5-6","d","kotlin.reflect.KProperty1<Plain<kotlin.String!>!,kotlin.Int!>!"],
+["9:9-27","e","kotlin.reflect.KProperty1<Plain<kotlin.String!>!,kotlin.Int!>!"],
+["10:5-6","d","kotlin.reflect.KProperty1<Scope.Nested<kotlin.String!>!,kotlin.String!>!"],
+["10:9-34","e","kotlin.reflect.KProperty1<Scope.Nested<kotlin.String!>!,kotlin.String!>!"],
+["11:5-6","d","kotlin.reflect.KProperty1<Scope.Hidden<kotlin.String!>!,kotlin.Int!>!"],
+["11:9-34","e","kotlin.reflect.KProperty1<Scope.Hidden<kotlin.String!>!,kotlin.Int!>!"],
+["12:5-9","d","kotlin.reflect.KProperty1<kotlin.Array<kotlin.Int!>!,kotlin.Int!>!"],
+["12:12-28","e","kotlin.reflect.KProperty1<kotlin.Array<kotlin.Int!>!,kotlin.Int!>!"]
+],
+"known_differences":[
+["9:5-6","d",["kotlin.reflect.KProperty1<Plain<kotlin.String!>!,kotlin.Int!>!"],["kotlin.reflect.KProperty1<x(Plain<kotlin.String!>!,Plain<kotlin.String!>?),kotlin.Int!>!"],3782,"The published platform bounds, nested projections or Kotlin/Java mapped type differ from FIR; preserve the actual flexible lower and upper bounds through member substitution and contextual conversion."],
+["9:9-27","e",["kotlin.reflect.KProperty1<Plain<kotlin.String!>!,kotlin.Int!>!"],["kotlin.reflect.KProperty1<x(Plain<kotlin.String!>!,Plain<kotlin.String!>?),kotlin.Int!>!"],3782,"The published platform bounds, nested projections or Kotlin/Java mapped type differ from FIR; preserve the actual flexible lower and upper bounds through member substitution and contextual conversion."],
+["10:5-6","d",["kotlin.reflect.KProperty1<Scope.Nested<kotlin.String!>!,kotlin.String!>!"],["kotlin.reflect.KProperty1<x(Scope.Nested<kotlin.String!>!,Scope.Nested<kotlin.String!>?),kotlin.String!>!"],3782,"The published platform bounds, nested projections or Kotlin/Java mapped type differ from FIR; preserve the actual flexible lower and upper bounds through member substitution and contextual conversion."],
+["10:9-34","e",["kotlin.reflect.KProperty1<Scope.Nested<kotlin.String!>!,kotlin.String!>!"],["kotlin.reflect.KProperty1<x(Scope.Nested<kotlin.String!>!,Scope.Nested<kotlin.String!>?),kotlin.String!>!"],3782,"The published platform bounds, nested projections or Kotlin/Java mapped type differ from FIR; preserve the actual flexible lower and upper bounds through member substitution and contextual conversion."],
+["11:5-6","d",["kotlin.reflect.KProperty1<Scope.Hidden<kotlin.String!>!,kotlin.Int!>!"],["kotlin.reflect.KProperty1<x(Scope.Hidden<kotlin.String!>!,Scope.Hidden<kotlin.String!>?),kotlin.Int!>!"],3782,"The published platform bounds, nested projections or Kotlin/Java mapped type differ from FIR; preserve the actual flexible lower and upper bounds through member substitution and contextual conversion."],
+["11:9-34","e",["kotlin.reflect.KProperty1<Scope.Hidden<kotlin.String!>!,kotlin.Int!>!"],["kotlin.reflect.KProperty1<x(Scope.Hidden<kotlin.String!>!,Scope.Hidden<kotlin.String!>?),kotlin.Int!>!"],3782,"The published platform bounds, nested projections or Kotlin/Java mapped type differ from FIR; preserve the actual flexible lower and upper bounds through member substitution and contextual conversion."],
+["12:5-9","d",["kotlin.reflect.KProperty1<kotlin.Array<kotlin.Int!>!,kotlin.Int!>!"],["kotlin.reflect.KProperty1<x(kotlin.Array<kotlin.Int!>!,kotlin.Array<kotlin.Int!>?),kotlin.Int!>!"],3782,"The published platform bounds, nested projections or Kotlin/Java mapped type differ from FIR; preserve the actual flexible lower and upper bounds through member substitution and contextual conversion."],
+["12:12-28","e",["kotlin.reflect.KProperty1<kotlin.Array<kotlin.Int!>!,kotlin.Int!>!"],["kotlin.reflect.KProperty1<x(kotlin.Array<kotlin.Int!>!,kotlin.Array<kotlin.Int!>?),kotlin.Int!>!"],3782,"The published platform bounds, nested projections or Kotlin/Java mapped type differ from FIR; preserve the actual flexible lower and upper bounds through member substitution and contextual conversion."]
+]
+}

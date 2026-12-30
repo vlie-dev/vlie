@@ -1,0 +1,14 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"22f59017f3591605",
+"files":["p/Sheet.kt","p/Use.kt"],
+"records":[
+[0,"5:35-36","e","kotlin.Int!"],
+[0,"5:35-36","x","kotlin.Int!"],
+[1,"5:30-35","e","p.Sheet!"],
+[1,"5:30-44","e","kotlin.Int!"],
+[1,"5:30-44","s","f(p.Sheet!;;kotlin.Int!)"],
+[1,"5:30-44","x","kotlin.Int!"]
+]
+}

@@ -1,0 +1,14 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"804ac3ecd044bba5",
+"files":["UnexpectedInFunctionType_missing_parameter_type.kt"],
+"records":[
+["3:5-12","d","kotlin.Unit!"],
+["3:33-35","e","kotlin.Unit!"],
+["5:5-12","d","kotlin.Unit!"],
+["5:37-39","e","kotlin.Unit!"],
+["7:5-10","d","kotlin.Unit!"],
+["7:29-31","e","kotlin.Unit!"]
+]
+}

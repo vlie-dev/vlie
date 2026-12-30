@@ -1,0 +1,30 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"f5feb0fc1c74c916",
+"files":["VariableMightNotBeInitialized_outer_instance_of_super_call.java"],
+"records":[
+["16:12-19","e",":boolean"],
+["16:12-19","x",":boolean"],
+["16:13-18","e",":boolean"],
+["17:13-18","e","Outer"],
+["17:13-32","e","Outer"],
+["17:21-32","e","Outer"],
+["17:21-32","s","f(;;:void)"],
+["17:21-32","x","Outer"],
+["19:9-14","e","Outer"],
+["19:9-22","e",":void"],
+["19:9-22","s","f(;;:void)"],
+["25:9-14","e","Outer"],
+["25:9-33","e",":void"],
+["25:9-33","t","t(java.lang.String)"],
+["25:9-33","s","f(;java.lang.String;:void)"],
+["25:29-32","e","java.lang.String"],
+["25:29-32","x","java.lang.String"]
+],
+"known_differences":[
+["16:12-19","x",[":boolean"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."],
+["17:21-32","s",["f(;;:void)"],[],3773,"The selected constructor signature is not published at the same written invocation site; default, delegated, qualified and anonymous constructors use special selection paths."],
+["25:9-33","t",["t(java.lang.String)"],["t(java.lang.Object)"],3777,"Capture conversion, wildcard projection or generic substitution leaves a different attributed structural type or retained solved type-argument vector."]
+]
+}

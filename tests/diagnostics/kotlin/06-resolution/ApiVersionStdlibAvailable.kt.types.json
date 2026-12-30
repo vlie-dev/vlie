@@ -1,0 +1,12 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"d6c21f11eb120bbb",
+"files":["ApiVersionStdlibAvailable.kt"],
+"records":[
+["5:36-38","e","kotlin.IntArray!"],
+["5:36-49","e","kotlin.Boolean!"],
+["5:36-49","s","f(kotlin.IntArray!;;kotlin.Boolean!)"],
+["5:36-49","x","kotlin.Boolean!"]
+]
+}

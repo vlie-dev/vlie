@@ -25,6 +25,7 @@ tracing = { workspace = true }
 unicode-general-category = "1"
 xxhash-rust = { workspace = true }
 serde = { version = "1", optional = true, features = ["derive"] }
+serde_json = { workspace = true, optional = true, features = ["unbounded_depth"] }
 # The reference compiler pins (MIT or Apache-2.0).
 toml = { version = "1", optional = true }
 
@@ -33,7 +34,7 @@ toml = { version = "1", optional = true }
 ## 2.7% on paths entered tens of millions of times per run.
 alloc-stats = []
 default = ["serde"]
-serde = ["dep:serde", "dep:toml"]
+serde = ["dep:serde", "dep:serde_json", "dep:toml"]
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"

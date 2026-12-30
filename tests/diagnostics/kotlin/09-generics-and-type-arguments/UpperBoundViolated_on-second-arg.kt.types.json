@@ -1,0 +1,10 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"69bcfd0deb1d5bd2",
+"files":["UpperBoundViolated_on-second-arg.kt"],
+"records":[
+["5:34-38","e",":bottom?"],
+["5:34-38","x","Pair<kotlin.String!,kotlin.String!>?"]
+]
+}

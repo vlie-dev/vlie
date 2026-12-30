@@ -1,0 +1,16 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"a2d84a29453b4f33",
+"files":["Apple.kt","AppleTest.kt","Native.kt"],
+"records":[
+[0,"1:5-10","d","kotlin.Int!"],
+[0,"1:26-27","e","Platform!"],
+[0,"1:26-34","e","kotlin.Int!"],
+[1,"1:5-17","d","kotlin.Int!"],
+[1,"1:33-34","e","Platform!"],
+[1,"1:33-41","e","kotlin.Int!"],
+[2,"2:32-33","e","kotlin.Int!"],
+[2,"2:32-33","x","kotlin.Int!"]
+]
+}

@@ -1,0 +1,18 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"7555fb320803130a",
+"files":["ExpectedEq_element_pair_without_equals.java"],
+"records":[
+["2:2-5","e",":error"],
+["2:6-7","e",":error"],
+["2:10-11","e",":int"],
+["2:10-11","x",":error"],
+["2:13-14","e",":error"]
+],
+"known_differences":[
+["2:2-5","e",[":error"],[],3778,"The pinned javac lexical/syntax recovery attributes a different recovered subtree or error type; Vlie retains its recovered HIR and associated best-effort value type."],
+["2:6-7","e",[":error"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
+["2:10-11","x",[":error"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."]
+]
+}

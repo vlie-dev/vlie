@@ -1,0 +1,22 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"44eb6e6b198d6fae",
+"files":["MalformedFpLit_trailing_fraction_underscore.kt"],
+"records":[
+["5:5-13","d",":error"],
+["5:16-20","e",":error"],
+["7:5-14","d",":error"],
+["7:17-21","e",":error"],
+["9:5-13","d",":error"],
+["9:16-18","e",":error"]
+],
+"known_differences":[
+["5:5-13","d",[":error"],["kotlin.Double!"],3788,"The compiler and Vlie recover malformed source with different attributed error/value nodes or source ranges; align recovery attribution at the written construct."],
+["5:16-20","e",[":error"],["kotlin.Double!"],3788,"The compiler and Vlie recover malformed source with different attributed error/value nodes or source ranges; align recovery attribution at the written construct."],
+["7:5-14","d",[":error"],["kotlin.Double!"],3788,"The compiler and Vlie recover malformed source with different attributed error/value nodes or source ranges; align recovery attribution at the written construct."],
+["7:17-21","e",[":error"],["kotlin.Double!"],3788,"The compiler and Vlie recover malformed source with different attributed error/value nodes or source ranges; align recovery attribution at the written construct."],
+["9:5-13","d",[":error"],["kotlin.Int!"],3788,"The compiler and Vlie recover malformed source with different attributed error/value nodes or source ranges; align recovery attribution at the written construct."],
+["9:16-18","e",[":error"],["kotlin.Int!"],3788,"The compiler and Vlie recover malformed source with different attributed error/value nodes or source ranges; align recovery attribution at the written construct."]
+]
+}

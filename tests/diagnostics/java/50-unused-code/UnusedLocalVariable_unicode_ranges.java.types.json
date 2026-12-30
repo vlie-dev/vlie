@@ -1,0 +1,14 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"b739c12ae5cf4f66",
+"files":["UnusedLocalVariable_unicode_ranges.java"],
+"records":[
+["7:20-24","e","java.lang.String"],
+["7:20-24","x","java.lang.String"],
+["7:37-38","e",":int"],
+["7:37-38","x",":int"],
+["13:23-24","e",":int"],
+["13:23-24","x",":int"]
+]
+}

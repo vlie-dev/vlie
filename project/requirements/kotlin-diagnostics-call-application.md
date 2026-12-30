@@ -1,7 +1,7 @@
 ---
 artifact: requirements
 topic: kotlin-diagnostics-call-application
-revised: 2026-12-29
+revised: 2026-12-30
 ---
 
 # Kotlin Diagnostics Call Application requirements
@@ -94,6 +94,13 @@ the functions' parameters alone.
   tests/diagnostics/kotlin/10-type-inference/IncompatibleInferenceBounds_platform-generic-fallback.kt,
   tests/diagnostics/kotlin/10-type-inference/InferredTypeViolatesBounds_generic-bound-failure-beside-other-arity.kt,
   tests/diagnostics/kotlin/10-type-inference/NoInformationForTypeParameter_partial-completion-nested-call.kt,
+  tests/diagnostics/kotlin/10-type-inference/PclaValueParameterConstraintsAreClean.kt,
+  tests/diagnostics/kotlin/10-type-inference/PclaValueParameterReceiverFixation.kt,
+  tests/diagnostics/kotlin/10-type-inference/PclaNestedCallbackReceiverReject.kt,
+  tests/diagnostics/kotlin/10-type-inference/PclaNestedCollectionCallbacksReject.kt,
+  tests/diagnostics/kotlin/10-type-inference/PclaCommittedCallsReject.kt,
+  tests/diagnostics/kotlin/10-type-inference/PclaLabeledOuterReceiverReject.kt,
+  tests/diagnostics/kotlin/10-type-inference/PclaReceiverFixationThroughBodyReject.kt,
   tests/diagnostics/kotlin/11-call-application/AddAllOfMappedLambdaIsClean.kt,
   tests/diagnostics/kotlin/11-call-application/BoundNamingAnotherTypeParameterIsClean.kt,
   tests/diagnostics/kotlin/11-call-application/CallableReferenceDropsDefaultsIsClean.kt,
@@ -114,6 +121,7 @@ the functions' parameters alone.
   tests/diagnostics/kotlin/11-call-application/InapplicableCandidate_generic-call-overloaded-bound-callable-ref.kt,
   tests/diagnostics/kotlin/11-call-application/InapplicableCandidate_generic-callback-labeled-return.kt,
   tests/diagnostics/kotlin/11-call-application/InapplicableCandidate_implicit-receiver-function-value-errors.kt,
+  tests/diagnostics/kotlin/11-call-application/InapplicableCandidate_inherited-function-sam-parameter.kt,
   tests/diagnostics/kotlin/11-call-application/InapplicableCandidate_integer-literal-takes-integral-parameter-type.kt,
   tests/diagnostics/kotlin/11-call-application/InapplicableCandidate_java-generic-member-platform-arguments.kt,
   tests/diagnostics/kotlin/11-call-application/InapplicableCandidate_java-generic-setter-flexible-listener.kt,
@@ -143,11 +151,21 @@ the functions' parameters alone.
   tests/diagnostics/kotlin/11-call-application/InvalidArgumentCount_string-replace-text-default.kt,
   tests/diagnostics/kotlin/11-call-application/InvalidArgumentCount_unknown-receiver-member-call.kt,
   tests/diagnostics/kotlin/17-smart-casts/InapplicableCandidate_unrelated_types.kt,
+  tests/diagnostics/kotlin/17-smart-casts/NullOnlyEqualitySmartcasts.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_alias_of_mutable_source.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_alias_written_by_closure.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_qualified_and_unstable_flow.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnstableBranchValueNeedsSmartcast.kt,
   tests/layers/types/kotlin/SingletonQualifiedCallableReferences.kt,
   tests/diagnostics/kotlin/12-nullability/NullForNonNullType_java-overrides-kotlin-generic-nullability.kt,
+  tests/diagnostics/kotlin/17-smart-casts/InapplicableCandidate_alias_carries_condition.kt,
+  tests/diagnostics/kotlin/17-smart-casts/InapplicableCandidate_alias_in_closure.kt,
+  tests/diagnostics/kotlin/17-smart-casts/InapplicableCandidate_object_initializer_write.kt,
   tests/diagnostics/kotlin/12-nullability/NullForNonNullType_java-mapped-member-nullability.kt,
   tests/diagnostics/kotlin/11-call-application/ObjectReferenceIsBound.kt,
   tests/diagnostics/kotlin/11-call-application/NullableLambdaResultOfNestedCall.kt,
+  tests/diagnostics/kotlin/11-call-application/InheritedFunctionValueSuspendSamConversion.kt,
+  tests/diagnostics/kotlin/10-type-inference/OverloadedCallableReferencesWidenGenericResult.kt,
   tests/diagnostics/kotlin/11-call-application/MixingNamedAndPositionalArguments_stdlib-reordered-arguments-are.kt]
 
 When no candidate of a scope-resolved Kotlin call passes applicability
@@ -160,10 +178,14 @@ call's argument mapping, or when an overloaded callable reference with
 complete known candidates fits no overload of a concrete expected
 callable type. If just one source generic candidate needs inference and
 accepts the call's argument mapping, generic inference owns constraint
-diagnostics. A scope-resolved Kotlin candidate whose supplied arguments
-map to its value parameters MUST remain eligible when all unbound
-parameters are defaulted (including inherited defaults on overrides) or
-empty varargs.
+diagnostics. A selected call whose deferred value argument is
+incompatible after builder completion MUST report K11003 at that call. A
+proper argument constraint that contradicts a consistent builder body
+component MUST make that candidate inapplicable and MUST NOT be
+committed to the enclosing component during recovery. A scope-resolved
+Kotlin candidate whose supplied arguments map to its value parameters
+MUST remain eligible when all unbound parameters are defaulted
+(including inherited defaults on overrides) or empty varargs.
 
 ## REQ-6104
 

@@ -2,8 +2,14 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import java.io.File;
+import java.io.ByteArrayOutputStream;
+import java.io.DataInputStream;
+import java.io.DataOutputStream;
+import java.io.EOFException;
 import java.io.PrintWriter;
+import java.io.PrintStream;
 import java.io.StringWriter;
+import java.nio.charset.StandardCharsets;
 import java.text.MessageFormat;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -19,6 +25,7 @@ import javax.tools.JavaFileObject;
 import javax.tools.StandardJavaFileManager;
 import javax.tools.ToolProvider;
 
+import com.sun.source.util.JavacTask;
 import com.sun.tools.javac.api.ClientCodeWrapper;
 import com.sun.tools.javac.code.Kinds.KindName;
 import com.sun.tools.javac.util.JCDiagnostic;
@@ -47,15 +54,81 @@ import com.sun.tools.javac.util.JCDiagnostic;
  * <p>Usage: {@code java --add-exports jdk.compiler/com.sun.tools.javac.util=ALL-UNNAMED
  * --add-exports jdk.compiler/com.sun.tools.javac.code=ALL-UNNAMED
  * --add-exports jdk.compiler/com.sun.tools.javac.api=ALL-UNNAMED
+ * --add-exports jdk.compiler/com.sun.tools.javac.tree=ALL-UNNAMED
  * --add-exports jdk.javadoc/jdk.javadoc.internal.doclint.resources=ALL-UNNAMED
  * JavacVerdict.java [javac options...] -- file...}
+ *
+ * <p>With {@code --vlie-types-only} immediately after the source launcher
+ * file, emit attributed type records from a separate analysis run, without
+ * class generation. A final marker distinguishes successful extraction (even
+ * for a rejected input) from incomplete helper output. This run disables
+ * javac's parser-only string-literal folding so written concatenation
+ * operands remain available to attribution and source-range comparison.
  */
 public final class JavacVerdict {
     public static void main(String[] args) throws Exception {
+        if (args.length == 1 && args[0].equals("--vlie-worker")) {
+            worker();
+            return;
+        }
+        compile(args, false);
+    }
+
+    /** Independent compiler tasks, with length-framed UTF-8 argument and result streams. */
+    private static void worker() throws Exception {
+        DataInputStream input = new DataInputStream(System.in);
+        DataOutputStream output = new DataOutputStream(System.out);
+        PrintStream originalOut = System.out;
+        PrintStream originalErr = System.err;
+        while (true) {
+            int count;
+            try {
+                count = input.readInt();
+            } catch (EOFException done) {
+                return;
+            }
+            String[] args = new String[count];
+            for (int i = 0; i < count; i++) {
+                int size = input.readInt();
+                byte[] bytes = input.readNBytes(size);
+                if (bytes.length != size) throw new EOFException("incomplete compiler argument");
+                args[i] = new String(bytes, StandardCharsets.UTF_8);
+            }
+            ByteArrayOutputStream stdout = new ByteArrayOutputStream();
+            ByteArrayOutputStream stderr = new ByteArrayOutputStream();
+            boolean succeeded = true;
+            try (PrintStream capturedOut = new PrintStream(stdout, true, StandardCharsets.UTF_8);
+                 PrintStream capturedErr = new PrintStream(stderr, true, StandardCharsets.UTF_8)) {
+                System.setOut(capturedOut);
+                System.setErr(capturedErr);
+                try {
+                    // The worker is reserved for invocations whose path options
+                    // are absolute and refer to existing, tool-created paths.
+                    compile(args, true);
+                } catch (Exception | AssertionError failure) {
+                    succeeded = false;
+                    failure.printStackTrace(capturedErr);
+                } finally {
+                    System.setOut(originalOut);
+                    System.setErr(originalErr);
+                }
+            }
+            output.writeBoolean(succeeded);
+            output.writeInt(stdout.size());
+            stdout.writeTo(output);
+            output.writeInt(stderr.size());
+            stderr.writeTo(output);
+            output.flush();
+        }
+    }
+
+    private static void compile(String[] args, boolean worker) throws Exception {
         List<String> options = new ArrayList<>();
         List<File> files = new ArrayList<>();
+        boolean typesOnly = args.length > 0 && args[0].equals("--vlie-types-only");
         boolean inFiles = false;
-        for (String arg : args) {
+        for (int index = typesOnly ? 1 : 0; index < args.length; index++) {
+            String arg = args[index];
             if (!inFiles && arg.equals("--")) {
                 inFiles = true;
             } else if (inFiles) {
@@ -67,6 +140,7 @@ public final class JavacVerdict {
         if (options.stream().noneMatch(o -> o.startsWith("--should-stop") || o.startsWith("-XDshould-stop"))) {
             options.add(0, "--should-stop=ifError=FLOW");
         }
+        if (typesOnly) options.add("-XDallowStringFolding=false");
         JavaCompiler javac = ToolProvider.getSystemJavaCompiler();
         DiagnosticCollector<JavaFileObject> collector = new DiagnosticCollector<>();
         boolean succeeded;
@@ -98,11 +172,37 @@ public final class JavacVerdict {
             try {
                 task = javac.getTask(null, manager, collector, flags, classes.isEmpty() ? null : classes, units);
             } catch (IllegalArgumentException rejected) {
+                if (typesOnly) {
+                    // Invalid compiler arguments leave no attributed source.
+                    System.out.println("VLIE_TYPES_COMPLETE");
+                    return;
+                }
                 // The compiler interface throws for an option value the file
                 // manager rejects, where javac's command line reports it as a
                 // diagnostic and compiles nothing; run that instead.
                 System.out.print(commandLine(options, files));
                 System.out.println(PARSED + "0\t-");
+                return;
+            }
+            if (typesOnly) {
+                try {
+                    JavacTypes.extract((JavacTask) task, annotationProcessing(options));
+                } catch (IllegalStateException rejected) {
+                    // Invalid option combinations prevent any attribution.
+                    // Other failures must not become an apparently empty type record.
+                    boolean invalidOptions = collector.getDiagnostics().stream().anyMatch(d -> d.getSource() == null
+                        && d.getKind() == Diagnostic.Kind.ERROR);
+                    // Some source/target conflicts are thrown by Arguments.validate
+                    // before the task has installed its diagnostic listener.
+                    for (StackTraceElement frame : rejected.getStackTrace()) {
+                        if (frame.getClassName().equals("com.sun.tools.javac.main.Arguments")
+                            && frame.getMethodName().equals("validate")) invalidOptions = true;
+                    }
+                    if (!invalidOptions) throw rejected;
+                    String message = String.valueOf(rejected.getMessage()).replace('\n', ' ').replace('\r', ' ').replace('\t', ' ');
+                    System.out.println("VLIE_TYPES_PARTIAL\tjavac argument validation: " + message);
+                }
+                System.out.println("VLIE_TYPES_COMPLETE");
                 return;
             }
             // No task listener: one makes javac build analyze events, which
@@ -162,7 +262,7 @@ public final class JavacVerdict {
         // The compiler interface's file manager reads the path options
         // without javac's lint settings, so it never reports a missing path
         // element; javac's command line, run over the same options, does.
-        if (options.stream().anyMatch(PATH_OPTIONS::contains)) {
+        if (!worker && options.stream().anyMatch(PATH_OPTIONS::contains)) {
             for (String line : commandLine(options, files).split("\n")) {
                 if (line.contains("\tcompiler.warn.path.element.not.found\t")) {
                     out.append(line).append('\n');
@@ -178,6 +278,19 @@ public final class JavacVerdict {
         "-classpath", "-cp", "--class-path", "-sourcepath", "--source-path",
         "-processorpath", "--processor-path", "--module-path", "-p",
         "--upgrade-module-path", "--patch-module", "-bootclasspath", "--boot-class-path");
+
+    /** Whether the compiler can run processors that insert their own AST nodes. */
+    private static boolean annotationProcessing(List<String> options) {
+        String mode = "";
+        for (String option : options) {
+            if (option.startsWith("-proc:")) mode = option;
+        }
+        if (mode.equals("-proc:none")) return false;
+        if (!mode.isEmpty()) return true;
+        return options.stream().anyMatch(option -> option.equals("-processor")
+            || option.equals("-processorpath") || option.startsWith("--processor-path")
+            || option.startsWith("--processor-module-path"));
+    }
 
     /**
      * The line that closes the output with whether javac judged the files, 1

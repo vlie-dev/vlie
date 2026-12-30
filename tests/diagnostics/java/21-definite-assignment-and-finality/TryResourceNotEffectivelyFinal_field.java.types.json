@@ -1,0 +1,14 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"c04e84d834f0817b",
+"files":["TryResourceNotEffectivelyFinal_field.java"],
+"records":[
+["7:14-19","e","java.lang.AutoCloseable"],
+["8:14-18","e","Holder"],
+["8:14-24","e","java.lang.AutoCloseable"],
+["9:14-19","e","Holder"],
+["9:14-25","e","java.lang.AutoCloseable"],
+["10:14-27","e","java.lang.AutoCloseable"]
+]
+}

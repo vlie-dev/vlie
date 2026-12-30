@@ -1,0 +1,10 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"a200b83b9037ea16",
+"files":["ModifierNotApplicable_wrong_declaration_kind.kt"],
+"records":[
+["2:11-19","d","kotlin.Unit!"],
+["2:22-24","e","kotlin.Unit!"]
+]
+}

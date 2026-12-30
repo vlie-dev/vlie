@@ -1,0 +1,10 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"46668eb2ab6c1103",
+"files":["NoThis_top-level-property.kt"],
+"records":[
+["3:5-6","d",":error"],
+["3:9-13","e",":error"]
+]
+}

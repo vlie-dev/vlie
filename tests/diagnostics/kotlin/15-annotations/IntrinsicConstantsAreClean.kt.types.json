@@ -1,0 +1,38 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"7cd04314776b76f3",
+"files":["IntrinsicConstantsAreClean.kt"],
+"records":[
+["7:25-32","d","TargetKind!"],
+["7:34-40","d","TargetKind!"],
+["11:1-15:2","e","Route!"],
+["12:12-57","e","kotlin.String!"],
+["12:13-18","e","kotlin.String!"],
+["12:20-38","e","TargetKind!"],
+["12:20-43","e","kotlin.String!"],
+["12:20-55","e","kotlin.String!"],
+["12:20-55","s","f(kotlin.String!;;kotlin.String!)"],
+["13:11-24","e","kotlin.String!"],
+["13:11-31","e","kotlin.String!"],
+["13:11-31","s","f(kotlin.String!;;kotlin.String!)"],
+["13:11-43","e","kotlin.String!"],
+["13:11-43","s","f(kotlin.String!;;kotlin.String!)"],
+["14:14-22","e","kotlin.Char!"],
+["14:14-22","s","f(;kotlin.Int!;kotlin.Char!)"],
+["14:19-21","e","kotlin.Int!"],
+["14:19-21","x","kotlin.Int!"],
+["18:11-18","d","kotlin.String!"],
+["18:21-21:4","e","kotlin.String!"],
+["18:21-21:17","e","kotlin.String!"],
+["18:21-21:17","s","f(kotlin.String!;kotlin.String!;kotlin.String!)"]
+],
+"known_differences":[
+["7:25-32","d",["TargetKind!"],[],3791,"The inferred binding or declaration type is present on only one side; retain its actual declaration source mapping and final inference result."],
+["7:25-33","e",[],["kotlin.Unit!"],3784,"The attributed result or source role of a statement/lowered control-flow expression differs; retain the real Unit/bottom/value observation according to its source construct."],
+["7:34-40","e",[],["kotlin.Unit!"],3784,"The attributed result or source role of a statement/lowered control-flow expression differs; retain the real Unit/bottom/value observation according to its source construct."],
+["7:34-40","d",["TargetKind!"],[],3791,"The inferred binding or declaration type is present on only one side; retain its actual declaration source mapping and final inference result."],
+["11:1-15:2","e",["Route!"],[],3787,"FIR annotation constructor/value attribution differs from the HIR annotation observations; retain the resolved annotation owner, element mapping and contextual target type."],
+["12:13-18","e",["kotlin.String!"],[],3783,"One source attribution path omits this written value observation; provide its real source-range mapping from the corresponding attributed expression."]
+]
+}

@@ -1,0 +1,21 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"c4b8124016425017",
+"files":["ContextSensitiveResolutionAmbiguity_sealed_object_member.kt"],
+"records":[
+["6:15-18","e","kotlin.Unit!"],
+["9:21-22","e","kotlin.Int!"],
+["9:21-22","x","kotlin.Int!"],
+["11:24-15:6","e","kotlin.Int!"],
+["11:24-15:6","x","kotlin.Int!"],
+["11:30-31","e","S!"],
+["12:9-13","e","S!"],
+["12:9-13","e","kotlin.Int!"],
+["12:17-18","e","kotlin.Int!"],
+["14:17-18","e","kotlin.Int!"]
+],
+"known_differences":[
+["12:9-13","e",["S!","kotlin.Int!"],["kotlin.Int!"],3796,"The tools retain distinct sets of contextual/when-source observations at this range; preserve each genuine attributed value and its role."]
+]
+}

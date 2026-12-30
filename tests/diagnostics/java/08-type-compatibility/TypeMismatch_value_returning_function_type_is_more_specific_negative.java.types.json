@@ -1,0 +1,34 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"7ae14a02e1dafff1",
+"files":["TypeMismatch_value_returning_function_type_is_more_specific_negative.java"],
+"records":[
+["11:77-81","e",":bottom?"],
+["11:77-81","x","'T"],
+["13:90-94","e",":bottom?"],
+["13:90-94","x","'T"],
+["16:35-98","e","java.lang.IllegalStateException"],
+["16:35-98","t","t(java.lang.IllegalStateException)"],
+["16:35-98","s","f(;:long,Timeouts.ThrowingSupplier<java.lang.IllegalStateException>;java.lang.IllegalStateException)"],
+["16:35-98","x","java.lang.IllegalStateException"],
+["16:42-44","e",":int"],
+["16:42-44","x",":long"],
+["16:46-97","e","Timeouts.ThrowingSupplier<java.lang.IllegalStateException>"],
+["16:46-97","s","f(;;java.lang.IllegalStateException)"],
+["16:46-97","x","Timeouts.ThrowingSupplier<java.lang.IllegalStateException>"],
+["16:52-97","e","java.lang.IllegalStateException"],
+["16:52-97","t","t(java.lang.IllegalStateException)"],
+["16:52-97","s","f(;java.lang.Class<java.lang.IllegalStateException>,Timeouts.Executable;java.lang.IllegalStateException)"],
+["16:52-97","x","java.lang.IllegalStateException"],
+["16:59-86","e","java.lang.Class<java.lang.IllegalStateException>"],
+["16:59-86","x","java.lang.Class<java.lang.IllegalStateException>"],
+["16:88-96","e","Timeouts.Executable"],
+["16:88-96","s","f(;;:void)"],
+["16:88-96","x","Timeouts.Executable"]
+],
+"known_differences":[
+["16:46-97","e",["Timeouts.ThrowingSupplier<java.lang.IllegalStateException>"],["f(;;java.lang.IllegalStateException)"],3775,"The Java functional expression publishes a natural function type, an ungrounded wildcard target, or a differently adapted descriptor instead of javac’s ground target attribution."],
+["16:88-96","e",["Timeouts.Executable"],["f(;;:void)"],3775,"The Java functional expression publishes a natural function type, an ungrounded wildcard target, or a differently adapted descriptor instead of javac’s ground target attribution."]
+]
+}

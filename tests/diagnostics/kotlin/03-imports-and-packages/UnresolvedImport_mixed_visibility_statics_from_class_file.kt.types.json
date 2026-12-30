@@ -1,0 +1,17 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"d244f5ebb1505714",
+"files":["q/Use.kt"],
+"records":[
+["8:19-11:2","e",":bottom"],
+["9:5-11","e","kotlin.Unit!"],
+["9:5-11","s","f(;;kotlin.Unit!)"],
+["10:5-22","e",":bottom"],
+["10:12-22","e","x(kotlin.String!,kotlin.String?)"],
+["10:12-22","s","f(;x(kotlin.String!,kotlin.String?);x(kotlin.String!,kotlin.String?))"],
+["10:12-22","x","kotlin.String!"],
+["10:18-21","e","kotlin.String!"],
+["10:18-21","x","x(kotlin.String!,kotlin.String?)"]
+]
+}

@@ -533,8 +533,38 @@ fn apply_nullability<'db>(
         // settles to non-null `String`.
         return crate::kotlin_view::definitely_non_null(db, view, ty);
     }
-    ty.without_warning_enhancement(db)
-        .with_top_nullability(db, nullability)
+    with_java_top_nullability(db, view, ty.without_warning_enhancement(db), nullability)
+}
+
+/// A Java reference array has flexible Kotlin projections even when its
+/// nullability is rigid. Enhance both ends of that interval, because Kotlin
+/// subtyping and receiver checking read the bounds themselves. Unknown
+/// restores the ordinary platform interval without changing its elements.
+fn with_java_top_nullability<'db>(
+    db: &'db dyn Db,
+    view: vlie_def::ClassViewKey<'db>,
+    ty: Type<'db>,
+    nullability: Nullability,
+) -> Type<'db> {
+    if let TypeKind::Flexible { lower, upper } = ty.kind(db)
+        && crate::kotlin_view::array_element(db, view, *lower).is_some()
+        && crate::kotlin_view::array_element(db, view, *upper).is_some()
+    {
+        let (lower_nullability, upper_nullability) = match nullability {
+            Nullability::Unknown => (Nullability::NotNull, Nullability::Nullable),
+            rigid => (rigid, rigid),
+        };
+        return Type::new_with_warning(
+            db,
+            TypeKind::Flexible {
+                lower: lower.with_top_nullability(db, lower_nullability),
+                upper: upper.with_top_nullability(db, upper_nullability),
+            },
+            nullability,
+            ty.warning_enhancement(db),
+        );
+    }
+    ty.with_top_nullability(db, nullability)
 }
 
 pub(super) fn fqn_dotted(db: &dyn Db, tid: TypeId<'_>) -> SmolStr {

@@ -1,0 +1,18 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"487c2284a8947e25",
+"files":["WrongReceiverThroughSafePropertyAccess.kt"],
+"records":[
+["9:30-31","e","kotlin.Int!"],
+["9:30-31","x","kotlin.Int!"],
+["11:5-8","d","kotlin.Unit!"],
+["11:24-13:2","e","kotlin.Int?"],
+["12:5-10","e","p.Sheet?"],
+["12:5-18","e","kotlin.Int?"]
+],
+"known_differences":[
+["11:24-13:2","e",["kotlin.Int?"],[":error"],3790,"The erroneous or partially resolved value has a different recovery observation; preserve real value attribution and distinguish it from non-value qualifiers."],
+["12:5-18","e",["kotlin.Int?"],[":error"],3790,"The erroneous or partially resolved value has a different recovery observation; preserve real value attribution and distinguish it from non-value qualifiers."]
+]
+}

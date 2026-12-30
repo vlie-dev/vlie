@@ -1,0 +1,18 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"a1f79ab432f41afa",
+"files":["DotClassExpected_reference_array_type_as_a_value.java"],
+"records":[
+["3:18-30","e",":error"],
+["3:18-30","x","java.lang.Object"],
+["3:29-30","e",":int"],
+["6:18-42","e",":error"],
+["6:18-42","x","java.lang.Object"],
+["6:41-42","e",":int"]
+],
+"known_differences":[
+["3:18-26","e",[],[":error"],3778,"The pinned javac lexical/syntax recovery attributes a different recovered subtree or error type; Vlie retains its recovered HIR and associated best-effort value type."],
+["6:18-38","e",[],[":error"],3778,"The pinned javac lexical/syntax recovery attributes a different recovered subtree or error type; Vlie retains its recovered HIR and associated best-effort value type."]
+]
+}

@@ -1,0 +1,14 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"f558a6a41970eae2",
+"files":["TypeMismatch_string_compound_assignment_reference_left_negative.java"],
+"records":[
+["4:46-47","e","java.lang.Object"],
+["4:46-53","e","java.lang.Object"],
+["4:51-53","e","java.lang.String"],
+["4:55-56","e","java.lang.CharSequence"],
+["4:55-62","e","java.lang.CharSequence"],
+["4:60-62","e","java.lang.String"]
+]
+}

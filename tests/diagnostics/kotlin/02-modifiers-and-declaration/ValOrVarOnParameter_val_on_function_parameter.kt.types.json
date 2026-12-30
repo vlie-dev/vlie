@@ -1,0 +1,10 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"c46df3ba8d2f6173",
+"files":["ValOrVarOnParameter_val_on_function_parameter.kt"],
+"records":[
+["2:5-6","d","kotlin.Unit!"],
+["2:19-21","e","kotlin.Unit!"]
+]
+}

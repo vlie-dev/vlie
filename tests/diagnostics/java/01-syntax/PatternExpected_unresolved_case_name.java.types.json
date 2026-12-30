@@ -1,0 +1,11 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"3ce28ddcb1dd8da9",
+"files":["PatternExpected_unresolved_case_name.java"],
+"records":[
+["5:16-19","e","java.lang.Object"],
+["5:17-18","e","java.lang.Object"],
+["6:18-25","e",":error"]
+]
+}

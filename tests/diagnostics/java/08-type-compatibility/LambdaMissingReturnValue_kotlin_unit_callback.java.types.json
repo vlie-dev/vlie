@@ -1,0 +1,35 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1","kotlinc":"2.5.0"},
+"source_hash":"216a148cc70ec2ec",
+"files":["Api.kt","Use.java"],
+"records":[
+[0,"6:61-65","e","Api!"],
+[0,"6:61-65","x","Api!"],
+[0,"8:55-59","e","Api!"],
+[0,"8:55-59","x","Api!"],
+[1,"3:9-12","e","Api"],
+[1,"3:9-41","e",":error"],
+[1,"3:9-41","s","f(;kotlin.jvm.functions.Function1<-Bundle,kotlin.Unit>;Api)"],
+[1,"3:28-34","d","Bundle"],
+[1,"3:28-40","e","kotlin.jvm.functions.Function1<Bundle,kotlin.Unit>"],
+[1,"3:28-40","s","f(;Bundle;kotlin.Unit)"],
+[1,"3:28-40","x","kotlin.jvm.functions.Function1<-Bundle,kotlin.Unit>"],
+[1,"5:9-12","e","Api"],
+[1,"5:9-8:11","e",":error"],
+[1,"5:9-8:11","s","f(;java.util.function.Consumer<Bundle>;Api)"],
+[1,"5:24-30","d","Bundle"],
+[1,"5:24-8:10","e","java.util.function.Consumer<Bundle>"],
+[1,"5:24-8:10","s","f(;Bundle;:void)"],
+[1,"5:24-8:10","x","java.util.function.Consumer<Bundle>"],
+[1,"7:20-40","e","kotlin.Unit"],
+[1,"7:20-40","x",":void"]
+],
+"known_differences":[
+[1,"3:9-41","e",[":error"],["Api"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+[1,"3:28-40","e",["kotlin.jvm.functions.Function1<Bundle,kotlin.Unit>"],["kotlin.jvm.functions.Function1<-Bundle,kotlin.Unit>"],3775,"The Java functional expression publishes a natural function type, an ungrounded wildcard target, or a differently adapted descriptor instead of javac’s ground target attribution."],
+[1,"5:9-8:11","e",[":error"],["Api"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+[1,"7:20-26","e",[],[":error"],3779,"Vlie retains an error-bearing recovery type or observation while javac’s attributed value or absence differs."],
+[1,"7:20-40","x",[":void"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."]
+]
+}

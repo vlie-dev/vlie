@@ -1,0 +1,30 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"7b576218af6d8258",
+"files":["ExplicitCloseOfTryResource_after_failed_parse.java"],
+"records":[
+["17:30-50","e","java.io.StringReader"],
+["17:30-50","s","f(;java.lang.String;:void)"],
+["17:30-50","x","java.io.Reader"],
+["17:47-49","e","java.lang.String"],
+["17:47-49","x","java.lang.String"],
+["18:13-19","e","java.io.Reader"],
+["18:13-27","e",":void"],
+["18:13-27","s","f(;;:void)"],
+["21:28-48","e","java.io.StringReader"],
+["21:28-48","s","f(;java.lang.String;:void)"],
+["21:28-48","x","java.io.Reader"],
+["21:45-47","e","java.lang.String"],
+["21:45-47","x","java.lang.String"],
+["25:13-14","e",":int"],
+["25:13-17","e",":error"],
+["25:13-17","x",":int"]
+],
+"known_differences":[
+["25:13-16","e",[],[":error"],3780,"The same attributed type occurs at a neighboring overlapping source range; javac and Vlie associate its written expression with different boundaries."],
+["25:13-16","x",[],[":int"],3780,"The same attributed type occurs at a neighboring overlapping source range; javac and Vlie associate its written expression with different boundaries."],
+["25:13-17","e",[":error"],[],3780,"The same attributed type occurs at a neighboring overlapping source range; javac and Vlie associate its written expression with different boundaries."],
+["25:13-17","x",[":int"],[],3780,"The same attributed type occurs at a neighboring overlapping source range; javac and Vlie associate its written expression with different boundaries."]
+]
+}

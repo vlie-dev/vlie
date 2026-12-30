@@ -1,0 +1,28 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"82da87654bf8dfae",
+"files":["Use.kt"],
+"records":[
+["2:29-50","e","kotlin.String!"],
+["2:29-50","x","kotlin.String!"],
+["2:32-33","e","binary.R!"],
+["2:32-36","e","kotlin.Int!"],
+["2:37-39","e","kotlin.String!"],
+["2:41-42","e","binary.R!"],
+["2:41-48","e","x(kotlin.String!,kotlin.String?)"],
+["3:37-62","e","kotlin.String!"],
+["3:37-62","x","kotlin.String!"],
+["3:40-41","e","binary.R!"],
+["3:40-46","e","kotlin.Int!"],
+["3:40-46","s","f(;;kotlin.Int!)"],
+["3:47-49","e","kotlin.String!"],
+["3:51-52","e","binary.R!"],
+["3:51-60","e","x(kotlin.String!,kotlin.String?)"],
+["3:51-60","s","f(;;x(kotlin.String!,kotlin.String?))"]
+],
+"known_differences":[
+["2:37-39","e",["kotlin.String!"],[],3783,"One source attribution path omits this written value observation; provide its real source-range mapping from the corresponding attributed expression."],
+["3:47-49","e",["kotlin.String!"],[],3783,"One source attribution path omits this written value observation; provide its real source-range mapping from the corresponding attributed expression."]
+]
+}

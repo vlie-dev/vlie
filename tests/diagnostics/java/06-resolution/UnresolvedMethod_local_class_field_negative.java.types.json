@@ -1,0 +1,22 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"693bf7c73087dd61",
+"files":["UnresolvedMethod_local_class_field_negative.java"],
+"records":[
+["16:27-40","e","WithSpy{T}"],
+["16:27-40","s","f(;;:void)"],
+["16:27-40","x","WithSpy{T}"],
+["17:17-24","e","WithSpy{T}"],
+["17:17-29","e","java.util.List<java.lang.String>"],
+["17:17-36","e",":int"],
+["17:17-36","s","f(;;:int)"],
+["17:17-36","x",":int"]
+],
+"known_differences":[
+["16:27-40","e",["WithSpy{T}"],["WithSpy"],3799,"Both structural type sets agree after excluding the differing lexical enclosing-instance type; preserve the attributed outer type and local declaration identity."],
+["16:27-40","s",["f(;;:void)"],[],3773,"The selected constructor signature is not published at the same written invocation site; default, delegated, qualified and anonymous constructors use special selection paths."],
+["16:27-40","x",["WithSpy{T}"],["WithSpy"],3799,"Both structural type sets agree after excluding the differing lexical enclosing-instance type; preserve the attributed outer type and local declaration identity."],
+["17:17-24","e",["WithSpy{T}"],["WithSpy"],3799,"Both structural type sets agree after excluding the differing lexical enclosing-instance type; preserve the attributed outer type and local declaration identity."]
+]
+}

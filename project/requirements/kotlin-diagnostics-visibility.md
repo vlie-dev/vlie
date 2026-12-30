@@ -1,7 +1,7 @@
 ---
 artifact: requirements
 topic: kotlin-diagnostics-visibility
-revised: 2026-12-29
+revised: 2026-12-30
 ---
 
 # Kotlin Diagnostics Visibility requirements
@@ -41,7 +41,7 @@ when a class extends a class or an interface extends an interface.
 
 - class: functional
 - status: approved
-- revised: 2026-12-29
+- revised: 2026-12-30
 - verification: behavioural
 - tests:
   [tests/diagnostics/kotlin/10-type-inference/CannotInferParameterType_nearest-invoked-value.kt,
@@ -61,6 +61,8 @@ when a class extends a class or an interface extends an interface.
   tests/diagnostics/kotlin/04-visibility-and-access/InvisibleReference_inaccessible_function_typed_property_call.kt,
   tests/diagnostics/kotlin/04-visibility-and-access/InvisibleReference_extension_beside_inaccessible_member.kt,
   tests/diagnostics/kotlin/04-visibility-and-access/InvisibleReference_extension_beside_hidden_member.kt,
+  tests/diagnostics/kotlin/04-visibility-and-access/IntersectionMemberVisibilityIsClean.kt,
+  tests/diagnostics/kotlin/04-visibility-and-access/InvisibleReference_intersection_without_visible_bound.kt,
   tests/diagnostics/kotlin/04-visibility-and-access/InvisibleReference_accessible_callable_constructor.kt,
   crates/vlie-service/tests/invisible_reference.rs]
 
@@ -84,6 +86,9 @@ inaccessible member's place MUST NOT report K04002, as kotlinc selects
 the extension. The property of an accessible Java getter answers for an
 inaccessible Java field in the same way (REQ-9917), and a protected Java
 member is accessible in its own package.
+
+A visible member of an intersection bound MUST also answer in place of
+an inaccessible declaration of the same signature in an unrelated bound.
 
 Hover and go to definition on a member access that K04002 flags MUST
 answer with the declaration the access names.

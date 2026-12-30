@@ -1,0 +1,28 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"da7903e56286293f",
+"files":["ArgumentTypeMismatch_conditional_of_different_lower_bounds.java"],
+"records":[
+["13:16-20","e",":bottom?"],
+["13:16-20","x","java.util.function.Consumer<-java.lang.Exception>"],
+["17:9-13","e",":error"],
+["17:9-60","e",":error"],
+["17:14-22","e","java.util.function.Consumer<c(java.lang.Throwable,java.lang.Object)>"],
+["17:14-30","e",":boolean"],
+["17:14-30","x",":boolean"],
+["17:14-59","e","java.util.function.Consumer<-java.lang.Throwable>"],
+["17:26-30","e",":bottom?"],
+["17:33-48","e","java.util.function.Consumer<c(java.lang.Exception,java.lang.Object)>"],
+["17:33-48","s","f(;;java.util.function.Consumer<-java.lang.Exception>)"],
+["17:33-48","x","java.util.function.Consumer<-java.lang.Throwable>"],
+["17:51-59","e","java.util.function.Consumer<c(java.lang.Throwable,java.lang.Object)>"],
+["17:51-59","x","java.util.function.Consumer<-java.lang.Throwable>"]
+],
+"known_differences":[
+["17:9-13","e",[":error"],[],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["17:9-60","e",[":error"],[":void"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["17:14-30","x",[":boolean"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."],
+["17:14-59","e",["java.util.function.Consumer<-java.lang.Throwable>"],["java.util.function.Consumer<-java.lang.Exception>"],3777,"Capture conversion, wildcard projection or generic substitution leaves a different attributed structural type or retained solved type-argument vector."]
+]
+}

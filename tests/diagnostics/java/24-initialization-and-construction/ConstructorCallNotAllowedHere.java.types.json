@@ -1,0 +1,22 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"3370a095dec3139d",
+"files":["ConstructorCallNotAllowedHere.java"],
+"records":[
+["6:12-18","e",":boolean"],
+["6:12-18","x",":boolean"],
+["6:13-17","e",":boolean"],
+["7:13-20","e",":void"],
+["7:13-20","s","f(;:int;:void)"],
+["7:18-19","e",":int"],
+["7:18-19","x",":int"],
+["14:13-20","e",":void"],
+["14:13-20","s","f(;:int;:void)"],
+["14:18-19","e",":int"],
+["14:18-19","x",":int"]
+],
+"known_differences":[
+["6:12-18","x",[":boolean"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."]
+]
+}

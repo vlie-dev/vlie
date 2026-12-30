@@ -1,0 +1,13 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"1c525980c2be9963",
+"files":["IllegalOctalDigit_eight_or_nine_after_leading_zero_eight.java"],
+"records":[
+["2:19-21","e",":error"],
+["2:19-21","x",":int"]
+],
+"known_differences":[
+["2:19-21","e",[":error"],[":int"],3778,"The pinned javac lexical/syntax recovery attributes a different recovered subtree or error type; Vlie retains its recovered HIR and associated best-effort value type."]
+]
+}

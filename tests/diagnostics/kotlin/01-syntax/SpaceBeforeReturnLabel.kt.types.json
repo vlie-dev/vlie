@@ -1,0 +1,27 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"fc9d83539b4d60c8",
+"files":["SpaceBeforeReturnLabel.kt"],
+"records":[
+["2:35-7:2","e","kotlin.Unit!"],
+["3:5-11","e","kotlin.collections.List<kotlin.Int!>!"],
+["3:5-51","e","kotlin.Unit!"],
+["3:5-51","t","t(kotlin.Int!)"],
+["3:5-51","s","f(kotlin.collections.Iterable<kotlin.Int!>!;f(;kotlin.Int!;kotlin.Unit!)!;kotlin.Unit!)"],
+["3:20-51","e","f(;kotlin.Int!;kotlin.Unit!)!"],
+["3:20-51","x","f(;kotlin.Int!;kotlin.Unit!)!"],
+["3:22-49","e","kotlin.Unit!"],
+["3:26-28","e","kotlin.Int!"],
+["3:26-32","e","kotlin.Boolean!"],
+["3:31-32","e","kotlin.Int!"],
+["3:31-32","x","kotlin.Int!"],
+["3:34-49","e",":bottom"],
+["4:12-16","e","kotlin.Boolean!"],
+["4:18-29","e",":bottom"]
+],
+"known_differences":[
+["2:35-7:2","e",["kotlin.Unit!"],[":bottom"],3784,"The attributed result or source role of a statement/lowered control-flow expression differs; retain the real Unit/bottom/value observation according to its source construct."],
+["3:31-32","x",["kotlin.Int!"],[],3788,"The compiler and Vlie recover malformed source with different attributed error/value nodes or source ranges; align recovery attribution at the written construct."]
+]
+}

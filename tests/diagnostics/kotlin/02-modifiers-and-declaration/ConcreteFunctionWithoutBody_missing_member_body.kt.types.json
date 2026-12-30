@@ -1,0 +1,14 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"d01132f06d2ceb96",
+"files":["ConcreteFunctionWithoutBody_missing_member_body.kt"],
+"records":[
+["3:26-38","e",":bottom"],
+["3:28-36","e",":bottom"],
+["3:35-36","e","kotlin.Int!"],
+["3:35-36","x","kotlin.Int!"],
+["4:33-34","e","kotlin.Int!"],
+["4:33-34","x","kotlin.Int!"]
+]
+}

@@ -1,0 +1,18 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"7d0f8a754cd7d2e9",
+"files":["UnreportedExceptionImplicitClose_negative.java"],
+"records":[
+["8:32-41","e","Res"],
+["8:32-41","s","f(;;:void)"],
+["8:32-41","x","Res"],
+["9:44-53","e","Res"],
+["9:44-53","s","f(;;:void)"],
+["9:44-53","x","Res"]
+],
+"known_differences":[
+["8:32-41","s",["f(;;:void)"],[],3773,"The selected constructor signature is not published at the same written invocation site; default, delegated, qualified and anonymous constructors use special selection paths."],
+["9:44-53","s",["f(;;:void)"],[],3773,"The selected constructor signature is not published at the same written invocation site; default, delegated, qualified and anonymous constructors use special selection paths."]
+]
+}

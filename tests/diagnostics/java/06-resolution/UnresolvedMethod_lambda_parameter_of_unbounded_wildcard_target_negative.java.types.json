@@ -1,0 +1,43 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"57fd169d41e339c3",
+"files":["UnresolvedMethod_lambda_parameter_of_unbounded_wildcard_target_negative.java"],
+"records":[
+["20:9-22:11","e",":void"],
+["20:9-22:11","s","f(;java.lang.Object;:void)"],
+["20:28-22:10","e","Listener<c(,java.lang.CharSequence)>"],
+["20:28-22:10","x","java.lang.Object"],
+["20:42-22:10","e","Listener<java.lang.CharSequence>"],
+["20:42-22:10","s","f(;java.lang.CharSequence,java.lang.Object;:void)"],
+["20:43-50","d","java.lang.CharSequence"],
+["20:52-59","d","java.lang.Object"],
+["21:21-28","e","java.lang.CharSequence"],
+["21:21-37","e",":int"],
+["21:21-37","s","f(;;:int)"],
+["21:21-37","x",":int"],
+["23:30-68","e","Listener<java.lang.CharSequence>"],
+["23:30-68","s","f(;java.lang.CharSequence,java.lang.Object;:void)"],
+["23:30-68","x","Listener<*>"],
+["23:31-38","d","java.lang.CharSequence"],
+["23:40-47","d","java.lang.Object"],
+["23:52-59","e","java.lang.CharSequence"],
+["23:52-68","e",":int"],
+["23:52-68","s","f(;;:int)"],
+["23:52-68","x",":void"],
+["24:26-33","d","java.lang.Object"],
+["24:26-55","e","Plain<java.lang.Object>"],
+["24:26-55","s","f(;java.lang.Object;:void)"],
+["24:26-55","x","Plain<*>"],
+["24:37-44","e","java.lang.Object"],
+["24:37-55","e",":int"],
+["24:37-55","s","f(;;:int)"],
+["24:37-55","x",":void"]
+],
+"known_differences":[
+["20:42-22:10","e",["Listener<java.lang.CharSequence>"],["Listener<*>"],3775,"The Java functional expression publishes a natural function type, an ungrounded wildcard target, or a differently adapted descriptor instead of javac’s ground target attribution."],
+["20:42-22:10","x",[],["Listener<*>"],3775,"The Java functional expression publishes a natural function type, an ungrounded wildcard target, or a differently adapted descriptor instead of javac’s ground target attribution."],
+["23:30-68","e",["Listener<java.lang.CharSequence>"],["Listener<*>"],3775,"The Java functional expression publishes a natural function type, an ungrounded wildcard target, or a differently adapted descriptor instead of javac’s ground target attribution."],
+["24:26-55","e",["Plain<java.lang.Object>"],["Plain<*>"],3775,"The Java functional expression publishes a natural function type, an ungrounded wildcard target, or a differently adapted descriptor instead of javac’s ground target attribution."]
+]
+}

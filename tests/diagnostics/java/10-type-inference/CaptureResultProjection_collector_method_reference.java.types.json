@@ -1,0 +1,38 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"169fbd6dcc9c3e8e",
+"files":["CaptureResultProjection_collector_method_reference.java"],
+"records":[
+["8:52-56","e",":bottom?"],
+["8:52-56","x","A.M<+java.lang.Number,'T>"],
+["10:16-17","e","java.util.List<+java.lang.Number>"],
+["10:16-26","e","java.util.stream.Stream<c(,java.lang.Number)>"],
+["10:16-26","s","f(;;java.util.stream.Stream<c(,java.lang.Number)>)"],
+["10:16-65","e","A.M<c(,java.lang.Number),c(,java.lang.Number)>"],
+["10:16-65","t","t(A.M<c(,java.lang.Number),c(,java.lang.Number)>,c(,java.lang.Object))"],
+["10:16-65","s","f(;java.util.stream.Collector<-c(,java.lang.Number),c(,java.lang.Object),A.M<c(,java.lang.Number),c(,java.lang.Number)>>;A.M<c(,java.lang.Number),c(,java.lang.Number)>)"],
+["10:16-65","x","java.lang.Object"],
+["10:35-64","e","java.util.stream.Collector<c(,java.lang.Number),c(,java.lang.Object),A.M<c(,java.lang.Number),c(,java.lang.Number)>>"],
+["10:35-64","t","t(c(,java.lang.Number),A.M<c(,java.lang.Number),c(,java.lang.Number)>)"],
+["10:35-64","s","f(;java.util.function.Supplier<A.M<c(,java.lang.Number),c(,java.lang.Number)>>;java.util.stream.Collector<c(,java.lang.Number),c(,java.lang.Object),A.M<c(,java.lang.Number),c(,java.lang.Number)>>)"],
+["10:35-64","x","java.util.stream.Collector<-c(,java.lang.Number),c(,java.lang.Object),A.M<c(,java.lang.Number),c(,java.lang.Number)>>"],
+["10:59-63","e","java.util.function.Supplier<A.M<c(,java.lang.Number),c(,java.lang.Number)>>"],
+["10:59-63","t","t(c(,java.lang.Number))"],
+["10:59-63","s","f(;;A.M<c(,java.lang.Number),c(,java.lang.Number)>)"],
+["10:59-63","x","java.util.function.Supplier<A.M<c(,java.lang.Number),c(,java.lang.Number)>>"]
+],
+"known_differences":[
+["10:16-17","e",["java.util.List<+java.lang.Number>"],["java.util.List<c(,java.lang.Number)>"],3777,"Capture conversion, wildcard projection or generic substitution leaves a different attributed structural type or retained solved type-argument vector."],
+["10:16-65","t",["t(A.M<c(,java.lang.Number),c(,java.lang.Number)>,c(,java.lang.Object))"],["t(A.M<+java.lang.Number,c(,java.lang.Number)>,java.lang.Object)"],3777,"Capture conversion, wildcard projection or generic substitution leaves a different attributed structural type or retained solved type-argument vector."],
+["10:16-65","s",["f(;java.util.stream.Collector<-c(,java.lang.Number),c(,java.lang.Object),A.M<c(,java.lang.Number),c(,java.lang.Number)>>;A.M<c(,java.lang.Number),c(,java.lang.Number)>)"],["f(;java.util.stream.Collector<-c(,java.lang.Number),java.lang.Object,A.M<+java.lang.Number,c(,java.lang.Number)>>;A.M<+java.lang.Number,c(,java.lang.Number)>)"],3777,"Capture conversion, wildcard projection or generic substitution leaves a different attributed structural type or retained solved type-argument vector."],
+["10:35-64","e",["java.util.stream.Collector<c(,java.lang.Number),c(,java.lang.Object),A.M<c(,java.lang.Number),c(,java.lang.Number)>>"],["java.util.stream.Collector<c(,java.lang.Number),c(,java.lang.Object),c(,A.M<+java.lang.Number,c(,java.lang.Number)>)>"],3777,"Capture conversion, wildcard projection or generic substitution leaves a different attributed structural type or retained solved type-argument vector."],
+["10:35-64","t",["t(c(,java.lang.Number),A.M<c(,java.lang.Number),c(,java.lang.Number)>)"],["t(c(,java.lang.Number),A.M<+java.lang.Number,c(,java.lang.Number)>)"],3777,"Capture conversion, wildcard projection or generic substitution leaves a different attributed structural type or retained solved type-argument vector."],
+["10:35-64","s",["f(;java.util.function.Supplier<A.M<c(,java.lang.Number),c(,java.lang.Number)>>;java.util.stream.Collector<c(,java.lang.Number),c(,java.lang.Object),A.M<c(,java.lang.Number),c(,java.lang.Number)>>)"],["f(;java.util.function.Supplier<A.M<+java.lang.Number,c(,java.lang.Number)>>;java.util.stream.Collector<c(,java.lang.Number),*,A.M<+java.lang.Number,c(,java.lang.Number)>>)"],3777,"Capture conversion, wildcard projection or generic substitution leaves a different attributed structural type or retained solved type-argument vector."],
+["10:35-64","x",["java.util.stream.Collector<-c(,java.lang.Number),c(,java.lang.Object),A.M<c(,java.lang.Number),c(,java.lang.Number)>>"],["java.util.stream.Collector<-c(,java.lang.Number),*,+A.M<+java.lang.Number,c(,java.lang.Number)>>"],3777,"Capture conversion, wildcard projection or generic substitution leaves a different attributed structural type or retained solved type-argument vector."],
+["10:59-63","e",["java.util.function.Supplier<A.M<c(,java.lang.Number),c(,java.lang.Number)>>"],["java.util.function.Supplier<A.M<+java.lang.Number,c(,java.lang.Number)>>"],3775,"The Java functional expression publishes a natural function type, an ungrounded wildcard target, or a differently adapted descriptor instead of javac’s ground target attribution."],
+["10:59-63","t",["t(c(,java.lang.Number))"],[],3777,"The attributed call’s class/method type-argument vector is retained on only one side at the written invocation site."],
+["10:59-63","s",["f(;;A.M<c(,java.lang.Number),c(,java.lang.Number)>)"],[],3774,"The selected Java method-reference member/adapted signature is not published as an invocation fact at its written site."],
+["10:59-63","x",["java.util.function.Supplier<A.M<c(,java.lang.Number),c(,java.lang.Number)>>"],["java.util.function.Supplier<A.M<+java.lang.Number,c(,java.lang.Number)>>","java.util.function.Supplier<+A.M<+java.lang.Number,c(,java.lang.Number)>>"],3775,"The Java functional expression publishes a natural function type, an ungrounded wildcard target, or a differently adapted descriptor instead of javac’s ground target attribution."]
+]
+}

@@ -1,0 +1,14 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"a1a750f9d628cbf7",
+"files":["UnexpectedAfterCaseLabel_annotation_after_case_value.java"],
+"records":[
+["2:38-41","e",":int"],
+["2:39-40","e",":int"],
+["2:51-60","e",":error"]
+],
+"known_differences":[
+["2:49-50","e",[],[":int"],3778,"The pinned javac lexical/syntax recovery attributes a different recovered subtree or error type; Vlie retains its recovered HIR and associated best-effort value type."]
+]
+}

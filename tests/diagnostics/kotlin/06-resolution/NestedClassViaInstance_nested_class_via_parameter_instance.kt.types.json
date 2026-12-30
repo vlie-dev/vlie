@@ -1,0 +1,17 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"483f5170a376a507",
+"files":["NestedClassViaInstance_nested_class_via_parameter_instance.kt"],
+"records":[
+["7:23-10:2","e",":bottom"],
+["8:5-20","e",":bottom"],
+["8:12-13","e","Box!"],
+["8:12-20","e",":error"],
+["8:12-20","x","kotlin.Any!"]
+],
+"known_differences":[
+["8:12-20","e",[":error"],[],3790,"The erroneous or partially resolved value has a different recovery observation; preserve real value attribution and distinguish it from non-value qualifiers."],
+["8:12-20","x",["kotlin.Any!"],[],662,"Kotlin contextual target publication differs from FIR at this expression; the owning expected-type framing of assignments, operands, returns and blocks needs to supply the attributed target."]
+]
+}

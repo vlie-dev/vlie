@@ -1,0 +1,29 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"c8a969438fd35a45",
+"files":["RestrictedTypeNameBelowRelease_expression_type.java"],
+"records":[
+["12:21-31","e","var[]"],
+["12:21-31","x","var[]"],
+["12:29-30","e",":int"],
+["12:29-30","x",":int"],
+["14:33-52","e","java.util.function.Supplier<java.lang.Object>"],
+["14:33-52","s","f(;;:void)"],
+["14:33-52","x","java.util.function.Supplier<java.lang.Object>"],
+["16:26-46","e","java.util.ArrayList<var>"],
+["16:26-46","t","t(var)"],
+["16:26-46","s","f(;;:void)"],
+["16:26-46","x","java.lang.Object"],
+["18:24-30","e","java.lang.Object[]"],
+["18:24-47","e",":boolean"],
+["18:24-47","x",":boolean"],
+["20:16-30","e","var[]"],
+["20:16-30","x","java.lang.Object"],
+["20:24-30","e","java.lang.Object[]"]
+],
+"known_differences":[
+["12:29-30","x",[":int"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."],
+["14:33-52","s",["f(;;:void)"],["f(;;java.util.ArrayList<:error>)"],3779,"Vlie retains an error-bearing recovery type or observation while javac’s attributed value or absence differs."]
+]
+}

@@ -1,0 +1,22 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"c787f8af8ce86f65",
+"files":["ContextSensitiveResolutionAmbiguity_sealed_object.kt"],
+"records":[
+["7:15-18","e","kotlin.Unit!"],
+["9:16-19","e","kotlin.Unit!"],
+["11:20-14:2","e","kotlin.Int!"],
+["11:20-14:2","x","kotlin.Int!"],
+["11:26-27","e","S!"],
+["12:5-9","e","Leaf!"],
+["12:5-9","e","S!"],
+["12:13-14","e","kotlin.Int!"],
+["13:5-10","e","S!"],
+["13:14-15","e","kotlin.Int!"]
+],
+"known_differences":[
+["12:5-9","e",["Leaf!","S!"],["Leaf!"],3796,"The tools retain distinct sets of contextual/when-source observations at this range; preserve each genuine attributed value and its role."],
+["13:5-10","e",["S!"],["Other!"],3790,"The resolved value type differs at this written source expression; preserve the actual selected receiver/member and its attributed result."]
+]
+}

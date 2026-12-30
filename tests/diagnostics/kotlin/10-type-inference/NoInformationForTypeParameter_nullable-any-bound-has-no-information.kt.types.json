@@ -1,0 +1,17 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"8d71eef961cb6356",
+"files":["NoInformationForTypeParameter_nullable-any-bound-has-no-information.kt"],
+"records":[
+["3:31-37","e",":bottom"],
+["3:31-37","s","f(;;:bottom)"],
+["3:31-37","x","'T"],
+["5:5-10","d","kotlin.Unit!"],
+["5:13-8:2","e","kotlin.Unit!"],
+["6:9-10","d",":error"],
+["6:13-22","e",":error"],
+["6:13-22","t","t(:error)"],
+["6:13-22","s","f(;;:error)"]
+]
+}

@@ -1,0 +1,19 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"bf109199a6ed46bb",
+"files":["TryResourceNotEffectivelyFinal.java"],
+"records":[
+["4:16-23","e","R"],
+["4:16-23","s","f(;;:void)"],
+["4:16-23","x","R"],
+["5:14-16","e","R"],
+["7:13-15","e","R"],
+["7:13-22","e","R"],
+["7:18-22","e",":bottom?"],
+["7:18-22","x","R"]
+],
+"known_differences":[
+["4:16-23","s",["f(;;:void)"],[],3773,"The selected constructor signature is not published at the same written invocation site; default, delegated, qualified and anonymous constructors use special selection paths."]
+]
+}

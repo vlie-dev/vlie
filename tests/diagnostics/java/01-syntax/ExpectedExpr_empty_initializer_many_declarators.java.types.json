@@ -1,0 +1,13 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"0f3b9b09bcd9bdd1",
+"files":["ExpectedExpr_empty_initializer_many_declarators.java"],
+"records":[
+["105:24-28","e",":error"],
+["105:24-28","x",":int"]
+],
+"known_differences":[
+["105:24-28","e",[":error"],[":boolean"],3778,"The pinned javac lexical/syntax recovery attributes a different recovered subtree or error type; Vlie retains its recovered HIR and associated best-effort value type."]
+]
+}

@@ -1,0 +1,11 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"e95dfa9905193307",
+"files":["VarianceOnTypeParameterNotAllowed_variance-on-extension-property-type-parameter.kt"],
+"records":[
+["5:13-19","e",":bottom"],
+["5:13-19","s","f(;;:bottom)"],
+["5:13-19","x","'T"]
+]
+}

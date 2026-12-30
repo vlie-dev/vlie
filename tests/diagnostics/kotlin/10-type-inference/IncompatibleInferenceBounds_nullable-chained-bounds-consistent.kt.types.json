@@ -1,0 +1,32 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"fd1e8908bfa49e6e",
+"files":["IncompatibleInferenceBounds_nullable-chained-bounds-consistent.kt"],
+"records":[
+["5:13-21","e","kotlin.Unit!"],
+["8:17-21","d","kotlin.Unit!"],
+["8:39-41","e","kotlin.Unit!"],
+["10:5-10","d","kotlin.Unit!"],
+["10:43-13:2","e","kotlin.Unit!"],
+["11:5-23","e","kotlin.Unit!"],
+["11:5-23","t","t(Animal!,Cat!)"],
+["11:5-23","s","f(;Box<Animal!>!,Cat!;kotlin.Unit!)"],
+["11:10-17","e","Box<Animal!>!"],
+["11:10-17","x","Box<Animal!>!"],
+["11:19-22","e","Cat!"],
+["11:19-22","x","Cat!"],
+["12:5-24","e","kotlin.Unit!"],
+["12:5-24","t","t(Animal!,Animal?)"],
+["12:5-24","s","f(;Box<Animal!>!,Animal?;kotlin.Unit!)"],
+["12:10-17","e","Box<Animal!>!"],
+["12:10-17","x","Box<Animal!>!"],
+["12:19-23","e",":bottom?"],
+["12:19-23","x","Animal?"]
+],
+"known_differences":[
+["12:5-24","t",["t(Animal!,Animal?)"],["t(Animal!,:bottom?)"],3786,"The actual inferred type-argument tuple differs or is absent; publish the final solved arguments in declaration order at the selected invocation."],
+["12:5-24","s",["f(;Box<Animal!>!,Animal?;kotlin.Unit!)"],["f(;Box<Animal!>!,:bottom?;kotlin.Unit!)"],3785,"The selected callable signature differs in its declaration formals/result; retain the complete declaration-order parameter and receiver mapping after selection."],
+["12:19-23","x",["Animal?"],[":bottom?"],662,"Kotlin contextual target publication differs from FIR at this expression; the owning expected-type framing of assignments, operands, returns and blocks needs to supply the attributed target."]
+]
+}

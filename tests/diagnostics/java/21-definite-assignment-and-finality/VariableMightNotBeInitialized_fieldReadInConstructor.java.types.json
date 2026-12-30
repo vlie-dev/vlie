@@ -1,0 +1,14 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"9f139e97753a7fde",
+"files":["VariableMightNotBeInitialized_fieldReadInConstructor.java"],
+"records":[
+["6:17-18","e",":int"],
+["6:17-18","x",":int"],
+["8:9-10","e",":int"],
+["8:9-14","e",":int"],
+["8:13-14","e",":int"],
+["8:13-14","x",":int"]
+]
+}

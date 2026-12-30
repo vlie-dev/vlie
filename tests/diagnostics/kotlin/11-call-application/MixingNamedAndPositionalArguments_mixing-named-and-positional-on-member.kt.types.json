@@ -1,0 +1,22 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"250e066b77b65fdb",
+"files":["MixingNamedAndPositionalArguments_mixing-named-and-positional-on-member.kt"],
+"records":[
+["4:9-10","d","kotlin.Unit!"],
+["4:35-37","e","kotlin.Unit!"],
+["5:9-10","d","kotlin.Unit!"],
+["5:13-8:6","e","kotlin.Unit!"],
+["6:9-23","e","kotlin.Unit!"],
+["6:9-23","s","f(;kotlin.Int!,kotlin.Int!,kotlin.Int!;kotlin.Unit!)"],
+["6:11-12","e","kotlin.Int!"],
+["6:11-12","x","kotlin.Int!"],
+["6:18-19","e","kotlin.Int!"],
+["6:18-19","x","kotlin.Int!"],
+["6:21-22","e","kotlin.Int!"]
+],
+"known_differences":[
+["6:21-22","x",[],["kotlin.Int!"],662,"Kotlin contextual target publication differs from FIR at this expression; the owning expected-type framing of assignments, operands, returns and blocks needs to supply the attributed target."]
+]
+}

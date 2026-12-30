@@ -1,0 +1,13 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"0b21368476225dd7",
+"files":["DeprecatedApiUse_imported_type_below_release_9.java"],
+"records":[
+["13:19-32","e","java.lang.String"],
+["13:19-32","x","java.lang.String"]
+],
+"known_differences":[
+["13:19-32","x",["java.lang.String"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."]
+]
+}

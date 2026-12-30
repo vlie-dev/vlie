@@ -1,0 +1,16 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"48db8aea6e167660",
+"files":["InvalidArgumentCount_implicit_super_call_negative.java"],
+"records":[
+["34:9-21","e",":void"],
+["34:9-21","s","f(;:int;:void)"],
+["34:15-20","e",":int"],
+["34:15-20","x",":int"],
+["38:9-16","e",":void"],
+["38:9-16","s","f(;:int;:void)"],
+["38:14-15","e",":int"],
+["38:14-15","x",":int"]
+]
+}

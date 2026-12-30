@@ -1,0 +1,14 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"db2616ad4c93fd9f",
+"files":["NestedClassViaInstance_unknown_receiver.kt"],
+"records":[
+["3:5-9","d","kotlin.Unit!"],
+["3:12-6:2","e",":error"],
+["4:9-14","d",":error"],
+["4:17-26","e",":error"],
+["5:5-10","e",":error"],
+["5:5-19","e",":error"]
+]
+}

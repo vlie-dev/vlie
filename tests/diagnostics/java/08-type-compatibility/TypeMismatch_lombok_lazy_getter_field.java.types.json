@@ -1,0 +1,41 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"b21280716dd0cf67",
+"files":["lombok/Getter.java","p/V.java"],
+"records":[
+[0,"2:51-56","e",":boolean"],
+[0,"2:51-56","x",":boolean"],
+[1,"11:20-24","e",":boolean"],
+[1,"11:20-24","x",":boolean"],
+[1,"12:48-63","e","java.util.HashMap<java.lang.String,java.lang.Integer>"],
+[1,"12:48-63","t","t(java.lang.String,java.lang.Integer)"],
+[1,"12:48-63","s","f(;;:void)"],
+[1,"12:48-63","x","java.util.Map<java.lang.String,java.lang.Integer>"],
+[1,"15:20-25","e","java.util.concurrent.atomic.AtomicReference<java.lang.Object>"],
+[1,"15:20-25","x","java.lang.Object"],
+[1,"16:37-41","e","p.V"],
+[1,"16:37-47","e","java.util.concurrent.atomic.AtomicReference<java.lang.Object>"],
+[1,"16:37-47","x","java.util.concurrent.atomic.AtomicReference<java.lang.Object>"],
+[1,"17:34-39","e",":error"],
+[1,"17:34-39","x","java.util.Map<java.lang.String,java.lang.Integer>"],
+[1,"19:16-26","e","java.util.Map<java.lang.String,java.lang.Integer>"],
+[1,"19:16-26","s","f(;;java.util.Map<java.lang.String,java.lang.Integer>)"],
+[1,"19:16-33","e",":int"],
+[1,"19:16-33","s","f(;;:int)"],
+[1,"19:16-48","e",":int"],
+[1,"19:16-63","e",":int"],
+[1,"19:16-63","x",":int"],
+[1,"19:36-37","e","java.lang.Object"],
+[1,"19:36-48","e",":int"],
+[1,"19:36-48","s","f(;;:int)"],
+[1,"19:51-52","e","java.util.concurrent.atomic.AtomicReference<java.lang.Object>"],
+[1,"19:51-63","e",":int"],
+[1,"19:51-63","s","f(;;:int)"]
+],
+"known_differences":[
+[0,"2:51-56","x",[":boolean"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
+[1,"11:20-24","x",[":boolean"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
+[1,"17:34-39","e",[":error"],["java.util.concurrent.atomic.AtomicReference<java.lang.Object>"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."]
+]
+}

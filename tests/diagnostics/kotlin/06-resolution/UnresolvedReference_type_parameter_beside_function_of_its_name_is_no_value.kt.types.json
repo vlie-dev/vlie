@@ -1,0 +1,12 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"7f05adde2b74cfb0",
+"files":["UnresolvedReference_type_parameter_beside_function_of_its_name_is_no_value.kt"],
+"records":[
+["3:5-6","d","kotlin.Unit!"],
+["3:9-11","e","kotlin.Unit!"],
+["5:35-36","e",":error"],
+["5:35-36","x","kotlin.Any!"]
+]
+}

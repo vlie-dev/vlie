@@ -1,0 +1,14 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"4330e8541b29a819",
+"files":["OptInUsageError_unresolved_call.kt"],
+"records":[
+["3:1-15","e","kotlin.RequiresOptIn!"],
+["6:22-37","e",":error"],
+["6:22-37","x","kotlin.Int!"]
+],
+"known_differences":[
+["3:1-15","e",["kotlin.RequiresOptIn!"],[],3787,"FIR annotation constructor/value attribution differs from the HIR annotation observations; retain the resolved annotation owner, element mapping and contextual target type."]
+]
+}

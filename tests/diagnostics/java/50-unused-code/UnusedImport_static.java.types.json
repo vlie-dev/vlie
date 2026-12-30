@@ -1,0 +1,19 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"5c286b45c361b742",
+"files":["UnusedImport_static.java"],
+"records":[
+["9:16-17","e",":int"],
+["9:16-21","e",":boolean"],
+["9:16-21","x",":boolean"],
+["9:16-29","e",":int"],
+["9:16-29","x",":int"],
+["9:20-21","e",":int"],
+["9:24-25","e",":int"],
+["9:28-29","e",":int"]
+],
+"known_differences":[
+["9:16-21","x",[":boolean"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."]
+]
+}

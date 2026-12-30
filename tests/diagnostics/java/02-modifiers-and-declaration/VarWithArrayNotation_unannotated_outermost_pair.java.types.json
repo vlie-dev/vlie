@@ -1,0 +1,20 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"53ea4cd4d1406bac",
+"files":["VarWithArrayNotation_unannotated_outermost_pair.java"],
+"records":[
+["2:30-71","e","java.lang.annotation.ElementType"],
+["2:30-71","x","java.lang.annotation.ElementType"],
+["7:27-31","e",":bottom?"],
+["7:27-31","x",":error[][]"],
+["9:27-31","e",":bottom?"],
+["9:27-31","x",":error[][]"]
+],
+"known_differences":[
+["2:30-34","e",[],[":error"],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
+["2:30-39","e",[],[":error"],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
+["2:30-50","e",[],[":error"],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
+["2:30-71","x",["java.lang.annotation.ElementType"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."]
+]
+}

@@ -1,0 +1,10 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"3536f2bbeed327be",
+"files":["ExpectedArrow_arrow_present.kt"],
+"records":[
+["4:27-29","e","f(;kotlin.Int!;kotlin.Unit!)!"],
+["4:27-29","x","f(;kotlin.Int!;kotlin.Unit!)!"]
+]
+}

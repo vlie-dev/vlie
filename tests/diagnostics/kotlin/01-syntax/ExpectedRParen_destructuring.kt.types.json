@@ -1,0 +1,20 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"8df1cae6ff2b1e4f",
+"files":["ExpectedRParen_destructuring.kt"],
+"records":[
+["2:5-6","d","kotlin.Unit!"],
+["2:26-6:2","e","kotlin.Unit!"],
+["3:5-18","e",":error"],
+["3:10-11","d",":error"],
+["3:13-14","d",":error"],
+["8:5-10","d","kotlin.Unit!"],
+["8:13-32","e","kotlin.Unit!"],
+["8:28-30","e","kotlin.String!"],
+["8:28-30","x","kotlin.Int!"]
+],
+"known_differences":[
+["3:5-18","e",[":error"],[],3788,"The compiler and Vlie recover malformed source with different attributed error/value nodes or source ranges; align recovery attribution at the written construct."]
+]
+}

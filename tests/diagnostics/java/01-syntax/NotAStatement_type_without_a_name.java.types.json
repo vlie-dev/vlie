@@ -1,0 +1,40 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"bc30f669d6317946",
+"files":["NotAStatement_type_without_a_name.java"],
+"records":[
+["7:9-12","e",":error"],
+["9:9-14","e",":error"],
+["11:9-12","e",":error"],
+["11:15-16","e",":error"],
+["11:15-20","e",":error"],
+["11:19-20","e",":int"],
+["11:19-20","x",":error"],
+["15:9-12","e",":error"],
+["18:9-14","e",":error"],
+["21:9-17","e",":error"],
+["23:9-17","e",":error"],
+["26:9-29","e",":error"],
+["28:14-17","e",":error"],
+["33:9-18","e","java.lang.Class<java.lang.Integer>"],
+["33:9-28","e","java.lang.String"],
+["33:9-28","s","f(;;java.lang.String)"],
+["34:9-20","e","java.lang.Class<:int[]>"],
+["34:9-30","e","java.lang.String"],
+["34:9-30","s","f(;;java.lang.String)"],
+["35:9-23","e","java.lang.Class<java.lang.String[]>"],
+["35:9-33","e","java.lang.String"],
+["35:9-33","s","f(;;java.lang.String)"],
+["36:51-61","e","java.util.function.IntFunction<:int[]>"],
+["36:51-61","s","f(;:int;:int[])"],
+["36:51-61","x","java.util.function.IntFunction<:int[]>"]
+],
+"known_differences":[
+["11:13-14","e",[],[":error"],3778,"The pinned javac lexical/syntax recovery attributes a different recovered subtree or error type; Vlie retains its recovered HIR and associated best-effort value type."],
+["15:13-17","e",[],[":error"],3778,"The pinned javac lexical/syntax recovery attributes a different recovered subtree or error type; Vlie retains its recovered HIR and associated best-effort value type."],
+["18:15-22","e",[],[":error"],3778,"The pinned javac lexical/syntax recovery attributes a different recovered subtree or error type; Vlie retains its recovered HIR and associated best-effort value type."],
+["23:18-25","e",[],[":error"],3778,"The pinned javac lexical/syntax recovery attributes a different recovered subtree or error type; Vlie retains its recovered HIR and associated best-effort value type."],
+["36:51-61","e",["java.util.function.IntFunction<:int[]>"],["f(;:int;:int[])"],3775,"The Java functional expression publishes a natural function type, an ungrounded wildcard target, or a differently adapted descriptor instead of javac’s ground target attribution."]
+]
+}

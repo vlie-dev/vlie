@@ -1,0 +1,16 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"b21157a447fca045",
+"files":["UnsafeVarargsParameterUse.java"],
+"records":[
+["8:20-22","e","'T[]"],
+["8:20-22","x","java.lang.Object"],
+["10:9-13","e","java.lang.Object[]"],
+["10:9-18","e","java.lang.Object[]"],
+["10:16-18","e","'T[]"],
+["10:16-18","x","java.lang.Object[]"],
+["15:16-18","e","'T[]"],
+["15:16-18","x","'T[]"]
+]
+}

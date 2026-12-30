@@ -1,0 +1,10 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"5e4742a4c29a1a05",
+"files":["ExpectedDotBeforeFunType_dotted_function_type.kt"],
+"records":[
+["4:25-27","e","f(kotlin.Int!;;kotlin.Unit!)!"],
+["4:25-27","x","f(kotlin.Int!;;kotlin.Unit!)!"]
+]
+}

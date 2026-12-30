@@ -1,0 +1,14 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"53d2eec779fab492",
+"files":["LocalClassExtendsSealed_unsealed_supertype_negative.java"],
+"records":[
+["11:18-31","e","a(Open,java.lang.Object)"],
+["11:18-31","s","f(;;:void)"],
+["11:18-31","x","Open"]
+],
+"known_differences":[
+["11:18-31","s",["f(;;:void)"],[],3773,"The selected constructor signature is not published at the same written invocation site; default, delegated, qualified and anonymous constructors use special selection paths."]
+]
+}

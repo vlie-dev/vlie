@@ -16,7 +16,7 @@ const ANNOTATED_GENERIC: &str = "\
 // FILE: J.java
 import org.jetbrains.annotations.NotNull;
 public class J {
-    public static <T> void foo(@NotNull T t) {}
+    public static <T> void foo(@NotNull T t) { var copy = t; }
 }
 // FILE: k.kt
 fun test() {
@@ -165,6 +165,19 @@ fn both_tools_report_the_compiler_verdict_on_an_annotated_java_generic() {
     let report: serde_json::Value =
         serde_json::from_str(&std::fs::read_to_string(out).unwrap()).unwrap();
     assert!(report.get("invalid_comparisons").is_none(), "{stdout}");
+    let inferred = report["inferred_types"].as_array().expect("type report");
+    assert!(
+        inferred
+            .iter()
+            .any(|file| file["file"] == "annotated_generic.kt::J.java"
+                && file["compared"].as_u64().unwrap_or_default() > 0)
+    );
+    assert!(
+        inferred
+            .iter()
+            .any(|file| file["file"] == "annotated_generic.kt::k.kt"
+                && file["compared"].as_u64().unwrap_or_default() > 0)
+    );
     let lines = report["lines"].as_array().unwrap();
     let line = lines
         .iter()

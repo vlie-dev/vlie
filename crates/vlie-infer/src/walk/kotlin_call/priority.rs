@@ -47,6 +47,25 @@ pub(in crate::walk) fn has_low_priority<'db>(
     ctx: &InferenceContext<'db>,
     name: &ResolvedName<'db>,
 ) -> bool {
+    has_annotation(ctx, name, vlie_def::has_low_priority_in_overload_resolution)
+}
+
+pub(in crate::walk) fn has_lambda_return_resolution<'db>(
+    ctx: &InferenceContext<'db>,
+    name: &ResolvedName<'db>,
+) -> bool {
+    has_annotation(
+        ctx,
+        name,
+        vlie_def::has_overload_resolution_by_lambda_return_type,
+    )
+}
+
+fn has_annotation<'db>(
+    ctx: &InferenceContext<'db>,
+    name: &ResolvedName<'db>,
+    matches: fn(&dyn vlie_salsa::Db, Option<vlie_common::FileId>, &[vlie_def::Annotation]) -> bool,
+) -> bool {
     let db = ctx.db;
     let Some((owner, index)) = crate::walk::call::called_member(ctx, name) else {
         return false;
@@ -68,5 +87,5 @@ pub(in crate::walk) fn has_low_priority<'db>(
             (source, &member.annotations)
         }
     };
-    vlie_def::has_low_priority_in_overload_resolution(db, source, annotations)
+    matches(db, source, annotations)
 }

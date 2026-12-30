@@ -1,0 +1,23 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"5d92c5ec7de0bd0e",
+"files":["AnnotatedGenericExtensionBounds.kt"],
+"records":[
+["3:1-31","e","kotlin.annotation.Target!"],
+["3:9-30","e","kotlin.annotation.AnnotationTarget!"],
+["6:15-17","e","A!"],
+["7:9-14","d","kotlin.Unit!"],
+["7:27-29","e","A!"],
+["7:58-62","e","kotlin.Unit!"],
+["8:9-14","d","kotlin.Unit!"],
+["8:27-29","e","A!"],
+["8:51-55","e","kotlin.Unit!"]
+],
+"known_differences":[
+["3:1-31","e",["kotlin.annotation.Target!"],[],3787,"FIR annotation constructor/value attribution differs from the HIR annotation observations; retain the resolved annotation owner, element mapping and contextual target type."],
+["6:15-17","e",["A!"],[],3787,"FIR annotation constructor/value attribution differs from the HIR annotation observations; retain the resolved annotation owner, element mapping and contextual target type."],
+["7:27-29","e",["A!"],[],3787,"FIR annotation constructor/value attribution differs from the HIR annotation observations; retain the resolved annotation owner, element mapping and contextual target type."],
+["8:27-29","e",["A!"],[],3787,"FIR annotation constructor/value attribution differs from the HIR annotation observations; retain the resolved annotation owner, element mapping and contextual target type."]
+]
+}

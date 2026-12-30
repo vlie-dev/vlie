@@ -1,0 +1,17 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"7870511d59be5301",
+"files":["MultipleLabelsForbidden_one_label_each.kt"],
+"records":[
+["7:5-6","d","kotlin.Unit!"],
+["7:19-12:2","e","kotlin.Unit!"],
+["8:15-16","e","kotlin.Boolean!"],
+["8:18-10:6","e","kotlin.Unit!"],
+["9:19-20","e","kotlin.Boolean!"],
+["9:22-33","e",":bottom"],
+["9:24-31","e",":bottom"],
+["11:9-10","d","kotlin.Int!"],
+["11:20-21","e","kotlin.Int!"]
+]
+}

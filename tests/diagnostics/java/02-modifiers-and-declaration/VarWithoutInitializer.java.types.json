@@ -1,0 +1,9 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"f7837b36b88aa457",
+"files":["VarWithoutInitializer.java"],
+"records":[
+["2:30-31","d",":error"]
+]
+}

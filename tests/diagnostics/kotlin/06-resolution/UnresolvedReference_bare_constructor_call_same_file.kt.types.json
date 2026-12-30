@@ -1,0 +1,12 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"28b4b1929be7867f",
+"files":["UnresolvedReference_bare_constructor_call_same_file.kt"],
+"records":[
+["6:5-11","d","kotlin.Unit!"],
+["6:14-8:2","e","Plain!"],
+["7:5-12","e","Plain!"],
+["7:5-12","s","f(;;Plain!)"]
+]
+}

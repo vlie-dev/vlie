@@ -1,0 +1,14 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"c8551e291d276a89",
+"files":["PreviewFeatureUse_force_preview_instanceof_negative.java"],
+"records":[
+["11:16-17","e","java.lang.String"],
+["11:16-44","e",":boolean"],
+["11:16-75","e",":boolean"],
+["11:16-75","x",":boolean"],
+["11:48-49","e","java.util.Collection<java.lang.String>"],
+["11:48-75","e",":boolean"]
+]
+}

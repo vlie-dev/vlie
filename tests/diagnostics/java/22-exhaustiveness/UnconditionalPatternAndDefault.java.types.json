@@ -1,0 +1,17 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"1a4d12d7b15f73ac",
+"files":["UnconditionalPatternAndDefault.java"],
+"records":[
+["4:16-19","e","java.lang.Object"],
+["4:17-18","e","java.lang.Object"],
+["11:16-19","e","java.lang.Object"],
+["11:17-18","e","java.lang.Object"],
+["18:16-19","e","java.lang.Object"],
+["18:17-18","e","java.lang.Object"],
+["20:18-22","e",":bottom?"],
+["25:16-19","e","java.lang.String"],
+["25:17-18","e","java.lang.String"]
+]
+}

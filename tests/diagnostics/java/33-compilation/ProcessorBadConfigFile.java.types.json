@@ -1,0 +1,9 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"70edcbe2bff1ad38",
+"files":[],
+"records":[
+],
+"capture_notes":{"javac":["javac analysis: java.util.ServiceConfigurationError: javax.annotation.processing.Processor: p.NotAProcessor not a subtype at java.base/java.util.ServiceLoader.fail(ServiceLoader.java:559)"]}
+}

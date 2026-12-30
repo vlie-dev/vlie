@@ -1,0 +1,16 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"de4f0456e9d19235",
+"files":["ImplicitNothingType_implicit-nothing-call-bodies-are-flagged.kt"],
+"records":[
+["5:5-9","d",":bottom"],
+["5:14-20","e",":bottom"],
+["5:14-20","s","f(;;:bottom)"],
+["7:34-40","d",":bottom"],
+["7:45-55","e",":bottom"],
+["7:45-55","s","f(;kotlin.Any!;:bottom)"],
+["7:51-54","e","kotlin.String!"],
+["7:51-54","x","kotlin.Any!"]
+]
+}

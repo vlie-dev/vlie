@@ -1,0 +1,14 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"96ecec4384d304a0",
+"files":["InstanceofReifiableNotSafe.java"],
+"records":[
+["8:16-17","e","java.lang.Object"],
+["8:16-43","e",":boolean"],
+["8:16-43","x",":boolean"],
+["13:16-17","e","java.lang.Object"],
+["13:16-49","e",":boolean"],
+["13:16-49","x",":boolean"]
+]
+}

@@ -1,0 +1,17 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"de71e3fe8b3c7f50",
+"files":["ElseWithoutIf_else_after_empty_statement.java"],
+"records":[
+["2:36-39","e",":boolean"],
+["2:36-39","x",":boolean"],
+["2:37-38","e",":boolean"],
+["2:49-51","e",":error"]
+],
+"known_differences":[
+["2:36-39","x",[":boolean"],[],3778,"The pinned javac lexical/syntax recovery attributes a different recovered subtree or error type; Vlie retains its recovered HIR and associated best-effort value type."],
+["2:44-51","e",[],[":error"],3780,"The same attributed type occurs at a neighboring overlapping source range; javac and Vlie associate its written expression with different boundaries."],
+["2:49-51","e",[":error"],[],3780,"The same attributed type occurs at a neighboring overlapping source range; javac and Vlie associate its written expression with different boundaries."]
+]
+}

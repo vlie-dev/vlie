@@ -60,6 +60,34 @@ pub(crate) fn captured_subjects<'db>(ctx: &InferenceContext<'db>) -> Vec<ExprId<
     captured
 }
 
+/// The same classification while a `when` is attributed. A local read
+/// synthesized for a declared subject takes the type of its initializer.
+pub(crate) fn is_captured_when_subject<'db>(
+    ctx: &InferenceContext<'db>,
+    subject: ExprId<'db>,
+) -> bool {
+    let body = &ctx.bwsm.body;
+    let value = match &body.exprs[subject] {
+        Expr::LocalRef(binding)
+            if ctx
+                .bwsm
+                .source_map
+                .expr_source(subject)
+                .is_none_or(Option::is_none) =>
+        {
+            body.local_declarations
+                .get(*binding)
+                .and_then(|stmt| match &body.stmts[*stmt] {
+                    Stmt::Let { initializer, .. } => *initializer,
+                    _ => None,
+                })
+                .unwrap_or(subject)
+        }
+        _ => subject,
+    };
+    type_before_approximation(ctx, value).is_some_and(|ty| is_captured(ctx, ty))
+}
+
 /// Whether `ty` is a captured type, possibly made nullable or non-null.
 /// Kotlin doesn't capture the argument of a parameter declared `out`, whose
 /// projection says nothing new.

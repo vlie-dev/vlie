@@ -1,0 +1,25 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"cdb0e98267fb922d",
+"files":["RawTypeUse_method_reference.java"],
+"records":[
+["10:16-20","e",":boolean"],
+["10:16-20","x",":boolean"],
+["19:36-46","e","java.util.function.Function<java.util.List,java.lang.Integer>"],
+["19:36-46","s","f(;;:int)"],
+["19:36-46","x","java.util.function.Function<java.util.List,java.lang.Integer>"],
+["27:16-21","e","java.util.Optional<Derived>"],
+["27:16-43","e","java.util.Optional<Derived>"],
+["27:16-43","s","f(;java.util.function.Predicate<-Derived>;java.util.Optional<Derived>)"],
+["27:16-55","e",":boolean"],
+["27:16-55","s","f(;;:boolean)"],
+["27:16-55","x",":boolean"],
+["27:29-42","e","java.util.function.Predicate<Derived>"],
+["27:29-42","s","f(;;:boolean)"],
+["27:29-42","x","java.util.function.Predicate<-Derived>"]
+],
+"known_differences":[
+["27:29-42","e",["java.util.function.Predicate<Derived>"],["java.util.function.Predicate<-Derived>"],3775,"The Java functional expression publishes a natural function type, an ungrounded wildcard target, or a differently adapted descriptor instead of javac’s ground target attribution."]
+]
+}

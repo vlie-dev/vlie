@@ -1,0 +1,11 @@
+{
+"schema":2,
+"compilers":{"javac":"25.0.5"},
+"source_hash":"c7bb0e2214c99b09",
+"files":["ForRemovalApiUse_lint_none_named.java"],
+"records":[
+["6:9-15","e","java.lang.Thread"],
+["6:9-22","e",":void"],
+["6:9-22","s","f(;;:void)"]
+]
+}

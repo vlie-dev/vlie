@@ -1,0 +1,14 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"8688374049ea2125",
+"files":["IllegalFieldReference_duplicate_inner_field.java"],
+"records":[
+["6:21-22","e",":int"],
+["6:21-22","x",":int"],
+["7:21-22","e",":int"],
+["7:21-22","x",":int"],
+["8:21-22","e",":int"],
+["8:21-22","x",":int"]
+]
+}

@@ -1,0 +1,18 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"3b21eab65656a016",
+"files":["ExpectedLambdaParam_number_lambda_parameter.java"],
+"records":[
+["3:46-53","e","java.util.function.BiConsumer<java.lang.Integer,java.lang.Integer>"],
+["3:46-53","s","f(;java.lang.Integer,java.lang.Integer;:void)"],
+["3:46-53","x","java.util.function.BiConsumer<java.lang.Integer,java.lang.Integer>"],
+["3:47-48","d","java.lang.Integer"],
+["3:50-53","e",":error"],
+["3:50-53","x",":void"]
+],
+"known_differences":[
+["3:46-53","s",["f(;java.lang.Integer,java.lang.Integer;:void)"],[],3778,"The pinned javac lexical/syntax recovery attributes a different recovered subtree or error type; Vlie retains its recovered HIR and associated best-effort value type."],
+["3:50-53","e",[":error"],[":int"],3778,"The pinned javac lexical/syntax recovery attributes a different recovered subtree or error type; Vlie retains its recovered HIR and associated best-effort value type."]
+]
+}

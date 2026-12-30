@@ -1,0 +1,25 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"cf7644a28039bdc9",
+"files":["IncompatibleArgument_localClassGenericMethod_negative.java"],
+"records":[
+["17:30-50","e","ActionRegistry{ActionHost}"],
+["17:30-50","s","f(;;:void)"],
+["17:30-50","x","ActionRegistry{ActionHost}"],
+["18:9-12","e","ActionRegistry{ActionHost}"],
+["18:9-50","e",":void"],
+["18:9-50","t","t(ActionHost.ActionReq,ActionHost.ActionResp)"],
+["18:9-50","s","f(;ActionHost.ActionType<ActionHost.ActionResp>,java.lang.Class<+ActionHost.Handler<ActionHost.ActionReq,ActionHost.ActionResp>>;:void)"],
+["18:22-26","e","ActionHost.ActionType<ActionHost.ActionResp>"],
+["18:22-26","x","ActionHost.ActionType<ActionHost.ActionResp>"],
+["18:28-49","e","java.lang.Class<ActionHost.ConcreteHandler>"],
+["18:28-49","x","java.lang.Class<+ActionHost.Handler<ActionHost.ActionReq,ActionHost.ActionResp>>"]
+],
+"known_differences":[
+["17:30-50","e",["ActionRegistry{ActionHost}"],["ActionRegistry"],3799,"Both structural type sets agree after excluding the differing lexical enclosing-instance type; preserve the attributed outer type and local declaration identity."],
+["17:30-50","s",["f(;;:void)"],[],3773,"The selected constructor signature is not published at the same written invocation site; default, delegated, qualified and anonymous constructors use special selection paths."],
+["17:30-50","x",["ActionRegistry{ActionHost}"],["ActionRegistry"],3799,"Both structural type sets agree after excluding the differing lexical enclosing-instance type; preserve the attributed outer type and local declaration identity."],
+["18:9-12","e",["ActionRegistry{ActionHost}"],["ActionRegistry"],3799,"Both structural type sets agree after excluding the differing lexical enclosing-instance type; preserve the attributed outer type and local declaration identity."]
+]
+}

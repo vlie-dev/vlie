@@ -1,0 +1,15 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"874c16dc30f9e553",
+"files":["UnreportedCheckedException_expression_resource.java"],
+"records":[
+["8:17-26","e","ExpressionResource.Res"],
+["8:17-26","s","f(;;:void)"],
+["8:17-26","x","ExpressionResource.Res"],
+["9:14-15","e","ExpressionResource.Res"]
+],
+"known_differences":[
+["8:17-26","s",["f(;;:void)"],[],3773,"The selected constructor signature is not published at the same written invocation site; default, delegated, qualified and anonymous constructors use special selection paths."]
+]
+}

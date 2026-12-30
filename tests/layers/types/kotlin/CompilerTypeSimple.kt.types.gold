@@ -1,0 +1,6 @@
+## Source
+//! types: recorded
+fun one() = 1
+
+## Inference: one
+  31..33      " 1"                  Literal             Int

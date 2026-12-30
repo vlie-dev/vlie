@@ -1,0 +1,13 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"8b5bbc115d46890a",
+"files":["IntersectionTargetComponentNotInterface_class_component.java"],
+"records":[
+["4:19-48","e","i(java.lang.Runnable,java.lang.String)"],
+["4:19-48","x","java.lang.Object"]
+],
+"known_differences":[
+["4:39-48","e",[],["f(;;:void)"],3775,"The Java functional expression publishes a natural function type, an ungrounded wildcard target, or a differently adapted descriptor instead of javac’s ground target attribution."]
+]
+}

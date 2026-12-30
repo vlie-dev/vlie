@@ -1,0 +1,14 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"4f1a7ddb701f8441",
+"files":["PrematureEOF_operand_before_line_break_condition.java"],
+"records":[
+["7:15-8:1","e",":error"],
+["7:15-8:1","x",":boolean"]
+],
+"known_differences":[
+["7:15-8:1","e",[":error"],[],3778,"The pinned javac lexical/syntax recovery attributes a different recovered subtree or error type; Vlie retains its recovered HIR and associated best-effort value type."],
+["7:15-8:1","x",[":boolean"],[],3778,"The pinned javac lexical/syntax recovery attributes a different recovered subtree or error type; Vlie retains its recovered HIR and associated best-effort value type."]
+]
+}

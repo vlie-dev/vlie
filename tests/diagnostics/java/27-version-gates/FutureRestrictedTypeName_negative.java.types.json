@@ -1,0 +1,10 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"036c447b681a02d5",
+"files":["FutureRestrictedTypeName_negative.java"],
+"records":[
+["7:21-29","e","java.lang.String"],
+["7:21-29","x","java.lang.String"]
+]
+}

@@ -36,7 +36,7 @@ pub(super) use mapping::{
     apply_expected_argument_mapping, candidate_is_java, effective_kotlin_parameters,
     kt_candidate_params, map_arguments,
 };
-pub(super) use priority::{by_priority, has_low_priority};
+pub(super) use priority::{by_priority, has_lambda_return_resolution, has_low_priority};
 pub(super) use selection::{KotlinSelection, select_reference};
 
 use vlie_resolve::ResolvedName;
@@ -266,21 +266,50 @@ fn inherited_members<'db>(
                 // of one class. Between unrelated classes, those of two
                 // bounds, equal erasures leave two overloads: `f(List<Int>)`
                 // beside `f(List<String>)`.
-                let overridden = met.iter().any(|(declaring, params, from, m)| {
-                    let TypeKind::Applied { base, .. } = declaring.kind(ctx.db) else {
-                        return false;
+                let equivalent =
+                    met.iter()
+                        .enumerate()
+                        .find_map(|(index, (declaring, params, from, m))| {
+                            let TypeKind::Applied { base, .. } = declaring.kind(ctx.db) else {
+                                return None;
+                            };
+                            if *base == class {
+                                return None;
+                            }
+                            let inherited =
+                                *from == root || is_top(class) || extends(ctx, *declaring, class);
+                            let equivalent = if inherited {
+                                same_override_parameters(
+                                    ctx,
+                                    (&m.candidate, params),
+                                    (&candidate, &erased),
+                                )
+                            } else {
+                                same_signature(ctx, &m.candidate, &candidate)
+                            };
+                            equivalent.then_some((index, inherited))
+                        });
+                let selected = (ty, erased, root, ReceiverMember { candidate, outer });
+                if let Some((index, inherited)) = equivalent {
+                    // Across unrelated bounds the common signature exposes
+                    // the visible declaration even when the other bound's
+                    // declaration of that signature is inaccessible. Actual
+                    // overrides continue to hide their inherited method.
+                    let reachable = |root: usize, member: &ReceiverMember<'db>| {
+                        member.candidate.accessible
+                            && !matches!(&member.candidate.name,
+                                ResolvedName::Member { owner, member_index }
+                                if super::resolve::kotlin_member_hidden(
+                                    ctx, roots[root].tid, *owner, *member_index))
                     };
-                    if *base == class {
-                        return false;
+                    if !inherited
+                        && !reachable(met[index].2, &met[index].3)
+                        && reachable(root, &selected.3)
+                    {
+                        met[index] = selected;
                     }
-                    if *from == root || is_top(class) || extends(ctx, *declaring, class) {
-                        same_override_parameters(ctx, (&m.candidate, params), (&candidate, &erased))
-                    } else {
-                        same_signature(ctx, &m.candidate, &candidate)
-                    }
-                });
-                if !overridden {
-                    met.push((ty, erased, root, ReceiverMember { candidate, outer }));
+                } else {
+                    met.push(selected);
                 }
             }
         }
@@ -915,6 +944,7 @@ pub(super) fn explicit_type_arg_count_fits(candidate: &Candidate<'_>, count: usi
 pub(super) fn with_explicit_type_args<'db>(
     ctx: &InferenceContext<'db>,
     lists: Vec<Candidate<'db>>,
+    call: vlie_hir::ExprId<'db>,
     witnesses: &[Type<'db>],
 ) -> Vec<Candidate<'db>> {
     if witnesses.is_empty() {
@@ -933,6 +963,7 @@ pub(super) fn with_explicit_type_args<'db>(
                 callee_is_java,
                 witnesses,
             );
+            let adapted = super::overload::kotlin_witness_substitution(ctx, call, own, &adapted);
             Some(super::overload::with_type_args_applied(
                 ctx, sig, own, &adapted,
             ))

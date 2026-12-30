@@ -1,0 +1,20 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"092462f06ccfaafc",
+"files":["Spread.kt"],
+"records":[
+["1:47-3:2","e",":bottom"],
+["2:5-30","e",":bottom"],
+["2:12-30","e","kotlin.IntArray!"],
+["2:12-30","s","f(;kotlin.IntArray!;kotlin.IntArray!)"],
+["2:12-30","x","kotlin.IntArray!"],
+["2:24-25","e","kotlin.IntArray!"],
+["2:24-25","x","kotlin.IntArray!"],
+["2:28-29","e","kotlin.IntArray!"],
+["2:28-29","x","kotlin.IntArray!"]
+],
+"known_differences":[
+["2:12-30","s",["f(;kotlin.IntArray!;kotlin.IntArray!)"],["f(;x(kotlin.Array<kotlin.Int!>!,kotlin.Array<kotlin.Int!>?);kotlin.IntArray!)"],3782,"The published platform bounds, nested projections or Kotlin/Java mapped type differ from FIR; preserve the actual flexible lower and upper bounds through member substitution and contextual conversion."]
+]
+}

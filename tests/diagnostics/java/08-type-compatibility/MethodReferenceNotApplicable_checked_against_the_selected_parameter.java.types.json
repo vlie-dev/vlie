@@ -1,0 +1,23 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"fcd1ef50da5078b8",
+"files":["MethodReferenceNotApplicable_checked_against_the_selected_parameter.java"],
+"records":[
+["15:9-14","e",":error"],
+["15:9-27","e",":error"],
+["16:9-27","e",":void"],
+["16:9-27","s","f(;java.util.function.Consumer<java.lang.String>;:void)"],
+["16:15-26","e","java.util.function.Consumer<java.lang.String>"],
+["16:15-26","s","f(;java.lang.String;:void)"],
+["16:15-26","x","java.util.function.Consumer<java.lang.String>"]
+],
+"known_differences":[
+["15:9-14","e",[":error"],[],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["15:9-27","e",[":error"],[":void"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["15:9-27","s",[],["f(;java.util.function.Consumer<java.lang.Integer>;:void)"],3774,"The selected Java method-reference member/adapted signature is not published as an invocation fact at its written site."],
+["15:15-26","e",[],["java.util.function.Consumer<java.lang.Integer>"],3775,"The Java functional expression publishes a natural function type, an ungrounded wildcard target, or a differently adapted descriptor instead of javac’s ground target attribution."],
+["15:15-26","x",[],["java.util.function.Consumer<java.lang.Integer>"],3775,"The Java functional expression publishes a natural function type, an ungrounded wildcard target, or a differently adapted descriptor instead of javac’s ground target attribution."],
+["16:15-26","s",["f(;java.lang.String;:void)"],[],3774,"The selected Java method-reference member/adapted signature is not published as an invocation fact at its written site."]
+]
+}

@@ -1,0 +1,15 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"009fa105fd8005f9",
+"files":["EnclosingInstanceRequired_inner_superclass.java"],
+"records":[
+["15:19-40","e","a(Base.Nested{Base})"],
+["15:19-40","s","f(;;:void)"],
+["15:19-40","x","java.lang.Object"]
+],
+"known_differences":[
+["15:19-40","e",["a(Base.Nested{Base})"],["a(Base.Nested)"],3799,"Both structural type sets agree after excluding the differing lexical enclosing-instance type; preserve the attributed outer type and local declaration identity."],
+["15:19-40","s",["f(;;:void)"],[],3773,"The selected constructor signature is not published at the same written invocation site; default, delegated, qualified and anonymous constructors use special selection paths."]
+]
+}

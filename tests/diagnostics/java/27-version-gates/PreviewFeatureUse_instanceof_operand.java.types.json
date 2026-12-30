@@ -1,0 +1,11 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"ea85e604d281c36a",
+"files":["PreviewFeatureUse_instanceof_operand.java"],
+"records":[
+["6:16-17","e",":int"],
+["6:16-38","e",":boolean"],
+["6:16-38","x",":boolean"]
+]
+}

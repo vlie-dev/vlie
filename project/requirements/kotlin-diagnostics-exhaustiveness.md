@@ -1,7 +1,7 @@
 ---
 artifact: requirements
 topic: kotlin-diagnostics-exhaustiveness
-revised: 2026-12-19
+revised: 2026-12-30
 ---
 
 # Kotlin Diagnostics Exhaustiveness requirements
@@ -25,11 +25,12 @@ after the first.
 
 - class: functional
 - status: approved
-- revised: 2026-12-23
+- revised: 2026-12-30
 - verification: behavioural
 - tests:
   [tests/diagnostics/kotlin/22-exhaustiveness/MultipleElseBranches_guarded_else.kt.gold,
   tests/diagnostics/kotlin/22-exhaustiveness/ElseBranchNotLast_else_before_entry.kt,
+  tests/diagnostics/kotlin/20-reachability-and-returns/NoReturnInFunctionWithBlockBody_arm_after_else_completes.kt,
   crates/vlie-testsuite/tests/diagnostics.rs]
 
 When an entry follows an else branch without a guard in a Kotlin when,

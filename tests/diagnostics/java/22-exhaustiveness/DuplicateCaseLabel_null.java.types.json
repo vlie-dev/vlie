@@ -1,0 +1,12 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"6c9241665de96c1a",
+"files":["DuplicateCaseLabel_null.java"],
+"records":[
+["4:16-19","e","java.lang.Integer"],
+["4:17-18","e","java.lang.Integer"],
+["5:18-22","e",":bottom?"],
+["6:18-22","e",":bottom?"]
+]
+}

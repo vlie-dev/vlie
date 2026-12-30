@@ -1,0 +1,35 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"1230475f88548d92",
+"files":["p/H.java"],
+"records":[
+["8:17-20","e",":error"],
+["8:17-23","e",":error"],
+["8:17-23","x",":int"],
+["8:21-22","e",":int"],
+["10:9-16:26","e",":int"],
+["10:9-16:26","s","f(;:int;:int)"],
+["13:24-25","e",":int"],
+["13:24-29","e",":int"],
+["13:24-29","x",":int"],
+["13:28-29","e",":int"],
+["16:16-17","e",":int"],
+["16:16-26","e",":int"],
+["16:16-26","x",":int"],
+["16:24-25","e",":int"],
+["16:24-25","x",":int"],
+["20:16-19","e",":error"],
+["20:16-22","e",":error"],
+["20:16-22","x",":int"],
+["20:20-21","e",":int"]
+],
+"known_differences":[
+["8:17-20","e",[":error"],[],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["10:9-16:26","e",[":int"],[],3780,"The same attributed type occurs at a neighboring overlapping source range; javac and Vlie associate its written expression with different boundaries."],
+["10:9-16:26","s",["f(;:int;:int)"],[],3780,"The same attributed type occurs at a neighboring overlapping source range; javac and Vlie associate its written expression with different boundaries."],
+["16:20-26","e",[],[":int"],3780,"The same attributed type occurs at a neighboring overlapping source range; javac and Vlie associate its written expression with different boundaries."],
+["16:20-26","s",[],["f(;:int;:int)"],3780,"The same attributed type occurs at a neighboring overlapping source range; javac and Vlie associate its written expression with different boundaries."],
+["20:16-19","e",[":error"],[],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."]
+]
+}

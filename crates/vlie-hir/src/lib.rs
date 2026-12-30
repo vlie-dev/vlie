@@ -29,6 +29,7 @@ mod contracts;
 pub mod counters;
 mod def_id;
 mod expr;
+pub mod flow;
 mod function_loc;
 mod inference;
 mod java_body_class_signature;
@@ -78,10 +79,13 @@ pub use expr::{
 pub use function_loc::{Annotated, BodyOwner, FunctionLoc, InnerClass, InnerMember, InnerStep};
 pub use inference::{
     CapturedIt, ClassImplicitParams, CompoundAssignOperator, ExprTypeMap, ImplicitParam,
-    ImplicitReturnRead, InferenceExtras, InferenceResult, LambdaReceiverEntry, LoopJump,
-    NonLocalLoopJump, SchemaColumnSource, SchemaSources, SolvedTypeArgs, TypeName, TypeRefSource,
+    ImplicitReturnRead, InferenceExtras, InferenceResult, InitializerFlow, LambdaReceiverEntry,
+    LoopJump, NonLocalLoopJump, SchemaColumnSource, SchemaSources, SolvedTypeArgs, TypeName,
+    TypeRefSource, TypedFlow,
 };
-pub use narrowing::{Facts, NarrowRoot, NarrowTarget, Narrowing, PropertyReceiver, WhenCase};
+pub use narrowing::{
+    Facts, NarrowRoot, NarrowTarget, Narrowing, PropertyReceiver, ValueAliases, WhenCase,
+};
 pub use pat::Pat;
 pub use scopes::{
     BodyScopes, ImplicitReceiver, ImplicitReceiverKind, IntroductionRule, PatternIntroduction,
@@ -735,6 +739,7 @@ pub fn set_memo_capacity(db: &mut dyn vlie_salsa::Db, budget: vlie_common::MemoB
     function_body::set_lru_capacity(db, cap);
     contracts::set_memo_capacity(db, cap);
     body_sites::set_lru_capacity(db, cap);
+    flow::set_memo_capacity(db, cap);
     decl_name_ranges::set_lru_capacity(db, cap);
     bodies::set_memo_capacity(db, cap);
 }

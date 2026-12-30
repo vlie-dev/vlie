@@ -1,0 +1,16 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"b2c128391ea1899f",
+"files":["MixedSwitchStyles_arrow_then_colon_switch_statement.java"],
+"records":[
+["3:37-40","e",":int"],
+["3:38-39","e",":int"],
+["3:48-49","e",":int"],
+["3:53-63","e","java.io.PrintStream"],
+["3:53-74","e",":void"],
+["3:53-74","s","f(;:int;:void)"],
+["3:72-73","e",":int"],
+["3:72-73","x",":int"]
+]
+}

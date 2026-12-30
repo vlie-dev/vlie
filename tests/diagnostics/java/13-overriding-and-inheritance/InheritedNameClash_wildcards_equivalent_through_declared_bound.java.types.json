@@ -1,0 +1,13 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"44fd5d56f1119797",
+"files":["InheritedNameClash_wildcards_equivalent_through_declared_bound.java"],
+"records":[
+["18:27-37","e","java.lang.String"],
+["18:27-37","x","java.lang.String"]
+],
+"known_differences":[
+["18:27-37","x",["java.lang.String"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."]
+]
+}

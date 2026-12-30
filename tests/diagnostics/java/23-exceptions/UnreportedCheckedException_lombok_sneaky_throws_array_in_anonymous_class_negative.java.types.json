@@ -1,0 +1,36 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"52f5d7cf6476b0df",
+"files":["lombok/Lombok.java","lombok/SneakyThrows.java","p/Sneaky.java"],
+"records":[
+[0,"2:94-98","e",":bottom?"],
+[0,"2:94-98","x","java.lang.RuntimeException"],
+[1,"2:79-104","e","java.lang.Class<java.lang.Throwable>"],
+[1,"2:79-104","x","java.lang.Class<+java.lang.Throwable>"],
+[2,"8:16-15:10","e","a(java.lang.Object,java.lang.Runnable)"],
+[2,"8:16-15:10","s","f(;;:void)"],
+[2,"8:16-15:10","x","java.lang.Runnable"],
+[2,"10:27-74","e","java.lang.Class<+java.lang.Throwable>[]"],
+[2,"10:27-74","x","java.lang.Class<+java.lang.Throwable>[]"],
+[2,"10:28-54","e","java.lang.Class<java.lang.InterruptedException>"],
+[2,"10:28-54","x","java.lang.Class<+java.lang.Throwable>"],
+[2,"10:56-73","e","java.lang.Class<java.io.IOException>"],
+[2,"10:56-73","x","java.lang.Class<+java.lang.Throwable>"],
+[2,"12:17-32","e",":void"],
+[2,"12:17-32","s","f(;:long;:void)"],
+[2,"12:30-31","e",":int"],
+[2,"12:30-31","x",":long"],
+[2,"13:23-40","e","java.io.IOException"],
+[2,"13:23-40","s","f(;;:void)"],
+[2,"13:23-40","x","java.lang.Throwable"]
+],
+"known_differences":[
+[1,"2:79-104","x",["java.lang.Class<+java.lang.Throwable>"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
+[2,"8:16-15:10","s",["f(;;:void)"],[],3773,"The selected constructor signature is not published at the same written invocation site; default, delegated, qualified and anonymous constructors use special selection paths."],
+[2,"10:27-74","e",["java.lang.Class<+java.lang.Throwable>[]"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
+[2,"10:27-74","x",["java.lang.Class<+java.lang.Throwable>[]"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
+[2,"10:28-54","x",["java.lang.Class<+java.lang.Throwable>"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
+[2,"10:56-73","x",["java.lang.Class<+java.lang.Throwable>"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."]
+]
+}

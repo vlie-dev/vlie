@@ -1,0 +1,11 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"b33befde45d35a9c",
+"files":["UnresolvedReference_unresolved_callee_bare.kt"],
+"records":[
+["3:5-6","d","kotlin.Unit!"],
+["3:9-6:2","e",":error"],
+["4:5-26","e",":error"]
+]
+}

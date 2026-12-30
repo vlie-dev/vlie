@@ -1,0 +1,15 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.4.21"},
+"source_hash":"eb64b727ed660dee",
+"files":["MultiDollarInterpolationBelowMinVersion_multi_dollar_without_opt_in.kt"],
+"records":[
+["4:34-47","e","kotlin.String!"],
+["4:34-47","x","kotlin.String!"],
+["4:37-38","e","kotlin.String!"],
+["4:40-46","e","kotlin.Int!"]
+],
+"known_differences":[
+["4:37-38","e",["kotlin.String!"],[],3783,"One source attribution path omits this written value observation; provide its real source-range mapping from the corresponding attributed expression."]
+]
+}

@@ -1,0 +1,14 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"933612c5f07f5b30",
+"files":["Cast.java"],
+"records":[
+["3:40-50","e","java.lang.String"],
+["3:40-50","x","java.lang.String"],
+["3:49-50","e","java.lang.Object"],
+["4:35-42","e",":int"],
+["4:35-42","x",":int"],
+["4:41-42","e",":long"]
+]
+}

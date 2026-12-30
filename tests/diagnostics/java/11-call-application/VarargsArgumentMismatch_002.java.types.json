@@ -1,0 +1,23 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"63bd3477ad7ac51d",
+"files":["VarargsArgumentMismatch_002.java"],
+"records":[
+["3:56-59","e","java.lang.String"],
+["3:56-59","x","java.lang.String"],
+["4:23-27","e",":error"],
+["4:23-42","e",":error"],
+["4:23-42","x","java.lang.String"],
+["4:28-31","e","java.lang.String"],
+["4:33-34","e",":int"],
+["4:36-41","e","java.lang.String"]
+],
+"known_differences":[
+["4:23-27","e",[":error"],[],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["4:23-42","e",[":error"],["java.lang.String"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["4:28-31","x",[],["java.lang.String"],3776,"Vlie retains a contextual or compatibility target at this written expression that has no corresponding javac target observation; the extraction of actual parent attribution and conversion checks differs."],
+["4:33-34","x",[],[":int"],3776,"Vlie retains a contextual or compatibility target at this written expression that has no corresponding javac target observation; the extraction of actual parent attribution and conversion checks differs."],
+["4:36-41","x",[],[":int"],3776,"Vlie retains a contextual or compatibility target at this written expression that has no corresponding javac target observation; the extraction of actual parent attribution and conversion checks differs."]
+]
+}

@@ -1,0 +1,10 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"864f75905e438c14",
+"files":["UnusedImport_single_type.java"],
+"records":[
+["9:16-17","e",":int"],
+["9:16-17","x",":int"]
+]
+}

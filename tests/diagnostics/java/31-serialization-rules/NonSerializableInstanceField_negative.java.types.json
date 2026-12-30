@@ -1,0 +1,20 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"af6e0e6a94057773",
+"files":["NonSerializableInstanceField_negative.java"],
+"records":[
+["14:50-52","e",":long"],
+["14:50-52","x",":long"],
+["24:23-31","e","java.lang.String"],
+["24:23-31","x","java.lang.String"],
+["29:50-52","e",":long"],
+["29:50-52","x",":long"],
+["30:71-73","e","java.io.ObjectStreamField[]"],
+["30:71-73","x","java.io.ObjectStreamField[]"]
+],
+"known_differences":[
+["24:23-31","x",["java.lang.String"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
+["37:5-8","e",[],["Kind"],3801,"Vlie’s enum initializer lowers an implicit synthetic creation at the constant name; javac has no written expression there or associates the actual creation elsewhere."]
+]
+}

@@ -1,0 +1,12 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"91673e743de9c545",
+"files":["UnresolvedTypeRef_unresolved_in_bound_and_receiver.kt"],
+"records":[
+["3:58-64","e","kotlin.collections.List<'T>!"],
+["3:58-64","x","kotlin.collections.List<'T>!"],
+["5:29-30","e","kotlin.Int!"],
+["5:29-30","x","kotlin.Int!"]
+]
+}

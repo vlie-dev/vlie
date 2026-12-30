@@ -1,0 +1,25 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"200100835f760f4b",
+"files":["Use.java"],
+"records":[
+["5:27-54","e","java.lang.String"],
+["5:27-54","t","t(Use.Mode)"],
+["5:27-54","s","f(;Use.Mode,java.lang.String;java.lang.String)"],
+["5:27-54","x","java.lang.String"],
+["5:36-45","e","Use.Mode"],
+["5:36-45","x","Use.Mode"],
+["5:47-53","e","java.lang.String"],
+["5:47-53","x","java.lang.String"],
+["6:44-60","e","java.lang.String"],
+["6:44-60","t","t(bounds.Tags.Token)"],
+["6:44-60","s","f(;bounds.Tags.Token;java.lang.String)"],
+["6:44-60","x","java.lang.String"],
+["6:54-59","e","bounds.Tags.Token"],
+["6:54-59","x","bounds.Tags.Token"]
+],
+"known_differences":[
+["4:17-21","e",[],["Use.Mode"],3801,"Vlie’s enum initializer lowers an implicit synthetic creation at the constant name; javac has no written expression there or associates the actual creation elsewhere."]
+]
+}

@@ -2,7 +2,7 @@
 id: SPC-1400
 artifact: spec
 status: live
-revised: 2026-12-29
+revised: 2026-12-30
 states:
   [
     REQ-5050,
@@ -182,10 +182,11 @@ Reads the selector's inferred type and checks domain coverage
 Applies the same coverage computation as `J22001` to an enhanced switch
 statement lacking a `default` or total pattern (REQ-5051): any switch
 statement with a pattern or `null` label, or a selector type outside
-legacy constant switches (matching `expected_exhaustive_switches`). A
-legacy constant enum switch statement is exempt, whereas adding
-`case null` makes it enhanced and requires every constant or `default`.
-Open selector types follow `J22001` (so
+legacy constant switches (the
+`InferenceResult::java_exhaustive_switches` set computed by
+`vlie-infer/src/flow_match.rs`). A legacy constant enum switch statement
+is exempt, whereas adding `case null` makes it enhanced and requires
+every constant or `default`. Open selector types follow `J22001` (so
 `switch (o) { case String s -> ... }` over `Object` fires). Enum
 constants are read from the enum's declaration in source or bytecode,
 nested or top-level.
@@ -297,10 +298,11 @@ the pattern or the case's guard declares a variable and the preceding
 case can complete normally (REQ-6848, JLS 14.11.1). A preceding case
 with no statements always completes normally (so `case null:` before
 `case String s: break;` fires). Flow analysis determines completion from
-the JLS 14.22 walk: `completion::BodyReachability::completing_groups`
-for switch statements and each arm's own walk (`BodyWalks::of_root`) for
-switch expressions. Lowering records the candidate heads and
-empty-predecessor flag in `BodySourceMap::binding_pattern_heads`.
+the structural graph’s JLS 14.22 completion judgment. It reads
+`completion::BodyReachability::completing_groups` for switch statements
+and `BodyWalks::of_root` for switch-expression arms. Lowering records
+the candidate heads and empty-predecessor flag in
+`BodySourceMap::binding_pattern_heads`.
 
 - Level: `Error` | Stage: flow analysis (`vlie-cfg`)
 - javac ref: `compiler.err.flows.through.to.pattern`

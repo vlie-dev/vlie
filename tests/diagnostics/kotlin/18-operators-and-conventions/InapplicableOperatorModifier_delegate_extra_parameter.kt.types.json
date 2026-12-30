@@ -1,0 +1,12 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"89c6c6a739404aef",
+"files":["InapplicableOperatorModifier_delegate_extra_parameter.kt"],
+"records":[
+["10:16-24","d","kotlin.Int!"],
+["10:65-66","e","kotlin.Int!"],
+["11:16-24","d","kotlin.Unit!"],
+["11:71-73","e","kotlin.Unit!"]
+]
+}

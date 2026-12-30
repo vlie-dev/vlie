@@ -1,0 +1,36 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"ecdd846fbf7fbdba",
+"files":["PackageQualifiedPropertyOnFunctionTypeBuilderReceiver.kt"],
+"records":[
+["3:63-69","e",":bottom"],
+["3:63-69","s","f(;;:bottom)"],
+["3:63-69","x","kotlin.collections.List<'T>!"],
+["5:5-9","d","kotlin.Unit!"],
+["5:22-24","e","kotlin.Unit!"],
+["7:5-11","d","kotlin.Unit!"],
+["7:14-13:2","e","kotlin.collections.List<kotlin.Int!>!"],
+["8:5-12:6","e","kotlin.collections.List<kotlin.Int!>!"],
+["8:5-12:6","t","t(kotlin.Int!)"],
+["8:5-12:6","s","f(;s(f(;;kotlin.Int!)!;;kotlin.Unit!)!;kotlin.collections.List<kotlin.Int!>!)"],
+["8:11-12:6","e","s(f(;;kotlin.Int!)!;;kotlin.Unit!)!"],
+["8:11-12:6","x","s(f(;;kotlin.Int!)!;;kotlin.Unit!)!"],
+["9:9-23","e","kotlin.Unit!"],
+["9:9-23","s","f(;kotlin.Int!;kotlin.Unit!)"],
+["9:9-11:42","e","kotlin.Unit!"],
+["9:14-22","e","kotlin.Int!"],
+["9:14-22","s","f(;;kotlin.Int!)"],
+["9:14-22","x","kotlin.Int!"],
+["10:59-93","e","kotlin.coroutines.CoroutineContext!"],
+["10:59-93","x","kotlin.coroutines.CoroutineContext!"],
+["11:28-42","e","kotlin.Double!"],
+["11:28-42","x","kotlin.Double!"]
+],
+"known_differences":[
+["10:59-65","e",[],[":error"],3790,"Resolution exposes a different attributed value or an extra erroneous qualifier observation; use resolved real value/qualifier classification and selected member types."],
+["10:59-76","e",[],[":error"],3790,"Resolution exposes a different attributed value or an extra erroneous qualifier observation; use resolved real value/qualifier classification and selected member types."],
+["11:28-34","e",[],[":error"],3790,"Resolution exposes a different attributed value or an extra erroneous qualifier observation; use resolved real value/qualifier classification and selected member types."],
+["11:28-39","e",[],[":error"],3790,"Resolution exposes a different attributed value or an extra erroneous qualifier observation; use resolved real value/qualifier classification and selected member types."]
+]
+}

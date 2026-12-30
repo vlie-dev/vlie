@@ -1,0 +1,40 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"fa418114ca387e73",
+"files":["CompanionExtensionOnClassName.kt"],
+"records":[
+["10:46-47","e","kotlin.Int!"],
+["10:59-67","e","c13.Config!"],
+["10:59-67","s","f(;;c13.Config!)"],
+["10:59-67","x","c13.Config!"],
+["11:55-63","e","c13.Config!"],
+["11:55-63","s","f(;;c13.Config!)"],
+["11:55-63","x","c13.Config!"],
+["13:21-27","e","c13.Config.Companion!"],
+["13:21-37","e","c13.Config!"],
+["13:21-37","s","f(c13.Config.Companion!;kotlin.Int!,kotlin.Int!;c13.Config!)"],
+["13:21-37","x","c13.Config!"],
+["13:35-36","e","kotlin.Int!"],
+["13:35-36","x","kotlin.Int!"],
+["14:25-31","e","c13.Config.Companion!"],
+["14:25-45","e","c13.Config!"],
+["14:25-45","s","f(c13.Config.Companion!;kotlin.String!;c13.Config!)"],
+["14:25-45","x","c13.Config!"],
+["14:41-44","e","kotlin.String!"],
+["14:41-44","x","kotlin.String!"],
+["15:45-51","e","c13.Config!"],
+["15:45-61","e","c13.Config!"],
+["15:45-61","s","f(c13.Config.Companion!;kotlin.Int!,kotlin.Int!;c13.Config!)"],
+["15:45-61","x","c13.Config!"],
+["15:59-60","e","kotlin.Int!"],
+["15:59-60","x","kotlin.Int!"]
+],
+"known_differences":[
+["10:46-47","x",[],["kotlin.Int!"],662,"Kotlin contextual target publication differs from FIR at this expression; the owning expected-type framing of assignments, operands, returns and blocks needs to supply the attributed target."],
+["13:21-27","e",["c13.Config.Companion!"],[],3783,"One source attribution path omits this written value observation; provide its real source-range mapping from the corresponding attributed expression."],
+["14:25-31","e",["c13.Config.Companion!"],[],3783,"One source attribution path omits this written value observation; provide its real source-range mapping from the corresponding attributed expression."],
+["15:45-61","s",["f(c13.Config.Companion!;kotlin.Int!,kotlin.Int!;c13.Config!)"],[],3785,"The selected invocation signature is present on only one side at the written call; preserve the selected member and its complete substituted signature in lowering facts."],
+["15:59-60","x",["kotlin.Int!"],[],662,"Kotlin contextual target publication differs from FIR at this expression; the owning expected-type framing of assignments, operands, returns and blocks needs to supply the attributed target."]
+]
+}

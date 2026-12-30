@@ -1,0 +1,12 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"57e61cd152c7706c",
+"files":["VariableMightNotBeInitialized_unreachable_outer_local_negative.java"],
+"records":[
+["8:16-17","e",":int"],
+["8:16-17","x",":int"],
+["9:16-22","e",":int"],
+["9:16-22","x",":int"]
+]
+}

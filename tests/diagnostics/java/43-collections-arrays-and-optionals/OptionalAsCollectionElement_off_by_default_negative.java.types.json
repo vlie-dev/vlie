@@ -1,0 +1,10 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"3ea2609cc5e33f5d",
+"files":["OptionalAsCollectionElement_off_by_default_negative.java"],
+"records":[
+["12:42-46","e",":bottom?"],
+["12:42-46","x","java.util.Set<java.util.Optional<java.lang.String>>"]
+]
+}

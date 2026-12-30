@@ -1,0 +1,13 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"075f3336db5f7a92",
+"files":["RecursionInImplicitTypes_non-recursive-implicit-call.kt"],
+"records":[
+["4:16-17","e","kotlin.Int!"],
+["4:16-17","x","kotlin.Int!"],
+["5:5-6","d","kotlin.Int!"],
+["5:11-14","e","kotlin.Int!"],
+["5:11-14","s","f(;;kotlin.Int!)"]
+]
+}

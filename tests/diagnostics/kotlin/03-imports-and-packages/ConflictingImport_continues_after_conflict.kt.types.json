@@ -1,0 +1,13 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"b607ab3c8aa9dbde",
+"files":["main.kt"],
+"records":[
+["5:20-21","e",":error"],
+["5:20-21","x",":error"]
+],
+"known_differences":[
+["5:20-21","x",[":error"],[],3790,"The erroneous or partially resolved value has a different recovery observation; preserve real value attribution and distinguish it from non-value qualifiers."]
+]
+}

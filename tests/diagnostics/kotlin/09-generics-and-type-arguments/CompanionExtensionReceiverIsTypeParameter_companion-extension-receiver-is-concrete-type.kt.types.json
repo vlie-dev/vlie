@@ -1,0 +1,10 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"3fea430d242dc1e9",
+"files":["CompanionExtensionReceiverIsTypeParameter_companion-extension-receiver-is-concrete-type.kt"],
+"records":[
+["6:20-26","d","kotlin.Unit!"],
+["6:29-31","e","kotlin.Unit!"]
+]
+}

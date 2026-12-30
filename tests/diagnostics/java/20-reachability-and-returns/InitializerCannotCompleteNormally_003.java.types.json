@@ -1,0 +1,18 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"54328884813b471e",
+"files":["InitializerCannotCompleteNormally_003.java"],
+"records":[
+["2:32-35","e",":boolean"],
+["2:32-35","x",":boolean"],
+["2:33-34","e",":boolean"],
+["2:42-43","e","E"],
+["2:42-43","x","java.lang.Throwable"],
+["2:56-57","e","E"],
+["2:56-57","x","java.lang.Throwable"]
+],
+"known_differences":[
+["2:32-35","x",[":boolean"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."]
+]
+}

@@ -1,0 +1,16 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"87bbc1b370e1bdf1",
+"files":["ConcreteInheritanceConflict_superclass_method_wins_negative.java"],
+"records":[
+["6:16-23","e","java.lang.String"],
+["6:16-23","x","java.lang.String"],
+["12:16-25","e","java.lang.String"],
+["12:16-25","x","java.lang.String"],
+["18:16-22","e","java.lang.String"],
+["18:16-22","x","java.lang.String"],
+["27:16-25","e","java.lang.String"],
+["27:16-25","x","java.lang.String"]
+]
+}

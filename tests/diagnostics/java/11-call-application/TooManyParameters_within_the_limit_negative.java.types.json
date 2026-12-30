@@ -1,0 +1,12 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"82ac13396d3b6195",
+"files":["TooManyParameters_within_the_limit_negative.java"],
+"records":[
+["9:24-28","e","Wide"]
+],
+"known_differences":[
+["9:24-28","e",["Wide"],[],3801,"javac visits the declared receiver parameter name as a value node while HIR retains the receiver declaration without a written expression."]
+]
+}

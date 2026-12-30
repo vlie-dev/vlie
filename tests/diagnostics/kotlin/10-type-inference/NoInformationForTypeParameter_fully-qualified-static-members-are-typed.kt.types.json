@@ -1,0 +1,42 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"3feac0b79db1f745",
+"files":["NoInformationForTypeParameter_fully-qualified-static-members-are-typed.kt"],
+"records":[
+["6:24-32","e","Holder!"],
+["6:24-32","s","f(;;Holder!)"],
+["6:24-32","x","Holder!"],
+["9:24-25","e","kotlin.Int!"],
+["9:24-25","x","kotlin.Int!"],
+["11:5-14","d","kotlin.Unit!"],
+["11:17-17:2","e","kotlin.Unit!"],
+["12:36-60","e","x(java.math.BigDecimal!,java.math.BigDecimal?)"],
+["12:36-60","x","java.math.BigDecimal?"],
+["13:18-45","e","kotlin.Int!"],
+["13:18-45","x","kotlin.Int!"],
+["14:35-60","e","java.math.BigDecimal!"],
+["14:35-60","s","f(java.math.BigDecimal!;;java.math.BigDecimal!)"],
+["14:35-60","x","java.math.BigDecimal!"],
+["14:36-60","e","x(java.math.BigDecimal!,java.math.BigDecimal?)"],
+["15:21-48","e","kotlin.Int!"],
+["15:21-48","x","kotlin.String!"],
+["18:5-11","d","kotlin.Unit!"],
+["18:26-20:2","e","kotlin.Unit!"],
+["19:18-22","e","Hiding!"],
+["19:18-27","e","Holder!"],
+["19:18-35","e","kotlin.Int!"],
+["19:18-35","x","kotlin.Int!"]
+],
+"known_differences":[
+["6:24-32","s",["f(;;Holder!)"],[],3785,"The selected invocation signature is present on only one side at the written call; preserve the selected member and its complete substituted signature in lowering facts."],
+["12:36-40","e",[],[":error"],3790,"The erroneous or partially resolved value has a different recovery observation; preserve real value attribution and distinguish it from non-value qualifiers."],
+["12:36-45","e",[],[":error"],3790,"The erroneous or partially resolved value has a different recovery observation; preserve real value attribution and distinguish it from non-value qualifiers."],
+["13:18-22","e",[],[":error"],3790,"The erroneous or partially resolved value has a different recovery observation; preserve real value attribution and distinguish it from non-value qualifiers."],
+["13:18-27","e",[],[":error"],3790,"The erroneous or partially resolved value has a different recovery observation; preserve real value attribution and distinguish it from non-value qualifiers."],
+["14:36-40","e",[],[":error"],3790,"The erroneous or partially resolved value has a different recovery observation; preserve real value attribution and distinguish it from non-value qualifiers."],
+["14:36-45","e",[],[":error"],3790,"The erroneous or partially resolved value has a different recovery observation; preserve real value attribution and distinguish it from non-value qualifiers."],
+["15:21-25","e",[],[":error"],3790,"The erroneous or partially resolved value has a different recovery observation; preserve real value attribution and distinguish it from non-value qualifiers."],
+["15:21-30","e",[],[":error"],3790,"The erroneous or partially resolved value has a different recovery observation; preserve real value attribution and distinguish it from non-value qualifiers."]
+]
+}

@@ -1,0 +1,21 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"83e972be7960ecc7",
+"files":["DuplicateModifier_patterns.java"],
+"records":[
+["7:16-17","e","java.lang.Object"],
+["7:16-49","e",":boolean"],
+["7:16-9:55","e",":boolean"],
+["7:16-11:51","e",":boolean"],
+["7:16-11:51","x",":boolean"],
+["9:20-21","e","java.lang.Object"],
+["9:20-55","e",":boolean"],
+["9:53-54","d","java.lang.Object"],
+["11:20-21","e","java.lang.Object"],
+["11:20-51","e",":boolean"]
+],
+"known_differences":[
+["9:53-54","d",["java.lang.Object"],[],3798,"The inferred declaration or lambda parameter type differs or is observed only on one side at its written name."]
+]
+}

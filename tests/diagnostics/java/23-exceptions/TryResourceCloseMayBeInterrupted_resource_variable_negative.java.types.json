@@ -1,0 +1,27 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"0f739da1f4072d89",
+"files":["TryResourceCloseMayBeInterrupted_resource_variable_negative.java"],
+"records":[
+["14:24-35","e","Resources.Quiet"],
+["14:24-35","s","f(;;:void)"],
+["14:24-35","x","Resources.Quiet"],
+["15:13-14","e","Resources.Quiet"],
+["15:13-25","e",":int"],
+["15:13-25","s","f(;;:int)"],
+["17:47-49","e","Resources.Generic<java.io.IOException>"],
+["17:47-49","x","Resources.Generic<java.io.IOException>"],
+["18:13-14","e","Resources.Generic<java.io.IOException>"],
+["18:13-25","e",":int"],
+["18:13-25","s","f(;;:int)"],
+["20:32-37","e","java.lang.AutoCloseable"],
+["20:32-37","x","java.lang.AutoCloseable"],
+["21:13-14","e","java.lang.AutoCloseable"],
+["21:13-25","e",":int"],
+["21:13-25","s","f(;;:int)"]
+],
+"known_differences":[
+["14:24-35","s",["f(;;:void)"],[],3773,"The selected constructor signature is not published at the same written invocation site; default, delegated, qualified and anonymous constructors use special selection paths."]
+]
+}

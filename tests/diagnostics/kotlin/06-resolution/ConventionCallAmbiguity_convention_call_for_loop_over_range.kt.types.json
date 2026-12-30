@@ -1,0 +1,27 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"d969683804d0903e",
+"files":["ConventionCallAmbiguity_convention_call_for_loop_over_range.kt"],
+"records":[
+["4:21-10:2","e",":bottom"],
+["5:9-14","d","kotlin.Int!"],
+["5:17-18","e","kotlin.Int!"],
+["6:10-11","d","kotlin.Int!"],
+["6:15-16","e","kotlin.Int!"],
+["6:15-20","e","kotlin.ranges.IntRange!"],
+["6:15-20","s","f(;kotlin.Int!;kotlin.ranges.IntRange!)"],
+["6:18-20","e","kotlin.Int!"],
+["6:18-20","x","kotlin.Int!"],
+["6:22-8:6","e","kotlin.Unit!"],
+["7:18-19","e","kotlin.Int!"],
+["7:18-19","x","kotlin.Int!"],
+["9:5-17","e",":bottom"],
+["9:12-17","e","kotlin.Int!"],
+["9:12-17","x","kotlin.Int!"]
+],
+"known_differences":[
+["6:22-8:6","e",["kotlin.Unit!"],["kotlin.Int!"],3784,"The attributed result or source role of a statement/lowered control-flow expression differs; retain the real Unit/bottom/value observation according to its source construct."],
+["7:18-19","x",["kotlin.Int!"],[],662,"Kotlin contextual target publication differs from FIR at this expression; the owning expected-type framing of assignments, operands, returns and blocks needs to supply the attributed target."]
+]
+}

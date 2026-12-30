@@ -7,9 +7,10 @@
 use std::sync::Arc;
 
 use vlie_hir::{Expr, ExprId};
-use vlie_types::{InferTy, Type, TypeKind};
+use vlie_types::{InferTy, InferVarId, Type, TypeKind};
 
 use crate::context::{Expected, InferenceContext};
+use crate::infer::{Bound, BoundSource};
 use crate::walk::call::{
     is_callback_argument, post_call_args, register_kotlin_lambda_args, type_contains_any_postponed,
 };
@@ -136,6 +137,10 @@ fn inputs_ready<'db>(
 pub(in crate::walk) struct Targets<'db> {
     /// Projected expected types in the call's argument order.
     pub(in crate::walk) types: Vec<Expected<'db>>,
+    /// Body variables fixed by attribution of the corresponding callback.
+    pub(in crate::walk) input_fixations: Vec<(ExprId<'db>, InferVarId, Type<'db>)>,
+    /// Callback inputs whose lookup representative is known but whose final type remains open.
+    pub(in crate::walk) input_views: Vec<crate::walk::func::CallbackInputView<'db>>,
     /// Atoms whose bodies have yet to be attributed.
     pub(in crate::walk) postponed: PostponedAtoms,
     /// A unique generic candidate can propagate its pending atoms to an enclosing call.
@@ -151,6 +156,8 @@ impl<'db> Targets<'db> {
     ) -> Self {
         Self {
             types,
+            input_fixations: Vec::new(),
+            input_views: Vec::new(),
             postponed: PostponedAtoms::of(ctx, args),
             can_suspend: false,
         }
@@ -615,7 +622,7 @@ pub(in crate::walk) fn post_call_receiver<'db>(
         crate::walk::receivers::select_super(ctx, receiver, method_name, Some(args.len()));
     }
     if !args.is_empty() {
-        let facts = ctx.refinements.snapshot_top();
+        let facts = ctx.refinements.freeze_point();
         ctx.callee_facts.insert(expr_id, facts);
     }
     let receiver_ty = receiver.map(|r| ctx.access_receiver_ty(expr_id, r));
@@ -809,6 +816,16 @@ pub(in crate::walk) fn complete_kotlin_call<'db>(
         post_call_args(ctx, expr_id);
         return;
     };
+    for (arg, id, ty) in targets.input_fixations {
+        if arg == args[i] && inputs_ready(ctx, arg, &agreed[i]) {
+            super::super::call::record_postponed_bindings(
+                ctx,
+                arg,
+                vec![(id, Bound::equal(ty, BoundSource::Receiver))],
+            );
+            ctx.pcla.complete(&[(id, ty)]);
+        }
+    }
     push_post(
         stack,
         PostStep::CompleteKotlinCall {
@@ -816,15 +833,34 @@ pub(in crate::walk) fn complete_kotlin_call<'db>(
             resumed,
         },
     );
+    if let Some(view) = targets
+        .input_views
+        .into_iter()
+        .find(|view| view.arg == args[i])
+        && inputs_ready(ctx, args[i], &agreed[i])
+    {
+        agreed[i] = if matches!(agreed[i], Expected::CallbackInputs(_))
+            && let Some((receiver, params, suspend)) =
+                crate::walk::func::callback_input_shape(ctx, &view.target)
+        {
+            Expected::CallbackInputs(Arc::new(crate::context::CallbackInputs {
+                receiver,
+                params: params.into_boxed_slice(),
+                suspend,
+            }))
+        } else {
+            view.target
+        };
+        ctx.pcla.push_input_view(view.representatives);
+        push_post(stack, PostStep::EndCallbackInputView);
+    }
     if let Some(facts) = ctx.kotlin_suspended.remove(&args[i]) {
         ctx.kotlin_nested_no_information.remove(&args[i]);
         ctx.open_calls.remove(&args[i]);
-        ctx.refinements.save_top();
-        ctx.refinements.replace_top(facts);
-        if ctx.refinements.has_active_loop() {
-            stack.push(Step::CheckLoopReachability(args[i]));
-        }
-        push_post(stack, PostStep::JoinRefinements);
+        ctx.refinements.defer_continuation();
+        ctx.refinements.follow_point(facts);
+        push_post(stack, PostStep::JoinRefinements(args[i]));
+        stack.push(Step::CheckFlowReachability(args[i]));
         stack.push(Step::PopExpected);
         push_post(
             stack,
@@ -856,7 +892,7 @@ fn suspend_kotlin_call<'db>(ctx: &mut InferenceContext<'db>, call: ExprId<'db>) 
     crate::walk::pcla::finish_trial(ctx, suspended);
     if suspended {
         ctx.kotlin_suspended
-            .insert(call, ctx.refinements.snapshot_top());
+            .insert(call, ctx.refinements.freeze_point());
         true
     } else {
         // This was an attempted suspension; recovery attributes the call
@@ -880,23 +916,29 @@ impl<'db> super::KotlinCandidate<'db> {
             .iter()
             .any(|&arg| crate::walk::call::is_callback_argument(ctx, arg))
         {
+            let instantiated = crate::walk::func::candidate_target_instantiation(
+                ctx, call, signature, args, known,
+            );
             return super::Targets {
-                types: crate::walk::func::candidate_expected_types(
-                    ctx, call, signature, args, known,
-                ),
+                types: instantiated.types,
+                input_fixations: instantiated.input_fixations,
+                input_views: instantiated.input_views,
                 postponed: super::PostponedAtoms::default(),
                 can_suspend: signature.is_generic(),
             };
         }
         let candidate = Self::new(ctx, signature.clone(), Some(call), args, args.len(), &[]);
+        let instantiated = crate::walk::func::candidate_target_instantiation(
+            ctx,
+            call,
+            &candidate.signature,
+            args,
+            known,
+        );
         super::Targets {
-            types: crate::walk::func::candidate_expected_types(
-                ctx,
-                call,
-                &candidate.signature,
-                args,
-                known,
-            ),
+            types: instantiated.types,
+            input_fixations: instantiated.input_fixations,
+            input_views: instantiated.input_views,
             postponed: candidate.postponed,
             can_suspend: candidate.signature.is_generic(),
         }

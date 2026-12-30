@@ -1,0 +1,34 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"f612decc8cc60cd9",
+"files":["TypeMismatch_diamond_anonymous_super_member_negative.java"],
+"records":[
+["12:26-17:6","e","a(java.util.ArrayList<java.lang.String>)"],
+["12:26-17:6","t","t(java.lang.String)"],
+["12:26-17:6","s","f(;java.util.Collection<+java.lang.String>;:void)"],
+["12:26-17:6","x","java.util.List<java.lang.String>"],
+["12:42-63","e","java.util.List<java.lang.String>"],
+["12:42-63","t","t(java.lang.String)"],
+["12:42-63","s","f(;java.lang.String,java.lang.String;java.util.List<java.lang.String>)"],
+["12:42-63","x","java.util.Collection<+java.lang.String>"],
+["12:50-55","e","java.lang.String"],
+["12:50-55","x","java.lang.String"],
+["12:57-62","e","java.lang.String"],
+["12:57-62","x","java.lang.String"],
+["15:20-25","e","java.util.ArrayList<java.lang.String>"],
+["15:20-34","e","java.util.stream.Stream<java.lang.String>"],
+["15:20-34","s","f(;;java.util.stream.Stream<java.lang.String>)"],
+["15:20-52","e","java.util.stream.Stream<java.lang.String>"],
+["15:20-52","s","f(;java.lang.Runnable;java.util.stream.Stream<java.lang.String>)"],
+["15:20-52","x","java.util.stream.Stream<java.lang.String>"],
+["15:43-51","e","java.lang.Runnable"],
+["15:43-51","s","f(;;:void)"],
+["15:43-51","x","java.lang.Runnable"]
+],
+"known_differences":[
+["12:26-17:6","t",["t(java.lang.String)"],[],3777,"The attributed call’s class/method type-argument vector is retained on only one side at the written invocation site."],
+["12:26-17:6","s",["f(;java.util.Collection<+java.lang.String>;:void)"],["f(;java.util.Collection<+:error>;:void)"],3779,"Vlie retains an error-bearing recovery type or observation while javac’s attributed value or absence differs."],
+["15:43-51","e",["java.lang.Runnable"],["f(;;:void)"],3775,"The Java functional expression publishes a natural function type, an ungrounded wildcard target, or a differently adapted descriptor instead of javac’s ground target attribution."]
+]
+}

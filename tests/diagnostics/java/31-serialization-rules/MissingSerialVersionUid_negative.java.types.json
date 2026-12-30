@@ -1,0 +1,17 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"deeadf558326a6fb",
+"files":["MissingSerialVersionUid_negative.java"],
+"records":[
+["8:50-52","e",":long"],
+["8:50-52","x",":long"],
+["18:26-47","e","a(java.io.Serializable,java.lang.Object)"],
+["18:26-47","s","f(;;:void)"],
+["18:26-47","x","java.io.Serializable"]
+],
+"known_differences":[
+["11:37-38","e",[],["Kind"],3801,"Vlie’s enum initializer lowers an implicit synthetic creation at the constant name; javac has no written expression there or associates the actual creation elsewhere."],
+["18:26-47","s",["f(;;:void)"],[],3773,"The selected constructor signature is not published at the same written invocation site; default, delegated, qualified and anonymous constructors use special selection paths."]
+]
+}

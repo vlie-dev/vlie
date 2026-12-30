@@ -1,0 +1,14 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"6f9dd5e0ac292799",
+"files":["BinaryOps.kt"],
+"records":[
+["1:32-33","e","kotlin.Int!"],
+["1:32-37","e","kotlin.Int!"],
+["1:32-37","s","f(;kotlin.Int!;kotlin.Int!)"],
+["1:32-37","x","kotlin.Int!"],
+["1:36-37","e","kotlin.Int!"],
+["1:36-37","x","kotlin.Int!"]
+]
+}

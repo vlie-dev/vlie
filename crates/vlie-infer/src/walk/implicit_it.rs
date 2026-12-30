@@ -379,10 +379,11 @@ fn is_declared_around<'db>(
 /// Record what `it` names where the body declares `class`, which an `it` in
 /// the class's members names too. `it` is never assigned, so its smart casts
 /// there hold in the members.
-pub(super) fn record_at_class<'db>(ctx: &mut InferenceContext<'db>, class: InnerClass) {
-    let Some(&lambda) = ctx.kotlin_sites().class_lambda(&class) else {
-        return;
-    };
+pub(super) fn record_at_class<'db>(
+    ctx: &mut InferenceContext<'db>,
+    class: InnerClass,
+) -> Option<ParameterlessLambda<'db>> {
+    let &lambda = ctx.kotlin_sites().class_lambda(&class)?;
     let scope = vlie_resolve::capture_scope(&ctx.bwsm, class);
     let read = named_in(ctx, lambda, scope);
     let read_param = read.map_or(ImplicitParam::Absent, |it| {
@@ -414,6 +415,7 @@ pub(super) fn record_at_class<'db>(ctx: &mut InferenceContext<'db>, class: Inner
             calls,
         },
     );
+    read.map(|it| it.lambda)
 }
 
 /// Whether the context the walk stands in gives an expression no target at
@@ -453,7 +455,7 @@ fn open_call<'db>(ctx: &InferenceContext<'db>, ty: Type<'db>) -> Option<ExprId<'
         TypeKind::InferVar {
             id,
             flavour: InferVarFlavour::BuilderReceiver,
-        } => Some(super::call::postponed_var_call(*id)),
+        } => ctx.pcla.local_call(*id),
         _ => None,
     }
 }

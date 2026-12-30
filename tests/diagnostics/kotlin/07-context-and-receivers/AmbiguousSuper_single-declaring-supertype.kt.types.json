@@ -1,0 +1,16 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"6508933703f78412",
+"files":["AmbiguousSuper_single-declaring-supertype.kt"],
+"records":[
+["4:19-20","d","kotlin.Unit!"],
+["4:23-25","e","kotlin.Unit!"],
+["5:19-20","d","kotlin.Unit!"],
+["5:23-25","e","kotlin.Unit!"],
+["7:9-10","d","kotlin.Unit!"],
+["7:13-18","e","A!"],
+["7:13-22","e","kotlin.Unit!"],
+["7:13-22","s","f(;;kotlin.Unit!)"]
+]
+}

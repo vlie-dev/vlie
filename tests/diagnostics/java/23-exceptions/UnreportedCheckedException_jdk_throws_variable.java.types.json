@@ -1,0 +1,22 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"121cc396658eb555",
+"files":["UnreportedCheckedException_jdk_throws_variable.java"],
+"records":[
+["8:16-17","e","java.util.Optional<java.lang.String>"],
+["8:16-54","e","java.lang.String"],
+["8:16-54","t","t(java.io.IOException)"],
+["8:16-54","s","f(;java.util.function.Supplier<+java.io.IOException>;java.lang.String)"],
+["8:16-54","x","java.lang.String"],
+["8:30-53","e","java.util.function.Supplier<java.io.IOException>"],
+["8:30-53","s","f(;;java.io.IOException)"],
+["8:30-53","x","java.util.function.Supplier<+java.io.IOException>"],
+["8:36-53","e","java.io.IOException"],
+["8:36-53","s","f(;;:void)"],
+["8:36-53","x","java.io.IOException"]
+],
+"known_differences":[
+["8:30-53","e",["java.util.function.Supplier<java.io.IOException>"],["f(;;java.io.IOException)"],3775,"The Java functional expression publishes a natural function type, an ungrounded wildcard target, or a differently adapted descriptor instead of javac’s ground target attribution."]
+]
+}

@@ -1,0 +1,17 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"58aca29ea48d6a61",
+"files":["EnumWithExtendsClause_003.java"],
+"records":[
+["2:34-46","e","a(Status)"],
+["2:34-46","s","f(;;:void)"],
+["2:34-46","x","Status"]
+],
+"known_differences":[
+["2:21-33","e",[],["a(Status)"],3801,"The compiler and HIR associate a specialized enum constant’s implicit anonymous creation with different written parts of its declaration."],
+["2:34-46","e",["a(Status)"],[],3801,"The compiler and HIR associate a specialized enum constant’s implicit anonymous creation with different written parts of its declaration."],
+["2:34-46","s",["f(;;:void)"],[],3781,"The invocation-selection facts do not contain the attributed executable signature at this written call site."],
+["2:34-46","x",["Status"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."]
+]
+}

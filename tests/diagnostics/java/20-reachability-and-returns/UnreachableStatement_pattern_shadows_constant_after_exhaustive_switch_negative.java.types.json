@@ -1,0 +1,37 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"bbef095031442595",
+"files":["UnreachableStatement_pattern_shadows_constant_after_exhaustive_switch_negative.java"],
+"records":[
+["13:33-37","e",":boolean"],
+["13:33-37","x",":boolean"],
+["16:12-42","e",":boolean"],
+["16:12-42","x",":boolean"],
+["16:13-41","e",":boolean"],
+["16:14-41","e",":boolean"],
+["16:15-16","e","java.lang.Object"],
+["16:15-40","e",":boolean"],
+["17:20-23","e","S"],
+["17:21-22","e","S"],
+["18:22-25","e","E"],
+["18:35-62","e","java.lang.IllegalStateException"],
+["18:35-62","s","f(;;:void)"],
+["18:35-62","x","java.lang.Throwable"],
+["19:22-25","e","E"],
+["19:35-65","e","java.lang.IllegalArgumentException"],
+["19:35-65","s","f(;;:void)"],
+["19:35-65","x","java.lang.Throwable"],
+["22:15-21","e","java.lang.Boolean"],
+["22:15-21","x",":boolean"],
+["22:16-20","e","java.lang.Boolean"],
+["23:16-17","e",":int"],
+["23:16-17","x",":int"]
+],
+"known_differences":[
+["10:23-24","e",[],["E"],3801,"Vlie’s enum initializer lowers an implicit synthetic creation at the constant name; javac has no written expression there or associates the actual creation elsewhere."],
+["10:26-27","e",[],["E"],3801,"Vlie’s enum initializer lowers an implicit synthetic creation at the constant name; javac has no written expression there or associates the actual creation elsewhere."],
+["16:12-42","x",[":boolean"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."],
+["22:15-21","x",[":boolean"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."]
+]
+}

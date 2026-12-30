@@ -1,0 +1,39 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"702e9af0c94bd8e0",
+"files":["VariableAlreadyDefined_pattern_redeclares_variable_in_scope.java"],
+"records":[
+["7:12-38","e",":boolean"],
+["7:12-38","x",":boolean"],
+["7:13-37","e",":boolean"],
+["7:14-37","e",":boolean"],
+["7:15-16","e","java.lang.Object"],
+["7:15-36","e",":boolean"],
+["7:46-47","e",":int"],
+["7:46-47","x",":int"],
+["8:12-36","e",":boolean"],
+["8:12-36","x",":boolean"],
+["8:13-14","e","java.lang.Object"],
+["8:13-35","e",":boolean"],
+["8:44-45","e",":int"],
+["8:44-45","x",":int"],
+["10:16-17","e",":int"],
+["10:16-17","x",":int"],
+["14:20-22","e","java.lang.String"],
+["14:20-22","x","java.lang.String"],
+["15:12-35","e",":boolean"],
+["15:12-35","x",":boolean"],
+["15:13-14","e","java.lang.Object"],
+["15:13-34","e",":boolean"],
+["15:43-44","e",":int"],
+["15:43-44","x",":int"],
+["17:16-17","e",":int"],
+["17:16-17","x",":int"]
+],
+"known_differences":[
+["7:12-38","x",[":boolean"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."],
+["8:12-36","x",[":boolean"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."],
+["15:12-35","x",[":boolean"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."]
+]
+}

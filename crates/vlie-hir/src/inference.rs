@@ -6,9 +6,12 @@
 use vlie_common::Diagnostic;
 use vlie_types::{Type, TypeKind};
 
+mod flow;
+pub use flow::TypedFlow;
+
 use crate::{
     BindingId, DefId, ExprId, Facts, FunctionLoc, InnerClass, MemberId, NarrowTarget, Narrowing,
-    PatId, ScopeIdx, SparseKey, SparseMap, SparseSet,
+    PatId, ScopeIdx, SparseKey, SparseMap, SparseSet, ValueAliases,
 };
 
 /// Exact-fit dense table of inferred expression types (`4` bytes per slot).
@@ -139,10 +142,22 @@ pub struct SchemaSources<'db> {
     pub columns: Box<[SchemaColumnSource<'db>]>,
 }
 
+/// The normal continuation of an anonymous object's initialization, using
+/// the identities of places captured from its enclosing bodies.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct InitializerFlow<'db> {
+    /// Captured places whose incoming facts or value identities end.
+    pub cleared: Box<[NarrowTarget<'db>]>,
+    /// Facts on captured places at normal completion.
+    pub facts: Facts<'db>,
+    /// Captured value identities at normal completion.
+    pub aliases: ValueAliases<'db>,
+}
+
 /// Rare side tables boxed behind `Option<Box<InferenceExtras<'db>>>` so bodies
 /// without method references, constructors, type refs, anonymous classes, or
 /// record patterns pay 8 bytes inline and zero heap allocations (ADR-0774).
-#[derive(Clone, PartialEq)]
+#[derive(Clone, Default, PartialEq)]
 pub struct InferenceExtras<'db> {
     /// Source expressions and originating columns of generated schemas.
     pub schema_sources: SparseMap<ExprId<'db>, SchemaSources<'db>>,
@@ -225,7 +240,7 @@ pub struct InferenceExtras<'db> {
     /// All in-place classifications for the capture scan, including optional
     /// and unknown invocation counts.
     pub capture_in_place_closures: SparseSet<ExprId<'db>>,
-    /// The body has candidate writes from a closure to one of its locals.
+    /// The body needs capture completion or an in-place initializer transfer.
     pub has_capture_candidates: bool,
     /// What data flow rules out for the subject of each Kotlin `when`, keyed
     /// by the `when`: the types its tests excluded and the values it
@@ -252,10 +267,22 @@ pub struct InferenceExtras<'db> {
     /// The Kotlin calls of the value of a Java getter's property,
     /// `r.callback(1)`, whose call resolution is the getter.
     pub java_property_calls: SparseSet<ExprId<'db>>,
-    /// The Kotlin lambda arguments a `callsInPlace` contract of the chosen
-    /// callee runs at least once, `EXACTLY_ONCE` or `AT_LEAST_ONCE`, before
-    /// the call completes.
-    pub lambdas_called_in_place: SparseSet<ExprId<'db>>,
+    /// Type-dependent coverage of Kotlin `when` subjects.
+    pub when_coverage: SparseMap<ExprId<'db>, crate::flow::WhenCoverage>,
+    /// Java switches whose type or written labels require exhaustiveness.
+    pub java_exhaustive_switches: SparseSet<ExprId<'db>>,
+    /// Expressions whose typed value has no normal continuation. Structural
+    /// jumps own their own edges independently of this type-dependent set.
+    pub dead_normal_exits: SparseSet<ExprId<'db>>,
+    /// Null-only Elvis operands whose non-null bypass is closed during
+    /// attribution or by completion of the full expression to `Nothing`.
+    pub null_only_elvis_operands: SparseSet<ExprId<'db>>,
+    /// In-place literals with their invocation bound; a present `None` is
+    /// an unknown number of invocations, including a transparent inline lambda.
+    pub lambda_invocations: SparseMap<ExprId<'db>, Option<vlie_def::InvocationKind>>,
+    /// Whether each attributed lambda has normal completion, either through
+    /// the body or a local return. Missing for an unattributed literal.
+    pub lambda_outcomes: SparseMap<ExprId<'db>, bool>,
     /// Non-local Kotlin loop exits reached from a lambda, keyed by the
     /// crossed literals, each of which passes the jump to its parent.
     pub nonlocal_loop_jumps: SparseMap<ExprId<'db>, Box<[NonLocalLoopJump<'db>]>>,
@@ -275,9 +302,13 @@ pub struct InferenceExtras<'db> {
     /// The smart casts in force where a Kotlin body declares each of its
     /// classes that has any, which its members' bodies start from.
     pub class_facts: Box<[(InnerClass, Facts<'db>)]>,
+    /// Value identities in force where each Kotlin class is declared.
+    pub class_aliases: Box<[(InnerClass, ValueAliases<'db>)]>,
     /// The implicit name-read result and ordered dotted-call candidates
     /// at each Kotlin class declaration surrounded by a parameterless lambda.
     pub class_implicit_params: Box<[(InnerClass, ClassImplicitParams<'db>)]>,
+    /// An anonymous initializer's attributed normal continuation.
+    pub initializer_flow: Option<Box<InitializerFlow<'db>>>,
 }
 
 /// The implicit parameter `it` of the Kotlin lambdas written without a
@@ -378,13 +409,20 @@ impl<'db> InferenceExtras<'db> {
             && self.operator_resolutions.is_empty()
             && self.update_setters.is_empty()
             && self.java_property_calls.is_empty()
-            && self.lambdas_called_in_place.is_empty()
+            && self.when_coverage.is_empty()
+            && self.java_exhaustive_switches.is_empty()
+            && self.dead_normal_exits.is_empty()
+            && self.null_only_elvis_operands.is_empty()
+            && self.lambda_invocations.is_empty()
+            && self.lambda_outcomes.is_empty()
             && self.nonlocal_loop_jumps.is_empty()
             && self.lambda_receivers.is_empty()
             && self.discarded_lambda_values.is_empty()
             && self.converted_lambda_params.is_empty()
             && self.class_facts.is_empty()
+            && self.class_aliases.is_empty()
             && self.class_implicit_params.is_empty()
+            && self.initializer_flow.is_none()
     }
 }
 
@@ -608,6 +646,14 @@ impl<'db> InferenceResult<'db> {
             .map_or(&[], |(_, facts)| facts)
     }
 
+    /// Returns the value aliases in force where the body declares `class`.
+    pub fn class_aliases(&self, class: InnerClass) -> &[(NarrowTarget<'db>, NarrowTarget<'db>)] {
+        self.extras
+            .as_deref()
+            .and_then(|extras| extras.class_aliases.iter().find(|(of, _)| *of == class))
+            .map_or(&[], |(_, aliases)| aliases)
+    }
+
     /// The name-read and dotted-call facts for `it` captured by `class`.
     pub fn class_implicit_params(&self, class: InnerClass) -> Option<&ClassImplicitParams<'db>> {
         self.extras
@@ -616,6 +662,11 @@ impl<'db> InferenceResult<'db> {
             .iter()
             .find(|(of, _)| *of == class)
             .map(|(_, params)| params)
+    }
+
+    /// The flow transfer of this anonymous object's initialization body.
+    pub fn initializer_flow(&self) -> Option<&InitializerFlow<'db>> {
+        self.extras.as_deref()?.initializer_flow.as_deref()
     }
 
     /// Returns the inferred supertype of anonymous class `anon_idx`, if any.
@@ -688,23 +739,6 @@ impl<'db> InferenceResult<'db> {
             .and_then(|extras| extras.implicit_return_calls.get(expr).copied())
     }
 
-    /// Whether a `callsInPlace` contract runs the lambda `lambda` at least
-    /// once before the call it is passed to completes.
-    #[inline]
-    pub fn is_called_in_place(&self, lambda: ExprId<'db>) -> bool {
-        self.extras
-            .as_deref()
-            .is_some_and(|extras| extras.lambdas_called_in_place.contains(lambda))
-    }
-
-    /// Reachable Kotlin jumps that cross this literal into its enclosing CFG.
-    pub fn nonlocal_loop_jumps(&self, lambda: ExprId<'db>) -> &[NonLocalLoopJump<'db>] {
-        self.extras
-            .as_ref()
-            .and_then(|extras| extras.nonlocal_loop_jumps.get(lambda))
-            .map_or(&[], |jumps| jumps.as_ref())
-    }
-
     /// The value written by a candidate capturing assignment or an update
     /// in a member body, when inference resolves that value.
     pub fn assignment_value_type(&self, expr: ExprId<'db>) -> Option<Type<'db>> {
@@ -722,6 +756,11 @@ impl<'db> InferenceResult<'db> {
             && self.capture_in_place_closures() == other.capture_in_place_closures()
             && self.extras.as_deref().map_or(&[][..], |e| &e.class_facts)
                 == other.extras.as_deref().map_or(&[][..], |e| &e.class_facts)
+            && self.extras.as_deref().map_or(&[][..], |e| &e.class_aliases)
+                == other
+                    .extras
+                    .as_deref()
+                    .map_or(&[][..], |e| &e.class_aliases)
             && self
                 .extras
                 .as_deref()

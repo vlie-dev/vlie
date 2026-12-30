@@ -1,0 +1,20 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"2d4f821e097a32c1",
+"files":["TypeMismatch_object-member-compatible.kt"],
+"records":[
+["4:5-6","d","kotlin.Unit!"],
+["4:9-7:2","e","kotlin.Unit!"],
+["5:9-10","d","a(kotlin.Any!)!"],
+["5:13-44","e","a(kotlin.Any!)!"],
+["5:38-42","e","kotlin.String!"],
+["5:38-42","x","kotlin.String!"],
+["6:21-22","e","a(kotlin.Any!)!"],
+["6:21-24","e","kotlin.String!"],
+["6:21-24","x","kotlin.String!"]
+],
+"known_differences":[
+["5:13-44","e",["a(kotlin.Any!)!"],["kotlin.Unit!","a(kotlin.Any!)!"],3792,"Anonymous/local classifier attribution differs in identity, supertypes, approximation or corresponding source value; retain the actual classifier/value type."]
+]
+}

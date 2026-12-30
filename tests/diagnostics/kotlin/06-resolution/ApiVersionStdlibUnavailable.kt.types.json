@@ -1,0 +1,35 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.4.21"},
+"source_hash":"bc50c8768bc58059",
+"files":["ApiVersionStdlibUnavailable.kt"],
+"records":[
+["4:1-37","e","kotlin.OptIn!"],
+["4:8-36","e","kotlin.reflect.KClass<kotlin.ExperimentalStdlibApi!>!"],
+["5:42-12:2","e",":bottom"],
+["6:9-15","d",":error"],
+["6:18-20","e","kotlin.IntArray!"],
+["6:18-31","e",":error"],
+["7:9-14","d","kotlin.ByteArray!"],
+["7:17-21","e","kotlin.String!"],
+["7:17-38","e","kotlin.ByteArray!"],
+["7:17-38","s","f(kotlin.String!;kotlin.text.HexFormat!;kotlin.ByteArray!)"],
+["8:5-11:6","e",":bottom"],
+["8:12-11:6","e","kotlin.Boolean!"],
+["8:12-11:6","x","kotlin.Boolean!"],
+["8:18-19","e","kotlin.Any!"],
+["9:9-18","e","kotlin.Any!"],
+["9:9-18","e","kotlin.Boolean!"],
+["9:22-23","e","kotlin.String!"],
+["9:22-36","e","kotlin.Boolean!"],
+["9:22-36","s","f(kotlin.CharSequence!;;kotlin.Boolean!)"],
+["9:40-46","e",":error"],
+["10:17-22","e","kotlin.ByteArray!"],
+["10:17-35","e","kotlin.Boolean!"],
+["10:17-35","s","f(kotlin.ByteArray!;;kotlin.Boolean!)"]
+],
+"known_differences":[
+["4:1-37","e",["kotlin.OptIn!"],[],3787,"FIR annotation constructor/value attribution differs from the HIR annotation observations; retain the resolved annotation owner, element mapping and contextual target type."],
+["9:9-18","e",["kotlin.Any!","kotlin.Boolean!"],[],3784,"The attributed result or source role of a statement/lowered control-flow expression differs; retain the real Unit/bottom/value observation according to its source construct."]
+]
+}

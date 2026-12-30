@@ -1,0 +1,25 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"be3137a63bad2046",
+"files":["TypeMismatch_implicit-it-sam.kt"],
+"records":[
+["10:5-6","d","kotlin.Unit!"],
+["10:9-14:2","e","kotlin.Unit!"],
+["11:24-40","e","f(;kotlin.String!;kotlin.Boolean!)!"],
+["11:26-28","e","kotlin.String!"],
+["11:26-38","e","kotlin.Boolean!"],
+["11:26-38","s","f(kotlin.CharSequence!;;kotlin.Boolean!)"],
+["12:25-33","e","f(;kotlin.String!;kotlin.Boolean!)!"],
+["12:27-31","e","kotlin.Boolean!"],
+["13:26-29","e","f(;;kotlin.Unit!)!"]
+],
+"known_differences":[
+["11:24-40","e",["f(;kotlin.String!;kotlin.Boolean!)!"],["Check!"],3763,"The attributed function/SAM callback descriptor differs from the selected target/body type publication; publish the selected descriptor with its actual parameters, receiver, nullability and result."],
+["11:24-40","x",[],["Check!"],662,"Kotlin contextual target publication differs from FIR at this expression; the owning expected-type framing of assignments, operands, returns and blocks needs to supply the attributed target."],
+["12:25-33","e",["f(;kotlin.String!;kotlin.Boolean!)!"],["Check!"],3763,"The attributed function/SAM callback descriptor differs from the selected target/body type publication; publish the selected descriptor with its actual parameters, receiver, nullability and result."],
+["12:25-33","x",[],["Check!"],662,"Kotlin contextual target publication differs from FIR at this expression; the owning expected-type framing of assignments, operands, returns and blocks needs to supply the attributed target."],
+["13:26-29","e",["f(;;kotlin.Unit!)!"],["java.lang.Runnable!"],3763,"The attributed function/SAM callback descriptor differs from the selected target/body type publication; publish the selected descriptor with its actual parameters, receiver, nullability and result."],
+["13:26-29","x",[],["java.lang.Runnable!"],662,"Kotlin contextual target publication differs from FIR at this expression; the owning expected-type framing of assignments, operands, returns and blocks needs to supply the attributed target."]
+]
+}

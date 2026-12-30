@@ -1,0 +1,10 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"7f5e32e4809cad9e",
+"files":["AbstractMethodNotImplemented_generic_superclass_implementation_negative.java"],
+"records":[
+["16:16-21","e",":boolean"],
+["16:16-21","x",":boolean"]
+]
+}

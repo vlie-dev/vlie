@@ -1,0 +1,43 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1","kotlinc":"2.5.0"},
+"source_hash":"60fef6ba08a168f2",
+"files":["Options.java","Use.kt"],
+"records":[
+[1,"3:26-6:2","e","Options!"],
+[1,"3:26-6:2","s","f(;x(java.util.EnumSet<x(Options.Mode!,Options.Mode?)>!,java.util.EnumSet<x(Options.Mode!,Options.Mode?)>?),x(java.util.EnumSet<x(Options.Priority!,Options.Priority?)>!,java.util.EnumSet<x(Options.Priority!,Options.Priority?)>?);Options!)"],
+[1,"3:26-6:2","x","Options!"],
+[1,"4:5-74","e","x(java.util.EnumSet<x(Options.Mode!,Options.Mode?)>!,java.util.EnumSet<x(Options.Mode!,Options.Mode?)>?)"],
+[1,"4:5-74","t","t(x(Options.Mode!,Options.Mode?))"],
+[1,"4:5-74","s","f(;x(Options.Mode!,Options.Mode?),x(Options.Mode!,Options.Mode?),x(Options.Mode!,Options.Mode?);x(java.util.EnumSet<x(Options.Mode!,Options.Mode?)>!,java.util.EnumSet<x(Options.Mode!,Options.Mode?)>?))"],
+[1,"4:5-74","x","x(java.util.EnumSet<x(Options.Mode!,Options.Mode?)>!,java.util.EnumSet<x(Options.Mode!,Options.Mode?)>?)"],
+[1,"4:16-33","e","Options.Mode!"],
+[1,"4:16-33","x","x(Options.Mode!,Options.Mode?)"],
+[1,"4:35-53","e","Options.Mode!"],
+[1,"4:35-53","x","x(Options.Mode!,Options.Mode?)"],
+[1,"4:55-73","e","Options.Mode!"],
+[1,"4:55-73","x","x(Options.Mode!,Options.Mode?)"],
+[1,"5:5-60","e","x(java.util.EnumSet<x(Options.Priority!,Options.Priority?)>!,java.util.EnumSet<x(Options.Priority!,Options.Priority?)>?)"],
+[1,"5:5-60","t","t(x(Options.Priority!,Options.Priority?))"],
+[1,"5:5-60","s","f(;x(Options.Priority!,Options.Priority?),x(Options.Priority!,Options.Priority?);x(java.util.EnumSet<x(Options.Priority!,Options.Priority?)>!,java.util.EnumSet<x(Options.Priority!,Options.Priority?)>?))"],
+[1,"5:5-60","x","x(java.util.EnumSet<x(Options.Priority!,Options.Priority?)>!,java.util.EnumSet<x(Options.Priority!,Options.Priority?)>?)"],
+[1,"5:16-36","e","Options.Priority!"],
+[1,"5:16-36","x","x(Options.Priority!,Options.Priority?)"],
+[1,"5:38-59","e","Options.Priority!"],
+[1,"5:38-59","x","x(Options.Priority!,Options.Priority?)"]
+],
+"known_differences":[
+[0,"4:24-28","e",[],["Options.Mode"],3801,"Vlie’s enum initializer lowers an implicit synthetic creation at the constant name; javac has no written expression there or associates the actual creation elsewhere."],
+[0,"4:30-35","e",[],["Options.Mode"],3801,"Vlie’s enum initializer lowers an implicit synthetic creation at the constant name; javac has no written expression there or associates the actual creation elsewhere."],
+[0,"4:37-42","e",[],["Options.Mode"],3801,"Vlie’s enum initializer lowers an implicit synthetic creation at the constant name; javac has no written expression there or associates the actual creation elsewhere."],
+[0,"5:28-31","e",[],["Options.Priority"],3801,"Vlie’s enum initializer lowers an implicit synthetic creation at the constant name; javac has no written expression there or associates the actual creation elsewhere."],
+[0,"5:33-37","e",[],["Options.Priority"],3801,"Vlie’s enum initializer lowers an implicit synthetic creation at the constant name; javac has no written expression there or associates the actual creation elsewhere."],
+[1,"4:5-74","s",["f(;x(Options.Mode!,Options.Mode?),x(Options.Mode!,Options.Mode?),x(Options.Mode!,Options.Mode?);x(java.util.EnumSet<x(Options.Mode!,Options.Mode?)>!,java.util.EnumSet<x(Options.Mode!,Options.Mode?)>?))"],[],3782,"The published platform bounds, nested projections or Kotlin/Java mapped type differ from FIR; preserve the actual flexible lower and upper bounds through member substitution and contextual conversion."],
+[1,"4:16-33","x",["x(Options.Mode!,Options.Mode?)"],[],3782,"The published platform bounds, nested projections or Kotlin/Java mapped type differ from FIR; preserve the actual flexible lower and upper bounds through member substitution and contextual conversion."],
+[1,"4:35-53","x",["x(Options.Mode!,Options.Mode?)"],[],3782,"The published platform bounds, nested projections or Kotlin/Java mapped type differ from FIR; preserve the actual flexible lower and upper bounds through member substitution and contextual conversion."],
+[1,"4:55-73","x",["x(Options.Mode!,Options.Mode?)"],[],3782,"The published platform bounds, nested projections or Kotlin/Java mapped type differ from FIR; preserve the actual flexible lower and upper bounds through member substitution and contextual conversion."],
+[1,"5:5-60","s",["f(;x(Options.Priority!,Options.Priority?),x(Options.Priority!,Options.Priority?);x(java.util.EnumSet<x(Options.Priority!,Options.Priority?)>!,java.util.EnumSet<x(Options.Priority!,Options.Priority?)>?))"],[],3782,"The published platform bounds, nested projections or Kotlin/Java mapped type differ from FIR; preserve the actual flexible lower and upper bounds through member substitution and contextual conversion."],
+[1,"5:16-36","x",["x(Options.Priority!,Options.Priority?)"],[],3782,"The published platform bounds, nested projections or Kotlin/Java mapped type differ from FIR; preserve the actual flexible lower and upper bounds through member substitution and contextual conversion."],
+[1,"5:38-59","x",["x(Options.Priority!,Options.Priority?)"],[],3782,"The published platform bounds, nested projections or Kotlin/Java mapped type differ from FIR; preserve the actual flexible lower and upper bounds through member substitution and contextual conversion."]
+]
+}

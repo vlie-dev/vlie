@@ -1,0 +1,15 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"04aa2f40c09bd11b",
+"files":["ResourceNotAutoCloseable_resource_not_autocloseable.java"],
+"records":[
+["5:29-34","e","java.lang.String"],
+["5:29-34","x","java.lang.String"],
+["7:13-23","e","java.io.PrintStream"],
+["7:13-38","e",":void"],
+["7:13-38","s","f(;java.lang.String;:void)"],
+["7:32-37","e","java.lang.String"],
+["7:32-37","x","java.lang.String"]
+]
+}

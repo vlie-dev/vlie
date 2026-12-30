@@ -1,0 +1,16 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"e1d9f72bae33dbe2",
+"files":["RepeatableContainerNotApplicable.java"],
+"records":[
+["5:13-23","e","java.lang.Class<Tags>"],
+["5:13-23","x","java.lang.Class<+java.lang.annotation.Annotation>"],
+["7:9-26","e","java.lang.annotation.ElementType"],
+["7:9-26","x","java.lang.annotation.ElementType"]
+],
+"known_differences":[
+["5:13-23","x",["java.lang.Class<+java.lang.annotation.Annotation>"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
+["7:9-26","x",["java.lang.annotation.ElementType"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."]
+]
+}

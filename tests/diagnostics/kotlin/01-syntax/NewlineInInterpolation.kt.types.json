@@ -1,0 +1,42 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"d70e655569235e72",
+"files":["NewlineInInterpolation.kt"],
+"records":[
+["3:33-7:10","e","kotlin.String!"],
+["3:33-7:10","x","kotlin.String!"],
+["3:34-38","e","kotlin.String!"],
+["3:40-41","e","kotlin.Int!"],
+["4:5-8","e","kotlin.Int!"],
+["4:5-8","s","f(;;kotlin.Int!)"],
+["4:7-8","e","kotlin.Int!"],
+["4:9-14","e","kotlin.String!"],
+["4:16-17","e","kotlin.Int!"],
+["4:16-5:16","e","kotlin.String!"],
+["4:16-5:16","s","f(;;kotlin.String!)"],
+["4:16-6:12","e","kotlin.Int!"],
+["7:5-8","e","kotlin.Int!"],
+["7:5-8","s","f(;;kotlin.Int!)"],
+["7:7-8","e","kotlin.Int!"],
+["9:46-10:10","e","kotlin.String!"],
+["9:46-10:10","x","kotlin.String!"],
+["9:47-51","e","kotlin.String!"],
+["9:53-54","e","kotlin.Int!"],
+["9:53-10:8","e","kotlin.Int!"],
+["9:53-10:8","s","f(;kotlin.Int!;kotlin.Int!)"],
+["10:7-8","e","kotlin.Int!"],
+["10:7-8","x","kotlin.Int!"]
+],
+"known_differences":[
+["3:34-38","e",["kotlin.String!"],[],3788,"The compiler and Vlie recover malformed source with different attributed error/value nodes or source ranges; align recovery attribution at the written construct."],
+["4:5-8","e",["kotlin.Int!"],[":error"],3788,"The compiler and Vlie recover malformed source with different attributed error/value nodes or source ranges; align recovery attribution at the written construct."],
+["4:5-8","s",["f(;;kotlin.Int!)"],[],3788,"The compiler and Vlie recover malformed source with different attributed error/value nodes or source ranges; align recovery attribution at the written construct."],
+["4:7-8","e",["kotlin.Int!"],[],3788,"The compiler and Vlie recover malformed source with different attributed error/value nodes or source ranges; align recovery attribution at the written construct."],
+["4:9-14","e",["kotlin.String!"],[],3788,"The compiler and Vlie recover malformed source with different attributed error/value nodes or source ranges; align recovery attribution at the written construct."],
+["7:5-8","e",["kotlin.Int!"],[":error"],3788,"The compiler and Vlie recover malformed source with different attributed error/value nodes or source ranges; align recovery attribution at the written construct."],
+["7:5-8","s",["f(;;kotlin.Int!)"],[],3788,"The compiler and Vlie recover malformed source with different attributed error/value nodes or source ranges; align recovery attribution at the written construct."],
+["7:7-8","e",["kotlin.Int!"],[],3788,"The compiler and Vlie recover malformed source with different attributed error/value nodes or source ranges; align recovery attribution at the written construct."],
+["9:47-51","e",["kotlin.String!"],[],3788,"The compiler and Vlie recover malformed source with different attributed error/value nodes or source ranges; align recovery attribution at the written construct."]
+]
+}

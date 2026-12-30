@@ -1,0 +1,12 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"36b9d004e7cf3445",
+"files":["LocalTypeAliasNotEnabled_local_type_alias_without_opt_in.kt"],
+"records":[
+["6:18-9:2","e",":bottom"],
+["8:5-13","e",":bottom"],
+["8:12-13","e","kotlin.Int!"],
+["8:12-13","x","kotlin.Int!"]
+]
+}

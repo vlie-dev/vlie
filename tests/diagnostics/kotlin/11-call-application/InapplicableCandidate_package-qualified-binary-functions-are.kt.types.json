@@ -1,0 +1,36 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"492bcab200f31bad",
+"files":["InapplicableCandidate_package-qualified-binary-functions-are.kt"],
+"records":[
+["7:23-42","e","kotlin.Int!"],
+["7:23-42","s","f(;kotlin.Int!;kotlin.Int!)"],
+["7:23-42","x","kotlin.Int!"],
+["7:39-41","e","kotlin.Int!"],
+["7:39-41","x","kotlin.Int!"],
+["8:31-61","e","kotlin.collections.List<kotlin.String!>!"],
+["8:31-61","t","t(kotlin.String!)"],
+["8:31-61","s","f(;kotlin.String!;kotlin.collections.List<kotlin.String!>!)"],
+["8:31-61","x","kotlin.collections.List<kotlin.String!>!"],
+["8:57-60","e","kotlin.String!"],
+["8:57-60","x","kotlin.String!"],
+["11:37-41","e","kotlin.Int!"],
+["11:37-52","e","kotlin.String!"],
+["11:37-52","s","f(;;kotlin.String!)"],
+["11:37-52","x","kotlin.String!"],
+["15:43-49","e","KotlinScope!"],
+["15:43-56","e","RandomScope!"],
+["15:43-67","e","kotlin.String!"],
+["15:43-67","s","f(;kotlin.Int!;kotlin.String!)"],
+["15:43-67","x","kotlin.String!"],
+["15:64-66","e","kotlin.Int!"],
+["15:64-66","x","kotlin.Int!"]
+],
+"known_differences":[
+["7:23-29","e",[],[":error"],3790,"Resolution exposes a different attributed value or an extra erroneous qualifier observation; use resolved real value/qualifier classification and selected member types."],
+["7:23-34","e",[],[":error"],3790,"Resolution exposes a different attributed value or an extra erroneous qualifier observation; use resolved real value/qualifier classification and selected member types."],
+["8:31-37","e",[],[":error"],3790,"Resolution exposes a different attributed value or an extra erroneous qualifier observation; use resolved real value/qualifier classification and selected member types."],
+["8:31-49","e",[],[":error"],3790,"Resolution exposes a different attributed value or an extra erroneous qualifier observation; use resolved real value/qualifier classification and selected member types."]
+]
+}

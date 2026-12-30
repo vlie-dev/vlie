@@ -1,0 +1,41 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"f257a09336a5c509",
+"files":["InvalidArgumentCount_default-call-with-unknown-initializer.kt"],
+"records":[
+["8:54-69","e","kotlin.sequences.Sequence<:error>!"],
+["8:54-69","t","t(:error)"],
+["8:54-69","s","f(;;kotlin.sequences.Sequence<:error>!)"],
+["8:54-69","x","kotlin.sequences.Sequence<:error>!"],
+["9:5-12","d","kotlin.Unit!"],
+["9:65-67","e","f(;;kotlin.Unit!)!"],
+["9:69-71","e","kotlin.Unit!"],
+["11:5-12","d","kotlin.Unit!"],
+["11:32-14:2","e","kotlin.Unit!"],
+["12:9-15","d",":error"],
+["12:18-22","e",":error"],
+["12:18-28","e","kotlin.sequences.Sequence<:error>!"],
+["12:18-36","e",":error"],
+["12:18-45","e",":error"],
+["12:18-53","e",":error"],
+["12:51-52","e","kotlin.Int!"],
+["13:5-30","e","kotlin.Unit!"],
+["13:5-30","s","f(;kotlin.Int!,kotlin.String!,f(;;kotlin.Unit!)!;kotlin.Unit!)"],
+["13:13-19","e",":error"],
+["13:13-19","x","kotlin.Int!"],
+["13:21-29","e","kotlin.String!"],
+["13:21-29","x","kotlin.String!"]
+],
+"known_differences":[
+["8:54-69","x",["kotlin.sequences.Sequence<:error>!"],[],3789,"The rejected invocation has a different recovery candidate/result or attributable signature; preserve K2-compatible rejected-call attribution independently of its diagnostic."],
+["9:65-67","x",[],["f(;;kotlin.Unit!)!"],3763,"The attributed function/SAM callback descriptor differs from the selected target/body type publication; publish the selected descriptor with its actual parameters, receiver, nullability and result."],
+["12:9-15","d",[":error"],["kotlin.String!"],3788,"An erroneous or recovered declaration retains a different attributed type or lacks a source observation; publish the recovered declaration type and preserve later valid attribution."],
+["12:18-28","e",["kotlin.sequences.Sequence<:error>!"],[":error"],3790,"The erroneous or partially resolved value has a different recovery observation; preserve real value attribution and distinguish it from non-value qualifiers."],
+["12:18-36","t",[],["t(:error)"],3789,"The rejected invocation has a different recovery candidate/result or attributable signature; preserve K2-compatible rejected-call attribution independently of its diagnostic."],
+["12:18-53","e",[":error"],["kotlin.String!"],3789,"The rejected invocation has a different recovery candidate/result or attributable signature; preserve K2-compatible rejected-call attribution independently of its diagnostic."],
+["12:18-53","s",[],["f(kotlin.String?;kotlin.Any?;kotlin.String!)"],3785,"The selected invocation signature is present on only one side at the written call; preserve the selected member and its complete substituted signature in lowering facts."],
+["12:51-52","x",[],["kotlin.Any?"],662,"Kotlin contextual target publication differs from FIR at this expression; the owning expected-type framing of assignments, operands, returns and blocks needs to supply the attributed target."],
+["13:13-19","e",[":error"],["kotlin.String!"],3790,"The erroneous or partially resolved value has a different recovery observation; preserve real value attribution and distinguish it from non-value qualifiers."]
+]
+}

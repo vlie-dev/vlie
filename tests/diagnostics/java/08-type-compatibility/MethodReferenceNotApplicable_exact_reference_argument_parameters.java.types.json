@@ -1,0 +1,43 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"088307ef545195b2",
+"files":["MethodReferenceNotApplicable_exact_reference_argument_parameters.java"],
+"records":[
+["17:20-21","e",":int"],
+["17:20-21","x",":int"],
+["21:20-21","e",":int"],
+["21:20-21","x",":int"],
+["34:9-12","e",":error"],
+["34:9-23","e",":error"],
+["34:13-22","e",":error"],
+["36:9-12","e",":error"],
+["36:9-21","e",":error"],
+["36:13-14","e","ExactReferences.MRef"],
+["36:13-20","e",":error"],
+["38:9-12","e",":error"],
+["38:9-24","e",":error"],
+["38:13-23","e",":error"],
+["40:9-13","e",":error"],
+["40:9-24","e",":error"],
+["40:14-23","e",":error"]
+],
+"known_differences":[
+["34:9-12","e",[":error"],[],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["34:9-23","e",[":error"],[":void"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["34:13-22","e",[":error"],["ExactReferences.F"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["34:13-22","x",[],["ExactReferences.F"],3775,"The Java functional expression publishes a natural function type, an ungrounded wildcard target, or a differently adapted descriptor instead of javac’s ground target attribution."],
+["36:9-12","e",[":error"],[],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["36:9-21","e",[":error"],[":void"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["36:13-20","e",[":error"],["ExactReferences.F"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["36:13-20","x",[],["ExactReferences.F"],3775,"The Java functional expression publishes a natural function type, an ungrounded wildcard target, or a differently adapted descriptor instead of javac’s ground target attribution."],
+["38:9-12","e",[":error"],[],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["38:9-24","e",[":error"],[":void"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["38:13-23","e",[":error"],["ExactReferences.U"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["38:13-23","x",[],["ExactReferences.U"],3775,"The Java functional expression publishes a natural function type, an ungrounded wildcard target, or a differently adapted descriptor instead of javac’s ground target attribution."],
+["40:9-13","e",[":error"],[],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["40:9-24","e",[":error"],[":void"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["40:14-23","e",[":error"],["ExactReferences.F"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["40:14-23","x",[],["ExactReferences.F"],3775,"The Java functional expression publishes a natural function type, an ungrounded wildcard target, or a differently adapted descriptor instead of javac’s ground target attribution."]
+]
+}

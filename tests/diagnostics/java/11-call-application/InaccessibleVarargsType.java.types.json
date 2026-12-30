@@ -1,0 +1,30 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"806c72e50c6a9d49",
+"files":["app/Use.java"],
+"records":[
+["7:9-16","e","p1.B"],
+["7:9-16","s","f(;;:void)"],
+["7:9-20","e",":error"],
+["7:9-38","e",":error"],
+["7:21-28","e","p1.B"],
+["7:21-28","s","f(;;:void)"],
+["7:30-37","e","p1.B"],
+["7:30-37","s","f(;;:void)"],
+["9:9-16","e","p1.B"],
+["9:9-16","s","f(;;:void)"],
+["9:9-20","e",":error"],
+["9:9-22","e",":error"]
+],
+"known_differences":[
+["7:9-20","e",[":error"],[],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["7:9-38","e",[":error"],[":void"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["7:9-38","s",[],["f(;p1.A[];:void)"],3773,"The selected constructor signature is not published at the same written invocation site; default, delegated, qualified and anonymous constructors use special selection paths."],
+["7:21-28","x",[],["p1.A"],3776,"Vlie retains a contextual or compatibility target at this written expression that has no corresponding javac target observation; the extraction of actual parent attribution and conversion checks differs."],
+["7:30-37","x",[],["p1.A"],3776,"Vlie retains a contextual or compatibility target at this written expression that has no corresponding javac target observation; the extraction of actual parent attribution and conversion checks differs."],
+["9:9-20","e",[":error"],[],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["9:9-22","e",[":error"],[":void"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["9:9-22","s",[],["f(;p1.A[];:void)"],3773,"The selected constructor signature is not published at the same written invocation site; default, delegated, qualified and anonymous constructors use special selection paths."]
+]
+}

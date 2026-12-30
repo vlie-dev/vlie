@@ -1,0 +1,17 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"f6351b8fa8e27383",
+"files":["MethodReferenceReturnIncompatible_get_class_takes_the_qualifier_erasure.java"],
+"records":[
+["11:71-97","e","java.util.function.Function<java.lang.RuntimeException,java.lang.Class<+java.lang.String>>"],
+["11:71-97","x","java.util.function.Function<java.lang.RuntimeException,java.lang.Class<+java.lang.String>>"],
+["13:51-58","e","java.lang.RuntimeException"],
+["13:51-68","e","java.util.function.Supplier<java.lang.Class<+java.lang.String>>"],
+["13:51-68","x","java.util.function.Supplier<java.lang.Class<+java.lang.String>>"]
+],
+"known_differences":[
+["11:71-97","s",[],["f(;;java.lang.Class<*>)"],3774,"The selected Java method-reference member/adapted signature is not published as an invocation fact at its written site."],
+["13:51-68","s",[],["f(;;java.lang.Class<*>)"],3774,"The selected Java method-reference member/adapted signature is not published as an invocation fact at its written site."]
+]
+}

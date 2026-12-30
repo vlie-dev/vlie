@@ -1,0 +1,16 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"cf191688e2de5904",
+"files":["UnreportedException_field_initializers.java"],
+"records":[
+["5:25-31","e",":int"],
+["5:25-31","s","f(;;:int)"],
+["5:25-31","x",":int"],
+["7:15-21","e",":int"],
+["7:15-21","s","f(;;:int)"],
+["7:15-21","x",":int"],
+["10:59-60","e",":int"],
+["10:59-60","x",":int"]
+]
+}

@@ -1,0 +1,43 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"45e7b0b41e6653e2",
+"files":["GuardedExtensionReceiverSatisfiesNonNullBound.kt"],
+"records":[
+["7:72-74","e","kotlin.String!"],
+["7:72-74","x","kotlin.String!"],
+["11:5-37","e","kotlin.String!"],
+["11:5-37","s","f(;kotlin.Any!,java.lang.reflect.Type!;kotlin.String!)"],
+["11:5-37","x","kotlin.String!"],
+["11:18-21","e","'T"],
+["11:18-21","x","kotlin.Any!"],
+["11:23-31","e","kotlin.reflect.KClass<'T>!"],
+["11:23-36","e","java.lang.Class<'T>!"],
+["11:23-36","x","java.lang.reflect.Type!"],
+["14:5-56","e","kotlin.String!"],
+["14:5-56","x","kotlin.String!"],
+["14:9-13","e","kotlin.Any?"],
+["14:9-21","e","kotlin.Boolean!"],
+["14:17-21","e",":bottom?"],
+["14:23-25","e","kotlin.String!"],
+["14:31-37","e","extbound.Mapper!"],
+["14:31-56","e","kotlin.String!"],
+["14:31-56","t","t(kotlin.Any!)"],
+["14:31-56","s","f(extbound.Mapper!;kotlin.Any!;kotlin.String!)"],
+["14:51-55","e","kotlin.Any!"],
+["14:51-55","x","kotlin.Any!"],
+["17:5-11","e","extbound.Mapper!"],
+["17:5-30","e","kotlin.String!"],
+["17:5-30","t","t(:error)"],
+["17:5-30","s","f(extbound.Mapper!;:error;kotlin.String!)"],
+["17:5-30","x","kotlin.String!"],
+["17:25-29","e","kotlin.Any?"],
+["17:25-29","x",":error"]
+],
+"known_differences":[
+["11:23-24","e",[],[":error"],3790,"The erroneous or partially resolved value has a different recovery observation; preserve real value attribution and distinguish it from non-value qualifiers."],
+["17:5-30","t",["t(:error)"],[],3789,"The rejected invocation has a different recovery candidate/result or attributable signature; preserve K2-compatible rejected-call attribution independently of its diagnostic."],
+["17:5-30","s",["f(extbound.Mapper!;:error;kotlin.String!)"],[],3789,"The rejected invocation has a different recovery candidate/result or attributable signature; preserve K2-compatible rejected-call attribution independently of its diagnostic."],
+["17:25-29","x",[":error"],[],3790,"The erroneous or partially resolved value has a different recovery observation; preserve real value attribution and distinguish it from non-value qualifiers."]
+]
+}

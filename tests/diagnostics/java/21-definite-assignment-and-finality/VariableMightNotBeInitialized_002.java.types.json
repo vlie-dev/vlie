@@ -1,0 +1,10 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"d9a6e2ddc04d9d34",
+"files":["VariableMightNotBeInitialized_002.java"],
+"records":[
+["2:35-36","e",":int"],
+["2:35-36","x",":int"]
+]
+}

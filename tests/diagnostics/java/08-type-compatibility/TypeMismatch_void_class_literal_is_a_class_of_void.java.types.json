@@ -1,0 +1,23 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"2007e89b0a249791",
+"files":["TypeMismatch_void_class_literal_is_a_class_of_void.java"],
+"records":[
+["3:41-45","e",":bottom?"],
+["3:41-45","x","'T[]"],
+["6:24-31","e","Literals<java.lang.Void>"],
+["6:24-51","e","java.lang.Void[]"],
+["6:24-51","s","f(;java.lang.Class<java.lang.Void>;java.lang.Void[])"],
+["6:24-51","x","java.lang.Void[]"],
+["6:40-50","e","java.lang.Class<java.lang.Void>"],
+["6:40-50","x","java.lang.Class<java.lang.Void>"],
+["7:29-39","e","java.lang.Class<java.lang.Void>"],
+["7:29-39","x","java.lang.Class<java.lang.Void>"],
+["8:32-42","e",":error"],
+["8:32-42","x","java.lang.Class<java.lang.Integer>"]
+],
+"known_differences":[
+["8:32-42","e",[":error"],["java.lang.Class<java.lang.Void>"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."]
+]
+}

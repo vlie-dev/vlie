@@ -1,0 +1,15 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"3fa847a5b35c45f2",
+"files":["TypeMismatch_bound-singleton-reference-arity.kt"],
+"records":[
+["4:30-34","e","kotlin.Boolean!"],
+["4:30-34","x","kotlin.Boolean!"],
+["7:5-9","d","kotlin.Unit!"],
+["7:12-9:2","e","kotlin.Unit!"],
+["8:41-46","e","Rules!"],
+["8:41-55","e","kotlin.reflect.KFunction0<kotlin.Boolean!>!"],
+["8:41-55","x","f(;Rules!;kotlin.Boolean!)!"]
+]
+}

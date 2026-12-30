@@ -1,0 +1,14 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"06f6af05410e8ed0",
+"files":["InvalidArgumentCount_explicit_type_arguments_matching_arity_negative.java"],
+"records":[
+["4:41-45","e","A"],
+["4:41-61","e",":void"],
+["4:41-61","t","t(java.lang.String)"],
+["4:41-61","s","f(;java.lang.String;:void)"],
+["4:56-60","e","java.lang.String"],
+["4:56-60","x","java.lang.String"]
+]
+}

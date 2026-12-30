@@ -1,0 +1,11 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"3ff50781b52c1e7a",
+"files":["TypeParameterNotAValue_class-type-parameter-used-in-method-body.kt"],
+"records":[
+["4:9-12","d","kotlin.Unit!"],
+["4:15-7:6","e",":error"],
+["5:9-10","e",":error"]
+]
+}

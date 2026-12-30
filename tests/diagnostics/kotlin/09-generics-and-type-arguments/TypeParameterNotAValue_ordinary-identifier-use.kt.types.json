@@ -1,0 +1,11 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"73522946260e18ed",
+"files":["TypeParameterNotAValue_ordinary-identifier-use.kt"],
+"records":[
+["4:9-10","d","kotlin.Unit!"],
+["4:19-6:2","e","kotlin.Int!"],
+["5:5-6","e","kotlin.Int!"]
+]
+}

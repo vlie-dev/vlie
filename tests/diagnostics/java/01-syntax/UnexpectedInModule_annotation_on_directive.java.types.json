@@ -1,0 +1,12 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"1a9752db951d97e7",
+"files":["UnexpectedInModule_annotation_on_directive.java"],
+"records":[
+["2:8-11","e",":error"]
+],
+"known_differences":[
+["2:8-11","e",[":error"],[],3778,"The pinned javac lexical/syntax recovery attributes a different recovered subtree or error type; Vlie retains its recovered HIR and associated best-effort value type."]
+]
+}

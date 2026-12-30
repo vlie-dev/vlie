@@ -1,0 +1,10 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"8c30dafa6eb46a57",
+"files":["RedundantProjection_binary-variance.kt"],
+"records":[
+["3:5-6","d","kotlin.Unit!"],
+["3:28-30","e","kotlin.Unit!"]
+]
+}

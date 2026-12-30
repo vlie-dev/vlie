@@ -1,0 +1,15 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"015e1c2c3d748f22",
+"files":["InexactVarargsArgument.java"],
+"records":[
+["7:9-20","e",":void"],
+["7:9-20","s","f(;java.lang.Object[];:void)"],
+["7:15-19","e",":bottom?"],
+["7:15-19","x","java.lang.Object[]"]
+],
+"known_differences":[
+["7:15-19","x",["java.lang.Object[]"],["java.lang.Object"],3776,"The retained contextual/compatibility targets differ at this written site, despite both sides observing a target; compare the conversion context rather than the independently attributed operand type."]
+]
+}

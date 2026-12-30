@@ -1,0 +1,14 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"6602a24e8d02a07d",
+"files":["UnreportedCheckedException_receiver_type_argument_unchecked_negative.java"],
+"records":[
+["12:9-10","e","Closers.Generic<java.lang.RuntimeException>"],
+["12:9-18","e",":void"],
+["12:9-18","s","f(;;:void)"],
+["14:13-14","e","Closers.Generic<java.io.IOException>"],
+["14:13-22","e",":void"],
+["14:13-22","s","f(;;:void)"]
+]
+}

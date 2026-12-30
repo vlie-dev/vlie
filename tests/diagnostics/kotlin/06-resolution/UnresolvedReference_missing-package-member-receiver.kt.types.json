@@ -1,0 +1,36 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"8bf8910482acd936",
+"files":["UnresolvedReference_missing-package-member-receiver.kt"],
+"records":[
+["2:5-15","d","kotlin.Unit!"],
+["2:18-5:2","e","kotlin.String?"],
+["3:5-29","e",":error"],
+["3:5-41","e","kotlin.String?"],
+["7:5-14","d","kotlin.Unit!"],
+["7:17-10:2","e",":error"],
+["8:5-29","e",":error"],
+["8:5-39","e",":error"],
+["12:5-12","d","kotlin.Unit!"],
+["12:15-15:2","e","kotlin.text.MatchGroup?"],
+["13:5-29","e",":error"],
+["13:5-35","e","kotlin.text.MatchGroup?"],
+["13:5-35","s","f(kotlin.text.MatchGroupCollection!;kotlin.String!;kotlin.text.MatchGroup?)"],
+["13:30-31","e","kotlin.Int!"],
+["13:30-31","x","kotlin.String!"],
+["13:33-34","e","kotlin.Int!"]
+],
+"known_differences":[
+["3:5-11","e",[],[":error"],3790,"The erroneous or partially resolved value has a different recovery observation; preserve real value attribution and distinguish it from non-value qualifiers."],
+["3:5-22","e",[],[":error"],3790,"The erroneous or partially resolved value has a different recovery observation; preserve real value attribution and distinguish it from non-value qualifiers."],
+["8:5-11","e",[],[":error"],3790,"The erroneous or partially resolved value has a different recovery observation; preserve real value attribution and distinguish it from non-value qualifiers."],
+["8:5-22","e",[],[":error"],3790,"The erroneous or partially resolved value has a different recovery observation; preserve real value attribution and distinguish it from non-value qualifiers."],
+["12:15-15:2","e",["kotlin.text.MatchGroup?"],[":error"],3790,"The erroneous or partially resolved value has a different recovery observation; preserve real value attribution and distinguish it from non-value qualifiers."],
+["13:5-11","e",[],[":error"],3790,"The erroneous or partially resolved value has a different recovery observation; preserve real value attribution and distinguish it from non-value qualifiers."],
+["13:5-22","e",[],[":error"],3790,"The erroneous or partially resolved value has a different recovery observation; preserve real value attribution and distinguish it from non-value qualifiers."],
+["13:5-35","e",["kotlin.text.MatchGroup?"],[":error"],3790,"The erroneous or partially resolved value has a different recovery observation; preserve real value attribution and distinguish it from non-value qualifiers."],
+["13:5-35","s",["f(kotlin.text.MatchGroupCollection!;kotlin.String!;kotlin.text.MatchGroup?)"],[],3785,"The selected invocation signature is present on only one side at the written call; preserve the selected member and its complete substituted signature in lowering facts."],
+["13:30-31","x",["kotlin.String!"],[],662,"Kotlin contextual target publication differs from FIR at this expression; the owning expected-type framing of assignments, operands, returns and blocks needs to supply the attributed target."]
+]
+}

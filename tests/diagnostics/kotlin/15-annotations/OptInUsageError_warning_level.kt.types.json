@@ -1,0 +1,20 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"07c16242ccc2950a",
+"files":["OptInUsageError_warning_level.kt"],
+"records":[
+["4:1-52","e","kotlin.RequiresOptIn!"],
+["4:24-51","e","kotlin.RequiresOptIn.Level!"],
+["7:1-10","e","Unstable!"],
+["8:5-16","d","kotlin.Unit!"],
+["8:19-21","e","kotlin.Unit!"],
+["10:5-11","d","kotlin.Unit!"],
+["10:16-29","e","kotlin.Unit!"],
+["10:16-29","s","f(;;kotlin.Unit!)"]
+],
+"known_differences":[
+["4:1-52","e",["kotlin.RequiresOptIn!"],[],3787,"FIR annotation constructor/value attribution differs from the HIR annotation observations; retain the resolved annotation owner, element mapping and contextual target type."],
+["7:1-10","e",["Unstable!"],[],3787,"FIR annotation constructor/value attribution differs from the HIR annotation observations; retain the resolved annotation owner, element mapping and contextual target type."]
+]
+}

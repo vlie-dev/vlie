@@ -1,0 +1,20 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"42ccf47cbc3e9c96",
+"files":["FutureYieldStatement.java"],
+"records":[
+["8:9-17","e",":void"],
+["8:9-17","s","f(;:int;:void)"],
+["8:15-16","e",":int"],
+["8:15-16","x",":int"],
+["10:16-17","e",":int"],
+["10:16-17","x",":int"]
+],
+"known_differences":[
+["8:9-17","e",[":void"],[],3780,"The same attributed type occurs at a neighboring overlapping source range; javac and Vlie associate its written expression with different boundaries."],
+["8:9-17","s",["f(;:int;:void)"],[],3780,"The same attributed type occurs at a neighboring overlapping source range; javac and Vlie associate its written expression with different boundaries."],
+["8:9-18","e",[],[":void"],3780,"The same attributed type occurs at a neighboring overlapping source range; javac and Vlie associate its written expression with different boundaries."],
+["8:9-18","s",[],["f(;:int;:void)"],3780,"The same attributed type occurs at a neighboring overlapping source range; javac and Vlie associate its written expression with different boundaries."]
+]
+}

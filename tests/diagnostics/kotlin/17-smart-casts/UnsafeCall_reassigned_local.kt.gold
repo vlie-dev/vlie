@@ -1,4 +1,5 @@
 ## Source
+//! verdict: kotlinc 2.5.0 reject h=6c553ec36041955f UNSAFE_CALL@7:6 UNSAFE_CALL@14:6 SMARTCAST_IMPOSSIBLE@22:9 UNSAFE_CALL@24:10 SMARTCAST_IMPOSSIBLE@29:9 UNSAFE_CALL@31:15 SMARTCAST_IMPOSSIBLE@36:9 UNSAFE_CALL@39:14 UNSAFE_CALL@49:6 UNSAFE_CALL@55:10 UNSAFE_CALL@62:6 UNSAFE_CALL@70:12
 fun reassigned(start: String?) {
     var x = start
     if (x == null) return
@@ -21,14 +22,14 @@ class Properties {
         if (p == null) return
         p.length //~ K17001 before-explicit-write
         this.p = null
-        p.length
+        p.length //~ K12004 reassigned-property
     }
 
     fun implicit() {
         if (this.p == null) return
         this.p.length //~ K17001 before-implicit-write
         p = null
-        this.p.length
+        this.p.length //~ K12004 reassigned-property
     }
 
     fun loop(c: Boolean) {
@@ -36,7 +37,7 @@ class Properties {
         p.length //~ K17001 before-loop-write
         while (c) {
             this.p = null
-            p.length
+            p.length //~ K12004 reassigned-property
         }
     }
 }
@@ -62,13 +63,25 @@ fun writeInExitGuard(start: String?, c: Boolean) {
     x.length //~ K12004 exit-guard-write
 }
 
+fun savedValueAfterQualifiedWrite(other: Properties) {
+    if (other.p == null) return
+    val saved = other.p ?: return
+    other.p = null
+    saved.length
+    other.p.length //~ K12004 reassigned-property
+}
+
 ## Diagnostics
-  (count: 8)
-K12004    KUnsafeCall                          Only safe (?.) or non-null asserted (!!) calls are allowed on a receiver of nullable type 'String?'. Use '?.', assert non-null with '!!', or guard with a null check.  6:5..6:6      "x"
-K12004    KUnsafeCall                          Only safe (?.) or non-null asserted (!!) calls are allowed on a receiver of nullable type 'String?'. Use '?.', assert non-null with '!!', or guard with a null check.  13:5..13:6    "x"
-K17001    KMutablePropertySmartcastImpossible  Smart cast to 'String' is impossible because 'p' is a mutable 'var' that could change. Copy it to a local 'val' first, then use that.  21:9..21:10   "p"
-K17001    KMutablePropertySmartcastImpossible  Smart cast to 'String' is impossible because 'p' is a mutable 'var' that could change. Copy it to a local 'val' first, then use that.  28:9..28:15   "this.p"
-K17001    KMutablePropertySmartcastImpossible  Smart cast to 'String' is impossible because 'p' is a mutable 'var' that could change. Copy it to a local 'val' first, then use that.  35:9..35:10   "p"
-K12004    KUnsafeCall                          Only safe (?.) or non-null asserted (!!) calls are allowed on a receiver of nullable type 'Int?'. Use '?.', assert non-null with '!!', or guard with a null check.  48:5..48:6    "x"
-K12004    KUnsafeCall                          Only safe (?.) or non-null asserted (!!) calls are allowed on a receiver of nullable type 'String?'. Use '?.', assert non-null with '!!', or guard with a null check.  54:9..54:10   "x"
-K12004    KUnsafeCall                          Only safe (?.) or non-null asserted (!!) calls are allowed on a receiver of nullable type 'String?'. Use '?.', assert non-null with '!!', or guard with a null check.  61:5..61:6    "x"
+  (count: 12)
+K12004    KUnsafeCall                          Only safe (?.) or non-null asserted (!!) calls are allowed on a receiver of nullable type 'String?'. Use '?.', assert non-null with '!!', or guard with a null check.  7:5..7:6      "x"
+K12004    KUnsafeCall                          Only safe (?.) or non-null asserted (!!) calls are allowed on a receiver of nullable type 'String?'. Use '?.', assert non-null with '!!', or guard with a null check.  14:5..14:6    "x"
+K17001    KMutablePropertySmartcastImpossible  Smart cast to 'String' is impossible because 'p' is a mutable 'var' that could change. Copy it to a local 'val' first, then use that.  22:9..22:10   "p"
+K12004    KUnsafeCall                          Only safe (?.) or non-null asserted (!!) calls are allowed on a receiver of nullable type 'String?'. Use '?.', assert non-null with '!!', or guard with a null check.  24:9..24:10   "p"
+K17001    KMutablePropertySmartcastImpossible  Smart cast to 'String' is impossible because 'p' is a mutable 'var' that could change. Copy it to a local 'val' first, then use that.  29:9..29:15   "this.p"
+K12004    KUnsafeCall                          Only safe (?.) or non-null asserted (!!) calls are allowed on a receiver of nullable type 'String?'. Use '?.', assert non-null with '!!', or guard with a null check.  31:9..31:15   "this.p"
+K17001    KMutablePropertySmartcastImpossible  Smart cast to 'String' is impossible because 'p' is a mutable 'var' that could change. Copy it to a local 'val' first, then use that.  36:9..36:10   "p"
+K12004    KUnsafeCall                          Only safe (?.) or non-null asserted (!!) calls are allowed on a receiver of nullable type 'String?'. Use '?.', assert non-null with '!!', or guard with a null check.  39:13..39:14  "p"
+K12004    KUnsafeCall                          Only safe (?.) or non-null asserted (!!) calls are allowed on a receiver of nullable type 'Int?'. Use '?.', assert non-null with '!!', or guard with a null check.  49:5..49:6    "x"
+K12004    KUnsafeCall                          Only safe (?.) or non-null asserted (!!) calls are allowed on a receiver of nullable type 'String?'. Use '?.', assert non-null with '!!', or guard with a null check.  55:9..55:10   "x"
+K12004    KUnsafeCall                          Only safe (?.) or non-null asserted (!!) calls are allowed on a receiver of nullable type 'String?'. Use '?.', assert non-null with '!!', or guard with a null check.  62:5..62:6    "x"
+K12004    KUnsafeCall                          Only safe (?.) or non-null asserted (!!) calls are allowed on a receiver of nullable type 'String?'. Use '?.', assert non-null with '!!', or guard with a null check.  70:5..70:12   "other.p"

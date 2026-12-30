@@ -1,0 +1,20 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"618ff25c048a5dcf",
+"files":["AmbiguousReference_type_as_qualifier.java"],
+"records":[
+["8:16-20","e",":error"],
+["8:16-23","e",":error"],
+["8:16-25","e",":error"],
+["8:16-25","x","java.lang.Object"],
+["13:16-24","e","java.util.Map<java.lang.Object,java.lang.Object>"],
+["13:16-24","t","t(java.lang.Object,java.lang.Object)"],
+["13:16-24","s","f(;;java.util.Map<java.lang.Object,java.lang.Object>)"],
+["13:16-24","x","java.lang.Object"]
+],
+"known_differences":[
+["8:16-23","e",[":error"],[],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["13:16-24","s",["f(;;java.util.Map<java.lang.Object,java.lang.Object>)"],["f(;;java.util.Map<'K,'V>)"],3777,"Capture conversion, wildcard projection or generic substitution leaves a different attributed structural type or retained solved type-argument vector."]
+]
+}

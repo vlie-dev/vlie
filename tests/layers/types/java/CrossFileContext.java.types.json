@@ -1,0 +1,16 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1","kotlinc":"2.5.0"},
+"source_hash":"e0edb32acdc43834",
+"files":["app/Main.java"],
+"records":[
+["5:16-17","e",":int"],
+["5:16-21","e",":int"],
+["5:16-21","x",":int"],
+["5:20-21","e",":int"],
+["9:16-17","e",":int"],
+["9:16-21","e",":boolean"],
+["9:16-21","x",":boolean"],
+["9:20-21","e",":int"]
+]
+}

@@ -1,0 +1,9 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"5d75566e7515ea5f",
+"files":["ExpansiveInheritance_triple-nested-self-reference.kt"],
+"records":[
+["5:16-40","e","kotlin.Unit!"]
+]
+}

@@ -1,0 +1,16 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"946d46bfdc179028",
+"files":["ExpectedType_types_present.kt"],
+"records":[
+["5:14-15","e","kotlin.Int!"],
+["5:14-15","x","kotlin.Int!"],
+["6:20-9:2","e",":bottom"],
+["7:18-19","e","kotlin.Int!"],
+["7:18-19","x","kotlin.Int!"],
+["8:5-13","e",":bottom"],
+["8:12-13","e","kotlin.Int!"],
+["8:12-13","x","kotlin.Int!"]
+]
+}

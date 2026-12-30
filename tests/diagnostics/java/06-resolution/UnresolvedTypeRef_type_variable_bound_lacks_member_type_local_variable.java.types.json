@@ -1,0 +1,10 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"4616a84bfe04c472",
+"files":["UnresolvedTypeRef_type_variable_bound_lacks_member_type_local_variable.java"],
+"records":[
+["7:26-30","e",":bottom?"],
+["7:26-30","x",":error"]
+]
+}

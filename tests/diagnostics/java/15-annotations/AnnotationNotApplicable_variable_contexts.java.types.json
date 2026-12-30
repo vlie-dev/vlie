@@ -1,0 +1,39 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"554397324fd537f4",
+"files":["AnnotationNotApplicable_variable_contexts.java"],
+"records":[
+["10:9-26","e","java.lang.annotation.ElementType"],
+["10:9-26","x","java.lang.annotation.ElementType"],
+["13:9-35","e","java.lang.annotation.ElementType"],
+["13:9-35","x","java.lang.annotation.ElementType"],
+["16:9-30","e","java.lang.annotation.ElementType"],
+["16:9-30","x","java.lang.annotation.ElementType"],
+["32:31-37","e",":int[]"],
+["35:35-41","e",":int[]"],
+["40:30-51","e","java.util.function.IntUnaryOperator"],
+["40:30-51","s","f(;:int;:int)"],
+["40:30-51","x","java.util.function.IntUnaryOperator"],
+["40:50-51","e",":int"],
+["40:50-51","x",":int"],
+["42:33-54","e","java.util.function.IntUnaryOperator"],
+["42:33-54","s","f(;:int;:int)"],
+["42:33-54","x","java.util.function.IntUnaryOperator"],
+["42:47-48","d",":int"],
+["42:53-54","e",":int"],
+["42:53-54","x",":int"],
+["44:32-73","e","java.util.function.IntBinaryOperator"],
+["44:32-73","s","f(;:int,:int;:int)"],
+["44:32-73","x","java.util.function.IntBinaryOperator"],
+["44:72-73","e",":int"],
+["44:72-73","x",":int"]
+],
+"known_differences":[
+["10:9-26","x",["java.lang.annotation.ElementType"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
+["13:9-35","x",["java.lang.annotation.ElementType"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
+["16:9-30","x",["java.lang.annotation.ElementType"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
+["40:30-51","e",["java.util.function.IntUnaryOperator"],["f(;:int;:int)"],3775,"The Java functional expression publishes a natural function type, an ungrounded wildcard target, or a differently adapted descriptor instead of javac’s ground target attribution."],
+["44:32-73","e",["java.util.function.IntBinaryOperator"],["f(;:int,:int;:int)"],3775,"The Java functional expression publishes a natural function type, an ungrounded wildcard target, or a differently adapted descriptor instead of javac’s ground target attribution."]
+]
+}

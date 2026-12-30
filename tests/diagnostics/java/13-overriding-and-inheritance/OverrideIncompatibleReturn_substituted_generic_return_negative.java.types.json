@@ -1,0 +1,25 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"55e3841d5b1b8e1a",
+"files":["OverrideIncompatibleReturn_substituted_generic_return_negative.java"],
+"records":[
+["22:16-20","e",":bottom?"],
+["22:16-20","x","java.util.List<java.lang.String>"],
+["26:16-20","e",":bottom?"],
+["26:16-20","x","java.util.ArrayList<java.lang.Integer>"],
+["30:16-20","e",":bottom?"],
+["30:16-20","x","java.util.Map<java.lang.String,java.lang.String>"],
+["33:23-33","e","java.lang.String"],
+["33:23-33","x","java.lang.String"],
+["35:16-20","e",":bottom?"],
+["35:16-20","x","java.util.List"],
+["39:16-20","e",":bottom?"],
+["39:16-20","x","java.lang.String[]"],
+["53:16-20","e",":bottom?"],
+["53:16-20","x","'T"]
+],
+"known_differences":[
+["33:23-33","x",["java.lang.String"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."]
+]
+}

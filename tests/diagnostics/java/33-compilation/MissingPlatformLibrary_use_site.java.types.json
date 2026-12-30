@@ -1,0 +1,13 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"88d9a55e5075e925",
+"files":["MissingPlatformLibrary_use_site.java"],
+"records":[
+["7:47-54","e",":error"],
+["7:47-54","x","java.lang.String"]
+],
+"known_differences":[
+["7:47-54","x",["java.lang.String"],[":error"],3779,"Vlie retains an error-bearing recovery type or observation while javac’s attributed value or absence differs."]
+]
+}

@@ -1,0 +1,10 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"73ec8610ec1f41b5",
+"files":["PreviewFeatureDisabled_primitive_switch_selector.java"],
+"records":[
+["4:16-19","e",":boolean"],
+["4:17-18","e",":boolean"]
+]
+}

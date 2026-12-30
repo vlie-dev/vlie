@@ -1,0 +1,27 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"38b78e3794b61f22",
+"files":["ExpectedType_missing_type.java"],
+"records":[
+["12:21-22","e","java.lang.Object"],
+["12:21-34","e",":boolean"],
+["12:21-34","x",":boolean"],
+["13:20-24","e",":error"],
+["13:20-24","x","java.lang.Object"],
+["14:20-33","e",":error"],
+["14:20-33","x","java.lang.Object"],
+["14:32-33","e","java.lang.Object"]
+],
+"known_differences":[
+["12:21-33","e",[],[":boolean"],3780,"The same attributed type occurs at a neighboring overlapping source range; javac and Vlie associate its written expression with different boundaries."],
+["12:21-33","x",[],[":boolean"],3780,"The same attributed type occurs at a neighboring overlapping source range; javac and Vlie associate its written expression with different boundaries."],
+["12:21-34","e",[":boolean"],[],3780,"The same attributed type occurs at a neighboring overlapping source range; javac and Vlie associate its written expression with different boundaries."],
+["12:21-34","x",[":boolean"],[],3780,"The same attributed type occurs at a neighboring overlapping source range; javac and Vlie associate its written expression with different boundaries."],
+["13:20-23","e",[],[":error"],3780,"The same attributed type occurs at a neighboring overlapping source range; javac and Vlie associate its written expression with different boundaries."],
+["13:20-23","x",[],["java.lang.Object"],3780,"The same attributed type occurs at a neighboring overlapping source range; javac and Vlie associate its written expression with different boundaries."],
+["13:20-24","e",[":error"],[],3780,"The same attributed type occurs at a neighboring overlapping source range; javac and Vlie associate its written expression with different boundaries."],
+["13:20-24","x",["java.lang.Object"],[],3780,"The same attributed type occurs at a neighboring overlapping source range; javac and Vlie associate its written expression with different boundaries."],
+["14:20-33","e",[":error"],["java.lang.String"],3778,"The pinned javac lexical/syntax recovery attributes a different recovered subtree or error type; Vlie retains its recovered HIR and associated best-effort value type."]
+]
+}

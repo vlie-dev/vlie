@@ -1,0 +1,42 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"e2b15a22fbd86cb7",
+"files":["main.kt"],
+"records":[
+["7:5-9","d","kotlin.Unit!"],
+["7:10-15","d",":error"],
+["7:23-30","d",":error"],
+["7:64-66","e","kotlin.Unit!"],
+["8:5-11","d","kotlin.Unit!"],
+["8:12-17","d",":error"],
+["8:26-31","d",":error"],
+["8:40-42","e","kotlin.Unit!"],
+["9:5-11","d","kotlin.Unit!"],
+["9:12-17","d",":error"],
+["9:33-35","e","kotlin.Unit!"],
+["10:16-21","d","kotlin.Unit!"],
+["10:32-34","e","kotlin.Unit!"],
+["11:35-40","e","kotlin.Any!"],
+["11:35-48","e","kotlin.Boolean!"],
+["11:35-48","x","kotlin.Boolean!"],
+["13:15-21","e","kotlin.Unit!"],
+["20:9-13","d",":error"],
+["20:23-27","e",":bottom?"],
+["21:9-16","d",":error"],
+["21:29-33","e",":bottom?"],
+["24:5-14","d","kotlin.Unit!"],
+["24:31-33","e","kotlin.Unit!"]
+],
+"known_differences":[
+["7:10-15","d",[":error"],[],3788,"An erroneous or recovered declaration retains a different attributed type or lacks a source observation; publish the recovered declaration type and preserve later valid attribution."],
+["7:23-30","d",[":error"],[],3788,"An erroneous or recovered declaration retains a different attributed type or lacks a source observation; publish the recovered declaration type and preserve later valid attribution."],
+["8:12-17","d",[":error"],[],3788,"An erroneous or recovered declaration retains a different attributed type or lacks a source observation; publish the recovered declaration type and preserve later valid attribution."],
+["8:26-31","d",[":error"],[],3788,"An erroneous or recovered declaration retains a different attributed type or lacks a source observation; publish the recovered declaration type and preserve later valid attribution."],
+["9:12-17","d",[":error"],[],3788,"An erroneous or recovered declaration retains a different attributed type or lacks a source observation; publish the recovered declaration type and preserve later valid attribution."],
+["20:9-13","d",[":error"],[],3788,"An erroneous or recovered declaration retains a different attributed type or lacks a source observation; publish the recovered declaration type and preserve later valid attribution."],
+["20:23-27","x",[],[":error"],3790,"The erroneous or partially resolved value has a different recovery observation; preserve real value attribution and distinguish it from non-value qualifiers."],
+["21:9-16","d",[":error"],[],3788,"An erroneous or recovered declaration retains a different attributed type or lacks a source observation; publish the recovered declaration type and preserve later valid attribution."],
+["21:29-33","x",[],[":error"],3790,"The erroneous or partially resolved value has a different recovery observation; preserve real value attribution and distinguish it from non-value qualifiers."]
+]
+}

@@ -1,0 +1,11 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"1170c66bc25cfffa",
+"files":["UnresolvedReference_unresolved_member_access.kt"],
+"records":[
+["5:22-23","e","Box!"],
+["5:22-31","e",":error"],
+["5:22-31","x","kotlin.Int!"]
+]
+}

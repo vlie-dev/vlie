@@ -1,0 +1,21 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"7a1ce6a5e3cac5fe",
+"files":["NotALoopLabel_loop_label.kt"],
+"records":[
+["5:5-7","d","kotlin.Unit!"],
+["5:20-12:2","e","kotlin.Unit!"],
+["6:19-23","e","kotlin.Boolean!"],
+["6:25-11:6","e","kotlin.Unit!"],
+["7:23-27","e","kotlin.Boolean!"],
+["7:29-10:10","e",":bottom"],
+["8:13-31","e","kotlin.Unit!"],
+["8:17-18","e","kotlin.Boolean!"],
+["8:20-31","e",":bottom"],
+["9:13-27","e",":bottom"]
+],
+"known_differences":[
+["6:25-11:6","e",["kotlin.Unit!"],[":bottom"],3784,"The attributed result or source role of a statement/lowered control-flow expression differs; retain the real Unit/bottom/value observation according to its source construct."]
+]
+}

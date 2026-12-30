@@ -1,0 +1,22 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"daf5f852ce0cd599",
+"files":["NullSwitch.java"],
+"records":[
+["3:16-7:10","e","java.lang.String"],
+["3:16-7:10","x","java.lang.String"],
+["3:23-26","e","java.lang.Object"],
+["3:24-25","e","java.lang.Object"],
+["4:18-22","e",":bottom?"],
+["4:26-32","e","java.lang.String"],
+["4:26-32","x","java.lang.String"],
+["5:30-31","e","java.lang.String"],
+["5:30-31","x","java.lang.String"],
+["6:24-31","e","java.lang.String"],
+["6:24-31","x","java.lang.String"]
+],
+"known_differences":[
+["3:16-7:10","x",["java.lang.String"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."]
+]
+}

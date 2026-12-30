@@ -1,0 +1,12 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"020021410e5ddfc1",
+"files":["FunctionalInterfaceWithoutAbstractMethod_binary_marker_interface.java"],
+"records":[
+],
+"known_differences":[
+["5:22-30","e",[],["f(;;:void)"],3775,"The Java functional expression publishes a natural function type, an ungrounded wildcard target, or a differently adapted descriptor instead of javac’s ground target attribution."],
+["5:22-30","x",[],["java.io.Serializable"],3775,"The Java functional expression publishes a natural function type, an ungrounded wildcard target, or a differently adapted descriptor instead of javac’s ground target attribution."]
+]
+}

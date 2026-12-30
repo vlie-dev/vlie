@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.5.0 accept h=30bf49ffed3fb429
+//! verdict: kotlinc 2.5.0 accept h=30bf49ffed3fb429 RETURN_VALUE_NOT_USED@16:25 RETURN_VALUE_NOT_USED_COERCION@17:21
 //! expect: none
 interface BodySink<T> {
     fun get(): T

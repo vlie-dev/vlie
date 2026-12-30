@@ -1,0 +1,14 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"411cacd1144e9e3a",
+"files":["FeatureBelowMinVersion_reifiable_instanceof_negative.java"],
+"records":[
+["13:16-21","e","java.lang.Object"],
+["13:16-37","e",":boolean"],
+["13:16-37","x",":boolean"],
+["17:16-21","e","java.lang.Object"],
+["17:16-40","e",":boolean"],
+["17:16-40","x",":boolean"]
+]
+}

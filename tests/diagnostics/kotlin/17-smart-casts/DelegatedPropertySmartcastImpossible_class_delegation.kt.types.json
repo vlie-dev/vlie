@@ -1,0 +1,27 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"9df1e98a76be5aff",
+"files":["DelegatedPropertySmartcastImpossible_class_delegation.kt"],
+"records":[
+["8:47-52","e","HasName!"],
+["8:47-52","x","HasName!"],
+["10:36-14:2","e",":bottom"],
+["11:5-53","e","kotlin.Unit!"],
+["11:9-14","e","Forwarding!"],
+["11:9-19","e","kotlin.String?"],
+["11:9-27","e","kotlin.Boolean!"],
+["11:23-27","e",":bottom?"],
+["11:29-53","e",":bottom"],
+["11:36-41","e","Forwarding!"],
+["11:36-46","e","kotlin.String?"],
+["11:36-53","e","kotlin.Int!"],
+["11:36-53","x","kotlin.Int!"],
+["13:5-13","e",":bottom"],
+["13:12-13","e","kotlin.Int!"],
+["13:12-13","x","kotlin.Int!"]
+],
+"known_differences":[
+["11:36-46","e",["kotlin.String?"],["kotlin.String!"],3793,"The otherwise matching type has a different effective nullability at this attributed value; retain final stable flow refinement or declared fallback."]
+]
+}

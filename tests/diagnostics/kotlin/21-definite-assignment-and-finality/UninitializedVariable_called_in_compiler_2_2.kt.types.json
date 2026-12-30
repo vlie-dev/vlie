@@ -1,0 +1,13 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.2.0"},
+"source_hash":"514cd7d8d6177883",
+"files":["UninitializedVariable_called_in_compiler_2_2.kt"],
+"records":[
+["5:19-8:2","e",":bottom"],
+["7:5-19","e",":bottom"],
+["7:12-19","e","kotlin.Int!"],
+["7:12-19","s","f(;;kotlin.Int!)"],
+["7:12-19","x","kotlin.Int!"]
+]
+}

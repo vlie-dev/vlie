@@ -1,0 +1,12 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1","kotlinc":"2.5.0"},
+"source_hash":"cdd2bd13dd020642",
+"files":["UnitCallback.java"],
+"records":[
+["7:16-29","e","kotlin.Unit"],
+["7:16-29","x","kotlin.Unit"],
+["11:16-28","e",":error"],
+["11:16-28","x","java.lang.Object"]
+]
+}

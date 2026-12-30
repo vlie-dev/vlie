@@ -1,0 +1,19 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"4a06b277c66c7fb5",
+"files":["VarWithMultipleDeclarators_token_after_the_second.java"],
+"records":[
+["4:13-14","d",":int"],
+["4:17-18","e",":int"],
+["4:20-21","d",":error"],
+["4:24-25","e",":int"],
+["4:24-28","e",":error"],
+["4:30-31","e",":error"]
+],
+"known_differences":[
+["4:24-27","e",[],[":error"],3780,"The same attributed type occurs at a neighboring overlapping source range; javac and Vlie associate its written expression with different boundaries."],
+["4:24-28","e",[":error"],[],3780,"The same attributed type occurs at a neighboring overlapping source range; javac and Vlie associate its written expression with different boundaries."],
+["4:28-29","e",[],[":error"],3779,"Vlie retains an error-bearing recovery type or observation while javac’s attributed value or absence differs."]
+]
+}

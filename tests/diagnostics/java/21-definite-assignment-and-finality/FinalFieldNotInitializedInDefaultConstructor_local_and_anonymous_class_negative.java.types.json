@@ -1,0 +1,26 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"99a95714e2d9839b",
+"files":["FinalFieldNotInitializedInDefaultConstructor_local_and_anonymous_class_negative.java"],
+"records":[
+["10:17-22","e",":int"],
+["10:17-29","e",":int"],
+["10:25-29","e",":int"],
+["10:25-29","x",":int"],
+["13:9-20","e","Local{Holder}"],
+["13:9-20","s","f(;;:void)"],
+["14:16-20:10","e","a(java.lang.Object)"],
+["14:16-20:10","s","f(;;:void)"],
+["14:16-20:10","x","java.lang.Object"],
+["18:17-21","e",":int"],
+["18:17-32","e",":int"],
+["18:24-28","e",":int"],
+["18:24-32","e",":int"],
+["18:24-32","x",":int"],
+["18:31-32","e",":int"]
+],
+"known_differences":[
+["13:9-20","e",["Local{Holder}"],["Local"],3799,"Both structural type sets agree after excluding the differing lexical enclosing-instance type; preserve the attributed outer type and local declaration identity."]
+]
+}

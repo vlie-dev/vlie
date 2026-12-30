@@ -1,0 +1,36 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1","kotlinc":"2.4.21"},
+"source_hash":"502744ffb7d034a5",
+"files":["Dsl.kt","Use.kt"],
+"records":[
+[0,"6:116-122","e",":bottom"],
+[0,"6:116-122","s","f(;;:bottom)"],
+[0,"6:116-122","x","NamedDomainObjectProvider<'T>!"],
+[0,"7:154-160","e",":bottom"],
+[0,"7:154-160","s","f(;;:bottom)"],
+[0,"7:154-160","x","NamedDomainObjectProvider<'T>!"],
+[1,"3:13-26","d","kotlin.Unit!"],
+[1,"3:29-6:2","e",":error"],
+[1,"4:9-10","d","x(DependencyScopeConfiguration!,DependencyScopeConfiguration?)"],
+[1,"4:13-27","e","x(ConfigurationContainer!,ConfigurationContainer?)"],
+[1,"4:13-54","e","x(NamedDomainObjectProvider<x(DependencyScopeConfiguration!,DependencyScopeConfiguration?)>!,NamedDomainObjectProvider<x(DependencyScopeConfiguration!,DependencyScopeConfiguration?)>?)"],
+[1,"4:13-54","s","f(;x(kotlin.String!,kotlin.String?),x(Action<-x(DependencyScopeConfiguration!,DependencyScopeConfiguration?)>!,Action<-x(DependencyScopeConfiguration!,DependencyScopeConfiguration?)>?);x(NamedDomainObjectProvider<x(DependencyScopeConfiguration!,DependencyScopeConfiguration?)>!,NamedDomainObjectProvider<x(DependencyScopeConfiguration!,DependencyScopeConfiguration?)>?))"],
+[1,"4:13-61","e","x(DependencyScopeConfiguration!,DependencyScopeConfiguration?)"],
+[1,"4:13-61","s","f(;;x(DependencyScopeConfiguration!,DependencyScopeConfiguration?))"],
+[1,"4:44-49","e","kotlin.String!"],
+[1,"4:44-49","x","x(kotlin.String!,kotlin.String?)"],
+[1,"4:51-54","e","f(;x(DependencyScopeConfiguration!,DependencyScopeConfiguration?);kotlin.Unit!)!"],
+[1,"4:59-60","e","kotlin.Int!"],
+[1,"5:5-19","e","x(ConfigurationContainer!,ConfigurationContainer?)"],
+[1,"5:5-27","e",":error"]
+],
+"known_differences":[
+[1,"3:29-6:2","e",[":error"],["NamedDomainObjectProvider<Configuration!>!"],3789,"The rejected invocation has a different recovery candidate/result or attributable signature; preserve K2-compatible rejected-call attribution independently of its diagnostic."],
+[1,"4:13-61","s",["f(;;x(DependencyScopeConfiguration!,DependencyScopeConfiguration?))"],[],3782,"The published platform bounds, nested projections or Kotlin/Java mapped type differ from FIR; preserve the actual flexible lower and upper bounds through member substitution and contextual conversion."],
+[1,"4:51-54","e",["f(;x(DependencyScopeConfiguration!,DependencyScopeConfiguration?);kotlin.Unit!)!"],["x(Action<-x(DependencyScopeConfiguration!,DependencyScopeConfiguration?)>!,Action<-x(DependencyScopeConfiguration!,DependencyScopeConfiguration?)>?)"],3782,"The published platform bounds, nested projections or Kotlin/Java mapped type differ from FIR; preserve the actual flexible lower and upper bounds through member substitution and contextual conversion."],
+[1,"4:51-54","x",[],["x(Action<-x(DependencyScopeConfiguration!,DependencyScopeConfiguration?)>!,Action<-x(DependencyScopeConfiguration!,DependencyScopeConfiguration?)>?)"],3782,"The published platform bounds, nested projections or Kotlin/Java mapped type differ from FIR; preserve the actual flexible lower and upper bounds through member substitution and contextual conversion."],
+[1,"5:5-27","e",[":error"],["NamedDomainObjectProvider<Configuration!>!"],3789,"The rejected invocation has a different recovery candidate/result or attributable signature; preserve K2-compatible rejected-call attribution independently of its diagnostic."],
+[1,"5:5-27","t",[],["t(Configuration!)"],3786,"The actual inferred type-argument tuple differs or is absent; publish the final solved arguments in declaration order at the selected invocation."]
+]
+}

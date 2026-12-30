@@ -1,0 +1,24 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"f1c69f85144b8089",
+"files":["IncompatibleBounds_qualifiedNewOuterGenericCall_negative.java"],
+"records":[
+["8:48-52","e",":bottom?"],
+["8:48-52","x","'T"],
+["10:16-47","e","QualifiedNewOuter"],
+["10:16-47","t","t(QualifiedNewOuter)"],
+["10:16-47","s","f(;java.lang.Class<QualifiedNewOuter>;QualifiedNewOuter)"],
+["10:16-60","e","QualifiedNewOuter.Inner{QualifiedNewOuter}"],
+["10:16-60","s","f(;:int;:void)"],
+["10:16-60","x","QualifiedNewOuter.Inner{QualifiedNewOuter}"],
+["10:23-46","e","java.lang.Class<QualifiedNewOuter>"],
+["10:23-46","x","java.lang.Class<QualifiedNewOuter>"],
+["10:58-59","e",":int"],
+["10:58-59","x",":int"]
+],
+"known_differences":[
+["10:16-60","e",["QualifiedNewOuter.Inner{QualifiedNewOuter}"],["QualifiedNewOuter.Inner"],3799,"Both structural type sets agree after excluding the differing lexical enclosing-instance type; preserve the attributed outer type and local declaration identity."],
+["10:16-60","x",["QualifiedNewOuter.Inner{QualifiedNewOuter}"],["QualifiedNewOuter.Inner"],3799,"Both structural type sets agree after excluding the differing lexical enclosing-instance type; preserve the attributed outer type and local declaration identity."]
+]
+}

@@ -1,0 +1,38 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"f3b7baa829109f4b",
+"files":["CapturedIntersectionPlatformNullabilityIsClean.java","org/jspecify/annotations/NonNull.java"],
+"records":[
+[0,"15:9-30","e",":void"],
+[0,"15:9-30","s","f(;CapturedIntersectionPlatformNullabilityIsClean.Box<+java.lang.CharSequence>;:void)"],
+[0,"15:14-20","e","CapturedIntersectionPlatformNullabilityIsClean.Source<*>"],
+[0,"15:14-29","e","CapturedIntersectionPlatformNullabilityIsClean.Box<c(,i(java.lang.CharSequence,java.lang.Comparable<:ref>,java.lang.Object))>"],
+[0,"15:14-29","s","f(;;CapturedIntersectionPlatformNullabilityIsClean.Box<c(,i(java.lang.CharSequence,java.lang.Comparable<:ref>,java.lang.Object))>)"],
+[0,"15:14-29","x","CapturedIntersectionPlatformNullabilityIsClean.Box<+java.lang.CharSequence>"],
+[0,"16:9-33","e",":void"],
+[0,"16:9-33","s","f(;CapturedIntersectionPlatformNullabilityIsClean.Box<+java.lang.Comparable<*>>;:void)"],
+[0,"16:17-23","e","CapturedIntersectionPlatformNullabilityIsClean.Source<*>"],
+[0,"16:17-32","e","CapturedIntersectionPlatformNullabilityIsClean.Box<c(,i(java.lang.CharSequence,java.lang.Comparable<:ref>,java.lang.Object))>"],
+[0,"16:17-32","s","f(;;CapturedIntersectionPlatformNullabilityIsClean.Box<c(,i(java.lang.CharSequence,java.lang.Comparable<:ref>,java.lang.Object))>)"],
+[0,"16:17-32","x","CapturedIntersectionPlatformNullabilityIsClean.Box<+java.lang.Comparable<*>>"],
+[0,"17:55-61","e","CapturedIntersectionPlatformNullabilityIsClean.Source<*>"],
+[0,"17:55-70","e","CapturedIntersectionPlatformNullabilityIsClean.Box<c(,i(java.lang.CharSequence,java.lang.Comparable<:ref>,java.lang.Object))>"],
+[0,"17:55-70","s","f(;;CapturedIntersectionPlatformNullabilityIsClean.Box<c(,i(java.lang.CharSequence,java.lang.Comparable<:ref>,java.lang.Object))>)"],
+[0,"17:55-70","x","CapturedIntersectionPlatformNullabilityIsClean.Box<+java.lang.CharSequence>"],
+[1,"6:9-29","e","java.lang.annotation.ElementType"],
+[1,"6:9-29","x","java.lang.annotation.ElementType"]
+],
+"known_differences":[
+[0,"15:14-20","e",["CapturedIntersectionPlatformNullabilityIsClean.Source<*>"],["CapturedIntersectionPlatformNullabilityIsClean.Source<c(,i(java.lang.CharSequence,java.lang.Comparable<:ref>))>"],3777,"Capture conversion, wildcard projection or generic substitution leaves a different attributed structural type or retained solved type-argument vector."],
+[0,"15:14-29","e",["CapturedIntersectionPlatformNullabilityIsClean.Box<c(,i(java.lang.CharSequence,java.lang.Comparable<:ref>,java.lang.Object))>"],["CapturedIntersectionPlatformNullabilityIsClean.Box<c(,i(java.lang.CharSequence,java.lang.Comparable<:ref>))>"],3777,"Capture conversion, wildcard projection or generic substitution leaves a different attributed structural type or retained solved type-argument vector."],
+[0,"15:14-29","s",["f(;;CapturedIntersectionPlatformNullabilityIsClean.Box<c(,i(java.lang.CharSequence,java.lang.Comparable<:ref>,java.lang.Object))>)"],["f(;;CapturedIntersectionPlatformNullabilityIsClean.Box<c(,i(java.lang.CharSequence,java.lang.Comparable<:ref>))>)"],3777,"Capture conversion, wildcard projection or generic substitution leaves a different attributed structural type or retained solved type-argument vector."],
+[0,"16:17-23","e",["CapturedIntersectionPlatformNullabilityIsClean.Source<*>"],["CapturedIntersectionPlatformNullabilityIsClean.Source<c(,i(java.lang.CharSequence,java.lang.Comparable<:ref>))>"],3777,"Capture conversion, wildcard projection or generic substitution leaves a different attributed structural type or retained solved type-argument vector."],
+[0,"16:17-32","e",["CapturedIntersectionPlatformNullabilityIsClean.Box<c(,i(java.lang.CharSequence,java.lang.Comparable<:ref>,java.lang.Object))>"],["CapturedIntersectionPlatformNullabilityIsClean.Box<c(,i(java.lang.CharSequence,java.lang.Comparable<:ref>))>"],3777,"Capture conversion, wildcard projection or generic substitution leaves a different attributed structural type or retained solved type-argument vector."],
+[0,"16:17-32","s",["f(;;CapturedIntersectionPlatformNullabilityIsClean.Box<c(,i(java.lang.CharSequence,java.lang.Comparable<:ref>,java.lang.Object))>)"],["f(;;CapturedIntersectionPlatformNullabilityIsClean.Box<c(,i(java.lang.CharSequence,java.lang.Comparable<:ref>))>)"],3777,"Capture conversion, wildcard projection or generic substitution leaves a different attributed structural type or retained solved type-argument vector."],
+[0,"17:55-61","e",["CapturedIntersectionPlatformNullabilityIsClean.Source<*>"],["CapturedIntersectionPlatformNullabilityIsClean.Source<c(,i(java.lang.CharSequence,java.lang.Comparable<:ref>))>"],3777,"Capture conversion, wildcard projection or generic substitution leaves a different attributed structural type or retained solved type-argument vector."],
+[0,"17:55-70","e",["CapturedIntersectionPlatformNullabilityIsClean.Box<c(,i(java.lang.CharSequence,java.lang.Comparable<:ref>,java.lang.Object))>"],["CapturedIntersectionPlatformNullabilityIsClean.Box<c(,i(java.lang.CharSequence,java.lang.Comparable<:ref>))>"],3777,"Capture conversion, wildcard projection or generic substitution leaves a different attributed structural type or retained solved type-argument vector."],
+[0,"17:55-70","s",["f(;;CapturedIntersectionPlatformNullabilityIsClean.Box<c(,i(java.lang.CharSequence,java.lang.Comparable<:ref>,java.lang.Object))>)"],["f(;;CapturedIntersectionPlatformNullabilityIsClean.Box<c(,i(java.lang.CharSequence,java.lang.Comparable<:ref>))>)"],3777,"Capture conversion, wildcard projection or generic substitution leaves a different attributed structural type or retained solved type-argument vector."],
+[1,"6:9-29","x",["java.lang.annotation.ElementType"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."]
+]
+}

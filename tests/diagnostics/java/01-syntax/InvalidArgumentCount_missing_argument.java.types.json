@@ -1,0 +1,27 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"b8cf4f44682e9a73",
+"files":["InvalidArgumentCount_missing_argument.java"],
+"records":[
+["7:9-12","e",":error"],
+["7:9-17","e",":error"],
+["7:13-14","e",":int"],
+["8:9-12","e",":error"],
+["8:9-17","e",":error"],
+["8:15-16","e",":int"],
+["9:9-19","e",":error"],
+["9:15-16","e",":int"],
+["10:9-24","e",":error"],
+["10:20-21","e",":int"]
+],
+"known_differences":[
+["7:9-12","e",[":error"],[],3778,"The pinned javac lexical/syntax recovery attributes a different recovered subtree or error type; Vlie retains its recovered HIR and associated best-effort value type."],
+["7:9-17","e",[":error"],[":void"],3778,"The pinned javac lexical/syntax recovery attributes a different recovered subtree or error type; Vlie retains its recovered HIR and associated best-effort value type."],
+["7:13-14","x",[],[":int"],3778,"The pinned javac lexical/syntax recovery attributes a different recovered subtree or error type; Vlie retains its recovered HIR and associated best-effort value type."],
+["8:9-12","e",[":error"],[],3778,"The pinned javac lexical/syntax recovery attributes a different recovered subtree or error type; Vlie retains its recovered HIR and associated best-effort value type."],
+["8:9-17","e",[":error"],[":void"],3778,"The pinned javac lexical/syntax recovery attributes a different recovered subtree or error type; Vlie retains its recovered HIR and associated best-effort value type."],
+["9:9-19","e",[":error"],["A"],3778,"The pinned javac lexical/syntax recovery attributes a different recovered subtree or error type; Vlie retains its recovered HIR and associated best-effort value type."],
+["10:9-24","e",[":error"],["java.lang.Object"],3778,"The pinned javac lexical/syntax recovery attributes a different recovered subtree or error type; Vlie retains its recovered HIR and associated best-effort value type."]
+]
+}

@@ -1,0 +1,16 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"17d94aa6fa996efa",
+"files":["InferLiterals.java"],
+"records":[
+["5:16-18","e",":int"],
+["5:16-18","x",":int"],
+["9:16-20","e",":boolean"],
+["9:16-20","x",":boolean"],
+["13:16-19","e",":char"],
+["13:16-19","x",":char"],
+["17:16-20","e",":double"],
+["17:16-20","x",":double"]
+]
+}

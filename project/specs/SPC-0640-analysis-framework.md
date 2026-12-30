@@ -2,7 +2,7 @@
 id: SPC-0640
 artifact: spec
 status: live
-revised: 2026-12-29
+revised: 2026-12-30
 states:
   [
     REQ-2900,
@@ -196,12 +196,15 @@ package-independent descriptor catalog (see `SPC-0630`).
   `SemanticModel` type exists) and exposes `db`, `func`, `file`,
   `language`, `check_enabled` (delegating to
   `vlie_salsa::check_enabled`), `body`, `scopes` (`&BodyScopes`), `cfg`
-  (computed lazily once per body walk from the same inputs flow analysis
-  passes to `vlie_cfg::cfg`), `expr`, `stmt`, `type_of` (applying
-  `capture_upper_bound`), `call_resolution`, `path_resolution`,
-  `field_resolution`, `inference`, `source_map`, `implicit_receivers`
-  (the Kotlin receivers in scope at an expression, from the pass's own
-  inference result; those around the body are read once per body), and
+  (reads its graph provider lazily once per body walk; ordinary body
+  walks select `vlie_cfg::body_flow_graph`, while explicit model inputs
+  can select `vlie_cfg::body_cfg` at construction. A check that never
+  reads `cfg` creates no flow-query dependency), `expr`, `stmt`,
+  `type_of` (applying `capture_upper_bound`), `call_resolution`,
+  `path_resolution`, `field_resolution`, `inference`, `source_map`,
+  `implicit_receivers` (the Kotlin receivers in scope at an expression,
+  from the pass's own inference result; those around the body are read
+  once per body), and
   `expr_diagnostic_range`/`expr_range`/`stmt_range`/`node_range`. A
   file-level `HirFileCheck` (`builtin_hir_file_checks(language)`, in
   `crates/vlie-analysis/src/hir/java/` and `hir/kotlin/`) runs once per

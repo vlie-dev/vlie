@@ -1,0 +1,10 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"84f423ea4cbf44b9",
+"files":["ExpectedHexDigit_hex_digit.kt"],
+"records":[
+["4:5-6","d","kotlin.Int!"],
+["4:9-13","e","kotlin.Int!"]
+]
+}

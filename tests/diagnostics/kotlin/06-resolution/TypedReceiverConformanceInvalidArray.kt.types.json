@@ -1,0 +1,25 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"105057eb35ea3140",
+"files":["TypedReceiverConformanceInvalidArray.kt"],
+"records":[
+["7:26-43","e","java.io.File!"],
+["7:26-43","s","f(;x(kotlin.String!,kotlin.String?);java.io.File!)"],
+["7:26-50","e","x(kotlin.Array<x(kotlin.String!,kotlin.String?)>!,kotlin.Array<+x(kotlin.String!,kotlin.String?)>?)"],
+["7:26-50","s","f(;;x(kotlin.Array<x(kotlin.String!,kotlin.String?)>!,kotlin.Array<+x(kotlin.String!,kotlin.String?)>?))"],
+["7:26-60","e",":error"],
+["7:26-60","x","kotlin.String?"],
+["7:39-42","e","kotlin.String!"],
+["7:39-42","x","x(kotlin.String!,kotlin.String?)"],
+["8:62-90","e","kotlin.Array<java.time.DayOfWeek!>!"],
+["8:63-89","e","java.time.DayOfWeek!"]
+],
+"known_differences":[
+["7:26-30","e",[],[":error"],3790,"The erroneous or partially resolved value has a different recovery observation; preserve real value attribution and distinguish it from non-value qualifiers."],
+["7:26-33","e",[],[":error"],3790,"The erroneous or partially resolved value has a different recovery observation; preserve real value attribution and distinguish it from non-value qualifiers."],
+["8:62-90","x",[],["kotlin.Array<java.time.Month!>!"],662,"Kotlin contextual target publication differs from FIR at this expression; the owning expected-type framing of assignments, operands, returns and blocks needs to supply the attributed target."],
+["8:63-67","e",[],[":error"],3790,"The erroneous or partially resolved value has a different recovery observation; preserve real value attribution and distinguish it from non-value qualifiers."],
+["8:63-72","e",[],[":error"],3790,"The erroneous or partially resolved value has a different recovery observation; preserve real value attribution and distinguish it from non-value qualifiers."]
+]
+}

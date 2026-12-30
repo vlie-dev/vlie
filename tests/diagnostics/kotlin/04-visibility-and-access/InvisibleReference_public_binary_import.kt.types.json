@@ -1,0 +1,10 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"14962bb9dd51890b",
+"files":["InvisibleReference_public_binary_import.kt"],
+"records":[
+["6:20-29","e","kotlin.Int!"],
+["6:20-29","x","kotlin.Int!"]
+]
+}

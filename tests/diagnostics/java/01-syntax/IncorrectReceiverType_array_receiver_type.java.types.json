@@ -1,0 +1,18 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"e5a30a2350f91551",
+"files":["IncorrectReceiverType_array_receiver_type.java"],
+"records":[
+["7:28-32","e","Receivers"],
+["9:38-42","e","Receivers"],
+["11:45-49","e","Receivers"],
+["13:47-51","e","Receivers"]
+],
+"known_differences":[
+["7:28-32","e",["Receivers"],[],3778,"The pinned javac lexical/syntax recovery attributes a different recovered subtree or error type; Vlie retains its recovered HIR and associated best-effort value type."],
+["9:38-42","e",["Receivers"],[],3778,"The pinned javac lexical/syntax recovery attributes a different recovered subtree or error type; Vlie retains its recovered HIR and associated best-effort value type."],
+["11:45-49","e",["Receivers"],[],3778,"The pinned javac lexical/syntax recovery attributes a different recovered subtree or error type; Vlie retains its recovered HIR and associated best-effort value type."],
+["13:47-51","e",["Receivers"],[],3778,"The pinned javac lexical/syntax recovery attributes a different recovered subtree or error type; Vlie retains its recovered HIR and associated best-effort value type."]
+]
+}

@@ -5,7 +5,7 @@ use vlie_hir::{BinaryOp, Expr, ExprId, MatchArm, Pat, PatId, Stmt, StmtId};
 use vlie_types::{InferTy, Nullability, PrimitiveType, Type, TypeKind};
 
 use crate::context::{Expected, InferenceContext};
-use crate::refinements::{NarrowTarget, Narrowing, expr_never_completes, extract_narrowings};
+use crate::refinements::{NarrowTarget, Narrowing, extract_narrowings};
 use crate::subtype_checker::SubtypeChecker;
 
 use super::drive::{PostStep, Step, push_post, sched_child, sched_child_with_expected};
@@ -75,9 +75,13 @@ pub(super) fn post_binary_op<'db>(
         } else {
             neg
         };
-        ctx.refinements.save_top();
+        if matches!(op, BinaryOp::And | BinaryOp::Or) {
+            ctx.refinements.fork_condition(lhs, op == BinaryOp::And);
+        } else {
+            ctx.refinements.defer_continuation();
+        }
         for (b, n) in &narrowings {
-            ctx.refinements.narrow_target(b.clone(), n.clone());
+            ctx.refinements.narrow_target(b, n.clone());
         }
         push_post(
             stack,
@@ -170,18 +174,16 @@ pub(super) fn post_narrowing_rhs<'db>(
     }
     if !is_java(ctx)
         && matches!(op, BinaryOp::And | BinaryOp::Or)
-        && (expr_never_completes(ctx, rhs) || ctx.refinements.is_unreachable())
+        && let Expr::BinaryOp { lhs, .. } = ctx.bwsm.body.exprs[expr_id]
+        && ctx.refinements.right_ends_normal_flow(lhs, rhs)
     {
         // The expression completes only through the short-circuit path.
         // Restore the left operand's exit before applying that outcome,
         // since writes on the non-completing right path cannot reach here.
-        ctx.refinements.restore_saved();
-        if let Expr::BinaryOp { lhs, .. } = ctx.bwsm.body.exprs[expr_id]
-            && (expr_never_completes(ctx, lhs)
-                || crate::refinements::bool_literal(lhs, &ctx.bwsm.body.exprs)
-                    == Some(op == BinaryOp::And))
+        ctx.refinements.follow_continuation();
+        if crate::refinements::bool_literal(lhs, &ctx.bwsm.body.exprs) == Some(op == BinaryOp::And)
         {
-            ctx.refinements.mark_unreachable();
+            ctx.refinements.end_normal_flow();
         } else {
             let (positive, negative) = narrowings_of(ctx, expr_id);
             let facts = if op == BinaryOp::Or {
@@ -190,20 +192,14 @@ pub(super) fn post_narrowing_rhs<'db>(
                 negative
             };
             for (target, fact) in facts {
-                ctx.refinements.narrow_target(target, fact);
+                ctx.refinements.narrow_target(&target, fact);
             }
         }
     } else {
-        ctx.refinements.join_saved();
+        ctx.refinements.join_continuation();
     }
     let ty = binary_op_combine(ctx, expr_id, lhs_ty, rhs_ty, op);
     ctx.in_progress.record_expr(expr_id, ty);
-    if !is_java(ctx)
-        && matches!(op, BinaryOp::And | BinaryOp::Or)
-        && expr_never_completes(ctx, expr_id)
-    {
-        ctx.refinements.mark_unreachable();
-    }
 }
 
 /// Combine the two operand types of a binary operation into the result type,
@@ -632,7 +628,7 @@ fn numeric_lub<'db>(
 
 /// The primitive a Kotlin operand of a number's operator function is, a
 /// literal's being its default type.
-fn kotlin_number_operand<'db>(
+pub(super) fn kotlin_number_operand<'db>(
     ctx: &InferenceContext<'db>,
     ty: &InferTy<'db>,
 ) -> Option<PrimitiveType> {
@@ -646,7 +642,7 @@ fn kotlin_number_operand<'db>(
 /// functions of `kotlin.Int` and its siblings declare: the wider operand's
 /// type and at least `Int`. A character moves by an `Int`, and the distance
 /// between two is an `Int`. `None` where no such function is declared.
-fn kotlin_arithmetic_result(
+pub(super) fn kotlin_arithmetic_result(
     a: PrimitiveType,
     b: PrimitiveType,
     op: BinaryOp,
@@ -1041,6 +1037,17 @@ pub(super) fn clear_assigned_narrowings<'db>(ctx: &mut InferenceContext<'db>, bo
     }
 }
 
+/// Clear the facts a later iteration may change before typing a loop.
+pub(super) fn clear_loop_narrowings<'db>(ctx: &mut InferenceContext<'db>, body: ExprId<'db>) {
+    if is_java(ctx) {
+        clear_assigned_narrowings(ctx, body);
+    } else {
+        for target in crate::refinements::collect_loop_assigned_targets(ctx, body) {
+            ctx.refinements.clear_target(&target);
+        }
+    }
+}
+
 /// Account for possible writes of an escaping callback at its call site.
 /// A selected call lets capture stability judge a local's candidate facts;
 /// an unresolved call must conservatively forget them as well. A member
@@ -1108,9 +1115,9 @@ pub(super) fn post_match_scrutinee<'db>(
     // Include the path on which no arm is selected in the common exit. A
     // Kotlin `when` reaches that one only past its last entry.
     if is_java(ctx) {
-        ctx.refinements.save_top();
+        ctx.refinements.defer_continuation();
     } else {
-        ctx.refinements.save_unreached_exit();
+        ctx.refinements.hold_unreached_join();
     }
     let result_ty = ctx.table.fresh_var();
     schedule_match_arm(ctx, stack, expr_id, scrutinee, arms, 0, result_ty);
@@ -1145,33 +1152,30 @@ fn record_ruled_out<'db>(
     // Which closures run in place is known once the body is walked. Any
     // write can store an excluded value, so the read needs the variable's
     // identity, not only its type.
-    if let Some((owner, binding)) = local_of(ctx, &target)
-        && ctx.has_capture_candidates(owner, binding)
-    {
-        let read = crate::refinements::LocalRead {
-            body: ctx.func,
-            expr: subject,
-            scope: ctx.bwsm.scopes.scope_of(subject),
-            at: ctx.expr_diagnostic_range(subject).start(),
-            narrowed: None,
-        };
-        ctx.ruled_out_locals
-            .insert(when_expr, (owner, binding, read));
+    let representative = ctx.refinements.representative(&target);
+    let mut candidates = smallvec::SmallVec::new();
+    for place in [&target, &representative] {
+        if let Some((owner, binding)) = super::narrow_places::root_binding(ctx, place)
+            && ctx.has_capture_candidates(owner, binding)
+            && !candidates
+                .iter()
+                .any(|&(old_owner, old_binding, _)| old_owner == owner && old_binding == binding)
+        {
+            let read = crate::refinements::LocalRead {
+                body: ctx.func,
+                expr: subject,
+                scope: ctx.bwsm.scopes.scope_of(subject),
+                at: ctx.expr_diagnostic_range(subject).start(),
+                narrowed: None,
+            };
+            candidates.push((owner, binding, read));
+        }
+    }
+    if !candidates.is_empty() {
+        ctx.ruled_out_locals.insert(when_expr, candidates);
     }
     ctx.ruled_out
         .insert(when_expr, exclusions.into_boxed_slice());
-}
-
-/// The local `target` is, with the body that declares it.
-fn local_of<'db>(
-    ctx: &InferenceContext<'db>,
-    target: &NarrowTarget<'db>,
-) -> Option<(vlie_hir::FunctionLoc<'db>, vlie_hir::BindingId<'db>)> {
-    match *target {
-        NarrowTarget::Local(binding) => Some((ctx.func, binding)),
-        NarrowTarget::Captured { owner, binding } => Some((owner, binding)),
-        _ => None,
-    }
 }
 
 /// Record that `target`, which now holds the value of `value`, shares what is
@@ -1188,16 +1192,14 @@ pub(super) fn alias_assigned<'db>(
     let Some(source) = super::resolve_narrow_target(ctx, read) else {
         return;
     };
-    let reassigned = [target, &source].into_iter().any(|place| {
-        local_of(ctx, place).is_some_and(|(owner, binding)| {
-            if owner == ctx.func {
-                super::resolve::closure_reassigns(ctx, binding)
-            } else {
-                ctx.has_capture_candidates(owner, binding)
-            }
-        })
-    });
-    if source.is_within(target) || reassigned {
+    if !matches!(
+        target,
+        NarrowTarget::Local(_) | NarrowTarget::Captured { .. }
+    ) || super::narrow_places::root_binding(ctx, target).is_some_and(|(owner, binding)| {
+        super::resolve::local_property_instability(ctx, owner, binding, value).is_some()
+    }) || source.is_within(target)
+        || super::narrow_places::identity_unstable(ctx, read, &source)
+    {
         return;
     }
     ctx.refinements.alias(target, &source);
@@ -1228,12 +1230,8 @@ pub(super) fn post_match_arm<'db>(
         return;
     };
     if typed.falls_through {
-        ctx.refinements.join_saved();
+        ctx.refinements.join_continuation();
     } else {
-        let arm_ty = ctx.expr_ty(typed.body);
-        if !is_java(ctx) && is_never(ctx, &arm_ty) {
-            ctx.refinements.mark_unreachable();
-        }
         ctx.refinements.finish_alternative();
         // A failed pattern condition or guard can write a target before the
         // next arm is tested.
@@ -1248,11 +1246,11 @@ pub(super) fn post_match_arm<'db>(
             // The next entry is asked only where this one's conditions
             // failed, and nothing follows an `else`.
             if matches!(hir.body.pats[typed.pat], Pat::Wild) {
-                ctx.refinements.mark_unreachable();
+                ctx.refinements.end_normal_flow();
             }
             let facts = super::when_facts::of_entry(ctx, expr_id, *scrutinee, typed.pat);
             for (target, fact) in facts.failed {
-                ctx.refinements.narrow_target(target, fact);
+                ctx.refinements.narrow_target(&target, fact);
             }
         }
         if !is_java(ctx) {
@@ -1290,7 +1288,13 @@ fn schedule_match_arm<'db>(
     // The step that types the arm carries its index as a `u32`, which keeps
     // `PostStep` small; an arm past that has no step, so the switch ends.
     let (Some(arm), Ok(arm_index)) = (arms.get(idx), u32::try_from(idx)) else {
-        ctx.refinements.join_saved();
+        if !is_java(ctx)
+            && crate::flow_match::in_progress_when_coverage(ctx, expr_id)
+                == Some(vlie_hir::flow::WhenCoverage::Exhaustive)
+        {
+            ctx.refinements.end_normal_flow();
+        }
+        ctx.refinements.join_continuation();
         let results = arms
             .iter()
             .filter(|arm| !arm.falls_through)
@@ -1300,7 +1304,7 @@ fn schedule_match_arm<'db>(
         let result_ty = if is_java(ctx) {
             result_ty
         } else {
-            super::branch_join::of_branches(ctx, results.clone())
+            super::branch_join::of_branches(ctx, expr_id, results.clone())
         };
         ctx.in_progress.record_expr(expr_id, result_ty);
         super::unstable_smartcast::carry_to(ctx, expr_id, results, false);
@@ -1308,13 +1312,13 @@ fn schedule_match_arm<'db>(
     };
     // The scrutinee's recorded type, read again for each arm: nothing an
     // arm does changes it.
-    ctx.refinements.save_top();
+    ctx.refinements.defer_continuation();
     let scrutinee_ty = ctx.expr_ty(scrutinee);
     infer_pat(ctx, arm.pat, scrutinee_ty);
     if !is_java(ctx) {
         let facts = super::when_facts::of_entry(ctx, expr_id, scrutinee, arm.pat);
         for (target, fact) in facts.matched {
-            ctx.refinements.narrow_target(target, fact);
+            ctx.refinements.narrow_target(&target, fact);
         }
     }
     let body = arm.body;
@@ -1361,7 +1365,7 @@ fn schedule_match_arm<'db>(
 pub(super) fn post_when_guard<'db>(ctx: &mut InferenceContext<'db>, guard: ExprId<'db>) {
     let (holds, _) = narrowings_of(ctx, guard);
     for (target, fact) in holds {
-        ctx.refinements.narrow_target(target, fact);
+        ctx.refinements.narrow_target(&target, fact);
     }
 }
 
@@ -1512,15 +1516,15 @@ pub(super) fn post_if_condition<'db>(
     }
     // Extract narrowings from the condition (structural — no inference).
     let (pos_narrowings, neg_narrowings) = narrowings_of(ctx, condition);
-    ctx.refinements.save_top();
+    ctx.refinements.fork_condition(condition, true);
     for (b, n) in &pos_narrowings {
-        ctx.refinements.narrow_target(b.clone(), n.clone());
+        ctx.refinements.narrow_target(b, n.clone());
     }
     if ctx.refinements.has_active_loop()
         && ctx.bwsm.body.loop_condition_tests.contains(&expr_id)
         && super::loops::constant_true_test(&ctx.bwsm.body, condition)
     {
-        ctx.refinements.mark_unreachable();
+        ctx.refinements.end_normal_flow();
     }
     push_post(
         stack,
@@ -1567,12 +1571,12 @@ pub(super) fn post_assert_condition<'db>(
     check_java_condition(ctx, condition);
     let (holds, fails) = narrowings_of(ctx, condition);
     let holds = holds.into_boxed_slice();
-    ctx.refinements.save_top();
+    ctx.refinements.defer_continuation();
     let Some(message) = message else {
         return post_assert(ctx, expr_id, None, &holds);
     };
     for (target, narrowing) in fails {
-        ctx.refinements.narrow_target(target, narrowing);
+        ctx.refinements.narrow_target(&target, narrowing);
     }
     push_post(
         stack,
@@ -1598,10 +1602,9 @@ pub(super) fn post_assert<'db>(
         let ty = ctx.expr_ty(message);
         reports_void_value(ctx, message, &ty);
     }
-    ctx.refinements.restore_saved();
+    ctx.refinements.follow_continuation();
     for (target, narrowing) in holds {
-        ctx.refinements
-            .narrow_target(target.clone(), narrowing.clone());
+        ctx.refinements.narrow_target(target, narrowing.clone());
     }
     ctx.in_progress
         .record_expr(expr_id, InferTy::Resolved(ctx.unit_type()));
@@ -1617,15 +1620,14 @@ pub(super) fn post_if_then<'db>(
     else_branch: Option<ExprId<'db>>,
     neg_narrowings: &[(NarrowTarget<'db>, Narrowing<'db>)],
 ) {
-    let then_ty = ctx.expr_ty(then_branch);
-    let then_layer = ctx.refinements.snapshot_top();
-    ctx.refinements.restore_saved();
+    let then_layer = ctx.refinements.freeze_point();
+    ctx.refinements.follow_continuation();
     for (b, n) in neg_narrowings {
-        ctx.refinements.narrow_target(b.clone(), n.clone());
+        ctx.refinements.narrow_target(b, n.clone());
     }
     match else_branch {
         Some(else_expr) => {
-            ctx.refinements.push_saved(then_layer);
+            ctx.refinements.hold_continuation(then_layer);
             push_post(
                 stack,
                 PostStep::IfAfterElse {
@@ -1640,10 +1642,8 @@ pub(super) fn post_if_then<'db>(
             super::unstable_smartcast::settle_in_any_value(ctx, then_branch);
             // The implicit else is the false path. A returning then-branch
             // cannot reach this join, but a write on a live path must survive.
-            if !is_never(ctx, &then_ty) {
-                ctx.refinements.push_saved(then_layer);
-                ctx.refinements.join_saved();
-            }
+            ctx.refinements.hold_continuation(then_layer);
+            ctx.refinements.join_continuation();
             ctx.in_progress
                 .record_expr(expr_id, InferTy::Resolved(ctx.unit_type()));
         }
@@ -1661,15 +1661,7 @@ pub(super) fn post_if_else<'db>(
     super::unstable_smartcast::take_declared(ctx, else_expr);
     let then_ty = ctx.expr_ty(then_branch);
     let else_ty = ctx.expr_ty(else_expr);
-    let then_diverges = is_never(ctx, &then_ty);
-    let else_diverges = is_never(ctx, &else_ty);
-    match (then_diverges, else_diverges) {
-        (true, false) => {
-            ctx.refinements.pop_saved();
-        }
-        (false, true) => ctx.refinements.restore_saved(),
-        _ => ctx.refinements.join_saved(),
-    }
+    ctx.refinements.join_continuation();
     let ty = if is_java(ctx) {
         java_conditional_type(ctx, then_branch, then_ty, else_expr, else_ty)
     } else {
@@ -1678,7 +1670,7 @@ pub(super) fn post_if_else<'db>(
             super::unstable_smartcast::settle_in_nullable_value(ctx, then_branch);
             super::unstable_smartcast::settle_in_nullable_value(ctx, else_expr);
         }
-        super::branch_join::of_branches(ctx, [then_branch, else_expr])
+        super::branch_join::of_branches(ctx, expr_id, [then_branch, else_expr])
     };
     ctx.in_progress.record_expr(expr_id, ty);
     super::unstable_smartcast::carry_to(ctx, expr_id, [then_branch, else_expr], false);
@@ -1739,13 +1731,13 @@ pub(super) fn eval_stmt_one<'db>(
                     &ctx.bwsm.body.pats[pat],
                     vlie_hir::Pat::Bind { binding, .. } if ctx.bwsm.body.is_property(*binding)
                 );
-                let expected = super::delegate::expected_delegate_type(
+                let _ = super::delegate::prepare_delegate_constraint(
                     ctx,
                     d,
                     declared_ty.as_ref(),
                     is_property,
-                )
-                .unwrap_or_else(|| Expected::Type(ctx.table.fresh_var()));
+                );
+                let expected = Expected::Type(ctx.table.fresh_var());
                 sched_child_with_expected(stack, d, expected);
             }
         }
@@ -1815,7 +1807,13 @@ pub(super) fn post_let<'db>(
             let actual = ctx
                 .table
                 .resolve_completely(actual_ty.clone(), None, ctx.db);
-            super::call::record_postponed_from_expected(ctx, init_expr, actual, *expected, true);
+            super::call::record_postponed_from_expected(
+                ctx,
+                init_expr,
+                actual,
+                *expected,
+                Some(crate::context::DeferredAssignabilityKind::Assignment),
+            );
         }
         let_binding_type(ctx, Some(pat), initializer, declared, init_ty)
     };
@@ -1849,49 +1847,19 @@ fn record_local_implications<'db>(
     has_explicit_type: bool,
     is_mutable: bool,
 ) {
-    if is_mutable && super::resolve::closure_reassigns(ctx, binding) {
-        return;
-    }
     let self_target = NarrowTarget::Local(binding);
     let mut imp = crate::refinements::VariableImplications::default();
     let keep_other = |facts: &mut Vec<(NarrowTarget<'db>, Narrowing<'db>)>| {
         facts.retain(|(t, _)| *t != self_target);
     };
 
-    if let Some(target) = super::resolve_narrow_target(ctx, init) {
-        if target == self_target {
+    if let Some(target) = super::resolve_fact_target(ctx, init) {
+        if target == self_target || ctx.refinements.is_alias(&self_target) {
+            // An alias reads the representative's value implications directly.
             return;
         }
-        let is_stable_alias = match &target {
-            NarrowTarget::Local(other) => !super::resolve::closure_reassigns(ctx, *other),
-            NarrowTarget::ImplicitIt(_) | NarrowTarget::Receiver(_) => true,
-            NarrowTarget::Captured { owner, binding } => {
-                !vlie_hir::function_body(ctx.db, *owner).body.bindings[*binding].is_mutable
-            }
-            NarrowTarget::Property { .. } | NarrowTarget::Qualified { .. } => false,
-        };
-        if !has_explicit_type && is_stable_alias {
-            imp.alias_of = Some(target.clone());
-            imp.on_not_null = crate::refinements::non_null_facts(ctx, init);
-            imp.on_null.push((target.clone(), Narrowing::Null));
-            if let NarrowTarget::Local(other) = target
-                && let Some(other_imp) = ctx.refinements.implications(other)
-            {
-                imp.on_null.extend(other_imp.on_null.iter().cloned());
-                if !is_mutable {
-                    imp.on_true.extend(other_imp.on_true.iter().cloned());
-                    imp.on_false.extend(other_imp.on_false.iter().cloned());
-                }
-            }
-        } else if !is_mutable
-            && let NarrowTarget::Local(other) = target
-            && let Some(other_imp) = ctx.refinements.implications(other)
-        {
-            imp.on_true.extend(other_imp.on_true.iter().cloned());
-            imp.on_false.extend(other_imp.on_false.iter().cloned());
-            imp.on_not_null
-                .extend(other_imp.on_not_null.iter().cloned());
-            imp.on_null.extend(other_imp.on_null.iter().cloned());
+        if !is_mutable && let Some(other_imp) = ctx.refinements.implications_for(&target) {
+            imp = other_imp.clone();
         }
         if !is_mutable && let Some(contract) = ctx.call_contract_narrowings.get(&init) {
             imp.on_true.extend(contract.on_true.iter().cloned());
@@ -1899,21 +1867,22 @@ fn record_local_implications<'db>(
             imp.on_not_null.extend(contract.on_not_null.iter().cloned());
             imp.on_null.extend(contract.on_null.iter().cloned());
         }
-    } else if !is_mutable {
-        let (pos, neg) = narrowings_of(ctx, init);
-        imp.on_true = pos;
-        imp.on_false = neg;
+    } else if !is_mutable || ctx.refinements.is_alias(&self_target) {
+        if !is_mutable {
+            let (pos, neg) = narrowings_of(ctx, init);
+            imp.on_true = pos;
+            imp.on_false = neg;
+        }
         imp.on_not_null = crate::refinements::non_null_facts(ctx, init);
+        if has_explicit_type
+            && let Expr::SafeCall { call, .. } = ctx.bwsm.body.exprs[init]
+            && let Some(selector) = super::resolve_fact_target(ctx, call)
+        {
+            imp.on_not_null.retain(|(place, _)| place != &selector);
+        }
         if let Some(contract) = ctx.call_contract_narrowings.get(&init) {
             imp.on_null.extend(contract.on_null.iter().cloned());
         }
-    } else if !has_explicit_type
-        && matches!(
-            ctx.bwsm.body.exprs[init],
-            Expr::SafeCall { call, .. } if matches!(ctx.bwsm.body.exprs[call], Expr::FieldAccess { .. })
-        )
-    {
-        imp.on_not_null = crate::refinements::non_null_facts(ctx, init);
     }
 
     keep_other(&mut imp.on_true);
@@ -2876,6 +2845,41 @@ fn known_unsafe_call_receiver<'db>(
     if receiver_is_local(ctx, receiver) {
         return true;
     }
+    // Explicit casts have a resolved target type. A fully attributed
+    // branching expression has the common type of its reachable values.
+    if matches!(
+        ctx.bwsm.body.exprs[receiver],
+        Expr::Cast { .. }
+            | Expr::If { .. }
+            | Expr::Match { .. }
+            | Expr::Elvis { .. }
+            | Expr::Try { .. }
+    ) && matches!(recv_ty, InferTy::Resolved(ty)
+        if !ty.has_error(ctx.db) && !ty.has_solver_state(ctx.db))
+    {
+        return true;
+    }
+    let resolved_property = ctx
+        .in_progress
+        .field_resolutions
+        .get(receiver)
+        .is_some_and(Option::is_some)
+        || ctx
+            .in_progress
+            .path_resolutions
+            .get(receiver)
+            .is_some_and(|resolved| {
+                matches!(
+                    resolved,
+                    vlie_resolve::ResolvedName::Member { .. }
+                        | vlie_resolve::ResolvedName::Extension { .. }
+                ) && super::resolve::is_read_candidate(ctx, resolved)
+            });
+    if resolved_property
+        && matches!(recv_ty, InferTy::Resolved(ty) if !ty.has_error(ctx.db) && !ty.has_solver_state(ctx.db))
+    {
+        return true;
+    }
     let completed_type_args =
         ctx.in_progress
             .method_type_args
@@ -3052,6 +3056,28 @@ pub(super) fn check_unsafe_implicit_invoke<'db>(
             ));
         return;
     }
+    if narrowed != base
+        && let Some(kind) =
+            super::resolve::local_property_instability(ctx, owner, binding, call_expr)
+    {
+        let display = ctx.type_printer().display_type(narrowed);
+        let name = if owner == ctx.func {
+            ctx.bwsm.body.bindings[binding].name.clone()
+        } else {
+            vlie_hir::function_body(ctx.db, owner).body.bindings[binding]
+                .name
+                .clone()
+        };
+        ctx.in_progress
+            .diagnostics
+            .push(vlie_common::Diagnostic::with_args(
+                kind,
+                ctx.expr_diagnostic_range(call_expr),
+                [smol_str::SmolStr::new(&display), name],
+            ));
+        ctx.smart_casts.remove(&call_expr);
+        return;
+    }
     if base.nullability(ctx.db) == Nullability::Nullable
         && ctx.has_capture_candidates(owner, binding)
     {
@@ -3170,7 +3196,21 @@ pub(super) fn check_unsafe_callable_reference<'db>(
 
 /// Whether `receiver` resolves to a parameter or local variable.
 fn receiver_is_local<'db>(ctx: &InferenceContext<'db>, receiver: ExprId<'db>) -> bool {
-    ctx.resolve_local(receiver).is_some()
+    if ctx.resolve_local(receiver).is_some() {
+        return true;
+    }
+    // A captured local and the implicit lambda parameter are local values
+    // too. Their types come from the completed lexical environment or the
+    // selected lambda target, provided that environment has grounded them.
+    if !matches!(ctx.expr_ty(receiver), InferTy::Resolved(ty)
+        if !ty.has_error(ctx.db) && !ty.has_solver_state(ctx.db))
+    {
+        return false;
+    }
+    matches!(
+        ctx.in_progress.path_resolutions.get(receiver),
+        Some(vlie_resolve::ResolvedName::Captured { .. })
+    ) || super::implicit_it::implicit_it(ctx, receiver).is_some()
 }
 
 /// Whether the single extension candidate `extension` accepts a nullable
@@ -4197,6 +4237,9 @@ pub(super) fn narrow_to_assigned<'db>(
         ),
         _ => return None,
     };
+    if super::resolve::local_property_instability(ctx, owner, binding, target).is_some() {
+        return Some(declared);
+    }
     let Some(stored) = stored else {
         return Some(declared);
     };
@@ -4218,7 +4261,7 @@ pub(super) fn narrow_to_assigned<'db>(
     } else {
         return Some(declared);
     };
-    ctx.refinements.narrow_target(key.clone(), narrowing);
+    ctx.refinements.narrow_target(&key, narrowing);
     let narrowed = ctx.refinements.narrowed_type_target(&key, declared, ctx.db);
     // A prefix update reads the variable after its write. Its result has
     // the declared type if another capturing write invalidates this fact.

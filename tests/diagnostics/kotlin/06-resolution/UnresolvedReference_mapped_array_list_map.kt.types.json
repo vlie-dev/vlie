@@ -1,0 +1,17 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"5a1727fbea01c1d5",
+"files":["UnresolvedReference_mapped_array_list_map.kt"],
+"records":[
+["4:57-59","e","java.util.ArrayList<kotlin.String!>!"],
+["4:57-77","e","kotlin.collections.List<kotlin.Int!>!"],
+["4:57-77","t","t(kotlin.String!,kotlin.Int!)"],
+["4:57-77","s","f(kotlin.collections.Iterable<kotlin.String!>!;f(;kotlin.String!;kotlin.Int!)!;kotlin.collections.List<kotlin.Int!>!)"],
+["4:57-77","x","kotlin.collections.List<kotlin.Int!>!"],
+["4:64-77","e","f(;kotlin.String!;kotlin.Int!)!"],
+["4:64-77","x","f(;kotlin.String!;kotlin.Int!)!"],
+["4:66-68","e","kotlin.String!"],
+["4:66-75","e","kotlin.Int!"]
+]
+}

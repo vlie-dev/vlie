@@ -1,0 +1,43 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"bb930cfa88b79360",
+"files":["com/fasterxml/jackson/databind/annotation/JsonDeserialize.java","com/fasterxml/jackson/databind/annotation/JsonPOJOBuilder.java","lombok/Builder.java","p/J.java"],
+"records":[
+[0,"2:64-74","e","java.lang.Class<java.lang.Void>"],
+[0,"2:64-74","x","java.lang.Class<*>"],
+[1,"2:65-71","e","java.lang.String"],
+[1,"2:65-71","x","java.lang.String"],
+[1,"2:106-113","e","java.lang.String"],
+[1,"2:106-113","x","java.lang.String"],
+[2,"2:64-73","e","java.lang.String"],
+[2,"2:64-73","x","java.lang.String"],
+[2,"2:108-115","e","java.lang.String"],
+[2,"2:108-115","x","java.lang.String"],
+[2,"2:151-153","e","java.lang.String"],
+[2,"2:151-153","x","java.lang.String"],
+[2,"2:183-188","e",":boolean"],
+[2,"2:183-188","x",":boolean"],
+[2,"2:220-222","e","java.lang.String"],
+[2,"2:220-222","x","java.lang.String"],
+[3,"15:16-27","e","p.J.JBuilder"],
+[3,"15:16-27","s","f(;;p.J.JBuilder)"],
+[3,"15:16-32","e","p.J.JBuilder"],
+[3,"15:16-32","s","f(;:int;p.J.JBuilder)"],
+[3,"15:16-40","e","p.J"],
+[3,"15:16-40","s","f(;;p.J)"],
+[3,"15:16-40","x","p.J"],
+[3,"15:30-31","e",":int"],
+[3,"15:30-31","x",":int"]
+],
+"known_differences":[
+[0,"2:64-74","x",["java.lang.Class<*>"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
+[1,"2:65-71","x",["java.lang.String"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
+[1,"2:106-113","x",["java.lang.String"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
+[2,"2:64-73","x",["java.lang.String"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
+[2,"2:108-115","x",["java.lang.String"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
+[2,"2:151-153","x",["java.lang.String"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
+[2,"2:183-188","x",[":boolean"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
+[2,"2:220-222","x",["java.lang.String"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."]
+]
+}

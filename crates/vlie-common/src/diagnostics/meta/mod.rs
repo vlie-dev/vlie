@@ -169,8 +169,8 @@ impl DiagnosticKind {
     /// suppression names and tool-specific forms match case-sensitively
     /// (`REQ-7140`).
     ///
-    /// An invisible-access error or an unimplemented-abstract-member error,
-    /// neither of which is configurable, answers to its kotlinc names alone:
+    /// Invisible-access, unimplemented-abstract-member and opt-in usage errors
+    /// are non-configurable and answer to their kotlinc names alone:
     /// kotlinc builds the code that names it, and doesn't know a Vlie code.
     pub fn suppressed_by_kotlinc_or_code(self, name: &str, base: Severity) -> bool {
         let kotlinc_name = matches!(
@@ -203,6 +203,7 @@ impl DiagnosticKind {
                 | Self::KInvisibleSetter
                 | Self::KInaccessibleType
                 | Self::KAbstractMemberNotImplemented
+                | Self::KOptInUsageError
         )
     }
 

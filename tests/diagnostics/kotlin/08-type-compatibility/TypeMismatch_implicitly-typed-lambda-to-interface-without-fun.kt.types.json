@@ -1,0 +1,18 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"96b7491054403787",
+"files":["TypeMismatch_implicitly-typed-lambda-to-interface-without-fun.kt"],
+"records":[
+["9:5-6","d","kotlin.Unit!"],
+["9:9-13:2","e","kotlin.Unit!"],
+["10:22-36","e","f(;:error;:error)!"],
+["10:22-36","x","Measure!"],
+["10:24-29","d",":error"],
+["10:33-34","e","kotlin.Int!"]
+],
+"known_differences":[
+["10:22-36","e",["f(;:error;:error)!"],[":error"],3763,"The attributed function/SAM callback descriptor differs from the selected target/body type publication; publish the selected descriptor with its actual parameters, receiver, nullability and result."],
+["10:33-34","e",["kotlin.Int!"],[],3783,"One source attribution path omits this written value observation; provide its real source-range mapping from the corresponding attributed expression."]
+]
+}

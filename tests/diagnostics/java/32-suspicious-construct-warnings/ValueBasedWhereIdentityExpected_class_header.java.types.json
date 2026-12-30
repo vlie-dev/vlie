@@ -1,0 +1,12 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"3b424b3b1ea9b9d4",
+"files":["ValueBasedWhereIdentityExpected_class_header.java"],
+"records":[
+["21:13-24","e",":void"],
+["21:13-24","s","f(;java.lang.Integer;:void)"],
+["21:19-23","e",":bottom?"],
+["21:19-23","x","java.lang.Integer"]
+]
+}

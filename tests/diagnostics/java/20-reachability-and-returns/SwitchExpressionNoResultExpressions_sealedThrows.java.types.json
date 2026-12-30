@@ -1,0 +1,22 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"926f1d136c19d726",
+"files":["SwitchExpressionNoResultExpressions_sealedThrows.java"],
+"records":[
+["8:16-134","e",":int"],
+["8:16-134","x",":int"],
+["8:23-26","e","S.Shape"],
+["8:24-25","e","S.Shape"],
+["8:52-79","e","java.lang.IllegalStateException"],
+["8:52-79","s","f(;;:void)"],
+["8:52-79","x","java.lang.Throwable"],
+["8:104-131","e","java.lang.IllegalStateException"],
+["8:104-131","s","f(;;:void)"],
+["8:104-131","x","java.lang.Throwable"]
+],
+"known_differences":[
+["8:16-134","e",[":int"],[":void"],3797,"The Java switch expression value type differs from javac’s result attribution; distinguish statement and expression yields."],
+["8:16-134","x",[":int"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."]
+]
+}

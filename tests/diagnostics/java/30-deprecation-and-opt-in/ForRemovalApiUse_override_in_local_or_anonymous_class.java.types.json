@@ -1,0 +1,17 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"0a1deb09d44743a6",
+"files":["ForRemovalApiUse_override_in_local_or_anonymous_class.java"],
+"records":[
+["8:20-11:10","e","a(java.lang.Object)"],
+["8:20-11:10","s","f(;;:void)"],
+["8:20-11:10","x","java.lang.Object"],
+["21:18-27:6","e","a(java.lang.Object,java.lang.Runnable)"],
+["21:18-27:6","s","f(;;:void)"],
+["21:18-27:6","x","java.lang.Runnable"]
+],
+"known_differences":[
+["21:18-27:6","s",["f(;;:void)"],[],3773,"The selected constructor signature is not published at the same written invocation site; default, delegated, qualified and anonymous constructors use special selection paths."]
+]
+}

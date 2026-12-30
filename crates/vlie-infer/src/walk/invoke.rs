@@ -896,7 +896,14 @@ fn extension_value_selection<'db>(
     receiver: Type<'db>,
 ) -> Option<KotlinSelection<'db>> {
     let (params, ret) = receiver_function_params(ctx, callee, receiver)?;
-    let candidate = super::call::function_invoke_candidate(ctx, callee, params.to_vec(), ret);
+    let mut candidate = super::call::function_invoke_candidate(ctx, callee, params.to_vec(), ret);
+    if let TypeKind::Function {
+        receiver: formal, ..
+    } = callee.kind(ctx.db)
+    {
+        candidate.extended = *formal;
+        candidate.called_on = Some(receiver);
+    }
     let witnesses = super::overload::explicit_type_arg_types(
         ctx,
         call.type_args,
@@ -997,8 +1004,8 @@ pub(super) fn extension_value_call<'db>(
         if !recover {
             return None;
         }
-        // The unsafe-call pass diagnoses a receiver whose only mismatch is
-        // its nullability. Recover through the same signature in that case.
+        // A selected receiver-function value proves the receiver mismatch
+        // even when the ordinary callable tower has no candidate.
         if actual.nullability(ctx.db) == Nullability::Nullable
             && receiver_function_params(
                 ctx,
@@ -1007,6 +1014,18 @@ pub(super) fn extension_value_call<'db>(
             )
             .is_some()
         {
+            if let Expr::Call {
+                receiver: Some(receiver),
+                ..
+            } = ctx.bwsm.body.exprs[call.expr_id]
+            {
+                let ty = InferTy::Resolved(actual);
+                if infix {
+                    super::flow::report_unsafe_infix_call(ctx, receiver, &ty);
+                } else {
+                    super::flow::report_unsafe_call(ctx, call.expr_id, receiver, &ty);
+                }
+            }
             return Some(InferTy::Resolved(*ret));
         }
         let miss = super::call::receiver_miss(
@@ -1107,7 +1126,7 @@ fn refused_implicit_it_call<'db>(
 
 /// K12006: `call` calls a value of the type `callee`, a function type that
 /// may be null.
-fn report_nullable_function<'db>(
+pub(super) fn report_nullable_function<'db>(
     ctx: &mut InferenceContext<'db>,
     call: &ReceiverCall<'_, 'db>,
     callee: Type<'db>,
@@ -1230,11 +1249,14 @@ pub(super) fn function_invocations<'db>(
     };
     let written = std::iter::once(*receiver).chain(params.iter().copied());
     let mut invocations = vec![invoke(written.collect())];
-    if super::receivers::implicit_receivers(ctx, call)
+    if let Some(actual) = super::receivers::implicit_receivers(ctx, call)
         .into_iter()
-        .any(|actual| super::extension::receiver_accepts(ctx, *receiver, actual))
+        .find(|&actual| super::extension::receiver_accepts(ctx, *receiver, actual))
     {
-        invocations.push(invoke(params.to_vec()));
+        let mut implicit = invoke(params.to_vec());
+        implicit.extended = Some(*receiver);
+        implicit.called_on = Some(actual);
+        invocations.push(implicit);
     }
     invocations
 }

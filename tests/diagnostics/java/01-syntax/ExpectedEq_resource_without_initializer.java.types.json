@@ -1,0 +1,10 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"dfcf674f2dfda200",
+"files":["ExpectedEq_resource_without_initializer.java"],
+"records":[
+["7:49-53","e",":bottom?"],
+["7:49-53","x","java.lang.AutoCloseable"]
+]
+}

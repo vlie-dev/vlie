@@ -1,0 +1,17 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"b68c4ded0a70d60c",
+"files":["ExpectedColon_conditional_with_colon.java"],
+"records":[
+["4:22-26","e",":boolean"],
+["4:22-26","x",":boolean"],
+["4:22-34","e",":int"],
+["4:22-34","x",":int"],
+["4:29-30","e",":int"],
+["4:33-34","e",":int"]
+],
+"known_differences":[
+["4:22-26","x",[":boolean"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."]
+]
+}

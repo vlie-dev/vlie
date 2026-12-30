@@ -1,0 +1,16 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"f41a6268c82feb52",
+"files":["InapplicableCandidate_member-argument-type-mismatch.kt"],
+"records":[
+["4:9-10","d","kotlin.Unit!"],
+["4:19-21","e","kotlin.Unit!"],
+["5:9-10","d","kotlin.Unit!"],
+["5:13-8:6","e","kotlin.Unit!"],
+["6:9-18","e","kotlin.Unit!"],
+["6:9-18","s","f(;kotlin.Int!;kotlin.Unit!)"],
+["6:11-17","e","kotlin.String!"],
+["6:11-17","x","kotlin.Int!"]
+]
+}

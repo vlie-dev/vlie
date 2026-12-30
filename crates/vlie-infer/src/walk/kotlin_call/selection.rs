@@ -8,7 +8,7 @@ use vlie_resolve::ResolvedName;
 use vlie_types::{InferTy, Type};
 
 use crate::context::InferenceContext;
-use crate::walk::candidate::Candidate;
+use crate::walk::candidate::{Candidate, KotlinArgumentMapping};
 use crate::walk::overload::{arg_type, callback_shapes_fit};
 
 use super::candidate::KotlinCandidate;
@@ -37,7 +37,7 @@ impl<'db> KotlinSelection<'db> {
     ) -> Self {
         let types: Vec<_> = arg_tys.iter().map(|ty| arg_type(ctx, ty)).collect();
         let raw_count = candidates.len();
-        let prepared = with_explicit_type_args(ctx, candidates, witnesses);
+        let prepared = with_explicit_type_args(ctx, candidates, call, witnesses);
         let filtered_by_type_args = !witnesses.is_empty() && prepared.len() < raw_count;
         let mut selection = Self::select(ctx, prepared, Some(call), &types, args, witnesses, true);
         selection.filtered_by_type_args = filtered_by_type_args;
@@ -339,6 +339,13 @@ impl<'db> KotlinSelection<'db> {
                     (&winner.effective_params, &other.effective_params),
                     (Some(a), Some(b)) if winner.equivalent_generic_parameters(ctx, other, a, b)
                 );
+            let projection_key = |candidate: &KotlinCandidate<'db>| {
+                candidate
+                    .signature
+                    .kotlin_mapping
+                    .as_ref()
+                    .map(KotlinArgumentMapping::projection_key)
+            };
             i == best
                 || winner.signature.name == other.signature.name
                 || !other.at_least_as_specific(ctx, winner, self.compare_converted)
@@ -346,7 +353,7 @@ impl<'db> KotlinSelection<'db> {
                 || (same_params
                     && winner.rank() == other.rank()
                     && ((winner.signature.method_name != vlie_def::CONSTRUCTOR_NAME
-                        && winner.signature.kotlin_mapping == other.signature.kotlin_mapping
+                        && projection_key(winner) == projection_key(other)
                         && winner.parameters == other.parameters
                         && winner.signature.params == other.signature.params)
                         || duplicate_library_projection(ctx, winner, other)))

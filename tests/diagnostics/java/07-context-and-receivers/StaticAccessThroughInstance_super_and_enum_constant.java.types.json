@@ -1,0 +1,36 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"0a4e7dabe155201b",
+"files":["StaticAccessThroughInstance_super_and_enum_constant.java"],
+"records":[
+["8:20-22","e",":int"],
+["8:20-22","x",":int"],
+["15:17-22","e","Base"],
+["15:17-24","e",":int"],
+["15:17-24","x",":int"],
+["17:9-14","e","Base"],
+["17:9-18","e",":void"],
+["17:9-18","s","f(;;:void)"],
+["19:17-26","e","Base"],
+["19:17-28","e",":int"],
+["19:17-28","x",":int"],
+["28:9-13","e","Level"],
+["28:9-17","e","Level"],
+["28:9-30","e",":boolean"],
+["28:9-30","s","f(;java.lang.Object;:boolean)"],
+["28:25-29","e","Level"],
+["28:25-29","x","java.lang.Object"],
+["30:20-25","e","Level"],
+["30:20-29","e","Level"],
+["30:20-29","x","java.lang.Object"],
+["32:20-29","e","Level"],
+["32:20-29","x","java.lang.Object"],
+["33:20-23","e","Level"],
+["33:20-23","x","java.lang.Object"]
+],
+"known_differences":[
+["25:5-8","e",[],["Level"],3801,"Vlie’s enum initializer lowers an implicit synthetic creation at the constant name; javac has no written expression there or associates the actual creation elsewhere."],
+["25:10-13","e",[],["Level"],3801,"Vlie’s enum initializer lowers an implicit synthetic creation at the constant name; javac has no written expression there or associates the actual creation elsewhere."]
+]
+}

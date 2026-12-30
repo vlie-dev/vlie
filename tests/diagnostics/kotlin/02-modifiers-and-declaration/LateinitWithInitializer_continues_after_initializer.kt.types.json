@@ -1,0 +1,12 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"7884f9885de12681",
+"files":["LateinitWithInitializer_continues_after_initializer.kt"],
+"records":[
+["3:33-36","e","kotlin.String!"],
+["3:33-36","x","kotlin.String!"],
+["4:19-20","e","kotlin.Int!"],
+["4:19-20","x","kotlin.Int!"]
+]
+}

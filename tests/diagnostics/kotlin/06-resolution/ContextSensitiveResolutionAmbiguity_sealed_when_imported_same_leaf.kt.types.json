@@ -1,0 +1,18 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"39a68acdbcf872da",
+"files":["app/Use.kt"],
+"records":[
+["6:31-9:2","e","kotlin.Int!"],
+["6:31-9:2","x","kotlin.Int!"],
+["6:37-41","e","p.Root!"],
+["7:5-9","e","p.Root!"],
+["7:5-9","e","p.Root.Middle.Leaf!"],
+["7:13-14","e","kotlin.Int!"],
+["8:13-14","e","kotlin.Int!"]
+],
+"known_differences":[
+["7:5-9","e",["p.Root!","p.Root.Middle.Leaf!"],["p.Root.Middle.Leaf!"],3796,"The tools retain distinct sets of contextual/when-source observations at this range; preserve each genuine attributed value and its role."]
+]
+}

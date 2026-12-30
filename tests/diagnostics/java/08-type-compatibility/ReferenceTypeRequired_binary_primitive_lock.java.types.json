@@ -1,0 +1,12 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"efd8a8fefd7899fa",
+"files":["ReferenceTypeRequired_binary_primitive_lock.java"],
+"records":[
+["4:22-35","e",":int"],
+["4:23-25","e","java.lang.String"],
+["4:23-34","e",":int"],
+["4:23-34","s","f(;;:int)"]
+]
+}

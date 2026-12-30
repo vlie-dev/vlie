@@ -1,0 +1,13 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"5eacac18814d821c",
+"files":["AnnotationMissingElementValue_003.java"],
+"records":[
+["3:12-15","e","java.lang.String"],
+["3:12-15","x","java.lang.String"]
+],
+"known_differences":[
+["3:12-15","x",["java.lang.String"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."]
+]
+}

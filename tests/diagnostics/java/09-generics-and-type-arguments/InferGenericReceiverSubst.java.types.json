@@ -1,0 +1,14 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"d55986ed81992184",
+"files":["InferGenericReceiverSubst.java"],
+"records":[
+["9:22-26","e",":bottom?"],
+["9:22-26","x","'T"],
+["14:17-18","e","test.Wrapper<test.Box>"],
+["14:17-24","e","test.Box"],
+["14:17-24","s","f(;;test.Box)"],
+["14:17-24","x","test.Box"]
+]
+}

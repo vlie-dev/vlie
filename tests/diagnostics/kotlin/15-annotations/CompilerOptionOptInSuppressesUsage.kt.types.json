@@ -1,0 +1,32 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"173b5bb208626d1a",
+"files":["CompilerOptionOptInSuppressesUsage.kt"],
+"records":[
+["7:1-50","e","kotlin.RequiresOptIn!"],
+["7:24-49","e","kotlin.RequiresOptIn.Level!"],
+["11:5-54","e","kotlin.RequiresOptIn!"],
+["11:28-53","e","kotlin.RequiresOptIn.Level!"],
+["15:1-17","e","p.ExperimentalApi!"],
+["16:31-32","e","kotlin.Int!"],
+["16:31-32","x","kotlin.Int!"],
+["18:1-16","e","p.Host.NestedApi!"],
+["19:37-38","e","kotlin.Int!"],
+["19:37-38","x","kotlin.Int!"],
+["21:18-36","e","kotlin.Int!"],
+["21:18-36","s","f(;;kotlin.Int!)"],
+["21:18-63","e","kotlin.Int!"],
+["21:18-63","s","f(;kotlin.Int!;kotlin.Int!)"],
+["21:18-63","x","kotlin.Int!"],
+["21:39-63","e","kotlin.Int!"],
+["21:39-63","s","f(;;kotlin.Int!)"],
+["21:39-63","x","kotlin.Int!"]
+],
+"known_differences":[
+["7:1-50","e",["kotlin.RequiresOptIn!"],[],3787,"FIR annotation constructor/value attribution differs from the HIR annotation observations; retain the resolved annotation owner, element mapping and contextual target type."],
+["11:5-54","e",["kotlin.RequiresOptIn!"],[],3787,"FIR annotation constructor/value attribution differs from the HIR annotation observations; retain the resolved annotation owner, element mapping and contextual target type."],
+["15:1-17","e",["p.ExperimentalApi!"],[],3787,"FIR annotation constructor/value attribution differs from the HIR annotation observations; retain the resolved annotation owner, element mapping and contextual target type."],
+["18:1-16","e",["p.Host.NestedApi!"],[],3787,"FIR annotation constructor/value attribution differs from the HIR annotation observations; retain the resolved annotation owner, element mapping and contextual target type."]
+]
+}

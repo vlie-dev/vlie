@@ -1,0 +1,18 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"1da73e1df6be2c54",
+"files":["UnreachableStatement_anonymousClass.java"],
+"records":[
+["6:22-12:10","e","a(java.lang.Object,java.lang.Runnable)"],
+["6:22-12:10","s","f(;;:void)"],
+["6:22-12:10","x","java.lang.Runnable"],
+["9:17-23","e",":void"],
+["9:17-23","s","f(;:int;:void)"],
+["9:21-22","e",":int"],
+["9:21-22","x",":int"]
+],
+"known_differences":[
+["6:22-12:10","s",["f(;;:void)"],[],3773,"The selected constructor signature is not published at the same written invocation site; default, delegated, qualified and anonymous constructors use special selection paths."]
+]
+}

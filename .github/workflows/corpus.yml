@@ -156,7 +156,7 @@ jobs:
         run: |
           set +e
           target/release/vlie-corpus check-corpus --project "$PROJECT" \
-            --vlie target/release/vlie --no-cache 2>&1 | tee check-corpus.log
+            --vlie target/release/vlie --no-cache --record-types 2>&1 | tee check-corpus.log
           echo "status=${PIPESTATUS[0]}" >> "$GITHUB_OUTPUT"
       # The run artifact sits under hidden directories, which an upload skips
       # unless told otherwise.
@@ -168,6 +168,14 @@ jobs:
           include-hidden-files: true
           retention-days: 14
           if-no-files-found: error
+      - if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: corpus-types-${{ inputs.language }}-${{ matrix.project }}
+          path: tests/.cache/check-corpus/.types/*.json
+          include-hidden-files: true
+          retention-days: 14
+          if-no-files-found: warn
       - if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

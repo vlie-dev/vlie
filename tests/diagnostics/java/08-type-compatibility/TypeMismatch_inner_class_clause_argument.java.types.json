@@ -1,0 +1,25 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"0bf877d3cfb2f5f1",
+"files":["TypeMismatch_inner_class_clause_argument.java"],
+"records":[
+["20:34-37","e","Outer.Mid{Outer<java.lang.String>}"],
+["20:34-44","e",":error"],
+["20:34-44","s","f(;:int;Outer.Inner{Outer<java.lang.String>})"],
+["20:34-44","x","Outer.Inner{Outer<java.lang.Integer>}"],
+["20:42-43","e",":int"],
+["20:42-43","x",":int"],
+["22:34-39","e","Sub.Local{Sub}"],
+["22:34-46","e",":error"],
+["22:34-46","s","f(;:int;Outer.Inner{Outer<java.lang.String>})"],
+["22:34-46","x","Outer.Inner{Outer<java.lang.Integer>}"],
+["22:44-45","e",":int"],
+["22:44-45","x",":int"]
+],
+"known_differences":[
+["20:34-44","e",[":error"],["Outer.Inner{Outer<java.lang.String>}"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["22:34-39","e",["Sub.Local{Sub}"],["Sub.Local"],3799,"Both structural type sets agree after excluding the differing lexical enclosing-instance type; preserve the attributed outer type and local declaration identity."],
+["22:34-46","e",[":error"],["Outer.Inner{Outer<java.lang.String>}"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."]
+]
+}

@@ -1,0 +1,14 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"aecaee211e90898a",
+"files":["DefaultOverridesObjectMember.java"],
+"records":[
+["3:40-47","e","java.lang.String"],
+["3:40-47","x","java.lang.String"],
+["5:51-56","e",":boolean"],
+["5:51-56","x",":boolean"],
+["7:37-38","e",":int"],
+["7:37-38","x",":int"]
+]
+}

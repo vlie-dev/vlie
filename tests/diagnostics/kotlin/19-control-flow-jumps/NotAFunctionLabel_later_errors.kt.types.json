@@ -1,0 +1,17 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"211222411f231040",
+"files":["NotAFunctionLabel_later_errors.kt"],
+"records":[
+["5:5-6","d","kotlin.Unit!"],
+["5:19-10:2","e","kotlin.Unit!"],
+["6:18-19","e","kotlin.Boolean!"],
+["6:21-8:6","e","kotlin.Unit!"],
+["7:9-27","e","kotlin.Unit!"],
+["7:13-14","e","kotlin.Boolean!"],
+["7:16-27","e",":bottom"],
+["9:18-20","e","kotlin.String!"],
+["9:18-20","x","kotlin.Int!"]
+]
+}

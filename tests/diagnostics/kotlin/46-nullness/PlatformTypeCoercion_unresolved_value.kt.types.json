@@ -1,0 +1,10 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"335137fab90d7bfb",
+"files":["PlatformTypeCoercion_unresolved_value.kt"],
+"records":[
+["3:19-28","e",":error"],
+["3:19-28","x","kotlin.String!"]
+]
+}

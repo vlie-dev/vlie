@@ -113,11 +113,55 @@ pub(super) fn schedule_argument<'db>(
     operand: ExprId<'db>,
     standalone: bool,
 ) {
-    if super::flow::is_java(ctx) || !super::call::is_callback_argument(ctx, operand) {
+    let needs_target = super::call::is_callback_argument(ctx, operand)
+        || matches!(
+            ctx.bwsm.body.exprs[operand],
+            Expr::Call { .. } | Expr::SafeCall { .. }
+        ) && matches!(ctx.bwsm.body.exprs[operator], Expr::CompoundAssign { .. });
+    if super::flow::is_java(ctx) || !needs_target {
         sched_operand(stack, operand, standalone);
     } else {
         push_post(stack, PostStep::OperatorCallback(operator));
     }
+}
+
+/// A Kotlin indexed write is a `set` call. Its receiver and indices have
+/// already been attributed, and the selected parameter supplies the value
+/// target, including function inputs of a lambda stored in a collection.
+pub(super) fn schedule_indexed_value<'db>(
+    ctx: &mut InferenceContext<'db>,
+    stack: &mut Vec<Step<'db>>,
+    target: ExprId<'db>,
+    value: ExprId<'db>,
+) {
+    let Some((base, mut args)) = index_target(ctx, target) else {
+        sched_child_with_expected(stack, value, Expected::Unknown);
+        return;
+    };
+    let receiver = ctx.access_receiver_ty(target, base);
+    if let InferTy::Resolved(ty) = receiver
+        && let Some(element) = crate::kotlin_view::array_element(ctx.db, ctx.view, ty)
+    {
+        sched_child_with_expected(stack, value, Expected::Type(InferTy::Resolved(element)));
+        return;
+    }
+    let mut known = args
+        .iter()
+        .map(|&arg| Some(super::overload::arg_type(ctx, &ctx.expr_ty(arg))))
+        .collect::<Vec<_>>();
+    known.push(None);
+    args.push(value);
+    let expected = super::func::resolve_call_signature(
+        ctx,
+        target,
+        Some(&receiver),
+        ConventionName::Set.as_str(),
+        &args,
+        &known,
+    )
+    .and_then(|mut signature| signature.pop())
+    .unwrap_or(Expected::Unknown);
+    sched_child_with_expected(stack, value, expected);
 }
 
 /// The step of the Kotlin operator `operator` once the operand that receives
@@ -274,6 +318,10 @@ fn infer_with_types<'db>(
     // A body typed again, as a lambda's is once its target is known, keeps
     // only its last selection.
     ctx.in_progress.call_resolutions.remove(expr_id);
+    if ctx.record_lowering_facts {
+        ctx.intrinsic_signatures.remove(&expr_id);
+        ctx.call_arg_targets.remove(&expr_id);
+    }
     settle_receiver(ctx, expr_id, receiver, convention, args, arg_tys);
     let receiver_ty = ctx.access_receiver_ty(expr_id, receiver);
     if is_unknown(ctx.db, &receiver_ty) {
@@ -286,7 +334,8 @@ fn infer_with_types<'db>(
             &receiver_ty,
         );
         if convention == ConventionName::Plus
-            && matches!(receiver_ty, InferTy::Resolved(ty) if is_string(ctx.db, ty))
+            && let InferTy::Resolved(text) = receiver_ty
+            && is_string(ctx.db, text)
         {
             let any_nullable = crate::kotlin_view::top_class(ctx.db, ctx.view)
                 .with_top_nullability(ctx.db, vlie_types::Nullability::Nullable);
@@ -296,8 +345,40 @@ fn infer_with_types<'db>(
                 false,
                 args,
             );
+            if ctx.record_lowering_facts {
+                // String.plus(Any?): String is the intrinsic the argument
+                // finalization above applies; it needs no member search.
+                record_intrinsic_binary(
+                    ctx,
+                    expr_id,
+                    args,
+                    any_nullable,
+                    text.with_top_nullability(ctx.db, vlie_types::Nullability::NotNull),
+                );
+            }
         }
         settle_built_in_operands(ctx, convention, &receiver_ty, args);
+        if ctx.record_lowering_facts
+            && let Some((parameter, result)) =
+                arithmetic_signature(ctx, convention, &receiver_ty, args)
+        {
+            record_intrinsic_binary(ctx, expr_id, args, parameter, result);
+        }
+        if ctx.record_lowering_facts && args.is_empty() {
+            let result = match convention {
+                ConventionName::Not => Some(ctx.value_type(PrimitiveType::Boolean)),
+                ConventionName::UnaryPlus | ConventionName::UnaryMinus
+                    if !folded_integer_sign(ctx, receiver) =>
+                {
+                    number(ctx.db, &built_in_sign(ctx, receiver_ty.clone()))
+                        .map(|primitive| ctx.value_type(primitive))
+                }
+                _ => None,
+            };
+            if let Some(result) = result {
+                record_intrinsic_signature(ctx, expr_id, Box::new([]), result);
+            }
+        }
         return None;
     }
     let call = ReceiverCall {
@@ -310,6 +391,9 @@ fn infer_with_types<'db>(
     };
     match operator_selection::select(ctx, &call, receiver, &receiver_ty) {
         Selection::Unique(function) => {
+            if let Some(range) = super::pcla::unfixed_explicit_receiver(ctx, receiver) {
+                super::pcla::report_stub_receiver(ctx, range);
+            }
             if let Some(resolved) = function.resolved_name() {
                 crate::java_nullability::check_enhanced_dispatch_receiver(
                     ctx,
@@ -346,6 +430,7 @@ pub(super) fn record_function<'db>(
     args: &[ExprId<'db>],
 ) {
     ctx.operator_resolutions.remove(&expr_id);
+    super::pcla::semi_fix_receiver(ctx, receiver);
     let receiver_ty = ctx.access_receiver_ty(expr_id, receiver);
     if is_unknown(ctx.db, &receiver_ty) {
         return;
@@ -370,6 +455,9 @@ pub(super) fn record_function<'db>(
     };
     match operator_selection::select(ctx, &call, receiver, &receiver_ty) {
         Selection::Unique(function) => {
+            if let Some(range) = super::pcla::unfixed_explicit_receiver(ctx, receiver) {
+                super::pcla::report_stub_receiver(ctx, range);
+            }
             if let Some(resolved) = function.resolved_name() {
                 crate::java_nullability::check_enhanced_dispatch_receiver(
                     ctx,
@@ -453,6 +541,7 @@ fn type_selected_preserving_target<'db>(
     receiver: &InferTy<'db>,
     function: Selected<'db>,
     keep_diagnostics: bool,
+    recorded_as: Option<ExprId<'db>>,
 ) -> InferTy<'db> {
     let resolved = ctx.in_progress.call_resolutions.remove(call.expr_id);
     let type_args = ctx.in_progress.method_type_args.remove(&call.expr_id);
@@ -460,6 +549,21 @@ fn type_selected_preserving_target<'db>(
     ctx.push_expected(Expected::Nothing);
     let ty = function.type_call(ctx, call, receiver);
     ctx.pop_expected();
+    if let Some(fact) = ctx.kotlin_invocations.get_mut(&call.expr_id)
+        && let InferTy::Resolved(result) = ty
+    {
+        fact.signature_result = Some(result);
+    }
+    if ctx.record_lowering_facts
+        && let Some(expr) = recorded_as
+    {
+        if let Some(fact) = ctx.kotlin_invocations.remove(&call.expr_id) {
+            ctx.kotlin_invocations.insert(expr, fact);
+        }
+        if let Some(args) = ctx.in_progress.method_type_args.get(&call.expr_id).cloned() {
+            ctx.in_progress.method_type_args.insert(expr, args);
+        }
+    }
     if !keep_diagnostics {
         ctx.in_progress.diagnostics.truncate(reported);
     }
@@ -486,7 +590,7 @@ pub(super) fn result_type<'db>(
     receiver: &InferTy<'db>,
     function: Selected<'db>,
 ) -> InferTy<'db> {
-    type_selected_preserving_target(ctx, call, receiver, function, false)
+    type_selected_preserving_target(ctx, call, receiver, function, false, None)
 }
 
 /// Resolve the `inc` or `dec`, `convention`, that the Kotlin operator
@@ -501,11 +605,20 @@ pub(super) fn record_increment<'db>(
 ) -> Option<InferTy<'db>> {
     ctx.operator_resolutions.remove(&expr_id);
     ctx.operator_resolutions.remove(&target);
+    if ctx.record_lowering_facts {
+        ctx.intrinsic_signatures.remove(&expr_id);
+    }
     let target_ty = ctx.expr_ty(target);
     if is_unknown(ctx.db, &target_ty) {
         return None;
     }
     let stored = if is_built_in(ctx, convention, &target_ty, &[]) {
+        super::flow::check_unsafe_operator(ctx, expr_id, convention, target, &target_ty);
+        if ctx.record_lowering_facts {
+            let result = super::overload::arg_type(ctx, &target_ty)
+                .with_top_nullability(ctx.db, vlie_types::Nullability::NotNull);
+            record_intrinsic_signature(ctx, expr_id, Box::new([]), result);
+        }
         target_ty
     } else {
         let call = ReceiverCall {
@@ -518,6 +631,9 @@ pub(super) fn record_increment<'db>(
         };
         match operator_selection::select(ctx, &call, target, &target_ty) {
             Selection::Unique(function) => {
+                if let Some(range) = super::pcla::unfixed_explicit_receiver(ctx, target) {
+                    super::pcla::report_stub_receiver(ctx, range);
+                }
                 let function = function
                     .settle_update_receiver(ctx, &call, target)
                     .unwrap_or(function);
@@ -534,7 +650,7 @@ pub(super) fn record_increment<'db>(
     if let Some(write) = IndexedWrite::of(ctx, target, expr_id, stored.clone()) {
         let at = Reported::at(ctx.expr_diagnostic_range(expr_id));
         let selection = write.select(ctx);
-        write.settle(ctx, selection, at, WriteKind::WriteBack);
+        write.settle(ctx, selection, at, WriteKind::WriteBack, None);
     }
     Some(stored)
 }
@@ -544,10 +660,14 @@ pub(super) fn record_increment<'db>(
 /// parameter then takes `value` in place of the target.
 pub(super) fn record_indexed_assignment<'db>(
     ctx: &mut InferenceContext<'db>,
+    expr: ExprId<'db>,
     target: ExprId<'db>,
     value: ExprId<'db>,
 ) -> bool {
     ctx.operator_resolutions.remove(&target);
+    if let Some((base, _)) = index_target(ctx, target) {
+        super::pcla::semi_fix_receiver(ctx, base);
+    }
     let stored = super::integer_literal::given_type(ctx, value);
     let Some(write) = IndexedWrite::of(ctx, target, value, stored) else {
         if let Some((base, indices)) = index_target(ctx, target)
@@ -566,7 +686,7 @@ pub(super) fn record_indexed_assignment<'db>(
     };
     let at = reported(ctx, target);
     let selection = write.select(ctx);
-    write.settle(ctx, selection, at, WriteKind::Plain);
+    write.settle(ctx, selection, at, WriteKind::Plain, Some(expr));
     true
 }
 
@@ -664,9 +784,13 @@ impl<'db> IndexedWrite<'db> {
         selection: Selection<'db>,
         at: Reported,
         kind: WriteKind,
+        recorded_as: Option<ExprId<'db>>,
     ) {
         match selection {
             Selection::Unique(function) => {
+                if let Some(range) = super::pcla::unfixed_explicit_receiver(ctx, self.base) {
+                    super::pcla::report_stub_receiver(ctx, range);
+                }
                 if let Some(resolved) = function.resolved_name() {
                     crate::java_nullability::check_enhanced_dispatch_receiver(
                         ctx,
@@ -690,6 +814,7 @@ impl<'db> IndexedWrite<'db> {
                     &self.receiver,
                     *function,
                     matches!(kind, WriteKind::Plain),
+                    recorded_as,
                 );
             }
             selection => {
@@ -885,6 +1010,86 @@ pub(super) fn is_built_in<'db>(
                 }
         }
         _ => false,
+    }
+}
+
+/// A built-in arithmetic member is selected by the operand types, using
+/// the same promotion rules as the value inference of the operator.
+fn arithmetic_signature<'db>(
+    ctx: &InferenceContext<'db>,
+    convention: ConventionName,
+    receiver: &InferTy<'db>,
+    args: &[ExprId<'db>],
+) -> Option<(Type<'db>, Type<'db>)> {
+    let op = match convention {
+        ConventionName::Plus => BinaryOp::Add,
+        ConventionName::Minus => BinaryOp::Sub,
+        ConventionName::Times => BinaryOp::Mul,
+        ConventionName::Div => BinaryOp::Div,
+        ConventionName::Rem => BinaryOp::Mod,
+        _ => return None,
+    };
+    let [arg] = args else { return None };
+    let argument = ctx.expr_ty(*arg);
+    if let (InferTy::Resolved(left), InferTy::Resolved(right)) = (receiver, &argument)
+        && let Some(result) =
+            crate::kotlin_view::unsigned_arithmetic_result(ctx.db, ctx.view, *left, *right)
+    {
+        return Some((
+            right.with_top_nullability(ctx.db, vlie_types::Nullability::NotNull),
+            result,
+        ));
+    }
+    let left = super::flow::kotlin_number_operand(ctx, receiver)?;
+    let right = super::flow::kotlin_number_operand(ctx, &argument)?;
+    let result = super::flow::kotlin_arithmetic_result(left, right, op)?;
+    Some((ctx.value_type(right), ctx.value_type(result)))
+}
+
+/// Publish the parameter and result of a selected intrinsic member.
+fn record_intrinsic_binary<'db>(
+    ctx: &mut InferenceContext<'db>,
+    expr: ExprId<'db>,
+    args: &[ExprId<'db>],
+    parameter: Type<'db>,
+    result: Type<'db>,
+) {
+    record_intrinsic_signature(ctx, expr, Box::new([parameter]), result);
+    ctx.call_arg_targets
+        .insert(expr, args.iter().map(|&arg| (arg, parameter)).collect());
+}
+
+fn record_intrinsic_signature<'db>(
+    ctx: &mut InferenceContext<'db>,
+    expr: ExprId<'db>,
+    params: Box<[Type<'db>]>,
+    result: Type<'db>,
+) {
+    let signature = Type::new(
+        ctx.db,
+        TypeKind::Function {
+            receiver: None,
+            params,
+            ret: result,
+            suspend: false,
+        },
+        vlie_types::Nullability::Unknown,
+    );
+    ctx.intrinsic_signatures.insert(expr, signature);
+}
+
+/// Raw FIR folds a sign on an unsuffixed integer literal into the literal
+/// itself. Nested signs also fold while the operand remains such a literal.
+fn folded_integer_sign<'db>(ctx: &InferenceContext<'db>, mut receiver: ExprId<'db>) -> bool {
+    loop {
+        match &ctx.bwsm.body.exprs[receiver] {
+            Expr::Literal(literal) => return matches!(literal.kind, vlie_hir::LiteralKind::Int(_)),
+            Expr::UnaryOp {
+                expr: inner,
+                op: UnaryOp::Plus | UnaryOp::Neg,
+            } => receiver = *inner,
+            _ => return false,
+        }
     }
 }
 

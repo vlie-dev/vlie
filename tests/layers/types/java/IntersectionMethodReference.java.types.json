@@ -1,0 +1,42 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"b183373f8eabb0fb",
+"files":["IntersectionMethodReference.java"],
+"records":[
+["7:13-18","d","i(A,B<java.lang.String>)"],
+["7:21-24","e","Box<*>"],
+["7:21-30","e","c(,i(A,B<java.lang.String>))"],
+["7:21-30","s","f(;;c(,i(A,B<java.lang.String>)))"],
+["8:58-65","e","java.util.function.Function<'T,java.lang.String>"],
+["8:58-65","s","f(;;java.lang.String)"],
+["8:58-65","x","java.util.function.Function<'T,java.lang.String>"],
+["9:53-54","e","'T"],
+["9:53-60","e","java.util.function.Supplier<java.lang.String>"],
+["9:53-60","s","f(;;java.lang.String)"],
+["9:53-60","x","java.util.function.Supplier<java.lang.String>"],
+["10:57-62","e","i(A,B<java.lang.String>)"],
+["10:57-68","e","java.util.function.Supplier<java.lang.String>"],
+["10:57-68","s","f(;;java.lang.String)"],
+["10:57-68","x","java.util.function.Supplier<java.lang.String>"],
+["11:16-23","e","java.util.function.Function<'T,java.lang.String>"],
+["11:16-32","e","java.lang.String"],
+["11:16-32","s","f(;'T;java.lang.String)"],
+["11:16-46","e","java.lang.String"],
+["11:16-64","e","java.lang.String"],
+["11:16-64","x","java.lang.String"],
+["11:30-31","e","'T"],
+["11:30-31","x","'T"],
+["11:35-40","e","java.util.function.Supplier<java.lang.String>"],
+["11:35-46","e","java.lang.String"],
+["11:35-46","s","f(;;java.lang.String)"],
+["11:49-58","e","java.util.function.Supplier<java.lang.String>"],
+["11:49-64","e","java.lang.String"],
+["11:49-64","s","f(;;java.lang.String)"]
+],
+"known_differences":[
+["7:21-24","e",["Box<*>"],["Box<c(,i(A,B<java.lang.String>))>"],3777,"Capture conversion, wildcard projection or generic substitution leaves a different attributed structural type or retained solved type-argument vector."],
+["8:58-59","e",[],["'T"],3801,"A written type/enum qualifier or implicit enum construction is associated with a value observation in just one representation."],
+["8:58-65","e",["java.util.function.Function<'T,java.lang.String>"],["f(;'T;java.lang.String)"],3775,"The Java functional expression publishes a natural function type, an ungrounded wildcard target, or a differently adapted descriptor instead of javac’s ground target attribution."]
+]
+}

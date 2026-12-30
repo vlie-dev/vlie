@@ -1,0 +1,25 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"1b67803cce9feb5f",
+"files":["InvalidCanonicalConstructor_erased_parameter_type.java"],
+"records":[
+["4:19-44","e","java.lang.String[]"],
+["4:19-44","x","java.lang.String[]"],
+["4:20-31","e","java.lang.String"],
+["4:20-31","x","java.lang.String"],
+["4:33-43","e","java.lang.String"],
+["4:33-43","x","java.lang.String"],
+["8:9-13","e","Names"],
+["8:9-19","e","java.util.List<java.lang.String>"],
+["8:9-27","e","java.util.List<java.lang.String>"],
+["8:22-27","e","java.util.List"],
+["8:22-27","x","java.util.List<java.lang.String>"]
+],
+"known_differences":[
+["4:19-44","e",["java.lang.String[]"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
+["4:19-44","x",["java.lang.String[]"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
+["4:20-31","x",["java.lang.String"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
+["4:33-43","x",["java.lang.String"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."]
+]
+}

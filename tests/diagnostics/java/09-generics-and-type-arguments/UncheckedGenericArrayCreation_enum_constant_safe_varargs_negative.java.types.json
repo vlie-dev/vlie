@@ -1,0 +1,30 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"efc0c35bd2ed1591",
+"files":["UncheckedGenericArrayCreation_enum_constant_safe_varargs_negative.java"],
+"records":[
+["9:8-33","e","Feature"],
+["9:8-33","s","f(;java.util.List<java.lang.String>[];:void)"],
+["9:8-33","x","Feature"],
+["9:9-32","e","java.util.ArrayList<java.lang.String>"],
+["9:9-32","t","t(java.lang.String)"],
+["9:9-32","s","f(;;:void)"],
+["9:9-32","x","java.util.List<java.lang.String>"],
+["11:12-25","e","Feature"],
+["11:12-25","s","f(;:int,java.lang.String[];:void)"],
+["11:12-25","x","Feature"],
+["11:13-14","e",":int"],
+["11:13-14","x",":int"],
+["11:16-19","e","java.lang.String"],
+["11:16-19","x","java.lang.String"],
+["11:21-24","e","java.lang.String"],
+["11:21-24","x","java.lang.String"]
+],
+"known_differences":[
+["9:8-33","x",["Feature"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."],
+["10:5-9","e",[],["Feature"],3801,"Vlie’s enum initializer lowers an implicit synthetic creation at the constant name; javac has no written expression there or associates the actual creation elsewhere."],
+["10:5-9","s",[],["f(;java.util.List<java.lang.String>[];:void)"],3801,"Vlie’s synthetic constructor call uses a bare written enum constant name, whereas javac has no corresponding written invocation signature at that name."],
+["11:12-25","x",["Feature"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."]
+]
+}

@@ -1,0 +1,10 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"2634e712445e4b13",
+"files":["DuplicateModifier_002.java"],
+"records":[
+["2:35-36","e",":int"],
+["2:35-36","x",":int"]
+]
+}

@@ -1,5 +1,5 @@
 ## Source
-//! verdict: kotlinc 2.5.0 reject h=dde2b1878dd8eef0 UNRESOLVED_REFERENCE@23:19 UNRESOLVED_REFERENCE@29:19 UNRESOLVED_REFERENCE@38:19 UNRESOLVED_REFERENCE@48:19 UNRESOLVED_REFERENCE@58:19 UNRESOLVED_REFERENCE@77:19 UNRESOLVED_REFERENCE@86:19
+//! verdict: kotlinc 2.5.0 reject h=4197b5757f9b0185 UNRESOLVED_REFERENCE@23:19 UNRESOLVED_REFERENCE@29:19 UNRESOLVED_REFERENCE@38:19 UNRESOLVED_REFERENCE@47:19 UNRESOLVED_REFERENCE@55:19 UNRESOLVED_REFERENCE@74:19 UNRESOLVED_REFERENCE@82:19
 //! tests: K06004 pcla-related-variables-wrong-member
 //! varies: builder body constructs
 interface BodySink<T> {
@@ -42,7 +42,6 @@ fun genericAndMember(): Int {
 
 fun callableReference(): Int {
     val result = bodyBuild {
-        put(1)
         val consumer: (Int) -> Unit = this::put
         consumer(2)
     }
@@ -52,9 +51,7 @@ fun callableReference(): Int {
 
 fun delegate(): Int {
     val result = bodyBuild {
-        put(1)
-        val delegated by lazy { get() }
-        put(delegated)
+        val delegated: Int by lazy { get() }
     }
     return result.length
     //     ^^^^^^^^^^^^^ K06004
@@ -81,8 +78,7 @@ fun branchLoopTry(flag: Boolean): Int {
 
 fun explicitReturn(): Int {
     val result = bodyReturn {
-        put(1)
-        return@bodyReturn get()
+        return@bodyReturn 1
     }
     return result.length
     //     ^^^^^^^^^^^^^ K06004
@@ -93,7 +89,7 @@ fun explicitReturn(): Int {
 K06004    KUnresolvedReference                 Unresolved reference 'length'. No callable, member, or name with this identifier is visible here. Check the spelling, add an import, or define it.  23:12..23:25  "result.length"
 K06004    KUnresolvedReference                 Unresolved reference 'length'. No callable, member, or name with this identifier is visible here. Check the spelling, add an import, or define it.  29:12..29:25  "result.length"
 K06004    KUnresolvedReference                 Unresolved reference 'length'. No callable, member, or name with this identifier is visible here. Check the spelling, add an import, or define it.  38:12..38:25  "result.length"
-K06004    KUnresolvedReference                 Unresolved reference 'length'. No callable, member, or name with this identifier is visible here. Check the spelling, add an import, or define it.  48:12..48:25  "result.length"
-K06004    KUnresolvedReference                 Unresolved reference 'length'. No callable, member, or name with this identifier is visible here. Check the spelling, add an import, or define it.  58:12..58:25  "result.length"
-K06004    KUnresolvedReference                 Unresolved reference 'length'. No callable, member, or name with this identifier is visible here. Check the spelling, add an import, or define it.  77:12..77:25  "result.length"
-K06004    KUnresolvedReference                 Unresolved reference 'length'. No callable, member, or name with this identifier is visible here. Check the spelling, add an import, or define it.  86:12..86:25  "result.length"
+K06004    KUnresolvedReference                 Unresolved reference 'length'. No callable, member, or name with this identifier is visible here. Check the spelling, add an import, or define it.  47:12..47:25  "result.length"
+K06004    KUnresolvedReference                 Unresolved reference 'length'. No callable, member, or name with this identifier is visible here. Check the spelling, add an import, or define it.  55:12..55:25  "result.length"
+K06004    KUnresolvedReference                 Unresolved reference 'length'. No callable, member, or name with this identifier is visible here. Check the spelling, add an import, or define it.  74:12..74:25  "result.length"
+K06004    KUnresolvedReference                 Unresolved reference 'length'. No callable, member, or name with this identifier is visible here. Check the spelling, add an import, or define it.  82:12..82:25  "result.length"

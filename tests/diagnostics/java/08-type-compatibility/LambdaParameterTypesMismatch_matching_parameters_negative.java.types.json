@@ -1,0 +1,35 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"bc83217028568366",
+"files":["LambdaParameterTypesMismatch_matching_parameters_negative.java"],
+"records":[
+["9:34-52","e","java.util.function.Consumer<java.lang.Integer>"],
+["9:34-52","s","f(;java.lang.Integer;:void)"],
+["9:34-52","x","java.util.function.Consumer<java.lang.Integer>"],
+["10:38-61","e","java.util.function.Consumer<java.util.List<java.lang.String>>"],
+["10:38-61","s","f(;java.util.List<java.lang.String>;:void)"],
+["10:38-61","x","java.util.function.Consumer<java.util.List<java.lang.String>>"],
+["11:34-48","e","java.util.function.Consumer<java.lang.Integer>"],
+["11:34-48","s","f(;java.lang.Integer;:void)"],
+["11:34-48","x","java.util.function.Consumer<java.lang.Integer>"],
+["11:39-40","d","java.lang.Integer"],
+["12:47-62","e","java.util.function.BiFunction<java.lang.String,java.lang.Integer,java.lang.String>"],
+["12:47-62","s","f(;java.lang.String,java.lang.Integer;java.lang.String)"],
+["12:47-62","x","java.util.function.BiFunction<java.lang.String,java.lang.Integer,java.lang.String>"],
+["12:48-49","d","java.lang.String"],
+["12:51-52","d","java.lang.Integer"],
+["12:57-58","e","java.lang.String"],
+["12:57-62","e","java.lang.String"],
+["12:57-62","x","java.lang.String"],
+["12:61-62","e","java.lang.Integer"],
+["13:41-58","e","java.util.function.Consumer<java.lang.Number>"],
+["13:41-58","s","f(;java.lang.Number;:void)"],
+["13:41-58","x","java.util.function.Consumer<-java.lang.Number>"]
+],
+"known_differences":[
+["9:34-52","e",["java.util.function.Consumer<java.lang.Integer>"],["f(;java.lang.Integer;:void)"],3775,"The Java functional expression publishes a natural function type, an ungrounded wildcard target, or a differently adapted descriptor instead of javac’s ground target attribution."],
+["10:38-61","e",["java.util.function.Consumer<java.util.List<java.lang.String>>"],["f(;java.util.List<java.lang.String>;:void)"],3775,"The Java functional expression publishes a natural function type, an ungrounded wildcard target, or a differently adapted descriptor instead of javac’s ground target attribution."],
+["13:41-58","e",["java.util.function.Consumer<java.lang.Number>"],["f(;java.lang.Number;:void)"],3775,"The Java functional expression publishes a natural function type, an ungrounded wildcard target, or a differently adapted descriptor instead of javac’s ground target attribution."]
+]
+}

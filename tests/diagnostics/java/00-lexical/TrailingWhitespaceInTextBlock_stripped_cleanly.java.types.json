@@ -1,0 +1,14 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"00af52ea2e539fab",
+"files":["TrailingWhitespaceInTextBlock_stripped_cleanly.java"],
+"records":[
+["6:16-9:16","e","java.lang.String"],
+["6:16-9:16","x","java.lang.String"],
+["10:16-12:12","e","java.lang.String"],
+["10:16-12:12","x","java.lang.String"],
+["13:16-15:16","e","java.lang.String"],
+["13:16-15:16","x","java.lang.String"]
+]
+}

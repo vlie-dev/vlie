@@ -1,0 +1,13 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"d47b63f10f6c1ae7",
+"files":["WarningsWithWerror_with_error_negative.java"],
+"records":[
+["9:13-16","e",":error"],
+["9:13-16","x",":int"]
+],
+"known_differences":[
+["9:13-16","e",[":error"],["java.lang.String"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."]
+]
+}

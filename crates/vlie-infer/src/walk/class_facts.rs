@@ -8,33 +8,279 @@
 //! too. The declaring body records those facts by class, and each member's
 //! body starts from them.
 
-use vlie_hir::{ExprId, FunctionLoc, InnerClass, NarrowRoot, NarrowTarget};
-use vlie_types::{InferTy, Type};
+use std::sync::Arc;
 
-use crate::context::InferenceContext;
+use rustc_hash::FxHashSet;
+use vlie_hir::{
+    ExprId, FunctionLoc, InnerClass, InnerMember, InnerStep, NarrowRoot, NarrowTarget, Narrowing,
+    ParameterlessLambda,
+};
+use vlie_types::{InferTy, InferVarFlavour, InferVarId, Type, TypeKind};
+
+use crate::context::{InferenceContext, LivePclaFrame};
 
 use super::drive::Step;
 
 /// Record the facts that hold where the body declares `class`, and what `it`
 /// names there.
 pub(super) fn record<'db>(ctx: &mut InferenceContext<'db>, class: InnerClass) {
-    super::implicit_it::record_at_class(ctx, class);
-    let facts: Vec<_> = ctx
-        .refinements
-        .facts()
-        .filter(|(target, _)| {
-            let Some(local) = target.root_local() else {
-                return true;
-            };
-            // A reassignable receiver cannot preserve a fact about one of
-            // its properties, even if its own type stays the same.
-            matches!(target, NarrowTarget::Local(_))
-                || !super::resolve::closure_reassigns(ctx, local)
-        })
-        .collect();
-    if !facts.is_empty() {
+    ctx.refinements
+        .record_point(vlie_hir::flow::FlowPoint::Class(class));
+    let visible_it = super::implicit_it::record_at_class(ctx, class);
+    let mut facts = ctx.refinements.facts().collect();
+    let mut aliases = ctx.refinements.value_aliases().into_vec();
+    project_it(&mut facts, &mut aliases, visible_it);
+    facts.retain(|(target, _)| {
+        let Some(local) = target.root_local() else {
+            return true;
+        };
+        // A reassignable receiver cannot preserve a fact about one of
+        // its properties, even if its own type stays the same.
+        matches!(target, NarrowTarget::Local(_)) || !super::resolve::closure_reassigns(ctx, local)
+    });
+    if aliases.is_empty() {
+        ctx.class_aliases.remove(&class);
+    } else {
+        ctx.class_aliases.insert(class, aliases.into_boxed_slice());
+    }
+    if facts.is_empty() {
+        ctx.class_facts.remove(&class);
+    } else {
         ctx.class_facts.insert(class, facts.into_boxed_slice());
     }
+    attribute_postponed_members(ctx, class);
+    // The creation's environment is recorded before its constructor runs.
+    // Its in-place initializer then supplies a normal-continuation transfer.
+    if ctx.stage == crate::InferenceStage::Types {
+        return;
+    }
+    if let Some(flow) = ctx.captured_mutable_locals.initializer_flow(class) {
+        let owner = ctx.func;
+        let project = |target: &NarrowTarget<'db>| {
+            target.map_root(|root| match root {
+                NarrowRoot::Captured {
+                    owner: captured,
+                    binding,
+                } if *captured == owner => Some(NarrowRoot::Local(*binding)),
+                kept => Some(kept.clone()),
+            })
+        };
+        for target in &flow.cleared {
+            if let Some(target) = project(target) {
+                ctx.refinements.clear_target(&target);
+            }
+        }
+        for (place, representative) in &flow.aliases {
+            if let (Some(place), Some(representative)) = (project(place), project(representative)) {
+                ctx.refinements.alias(&place, &representative);
+            }
+        }
+        for (target, fact) in &flow.facts {
+            if let Some(target) = project(target) {
+                ctx.refinements.narrow_target(&target, fact.clone());
+            }
+        }
+    }
+}
+
+/// Attribute a class declared inside an open builder body while its lexical
+/// receiver and captured locals still carry the enclosing variables.
+/// The private child walk shares the pending constraints but does not
+/// publish an inference result or its diagnostics. Its ordinary inference
+/// query subsequently sees the parent's completed types.
+fn attribute_postponed_members<'db>(ctx: &mut InferenceContext<'db>, class: InnerClass) {
+    if super::flow::is_java(ctx) {
+        return;
+    }
+    let frame = live_frame(ctx, class);
+    let captured = std::cell::RefCell::new(FxHashSet::default());
+    let collect = |ty: Type<'db>| {
+        let ty = ctx.pcla.substitute_fixed(ctx.db, ty);
+        super::call::replace_infer_vars(ctx.db, ty, &|id, occurrence| {
+            if matches!(
+                occurrence.kind(ctx.db),
+                TypeKind::InferVar {
+                    flavour: InferVarFlavour::BuilderReceiver,
+                    ..
+                }
+            ) {
+                // The visitor may visit the same variable through several
+                // lexical values.
+                captured.borrow_mut().insert(id);
+            }
+            occurrence
+        });
+    };
+    for frame in std::iter::once(&frame).chain(ctx.live_pcla_ancestors.values().map(Arc::as_ref)) {
+        for &ty in frame.bindings.values() {
+            collect(ty);
+        }
+        for receiver in frame.receivers.values() {
+            collect(receiver.ty);
+        }
+        if let Some(params) = &frame.implicit_params {
+            if let vlie_hir::ImplicitParam::Typed(ty) = params.read {
+                collect(ty);
+            }
+            for candidate in &params.calls {
+                if let vlie_hir::CapturedIt::Parameter {
+                    param: vlie_hir::ImplicitParam::Typed(ty),
+                    ..
+                } = candidate
+                {
+                    collect(*ty);
+                }
+            }
+        }
+    }
+    let captured = captured.into_inner();
+    if captured.is_empty() {
+        return;
+    }
+    let captured: Vec<InferVarId> = captured.into_iter().collect();
+    let hir = Arc::clone(&ctx.bwsm);
+    let (bodies, methods, declaration) = match class {
+        InnerClass::Local(index) => {
+            let Some(info) = hir.body.local_classes.get(index as usize) else {
+                return;
+            };
+            (
+                &info.bodies,
+                &info.methods,
+                info.declaration_site.range_in_body(),
+            )
+        }
+        InnerClass::Anonymous(index) => {
+            let Some(info) = hir.body.anonymous_classes.get(index as usize) else {
+                return;
+            };
+            let Some(site) = &info.declaration_site else {
+                return;
+            };
+            (&info.bodies, &info.methods, site.range_in_body())
+        }
+    };
+    let mut members: Vec<_> = bodies.sites_at(methods, 0.into()).collect();
+    members.sort_by_key(|(_, range)| range.start());
+    let mut seen = FxHashSet::default();
+    let frame = Arc::new(frame);
+    for (member, _) in members {
+        ctx.db.unwind_if_revision_cancelled();
+        if member == InnerMember::Annotations || !seen.insert(member) {
+            continue;
+        }
+        let func = ctx.func.child(ctx.db, InnerStep { class, member });
+        let body = vlie_hir::function_body(ctx.db, func);
+        if body.body.body_expr.is_none() {
+            continue;
+        }
+        let mut child = InferenceContext::new(ctx.db, func, body, Arc::clone(&ctx.file_import_map));
+        child.live_pcla_ancestors = ctx.live_pcla_ancestors.clone();
+        child
+            .live_pcla_ancestors
+            .insert(ctx.func, Arc::clone(&frame));
+        child.pcla = ctx.pcla.fork_body(func, child.bwsm.body.exprs.len());
+        super::entry::walk_body(&mut child);
+        for (id, ty) in ctx
+            .pcla
+            .merge_body(ctx.db, child.pcla, &captured, declaration)
+        {
+            super::pcla::fix_implicit_receivers(ctx, id, ty);
+        }
+    }
+}
+
+/// Owned facts used only by the live child pass, with existing fixed
+/// substitutions applied and remaining open variables preserved.
+fn live_frame<'db>(ctx: &mut InferenceContext<'db>, class: InnerClass) -> LivePclaFrame<'db> {
+    let bindings = ctx
+        .binding_types
+        .iter()
+        .map(|(&binding, ty)| {
+            let ty = ctx.table.resolve_completely(ty.clone(), None, ctx.db);
+            (binding, ctx.pcla.substitute_fixed(ctx.db, ty))
+        })
+        .collect();
+    let receivers = ctx
+        .lambda_receiver_scopes
+        .iter()
+        .map(|(&scope, literal)| {
+            let ty = ctx.pcla.substitute_fixed(ctx.db, literal.ty);
+            let label = match ctx.bwsm.body.exprs[literal.lambda] {
+                vlie_hir::Expr::Lambda {
+                    label: Some(written),
+                    ..
+                } => Some(ctx.bwsm.body.labels[written].name.clone()),
+                _ => ctx.implicit_lambda_labels.get(&literal.lambda).cloned(),
+            };
+            (scope, vlie_hir::LambdaReceiverEntry { ty, label })
+        })
+        .collect();
+    LivePclaFrame {
+        bindings,
+        receivers,
+        class,
+        facts: ctx.class_facts.get(&class).cloned().unwrap_or_default(),
+        aliases: ctx.class_aliases.get(&class).cloned().unwrap_or_default(),
+        implicit_params: ctx.class_implicit_params.get(&class).cloned(),
+    }
+}
+
+/// Project a lambda's implicit parameter onto the `it` visible inside the
+/// new class. Its expression indices belong to the declaring body, so the
+/// visible parameter becomes `Enclosing`. An outer, shadowed parameter
+/// has no name in the member body; its surviving copies still hold one
+/// value and can keep the facts under their oldest copy.
+fn project_it<'db>(
+    facts: &mut Vec<(NarrowTarget<'db>, Narrowing<'db>)>,
+    aliases: &mut Vec<(NarrowTarget<'db>, NarrowTarget<'db>)>,
+    visible: Option<ParameterlessLambda<'db>>,
+) {
+    let parameter = |target: &NarrowTarget<'db>| match target {
+        NarrowTarget::ImplicitIt(it) => Some(*it),
+        NarrowTarget::Qualified { root, .. } => match root.as_ref() {
+            NarrowRoot::ImplicitIt(it) => Some(*it),
+            _ => None,
+        },
+        _ => None,
+    };
+    let mut hidden: Vec<(NarrowTarget<'db>, NarrowTarget<'db>)> = Vec::new();
+    let mut ordered: Vec<_> = aliases.iter().collect();
+    ordered.sort_by_key(|(_, representative)| representative.path_len());
+    for (copy, representative) in ordered {
+        if parameter(representative).is_some_and(|it| Some(it) != visible)
+            && parameter(copy).is_none()
+            && !hidden.iter().any(|(old, _)| representative.is_within(old))
+        {
+            hidden.push((representative.clone(), copy.clone()));
+        }
+    }
+    let map = |target: &NarrowTarget<'db>| match parameter(target) {
+        None => Some(target.clone()),
+        Some(it) if Some(it) == visible => {
+            target.map_root(|_| Some(NarrowRoot::ImplicitIt(ParameterlessLambda::Enclosing)))
+        }
+        Some(_) => hidden
+            .iter()
+            .filter(|(old, _)| target.is_within(old))
+            .max_by_key(|(old, _)| old.path_len())
+            .and_then(|(old, new)| target.replace_prefix(old, new.clone())),
+    };
+    facts.retain_mut(|(target, _)| {
+        let Some(mapped) = map(target) else {
+            return false;
+        };
+        *target = mapped;
+        true
+    });
+    aliases.retain_mut(|(place, representative)| {
+        let (Some(new_place), Some(new_representative)) = (map(place), map(representative)) else {
+            return false;
+        };
+        *place = new_place;
+        *representative = new_representative;
+        place != representative
+    });
 }
 
 /// Start the body under inference from the facts recorded for the classes
@@ -44,6 +290,23 @@ pub(super) fn assume<'db>(ctx: &mut InferenceContext<'db>) {
     let mut facts = Vec::new();
     let mut inner = ctx.func;
     while let Some(site) = vlie_resolve::capture_site(ctx.db, inner) {
+        if let Some(frame) = ctx.live_pcla_ancestors.get(&site.owner) {
+            if frame.class == site.class {
+                if inner == ctx.func
+                    && let Some(params) = &frame.implicit_params
+                {
+                    ctx.enclosing_it = params.read;
+                    ctx.enclosing_it_calls = params.calls.clone();
+                }
+                let visible = (inner == ctx.func).then_some(ParameterlessLambda::Enclosing);
+                let mut class_facts = frame.facts.to_vec();
+                let mut aliases = frame.aliases.to_vec();
+                project_it(&mut class_facts, &mut aliases, visible);
+                facts.push((site.owner, class_facts, aliases));
+            }
+            inner = site.owner;
+            continue;
+        }
         let declaring = ctx.enclosing_inference(site.owner);
         ctx.enclosing_has_captures |= declaring.has_capture_candidates();
         if ctx.stage != crate::InferenceStage::Types && declaring.has_capture_candidates() {
@@ -60,27 +323,37 @@ pub(super) fn assume<'db>(ctx: &mut InferenceContext<'db>) {
             ctx.enclosing_it = params.read;
             ctx.enclosing_it_calls = params.calls.clone();
         }
-        facts.push((site.owner, declaring.class_facts(site.class).to_vec()));
+        let visible = (inner == ctx.func).then_some(ParameterlessLambda::Enclosing);
+        let mut class_facts = declaring.class_facts(site.class).to_vec();
+        let mut aliases = declaring.class_aliases(site.class).to_vec();
+        project_it(&mut class_facts, &mut aliases, visible);
+        facts.push((site.owner, class_facts, aliases));
         inner = site.owner;
     }
-    for (owner, facts) in facts.into_iter().rev() {
-        for (target, fact) in facts {
-            // A property read through a place is about the same place here.
-            let target = target.map_root(|root| match root {
+    for (owner, facts, aliases) in facts.into_iter().rev() {
+        let captured = |target: &NarrowTarget<'db>| {
+            target.map_root(|root| match root {
                 NarrowRoot::Local(binding) => Some(NarrowRoot::Captured {
                     owner,
                     binding: *binding,
                 }),
-                // `enclosing_it` is narrowed already.
-                NarrowRoot::ImplicitIt(_) => None,
                 kept => Some(kept.clone()),
-            });
-            let Some(target) = target else {
-                continue;
-            };
-            ctx.refinements.narrow_target(target, fact);
+            })
+        };
+        for (place, representative) in aliases {
+            if let (Some(place), Some(representative)) =
+                (captured(&place), captured(&representative))
+            {
+                ctx.refinements.alias(&place, &representative);
+            }
+        }
+        for (target, fact) in facts {
+            if let Some(target) = captured(&target) {
+                ctx.refinements.narrow_target(&target, fact);
+            }
         }
     }
+    ctx.remember_initializer_entry();
 }
 
 /// The type the local `binding` of `owner` has before any smart cast.
@@ -89,6 +362,9 @@ pub(super) fn captured_declared_type<'db>(
     owner: FunctionLoc<'db>,
     binding: vlie_hir::BindingId<'db>,
 ) -> Option<Type<'db>> {
+    if let Some(frame) = ctx.live_pcla_ancestors.get(&owner) {
+        return frame.bindings.get(&binding).copied();
+    }
     ctx.enclosing_inference(owner)
         .binding_types
         .get(binding)
@@ -159,3 +435,6 @@ pub(super) fn schedule_statements<'db>(
         stack.push(Step::DeclareClass(class));
     }
 }
+
+#[cfg(test)]
+mod tests;

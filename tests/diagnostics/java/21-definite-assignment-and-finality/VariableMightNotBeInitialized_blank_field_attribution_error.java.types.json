@@ -1,0 +1,14 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"ae4dab23bc437f7d",
+"files":["VariableMightNotBeInitialized_blank_field_attribution_error.java"],
+"records":[
+["6:16-19","e","T.E"],
+["6:17-18","e","T.E"],
+["7:18-20","e","T.E"]
+],
+"known_differences":[
+["4:14-15","e",[],["T.E"],3801,"Vlie’s enum initializer lowers an implicit synthetic creation at the constant name; javac has no written expression there or associates the actual creation elsewhere."]
+]
+}

@@ -1,0 +1,10 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"1064b6e16d427c4d",
+"files":["UnresolvedReference_unresolved_bare_name.kt"],
+"records":[
+["4:16-28","e",":error"],
+["4:16-28","x","kotlin.Int!"]
+]
+}

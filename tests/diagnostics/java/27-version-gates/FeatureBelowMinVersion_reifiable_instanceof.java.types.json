@@ -1,0 +1,16 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"cb092aea9b9d817e",
+"files":["FeatureBelowMinVersion_reifiable_instanceof.java"],
+"records":[
+["7:23-33","e","java.lang.String"],
+["7:23-33","x","java.lang.String"],
+["10:23-28","e","java.util.List"],
+["10:23-52","e",":boolean"],
+["10:23-52","x",":boolean"]
+],
+"known_differences":[
+["7:23-33","x",["java.lang.String"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."]
+]
+}

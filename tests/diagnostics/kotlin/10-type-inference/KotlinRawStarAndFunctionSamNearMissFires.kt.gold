@@ -1,5 +1,5 @@
 ## Source
-//! verdict: kotlinc 2.5.0 reject h=79708f4e17a9bcbc INITIALIZER_TYPE_MISMATCH@16:54 CANNOT_INFER_PARAMETER_TYPE@24:5 ARGUMENT_TYPE_MISMATCH@24:14 CANNOT_INFER_PARAMETER_TYPE@30:15 UNRESOLVED_REFERENCE@30:35 CANNOT_INFER_PARAMETER_TYPE@31:15 UNRESOLVED_REFERENCE@31:36 TYPE_INFERENCE_ONLY_INPUT_TYPES_ERROR@41:5 OVERLOAD_RESOLUTION_AMBIGUITY@53:5
+//! verdict: kotlinc 2.5.0 reject h=783c05ab8f1fc1f2 INITIALIZER_TYPE_MISMATCH@16:54 CANNOT_INFER_PARAMETER_TYPE@24:5 ARGUMENT_TYPE_MISMATCH@24:14 CANNOT_INFER_PARAMETER_TYPE@30:15 UNRESOLVED_REFERENCE@30:35 CANNOT_INFER_PARAMETER_TYPE@31:15 UNRESOLVED_REFERENCE@31:36 TYPE_INFERENCE_ONLY_INPUT_TYPES_ERROR@41:5 OVERLOAD_RESOLUTION_AMBIGUITY@53:5
 // ===== file: JavaRawSelection.java =====
 import java.util.List;
 public class JavaRawSelection<T> {
@@ -28,7 +28,7 @@ fun checkWrongArityKFunction(f: KFunction1<Int, String>) {
 // Near-miss for #3087: star-projected List<*> gives `Any?` element, not `String`.
 fun checkStarElementIsAnyNullable(value: Any?) {
     if (value is List<*>) {
-        value.mapNotNull { e -> e.length } //~ K12004
+        value.mapNotNull { e -> e.length } //~ K06004
         value.mapNotNull { e -> e?.substring(0) } //~ K06004
     }
 }
@@ -58,7 +58,7 @@ fun checkUserLowPriorityStaysAmbiguous(b: Both) {
   (count: 6)
 K08001    KTypeMismatch                        Initializer type mismatch: expected 'MutableList<JavaRawSelection<String>>', actual 'List<JavaRawSelection!>'. Convert the value, or change the declared type.  16:56..16:84  "JavaRawSelection.rawList()!!"
 K10004    KIncompatibleInferenceBounds         Cannot infer a consistent type: the inference variable has incompatible bounds. Provide explicit type arguments to resolve the constraints.  24:5..24:16   "takeZero(f)"
-K12004    KUnsafeCall                          Only safe (?.) or non-null asserted (!!) calls are allowed on a receiver of nullable type 'Any?'. Use '?.', assert non-null with '!!', or guard with a null check.  30:33..30:34  "e"
+K06004    KUnresolvedReference                 Unresolved reference 'length'. No callable, member, or name with this identifier is visible here. Check the spelling, add an import, or define it.  30:33..30:41  "e.length"
 K06004    KUnresolvedReference                 Unresolved reference 'substring'. No callable, member, or name with this identifier is visible here. Check the spelling, add an import, or define it.  31:33..31:48  "e?.substring(0)"
 K10004    KIncompatibleInferenceBounds         Cannot infer a consistent type: the inference variable has incompatible bounds. Provide explicit type arguments to resolve the constraints.  41:5..41:18   "samePet(c, d)"
 K06008    KOverloadResolutionAmbiguity         'pickFakeLow' is ambiguous: more than one candidate fits equally well. Qualify or import the name, or add an explicit type or cast, to select one.  53:5..53:19   "pickFakeLow(b)"

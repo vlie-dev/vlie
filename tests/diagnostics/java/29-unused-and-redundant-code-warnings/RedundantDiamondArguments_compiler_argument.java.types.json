@@ -1,0 +1,15 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"2d892b9c2bda936d",
+"files":["RedundantDiamondArguments_compiler_argument.java"],
+"records":[
+["5:29-48","e","Lists<java.lang.String>"],
+["5:29-48","t","t(java.lang.String)"],
+["5:29-48","s","f(;;:void)"],
+["5:29-48","x","Lists<java.lang.String>"]
+],
+"known_differences":[
+["5:29-48","s",["f(;;:void)"],[],3773,"The selected constructor signature is not published at the same written invocation site; default, delegated, qualified and anonymous constructors use special selection paths."]
+]
+}

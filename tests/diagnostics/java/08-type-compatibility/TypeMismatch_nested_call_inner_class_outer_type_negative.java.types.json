@@ -1,0 +1,24 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"f36f3d42fb5ba3ee",
+"files":["TypeMismatch_nested_call_inner_class_outer_type_negative.java"],
+"records":[
+["4:64-65","e","O.I{O<'T>}"],
+["4:64-65","x","O.I{O<'T>}"],
+["4:96-106","e","O.I{O<java.lang.String>}"],
+["4:96-106","t","t('T)"],
+["4:96-106","s","f(;O.I{O<java.lang.String>};O.I{O<java.lang.String>})"],
+["4:96-106","x","O.I{O<java.lang.String>}"],
+["4:98-105","e","O.I{O<java.lang.String>}"],
+["4:98-105","t","t('T)"],
+["4:98-105","s","f(;O.I{O<java.lang.String>};O.I{O<java.lang.String>})"],
+["4:98-105","x","O.I{O<java.lang.String>}"],
+["4:100-104","e",":bottom?"],
+["4:100-104","x","O.I{O<java.lang.String>}"]
+],
+"known_differences":[
+["4:96-106","t",["t('T)"],["t(java.lang.String)"],3777,"Capture conversion, wildcard projection or generic substitution leaves a different attributed structural type or retained solved type-argument vector."],
+["4:98-105","t",["t('T)"],["t(java.lang.String)"],3777,"Capture conversion, wildcard projection or generic substitution leaves a different attributed structural type or retained solved type-argument vector."]
+]
+}

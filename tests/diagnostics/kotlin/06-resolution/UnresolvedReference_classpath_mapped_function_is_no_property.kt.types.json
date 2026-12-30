@@ -1,0 +1,16 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"d50663ee81fe4d1a",
+"files":["UnresolvedReference_classpath_mapped_function_is_no_property.kt"],
+"records":[
+["6:5-6","d","kotlin.Unit!"],
+["6:40-9:2","e","kotlin.Unit!"],
+["7:21-23","e","java.util.ArrayList<kotlin.String!>!"],
+["7:21-31","e","kotlin.Boolean!"],
+["7:21-31","x","kotlin.String!"]
+],
+"known_differences":[
+["7:21-31","e",["kotlin.Boolean!"],[":error"],3790,"The erroneous or partially resolved value has a different recovery observation; preserve real value attribution and distinguish it from non-value qualifiers."]
+]
+}

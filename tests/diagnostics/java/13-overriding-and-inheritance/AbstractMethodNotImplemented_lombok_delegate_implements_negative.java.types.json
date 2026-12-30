@@ -1,0 +1,29 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"1249d1217eb67c06",
+"files":["lombok/experimental/Delegate.java","p/F.java"],
+"records":[
+[0,"2:57-59","e","java.lang.Class<*>[]"],
+[0,"2:57-59","x","java.lang.Class<*>[]"],
+[0,"2:91-93","e","java.lang.Class<*>[]"],
+[0,"2:91-93","x","java.lang.Class<*>[]"],
+[1,"12:39-56","e","java.util.ArrayList<java.lang.String>"],
+[1,"12:39-56","t","t(java.lang.String)"],
+[1,"12:39-56","s","f(;;:void)"],
+[1,"12:39-56","x","java.util.List<java.lang.String>"],
+[1,"20:23-34","e","java.lang.Class<p.Sizes>"],
+[1,"20:23-34","x","java.lang.Class<*>"],
+[1,"21:39-56","e","java.util.ArrayList<java.lang.String>"],
+[1,"21:39-56","t","t(java.lang.String)"],
+[1,"21:39-56","s","f(;;:void)"],
+[1,"21:39-56","x","java.util.List<java.lang.String>"]
+],
+"known_differences":[
+[0,"2:57-59","e",["java.lang.Class<*>[]"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
+[0,"2:57-59","x",["java.lang.Class<*>[]"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
+[0,"2:91-93","e",["java.lang.Class<*>[]"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
+[0,"2:91-93","x",["java.lang.Class<*>[]"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
+[1,"20:23-34","x",["java.lang.Class<*>"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."]
+]
+}

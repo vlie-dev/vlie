@@ -1,0 +1,25 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"d9082deabb17c03e",
+"files":["MutablePropertySmartcastImpossible_qualified_leaf.kt"],
+"records":[
+["6:20-10:2","e",":bottom"],
+["7:5-45","e","kotlin.Unit!"],
+["7:9-10","e","Box!"],
+["7:9-15","e","kotlin.String?"],
+["7:9-23","e","kotlin.Boolean!"],
+["7:19-23","e",":bottom?"],
+["7:25-45","e",":bottom"],
+["7:32-33","e","Box!"],
+["7:32-38","e","kotlin.String?"],
+["7:32-45","e","kotlin.Int!"],
+["7:32-45","x","kotlin.Int!"],
+["9:5-13","e",":bottom"],
+["9:12-13","e","kotlin.Int!"],
+["9:12-13","x","kotlin.Int!"]
+],
+"known_differences":[
+["7:32-38","e",["kotlin.String?"],["kotlin.String!"],3793,"The otherwise matching type has a different effective nullability at this attributed value; retain final stable flow refinement or declared fallback."]
+]
+}

@@ -786,17 +786,23 @@ pub(super) fn local_extension<'db>(
     ctx: &InferenceContext<'db>,
     binding: vlie_hir::BindingId<'db>,
     call: &ReceiverCall<'_, 'db>,
+    actual: Option<Type<'db>>,
 ) -> Option<super::candidate::Candidate<'db>> {
     let Some(InferTy::Resolved(ty)) = ctx.binding_types.get(&binding) else {
         return None;
     };
     match ty.kind(ctx.db) {
         TypeKind::Function {
-            receiver: Some(_),
+            receiver: Some(formal),
             params,
             ret,
             ..
-        } => local_candidate(ctx, binding, params, *ret, call),
+        } => {
+            let mut selected = local_candidate(ctx, binding, params, *ret, call)?;
+            selected.extended = Some(*formal);
+            selected.called_on = actual;
+            Some(selected)
+        }
         _ => None,
     }
 }
@@ -808,13 +814,17 @@ pub(super) fn type_value_call<'db>(
     call: &ReceiverCall<'_, 'db>,
     function: &super::candidate::Candidate<'db>,
 ) -> InferTy<'db> {
-    super::unstable_smartcast::settle_arguments(
+    let arg_tys = super::unstable_smartcast::settle_arguments(
         ctx,
         call.expr_id,
         function,
         call.args,
         call.arg_tys,
     );
+    if !super::flow::is_java(ctx) {
+        record_builder_bounds(ctx, call.expr_id, function, &arg_tys, call.args);
+    }
+    let result = function.result.read(ctx);
     if ctx.record_lowering_facts {
         let vararg_elem = candidate_vararg_element(ctx, function);
         record_kotlin_argument_facts(
@@ -825,8 +835,53 @@ pub(super) fn type_value_call<'db>(
             &function.params,
             vararg_elem,
         );
+        // A function value has a selected invoke signature even though
+        // there is no declared member in Vlie's call-resolution table.
+        // Its extension receiver is a parameter of FunctionN.invoke;
+        // a real local extension function keeps its receiver separate.
+        let local = is_local_function_declaration(ctx, &function.name);
+        let function_type = function
+            .called_on
+            .filter(|ty| matches!(ty.kind(ctx.db), TypeKind::Function { .. }))
+            .or_else(|| match declared_value_callee_type(ctx, &function.name) {
+                Some(InferTy::Resolved(ty)) => Some(ty),
+                _ => None,
+            });
+        let suspend = function_type
+            .is_some_and(|ty| matches!(ty.kind(ctx.db), TypeKind::Function { suspend: true, .. }));
+        let (receiver, params) = if local {
+            // Argument mapping can drop defaulted parameters or expand a
+            // vararg. The local declaration still owns the full signature.
+            match function_type.map(|ty| ty.kind(ctx.db)) {
+                Some(TypeKind::Function {
+                    receiver, params, ..
+                }) => (*receiver, params.to_vec()),
+                _ => (function.extended, function.params.clone()),
+            }
+        } else {
+            (
+                None,
+                function
+                    .extended
+                    .iter()
+                    .chain(&function.params)
+                    .copied()
+                    .collect(),
+            )
+        };
+        let signature = Type::new(
+            ctx.db,
+            TypeKind::Function {
+                receiver,
+                params: params.into_boxed_slice(),
+                ret: result,
+                suspend,
+            },
+            Nullability::Unknown,
+        );
+        ctx.intrinsic_signatures.insert(call.expr_id, signature);
     }
-    InferTy::Resolved(function.result.read(ctx))
+    InferTy::Resolved(result)
 }
 
 /// The function literal of the local function `binding` names.
@@ -923,8 +978,32 @@ pub(super) fn value_in_scope<'db>(
     expr_id: ExprId<'db>,
     name: &str,
 ) -> Option<InferTy<'db>> {
-    let callee = value_name_in_scope(ctx, expr_id, name)?;
-    called_value_type(ctx, expr_id, &callee)
+    let meaning = value_name_in_scope(ctx, expr_id, name);
+    if let Some(callee) = &meaning
+        && !matches!(callee, ResolvedName::Extension { .. })
+        && let Some(value) = called_value_type(ctx, expr_id, callee)
+    {
+        return Some(value);
+    }
+    // A generic extension property is instantiated through the implicit
+    // receiver before its value's invoke can supply callback targets. Reading
+    // the member directly would leave its own type parameters unbound.
+    let receivers = super::receivers::implicit_receivers(ctx, expr_id);
+    super::invoke::competing_extension_property(
+        ctx,
+        expr_id,
+        name,
+        receivers,
+        &[],
+        false,
+        &|value, _| super::invoke::applicable_so_far(ctx, expr_id, value),
+    )
+    .map(|property| InferTy::Resolved(property.ty))
+    .or_else(|| {
+        meaning
+            .as_ref()
+            .and_then(|callee| called_value_type(ctx, expr_id, callee))
+    })
 }
 
 /// The nearest declaration of a callable value, retaining its binding.
@@ -1411,6 +1490,7 @@ pub(super) fn begin_call<'db>(ctx: &mut InferenceContext<'db>, expr_id: ExprId<'
     if ctx.record_lowering_facts {
         ctx.in_progress.invocations.remove(&expr_id);
         ctx.kotlin_invocations.remove(&expr_id);
+        ctx.intrinsic_signatures.remove(&expr_id);
         ctx.call_arg_targets.remove(&expr_id);
         ctx.in_progress.method_type_args.remove(&expr_id);
     }
@@ -1434,7 +1514,23 @@ pub(super) fn infer_call_combine<'db>(
         ctx.in_progress.constructor_resolutions.remove(&expr_id);
         ctx.in_progress.path_resolutions.remove(expr_id);
     }
+    if let Some(receiver) = receiver {
+        super::pcla::semi_fix_receiver(ctx, receiver);
+    }
+    let stub_receiver = receiver
+        .filter(|_| !is_synthetic_iterator_call(ctx, expr_id, method_name, args))
+        .and_then(|r| super::pcla::unfixed_explicit_receiver(ctx, r));
     let mut ty = infer_call(ctx, expr_id, receiver, method_name, args, type_args);
+    if let Some(range) = stub_receiver
+        && (ctx
+            .in_progress
+            .call_resolutions
+            .get(expr_id)
+            .is_some_and(Option::is_some)
+            || ctx.in_progress.path_resolutions.get(expr_id).is_some())
+    {
+        super::pcla::report_stub_receiver(ctx, range);
+    }
     if !super::flow::is_java(ctx) {
         ty = super::dataframe::refine_result(ctx, expr_id, receiver, args, ty);
         // A callback passed to a call may run even without a calls-in-place
@@ -3631,23 +3727,30 @@ fn infer_call_at<'db>(
     }
     // K12004/K12008: when a Kotlin receiver call has a nullable receiver
     // outside `?.` and no applicable nullable-receiver extension answered it,
-    // report the unsafe receiver call before falling back to unsafe-member or
-    // inapplicable-extension recovery.
-    if pass == Pass::Final
-        && unsafe_nullable_receiver
-        && (!takes_call || candidates.is_empty())
-        && let (Some(r), Some(rt)) = (receiver, receiver_ty.as_ref())
-    {
+    // report the unsafe receiver only for a known callable. An absent name
+    // on a nullable receiver does not establish an unsafe invocation.
+    let report_nullable_receiver = |ctx: &mut InferenceContext<'db>, rt: &InferTy<'db>| {
+        let Some(r) = receiver else { return };
         if is_synthetic_iterator_call(ctx, expr_id, method_name, args) {
             super::flow::check_iterator_on_nullable(ctx, r, rt);
         } else if is_synthetic_componentn_call(ctx, expr_id, method_name, args) {
             super::flow::check_component_on_nullable(ctx, r, rt);
         } else if is_infix_call_expr(ctx, expr_id) {
             super::flow::report_unsafe_infix_call(ctx, r, rt);
+        } else if method_name == ConventionName::Invoke.as_str()
+            && ctx.bwsm.source_map.member_name_in_body(&expr_id).is_none()
+            && let InferTy::Resolved(callee) = rt
+            && matches!(callee.kind(ctx.db), TypeKind::Function { .. })
+            && !callee.has_error(ctx.db)
+            && !callee.has_solver_state(ctx.db)
+        {
+            // An expression used directly as a callee, such as a function
+            // result `f()()`, invokes the selected function value implicitly.
+            super::invoke::report_nullable_function(ctx, call, *callee);
         } else {
             super::flow::report_unsafe_call(ctx, expr_id, r, rt);
         }
-    }
+    };
     if kotlin_caller && let Some(actual) = actual {
         if pass == Pass::Final
             && !takes_call
@@ -3676,6 +3779,17 @@ fn infer_call_at<'db>(
             record_value_callee(ctx, expr_id, name);
             return Some(result);
         }
+    }
+    // Lexical receiver-function recovery diagnoses its selected receiver.
+    let nullable_recovery =
+        pass == Pass::Final && unsafe_nullable_receiver && (!takes_call || candidates.is_empty());
+    let reported_nullable = nullable_recovery
+        && (!candidates.is_empty()
+            || builtin_invoke_fallback.is_some()
+            || is_synthetic_iterator_call(ctx, expr_id, method_name, args)
+            || is_synthetic_componentn_call(ctx, expr_id, method_name, args));
+    if reported_nullable && let Some(rt) = receiver_ty.as_ref() {
+        report_nullable_receiver(ctx, rt);
     }
     // The function literals around the class this body belongs to give their
     // receivers' members where no nearer declaration has the name.
@@ -3799,7 +3913,7 @@ fn infer_call_at<'db>(
     // accepts the arguments.
     let extension_in_scope = (!unsafe_nullable_receiver || takes_call)
         && candidates.iter().any(|c| match c {
-            ResolvedName::Local(binding) => local_extension(ctx, *binding, call).is_some(),
+            ResolvedName::Local(binding) => local_extension(ctx, *binding, call, None).is_some(),
             ResolvedName::Captured { .. } => {
                 super::bare_call::candidate(ctx, expr_id, &Reached::declared(c.clone()))
                     .is_some_and(|candidate| {
@@ -3901,8 +4015,27 @@ fn infer_call_at<'db>(
             )
         }
     {
+        if nullable_recovery && !reported_nullable {
+            report_nullable_receiver(ctx, recv);
+        }
         maybe_emit_platform_coercion(ctx, expr_id, recv);
         return Some(finish_receiver_call(ctx, call, site, result));
+    }
+
+    if nullable_recovery
+        && !extension_in_scope
+        && let Some(InferTy::Resolved(recv_type)) = receiver_ty
+        && let Some(result) = super::invoke::member_property_call(
+            ctx,
+            call,
+            crate::kotlin_view::non_null(ctx.db, ctx.view, recv_type),
+            CalledOn::Written,
+        )
+    {
+        if !reported_nullable {
+            report_nullable_receiver(ctx, &InferTy::Resolved(recv_type));
+        }
+        return Some(result);
     }
 
     // A member that only the Java class of a mapped Kotlin type declares.
@@ -3918,6 +4051,12 @@ fn infer_call_at<'db>(
                 && !super::mapped_members::takes_shape(ctx, own, &candidates, expr_id, args)
                 && let Some(result) = lookup_receiver_method(ctx, call, java)
             {
+                if nullable_recovery
+                    && !reported_nullable
+                    && let Some(rt) = receiver_ty.as_ref()
+                {
+                    report_nullable_receiver(ctx, rt);
+                }
                 return Some(finish_receiver_call(ctx, call, java, result));
             }
         }
@@ -5818,7 +5957,11 @@ pub(super) fn infer_constructor_call<'db>(
                 _ => {}
             }
         }
-        if let Some(generic) = generic_class_type(ctx, call, tid, constructor) {
+        let generic = generic_class_type(ctx, call, tid, constructor);
+        if !super::flow::is_java(ctx) {
+            record_builder_bounds(ctx, expr_id, constructor, call.arg_tys, call.args);
+        }
+        if let Some(generic) = generic {
             return generic;
         }
         if !super::flow::is_java(ctx) {
@@ -6071,6 +6214,7 @@ fn resolve_generic_method<'db>(
     // What the call's diagnosis, when it ran first, found of its selection.
     applicability: super::overload::Applicability,
 ) -> Option<InferTy<'db>> {
+    ctx.postponed_branch_results.remove(&expr_id);
     let own = candidate.type_params.as_ref()?;
     let tp_owner = own.owner;
     let param_types: Vec<Type<'db>> = candidate.params.clone();
@@ -6084,7 +6228,12 @@ fn resolve_generic_method<'db>(
     // Written at the call, so resolved against the caller's imports. A count
     // that does not match the method's type parameters is an arity mismatch,
     // diagnosed elsewhere, and falls through to ordinary inference.
-    if call_type_args.len() == own.names.len() {
+    if call_type_args.len() == own.names.len()
+        && (super::flow::is_java(ctx)
+            || !call_type_args
+                .iter()
+                .any(super::overload::inferred_type_witness))
+    {
         // Resolved through the scope the witness was written in, not the import
         // map alone (JLS §6.5.5.1): a member type of the enclosing class is
         // invisible to imports, and one of the enclosing *method's* own type
@@ -6209,6 +6358,12 @@ fn resolve_generic_method<'db>(
         {
             let fit = super::callable_ref::check_against_target(ctx, arg, formal);
             *actual = fit.constraint_type(ctx, arg, formal, *actual);
+            if let Some(adapted) =
+                super::integer_literal::contextual_lambda_type(ctx, arg, formal, *actual)
+                && super::kotlin_call::has_lambda_return_resolution(ctx, &candidate.name)
+            {
+                *actual = adapted;
+            }
         }
     }
     type_literals_by_references(ctx, &param_types, args, arg_tys, &mut arg_concrete);
@@ -6287,11 +6442,41 @@ fn resolve_generic_method<'db>(
     // this frame. The fallback return inference variable can leave the frame
     // unresolved. K10003 is checked only when there is no frame or when
     // nested completion supplies the necessary information.
-    let has_expected_context = ctx.current_expected().is_some();
-    let target = ctx
-        .current_expected()
-        .cloned()
-        .map(|e| ctx.table.resolve_completely(e, None, ctx.db));
+    let delegate_target = super::delegate::return_constraint(ctx, expr_id, ret_ty);
+    let cast_target = ctx.kotlin_cast_targets.get(&expr_id).copied().filter(|_| {
+        // FIR isFunctionForExpectTypeFromCastFeature: one own type parameter
+        // returned directly, never used in a value or extension receiver
+        // parameter. Explicit witnesses already instantiate the invocation.
+        let is_result = matches!(ret_ty.kind(ctx.db), TypeKind::TypeParam { owner, index: 0 }
+            if *owner == tp_owner);
+        call_type_args.is_empty()
+            && own.names.len() == 1
+            && is_result
+            && !param_types
+                .iter()
+                .any(|ty| ty.mentions_type_param(ctx.db, tp_owner, 0))
+            && !candidate
+                .extended
+                .is_some_and(|ty| ty.mentions_type_param(ctx.db, tp_owner, 0))
+            && !candidate.kotlin_mapping.as_ref().is_some_and(|mapping| {
+                mapping.omitted_defaults != 0
+                    || mapping
+                        .vararg_element
+                        .is_some_and(|ty| ty.mentions_type_param(ctx.db, tp_owner, 0))
+            })
+    });
+    let has_expected_context = delegate_target.is_some()
+        || cast_target.is_some()
+        || matches!(ctx.expected(), Expected::Type(_));
+    let return_target = delegate_target
+        .or_else(|| cast_target.map(|expected| (ret_ty, expected)))
+        .or_else(|| {
+            ctx.current_expected()
+                .cloned()
+                .map(|expected| (ret_ty, ctx.table.resolve_completely(expected, None, ctx.db)))
+        })
+        .map(|(result, expected)| (result, ctx.pcla.substitute_fixed(ctx.db, expected)));
+    let target = return_target.map(|(_, expected)| expected);
 
     // PCLA (`SPC-0580`, "Postponed atoms and nested poly expressions"): a type
     // parameter that a lambda argument declares in its receiver or return
@@ -6306,7 +6491,12 @@ fn resolve_generic_method<'db>(
         let is_postponed = !builders.is_empty()
             || !return_position_lambda_args_for(ctx, i, tp_owner, &param_types, args).is_empty();
         if is_postponed {
-            let id = InferVarId::new(mint_postponed_var_id(expr_id, i));
+            if ctx.kotlin_branch_results.contains(&expr_id)
+                && ret_ty.mentions_type_param(ctx.db, tp_owner, i)
+            {
+                ctx.postponed_branch_results.insert(expr_id);
+            }
+            let id = ctx.pcla.variable(expr_id, i);
             recorded_bounds.extend(ctx.pcla.bounds(id).map(|bound| (id, bound)));
         }
         builder_args.push(builders);
@@ -6327,7 +6517,9 @@ fn resolve_generic_method<'db>(
     let target_interacts_with_postponed =
         target.is_some_and(|t| type_contains_outer_postponed(ctx, t, expr_id));
     let in_argument_position = (ctx.call_arguments.contains(&expr_id)
-        || ctx.lambda_results.contains(&expr_id))
+        || ctx.lambda_results.contains(&expr_id)
+        || (ctx.kotlin_branch_results.contains(&expr_id)
+            && matches!(ret_ty.kind(ctx.db), TypeKind::TypeParam { owner, .. } if *owner == tp_owner)))
         && !ctx.call_receivers.contains(&expr_id);
     let has_pending_callbacks = args
         .iter()
@@ -6349,19 +6541,33 @@ fn resolve_generic_method<'db>(
         throws: candidate.throws.clone(),
         callbacks: super::solve::callback_exceptions(ctx, &param_types, args),
     };
+    let exact = if call_type_args.len() == own.names.len() {
+        let at = ctx.expr_position(expr_id);
+        let raw = super::overload::explicit_type_arg_types(ctx, call_type_args, at);
+        let callee_is_java = super::kotlin_call::candidate_is_java(ctx, &candidate.name);
+        crate::java_nullability::adapt_explicit_java_type_args(ctx, callee_is_java, &raw)
+            .into_iter()
+            .enumerate()
+            .filter(|(i, _)| !super::overload::inferred_type_witness(&call_type_args[*i]))
+            .map(|(i, ty)| (i as u16, ty))
+            .collect()
+    } else {
+        Vec::new()
+    };
     let mut problem = super::solve::Problem {
         call: Some(expr_id),
         owner: tp_owner,
         declared_bounds,
         pairs,
-        return_target: target.map(|t| (ret_ty, t)),
+        return_target,
         recorded: recorded_bounds,
-        exact: Vec::new(),
+        exact,
         mode: crate::infer::CompletionMode::Kotlin(crate::infer::KotlinCompletionMode::Full),
         exceptions,
     };
     let jointly_inferred = !joined.is_empty();
     let mut sol = super::solve::solve_kotlin_call(ctx, &problem, &joined, ret_ty, kotlin_call_mode);
+
     // K2 PCLA: when a postponed variable carries both forward lower/equal
     // bounds from builder calls (e.g., `add(1)` -> `Int <: E`) and reverse
     // upper bounds from inner expected-type statements (e.g.,
@@ -6396,6 +6602,16 @@ fn resolve_generic_method<'db>(
     }
     if sol.completed_partially {
         if !sol.inconsistent {
+            // Preserve the selected declaration and its mapped parameter
+            // types while the invocation waits on an enclosing candidate.
+            // Its joint completion will publish the instantiation; lowering
+            // substitutes that final solution into these declaration facts.
+            if !super::flow::is_java(ctx) && !ctx.in_progress.reported_calls.contains(&expr_id) {
+                record_kotlin_invocation_facts(ctx, expr_id, candidate, args, None, None);
+                if let Some(fact) = ctx.kotlin_invocations.get_mut(&expr_id) {
+                    fact.awaits_completion = true;
+                }
+            }
             let exact: Vec<(u16, Type<'db>)> = sol
                 .types
                 .iter()
@@ -6489,7 +6705,7 @@ fn resolve_generic_method<'db>(
                 let Ok(index) = u8::try_from(index) else {
                     continue;
                 };
-                let id = InferVarId::new(mint_postponed_var_id(expr_id, u16::from(index)));
+                let id = ctx.pcla.variable(expr_id, u16::from(index));
                 if !sol.informed[usize::from(index)]
                     || ty.has_error(ctx.db)
                     || ctx.pcla.related_to_other_call(ctx.db, id)
@@ -6582,12 +6798,8 @@ fn resolve_generic_method<'db>(
                         type_contains_any_postponed(ctx, *actual)
                             && formal.mentions_type_param(ctx.db, tp_owner, i as u16)
                     }))
-                    || !postponed_uses(
-                        ctx,
-                        InferVarId::new(mint_postponed_var_id(expr_id, i as u16)),
-                        &builder_args[i],
-                    )
-                    .is_empty()
+                    || !postponed_uses(ctx, ctx.pcla.variable(expr_id, i as u16), &builder_args[i])
+                        .is_empty()
                     || uses_receiver_out_of_sight(ctx, &builder_args[i]);
                 if !is_constrained {
                     if sol.completed_partially
@@ -6711,7 +6923,9 @@ fn resolve_generic_method<'db>(
             .zip(arg_concrete.iter())
             .zip(args.iter())
         {
-            record_postponed_from_expected(ctx, arg_expr, actual, expected, false);
+            let check = (!is_callback_argument(ctx, arg_expr))
+                .then_some(crate::context::DeferredAssignabilityKind::Argument(expr_id));
+            record_postponed_from_expected(ctx, arg_expr, actual, expected, check);
         }
         if !ctx.pcla.committed(expr_id) {
             replay_postponed_assignability(ctx, expr_id, &solved);
@@ -7301,7 +7515,40 @@ fn extract_related_bindings<'db>(
                 extract_related_bindings(ctx, *elem, *arg_elem, relation, out);
             }
         }
+        TypeKind::Function {
+            receiver,
+            params,
+            ret,
+            ..
+        } if !super::flow::is_java(ctx) => {
+            if let TypeKind::Function {
+                receiver: arg_receiver,
+                params: arg_params,
+                ret: arg_ret,
+                ..
+            } = arg_ty.kind(ctx.db)
+                && usize::from(receiver.is_some()) + params.len()
+                    == usize::from(arg_receiver.is_some()) + arg_params.len()
+            {
+                for (&param, &arg) in receiver
+                    .iter()
+                    .chain(params.iter())
+                    .zip(arg_receiver.iter().chain(arg_params.iter()))
+                {
+                    extract_related_bindings(ctx, param, arg, reverse_bound(relation), out);
+                }
+                extract_related_bindings(ctx, *ret, *arg_ret, relation, out);
+            }
+        }
         _ => {}
+    }
+}
+
+fn reverse_bound(relation: BoundKind) -> BoundKind {
+    match relation {
+        BoundKind::Lower => BoundKind::Upper,
+        BoundKind::Upper => BoundKind::Lower,
+        BoundKind::Equal => BoundKind::Equal,
     }
 }
 
@@ -7320,11 +7567,7 @@ fn argument_relation(
     match (target, declared) {
         (TypeArg::Covariant(_), _) | (TypeArg::Invariant(_), Some(Variance::Covariant)) => relation,
         (TypeArg::Contravariant(_), _) | (TypeArg::Invariant(_), Some(Variance::Contravariant)) => {
-            match relation {
-                BoundKind::Lower => BoundKind::Upper,
-                BoundKind::Upper => BoundKind::Lower,
-                BoundKind::Equal => BoundKind::Equal,
-            }
+            reverse_bound(relation)
         }
         _ => BoundKind::Equal,
     }
@@ -7340,7 +7583,7 @@ pub(super) fn record_postponed_from_expected<'db>(
     expr_id: ExprId<'db>,
     actual: Type<'db>,
     expected: Type<'db>,
-    record_assignability: bool,
+    check: Option<crate::context::DeferredAssignabilityKind<'db>>,
 ) {
     if actual.has_error(ctx.db) || expected.has_error(ctx.db) {
         return;
@@ -7355,21 +7598,17 @@ pub(super) fn record_postponed_from_expected<'db>(
     if bindings.is_empty() {
         return;
     }
-    if record_assignability {
-        let mut seen_ids = rustc_hash::FxHashSet::default();
-        for &(id, _) in &bindings {
-            if seen_ids.insert(id) {
-                super::pcla::defer_check(
-                    ctx,
-                    id,
-                    crate::context::DeferredAssignability {
-                        expr: expr_id,
-                        actual,
-                        expected,
-                    },
-                );
-            }
-        }
+    if let Some(kind) = check {
+        defer_postponed_check(
+            ctx,
+            &bindings,
+            crate::context::DeferredAssignability {
+                expr: expr_id,
+                actual,
+                expected,
+                kind,
+            },
+        );
     }
     super::pcla::consume(ctx, expr_id);
     // When `expr_id` reads a component/property from a local variable whose
@@ -7421,9 +7660,22 @@ pub(super) fn record_postponed_from_expected<'db>(
     record_postponed_bindings(ctx, expr_id, bindings);
 }
 
-/// Replay deferred initializer/assignment assignability checks whose RHS
-/// mentioned a postponed PCLA variable of `expr_id`, now that `solved` is
-/// concrete, reporting `K08001` / `K12001` at the inner statement.
+/// Retain a selected use until every postponed variable it mentions settles.
+fn defer_postponed_check<'db>(
+    ctx: &mut InferenceContext<'db>,
+    bindings: &[(InferVarId, Bound<'db>)],
+    check: crate::context::DeferredAssignability<'db>,
+) {
+    let mut seen_ids = rustc_hash::FxHashSet::default();
+    for &(id, _) in bindings {
+        if seen_ids.insert(id) {
+            super::pcla::defer_check(ctx, id, check);
+        }
+    }
+}
+
+/// Replay deferred assignability checks now that the builder variable is
+/// concrete. Each selected use owns its diagnostic at its source range.
 fn replay_postponed_assignability<'db>(
     ctx: &mut InferenceContext<'db>,
     expr_id: ExprId<'db>,
@@ -7435,7 +7687,7 @@ fn replay_postponed_assignability<'db>(
             && !ty.has_solver_state(ctx.db)
             && !ty.has_error(ctx.db)
         {
-            let id = InferVarId::new(mint_postponed_var_id(expr_id, u16::from(idx)));
+            let id = ctx.pcla.variable(expr_id, u16::from(idx));
             subs.insert(id, ty);
         }
     }
@@ -7480,6 +7732,20 @@ fn replay_postponed_assignability<'db>(
         if checker.is_assignable(actual, expected) {
             continue;
         }
+        if let crate::context::DeferredAssignabilityKind::Argument(call) = check.kind {
+            if let Expr::Call { method_name, .. } = &ctx.bwsm.body.exprs[call]
+                && ctx.in_progress.reported_calls.insert(call)
+            {
+                ctx.in_progress
+                    .diagnostics
+                    .push(vlie_common::Diagnostic::with_args(
+                        vlie_common::DiagnosticKind::KInapplicableCandidate,
+                        ctx.expr_diagnostic_range(call),
+                        [method_name.clone()],
+                    ));
+            }
+            continue;
+        }
         let nullability_only = {
             let a_nn = crate::kotlin_view::non_null(ctx.db, ctx.view, actual);
             let e_nn = Type::new(ctx.db, expected.kind(ctx.db).clone(), Nullability::NotNull);
@@ -7521,7 +7787,7 @@ fn replay_postponed_assignability<'db>(
 /// `expected` bounds the postponed variables of `actual`, which are in
 /// `relation` to the part of `expected` at their position: the other direction
 /// of [`extract_related_bindings`].
-fn extract_postponed_from_expected<'db>(
+pub(super) fn extract_postponed_from_expected<'db>(
     ctx: &InferenceContext<'db>,
     actual: Type<'db>,
     expected: Type<'db>,
@@ -7598,6 +7864,37 @@ fn extract_postponed_from_expected<'db>(
                 extract_postponed_from_expected(ctx, *act_elem, *exp_elem, BoundKind::Equal, out);
             }
         }
+        TypeKind::Function {
+            receiver,
+            params,
+            ret,
+            ..
+        } => {
+            if let TypeKind::Function {
+                receiver: exp_receiver,
+                params: exp_params,
+                ret: exp_ret,
+                ..
+            } = expected.kind(ctx.db)
+                && usize::from(receiver.is_some()) + params.len()
+                    == usize::from(exp_receiver.is_some()) + exp_params.len()
+            {
+                for (&actual, &expected) in receiver
+                    .iter()
+                    .chain(params.iter())
+                    .zip(exp_receiver.iter().chain(exp_params.iter()))
+                {
+                    extract_postponed_from_expected(
+                        ctx,
+                        actual,
+                        expected,
+                        reverse_bound(relation),
+                        out,
+                    );
+                }
+                extract_postponed_from_expected(ctx, *ret, *exp_ret, relation, out);
+            }
+        }
         _ => {}
     }
 }
@@ -7657,9 +7954,37 @@ pub(super) fn record_postponed_bindings<'db>(
     }
 }
 
-/// The call's own arguments that are lambda literals declared with a
-/// builder-shaped parameter type (`Function { receiver: Some(recv), .. }`
-/// where `recv` mentions `type_param_index`), in argument order. This is a
+/// Whether a lambda input exposes a builder type parameter. K2 can
+/// attribute a nominal parameter such as `Sink<T>` while `T` is still
+/// open, just as it can attribute an extension receiver of that type.
+/// A bare value parameter has no such known shape.
+pub(super) fn builder_input_occurs<'db>(
+    ctx: &InferenceContext<'db>,
+    target: Type<'db>,
+    owner: TypeId<'db>,
+    index: u16,
+) -> bool {
+    let kotlin = !super::flow::is_java(ctx);
+    let exposes = |receiver: Option<Type<'db>>, params: &[Type<'db>]| {
+        receiver.is_some_and(|ty| ty.mentions_type_param(ctx.db, owner, index))
+            || (kotlin
+                && params.iter().any(|ty| {
+                    !matches!(ty.kind(ctx.db), TypeKind::TypeParam { .. })
+                        && ty.mentions_type_param(ctx.db, owner, index)
+                }))
+    };
+    match target.kind(ctx.db) {
+        TypeKind::Function {
+            receiver, params, ..
+        } => exposes(*receiver, params),
+        _ if kotlin => super::func::function_type(target, ctx)
+            .is_some_and(|sam| exposes(sam.receiver, &sam.params)),
+        _ => false,
+    }
+}
+
+/// The call's own arguments that are lambda literals with a builder-shaped
+/// input mentioning `type_param_index`, in argument order. This is a
 /// purely structural read of the call's syntax — no body-driven solving
 /// involved — used by
 /// `resolve_generic_method` to decide whether a type parameter is a PCLA
@@ -7675,15 +8000,8 @@ pub(super) fn builder_lambda_args_for<'db>(
         .iter()
         .zip(args.iter())
         .filter_map(|(pt, &a)| {
-            let TypeKind::Function {
-                receiver: Some(recv),
-                ..
-            } = pt.kind(ctx.db)
-            else {
-                return None;
-            };
             let is_lambda_literal = matches!(ctx.bwsm.body.exprs[a], Expr::Lambda { .. });
-            (is_lambda_literal && recv.mentions_type_param(ctx.db, tp_owner, type_param_index))
+            (is_lambda_literal && builder_input_occurs(ctx, *pt, tp_owner, type_param_index))
                 .then_some(a)
         })
         .collect()
@@ -7739,25 +8057,6 @@ pub(super) fn return_position_lambda_args_for<'db>(
                 .then_some(a)
         })
         .collect()
-}
-
-/// Deterministic, collision-free-within-one-call identity for a postponed
-/// type variable: the call expression's own raw id combined with the
-/// type-parameter index, so a call with more than one simultaneously
-/// postponed parameter still mints distinct variables.
-pub(super) fn mint_postponed_var_id<'db>(expr_id: ExprId<'db>, type_param_index: u16) -> u32 {
-    debug_assert!(
-        type_param_index < 256,
-        "type_param_index {type_param_index} does not fit in the low 8 bits reserved for it \
-         in the packed postponed-var id; no real declaration has ≥256 type parameters"
-    );
-    (expr_id.into_raw().into_u32() << 8) | type_param_index as u32
-}
-
-/// The call that the postponed type variable `id` belongs to, which
-/// [`mint_postponed_var_id`] made the id from.
-pub(super) fn postponed_var_call<'db>(id: InferVarId) -> ExprId<'db> {
-    ExprId::from_raw(la_arena::RawIdx::from_u32(id.0 >> 8))
 }
 
 /// The type parameter index encoded in a postponed variable's identity.
@@ -7832,7 +8131,7 @@ pub(super) fn type_contains_any_postponed<'db>(ctx: &InferenceContext<'db>, ty: 
 }
 
 /// Whether `ty` structurally contains a `BuilderReceiver` postponed variable
-/// belonging to an *enclosing* builder call (`postponed_var_call(id) != call`),
+/// belonging to an *enclosing* builder call,
 /// distinguishing an inner PCLA call (`myPclaRun` inside `myPclaBuilder`) from
 /// an outer builder call's own lambda argument (`buildList {}`).
 fn type_contains_outer_postponed<'db>(
@@ -7844,10 +8143,13 @@ fn type_contains_outer_postponed<'db>(
         TypeKind::InferVar {
             id,
             flavour: InferVarFlavour::BuilderReceiver,
-        } => {
-            let owner = postponed_var_call(*id);
-            owner != call && !ctx.encloses(call, owner)
-        }
+        } => ctx.pcla.local_call(*id).map_or_else(
+            || {
+                !ctx.pcla
+                    .inner_variable_in(*id, ctx.expr_diagnostic_range(call))
+            },
+            |owner| owner != call && !ctx.encloses(call, owner),
+        ),
         TypeKind::Applied { args, outer, .. } => {
             args.iter()
                 .filter_map(type_arg_inner)
@@ -8621,7 +8923,11 @@ pub(super) fn check_supertype_constructor<'db>(
     })
     .unwrap_or_else(|| select(&arg_tys));
     if let Some(constructor) = selection.applicable_candidate() {
-        super::unstable_smartcast::settle_arguments(ctx, call, constructor, args, &arg_tys);
+        let settled =
+            super::unstable_smartcast::settle_arguments(ctx, call, constructor, args, &arg_tys);
+        if selection.is_unique(ctx) {
+            record_builder_bounds(ctx, call, constructor, &settled, args);
+        }
     }
     let source_class = matches!(base.origin(ctx.db), DeclOrigin::Source(_));
     let call = ReceiverCall {
@@ -9343,6 +9649,7 @@ fn candidate_vararg_element<'db>(
 ) -> Option<Type<'db>> {
     candidate
         .kotlin_mapping
+        .as_ref()
         .and_then(|mapping| mapping.vararg_element)
         .or_else(|| {
             candidate
@@ -9364,6 +9671,21 @@ fn record_kotlin_invocation_facts<'db>(
     substituted_params: Option<&[Type<'db>]>,
     substituted_vararg_elem: Option<Type<'db>>,
 ) {
+    let params = substituted_params.unwrap_or(&candidate.params);
+    for (&arg, &param) in args.iter().zip(params) {
+        if ctx.lambda_value_exits.contains_key(&arg) {
+            super::func::finish_bottom_lambda_target(ctx, arg, param);
+        }
+    }
+    if args
+        .iter()
+        .any(|arg| ctx.lambda_value_exits.contains_key(arg))
+        && super::kotlin_call::has_lambda_return_resolution(ctx, &candidate.name)
+    {
+        for (&arg, &param) in args.iter().zip(params) {
+            super::integer_literal::finish_contextual_lambda(ctx, arg, param);
+        }
+    }
     if !ctx.record_lowering_facts {
         return;
     }
@@ -9388,16 +9710,26 @@ fn record_kotlin_invocation_facts<'db>(
         || matches!(candidate.name, ResolvedName::Type(_));
     let vararg_elem = substituted_vararg_elem.or_else(|| candidate_vararg_element(ctx, candidate));
     if let Some(member) = member {
+        let suspend = ctx
+            .method_modifiers(member.0, member.1)
+            .is_some_and(|modifiers| modifiers.contains(vlie_def::Modifiers::SUSPEND));
         ctx.kotlin_invocations.insert(
             expr_id,
             crate::context::KotlinInvocationFact {
                 member,
                 is_constructor,
                 vararg_element: vararg_elem,
+                signature_parameters: candidate.kotlin_mapping.as_ref().map_or_else(
+                    || Some(params.to_vec().into_boxed_slice()),
+                    |mapping| mapping.declaration_params.clone(),
+                ),
+                signature_result: None,
+                extension_receiver: candidate.extended,
+                suspend,
+                awaits_completion: false,
             },
         );
     }
-    let params = substituted_params.unwrap_or(&candidate.params);
     record_kotlin_argument_facts(ctx, expr_id, candidate, args, params, vararg_elem);
 }
 
@@ -9452,7 +9784,10 @@ fn record_builder_bounds<'db>(
     arg_tys: &[InferTy<'db>],
     args: &[ExprId<'db>],
 ) {
-    if ctx.in_progress.reported_calls.contains(&expr_id) || ctx.pcla.committed(expr_id) {
+    if (!super::flow::is_java(ctx) && !candidate.accessible)
+        || ctx.in_progress.reported_calls.contains(&expr_id)
+        || ctx.pcla.committed(expr_id)
+    {
         return;
     }
     let mut bindings: Vec<(InferVarId, Bound<'db>)> = Vec::new();
@@ -9479,7 +9814,8 @@ fn record_builder_bounds<'db>(
             let own = candidate.type_params.as_ref();
             own.is_some_and(|own| expected.mentions_type_param_of(ctx.db, own.owner))
         };
-        let open: Vec<bool> = candidate.params.iter().map(|&ty| is_open(ty)).collect();
+        let open: Vec<bool> = params.iter().map(|&ty| is_open(ty)).collect();
+        let mut contributions = Vec::new();
         for (((&expected, open), arg_ty), &arg_expr) in
             (params.iter().zip(open).zip(arg_tys)).zip(args)
         {
@@ -9514,24 +9850,66 @@ fn record_builder_bounds<'db>(
             if bindings.is_empty() {
                 continue;
             }
+            let deferred = !super::flow::is_java(ctx)
+                && !open
+                && !is_callback_argument(ctx, arg_expr)
+                && type_contains_any_postponed(ctx, arg_concrete);
+            contributions.push((
+                arg_expr,
+                expected,
+                arg_concrete,
+                deferred,
+                std::mem::take(&mut bindings),
+            ));
+        }
+        // A selected recovery candidate may have failed applicability
+        // against the body's prior constraints. Reject all its new argument
+        // bounds before they can change the enclosing solution.
+        if !super::flow::is_java(ctx) {
+            let trial: Vec<_> = contributions
+                .iter()
+                .flat_map(|(_, _, _, _, bounds)| bounds.iter().copied())
+                .collect();
+            if ctx.pcla.argument_conflicts(ctx.db, &trial) {
+                if ctx.in_progress.reported_calls.insert(expr_id) {
+                    ctx.in_progress
+                        .diagnostics
+                        .push(vlie_common::Diagnostic::with_args(
+                            vlie_common::DiagnosticKind::KInapplicableCandidate,
+                            ctx.expr_diagnostic_range(expr_id),
+                            [candidate.method_name.clone()],
+                        ));
+                }
+                return;
+            }
+        }
+        for (arg_expr, expected, arg_concrete, deferred, bounds) in contributions {
+            if deferred {
+                defer_postponed_check(
+                    ctx,
+                    &bounds,
+                    crate::context::DeferredAssignability {
+                        expr: arg_expr,
+                        actual: arg_concrete,
+                        expected,
+                        kind: crate::context::DeferredAssignabilityKind::Argument(expr_id),
+                    },
+                );
+            }
             super::pcla::consume(ctx, arg_expr);
-            record_postponed_bindings(ctx, arg_expr, std::mem::take(&mut bindings));
+            record_postponed_bindings(ctx, arg_expr, bounds);
         }
     }
-    let in_builder = || {
-        ctx.lambda_receiver_scopes
-            .values()
-            .any(|receiver| receiver.ty.has_infer_var(ctx.db))
-    };
     if !super::flow::is_java(ctx)
         && candidate.extended.is_some()
-        && in_builder()
         && let Some((formal, actual)) = extension_receiver_types(ctx, candidate, expr_id)
+        && (formal.has_infer_var(ctx.db) || actual.has_infer_var(ctx.db))
     {
         if formal.has_infer_var(ctx.db) {
             extract_postponed_bindings(ctx, formal, actual, &mut bindings);
-        } else if actual.has_infer_var(ctx.db) {
-            extract_invariant_bindings(ctx, actual, formal, &mut bindings);
+        }
+        if actual.has_infer_var(ctx.db) {
+            extract_postponed_from_expected(ctx, actual, formal, BoundKind::Upper, &mut bindings);
             // The extension's own type parameters are variables of the same
             // system. Their solution says what they are at least, unless the
             // call writes them.
@@ -9543,15 +9921,13 @@ fn record_builder_bounds<'db>(
                 for (_, bound) in &mut bindings {
                     if bound.ty.mentions_type_param_of(ctx.db, *owner) {
                         bound.ty = substitute_type_params(ctx, *owner, bound.ty, solved);
-                        if !written {
+                        if !written && bound.kind == BoundKind::Equal {
                             bound.kind = BoundKind::Lower;
                         }
                     }
                 }
             }
-            bindings.retain(|(_, bound)| {
-                !bound.ty.has_error(ctx.db) && !bound.ty.has_infer_var(ctx.db)
-            });
+            bindings.retain(|(_, bound)| !bound.ty.has_error(ctx.db));
         }
     }
     record_postponed_bindings(ctx, expr_id, bindings);
@@ -9567,52 +9943,15 @@ fn builder_receiver_fits<'db>(
     actual: Type<'db>,
 ) -> bool {
     let mut bindings = Vec::new();
-    extract_invariant_bindings(ctx, actual, formal, &mut bindings);
+    extract_postponed_from_expected(ctx, actual, formal, BoundKind::Upper, &mut bindings);
     let own = extension.type_params.as_ref().map(|own| own.owner);
-    bindings.iter().all(|(id, bound)| {
+    bindings.retain(|(_, bound)| {
         let ty = bound.ty;
-        own.is_some_and(|own| ty.mentions_type_param_of(ctx.db, own))
+        !(own.is_some_and(|own| ty.mentions_type_param_of(ctx.db, own))
             || ty.has_error(ctx.db)
-            || ty.has_solver_state(ctx.db)
-            || ctx.pcla.receiver_fits(ctx.db, *id, ty)
-    })
-}
-
-/// Collects into `out` the bindings that `actual <: formal` gives the
-/// postponed variables that are invariant type arguments of `actual`:
-/// `Builder<α>` as the receiver of an extension on `Builder<String>` makes
-/// `α` equal to `String`. A covariant argument would bound `α` from above,
-/// which decides nothing here.
-fn extract_invariant_bindings<'db>(
-    ctx: &InferenceContext<'db>,
-    actual: Type<'db>,
-    formal: Type<'db>,
-    out: &mut Vec<(InferVarId, Bound<'db>)>,
-) {
-    let TypeKind::Applied { base, args, .. } = formal.kind(ctx.db) else {
-        return;
-    };
-    let arguments = |ty: Type<'db>| match ty.kind(ctx.db) {
-        TypeKind::Applied { base: b, args, .. } if b == base => Some(args.to_vec()),
-        _ => None,
-    };
-    let Some(own) = arguments(actual).or_else(|| {
-        crate::supertypes::parameterized_supertypes(ctx.db, ctx.view, actual)
-            .iter()
-            .find_map(|&ty| arguments(ty))
-    }) else {
-        return;
-    };
-    let params = vlie_hir::class_type_params(ctx.db, ctx.view, *base);
-    for ((param, own), given) in params.iter().zip(&own).zip(args.iter()) {
-        if param.variance == vlie_def::Variance::Invariant
-            && let (TypeArg::Invariant(own), TypeArg::Invariant(given)) = (own, given)
-            && !given.has_error(ctx.db)
-            && !given.has_infer_var(ctx.db)
-        {
-            extract_related_bindings(ctx, *own, *given, BoundKind::Equal, out);
-        }
-    }
+            || ty.has_solver_state(ctx.db))
+    });
+    ctx.pcla.receiver_fits(ctx.db, &bindings)
 }
 
 /// Whether `call` (or any nested call joined inside it) carries a genuinely

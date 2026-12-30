@@ -1,0 +1,24 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"b4424a9bee67796c",
+"files":["InferredTypeViolatesBounds_generic-bound-failure-beside-other-arity.kt"],
+"records":[
+["8:18-22","d","kotlin.Unit!"],
+["8:33-35","e","kotlin.Unit!"],
+["9:5-9","d","kotlin.Unit!"],
+["9:35-37","e","kotlin.Unit!"],
+["11:5-12","d","kotlin.Unit!"],
+["11:26-13:2","e","kotlin.Unit!"],
+["12:5-16","e","kotlin.Unit!"],
+["12:5-16","t","t(:error)"],
+["12:5-16","s","f(;:error;kotlin.Unit!)"],
+["12:10-15","e","Rock!"],
+["12:10-15","x",":error"]
+],
+"known_differences":[
+["12:5-16","t",["t(:error)"],[],3789,"The rejected invocation has a different recovery candidate/result or attributable signature; preserve K2-compatible rejected-call attribution independently of its diagnostic."],
+["12:5-16","s",["f(;:error;kotlin.Unit!)"],[],3789,"The rejected invocation has a different recovery candidate/result or attributable signature; preserve K2-compatible rejected-call attribution independently of its diagnostic."],
+["12:10-15","x",[":error"],[],3790,"The erroneous or partially resolved value has a different recovery observation; preserve real value attribution and distinguish it from non-value qualifiers."]
+]
+}

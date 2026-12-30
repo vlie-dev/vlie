@@ -1,0 +1,12 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"e4ad6448d53c2059",
+"files":["NonStaticReferenceFromStaticContext_static_nested_constructor_receiver.java"],
+"records":[
+["4:22-32","e","Outer"]
+],
+"known_differences":[
+["4:22-32","e",["Outer"],[],3801,"javac visits the declared receiver parameter name as a value node while HIR retains the receiver declaration without a written expression."]
+]
+}

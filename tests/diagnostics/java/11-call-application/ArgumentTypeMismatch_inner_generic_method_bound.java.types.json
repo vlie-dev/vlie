@@ -1,0 +1,29 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"7c89b30c62b59b2c",
+"files":["ArgumentTypeMismatch_inner_generic_method_bound.java"],
+"records":[
+["11:9-18:10","e","a(Visitor)"],
+["11:9-18:10","s","f(;;:void)"],
+["14:17-21","e",":error"],
+["14:17-24","e",":error"],
+["14:22-23","e","'T"],
+["16:24-25","e","'T"],
+["16:24-25","x","'T"],
+["22:17-21","e",":error"],
+["22:17-24","e",":error"],
+["22:22-23","e","'T"],
+["24:24-25","e","'T"],
+["24:24-25","x","'T"]
+],
+"known_differences":[
+["11:9-18:10","s",["f(;;:void)"],[],3773,"The selected constructor signature is not published at the same written invocation site; default, delegated, qualified and anonymous constructors use special selection paths."],
+["14:17-21","e",[":error"],[],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["14:17-24","e",[":error"],[":void"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["14:22-23","x",[],["java.lang.String"],3776,"Vlie retains a contextual or compatibility target at this written expression that has no corresponding javac target observation; the extraction of actual parent attribution and conversion checks differs."],
+["22:17-21","e",[":error"],[],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["22:17-24","e",[":error"],[":void"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["22:22-23","x",[],["java.lang.String"],3776,"Vlie retains a contextual or compatibility target at this written expression that has no corresponding javac target observation; the extraction of actual parent attribution and conversion checks differs."]
+]
+}

@@ -1,0 +1,16 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"e2bb7af928a8ff31",
+"files":["main.kt"],
+"records":[
+["1:5-9","d","kotlin.Unit!"],
+["1:12-3:2","e","kotlin.Unit!"],
+["2:32-46","e","q.Registry!"],
+["2:32-46","x","q.Registry!"]
+],
+"known_differences":[
+["2:32-33","e",[],[":error"],3790,"Resolution exposes a different attributed value or an extra erroneous qualifier observation; use resolved real value/qualifier classification and selected member types."],
+["2:32-40","e",[],[":error"],3790,"Resolution exposes a different attributed value or an extra erroneous qualifier observation; use resolved real value/qualifier classification and selected member types."]
+]
+}

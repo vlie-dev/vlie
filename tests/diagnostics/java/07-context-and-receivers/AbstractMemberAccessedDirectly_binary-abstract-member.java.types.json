@@ -1,0 +1,12 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"3ff2d43ab4bcc454",
+"files":["AbstractMemberAccessedDirectly_binary-abstract-member.java"],
+"records":[
+["7:16-21","e","java.io.InputStream"],
+["7:16-28","e",":int"],
+["7:16-28","s","f(;;:int)"],
+["7:16-28","x",":int"]
+]
+}

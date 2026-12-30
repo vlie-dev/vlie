@@ -1,0 +1,12 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"bee4942aea8c703f",
+"files":["UnexpectedInRecordBody_record_member.java"],
+"records":[
+["4:43-44","e",":int"],
+["4:43-48","e",":int"],
+["4:43-48","x",":int"],
+["4:47-48","e",":int"]
+]
+}

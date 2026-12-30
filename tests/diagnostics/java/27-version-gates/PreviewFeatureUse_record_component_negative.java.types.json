@@ -1,0 +1,25 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"c6342037d88a97aa",
+"files":["PreviewFeatureUse_record_component_negative.java"],
+"records":[
+["10:16-17","e","java.lang.Object"],
+["10:16-62","e",":boolean"],
+["10:16-62","x",":boolean"],
+["14:16-17","e","java.lang.Object"],
+["14:16-55","e",":boolean"],
+["14:16-55","x",":boolean"],
+["14:39-40","d",":int"],
+["14:46-47","d","java.lang.Object"],
+["14:53-54","d","java.lang.Integer"],
+["18:16-17","e","java.lang.Object"],
+["18:16-61","e",":boolean"],
+["18:16-61","x",":boolean"]
+],
+"known_differences":[
+["14:39-40","d",[":int"],[],3798,"The inferred declaration or lambda parameter type differs or is observed only on one side at its written name."],
+["14:46-47","d",["java.lang.Object"],[],3798,"The inferred declaration or lambda parameter type differs or is observed only on one side at its written name."],
+["14:53-54","d",["java.lang.Integer"],[],3798,"The inferred declaration or lambda parameter type differs or is observed only on one side at its written name."]
+]
+}

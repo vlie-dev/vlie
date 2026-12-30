@@ -1,0 +1,19 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"74ea40d39749f034",
+"files":["DefaultValueOutsideAnnotationInterface_annotation_negative.java"],
+"records":[
+["5:28-30","e","java.lang.String"],
+["5:28-30","x","java.lang.String"],
+["6:27-29","e",":int[]"],
+["6:27-29","x",":int[]"],
+["9:37-41","e","java.lang.String"],
+["9:37-41","x","java.lang.String"]
+],
+"known_differences":[
+["5:28-30","x",["java.lang.String"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
+["6:27-29","e",[":int[]"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
+["6:27-29","x",[":int[]"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."]
+]
+}

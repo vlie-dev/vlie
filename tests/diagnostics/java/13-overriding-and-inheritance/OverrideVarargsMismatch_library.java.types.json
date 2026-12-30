@@ -1,0 +1,14 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"c8a351ff46f364c5",
+"files":["OverrideVarargsMismatch_library.java"],
+"records":[
+["4:13-30","e",":void"],
+["4:13-30","s","f(;java.io.OutputStream;:void)"],
+["4:19-29","e","java.io.PrintStream"],
+["4:19-29","x","java.io.OutputStream"],
+["5:62-66","e","Log"],
+["5:62-66","x","Log"]
+]
+}

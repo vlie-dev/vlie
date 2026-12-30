@@ -1,0 +1,37 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"b6c040456ad2b144",
+"files":["IncompatibleInferenceBounds_upper_bounds_of_annotated_nullness_negative.java"],
+"records":[
+["8:9-29","e","java.lang.annotation.ElementType"],
+["8:9-29","x","java.lang.annotation.ElementType"],
+["11:9-29","e","java.lang.annotation.ElementType"],
+["11:9-29","x","java.lang.annotation.ElementType"],
+["21:9-26","e",":void"],
+["21:9-26","t","t(java.lang.Integer)"],
+["21:9-26","s","f(;java.lang.Integer,java.util.List<-java.lang.Integer>;:void)"],
+["21:14-19","e","java.lang.Integer"],
+["21:14-19","x","java.lang.Integer"],
+["21:21-25","e","java.util.List<java.lang.Integer>"],
+["21:21-25","x","java.util.List<-java.lang.Integer>"],
+["22:9-34","e",":void"],
+["22:9-34","t","t(java.lang.Integer)"],
+["22:9-34","s","f(;java.lang.Integer,java.util.List<-java.lang.Integer>;:void)"],
+["22:14-19","e","java.lang.Integer"],
+["22:14-19","x","java.lang.Integer"],
+["22:21-33","e","java.util.List<java.lang.Integer>"],
+["22:21-33","x","java.util.List<-java.lang.Integer>"],
+["23:9-36","e",":void"],
+["23:9-36","t","t(java.lang.Integer)"],
+["23:9-36","s","f(;java.util.List<-java.lang.Integer>,java.util.List<-java.lang.Integer>;:void)"],
+["23:14-26","e","java.util.List<java.lang.Integer>"],
+["23:14-26","x","java.util.List<-java.lang.Integer>"],
+["23:28-35","e","java.util.List<java.lang.Number>"],
+["23:28-35","x","java.util.List<-java.lang.Integer>"]
+],
+"known_differences":[
+["8:9-29","x",["java.lang.annotation.ElementType"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
+["11:9-29","x",["java.lang.annotation.ElementType"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."]
+]
+}

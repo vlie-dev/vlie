@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.5.0 reject h=bd6418aa41331edf ARGUMENT_TYPE_MISMATCH@7:22 UNSAFE_IMPLICIT_INVOKE_CALL@11:24 UNSAFE_IMPLICIT_INVOKE_CALL@15:24 INITIALIZER_TYPE_MISMATCH@19:50 UNRESOLVED_REFERENCE@23:33
+//! verdict: kotlinc 2.5.0 reject h=9e7a9c6c04499754 ARGUMENT_TYPE_MISMATCH@7:22 UNSAFE_IMPLICIT_INVOKE_CALL@11:24 UNSAFE_IMPLICIT_INVOKE_CALL@15:24 INITIALIZER_TYPE_MISMATCH@19:50 UNRESOLVED_REFERENCE@23:33 UNSAFE_IMPLICIT_INVOKE_CALL@27:10
 class Sink
 
 class Box
@@ -21,4 +21,14 @@ fun callbackType(all: List<Sink.((Int) -> Unit) -> Unit>, sink: Sink) {
 
 fun declared(all: List<Sink.() -> Unit>, sink: Sink) {
     all.forEach { block -> sink.it() } //~ K06004 declared-parameter-leaves-no-it
+}
+
+fun namedReceiver(block: Sink.() -> Unit, sink: Sink?) {
+    sink.block() //~ K12004 nullable-receiver
+    sink?.block()
+    if (sink != null) sink.block()
+}
+
+fun nullableReceiver(block: Sink?.() -> Unit, sink: Sink?) {
+    sink.block()
 }

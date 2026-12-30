@@ -1,0 +1,18 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"445e278465882ca4",
+"files":["AbstractTypeInstantiation_ok.java"],
+"records":[
+["4:46-60","e","a(Shape)"],
+["4:46-60","s","f(;;:void)"],
+["4:46-60","x","java.lang.Object"],
+["4:73-112","e","a(java.lang.Object,java.lang.Runnable)"],
+["4:73-112","s","f(;;:void)"],
+["4:73-112","x","java.lang.Object"]
+],
+"known_differences":[
+["4:46-60","s",["f(;;:void)"],[],3773,"The selected constructor signature is not published at the same written invocation site; default, delegated, qualified and anonymous constructors use special selection paths."],
+["4:73-112","s",["f(;;:void)"],[],3773,"The selected constructor signature is not published at the same written invocation site; default, delegated, qualified and anonymous constructors use special selection paths."]
+]
+}

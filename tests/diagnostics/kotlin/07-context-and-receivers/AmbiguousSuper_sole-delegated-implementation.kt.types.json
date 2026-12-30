@@ -1,0 +1,16 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"d541327dddfcc28f",
+"files":["AmbiguousSuper_sole-delegated-implementation.kt"],
+"records":[
+["7:44-45","e","Contract!"],
+["7:44-45","x","Contract!"],
+["9:30-37","e","kotlin.Unit!"],
+["9:35-36","e","Contract!"],
+["10:36-41","e","Base!"],
+["10:36-49","e","kotlin.String!"],
+["10:36-49","s","f(;;kotlin.String!)"],
+["10:36-49","x","kotlin.String!"]
+]
+}

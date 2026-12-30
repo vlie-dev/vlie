@@ -1,0 +1,19 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"249c8ef6780b280b",
+"files":["InaccessibleField_privateSuperclassShadowedByInterface_negative.java"],
+"records":[
+["5:23-31","e","java.lang.String"],
+["5:23-31","x","java.lang.String"],
+["6:41-49","e","java.lang.String"],
+["6:41-49","x","java.lang.String"],
+["9:20-29","e","java.lang.String"],
+["9:20-29","x","java.lang.String"],
+["14:16-21","e","java.lang.String"],
+["14:16-21","x","java.lang.String"]
+],
+"known_differences":[
+["5:23-31","x",["java.lang.String"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."]
+]
+}

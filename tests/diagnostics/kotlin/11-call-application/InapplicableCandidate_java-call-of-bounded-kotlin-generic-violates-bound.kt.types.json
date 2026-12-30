@@ -1,0 +1,31 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1","kotlinc":"2.5.0"},
+"source_hash":"24aa244ede6f9824",
+"files":["Use.java","k/Util.kt"],
+"records":[
+[0,"7:20-32","e",":error"],
+[0,"7:20-55","e",":error"],
+[0,"7:20-55","x","java.lang.Object"],
+[0,"7:33-54","e","java.util.List<java.lang.Object>"],
+[0,"7:33-54","t","t(java.lang.Object)"],
+[0,"7:33-54","s","f(;java.lang.Object;java.util.List<java.lang.Object>)"],
+[0,"7:41-53","e","java.lang.Object"],
+[0,"7:41-53","s","f(;;:void)"],
+[0,"7:41-53","x","java.lang.Object"],
+[1,"3:66-67","e","kotlin.collections.List<'T>!"],
+[1,"3:66-70","e","'T"],
+[1,"3:66-70","s","f(;kotlin.Int!;'T)"],
+[1,"3:66-70","x","'T"],
+[1,"3:68-69","e","kotlin.Int!"],
+[1,"3:68-69","x","kotlin.Int!"]
+],
+"known_differences":[
+[0,"7:20-21","e",[],[":error"],3780,"The same attributed type occurs at a neighboring overlapping source range; javac and Vlie associate its written expression with different boundaries."],
+[0,"7:20-32","e",[":error"],[],3780,"The same attributed type occurs at a neighboring overlapping source range; javac and Vlie associate its written expression with different boundaries."],
+[0,"7:20-55","e",[":error"],["java.lang.Comparable<c(,java.lang.Comparable<*>)>"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+[0,"7:33-54","t",["t(java.lang.Object)"],[],3777,"The attributed call’s class/method type-argument vector is retained on only one side at the written invocation site."],
+[0,"7:33-54","s",["f(;java.lang.Object;java.util.List<java.lang.Object>)"],["f(;'E;java.util.List<'E>)"],3777,"Capture conversion, wildcard projection or generic substitution leaves a different attributed structural type or retained solved type-argument vector."],
+[0,"7:41-53","x",["java.lang.Object"],["'E"],3777,"Capture conversion, wildcard projection or generic substitution leaves a different attributed structural type or retained solved type-argument vector."]
+]
+}

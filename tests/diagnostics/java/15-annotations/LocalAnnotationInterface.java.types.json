@@ -1,0 +1,11 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"6a6ce6c8f29397b7",
+"files":["LocalAnnotationInterface.java"],
+"records":[
+],
+"known_differences":[
+["4:9-29","e",[],[":error"],3779,"Vlie retains an error-bearing recovery type or observation while javac’s attributed value or absence differs."]
+]
+}

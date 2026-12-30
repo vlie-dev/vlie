@@ -1,0 +1,28 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"dd8b40ac424aa542",
+"files":["IncompatibleInferenceBounds_exact_reference_outside_a_variables_bound.java"],
+"records":[
+["11:16-22","e","java.util.List<'T>"],
+["11:16-31","e","java.util.stream.Stream<'T>"],
+["11:16-31","s","f(;;java.util.stream.Stream<'T>)"],
+["11:16-35","e",":error"],
+["11:16-51","e",":error"],
+["11:16-51","x","java.util.stream.Stream<java.lang.Integer>"],
+["16:16-22","e","java.util.List<'T>"],
+["16:16-31","e","java.util.stream.Stream<'T>"],
+["16:16-31","s","f(;;java.util.stream.Stream<'T>)"],
+["16:16-35","e",":error"],
+["16:16-51","e",":error"],
+["16:16-51","x","java.util.stream.Stream<java.lang.Integer>"]
+],
+"known_differences":[
+["11:16-35","e",[":error"],[],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["11:16-51","e",[":error"],["java.util.stream.Stream<java.lang.Object>"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["11:36-50","e",[],["f(;java.lang.String;:int)"],3775,"The Java functional expression publishes a natural function type, an ungrounded wildcard target, or a differently adapted descriptor instead of javac’s ground target attribution."],
+["16:16-35","e",[":error"],[],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["16:16-51","e",[":error"],["java.util.stream.Stream<java.lang.Object>"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["16:36-50","e",[],["f(;java.lang.String;:int)"],3775,"The Java functional expression publishes a natural function type, an ungrounded wildcard target, or a differently adapted descriptor instead of javac’s ground target attribution."]
+]
+}

@@ -1,0 +1,14 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"b625bc3b704e5692",
+"files":["UnderscoreIdentifierBelowRelease9_negative.java"],
+"records":[
+["6:14-15","e",":int"],
+["6:14-15","x",":int"],
+["7:14-15","e",":int"],
+["7:14-15","x",":int"],
+["8:14-15","e",":int"],
+["8:14-15","x",":int"]
+]
+}

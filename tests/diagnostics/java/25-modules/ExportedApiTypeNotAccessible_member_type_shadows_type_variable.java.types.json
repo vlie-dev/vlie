@@ -1,0 +1,15 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"d36a7bed6056e750",
+"files":["m/m/api/Own.java"],
+"records":[
+["6:34-38","e",":bottom?"],
+["6:34-38","x","m.api.Own.T"],
+["8:33-37","e",":bottom?"],
+["8:33-37","x","'T"]
+],
+"known_differences":[
+["6:34-38","x",["m.api.Own.T"],["'T"],3777,"Capture conversion, wildcard projection or generic substitution leaves a different attributed structural type or retained solved type-argument vector."]
+]
+}

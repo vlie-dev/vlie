@@ -1,0 +1,15 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"37459a0c6f25b5ae",
+"files":["PatternMatchingInstanceof_ok_004.java"],
+"records":[
+["5:33-56","e",":boolean"],
+["5:33-56","x",":boolean"],
+["5:34-35","e","java.lang.Object"],
+["5:34-55","e",":boolean"]
+],
+"known_differences":[
+["5:33-56","x",[":boolean"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."]
+]
+}

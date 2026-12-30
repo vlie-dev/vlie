@@ -1,0 +1,14 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"93a51369db6f19f6",
+"files":["FieldAccess.java"],
+"records":[
+["3:30-34","e","FieldAccess"],
+["3:30-36","e",":int"],
+["3:30-36","x",":int"],
+["4:48-53","e","FieldAccess"],
+["4:48-55","e",":int"],
+["4:48-55","x",":int"]
+]
+}

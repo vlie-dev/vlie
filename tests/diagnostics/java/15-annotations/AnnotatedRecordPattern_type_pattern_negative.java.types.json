@@ -1,0 +1,21 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"5a3cbc627cd55d20",
+"files":["AnnotatedRecordPattern_type_pattern_negative.java"],
+"records":[
+["7:16-17","e","java.lang.Object"],
+["7:16-76","e",":boolean"],
+["7:16-85","e",":boolean"],
+["7:16-85","x",":boolean"],
+["7:53-61","e","java.lang.String"],
+["7:53-61","x","java.lang.String"],
+["7:80-81","e",":int"],
+["7:80-85","e",":boolean"],
+["7:84-85","e",":int"]
+],
+"known_differences":[
+["7:53-61","e",["java.lang.String"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
+["7:53-61","x",["java.lang.String"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."]
+]
+}

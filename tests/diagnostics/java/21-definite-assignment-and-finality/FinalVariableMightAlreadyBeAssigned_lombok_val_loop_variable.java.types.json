@@ -1,0 +1,17 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"2687e8bea14a78ba",
+"files":["p/Loops.java"],
+"records":[
+["9:18-19","d","java.lang.String"],
+["9:22-24","e","java.util.List<java.lang.String>"],
+["10:13-14","e","java.lang.String"],
+["10:13-20","e","java.lang.String"],
+["10:17-20","e","java.lang.String"],
+["10:17-20","x","java.lang.String"]
+],
+"known_differences":[
+["9:18-19","d",["java.lang.String"],[],3798,"The inferred declaration or lambda parameter type differs or is observed only on one side at its written name."]
+]
+}

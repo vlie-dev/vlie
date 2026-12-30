@@ -1,0 +1,16 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"d4833079b8086100",
+"files":["NoCompanionObject_companion_member_access.kt"],
+"records":[
+["6:28-29","e","kotlin.Int!"],
+["6:28-29","x","kotlin.Int!"],
+["10:19-25","e","Config.Companion!"],
+["10:19-33","e","kotlin.Int!"],
+["10:19-33","x","kotlin.Int!"]
+],
+"known_differences":[
+["10:19-25","e",["Config.Companion!"],[],3783,"One source attribution path omits this written value observation; provide its real source-range mapping from the corresponding attributed expression."]
+]
+}

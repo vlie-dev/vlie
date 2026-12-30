@@ -1,0 +1,23 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"712fa05aad07a020",
+"files":["RecursiveStreamCapture.java"],
+"records":[
+["16:9-22","e",":void"],
+["16:9-22","t","t(java.lang.String,c(,java.util.stream.BaseStream<java.lang.String,:ref>))"],
+["16:9-22","s","f(;java.util.stream.BaseStream<java.lang.String,c(,java.util.stream.BaseStream<java.lang.String,:ref>)>;:void)"],
+["16:16-21","e","java.util.stream.BaseStream<java.lang.String,c(,java.util.stream.BaseStream<java.lang.String,:ref>)>"],
+["16:16-21","x","java.util.stream.BaseStream<java.lang.String,c(,java.util.stream.BaseStream<java.lang.String,:ref>)>"],
+["17:9-29","e",":void"],
+["17:9-29","t","t(java.lang.String,c(,java.util.stream.BaseStream<java.lang.String,:ref>))"],
+["17:9-29","s","f(;java.util.stream.BaseStream<java.lang.String,c(,java.util.stream.BaseStream<java.lang.String,:ref>)>;:void)"],
+["17:16-22","e","RecursiveStreamCapture.Source<+java.util.stream.BaseStream<java.lang.String,*>>"],
+["17:16-28","e","java.util.stream.BaseStream<java.lang.String,c(,java.util.stream.BaseStream<java.lang.String,:ref>)>"],
+["17:16-28","s","f(;;java.util.stream.BaseStream<java.lang.String,c(,java.util.stream.BaseStream<java.lang.String,:ref>)>)"],
+["17:16-28","x","java.util.stream.BaseStream<java.lang.String,c(,java.util.stream.BaseStream<java.lang.String,:ref>)>"]
+],
+"known_differences":[
+["17:16-22","e",["RecursiveStreamCapture.Source<+java.util.stream.BaseStream<java.lang.String,*>>"],["RecursiveStreamCapture.Source<c(,java.util.stream.BaseStream<java.lang.String,:ref>)>"],3777,"Capture conversion, wildcard projection or generic substitution leaves a different attributed structural type or retained solved type-argument vector."]
+]
+}

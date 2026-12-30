@@ -19,6 +19,8 @@ fun destructuringLambda() {
   <no range>  <?>                   LocalRef            Pair2
   <no range>  <?>                   Call                Int
   <no range>  <?>                   LocalRef            Pair2
+  <no range>  <?>                   Call                String
+  <no range>  <?>                   LocalRef            Pair2
   <no range>  <?>                   FieldAccess         Int
   <no range>  <?>                   LocalRef            Pair2
   <no range>  <?>                   FieldAccess         String

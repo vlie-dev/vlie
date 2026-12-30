@@ -1,0 +1,10 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"1d04e78e361144f0",
+"files":["ConflictingUpperBounds_class-bound-with-interface-bound.kt"],
+"records":[
+["7:9-10","d","kotlin.Unit!"],
+["7:34-38","e","kotlin.Unit!"]
+]
+}

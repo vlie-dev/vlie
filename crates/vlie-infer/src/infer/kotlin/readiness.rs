@@ -249,7 +249,8 @@ fn has_self_type_declared_bound<'db>(
     var.bounds.upper.iter().any(|b| {
         b.source == BoundSource::DeclaredBound
             && !mentions_other_open_var(db, sess, b.ty, var.id)
-            && class_has_recursive_type_param(db, sess.view, b.ty)
+            && (super::recursive_receiver_capture(db, b.ty)
+                || class_has_recursive_type_param(db, sess.view, b.ty))
     })
 }
 

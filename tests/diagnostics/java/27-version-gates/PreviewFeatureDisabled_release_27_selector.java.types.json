@@ -1,0 +1,10 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"fe500f8c37d10d7b",
+"files":["PreviewFeatureDisabled_release_27_selector.java"],
+"records":[
+["5:16-19","e",":boolean"],
+["5:17-18","e",":boolean"]
+]
+}

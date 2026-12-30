@@ -1,0 +1,10 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"4201bae1b98f5f9f",
+"files":["UnnamedVariable.java"],
+"records":[
+["3:30-31","e",":int"],
+["3:30-31","x",":int"]
+]
+}

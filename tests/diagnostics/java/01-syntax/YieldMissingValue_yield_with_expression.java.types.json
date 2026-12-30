@@ -1,0 +1,18 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"0e89fc32725579a5",
+"files":["YieldMissingValue_yield_with_expression.java"],
+"records":[
+["4:36-74","e",":int"],
+["4:36-74","x",":int"],
+["4:43-46","e",":int"],
+["4:44-45","e",":int"],
+["4:68-69","e",":int"],
+["4:68-69","x",":int"]
+],
+"known_differences":[
+["4:36-74","e",[":int"],[":void"],3797,"The Java switch expression value type differs from javac’s result attribution; distinguish statement and expression yields."],
+["4:36-74","x",[":int"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."]
+]
+}

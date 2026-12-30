@@ -1,0 +1,15 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"c8cc3092950ab603",
+"files":["ConventionCallAmbiguity_convention_call_destructuring_pair.kt"],
+"records":[
+["4:41-7:2","e",":bottom"],
+["5:10-11","d","kotlin.Int!"],
+["5:13-14","d","kotlin.String!"],
+["5:18-19","e","kotlin.Pair<kotlin.Int!,kotlin.String!>!"],
+["6:5-13","e",":bottom"],
+["6:12-13","e","kotlin.Int!"],
+["6:12-13","x","kotlin.Int!"]
+]
+}

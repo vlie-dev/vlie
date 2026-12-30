@@ -1,0 +1,31 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"0c3e74e50bab115c",
+"files":["NoInformationForTypeParameter_postponed-call-atoms-no-information.kt"],
+"records":[
+["3:35-50","e","kotlin.collections.MutableList<'T>!"],
+["3:35-50","t","t('T)"],
+["3:35-50","s","f(;;kotlin.collections.MutableList<'T>!)"],
+["3:35-50","x","kotlin.collections.MutableList<'T>!"],
+["4:9-16","d","kotlin.Unit!"],
+["4:60-72","e","kotlin.Unit!"],
+["4:62-70","e","kotlin.Unit!"],
+["4:62-70","s","f(;;kotlin.Unit!)"],
+["5:5-9","d","kotlin.Unit!"],
+["5:12-9:2","e","kotlin.Unit!"],
+["6:5-25","e","kotlin.Unit!"],
+["6:5-25","t","t(:error)"],
+["6:5-25","s","f(;kotlin.collections.MutableList<:error>!,f(;;kotlin.Unit!)!;kotlin.Unit!)"],
+["6:13-20","e","kotlin.collections.MutableList<:error>!"],
+["6:13-20","t","t(:error)"],
+["6:13-20","s","f(;;kotlin.collections.MutableList<:error>!)"],
+["6:13-20","x","kotlin.collections.MutableList<:error>!"],
+["6:22-25","e","f(;;kotlin.Unit!)!"],
+["6:22-25","x","f(;;kotlin.Unit!)!"]
+],
+"known_differences":[
+["6:13-20","t",["t(:error)"],[],3789,"The rejected invocation has a different recovery candidate/result or attributable signature; preserve K2-compatible rejected-call attribution independently of its diagnostic."],
+["6:13-20","s",["f(;;kotlin.collections.MutableList<:error>!)"],[],3789,"The rejected invocation has a different recovery candidate/result or attributable signature; preserve K2-compatible rejected-call attribution independently of its diagnostic."]
+]
+}

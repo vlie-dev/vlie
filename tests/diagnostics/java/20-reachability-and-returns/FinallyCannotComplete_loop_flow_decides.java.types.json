@@ -1,0 +1,34 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"6e0176413e758a47",
+"files":["FinallyCannotComplete_loop_flow_decides.java"],
+"records":[
+["8:36-40","e",":boolean"],
+["8:36-40","x",":boolean"],
+["12:20-21","e",":int"],
+["12:20-21","x",":int"],
+["14:19-28","e",":boolean"],
+["14:19-28","x",":boolean"],
+["14:20-27","e",":boolean"],
+["15:17-27","e","java.io.PrintStream"],
+["15:17-37","e",":void"],
+["15:17-37","s","f(;;:void)"],
+["23:20-21","e",":int"],
+["23:20-21","x",":int"],
+["25:19-25","e",":boolean"],
+["25:19-25","x",":boolean"],
+["25:20-24","e",":boolean"],
+["35:16-42:10","e","java.lang.Runnable"],
+["35:16-42:10","s","f(;;:void)"],
+["35:16-42:10","x","java.lang.Runnable"],
+["37:17-27","e","java.io.PrintStream"],
+["37:17-37","e",":void"],
+["37:17-37","s","f(;;:void)"]
+],
+"known_differences":[
+["14:19-28","x",[":boolean"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."],
+["25:19-25","x",[":boolean"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."],
+["35:16-42:10","e",["java.lang.Runnable"],["f(;;:void)"],3775,"The Java functional expression publishes a natural function type, an ungrounded wildcard target, or a differently adapted descriptor instead of javac’s ground target attribution."]
+]
+}

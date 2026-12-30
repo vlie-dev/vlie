@@ -1,0 +1,30 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"7c58e16618dd2ef4",
+"files":["CallOnUnknownReceiverIsSilent.kt"],
+"records":[
+["4:5-20","d","kotlin.Unit!"],
+["4:23-12:2","e",":error"],
+["5:5-12","e",":error"],
+["5:5-18","e",":error"],
+["5:5-18","t","t(:error,:error)"],
+["5:5-18","s","f(:error;f(:error;;:error)!;:error)"],
+["7:5-12","e",":error"],
+["7:5-11:6","e",":error"],
+["7:5-11:6","t","t(:error,:error)"],
+["7:5-11:6","s","f(:error;f(;:error;:error)!;:error)"],
+["7:17-11:6","e","f(;:error;:error)!"],
+["7:17-11:6","x","f(;:error;:error)!"],
+["8:1-9:22","e",":error"],
+["9:9-22","e",":error"]
+],
+"known_differences":[
+["5:5-18","s",["f(:error;f(:error;;:error)!;:error)"],[],3789,"The rejected invocation has a different recovery candidate/result or attributable signature; preserve K2-compatible rejected-call attribution independently of its diagnostic."],
+["7:5-11:6","t",["t(:error,:error)"],[],3789,"The rejected invocation has a different recovery candidate/result or attributable signature; preserve K2-compatible rejected-call attribution independently of its diagnostic."],
+["7:5-11:6","s",["f(:error;f(;:error;:error)!;:error)"],[],3789,"The rejected invocation has a different recovery candidate/result or attributable signature; preserve K2-compatible rejected-call attribution independently of its diagnostic."],
+["7:17-11:6","e",["f(;:error;:error)!"],["f(;;:error)!"],3763,"The attributed function/SAM callback descriptor differs from the selected target/body type publication; publish the selected descriptor with its actual parameters, receiver, nullability and result."],
+["7:17-11:6","x",["f(;:error;:error)!"],[],3789,"The rejected invocation has a different recovery candidate/result or attributable signature; preserve K2-compatible rejected-call attribution independently of its diagnostic."],
+["8:1-9:22","e",[":error"],[],3789,"The rejected invocation has a different recovery candidate/result or attributable signature; preserve K2-compatible rejected-call attribution independently of its diagnostic."]
+]
+}

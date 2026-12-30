@@ -411,8 +411,7 @@ pub(crate) fn run(
     if let Some(parent) = out.parent() {
         fs::create_dir_all(parent)?;
     }
-    fs::write(out, serde_json::to_string_pretty(&report)?)
-        .with_context(|| format!("writing {}", out.display()))?;
+    super::report::write_json_report(out, &report)?;
 
     let mut totals: BTreeMap<Verdict, usize> = BTreeMap::new();
     for tally in report.keys.values() {
@@ -467,6 +466,25 @@ pub(crate) fn run(
     println!(
         "unjudged: {} diagnostic(s) on files javac stopped before reading",
         report.unjudged.values().sum::<usize>()
+    );
+    let type_results = report
+        .results
+        .iter()
+        .flat_map(|result| &result.inferred_types);
+    let (compared, equal, differing) = type_results.fold((0, 0, 0), |(c, e, d), file| {
+        (
+            c + file.comparison.compared,
+            e + file.comparison.equal,
+            d + file.differing,
+        )
+    });
+    let type_failures = report
+        .results
+        .iter()
+        .filter(|result| result.type_capture_error.is_some())
+        .count();
+    println!(
+        "types: {compared} compared, {equal} equal, {differing} differing; {type_failures} failed capture(s)"
     );
     for (name, reason) in &report.skipped {
         println!("skipped: {name} ({reason})");
@@ -848,7 +866,10 @@ fn compare_example(example: &Example, tools: &Tools<'_>, work: &Path) -> Result<
         .with_context(|| format!("running {}", tools.java.display()))?;
     let (compiler, parsed) = parse_helper(&String::from_utf8_lossy(&verdict.stdout), &staged_files);
 
-    let checked = check_command(tools.vlie)
+    let type_output = project.join("oracle-types.json");
+    let mut check = check_command(tools.vlie);
+    super::type_records::configure_vlie(&mut check, &type_output)?;
+    let checked = check
         .args(["--jobs", "1", "--config"])
         .arg(project.join(".vlie.toml"))
         .arg("--project")
@@ -895,6 +916,58 @@ fn compare_example(example: &Example, tools: &Tools<'_>, work: &Path) -> Result<
     let judged_files = parsed != Some(0);
     let mut report = pair(example, &compiler, &ours, &tools.key_map, judged_files);
     report.setup_failure = build.failure;
+    // Attribute with the identical compiler options, classpath and working
+    // directory. The helper keeps type capture independent of diagnostics.
+    let mut type_args = javac_args;
+    type_args.push("-d".into());
+    type_args.push(classes.into());
+    let capture = (|| -> Result<_> {
+        let captured = crate::verdict::capture_javac_types_at(
+            &tools.java,
+            tools.helper,
+            &type_args,
+            &build.files,
+            Some(&stage),
+        )?;
+        let files: Vec<_> = staged_files
+            .iter()
+            .map(|(name, path)| (path.clone(), name.clone()))
+            .collect();
+        let compiler_types = super::type_records::compiler_records(captured.rows, &files)?;
+        let vlie_types: Vec<_> = super::type_records::read_vlie(&type_output)?
+            .into_iter()
+            .filter_map(|mut record| {
+                record.range.file = relative(&record.range.file)?;
+                Some(record)
+            })
+            .collect();
+        // The layout can contain sources compiled in setup steps only.
+        // Compare the main compilation's files and files it attributed
+        // implicitly through a source path.
+        let names: BTreeSet<_> = staged_files
+            .iter()
+            .filter(|(_, file)| build.files.contains(file))
+            .map(|(name, _)| name.clone())
+            .chain(
+                compiler_types
+                    .iter()
+                    .map(|record| record.range.file.clone()),
+            )
+            .collect();
+        let comparisons = super::report::compare_file_types(
+            &names.into_iter().collect::<Vec<_>>(),
+            &compiler_types,
+            &vlie_types,
+        );
+        Ok((comparisons, captured.notes))
+    })();
+    match capture {
+        Ok((comparisons, notes)) => {
+            report.inferred_types = comparisons;
+            report.type_capture_notes = notes;
+        }
+        Err(error) => report.type_capture_error = Some(format!("{error:#}")),
+    }
     if !verdict.status.success() && compiler.is_empty() {
         report
             .setup_failure
@@ -1290,6 +1363,34 @@ mod tests {
             "echo 'vlie check failed' >&2; exit 1",
         );
         assert_eq!(report.setup_failure, None);
+        assert!(report.type_capture_error.is_some());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn javac_examples_compare_and_retain_inferred_types() {
+        let report = scripted_example(
+            "class A { int n = 1; }\n",
+            r#"for option in "$@"; do
+    if [ "$option" = --vlie-types-only ]; then
+        printf 'VLIE_TYPE\t{"path":"%s/A.java","start":18,"end":19,"role":"expression","type":{"kind":"primitive","name":"int","nullability":"not_null"}}\n' "$PWD"
+        printf 'VLIE_TYPES_COMPLETE\n'
+        exit 0
+    fi
+done
+printf '%s\t0\t0\tNOTE\tvlie.verdict.parsed\t1\t-\n' -"#,
+            r#"printf '%s\n' '[{"range":{"file":"src/A.java","start":{"line":1,"column":19},"end":{"line":1,"column":20}},"role":"expression","type":{"kind":"primitive","name":"int","nullability":"not_null"}}]' > "$VLIE_ORACLE_TYPE_RECORDS""#,
+        );
+        assert!(
+            report.type_capture_error.is_none(),
+            "{:?}",
+            report.type_capture_error
+        );
+        assert_eq!(report.inferred_types.len(), 1);
+        let types = &report.inferred_types[0];
+        assert_eq!(types.file, "src/A.java");
+        assert_eq!(types.comparison.equal, 1);
+        assert_eq!(types.compiler_records, types.vlie_records);
     }
 
     #[cfg(unix)]

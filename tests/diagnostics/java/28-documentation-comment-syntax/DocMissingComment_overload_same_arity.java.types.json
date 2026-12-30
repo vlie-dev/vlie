@@ -1,0 +1,10 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"ce5da33133724ee7",
+"files":["DocMissingComment_overload_same_arity.java"],
+"records":[
+["24:50-55","e",":boolean"],
+["24:50-55","x",":boolean"]
+]
+}

@@ -1,0 +1,14 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"c3f5e7458d138a1b",
+"files":["AssignmentToFinal.java"],
+"records":[
+["2:36-37","e",":int"],
+["2:36-37","x",":int"],
+["2:39-40","e",":int"],
+["2:39-44","e",":int"],
+["2:43-44","e",":int"],
+["2:43-44","x",":int"]
+]
+}

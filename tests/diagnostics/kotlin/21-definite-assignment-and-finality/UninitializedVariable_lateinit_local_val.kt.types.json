@@ -1,0 +1,12 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"18ef417c065dedf9",
+"files":["UninitializedVariable_lateinit_local_val.kt"],
+"records":[
+["3:31-6:2","e",":bottom"],
+["5:5-17","e",":bottom"],
+["5:12-17","e","kotlin.String!"],
+["5:12-17","x","kotlin.String!"]
+]
+}

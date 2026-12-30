@@ -1,0 +1,10 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"c59c2ba329f0c9d6",
+"files":["MalformedFpLit_multiple_fractional_parts_multiple_digits.java"],
+"records":[
+["2:22-26","e",":double"],
+["2:22-26","x",":double"]
+]
+}

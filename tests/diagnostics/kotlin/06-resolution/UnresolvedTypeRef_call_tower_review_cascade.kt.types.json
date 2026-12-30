@@ -1,0 +1,19 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"4f1c8143a2383452",
+"files":["UnresolvedTypeRef_call_tower_review_cascade.kt"],
+"records":[
+["10:5-8","d","kotlin.Unit!"],
+["10:11-25","e",":error"],
+["10:13-23","e",":error"],
+["10:15-22","e","Known!"],
+["10:15-22","s","f(;;Known!)"]
+],
+"known_differences":[
+["10:11-25","e",[":error"],["W!"],3789,"The rejected invocation has a different recovery candidate/result or attributable signature; preserve K2-compatible rejected-call attribution independently of its diagnostic."],
+["10:13-23","e",[":error"],["W!"],3789,"The rejected invocation has a different recovery candidate/result or attributable signature; preserve K2-compatible rejected-call attribution independently of its diagnostic."],
+["10:13-23","s",[],["f(;:error;W!)"],3789,"The rejected invocation has a different recovery candidate/result or attributable signature; preserve K2-compatible rejected-call attribution independently of its diagnostic."],
+["10:15-22","x",[],[":error"],3789,"The rejected invocation has a different recovery candidate/result or attributable signature; preserve K2-compatible rejected-call attribution independently of its diagnostic."]
+]
+}

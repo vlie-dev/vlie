@@ -1,0 +1,16 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"4bc9c8f848d8f1ab",
+"files":["AmbiguousReference_unequal_depth.java"],
+"records":[
+["4:27-28","e",":int"],
+["4:27-28","x",":int"],
+["6:25-26","e",":int"],
+["6:25-26","x",":int"],
+["10:25-26","e",":int"],
+["10:25-26","x",":int"],
+["13:49-50","e",":int"],
+["13:49-50","x",":int"]
+]
+}

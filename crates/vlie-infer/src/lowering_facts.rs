@@ -59,6 +59,14 @@ pub struct LoweringInvocation<'db> {
     /// Return type imposed by an enclosing cast on a signature-polymorphic
     /// invocation, when present.
     pub polymorphic_cast_target: Option<Type<'db>>,
+    /// Selected formal parameter types in declaration order, where retained.
+    pub signature_parameters: Option<Box<[Type<'db>]>>,
+    /// Selected Java return type, when recorded by overload selection.
+    pub signature_result: Option<Type<'db>>,
+    /// Substituted declared extension receiver, for a Kotlin extension.
+    pub extension_receiver: Option<Type<'db>>,
+    /// Whether the selected callable is a suspend function.
+    pub suspend: bool,
 }
 
 /// Grounded method- or callable-reference site metadata.
@@ -168,10 +176,14 @@ pub struct Coercion<'db> {
 pub struct BodyLoweringFacts<'db> {
     /// Selected invocation and varargs shapes per call expression.
     pub invocations: SparseMap<ExprId<'db>, LoweringInvocation<'db>>,
+    /// Grounded signatures of intrinsic operations without a declaration selection.
+    pub intrinsic_signatures: SparseMap<ExprId<'db>, Type<'db>>,
     /// Solved type arguments per generic call expression.
     pub method_type_args: SparseMap<ExprId<'db>, SolvedTypeArgs<'db>>,
     /// Assignment conversion target type per expression.
     pub assignment_targets: SparseMap<ExprId<'db>, Type<'db>>,
+    /// Contextual argument targets, before deciding whether conversion is needed.
+    pub argument_targets: Box<[(ExprId<'db>, Type<'db>)]>,
     /// Functional (SAM) interface target type per lambda or method reference.
     pub functional_targets: SparseMap<ExprId<'db>, Type<'db>>,
     /// Expected result type per lambda expression.
@@ -192,8 +204,10 @@ impl<'db> BodyLoweringFacts<'db> {
     pub fn empty() -> Self {
         Self {
             invocations: SparseMap::empty(),
+            intrinsic_signatures: SparseMap::empty(),
             method_type_args: SparseMap::empty(),
             assignment_targets: SparseMap::empty(),
+            argument_targets: Box::new([]),
             functional_targets: SparseMap::empty(),
             lambda_targets: SparseMap::empty(),
             reference_sites: SparseMap::empty(),
@@ -290,6 +304,7 @@ pub(crate) struct LoweringFactsInput<'a, 'db> {
     pub(crate) method_type_args: &'a SparseMap<ExprId<'db>, SolvedTypeArgs<'db>>,
     pub(crate) java_invocations: FxHashMap<ExprId<'db>, Invocation<'db>>,
     pub(crate) kotlin_invocations: FxHashMap<ExprId<'db>, KotlinInvocationFact<'db>>,
+    pub(crate) intrinsic_signatures: FxHashMap<ExprId<'db>, Type<'db>>,
     pub(crate) polymorphic_cast_targets: &'a FxHashMap<ExprId<'db>, Type<'db>>,
     pub(crate) assignment_targets: FxHashMap<ExprId<'db>, Type<'db>>,
     pub(crate) functional_targets: FxHashMap<ExprId<'db>, Type<'db>>,
@@ -328,6 +343,7 @@ pub(crate) fn extract_lowering_facts<'db>(
         method_type_args,
         java_invocations,
         kotlin_invocations,
+        intrinsic_signatures,
         polymorphic_cast_targets,
         assignment_targets,
         functional_targets,
@@ -363,6 +379,17 @@ pub(crate) fn extract_lowering_facts<'db>(
     };
     let ground_opt = |ty: Type<'db>, label: &str| {
         let ty = substitute_solved_infer_vars(db, ty, solved_postponed);
+        // A selected invocation checks arguments with its live captures.
+        // Once the facts leave the body, publish the same projection or
+        // approximation as the attributed callback type. Java retains
+        // captures that belong to source expressions.
+        let ty = if is_java {
+            crate::walk::project_invocation_captures(db, view, ty)
+        } else if ty.has_transient_capture(db) {
+            crate::infer::kotlin::approximate_exit_captures(db, view, ty)
+        } else {
+            ty
+        };
         ground(db, ty, label)
     };
 
@@ -427,11 +454,26 @@ pub(crate) fn extract_lowering_facts<'db>(
                 unchecked_args: unchecked_args.into_boxed_slice(),
                 unchecked_bound: inv.unchecked_bound,
                 polymorphic_cast_target,
+                signature_parameters: inv
+                    .signature_parameters
+                    .map(|params| params.iter().copied().map(subst_method).collect()),
+                signature_result: inv.signature_result.map(subst_method),
+                extension_receiver: None,
+                suspend: false,
             },
         ));
     }
 
+    let unfinished_calls: FxHashSet<_> = kotlin_invocations
+        .iter()
+        .filter_map(|(&call, fact)| {
+            (fact.awaits_completion && method_type_args.get(call).is_none()).then_some(call)
+        })
+        .collect();
     for (call_expr, fact) in kotlin_invocations {
+        if unfinished_calls.contains(&call_expr) {
+            continue;
+        }
         if !seen_inv_exprs.insert(call_expr) {
             continue;
         }
@@ -463,6 +505,14 @@ pub(crate) fn extract_lowering_facts<'db>(
             };
             ground_opt(ty, "a Kotlin vararg type")
         });
+        let ground_signature = |ty: Type<'db>| {
+            let ty = if let Some(solved) = solved_for_call {
+                substitute_owner_type_params(db, solved.owner, ty, &solved.args, None)
+            } else {
+                ty
+            };
+            ground_opt(ty, "a selected Kotlin signature type")
+        };
         inv_entries.push((
             call_expr,
             LoweringInvocation {
@@ -472,10 +522,22 @@ pub(crate) fn extract_lowering_facts<'db>(
                 unchecked_args: Box::new([]),
                 unchecked_bound: false,
                 polymorphic_cast_target: None,
+                signature_parameters: fact
+                    .signature_parameters
+                    .map(|params| params.iter().copied().map(ground_signature).collect()),
+                signature_result: fact.signature_result.map(ground_signature),
+                extension_receiver: fact.extension_receiver.map(ground_signature),
+                suspend: fact.suspend,
             },
         ));
     }
     let invocations = SparseMap::from_entries(inv_entries);
+    let intrinsic_signatures = SparseMap::from_entries(
+        intrinsic_signatures
+            .into_iter()
+            .map(|(expr, ty)| (expr, ground_opt(ty, "an intrinsic signature")))
+            .collect(),
+    );
 
     // 2. Assignment, functional (SAM-only), and lambda targets.
     let assignment_targets = SparseMap::from_entries(
@@ -618,9 +680,17 @@ pub(crate) fn extract_lowering_facts<'db>(
             }
         }
     }
-    for (_call_expr, pairs) in call_arg_targets {
+    let mut argument_targets = Vec::new();
+    for (call_expr, pairs) in call_arg_targets {
+        if unfinished_calls.contains(&call_expr) {
+            continue;
+        }
         for (arg_expr, target) in pairs {
+            let target = method_type_args.get(call_expr).map_or(target, |solved| {
+                substitute_owner_type_params(db, solved.owner, target, &solved.args, None)
+            });
             let target = ground_opt(target, "a call argument target");
+            argument_targets.push((arg_expr, target));
             if let Some(from) = expr_type_at(arg_expr) {
                 per_expr.clear();
                 classify_value_coercions(db, view, sam_rule, from, target, false, &mut per_expr);
@@ -743,13 +813,18 @@ pub(crate) fn extract_lowering_facts<'db>(
         }
     }
 
+    argument_targets.sort_by_key(|(expr, _)| expr.into_raw().into_u32());
+    argument_targets.dedup();
+
     coercion_entries.sort_unstable_by_key(|(expr, c)| (expr.into_raw().into_u32(), c.kind));
     coercion_entries.dedup();
 
     BodyLoweringFacts {
         invocations,
+        intrinsic_signatures,
         method_type_args: method_type_args.clone(),
         assignment_targets,
+        argument_targets: argument_targets.into_boxed_slice(),
         functional_targets,
         lambda_targets,
         reference_sites,

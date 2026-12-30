@@ -1,0 +1,14 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"29395d7d91e1bd39",
+"files":["DanglingDocComment_unattached_body.java"],
+"records":[
+["11:20-67","e","a(java.lang.Object)"],
+["11:20-67","s","f(;;:void)"],
+["11:20-67","x","java.lang.Object"],
+["15:20-20:10","e","a(java.lang.Object)"],
+["15:20-20:10","s","f(;;:void)"],
+["15:20-20:10","x","java.lang.Object"]
+]
+}

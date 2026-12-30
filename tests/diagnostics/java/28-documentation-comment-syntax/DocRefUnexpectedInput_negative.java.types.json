@@ -1,0 +1,10 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"3fa754a3bb26176d",
+"files":["DocRefUnexpectedInput_negative.java"],
+"records":[
+["16:13-14","e",":int"],
+["16:13-14","x",":int"]
+]
+}

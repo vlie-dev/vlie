@@ -1,0 +1,12 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"df3b8f0486115aa6",
+"files":["NestedClassViaInstance_call.kt"],
+"records":[
+["7:5-9","d","kotlin.Unit!"],
+["7:24-10:2","e",":error"],
+["8:5-6","e","Container!"],
+["8:5-13","e",":error"]
+]
+}

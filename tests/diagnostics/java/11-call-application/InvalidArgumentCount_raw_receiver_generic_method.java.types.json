@@ -1,0 +1,19 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"94b64527158eb35d",
+"files":["InvalidArgumentCount_raw_receiver_generic_method.java"],
+"records":[
+["9:23-33","e","java.lang.String"],
+["9:23-33","x","java.lang.String"],
+["11:9-12","e","Box"],
+["11:9-16","e",":error"],
+["11:9-26","e",":error"],
+["11:17-20","e","java.lang.String"],
+["11:22-25","e","java.lang.String"]
+],
+"known_differences":[
+["9:23-33","x",["java.lang.String"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
+["11:9-16","e",[":error"],[],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."]
+]
+}

@@ -1,0 +1,15 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"db52d1e046d28562",
+"files":["InitializerInInterface_class_initializers_negative.java"],
+"records":[
+["8:9-14","e",":int"],
+["8:9-18","e",":int"],
+["8:17-18","e",":int"],
+["8:17-18","x",":int"]
+],
+"known_differences":[
+["16:5-7","e",[],["Mode"],3801,"Vlie’s enum initializer lowers an implicit synthetic creation at the constant name; javac has no written expression there or associates the actual creation elsewhere."]
+]
+}

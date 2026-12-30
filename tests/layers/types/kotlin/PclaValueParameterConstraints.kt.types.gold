@@ -1,0 +1,39 @@
+## Source
+interface Sink<T> {
+    fun put(value: T)
+}
+fun <T> collect(block: (Sink<T>) -> Unit): T = TODO()
+fun interface Action<T> { fun accept(sink: Sink<T>) }
+fun <T> collectSam(action: Action<T>): T = TODO()
+fun use() {
+    val ordinary = collect { owner -> owner.put("value") }
+    val sam = collectSam { it.put(1) }
+}
+
+## Inference: Sink.put
+  (no expressions)
+
+## Inference: collect
+  90..97      " TODO()"             Call                Nothing
+
+## Inference: Action.accept
+  (no expressions)
+
+## Inference: collectSam
+  194..201    " TODO()"             Call                Nothing
+
+## Inference: use
+  251..257    " owner"              Path                Sink<String>
+  <no range>  <?>                   Literal             String
+  262..269    "\"value\""           StringConcat        String
+  251..270    " owner.put(\"value\")"  Call                Unit
+  251..270    " owner.put(\"value\")"  Block               Unit
+  240..272    " { owner -> owner.put(\"value\") }"  Lambda              (Sink<String>) -> Unit
+  232..272    " collect { owner -> owner.put(\"value\") }"  Call                String
+  299..302    " it"                 Path                Sink<Int>
+  307..308    "1"                   Literal             Int
+  299..309    " it.put(1)"          Call                Unit
+  299..309    " it.put(1)"          Block               Unit
+  297..311    " { it.put(1) }"      Lambda              Action<Int>
+  286..311    " collectSam { it.put(1) }"  Call                Int
+  211..313    " {"                  Block               Unit

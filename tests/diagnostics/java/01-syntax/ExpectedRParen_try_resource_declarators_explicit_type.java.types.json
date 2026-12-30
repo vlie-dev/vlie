@@ -1,0 +1,20 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"89410b071c760c60",
+"files":["ExpectedRParen_try_resource_declarators_explicit_type.java"],
+"records":[
+["8:20-27","e","C"],
+["8:20-27","s","f(;;:void)"],
+["8:20-27","x","C"],
+["8:29-30","e",":error"],
+["8:29-34","e",":error"],
+["8:33-34","e","C"],
+["8:33-34","x",":error"]
+],
+"known_differences":[
+["8:20-27","s",["f(;;:void)"],[],3778,"The pinned javac lexical/syntax recovery attributes a different recovered subtree or error type; Vlie retains its recovered HIR and associated best-effort value type."],
+["8:27-28","e",[],[":error"],3778,"The pinned javac lexical/syntax recovery attributes a different recovered subtree or error type; Vlie retains its recovered HIR and associated best-effort value type."],
+["8:34-35","e",[],[":error"],3778,"The pinned javac lexical/syntax recovery attributes a different recovered subtree or error type; Vlie retains its recovered HIR and associated best-effort value type."]
+]
+}

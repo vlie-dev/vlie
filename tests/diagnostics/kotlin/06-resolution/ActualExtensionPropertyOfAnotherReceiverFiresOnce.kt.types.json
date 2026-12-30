@@ -1,0 +1,16 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"2e091bea86521be8",
+"files":["jvm/Declarations.kt"],
+"records":[
+["3:41-42","e","kotlin.Int!"],
+["3:41-42","x","kotlin.Int!"],
+["5:25-26","e","p.Reader!"],
+["5:25-35","e","kotlin.Int!"],
+["5:25-35","x","kotlin.Int!"]
+],
+"known_differences":[
+["5:25-35","e",["kotlin.Int!"],[":error"],3790,"The erroneous or partially resolved value has a different recovery observation; preserve real value attribution and distinguish it from non-value qualifiers."]
+]
+}

@@ -1,0 +1,10 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"f0bf20b7f63d1d4c",
+"files":["UpperBoundIsExtensionFunctionType_among-multiple-bounds.kt"],
+"records":[
+["3:9-10","d","kotlin.Unit!"],
+["3:62-66","e","kotlin.Unit!"]
+]
+}

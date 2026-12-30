@@ -1,0 +1,43 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"623244db9a68673c",
+"files":["CastTargetGenericReturn.kt"],
+"records":[
+["6:28-34","e",":bottom"],
+["6:28-34","s","f(;;:bottom)"],
+["6:28-34","x","'T"],
+["9:5-9","d","kotlin.Unit!"],
+["9:24-11:2","e","kotlin.Unit!"],
+["10:9-10","d","kotlin.Int!"],
+["10:13-14","e","X<kotlin.Number!>!"],
+["10:13-20","e","kotlin.Int!"],
+["10:13-20","t","t(kotlin.Int!)"],
+["10:13-20","s","f(;;kotlin.Int!)"],
+["10:13-27","e","kotlin.Int!"],
+["13:15-16","d","kotlin.Unit!"],
+["13:19-19:2","e","kotlin.Unit!"],
+["14:28-34","e",":bottom"],
+["14:28-34","s","f(;;:bottom)"],
+["14:28-34","x","'T"],
+["16:9-10","d","kotlin.Int!"],
+["16:13-18","e","i(kotlin.Int!,i(kotlin.Any!,'S)!)!"],
+["16:13-18","t","t(i(kotlin.Int!,i(kotlin.Any!,'S)!)!)"],
+["16:13-18","s","f(;;i(kotlin.Int!,i(kotlin.Any!,'S)!)!)"],
+["16:13-25","e","kotlin.Int!"],
+["18:9-11","d","'D"],
+["18:14-19","e","'D"],
+["18:14-19","t","t('D)"],
+["18:14-19","s","f(;;'D)"],
+["18:14-24","e","'D"]
+],
+"known_differences":[
+["14:28-34","x",["'T"],[],662,"Kotlin contextual target publication differs from FIR at this expression; the owning expected-type framing of assignments, operands, returns and blocks needs to supply the attributed target."],
+["16:13-18","e",["i(kotlin.Int!,i(kotlin.Any!,'S)!)!"],[":error"],3587,"The local generic function call reaches the lexical callable binding without its own generic declaration constraint system; the cast target cannot instantiate that signature as FIR does."],
+["16:13-18","t",["t(i(kotlin.Int!,i(kotlin.Any!,'S)!)!)"],[],3587,"The local generic function call reaches the lexical callable binding without its own generic declaration constraint system; the cast target cannot instantiate that signature as FIR does."],
+["16:13-18","s",["f(;;i(kotlin.Int!,i(kotlin.Any!,'S)!)!)"],["f(;;:error)"],3587,"The local generic function call reaches the lexical callable binding without its own generic declaration constraint system; the cast target cannot instantiate that signature as FIR does."],
+["18:14-19","e",["'D"],[":error"],3587,"The local generic function call reaches the lexical callable binding without its own generic declaration constraint system; the cast target cannot instantiate that signature as FIR does."],
+["18:14-19","t",["t('D)"],[],3587,"The local generic function call reaches the lexical callable binding without its own generic declaration constraint system; the cast target cannot instantiate that signature as FIR does."],
+["18:14-19","s",["f(;;'D)"],["f(;;:error)"],3587,"The local generic function call reaches the lexical callable binding without its own generic declaration constraint system; the cast target cannot instantiate that signature as FIR does."]
+]
+}

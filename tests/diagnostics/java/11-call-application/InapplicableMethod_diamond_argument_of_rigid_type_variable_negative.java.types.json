@@ -1,0 +1,16 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"fb26294ad9418eec",
+"files":["InapplicableMethod_diamond_argument_of_rigid_type_variable_negative.java"],
+"records":[
+["17:9-32","e",":void"],
+["17:9-32","s","f(;It<'E>;:void)"],
+["17:17-31","e","Impl<'E>"],
+["17:17-31","t","t('E)"],
+["17:17-31","s","f(;Box<'E>;:void)"],
+["17:17-31","x","It<'E>"],
+["17:28-30","e","'I"],
+["17:28-30","x","Box<'E>"]
+]
+}

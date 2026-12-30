@@ -375,6 +375,7 @@ fn one_per_signature<'db>(
 /// the member scope of a platform type's lower bound.
 pub(super) fn member_classes<'db>(ctx: &InferenceContext<'db>, ty: Type<'db>) -> Vec<Type<'db>> {
     if crate::kotlin_view::is_kotlin(ctx.view) {
+        let ty = ctx.pcla.receiver_lookup_type(ctx.db, ty);
         return super::receiver_bounds::receiver_bound_classes(ctx, ty)
             .into_classes()
             .into_vec();
@@ -708,9 +709,16 @@ fn labeled_receiver_around_class<'db>(
         {
             return Some((PropertyReceiver::Dispatch(*base), ty));
         }
-        let inferred = crate::inference_cyclic(ctx.db, site.owner);
+        let live = ctx.live_pcla_ancestors.get(&site.owner);
+        let inferred = live
+            .is_none()
+            .then(|| crate::inference_cyclic(ctx.db, site.owner));
         for scope in site.body.scopes.lambda_scopes(site.scope) {
-            if let Some((ty, Some(recv_label))) = inferred.lambda_receiver_with_label(scope)
+            let receiver = live
+                .and_then(|frame| frame.receivers.get(&scope))
+                .map(|entry| (entry.ty, entry.label.as_deref()))
+                .or_else(|| inferred.as_ref()?.lambda_receiver_with_label(scope));
+            if let Some((ty, Some(recv_label))) = receiver
                 && recv_label == label
             {
                 return Some((

@@ -1,0 +1,14 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"474b31183ca1abe9",
+"files":["ReturnOutsideMethod_negative.java"],
+"records":[
+["4:28-45","e","java.lang.Runnable"],
+["4:28-45","s","f(;;:void)"],
+["4:28-45","x","java.lang.Runnable"]
+],
+"known_differences":[
+["4:28-45","e",["java.lang.Runnable"],["f(;;:void)"],3775,"The Java functional expression publishes a natural function type, an ungrounded wildcard target, or a differently adapted descriptor instead of javac’s ground target attribution."]
+]
+}

@@ -1,0 +1,19 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"eeee2a669b529b8d",
+"files":["BinaryEnumInstanceScope.kt"],
+"records":[
+["2:5-12","d",":error"],
+["2:15-39","e","kotlin.DeprecationLevel!"],
+["2:15-47","e",":error"],
+["4:21-22","d","Source!"],
+["5:5-18","d",":error"],
+["5:21-29","e","Source!"],
+["5:21-37","e",":error"]
+],
+"known_differences":[
+["4:21-22","e",[],["kotlin.Unit!"],3784,"The attributed result or source role of a statement/lowered control-flow expression differs; retain the real Unit/bottom/value observation according to its source construct."],
+["4:21-22","d",["Source!"],[],3791,"The inferred binding or declaration type is present on only one side; retain its actual declaration source mapping and final inference result."]
+]
+}

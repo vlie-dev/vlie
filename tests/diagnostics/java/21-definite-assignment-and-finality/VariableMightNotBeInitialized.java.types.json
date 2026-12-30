@@ -1,0 +1,20 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"66b71a14020b5202",
+"files":["VariableMightNotBeInitialized.java"],
+"records":[
+["2:46-49","e",":boolean"],
+["2:46-49","x",":boolean"],
+["2:47-48","e",":boolean"],
+["2:50-51","e",":int"],
+["2:50-55","e",":int"],
+["2:54-55","e",":int"],
+["2:54-55","x",":int"],
+["2:64-65","e",":int"],
+["2:64-65","x",":int"]
+],
+"known_differences":[
+["2:46-49","x",[":boolean"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."]
+]
+}

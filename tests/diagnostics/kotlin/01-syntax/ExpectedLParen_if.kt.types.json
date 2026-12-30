@@ -1,0 +1,21 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"fa48c1bf0c33dfb0",
+"files":["ExpectedLParen_if.kt"],
+"records":[
+["2:5-6","d","kotlin.Unit!"],
+["2:19-6:2","e","kotlin.Unit!"],
+["3:5-13","e","kotlin.Unit!"],
+["3:5-13","e",":error"],
+["3:8-13","e",":error"],
+["3:10-13","e","f(;;kotlin.Unit!)!"],
+["8:5-10","d","kotlin.Unit!"],
+["8:13-32","e","kotlin.Unit!"],
+["8:28-30","e","kotlin.String!"],
+["8:28-30","x","kotlin.Int!"]
+],
+"known_differences":[
+["3:5-13","e",["kotlin.Unit!",":error"],["kotlin.Unit!"],3788,"The compiler and Vlie recover malformed source with different attributed error/value nodes or source ranges; align recovery attribution at the written construct."]
+]
+}

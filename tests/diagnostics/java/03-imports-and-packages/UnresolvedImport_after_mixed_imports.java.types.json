@@ -1,0 +1,17 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"7aeb3d26f7b54f94",
+"files":["UnresolvedImport_after_mixed_imports.java"],
+"records":[
+["13:25-45","e",":int"],
+["13:25-45","s","f(;:int,:int;:int)"],
+["13:25-45","x",":int"],
+["13:29-30","e",":int"],
+["13:29-30","x",":int"],
+["13:32-37","e","java.util.List<java.io.File>"],
+["13:32-44","e",":int"],
+["13:32-44","s","f(;;:int)"],
+["13:32-44","x",":int"]
+]
+}

@@ -1,0 +1,12 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"c364dc1f89375e1d",
+"files":["Redeclaration_same_receiver_property.kt"],
+"records":[
+["4:28-30","e","kotlin.Long!"],
+["4:28-30","x","kotlin.Long!"],
+["6:28-30","e","kotlin.Long!"],
+["6:28-30","x","kotlin.Long!"]
+]
+}

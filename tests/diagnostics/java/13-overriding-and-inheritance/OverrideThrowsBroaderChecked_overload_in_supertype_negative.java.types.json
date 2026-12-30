@@ -1,0 +1,10 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"59dfc1bbaa18a555",
+"files":["OverrideThrowsBroaderChecked_overload_in_supertype_negative.java"],
+"records":[
+["25:16-18","e","java.lang.String"],
+["25:16-18","x","java.lang.String"]
+]
+}

@@ -1,0 +1,15 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"b77da9724fc5f3a8",
+"files":["RecordInstanceField_syntax_error_in_initializer.java"],
+"records":[
+["6:9-21","e",":error"]
+],
+"known_differences":[
+["6:9-21","e",[":error"],[],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["6:16-17","e",[],[":int"],3778,"The rejected array/record initializer is retained as a recovered expression in Vlie, but javac’s parser rejects the creation or declaration before attributing the written operand."],
+["6:16-19","e",[],[":error"],3779,"Vlie retains an error-bearing recovery type or observation while javac’s attributed value or absence differs."],
+["6:16-19","x",[],[":int"],3776,"Vlie retains a contextual or compatibility target at this written expression that has no corresponding javac target observation; the extraction of actual parent attribution and conversion checks differs."]
+]
+}

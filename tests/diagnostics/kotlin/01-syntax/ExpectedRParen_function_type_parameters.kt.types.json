@@ -1,0 +1,18 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"9d95a7e3f044b862",
+"files":["ExpectedRParen_function_type_parameters.kt"],
+"records":[
+["2:23-25","e","f(;kotlin.Int!;kotlin.Unit!)!"],
+["2:23-25","x","f(;kotlin.Int!;kotlin.Unit!)!"],
+["8:5-10","d","kotlin.Unit!"],
+["8:13-32","e","kotlin.Unit!"],
+["8:28-30","e","kotlin.String!"],
+["8:28-30","x","kotlin.Int!"]
+],
+"known_differences":[
+["2:23-25","e",["f(;kotlin.Int!;kotlin.Unit!)!"],[],3788,"The compiler and Vlie recover malformed source with different attributed error/value nodes or source ranges; align recovery attribution at the written construct."],
+["2:23-25","x",["f(;kotlin.Int!;kotlin.Unit!)!"],[],3788,"The compiler and Vlie recover malformed source with different attributed error/value nodes or source ranges; align recovery attribution at the written construct."]
+]
+}

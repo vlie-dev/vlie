@@ -539,11 +539,24 @@ pub(crate) fn unsigned_name<'db>(db: &'db dyn Db, ty: Type<'db>) -> Option<&'sta
 /// with its own top-level nullability narrowed, dropping any pure-nullability
 /// enhancement that now matches the narrowed base type.
 pub(crate) fn non_null<'db>(db: &'db dyn Db, view: ClassViewKey<'db>, ty: Type<'db>) -> Type<'db> {
-    let base = Type::new(db, ty.kind(db).clone(), Nullability::NotNull);
-    let base = if holds_null(db, view, base) {
-        definitely_non_null(db, view, base)
+    let base = if is_kotlin(view)
+        && let TypeKind::Intersection(parts) = ty.kind(db)
+    {
+        // FIR makes each component definitely non-null. Changing only the
+        // outer marker can leave every component nullable, particularly a
+        // previous null-only smart cast with a Nothing? component.
+        Type::new(
+            db,
+            TypeKind::Intersection(parts.iter().map(|&part| non_null(db, view, part)).collect()),
+            Nullability::NotNull,
+        )
     } else {
-        base
+        let base = Type::new(db, ty.kind(db).clone(), Nullability::NotNull);
+        if holds_null(db, view, base) {
+            definitely_non_null(db, view, base)
+        } else {
+            base
+        }
     };
     match ty.warning_enhancement(db) {
         Some(ew) => {
@@ -789,6 +802,42 @@ mod tests {
                 assert!(checker.is_subtype(number, any));
             }
         }
+    }
+
+    #[test]
+    fn non_null_intersection_refines_components_idempotently() {
+        let (mut db, file) = TestDb::single_kotlin("class Box<T>");
+        db.seal_workspace();
+        let db = db.db();
+        let view = ClassViewKey::of_file(db, file.file_id(db));
+        let int = value_type(db, view, PrimitiveType::Int);
+        let nullable_int = int.with_top_nullability(db, Nullability::Nullable);
+        let null_only = Type::new(
+            db,
+            TypeKind::Intersection(Box::new([nullable_int, Type::null_type(db)])),
+            Nullability::Nullable,
+        );
+        let bottom = Type::new_never(db, Nullability::NotNull);
+        let narrowed = non_null(db, view, null_only);
+        assert!(matches!(narrowed.kind(db), TypeKind::Intersection(parts)
+            if parts.as_ref() == [int, bottom]));
+        assert_eq!(non_null(db, view, narrowed), narrowed);
+
+        let owner = vlie_def::resolve_type_id_in_view(db, view, "", "Box").unwrap();
+        let variable = Type::new(
+            db,
+            TypeKind::TypeParam { owner, index: 0 },
+            Nullability::Nullable,
+        );
+        let definitely = non_null(db, view, variable);
+        assert!(matches!(definitely.kind(db), TypeKind::Intersection(_)));
+        assert_eq!(non_null(db, view, definitely), definitely);
+        let nested = Type::new(
+            db,
+            TypeKind::Intersection(Box::new([definitely, int])),
+            Nullability::NotNull,
+        );
+        assert_eq!(non_null(db, view, nested), nested);
     }
 
     #[test]

@@ -1,0 +1,20 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"ffe384372bb40ac9",
+"files":["tl_when_subject_by_delegate.kt"],
+"records":[
+["1:5-6","d","kotlin.Unit!"],
+["1:9-44","e","kotlin.Unit!"],
+["1:11-42","e","kotlin.Unit!"]
+],
+"known_differences":[
+["1:21-22","d",[],["kotlin.Int!"],3791,"The inferred binding or declaration type is present on only one side; retain its actual declaration source mapping and final inference result."],
+["1:26-37","e",[],["kotlin.Lazy<kotlin.Int!>!"],3783,"One source attribution path omits this written value observation; provide its real source-range mapping from the corresponding attributed expression."],
+["1:26-37","t",[],["t(kotlin.Int!)"],3786,"The actual inferred type-argument tuple differs or is absent; publish the final solved arguments in declaration order at the selected invocation."],
+["1:26-37","s",[],["f(;f(;;kotlin.Int!)!;kotlin.Lazy<kotlin.Int!>!)"],3785,"The selected invocation signature is present on only one side at the written call; preserve the selected member and its complete substituted signature in lowering facts."],
+["1:31-37","e",[],["f(;;kotlin.Int!)!"],3783,"One source attribution path omits this written value observation; provide its real source-range mapping from the corresponding attributed expression."],
+["1:31-37","x",[],["f(;;kotlin.Int!)!"],3763,"The attributed function/SAM callback descriptor differs from the selected target/body type publication; publish the selected descriptor with its actual parameters, receiver, nullability and result."],
+["1:33-35","e",[],["kotlin.Int!"],3783,"One source attribution path omits this written value observation; provide its real source-range mapping from the corresponding attributed expression."]
+]
+}

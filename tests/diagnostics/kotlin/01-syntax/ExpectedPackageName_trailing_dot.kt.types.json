@@ -1,0 +1,12 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"b3c84ad5517bfe21",
+"files":["ExpectedPackageName_trailing_dot.kt"],
+"records":[
+["5:5-10","d","kotlin.Unit!"],
+["5:13-32","e","kotlin.Unit!"],
+["5:28-30","e","kotlin.String!"],
+["5:28-30","x","kotlin.Int!"]
+]
+}

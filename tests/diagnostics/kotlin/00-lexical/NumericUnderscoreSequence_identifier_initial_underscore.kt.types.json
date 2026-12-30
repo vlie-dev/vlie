@@ -1,0 +1,10 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"62e039c938974087",
+"files":["NumericUnderscoreSequence_identifier_initial_underscore.kt"],
+"records":[
+["4:5-7","d","kotlin.Int!"],
+["4:10-11","e","kotlin.Int!"]
+]
+}

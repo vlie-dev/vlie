@@ -1,0 +1,13 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"108fdb4d6a773646",
+"files":["FloatOverflow_float_above_max.java"],
+"records":[
+["2:21-27","e",":error"],
+["2:21-27","x",":float"]
+],
+"known_differences":[
+["2:21-27","e",[":error"],[":float"],3778,"The pinned javac lexical/syntax recovery attributes a different recovered subtree or error type; Vlie retains its recovered HIR and associated best-effort value type."]
+]
+}

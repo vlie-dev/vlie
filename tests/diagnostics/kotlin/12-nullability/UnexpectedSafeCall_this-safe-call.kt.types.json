@@ -1,0 +1,15 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"be2b409a26ddb720",
+"files":["UnexpectedSafeCall_this-safe-call.kt"],
+"records":[
+["5:19-20","e","kotlin.Int!"],
+["5:19-20","x","kotlin.Int!"],
+["6:9-10","d","kotlin.Unit!"],
+["6:13-8:6","e","kotlin.Unit!"],
+["7:13-14","d","kotlin.Int?"],
+["7:17-21","e","Box!"],
+["7:17-25","e","kotlin.Int?"]
+]
+}

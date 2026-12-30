@@ -1,0 +1,26 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"2e59c47ece4d470b",
+"files":["decl_full_form_destructuring_declarations.kt"],
+"records":[
+["5:5-13","d","kotlin.Unit!"],
+["5:30-10:2","e",":error"],
+["6:10-15","d","kotlin.Int!"],
+["6:21-27","d","kotlin.String!"],
+["6:31-37","e","Source!"],
+["7:35-39","d","kotlin.String!"],
+["7:52-58","e","Source!"],
+["8:10-23","d","kotlin.Int!"],
+["8:69-75","e","Source!"],
+["9:6-10","e","Ann!"],
+["9:6-29","e",":error"]
+],
+"known_differences":[
+["5:30-10:2","e",[":error"],["kotlin.Unit!"],3789,"The selected invocation or its recovery has a different error/result type or signature; retain the attributed candidate, including on rejected application paths."],
+["9:6-10","e",["Ann!"],[],3787,"FIR annotation constructor/value attribution differs from the HIR annotation observations; retain the resolved annotation owner, element mapping and contextual target type."],
+["9:6-29","e",[":error"],[],3787,"FIR annotation constructor/value attribution differs from the HIR annotation observations; retain the resolved annotation owner, element mapping and contextual target type."],
+["9:15-29","d",[],["kotlin.Int!"],3791,"The inferred binding or declaration type is present on only one side; retain its actual declaration source mapping and final inference result."],
+["9:76-82","e",[],["Source!"],3783,"One source attribution path omits this written value observation; provide its real source-range mapping from the corresponding attributed expression."]
+]
+}

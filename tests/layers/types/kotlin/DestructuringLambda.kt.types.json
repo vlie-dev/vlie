@@ -1,0 +1,38 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"b505d34fc3a92391",
+"files":["DestructuringLambda.kt"],
+"records":[
+["3:5-12","d","kotlin.Unit!"],
+["3:44-46","e","kotlin.Unit!"],
+["5:5-24","d","kotlin.Unit!"],
+["5:27-9:2","e","kotlin.Unit!"],
+["6:5-8:6","e","kotlin.Unit!"],
+["6:5-8:6","s","f(;f(;Pair2!,Pair2!;kotlin.Unit!)!;kotlin.Unit!)"],
+["6:13-8:6","e","f(;Pair2!,Pair2!;kotlin.Unit!)!"],
+["6:13-8:6","x","f(;Pair2!,Pair2!;kotlin.Unit!)!"],
+["6:16-20","d","kotlin.Int!"],
+["7:9-37","e","kotlin.Unit!"],
+["7:9-37","e",":error"],
+["7:17-21","e","kotlin.Int!"],
+["7:17-25","e","kotlin.Int!"],
+["7:17-25","s","f(;kotlin.Int!;kotlin.Int!)"],
+["7:17-36","e",":error"],
+["7:24-25","e","kotlin.Int!"],
+["7:24-25","x","kotlin.Int!"],
+["7:28-29","e",":error"],
+["7:28-36","e",":error"]
+],
+"known_differences":[
+["6:54-55","d",[],["kotlin.String!"],3791,"The inferred binding or declaration type is present on only one side; retain its actual declaration source mapping and final inference result."],
+["7:9-37","e",["kotlin.Unit!",":error"],["kotlin.Unit!"],3796,"The tools retain distinct sets of contextual/when-source observations at this range; preserve each genuine attributed value and its role."],
+["7:9-37","s",[],["f(;kotlin.Int!;kotlin.Unit!)"],3785,"The selected invocation signature is present on only one side at the written call; preserve the selected member and its complete substituted signature in lowering facts."],
+["7:17-36","e",[":error"],["kotlin.Int!"],3790,"Resolution exposes a different attributed value or an extra erroneous qualifier observation; use resolved real value/qualifier classification and selected member types."],
+["7:17-36","s",[],["f(;kotlin.Int!;kotlin.Int!)"],3764,"The intrinsic operator has different or missing selected signature/operand target facts; record the actual built-in convention attribution."],
+["7:17-36","x",[],["kotlin.Int!"],662,"Kotlin contextual target publication differs from FIR at this expression; the owning expected-type framing of assignments, operands, returns and blocks needs to supply the attributed target."],
+["7:28-29","e",[":error"],["kotlin.String!"],3790,"Resolution exposes a different attributed value or an extra erroneous qualifier observation; use resolved real value/qualifier classification and selected member types."],
+["7:28-36","e",[":error"],["kotlin.Int!"],3790,"Resolution exposes a different attributed value or an extra erroneous qualifier observation; use resolved real value/qualifier classification and selected member types."],
+["7:28-36","x",[],["kotlin.Int!"],662,"Kotlin contextual target publication differs from FIR at this expression; the owning expected-type framing of assignments, operands, returns and blocks needs to supply the attributed target."]
+]
+}

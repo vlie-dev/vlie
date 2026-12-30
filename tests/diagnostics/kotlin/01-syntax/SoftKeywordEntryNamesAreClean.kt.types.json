@@ -1,0 +1,42 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"3a70b6c73ad24a98",
+"files":["SoftKeywordEntryNamesAreClean.kt"],
+"records":[
+["8:20-24","d","Named!"],
+["8:26-32","d","Named!"],
+["8:34-38","d","Named!"],
+["10:40-43","d","WithArguments!"],
+["10:43-46","e","kotlin.Unit!"],
+["10:44-45","e","kotlin.Int!"],
+["10:48-52","d","WithArguments!"],
+["10:52-55","e","kotlin.Unit!"],
+["10:53-54","e","kotlin.Int!"],
+["11:36-39","d","Annotated!"],
+["11:39-42","e","kotlin.Unit!"],
+["11:40-41","e","kotlin.Int!"],
+["11:44-49","e","Mark!"],
+["11:50-54","d","Annotated!"],
+["11:54-57","e","kotlin.Unit!"],
+["11:55-56","e","kotlin.Int!"],
+["12:23-29","d","WithBody!"],
+["13:5-10","d","kotlin.Unit!"],
+["13:13-15","e","kotlin.Unit!"]
+],
+"known_differences":[
+["8:20-24","d",["Named!"],[],3791,"The inferred binding or declaration type is present on only one side; retain its actual declaration source mapping and final inference result."],
+["8:20-25","e",[],["kotlin.Unit!"],3784,"The attributed result or source role of a statement/lowered control-flow expression differs; retain the real Unit/bottom/value observation according to its source construct."],
+["8:26-32","d",["Named!"],[],3791,"The inferred binding or declaration type is present on only one side; retain its actual declaration source mapping and final inference result."],
+["8:26-33","e",[],["kotlin.Unit!"],3784,"The attributed result or source role of a statement/lowered control-flow expression differs; retain the real Unit/bottom/value observation according to its source construct."],
+["8:34-38","d",["Named!"],[],3791,"The inferred binding or declaration type is present on only one side; retain its actual declaration source mapping and final inference result."],
+["8:34-39","e",[],["kotlin.Unit!"],3784,"The attributed result or source role of a statement/lowered control-flow expression differs; retain the real Unit/bottom/value observation according to its source construct."],
+["10:40-43","d",["WithArguments!"],[],3791,"The inferred binding or declaration type is present on only one side; retain its actual declaration source mapping and final inference result."],
+["10:48-52","d",["WithArguments!"],[],3791,"The inferred binding or declaration type is present on only one side; retain its actual declaration source mapping and final inference result."],
+["11:36-39","d",["Annotated!"],[],3791,"The inferred binding or declaration type is present on only one side; retain its actual declaration source mapping and final inference result."],
+["11:44-49","e",["Mark!"],[],3787,"FIR annotation constructor/value attribution differs from the HIR annotation observations; retain the resolved annotation owner, element mapping and contextual target type."],
+["11:50-54","d",["Annotated!"],[],3791,"The inferred binding or declaration type is present on only one side; retain its actual declaration source mapping and final inference result."],
+["12:23-29","d",["WithBody!"],[],3791,"The inferred binding or declaration type is present on only one side; retain its actual declaration source mapping and final inference result."],
+["12:23-33","e",[],["a(WithBody!)!"],3792,"Anonymous/local classifier attribution differs in identity, supertypes, approximation or corresponding source value; retain the actual classifier/value type."]
+]
+}

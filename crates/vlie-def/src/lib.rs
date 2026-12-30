@@ -67,6 +67,7 @@ mod kotlin_args;
 mod kotlin_internal_annotations;
 pub use kotlin_internal_annotations::{
     has_low_priority_in_overload_resolution, has_only_input_types,
+    has_overload_resolution_by_lambda_return_type,
 };
 mod module_imports;
 mod module_units;

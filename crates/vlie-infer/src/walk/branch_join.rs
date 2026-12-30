@@ -20,6 +20,7 @@ use crate::subtype_checker::SubtypeChecker;
 /// The type of an expression that has the value of one of `branches`.
 pub(super) fn of_branches<'db>(
     ctx: &mut InferenceContext<'db>,
+    expr: ExprId<'db>,
     branches: impl IntoIterator<Item = ExprId<'db>>,
 ) -> InferTy<'db> {
     let mut types = Vec::new();
@@ -38,8 +39,51 @@ pub(super) fn of_branches<'db>(
         }
     }
     let joined = of_types(ctx, types);
+    let joined = complete_nested(ctx, expr, joined);
     inform_calls(ctx, open, &joined);
     joined
+}
+
+/// A standalone branch owns its unresolved call leaves. Use its common
+/// result as the target of their retained constraints and publish their
+/// actual solutions; branches of an enclosing invocation remain joint.
+pub(super) fn complete_nested<'db>(
+    ctx: &mut InferenceContext<'db>,
+    expr: ExprId<'db>,
+    joined: InferTy<'db>,
+) -> InferTy<'db> {
+    let InferTy::Resolved(mut target) = joined else {
+        return joined;
+    };
+    if target.has_error(ctx.db)
+        || is_nothing(ctx, &joined)
+        || ctx.call_arguments.contains(&expr)
+        || ctx.lambda_results.contains(&expr)
+        || ctx.kotlin_branch_results.contains(&expr)
+        || !super::kotlin_call::has_nested_branch_call(ctx, expr)
+    {
+        return joined;
+    }
+    // An unresolved nullable result on the right of Elvis (or in an ordinary
+    // branch) contributes its nullability even before its argument is known.
+    // The nullable result on the left of Elvis contributes only its non-null
+    // part. Preserve that distinction when choosing a completion target.
+    if super::kotlin_call::branch_results(ctx, expr).is_some_and(|leaves| {
+        leaves.into_iter().any(|(leaf, nullable_lhs)| {
+            !nullable_lhs
+                && ctx.nested_calls.get(&leaf).is_some_and(|call| {
+                    call.ret.nullability(ctx.db) == vlie_types::Nullability::Nullable
+                })
+        })
+    }) {
+        target = crate::context::nullable_type(ctx.db, target);
+    }
+    super::call::finalize_nested_kotlin_args_against_params(ctx, &[target], false, &[expr]);
+    ctx.in_progress
+        .expr_tys
+        .get(expr)
+        .cloned()
+        .unwrap_or(joined)
 }
 
 /// Drop what the generic calls that give `branches` their values couldn't

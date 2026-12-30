@@ -1,0 +1,21 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"c57ad08033e1c4ed",
+"files":["VarWithArrayNotation_beside_later_stage_errors.java"],
+"records":[
+["5:19-22","e",":error[]"],
+["5:19-22","x",":error[]"],
+["5:20-21","e",":int"],
+["5:20-21","x",":error"],
+["7:20-21","e",":error"],
+["7:20-21","x","java.lang.String"],
+["9:9-22","e",":error"],
+["9:9-26","e",":error"],
+["9:9-28","e",":error"]
+],
+"known_differences":[
+["7:20-21","e",[":error"],[":int"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["9:9-26","e",[":error"],[],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."]
+]
+}

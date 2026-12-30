@@ -1,0 +1,32 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"9d08a87ab298fb2d",
+"files":["InvalidArgumentCount_constructor-comes-before-companion-invoke.kt"],
+"records":[
+["5:22-28","d","kotlin.String!"],
+["5:33-36","e","kotlin.String!"],
+["6:22-28","d","kotlin.String!"],
+["6:39-42","e","kotlin.String!"],
+["9:55-61","d","kotlin.String!"],
+["9:66-69","e","kotlin.String!"],
+["12:5-15","d","Abstract!"],
+["12:18-28","e","Abstract!"],
+["12:18-28","s","f(;;Abstract!)"],
+["13:24-32","e","kotlin.String!"],
+["13:24-32","s","f(;;kotlin.String!)"],
+["13:24-32","x","kotlin.String!"],
+["14:5-13","d",":error"],
+["14:16-27","e",":error"],
+["14:23-26","e","kotlin.String!"],
+["15:5-16","d",":error"],
+["15:19-26","e",":error"],
+["16:5-13","d",":error"],
+["16:16-24","e",":error"]
+],
+"known_differences":[
+["12:5-15","d",["Abstract!"],[":error"],3788,"An erroneous or recovered declaration retains a different attributed type or lacks a source observation; publish the recovered declaration type and preserve later valid attribution."],
+["12:18-28","e",["Abstract!"],[":error"],3789,"The rejected invocation has a different recovery candidate/result or attributable signature; preserve K2-compatible rejected-call attribution independently of its diagnostic."],
+["12:18-28","s",["f(;;Abstract!)"],[],3785,"The selected invocation signature is present on only one side at the written call; preserve the selected member and its complete substituted signature in lowering facts."]
+]
+}

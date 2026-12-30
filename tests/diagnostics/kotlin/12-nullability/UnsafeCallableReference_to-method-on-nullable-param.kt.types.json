@@ -1,0 +1,17 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"d4a1f1140d000295",
+"files":["UnsafeCallableReference_to-method-on-nullable-param.kt"],
+"records":[
+["4:27-31","e","kotlin.String!"],
+["4:27-31","x","kotlin.String!"],
+["7:5-6","d",":error"],
+["7:22-23","e","Greeter?"],
+["7:22-30","e",":error"]
+],
+"known_differences":[
+["7:5-6","d",[":error"],["kotlin.reflect.KFunction0<kotlin.String!>!"],3788,"An erroneous or recovered declaration retains a different attributed type or lacks a source observation; publish the recovered declaration type and preserve later valid attribution."],
+["7:22-30","e",[":error"],["kotlin.reflect.KFunction0<kotlin.String!>!"],3759,"The expected or reflected callable-reference shape differs; retain target-driven adaptation and the selected reference’s actual type."]
+]
+}

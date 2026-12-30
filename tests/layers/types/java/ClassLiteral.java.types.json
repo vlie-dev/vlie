@@ -1,0 +1,12 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"3d8f61cc57f90f38",
+"files":["ClassLiteral.java"],
+"records":[
+["2:32-41","e","java.lang.Class<java.lang.Integer>"],
+["2:32-41","x","java.lang.Class<*>"],
+["3:32-44","e","java.lang.Class<java.lang.String>"],
+["3:32-44","x","java.lang.Class<*>"]
+]
+}

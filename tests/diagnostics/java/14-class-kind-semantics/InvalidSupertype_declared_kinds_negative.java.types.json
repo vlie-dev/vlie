@@ -1,0 +1,11 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"99094744c0b41993",
+"files":["InvalidSupertype_declared_kinds_negative.java"],
+"records":[
+],
+"known_differences":[
+["6:15-18","e",[],["Colors"],3801,"Vlie’s enum initializer lowers an implicit synthetic creation at the constant name; javac has no written expression there or associates the actual creation elsewhere."]
+]
+}

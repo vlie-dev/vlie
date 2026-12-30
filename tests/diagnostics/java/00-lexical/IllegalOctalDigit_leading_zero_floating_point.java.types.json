@@ -1,0 +1,14 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"60245229608022da",
+"files":["IllegalOctalDigit_leading_zero_floating_point.java"],
+"records":[
+["4:21-25","e",":float"],
+["4:21-25","x",":float"],
+["4:38-42","e",":double"],
+["4:38-42","x",":double"],
+["4:55-59","e",":double"],
+["4:55-59","x",":double"]
+]
+}

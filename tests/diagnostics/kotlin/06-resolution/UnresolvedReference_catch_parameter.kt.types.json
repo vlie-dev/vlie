@@ -1,0 +1,29 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"d1549a9a81a1b0e5",
+"files":["UnresolvedReference_catch_parameter.kt"],
+"records":[
+["4:32-43","e","kotlin.Unit!"],
+["6:5-8","d","kotlin.Unit!"],
+["6:11-17:2","e",":error"],
+["7:5-14:6","e","kotlin.Unit!"],
+["7:9-9:6","e","kotlin.Unit!"],
+["8:9-18","e","kotlin.Unit!"],
+["8:9-18","s","f(;;kotlin.Unit!)"],
+["9:26-14:6","e",":error"],
+["10:28-29","e","Failure!"],
+["10:28-34","e","kotlin.Int!"],
+["10:28-34","x","kotlin.String!"],
+["12:9-10","e","Failure!"],
+["12:9-18","e",":error"],
+["15:5-15","e",":error"],
+["15:13-14","e",":error"]
+],
+"known_differences":[
+["6:11-17:2","e",[":error"],["kotlin.Unit!"],3789,"The rejected invocation has a different recovery candidate/result or attributable signature; preserve K2-compatible rejected-call attribution independently of its diagnostic."],
+["15:5-15","e",[":error"],["kotlin.Unit!"],3789,"The rejected invocation has a different recovery candidate/result or attributable signature; preserve K2-compatible rejected-call attribution independently of its diagnostic."],
+["15:5-15","s",[],["f(;kotlin.Any?;kotlin.Unit!)"],3785,"The selected invocation signature is present on only one side at the written call; preserve the selected member and its complete substituted signature in lowering facts."],
+["15:13-14","x",[],["kotlin.Any?"],662,"Kotlin contextual target publication differs from FIR at this expression; the owning expected-type framing of assignments, operands, returns and blocks needs to supply the attributed target."]
+]
+}

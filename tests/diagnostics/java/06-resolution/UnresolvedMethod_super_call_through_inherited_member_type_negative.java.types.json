@@ -1,0 +1,13 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"174b5a9c066fd82d",
+"files":["p/MatchTemplate.java"],
+"records":[
+["7:13-18","e","p.Template.Parser"],
+["7:13-31","e",":void"],
+["7:13-31","s","f(;java.lang.String;:void)"],
+["7:23-30","e","java.lang.String"],
+["7:23-30","x","java.lang.String"]
+]
+}

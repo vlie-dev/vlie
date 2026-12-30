@@ -1,0 +1,14 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"f2c6103b035b878b",
+"files":["ExpectedIdent_member_select_without_name.java"],
+"records":[
+["6:29-33","e","Selects"],
+["6:29-33","x","Selects"],
+["9:24-30","e","Selects"],
+["9:24-30","s","f(;;Selects)"],
+["9:24-31","e",":error"],
+["9:24-31","x","java.lang.Object"]
+]
+}

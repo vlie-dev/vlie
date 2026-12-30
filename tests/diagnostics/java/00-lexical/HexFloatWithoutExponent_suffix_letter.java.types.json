@@ -1,0 +1,12 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"b2fe2046ec65c746",
+"files":["HexFloatWithoutExponent_suffix_letter.java"],
+"records":[
+["4:22-26","e",":double"],
+["4:22-26","x",":double"],
+["6:26-32","e",":double"],
+["6:26-32","x",":double"]
+]
+}

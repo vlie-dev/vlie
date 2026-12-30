@@ -1,0 +1,14 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"871a686afffec2b3",
+"files":["InvalidYield_unqualified_call_below_release_14.java"],
+"records":[
+["8:9-20","e",":void"],
+["8:9-20","s","f(;:int,:int;:void)"],
+["8:15-16","e",":int"],
+["8:15-16","x",":int"],
+["8:18-19","e",":int"],
+["8:18-19","x",":int"]
+]
+}

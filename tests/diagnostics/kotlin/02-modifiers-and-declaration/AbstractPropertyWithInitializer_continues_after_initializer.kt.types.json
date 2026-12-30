@@ -1,0 +1,12 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"d6cd0adf8e2b58dd",
+"files":["AbstractPropertyWithInitializer_continues_after_initializer.kt"],
+"records":[
+["3:27-28","e","kotlin.Int!"],
+["3:27-28","x","kotlin.Int!"],
+["4:19-20","e","kotlin.Int!"],
+["4:19-20","x","kotlin.Int!"]
+]
+}

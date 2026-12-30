@@ -1,0 +1,37 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1","kotlinc":"2.5.0"},
+"source_hash":"43b6cc8e7481e26e",
+"files":["Use.kt"],
+"records":[
+["2:24-52","e","J.One!"],
+["2:24-52","s","f(;f(;x(kotlin.String!,kotlin.String?);kotlin.Unit!)!;J.One!)"],
+["2:24-52","x","J.One!"],
+["2:30-52","e","f(;x(kotlin.String!,kotlin.String?);kotlin.Unit!)!"],
+["2:30-52","x","f(;x(kotlin.String!,kotlin.String?);kotlin.Unit!)!"],
+["2:32-50","e","kotlin.Unit!"],
+["2:32-50","s","f(;kotlin.Int!;kotlin.Unit!)"],
+["2:40-42","e","x(kotlin.String!,kotlin.String?)"],
+["2:40-49","e","kotlin.Int!"],
+["2:40-49","x","kotlin.Int!"],
+["3:21-47","e","J.One!"],
+["3:21-47","s","f(;f(;x(kotlin.String!,kotlin.String?);kotlin.Unit!)!;J.One!)"],
+["3:21-47","x","J.One!"],
+["3:25-47","e","f(;x(kotlin.String!,kotlin.String?);kotlin.Unit!)!"],
+["3:25-47","x","f(;x(kotlin.String!,kotlin.String?);kotlin.Unit!)!"],
+["3:27-45","e","kotlin.Unit!"],
+["3:27-45","s","f(;kotlin.Int!;kotlin.Unit!)"],
+["3:35-37","e","x(kotlin.String!,kotlin.String?)"],
+["3:35-44","e","kotlin.Int!"],
+["3:35-44","x","kotlin.Int!"],
+["4:5-8","d",":error"],
+["4:11-20","e",":error"],
+["4:17-20","e","f(;;kotlin.Unit!)!"]
+],
+"known_differences":[
+["2:24-52","s",["f(;f(;x(kotlin.String!,kotlin.String?);kotlin.Unit!)!;J.One!)"],[],3782,"The published platform bounds, nested projections or Kotlin/Java mapped type differ from FIR; preserve the actual flexible lower and upper bounds through member substitution and contextual conversion."],
+["2:30-52","x",["f(;x(kotlin.String!,kotlin.String?);kotlin.Unit!)!"],["J.One!"],3782,"The published platform bounds, nested projections or Kotlin/Java mapped type differ from FIR; preserve the actual flexible lower and upper bounds through member substitution and contextual conversion."],
+["3:21-47","s",["f(;f(;x(kotlin.String!,kotlin.String?);kotlin.Unit!)!;J.One!)"],[],3782,"The published platform bounds, nested projections or Kotlin/Java mapped type differ from FIR; preserve the actual flexible lower and upper bounds through member substitution and contextual conversion."],
+["3:25-47","x",["f(;x(kotlin.String!,kotlin.String?);kotlin.Unit!)!"],["J.One!"],3782,"The published platform bounds, nested projections or Kotlin/Java mapped type differ from FIR; preserve the actual flexible lower and upper bounds through member substitution and contextual conversion."]
+]
+}

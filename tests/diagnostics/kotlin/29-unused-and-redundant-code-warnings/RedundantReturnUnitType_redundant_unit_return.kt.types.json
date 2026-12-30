@@ -1,0 +1,36 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"21ee1af2cfb5369f",
+"files":["RedundantReturnUnitType_redundant_unit_return.kt"],
+"records":[
+["10:1-31","e","kotlin.annotation.Target!"],
+["10:9-30","e","kotlin.annotation.AnnotationTarget!"],
+["16:24-28","e","Tag!"],
+["24:23-25:6","e","kotlin.Unit!"],
+["27:29-29:6","e",":bottom"],
+["28:9-20","e",":bottom"],
+["28:16-20","e","kotlin.Unit!"],
+["28:16-20","x","kotlin.Unit!"],
+["31:25-32:6","e","kotlin.Unit!"],
+["34:29-35:6","e","kotlin.Unit!"],
+["37:33-38:6","e","kotlin.Unit!"],
+["40:36-41:6","e","kotlin.Unit!"],
+["43:33-44:6","e","kotlin.Unit!"],
+["46:28-47:6","e","kotlin.Unit!"],
+["49:34-50:6","e","kotlin.Unit!"],
+["53:5-10","d","kotlin.Unit!"],
+["53:13-57:2","e","kotlin.Unit!"],
+["54:23-55:6","e","kotlin.Unit!"],
+["56:5-12","e","kotlin.Unit!"],
+["56:5-12","s","f(;;kotlin.Unit!)"],
+["59:1-40","e","kotlin.Suppress!"],
+["59:11-39","e","kotlin.String!"],
+["60:24-61:2","e","kotlin.Unit!"]
+],
+"known_differences":[
+["10:1-31","e",["kotlin.annotation.Target!"],[],3787,"FIR annotation constructor/value attribution differs from the HIR annotation observations; retain the resolved annotation owner, element mapping and contextual target type."],
+["16:24-28","e",["Tag!"],[],3787,"FIR annotation constructor/value attribution differs from the HIR annotation observations; retain the resolved annotation owner, element mapping and contextual target type."],
+["59:1-40","e",["kotlin.Suppress!"],[],3787,"FIR annotation constructor/value attribution differs from the HIR annotation observations; retain the resolved annotation owner, element mapping and contextual target type."]
+]
+}

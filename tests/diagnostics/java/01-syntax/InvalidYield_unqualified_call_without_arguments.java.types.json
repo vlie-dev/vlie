@@ -1,0 +1,13 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"2028d05fa9e9914a",
+"files":["InvalidYield_unqualified_call_without_arguments.java"],
+"records":[
+["7:9-16","e",":error"]
+],
+"known_differences":[
+["7:9-16","e",[":error"],[":void"],3778,"The pinned javac lexical/syntax recovery attributes a different recovered subtree or error type; Vlie retains its recovered HIR and associated best-effort value type."],
+["7:9-16","s",[],["f(;;:void)"],3778,"The pinned javac lexical/syntax recovery attributes a different recovered subtree or error type; Vlie retains its recovered HIR and associated best-effort value type."]
+]
+}

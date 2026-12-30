@@ -1,0 +1,13 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"6c317b2f43693eff",
+"files":["InadmissibleTypeAnnotation_annotated_member.java"],
+"records":[
+["6:13-33","e","java.lang.annotation.ElementType"],
+["6:13-33","x","java.lang.annotation.ElementType"]
+],
+"known_differences":[
+["6:13-33","x",["java.lang.annotation.ElementType"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."]
+]
+}

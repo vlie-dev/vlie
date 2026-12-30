@@ -1,0 +1,11 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"a6f0c350de8edc4f",
+"files":["UnexpectedChar_number_form.kt"],
+"records":[
+],
+"known_differences":[
+["3:5-9","d",[],[":error"],3788,"The compiler and Vlie recover malformed source with different attributed error/value nodes or source ranges; align recovery attribution at the written construct."]
+]
+}

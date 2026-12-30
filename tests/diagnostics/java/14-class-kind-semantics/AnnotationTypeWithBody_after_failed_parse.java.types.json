@@ -1,0 +1,19 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"ee44936090858d56",
+"files":["AnnotationTypeWithBody_after_failed_parse.java"],
+"records":[
+["6:26-27","e",":int"],
+["6:26-27","x",":int"],
+["11:13-14","e",":int"],
+["11:13-17","e",":error"],
+["11:13-17","x",":int"]
+],
+"known_differences":[
+["11:13-16","e",[],[":error"],3780,"The same attributed type occurs at a neighboring overlapping source range; javac and Vlie associate its written expression with different boundaries."],
+["11:13-16","x",[],[":int"],3780,"The same attributed type occurs at a neighboring overlapping source range; javac and Vlie associate its written expression with different boundaries."],
+["11:13-17","e",[":error"],[],3780,"The same attributed type occurs at a neighboring overlapping source range; javac and Vlie associate its written expression with different boundaries."],
+["11:13-17","x",[":int"],[],3780,"The same attributed type occurs at a neighboring overlapping source range; javac and Vlie associate its written expression with different boundaries."]
+]
+}

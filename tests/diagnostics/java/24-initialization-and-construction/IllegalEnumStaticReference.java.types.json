@@ -1,0 +1,36 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"5c438c7990c83eb0",
+"files":["IllegalEnumStaticReference.java"],
+"records":[
+["3:8-34","e","a(Level)"],
+["3:8-34","s","f(;;:void)"],
+["3:8-34","x","Level"],
+["3:27-31","e","Level"],
+["3:27-31","x","java.lang.Object"],
+["8:32-36","e",":bottom?"],
+["8:32-36","x","java.lang.Object"],
+["11:9-14","e",":int"],
+["11:9-16","e",":int"],
+["13:23-33","e","java.lang.Object"],
+["13:23-33","x","java.lang.Object"],
+["17:16-21","e",":int"],
+["17:16-21","x",":int"],
+["19:23-50","e","java.lang.Runnable"],
+["19:23-50","s","f(;;:void)"],
+["19:23-50","x","java.lang.Runnable"],
+["19:44-47","e","Level"],
+["19:44-47","x","java.lang.Object"]
+],
+"known_differences":[
+["3:8-10","e",[],["a(Level)"],3780,"The same attributed type occurs at a neighboring overlapping source range; javac and Vlie associate its written expression with different boundaries."],
+["3:8-10","s",[],["f(;;:void)"],3780,"The same attributed type occurs at a neighboring overlapping source range; javac and Vlie associate its written expression with different boundaries."],
+["3:8-34","e",["a(Level)"],[],3780,"The same attributed type occurs at a neighboring overlapping source range; javac and Vlie associate its written expression with different boundaries."],
+["3:8-34","s",["f(;;:void)"],[],3780,"The same attributed type occurs at a neighboring overlapping source range; javac and Vlie associate its written expression with different boundaries."],
+["3:8-34","x",["Level"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."],
+["5:5-9","e",[],["Level"],3801,"Vlie’s enum initializer lowers an implicit synthetic creation at the constant name; javac has no written expression there or associates the actual creation elsewhere."],
+["5:5-9","s",[],["f(;;:void)"],3801,"Vlie’s synthetic constructor call uses a bare written enum constant name, whereas javac has no corresponding written invocation signature at that name."],
+["19:23-50","e",["java.lang.Runnable"],["f(;;:void)"],3775,"The Java functional expression publishes a natural function type, an ungrounded wildcard target, or a differently adapted descriptor instead of javac’s ground target attribution."]
+]
+}

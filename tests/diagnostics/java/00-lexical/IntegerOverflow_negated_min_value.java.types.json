@@ -1,0 +1,12 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"0eef3f2dd46a24df",
+"files":["IntegerOverflow_negated_min_value.java"],
+"records":[
+["4:19-30","e",":int"],
+["4:19-30","x",":int"],
+["4:41-62","e",":long"],
+["4:41-62","x",":long"]
+]
+}

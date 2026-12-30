@@ -1,0 +1,31 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"aa2e1c569be84e41",
+"files":["Use.java"],
+"records":[
+["7:16-19","e","lib.Box<java.lang.String>"],
+["7:16-31","e","java.lang.String"],
+["7:16-31","t","t(java.util.Set<java.lang.String>)"],
+["7:16-31","s","f(;java.util.List<java.util.Set<java.lang.String>>;java.lang.String)"],
+["7:16-31","x","java.lang.String"],
+["7:24-30","e","java.util.List<java.util.Set<java.lang.String>>"],
+["7:24-30","x","java.util.List<java.util.Set<java.lang.String>>"],
+["11:16-19","e","lib.Box<*>"],
+["11:16-27","e","c(,java.lang.Comparable<:ref>)"],
+["11:16-27","s","f(;;c(,java.lang.Comparable<:ref>))"],
+["11:16-27","x","java.lang.Comparable<*>"],
+["15:16-19","e","lib.Box<*>"],
+["15:16-27","e","c(,java.lang.Comparable<:ref>)"],
+["15:16-27","s","f(;;c(,java.lang.Comparable<:ref>))"],
+["15:16-43","e",":int"],
+["15:16-43","s","f(;c(,java.lang.Comparable<:ref>);:int)"],
+["15:16-43","x",":int"],
+["15:38-42","e",":bottom?"],
+["15:38-42","x","c(,java.lang.Comparable<:ref>)"]
+],
+"known_differences":[
+["11:16-19","e",["lib.Box<*>"],["lib.Box<c(,java.lang.Comparable<:ref>)>"],3777,"Capture conversion, wildcard projection or generic substitution leaves a different attributed structural type or retained solved type-argument vector."],
+["15:16-19","e",["lib.Box<*>"],["lib.Box<c(,java.lang.Comparable<:ref>)>"],3777,"Capture conversion, wildcard projection or generic substitution leaves a different attributed structural type or retained solved type-argument vector."]
+]
+}

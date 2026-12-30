@@ -1,0 +1,36 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1","kotlinc":"2.5.0"},
+"source_hash":"28c53feb7bdbce97",
+"files":["Use.java","k/Util.kt"],
+"records":[
+[0,"7:29-44","e",":error"],
+[0,"7:29-55","e",":error"],
+[0,"7:29-55","x","java.util.concurrent.Future<java.lang.Integer>"],
+[0,"7:45-54","e","java.util.concurrent.Callable<'T>"],
+[0,"7:51-54","e","java.lang.String"],
+[0,"8:28-54","e","java.util.concurrent.Future<java.lang.String>"],
+[0,"8:28-54","t","t(java.lang.String)"],
+[0,"8:28-54","s","f(;java.util.concurrent.Callable<java.lang.String>;java.util.concurrent.Future<java.lang.String>)"],
+[0,"8:28-54","x","java.util.concurrent.Future<java.lang.String>"],
+[0,"8:44-53","e","java.util.concurrent.Callable<java.lang.String>"],
+[0,"8:44-53","s","f(;;java.lang.String)"],
+[0,"8:44-53","x","java.util.concurrent.Callable<java.lang.String>"],
+[0,"8:50-53","e","java.lang.String"],
+[0,"8:50-53","x","java.lang.String"],
+[1,"6:49-53","e",":bottom?"],
+[1,"6:49-53","x","java.util.concurrent.Future<'T>?"]
+],
+"known_differences":[
+[0,"7:29-30","e",[],[":error"],3780,"The same attributed type occurs at a neighboring overlapping source range; javac and Vlie associate its written expression with different boundaries."],
+[0,"7:29-44","e",[":error"],[],3780,"The same attributed type occurs at a neighboring overlapping source range; javac and Vlie associate its written expression with different boundaries."],
+[0,"7:29-55","t",[],["t(java.lang.String)"],3777,"The attributed call’s class/method type-argument vector is retained on only one side at the written invocation site."],
+[0,"7:29-55","s",[],["f(;java.util.concurrent.Callable<java.lang.String>;java.util.concurrent.Future<java.lang.String>)"],3775,"The Java lambda descriptor target is retained on only one side of the observed source site."],
+[0,"7:45-54","e",["java.util.concurrent.Callable<'T>"],["f(;;java.lang.String)"],3775,"The Java functional expression publishes a natural function type, an ungrounded wildcard target, or a differently adapted descriptor instead of javac’s ground target attribution."],
+[0,"7:45-54","s",[],["f(;;java.lang.String)"],3775,"The Java lambda descriptor target is retained on only one side of the observed source site."],
+[0,"7:45-54","x",[],["java.util.concurrent.Callable<java.lang.String>"],3775,"The Java functional expression publishes a natural function type, an ungrounded wildcard target, or a differently adapted descriptor instead of javac’s ground target attribution."],
+[0,"7:51-54","x",[],["java.lang.String"],3776,"Vlie retains a contextual or compatibility target at this written expression that has no corresponding javac target observation; the extraction of actual parent attribution and conversion checks differs."],
+[0,"8:28-29","e",[],[":error"],3779,"Vlie retains an error-bearing recovery type or observation while javac’s attributed value or absence differs."],
+[0,"8:44-53","e",["java.util.concurrent.Callable<java.lang.String>"],["f(;;java.lang.String)"],3775,"The Java functional expression publishes a natural function type, an ungrounded wildcard target, or a differently adapted descriptor instead of javac’s ground target attribution."]
+]
+}

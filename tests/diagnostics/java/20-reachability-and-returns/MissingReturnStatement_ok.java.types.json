@@ -1,0 +1,35 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"5de27e5030cfda4c",
+"files":["MissingReturnStatement_ok.java"],
+"records":[
+["7:19-25","e",":boolean"],
+["7:19-25","x",":boolean"],
+["7:20-24","e",":boolean"],
+["8:25-28","e",":boolean"],
+["8:25-28","x",":boolean"],
+["8:26-27","e",":boolean"],
+["8:36-37","e",":int"],
+["8:36-37","x",":int"],
+["8:51-52","e",":int"],
+["8:51-52","x",":int"],
+["9:19-41","e","java.lang.RuntimeException"],
+["9:19-41","s","f(;;:void)"],
+["9:19-41","x","java.lang.Throwable"],
+["12:25-67","e",":int"],
+["12:25-67","x",":int"],
+["12:32-35","e",":int"],
+["12:33-34","e",":int"],
+["12:43-44","e",":int"],
+["12:48-50","e",":int"],
+["12:48-50","x",":int"],
+["12:63-64","e",":int"],
+["12:63-64","x",":int"]
+],
+"known_differences":[
+["7:19-25","x",[":boolean"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."],
+["8:25-28","x",[":boolean"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."],
+["12:25-67","x",[":int"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."]
+]
+}

@@ -1,0 +1,22 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"d62277ce107ada77",
+"files":["NothingToOverride_unresolved_supertype.kt"],
+"records":[
+["11:14-23","e","kotlin.Unit!"],
+["13:42-44","e","kotlin.String!"],
+["13:42-44","x","kotlin.String!"],
+["14:30-31","e","kotlin.Int!"],
+["14:30-31","x","kotlin.Int!"],
+["15:26-30","d","kotlin.Unit!"],
+["15:33-35","e","kotlin.Unit!"],
+["16:9-13","d",":error"],
+["16:18-23","e",":error"],
+["16:18-28","e",":error"],
+["16:26-27","e","kotlin.Int!"]
+],
+"known_differences":[
+["16:18-23","e",[":error"],["kotlin.Any!"],3790,"The erroneous or partially resolved value has a different recovery observation; preserve real value attribution and distinguish it from non-value qualifiers."]
+]
+}

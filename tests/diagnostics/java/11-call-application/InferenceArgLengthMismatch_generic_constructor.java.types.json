@@ -1,0 +1,25 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"ade05d0f19224212",
+"files":["InferenceArgLengthMismatch_generic_constructor.java"],
+"records":[
+["11:16-36","e",":error"],
+["11:16-36","x","Holder"],
+["11:27-30","e","java.lang.String"],
+["11:32-35","e","java.lang.String"],
+["16:16-18:10","e",":error"],
+["16:16-18:10","x","java.lang.Object"],
+["16:27-30","e","java.lang.String"],
+["16:32-35","e","java.lang.String"],
+["24:9-14","e",":error"],
+["24:9-24","e",":void"],
+["24:15-18","e","java.lang.String"],
+["24:20-23","e","java.lang.String"]
+],
+"known_differences":[
+["11:16-36","e",[":error"],["Holder"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["16:16-18:10","e",[":error"],["a(Holder)"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["24:9-14","e",[":error"],[],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."]
+]
+}

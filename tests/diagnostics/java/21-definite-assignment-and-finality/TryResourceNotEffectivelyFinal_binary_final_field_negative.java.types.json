@@ -1,0 +1,12 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"1b13d51dc6e7b818",
+"files":["TryResourceNotEffectivelyFinal_binary_final_field_negative.java"],
+"records":[
+["6:14-24","e","java.io.PrintStream"],
+["7:13-23","e","java.io.PrintStream"],
+["7:13-33","e",":void"],
+["7:13-33","s","f(;;:void)"]
+]
+}

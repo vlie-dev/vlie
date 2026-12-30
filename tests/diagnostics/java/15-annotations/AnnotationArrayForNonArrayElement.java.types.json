@@ -1,0 +1,21 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"db9f0fdc863c66ad",
+"files":["AnnotationArrayForNonArrayElement.java"],
+"records":[
+["4:12-15","e",":error"],
+["4:12-15","x",":int"],
+["4:13-14","e",":int"],
+["7:12-27","e",":error"],
+["7:12-27","x",":int"],
+["7:24-25","e",":int"]
+],
+"known_differences":[
+["4:12-15","e",[":error"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
+["4:12-15","x",[":int"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
+["7:12-27","e",[":error"],[":int[]"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["7:12-27","x",[":int"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
+["7:24-25","x",[],[":int"],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."]
+]
+}

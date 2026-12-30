@@ -1,0 +1,13 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"d782de2a4a1d13a4",
+"files":["AbstractMemberNotImplementedClassSuppressedHasUnsuppressedSibling.kt"],
+"records":[
+["7:1-45","e","kotlin.Suppress!"],
+["7:11-44","e","kotlin.String!"]
+],
+"known_differences":[
+["7:1-45","e",["kotlin.Suppress!"],[],3787,"FIR annotation constructor/value attribution differs from the HIR annotation observations; retain the resolved annotation owner, element mapping and contextual target type."]
+]
+}

@@ -1,0 +1,10 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"27dd56822c6e362e",
+"files":["TextBlock.java"],
+"records":[
+["5:16-7:12","e","java.lang.String"],
+["5:16-7:12","x","java.lang.String"]
+]
+}

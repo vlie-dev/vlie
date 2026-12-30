@@ -1,0 +1,27 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"17372caa04c29117",
+"files":["Use.java"],
+"records":[
+["5:15-16","d","java.util.Map.Entry<java.lang.String,java.lang.Integer>"],
+["5:15-10:10","e","p.J"],
+["5:15-10:10","s","f(;java.util.Map.Entry<java.lang.String,java.lang.Integer>;:void)"],
+["5:15-10:10","x","p.J"],
+["6:26-27","e","java.util.Map.Entry<java.lang.String,java.lang.Integer>"],
+["6:26-36","e","java.lang.String"],
+["6:26-36","s","f(;;java.lang.String)"],
+["6:26-36","x","java.lang.String"],
+["7:25-26","e","java.util.Map.Entry<java.lang.String,java.lang.Integer>"],
+["7:25-37","e","java.lang.Integer"],
+["7:25-37","s","f(;;java.lang.Integer)"],
+["7:25-37","x","java.lang.Integer"],
+["8:24-25","e","java.util.Map.Entry<java.lang.String,java.lang.Integer>"],
+["8:24-36","e",":error"],
+["8:24-36","s","f(;;java.lang.Integer)"],
+["8:24-36","x","java.lang.String"]
+],
+"known_differences":[
+["8:24-36","e",[":error"],["java.lang.Integer"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."]
+]
+}

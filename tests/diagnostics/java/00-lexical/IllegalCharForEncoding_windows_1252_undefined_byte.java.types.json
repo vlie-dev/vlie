@@ -1,0 +1,10 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"240d15c0604c8e4b",
+"files":["IllegalCharForEncoding_windows_1252_undefined_byte.java"],
+"records":[
+["4:16-20","e","java.lang.String"],
+["4:16-20","x","java.lang.String"]
+]
+}

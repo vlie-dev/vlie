@@ -207,13 +207,20 @@ fn same_capture_environment_treats_none_and_empty_extras_as_equal() {
         operator_resolutions: Box::new([]),
         update_setters: SparseMap::empty(),
         java_property_calls: SparseSet::empty(),
-        lambdas_called_in_place: SparseSet::empty(),
+        when_coverage: Default::default(),
+        java_exhaustive_switches: Default::default(),
+        dead_normal_exits: Default::default(),
+        null_only_elvis_operands: SparseSet::from_keys(vec![e0]),
+        lambda_invocations: SparseMap::empty(),
+        lambda_outcomes: SparseMap::empty(),
         nonlocal_loop_jumps: SparseMap::empty(),
         lambda_receivers: SparseMap::empty(),
         discarded_lambda_values: SparseSet::empty(),
         converted_lambda_params: SparseMap::empty(),
         class_facts: Box::new([]),
+        class_aliases: Box::new([]),
         class_implicit_params: Box::new([]),
+        initializer_flow: None,
     };
     let with_non_capture_extra = InferenceResult::new(
         ExprTypeMap::empty(),
@@ -235,6 +242,88 @@ fn same_capture_environment_treats_none_and_empty_extras_as_equal() {
     assert!(!with_non_capture_extra.is_captured_subject(e1));
     assert!(plain.same_capture_environment(&with_non_capture_extra));
     assert!(with_non_capture_extra.same_capture_environment(&plain));
+}
+
+#[test]
+fn initializer_flow_retains_present_empty_transfer() {
+    let absent = InferenceResult::empty();
+    let flow = vlie_hir::InitializerFlow::default();
+    let present = InferenceResult::new(
+        ExprTypeMap::empty(),
+        SparseMap::empty(),
+        SparseMap::empty(),
+        SparseMap::empty(),
+        SparseMap::empty(),
+        Vec::new(),
+        InferenceExtras {
+            initializer_flow: Some(Box::new(flow.clone())),
+            ..Default::default()
+        },
+    );
+    assert!(!absent.has_extras());
+    assert!(absent.initializer_flow().is_none());
+    assert!(present.has_extras());
+    assert_eq!(present.initializer_flow(), Some(&flow));
+}
+
+#[test]
+fn null_only_elvis_operands_retain_compact_flow_extras() {
+    use vlie_hir::{
+        HirNode, TypedFlow,
+        flow::{FlowEdgeKind, FlowPoint, flow_skeleton},
+    };
+
+    let (mut fixture, file) = TestDb::single_kotlin("fun f(value: Nothing?) { value ?: return }");
+    fixture.seal_workspace();
+    let db = fixture.db();
+    let func = file_functions(db, file)[0];
+    let body = function_body(db, func);
+    let lhs = body
+        .body
+        .exprs
+        .iter()
+        .find_map(|(_, expr)| match expr {
+            Expr::Elvis { expr, .. } => Some(*expr),
+            _ => None,
+        })
+        .expect("Elvis left operand");
+    let skeleton = flow_skeleton(db, func);
+    let plain = InferenceResult::empty();
+    let infer = InferenceResult::new(
+        ExprTypeMap::empty(),
+        SparseMap::empty(),
+        SparseMap::empty(),
+        SparseMap::empty(),
+        SparseMap::empty(),
+        Vec::new(),
+        InferenceExtras {
+            null_only_elvis_operands: SparseSet::from_keys(vec![lhs]),
+            ..Default::default()
+        },
+    );
+    assert!(!plain.has_extras());
+    assert!(infer.has_extras());
+
+    let exit = FlowPoint::Exit(HirNode::Expr(lhs));
+    let original = TypedFlow::new(&skeleton, &plain);
+    let typed = TypedFlow::new(&skeleton, &infer);
+    let mut bypass = original
+        .structural_edge(exit, FlowEdgeKind::NonNull)
+        .expect("non-null bypass");
+    assert_eq!(bypass.kind, FlowEdgeKind::NonNull);
+    bypass.kind = FlowEdgeKind::Dead;
+    assert_eq!(
+        typed.structural_edge(exit, FlowEdgeKind::NonNull),
+        Some(bypass)
+    );
+    let fallback = original
+        .structural_edge(exit, FlowEdgeKind::Null)
+        .expect("null fallback");
+    assert_eq!(
+        typed.structural_edge(exit, FlowEdgeKind::Null),
+        Some(fallback)
+    );
+    assert!(typed.value_exception(lhs).is_none());
 }
 
 #[test]

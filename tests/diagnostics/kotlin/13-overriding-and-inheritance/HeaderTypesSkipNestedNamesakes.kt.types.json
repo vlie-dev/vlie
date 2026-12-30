@@ -1,0 +1,15 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"c4183bef3da65b93",
+"files":["HeaderTypesSkipNestedNamesakes.kt"],
+"records":[
+["14:14-20","e","kotlin.Unit!"],
+["24:14-30","e","kotlin.Unit!"],
+["28:13-26","e","kotlin.Unit!"],
+["36:36-40","e",":bottom?"],
+["36:36-40","x","example.Constrained<example.Leaf!>?"],
+["38:35-39","e",":bottom?"],
+["38:35-39","x","example.Constrained<example.Root!>?"]
+]
+}

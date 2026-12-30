@@ -1,0 +1,10 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"4d7cdc51dd710015",
+"files":["UpperBoundViolated_binary-bound.kt"],
+"records":[
+["3:5-6","d","kotlin.Unit!"],
+["3:35-37","e","kotlin.Unit!"]
+]
+}

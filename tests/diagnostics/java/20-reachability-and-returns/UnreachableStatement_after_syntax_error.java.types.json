@@ -1,0 +1,12 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"f7798f5daad03ac9",
+"files":["UnreachableStatement_after_syntax_error.java"],
+"records":[
+["6:16-17","e",":int"],
+["6:16-17","x",":int"],
+["8:17-18","e",":int"],
+["8:17-18","x",":int"]
+]
+}

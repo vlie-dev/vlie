@@ -1,0 +1,13 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"2d0c5e84aabea259",
+"files":["PlatformTypeCoercion_disabled.kt"],
+"records":[
+["5:19-50","e","x(kotlin.String!,kotlin.String?)"],
+["5:19-50","s","f(;x(kotlin.String!,kotlin.String?);x(kotlin.String!,kotlin.String?))"],
+["5:19-50","x","kotlin.String!"],
+["5:38-49","e","kotlin.String!"],
+["5:38-49","x","x(kotlin.String!,kotlin.String?)"]
+]
+}

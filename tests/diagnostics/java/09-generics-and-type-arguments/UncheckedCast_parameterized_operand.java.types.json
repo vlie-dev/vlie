@@ -1,0 +1,17 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"eb208e795fbf41a6",
+"files":["UncheckedCast_parameterized_operand.java"],
+"records":[
+["7:16-30","e","java.util.List<'U>"],
+["7:16-30","x","java.util.List<'U>"],
+["7:26-30","e","java.util.List<'T>"],
+["12:25-39","e","java.util.List<'T>"],
+["12:25-39","x","java.util.List<'T>"],
+["12:35-39","e","java.util.List<c(,'T)>"],
+["14:16-25","e","'T"],
+["14:16-25","x","'T"],
+["14:20-25","e","java.lang.Object"]
+]
+}

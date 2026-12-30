@@ -1,0 +1,11 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"abd00c05a1fd9cfa",
+"files":["TypeParameterNotAValue_unknown-name.kt"],
+"records":[
+["3:9-10","d","kotlin.Unit!"],
+["3:13-4:2","e",":error"],
+["3:15-22","e",":error"]
+]
+}

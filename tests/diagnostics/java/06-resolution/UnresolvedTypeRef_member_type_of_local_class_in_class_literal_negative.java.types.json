@@ -1,0 +1,16 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"69523aed0907afa1",
+"files":["UnresolvedTypeRef_member_type_of_local_class_in_class_literal_negative.java"],
+"records":[
+["10:22-33","e","java.lang.Class<Outer{Literals}>"],
+["10:22-33","x","java.lang.Object"],
+["11:16-31","e","java.lang.Class<Outer.Sub{Outer{Literals}}>"],
+["11:16-31","x","java.lang.Object"]
+],
+"known_differences":[
+["10:22-33","e",["java.lang.Class<Outer{Literals}>"],["java.lang.Class<Outer>"],3799,"Both structural type sets agree after excluding the differing lexical enclosing-instance type; preserve the attributed outer type and local declaration identity."],
+["11:16-31","e",["java.lang.Class<Outer.Sub{Outer{Literals}}>"],["java.lang.Class<Outer.Sub>"],3799,"Both structural type sets agree after excluding the differing lexical enclosing-instance type; preserve the attributed outer type and local declaration identity."]
+]
+}

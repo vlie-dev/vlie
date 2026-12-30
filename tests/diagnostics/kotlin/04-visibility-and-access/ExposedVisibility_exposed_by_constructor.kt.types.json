@@ -1,0 +1,14 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"4b49a05d7412f91f",
+"files":["ExposedVisibility_exposed_by_constructor.kt"],
+"records":[
+["12:40-42","d","Mode!"],
+["12:42-48","e","kotlin.Unit!"],
+["12:43-47","e",":bottom?"]
+],
+"known_differences":[
+["12:40-42","d",["Mode!"],[],3791,"The inferred binding or declaration type is present on only one side; retain its actual declaration source mapping and final inference result."]
+]
+}

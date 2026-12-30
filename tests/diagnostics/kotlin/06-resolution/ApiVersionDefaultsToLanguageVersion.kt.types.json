@@ -1,0 +1,11 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.4.21"},
+"source_hash":"bba057657a40afd5",
+"files":["ApiVersionDefaultsToLanguageVersion.kt"],
+"records":[
+["3:36-38","e","kotlin.IntArray!"],
+["3:36-49","e",":error"],
+["3:36-49","x","kotlin.Boolean!"]
+]
+}

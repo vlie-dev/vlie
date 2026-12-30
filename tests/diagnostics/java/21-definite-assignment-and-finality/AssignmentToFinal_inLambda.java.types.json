@@ -1,0 +1,20 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"70cb3eb288ab52a8",
+"files":["AssignmentToFinal_inLambda.java"],
+"records":[
+["4:23-24","e",":int"],
+["4:23-24","x",":int"],
+["5:22-38","e","java.lang.Runnable"],
+["5:22-38","s","f(;;:void)"],
+["5:22-38","x","java.lang.Runnable"],
+["5:30-31","e",":int"],
+["5:30-35","e",":int"],
+["5:34-35","e",":int"],
+["5:34-35","x",":int"]
+],
+"known_differences":[
+["5:22-38","e",["java.lang.Runnable"],["f(;;:void)"],3775,"The Java functional expression publishes a natural function type, an ungrounded wildcard target, or a differently adapted descriptor instead of javac’s ground target attribution."]
+]
+}

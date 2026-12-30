@@ -1,0 +1,21 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"136e832539938d34",
+"files":["AbstractPropertyWithInitializer_abstract_with_delegate_or_accessor.kt"],
+"records":[
+["3:36-46","e","kotlin.Lazy<kotlin.Int!>!"],
+["3:36-46","t","t(kotlin.Int!)"],
+["3:36-46","s","f(;f(;;kotlin.Int!)!;kotlin.Lazy<kotlin.Int!>!)"],
+["3:41-46","e","f(;;kotlin.Int!)!"],
+["3:41-46","x","f(;;kotlin.Int!)!"],
+["3:43-44","e","kotlin.Int!"],
+["5:42-43","e","kotlin.Int!"],
+["5:42-43","x","kotlin.Int!"],
+["6:38-39","d","kotlin.Int!"],
+["6:41-43","e","kotlin.Unit!"]
+],
+"known_differences":[
+["6:38-39","d",["kotlin.Int!"],[],3791,"The inferred binding or declaration type is present on only one side; retain its actual declaration source mapping and final inference result."]
+]
+}

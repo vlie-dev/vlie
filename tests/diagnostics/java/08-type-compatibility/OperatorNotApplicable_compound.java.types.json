@@ -1,0 +1,11 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"d3c1e4df0f4a5509",
+"files":["OperatorNotApplicable_compound.java"],
+"records":[
+["4:9-10","e",":boolean"],
+["4:9-15","e",":boolean"],
+["4:14-15","e",":int"]
+]
+}

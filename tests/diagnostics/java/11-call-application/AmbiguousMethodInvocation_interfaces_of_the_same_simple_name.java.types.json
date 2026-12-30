@@ -1,0 +1,23 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"8b84558667b43de9",
+"files":["Dedup.java"],
+"records":[
+["7:16-17","e",":int"],
+["7:16-17","x",":int"],
+["11:16-18","e","java.lang.String"],
+["11:16-18","x","java.lang.String"],
+["15:9-18","e",":int"],
+["15:9-18","s","f(;a.Fn;:int)"],
+["15:11-12","d","java.lang.String"],
+["15:11-17","e","a.Fn"],
+["15:11-17","s","f(;java.lang.String;:int)"],
+["15:11-17","x","a.Fn"],
+["15:16-17","e",":int"],
+["15:16-17","x",":int"]
+],
+"known_differences":[
+["15:9-18","s",["f(;a.Fn;:int)"],[],3775,"The Java lambda descriptor target is retained on only one side of the observed source site."]
+]
+}

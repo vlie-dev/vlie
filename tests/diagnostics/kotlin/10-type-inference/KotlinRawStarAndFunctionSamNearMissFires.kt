@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.5.0 reject h=79708f4e17a9bcbc INITIALIZER_TYPE_MISMATCH@16:54 CANNOT_INFER_PARAMETER_TYPE@24:5 ARGUMENT_TYPE_MISMATCH@24:14 CANNOT_INFER_PARAMETER_TYPE@30:15 UNRESOLVED_REFERENCE@30:35 CANNOT_INFER_PARAMETER_TYPE@31:15 UNRESOLVED_REFERENCE@31:36 TYPE_INFERENCE_ONLY_INPUT_TYPES_ERROR@41:5 OVERLOAD_RESOLUTION_AMBIGUITY@53:5
+//! verdict: kotlinc 2.5.0 reject h=783c05ab8f1fc1f2 INITIALIZER_TYPE_MISMATCH@16:54 CANNOT_INFER_PARAMETER_TYPE@24:5 ARGUMENT_TYPE_MISMATCH@24:14 CANNOT_INFER_PARAMETER_TYPE@30:15 UNRESOLVED_REFERENCE@30:35 CANNOT_INFER_PARAMETER_TYPE@31:15 UNRESOLVED_REFERENCE@31:36 TYPE_INFERENCE_ONLY_INPUT_TYPES_ERROR@41:5 OVERLOAD_RESOLUTION_AMBIGUITY@53:5
 // ===== file: JavaRawSelection.java =====
 import java.util.List;
 public class JavaRawSelection<T> {
@@ -27,7 +27,7 @@ fun checkWrongArityKFunction(f: KFunction1<Int, String>) {
 // Near-miss for #3087: star-projected List<*> gives `Any?` element, not `String`.
 fun checkStarElementIsAnyNullable(value: Any?) {
     if (value is List<*>) {
-        value.mapNotNull { e -> e.length } //~ K12004
+        value.mapNotNull { e -> e.length } //~ K06004
         value.mapNotNull { e -> e?.substring(0) } //~ K06004
     }
 }

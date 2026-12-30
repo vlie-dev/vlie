@@ -1,0 +1,10 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"74690a338c018e4e",
+"files":["ProjectionConflict_in-param-out-use.kt"],
+"records":[
+["5:34-38","e",":bottom?"],
+["5:34-38","x","Consumer<+kotlin.String!>?"]
+]
+}

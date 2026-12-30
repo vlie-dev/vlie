@@ -1,0 +1,9 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1","kotlinc":"2.5.0"},
+"source_hash":"6174c48ffaa9657e",
+"files":["example/Action.kt"],
+"records":[
+["3:9-14","d","kotlin.Unit!"]
+]
+}

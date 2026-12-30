@@ -1,0 +1,20 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"70364feb3fae28a7",
+"files":["SwitchCaseSameNameIsClean.java"],
+"records":[
+["7:20-21","e",":int"],
+["7:20-21","x",":int"],
+["10:16-19","e","SwitchCaseSameNameIsClean.E"],
+["10:17-18","e","SwitchCaseSameNameIsClean.E"],
+["11:18-19","e","SwitchCaseSameNameIsClean.E"],
+["12:24-25","e",":int"],
+["12:24-25","x",":int"],
+["14:24-25","e",":int"],
+["14:24-25","x",":int"]
+],
+"known_differences":[
+["5:14-15","e",[],["SwitchCaseSameNameIsClean.E"],3801,"Vlie’s enum initializer lowers an implicit synthetic creation at the constant name; javac has no written expression there or associates the actual creation elsewhere."]
+]
+}

@@ -1,0 +1,13 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"f8264cf57c266e35",
+"files":["ExpectedDelegatedProperty_expect_property.kt"],
+"records":[
+["5:26-32","e","Cell!"],
+["5:26-32","s","f(;;Cell!)"]
+],
+"known_differences":[
+["5:23-32","e",[],["kotlin.Int!"],3783,"The written call or annotation value range is present in only one set of expression observations; retain the attributed value at the real call source range."]
+]
+}

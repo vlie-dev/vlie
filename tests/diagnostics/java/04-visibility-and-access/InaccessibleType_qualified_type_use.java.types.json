@@ -1,0 +1,13 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"5b40f3657b8700af",
+"files":["app/App.java"],
+"records":[
+["4:19-34","e",":error"],
+["4:19-34","x","java.lang.Object"]
+],
+"known_differences":[
+["4:19-34","e",[":error"],["shop.Cart"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."]
+]
+}

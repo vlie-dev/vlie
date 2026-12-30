@@ -1,0 +1,18 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"c0cfd2c3a7c7a0fb",
+"files":["TypeMismatch_var_class_below_release_10.java"],
+"records":[
+["10:21-22","e",":error"],
+["10:21-22","x","var"],
+["13:20-26","e",":error"],
+["13:20-26","x","var"]
+],
+"known_differences":[
+["10:13-18","d",[],["var"],3798,"The inferred declaration or lambda parameter type differs or is observed only on one side at its written name."],
+["10:21-22","e",[":error"],[":int"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["13:13-17","d",[],["var"],3798,"The inferred declaration or lambda parameter type differs or is observed only on one side at its written name."],
+["13:20-26","e",[":error"],["java.lang.String"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."]
+]
+}

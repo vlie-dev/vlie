@@ -1,0 +1,27 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"fca8013565ab840c",
+"files":["UnresolvedReference_in_string_template.kt"],
+"records":[
+["5:33-9:2","e",":bottom"],
+["6:9-17","d","kotlin.String!"],
+["6:20-53","e","kotlin.String!"],
+["6:21-28","e","kotlin.String!"],
+["6:29-33","e","kotlin.String!"],
+["6:33-38","e","kotlin.String!"],
+["6:40-44","e","kotlin.String!"],
+["6:40-51","e","kotlin.Int!"],
+["7:5-33","e",":bottom"],
+["7:12-33","e","kotlin.String!"],
+["7:12-33","x","kotlin.String!"],
+["7:14-22","e","kotlin.String!"],
+["7:22-24","e","kotlin.String!"],
+["7:25-32","e",":error"]
+],
+"known_differences":[
+["6:21-28","e",["kotlin.String!"],[],3783,"One source attribution path omits this written value observation; provide its real source-range mapping from the corresponding attributed expression."],
+["6:33-38","e",["kotlin.String!"],[],3783,"One source attribution path omits this written value observation; provide its real source-range mapping from the corresponding attributed expression."],
+["7:22-24","e",["kotlin.String!"],[],3783,"One source attribution path omits this written value observation; provide its real source-range mapping from the corresponding attributed expression."]
+]
+}

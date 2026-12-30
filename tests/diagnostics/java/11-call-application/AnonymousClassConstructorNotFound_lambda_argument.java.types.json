@@ -1,0 +1,16 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"79f0797a52b52c3a",
+"files":["AnonymousClassConstructorNotFound_lambda_argument.java"],
+"records":[
+["10:9-13:10","e",":error"],
+["10:19-20","d",":error"],
+["10:24-25","e",":error"]
+],
+"known_differences":[
+["10:9-13:10","e",[":error"],["a(Tasks)"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["10:19-25","e",[],[":error"],3780,"The same attributed type occurs at a neighboring overlapping source range; javac and Vlie associate its written expression with different boundaries."],
+["10:24-25","e",[":error"],[],3780,"The same attributed type occurs at a neighboring overlapping source range; javac and Vlie associate its written expression with different boundaries."]
+]
+}

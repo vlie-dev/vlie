@@ -1,0 +1,37 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"c28c94cf62ac1b4f",
+"files":["SyntheticNameConflict_review_early_construction.java"],
+"records":[
+["8:22-68","e",":void"],
+["8:22-68","s","f(;java.lang.Object;:void)"],
+["8:28-67","e","a(java.lang.Object)"],
+["8:28-67","s","f(;;:void)"],
+["8:28-67","x","java.lang.Object"],
+["8:54-64","e","Outer"],
+["8:54-64","x","java.lang.Object"],
+["11:21-58","e",":void"],
+["11:21-58","s","f(;java.lang.Object;:void)"],
+["11:26-57","e","a(java.lang.Object)"],
+["11:26-57","s","f(;;:void)"],
+["11:26-57","x","java.lang.Object"],
+["11:49-54","e",":int"],
+["11:49-54","x",":int"],
+["12:29-37","e",":void"],
+["12:29-37","s","f(;java.lang.Object;:void)"],
+["12:35-36","e","java.lang.Object"],
+["12:35-36","x","java.lang.Object"],
+["16:35-40","e",":int"],
+["16:35-40","x",":int"],
+["17:13-31","e",":void"],
+["17:13-31","s","f(;java.lang.Object;:void)"],
+["17:19-30","e","Local{Outer.Prologue{Outer}}"],
+["17:19-30","s","f(;;:void)"],
+["17:19-30","x","java.lang.Object"]
+],
+"known_differences":[
+["17:19-30","e",["Local{Outer.Prologue{Outer}}"],["Local"],3799,"Both structural type sets agree after excluding the differing lexical enclosing-instance type; preserve the attributed outer type and local declaration identity."],
+["17:19-30","s",["f(;;:void)"],[],3773,"The selected constructor signature is not published at the same written invocation site; default, delegated, qualified and anonymous constructors use special selection paths."]
+]
+}

@@ -1,0 +1,15 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"277797e4189618b1",
+"files":["MethodReferenceReturnIncompatible_default_of_the_qualifier.java"],
+"records":[
+["7:38-42","e",":bottom?"],
+["7:38-42","x","Sym"],
+["15:41-58","e","java.util.function.Function<Mirror,ClassSym>"],
+["15:41-58","x","java.util.function.Function<Mirror,ClassSym>"]
+],
+"known_differences":[
+["15:41-58","s",[],["f(;;Sym)"],3774,"The selected Java method-reference member/adapted signature is not published as an invocation fact at its written site."]
+]
+}

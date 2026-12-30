@@ -1,0 +1,26 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"b56594463d11fa41",
+"files":["UninitializedPropertyBesideCapturedFunction.kt"],
+"records":[
+["2:5-14","d","kotlin.Unit!"],
+["2:17-13:2","e","`<local>.Local`!"],
+["3:30-31","e","kotlin.Int!"],
+["3:30-31","x","kotlin.Int!"],
+["6:14-10:10","e","kotlin.Unit!"],
+["7:13-27","e","kotlin.Unit!"],
+["7:13-27","s","f(;kotlin.Int!;kotlin.Unit!)"],
+["7:21-26","e","kotlin.Int!"],
+["7:21-26","x","kotlin.Int!"],
+["9:13-18","e","kotlin.Int!"],
+["9:21-22","e","kotlin.Int!"],
+["9:21-22","x","kotlin.Int!"],
+["12:5-12","e","`<local>.Local`!"],
+["12:5-12","s","f(;;`<local>.Local`!)"]
+],
+"known_differences":[
+["3:30-31","x",["kotlin.Int!"],[],662,"Kotlin contextual target publication differs from FIR at this expression; the owning expected-type framing of assignments, operands, returns and blocks needs to supply the attributed target."],
+["12:5-12","s",["f(;;`<local>.Local`!)"],[],3792,"Anonymous/local classifier attribution differs in identity, supertypes, approximation or corresponding source value; retain the actual classifier/value type."]
+]
+}

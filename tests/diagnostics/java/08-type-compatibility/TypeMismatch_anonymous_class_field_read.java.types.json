@@ -1,0 +1,30 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"aa6df07a8552eb2d",
+"files":["TypeMismatch_anonymous_class_field_read.java"],
+"records":[
+["10:22-53","e","a(java.lang.Object)"],
+["10:22-53","s","f(;;:void)"],
+["10:22-59","e",":error"],
+["10:22-59","x",":int"],
+["12:13-18","d","a(java.lang.Object)"],
+["12:21-14:10","e","a(java.lang.Object)"],
+["12:21-14:10","s","f(;;:void)"],
+["15:24-29","e","a(java.lang.Object)"],
+["15:24-35","e",":error"],
+["15:24-35","x",":int"],
+["17:18-26","d","a(java.lang.AutoCloseable,java.lang.Object)"],
+["17:29-21:10","e","a(java.lang.AutoCloseable,java.lang.Object)"],
+["17:29-21:10","s","f(;;:void)"],
+["22:31-39","e","a(java.lang.AutoCloseable,java.lang.Object)"],
+["22:31-45","e",":error"],
+["22:31-45","x",":int"]
+],
+"known_differences":[
+["10:22-59","e",[":error"],[":boolean"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["15:24-35","e",[":error"],[":boolean"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["17:29-21:10","s",["f(;;:void)"],[],3773,"The selected constructor signature is not published at the same written invocation site; default, delegated, qualified and anonymous constructors use special selection paths."],
+["22:31-45","e",[":error"],[":boolean"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."]
+]
+}

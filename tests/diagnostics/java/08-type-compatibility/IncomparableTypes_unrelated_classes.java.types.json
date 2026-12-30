@@ -1,0 +1,12 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"9954825e74ffb648",
+"files":["IncomparableTypes_unrelated_classes.java"],
+"records":[
+["2:62-63","e","A"],
+["2:62-68","e",":boolean"],
+["2:62-68","x",":boolean"],
+["2:67-68","e","B"]
+]
+}

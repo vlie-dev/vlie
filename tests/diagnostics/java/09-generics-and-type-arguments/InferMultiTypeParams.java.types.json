@@ -1,0 +1,30 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"ca9d66722e003e12",
+"files":["InferMultiTypeParams.java"],
+"records":[
+["12:52-56","e",":bottom?"],
+["12:52-56","x","test.Pair<'A,'B>"],
+["17:28-57","e","test.Pair<test.Box,test.Box>"],
+["17:28-57","t","t(test.Box,test.Box)"],
+["17:28-57","s","f(;test.Box,test.Box;test.Pair<test.Box,test.Box>)"],
+["17:28-57","x","test.Pair<test.Box,test.Box>"],
+["17:36-45","e","test.Box"],
+["17:36-45","s","f(;;:void)"],
+["17:36-45","x","test.Box"],
+["17:47-56","e","test.Box"],
+["17:47-56","s","f(;;:void)"],
+["17:47-56","x","test.Box"],
+["18:17-18","e","test.Pair<test.Box,test.Box>"],
+["18:17-24","e","test.Box"],
+["18:17-24","x","test.Box"],
+["19:17-18","e","test.Pair<test.Box,test.Box>"],
+["19:17-25","e","test.Box"],
+["19:17-25","x","test.Box"]
+],
+"known_differences":[
+["17:36-45","s",["f(;;:void)"],[],3773,"The selected constructor signature is not published at the same written invocation site; default, delegated, qualified and anonymous constructors use special selection paths."],
+["17:47-56","s",["f(;;:void)"],[],3773,"The selected constructor signature is not published at the same written invocation site; default, delegated, qualified and anonymous constructors use special selection paths."]
+]
+}

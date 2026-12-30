@@ -1,0 +1,18 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"8cc4e09ca5d5a86a",
+"files":["UnsupportedHexEscape_hex_escape_no_digits.kt"],
+"records":[
+["3:5-6","d","kotlin.String!"],
+["3:9-13","e","kotlin.String!"],
+["3:10-12","e",":error"],
+["4:5-6","d",":error"],
+["4:9-13","e",":error"]
+],
+"known_differences":[
+["3:10-12","e",[":error"],[],3788,"The compiler and Vlie recover malformed source with different attributed error/value nodes or source ranges; align recovery attribution at the written construct."],
+["4:5-6","d",[":error"],["kotlin.Char!"],3788,"The compiler and Vlie recover malformed source with different attributed error/value nodes or source ranges; align recovery attribution at the written construct."],
+["4:9-13","e",[":error"],["kotlin.Char!"],3788,"The compiler and Vlie recover malformed source with different attributed error/value nodes or source ranges; align recovery attribution at the written construct."]
+]
+}

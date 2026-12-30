@@ -968,15 +968,18 @@ giving Java↔Kotlin interoperability its own 100-project suite.
 
 - class: functional
 - status: approved
-- revised: 2026-12-28
+- revised: 2026-12-30
 - verification: behavioural
-- tests: [crates/vlie-corpus/src/main.rs]
+- tests: [crates/vlie-corpus/src/main.rs,
+  crates/vlie-corpus/src/check_corpus/check/tests.rs]
 
 One GitHub Actions workflow (`corpus.yml`) MUST run the `java`,
 `kotlin`, or `mixed` corpus, on manual dispatch and from the nightly
 run, keeping the runner's preinstalled Android SDK available for
 `kotlin`, `mixed`, and Java projects whose sync runs an Android build,
-and freeing it for other `java` jobs for extra disk space.
+and freeing it for other `java` jobs for extra disk space. It MUST
+retain the source-attributed semantic type records from each project's
+analysis as a separate nightly artifact.
 
 One workflow keeps action commit pins, tool versions, matrix execution,
 and report generation in one place while letting each language category

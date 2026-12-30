@@ -271,7 +271,10 @@ pub(in crate::walk) fn diagnose_kt_nullability_arg_errors<'db>(
     let own_owner = sole.signature.type_params.as_ref().map(|tp| tp.owner);
     let mut reported = false;
     for (idx, (&arg, &param)) in args.iter().zip(params.iter()).enumerate() {
-        if param.nullability(ctx.db) != Nullability::NotNull || param.has_error(ctx.db) {
+        if param.nullability(ctx.db) != Nullability::NotNull
+            || param.has_error(ctx.db)
+            || param.has_infer_var(ctx.db)
+        {
             continue;
         }
         // Skip formal parameters that still mention the candidate's own

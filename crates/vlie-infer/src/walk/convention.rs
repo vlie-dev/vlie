@@ -53,7 +53,7 @@ fn resolve_convention<'db>(
     range: rowan::TextRange,
 ) -> Option<(InferTy<'db>, bool)> {
     match lookup_operator(ctx, at, receiver, name, &[]) {
-        OperatorLookup::Found(ty, _, unmarked) => {
+        OperatorLookup::Found(ty, _, unmarked, _) => {
             if unmarked {
                 report_missing_modifier(ctx, range, name);
             }
@@ -89,7 +89,7 @@ pub(super) fn check_invoke_modifier<'db>(
     args: &[Type<'db>],
 ) {
     let name = vlie_resolve::ConventionName::Invoke.as_str();
-    if let OperatorLookup::Found(_, _, true) = lookup_operator(ctx, at, value, name, args) {
+    if let OperatorLookup::Found(_, _, true, _) = lookup_operator(ctx, at, value, name, args) {
         let range = ctx.expr_diagnostic_range(at);
         report_missing_modifier(ctx, range, name);
     }

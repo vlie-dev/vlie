@@ -1,0 +1,15 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"f5f2ec6a81cb749d",
+"files":["UnexpectedInAnnotationArg_name_after_element_value.java"],
+"records":[
+["2:2-5","e",":error"],
+["2:6-9","e",":int"],
+["2:6-9","x",":error"]
+],
+"known_differences":[
+["2:2-5","e",[":error"],[],3778,"The pinned javac lexical/syntax recovery attributes a different recovered subtree or error type; Vlie retains its recovered HIR and associated best-effort value type."],
+["2:6-9","x",[":error"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."]
+]
+}

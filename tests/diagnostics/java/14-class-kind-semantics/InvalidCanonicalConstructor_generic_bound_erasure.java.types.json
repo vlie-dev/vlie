@@ -1,0 +1,13 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"a6fd8c893b757471",
+"files":["InvalidCanonicalConstructor_generic_bound_erasure.java"],
+"records":[
+["5:9-13","e","Bounded<'T,'U>"],
+["5:9-20","e","'U[]"],
+["5:9-27","e","'U[]"],
+["5:23-27","e",":bottom?"],
+["5:23-27","x","'U[]"]
+]
+}

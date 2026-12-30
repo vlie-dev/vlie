@@ -1,0 +1,16 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"2de00ec0327f8dde",
+"files":["ModuleDeclarationOutsideModuleInfo_003.java"],
+"records":[
+["2:8-9","e",":error"],
+["2:21-25","e",":error"],
+["2:21-30","e",":error"]
+],
+"known_differences":[
+["2:8-9","e",[":error"],[],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["2:21-25","e",[":error"],[],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["2:21-30","e",[":error"],[],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."]
+]
+}

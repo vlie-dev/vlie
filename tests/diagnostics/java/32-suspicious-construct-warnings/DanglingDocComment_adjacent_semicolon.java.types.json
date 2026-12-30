@@ -1,0 +1,12 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"ddbe6fad23a65da1",
+"files":["DanglingDocComment_adjacent_semicolon.java"],
+"records":[
+["17:55-61","e",":int[]"]
+],
+"known_differences":[
+["8:53-56","e",[],["Adjacent.Annotated"],3801,"Vlie’s enum initializer lowers an implicit synthetic creation at the constant name; javac has no written expression there or associates the actual creation elsewhere."]
+]
+}

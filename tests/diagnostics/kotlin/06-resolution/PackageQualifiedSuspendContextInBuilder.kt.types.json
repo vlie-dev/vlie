@@ -1,0 +1,34 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"b5219943ddb345e7",
+"files":["PackageQualifiedSuspendContextInBuilder.kt"],
+"records":[
+["5:17-21","d","kotlin.Unit!"],
+["8:69-75","e",":bottom"],
+["8:69-75","s","f(;;:bottom)"],
+["8:69-75","x","kotlin.collections.List<'T>!"],
+["10:13-20","d","kotlin.Unit!"],
+["10:23-12:2","e","kotlin.coroutines.CoroutineContext!"],
+["11:5-39","e","kotlin.coroutines.CoroutineContext!"],
+["14:5-11","d","kotlin.Unit!"],
+["14:14-19:2","e","kotlin.collections.List<kotlin.Int!>!"],
+["15:5-18:6","e","kotlin.collections.List<kotlin.Int!>!"],
+["15:5-18:6","t","t(kotlin.Int!)"],
+["15:5-18:6","s","f(;s(FlowCollector<kotlin.Int!>!;;kotlin.Unit!)!;kotlin.collections.List<kotlin.Int!>!)"],
+["15:10-18:6","e","s(FlowCollector<kotlin.Int!>!;;kotlin.Unit!)!"],
+["15:10-18:6","x","s(FlowCollector<kotlin.Int!>!;;kotlin.Unit!)!"],
+["16:9-17","e","kotlin.Unit!"],
+["16:9-17","s","s(;kotlin.Int!;kotlin.Unit!)"],
+["16:9-17:43","e","kotlin.Unit!"],
+["16:14-16","e","kotlin.Int!"],
+["16:14-16","x","kotlin.Int!"],
+["17:9-43","e","kotlin.coroutines.CoroutineContext!"]
+],
+"known_differences":[
+["11:5-11","e",[],[":error"],3790,"Resolution exposes a different attributed value or an extra erroneous qualifier observation; use resolved real value/qualifier classification and selected member types."],
+["11:5-22","e",[],[":error"],3790,"Resolution exposes a different attributed value or an extra erroneous qualifier observation; use resolved real value/qualifier classification and selected member types."],
+["17:9-15","e",[],[":error"],3790,"Resolution exposes a different attributed value or an extra erroneous qualifier observation; use resolved real value/qualifier classification and selected member types."],
+["17:9-26","e",[],[":error"],3790,"Resolution exposes a different attributed value or an extra erroneous qualifier observation; use resolved real value/qualifier classification and selected member types."]
+]
+}

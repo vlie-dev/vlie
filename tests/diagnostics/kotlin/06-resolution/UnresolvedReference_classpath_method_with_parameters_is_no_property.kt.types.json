@@ -1,0 +1,13 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"392730c06c0614b4",
+"files":["UnresolvedReference_classpath_method_with_parameters_is_no_property.kt"],
+"records":[
+["5:5-6","d","kotlin.Unit!"],
+["5:42-8:2","e","kotlin.Unit!"],
+["6:21-22","e","java.util.HashMap<kotlin.String!,kotlin.Int!>!"],
+["6:21-32","e",":error"],
+["6:21-32","x","kotlin.String!"]
+]
+}

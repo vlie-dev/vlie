@@ -1,0 +1,17 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"78eea1219f206671",
+"files":["TypeMismatch_safe-cast-alias.kt"],
+"records":[
+["6:5-11","d","kotlin.Boolean!"],
+["6:22-23","e","kotlin.Any!"],
+["6:22-31","e","kotlin.Boolean!"],
+["8:5-11","d","kotlin.String!"],
+["8:22-23","e","kotlin.Any!"],
+["8:22-31","e","kotlin.String!"],
+["10:5-17","d","kotlin.String?"],
+["10:28-29","e","kotlin.Any!"],
+["10:28-38","e","kotlin.String?"]
+]
+}

@@ -1,0 +1,14 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"69b84bb40fc53f94",
+"files":["RecursionInInline_inline-calling-other.kt"],
+"records":[
+["4:5-11","d","kotlin.Unit!"],
+["4:14-16","e","kotlin.Unit!"],
+["6:12-13","d","kotlin.Unit!"],
+["6:16-8:2","e","kotlin.Unit!"],
+["7:5-13","e","kotlin.Unit!"],
+["7:5-13","s","f(;;kotlin.Unit!)"]
+]
+}

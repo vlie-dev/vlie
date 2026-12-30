@@ -1,0 +1,21 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"82f91a23be236f84",
+"files":["DiamondInferenceFailure_inferred_bounds_contradict.java"],
+"records":[
+["16:25-43","e",":error"],
+["16:25-43","x","Boxes.Numbered<*>"],
+["16:40-42","e","java.lang.String"],
+["18:21-46","e",":error"],
+["18:21-46","x","Boxes.Same<*>"],
+["18:32-36","e","java.util.List<java.lang.Integer>"],
+["18:38-45","e","java.util.List<java.lang.String>"]
+],
+"known_differences":[
+["16:25-43","e",[":error"],["Boxes.Numbered<java.lang.String>"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["16:25-43","t",[],["t(java.lang.String)"],3777,"The attributed call’s class/method type-argument vector is retained on only one side at the written invocation site."],
+["18:21-46","e",[":error"],["Boxes.Same<java.lang.String>"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["18:21-46","t",[],["t(java.lang.String)"],3777,"The attributed call’s class/method type-argument vector is retained on only one side at the written invocation site."]
+]
+}

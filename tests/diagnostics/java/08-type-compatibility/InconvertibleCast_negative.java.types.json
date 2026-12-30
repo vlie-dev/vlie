@@ -1,0 +1,11 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"ff0a0d4871231f93",
+"files":["InconvertibleCast_negative.java"],
+"records":[
+["4:47-59","e","java.lang.Runnable"],
+["4:47-59","x","java.lang.Runnable"],
+["4:58-59","e","A"]
+]
+}

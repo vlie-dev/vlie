@@ -1,0 +1,28 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"bf0648b242b88fe3",
+"files":["NonEffectivelyFinalCapture_qualified_anonymous_class.java"],
+"records":[
+["4:26-27","e",":int"],
+["4:26-27","x",":int"],
+["10:24-25","e",":int"],
+["10:24-25","x",":int"],
+["11:34-49","e","Generic<java.lang.Integer>"],
+["11:34-49","t","t(java.lang.Integer)"],
+["11:34-49","s","f(;;:void)"],
+["11:34-49","x","Generic<java.lang.Integer>"],
+["12:37-42","e","Generic<java.lang.Integer>"],
+["12:37-17:10","e","a(Generic.Nested{Generic<java.lang.Integer>})"],
+["12:37-17:10","s","f(;Generic<java.lang.Integer>;:void)"],
+["12:37-17:10","x","Generic.Nested{Generic<java.lang.Integer>}"],
+["14:17-25","e",":int"],
+["14:17-39","e",":int"],
+["14:29-39","e",":int"]
+],
+"known_differences":[
+["11:34-49","s",["f(;;:void)"],[],3773,"The selected constructor signature is not published at the same written invocation site; default, delegated, qualified and anonymous constructors use special selection paths."],
+["12:37-17:10","e",["a(Generic.Nested{Generic<java.lang.Integer>})"],["Generic.Nested{Generic<java.lang.Integer>}"],3799,"Local/anonymous type identity or the attributed base type differs in the structural representation."],
+["12:37-17:10","s",["f(;Generic<java.lang.Integer>;:void)"],[],3773,"The selected constructor signature is not published at the same written invocation site; default, delegated, qualified and anonymous constructors use special selection paths."]
+]
+}

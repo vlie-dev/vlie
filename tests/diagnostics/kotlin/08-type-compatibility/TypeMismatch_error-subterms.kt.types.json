@@ -1,0 +1,12 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"c8bdee9f49717255",
+"files":["TypeMismatch_error-subterms.kt"],
+"records":[
+["4:5-8","d","kotlin.Unit!"],
+["4:31-7:2","e","kotlin.Unit!"],
+["6:30-35","e","Cell<:error>!"],
+["6:30-35","x","Cell<kotlin.String!>!"]
+]
+}

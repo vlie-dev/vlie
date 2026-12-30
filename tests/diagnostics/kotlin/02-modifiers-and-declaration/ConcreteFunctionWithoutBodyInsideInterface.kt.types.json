@@ -1,0 +1,25 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"94657d203406b429",
+"files":["ConcreteFunctionWithoutBodyInsideInterface.kt"],
+"records":[
+["6:9-15","d","kotlin.Unit!"],
+["8:24-31","d","kotlin.Unit!"],
+["10:25-33","d","kotlin.Unit!"],
+["12:23-26","d","Outer.Kind!"],
+["12:32-38","d","kotlin.Unit!"],
+["14:9-17","d","kotlin.Unit!"],
+["14:20-35","e","kotlin.Unit!"],
+["14:26-31","d","kotlin.Unit!"],
+["16:27-38","d","kotlin.Unit!"],
+["18:43-51","d","kotlin.Unit!"],
+["22:26-36","d","kotlin.Unit!"],
+["24:9-17","d","kotlin.Unit!"]
+],
+"known_differences":[
+["12:23-26","d",["Outer.Kind!"],[],3791,"The inferred binding or declaration type is present on only one side; retain its actual declaration source mapping and final inference result."],
+["12:23-27","e",[],["kotlin.Unit!"],3784,"The attributed result or source role of a statement/lowered control-flow expression differs; retain the real Unit/bottom/value observation according to its source construct."],
+["14:26-31","d",["kotlin.Unit!"],[":error"],3788,"An erroneous or recovered declaration retains a different attributed type or lacks a source observation; publish the recovered declaration type and preserve later valid attribution."]
+]
+}

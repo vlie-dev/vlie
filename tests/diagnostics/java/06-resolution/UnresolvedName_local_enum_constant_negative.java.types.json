@@ -1,0 +1,21 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"71dac807aef6fce6",
+"files":["UnresolvedName_local_enum_constant_negative.java"],
+"records":[
+["7:23-32","e","Local"],
+["7:23-32","x","Local"],
+["8:16-23","e","Local"],
+["8:17-22","e","Local"],
+["9:18-21","e","Local"],
+["10:24-25","e",":int"],
+["10:24-25","x",":int"],
+["12:24-25","e",":int"],
+["12:24-25","x",":int"]
+],
+"known_differences":[
+["6:22-25","e",[],["Local"],3801,"Vlie’s enum initializer lowers an implicit synthetic creation at the constant name; javac has no written expression there or associates the actual creation elsewhere."],
+["6:27-30","e",[],["Local"],3801,"Vlie’s enum initializer lowers an implicit synthetic creation at the constant name; javac has no written expression there or associates the actual creation elsewhere."]
+]
+}

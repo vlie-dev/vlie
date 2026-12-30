@@ -1,0 +1,19 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"2525efd1a3da8466",
+"files":["lombok/AccessLevel.java","lombok/Getter.java"],
+"records":[
+[1,"2:56-74","e","lombok.AccessLevel"],
+[1,"2:56-74","x","lombok.AccessLevel"]
+],
+"known_differences":[
+[0,"2:27-33","e",[],["lombok.AccessLevel"],3801,"Vlie’s enum initializer lowers an implicit synthetic creation at the constant name; javac has no written expression there or associates the actual creation elsewhere."],
+[0,"2:35-41","e",[],["lombok.AccessLevel"],3801,"Vlie’s enum initializer lowers an implicit synthetic creation at the constant name; javac has no written expression there or associates the actual creation elsewhere."],
+[0,"2:43-52","e",[],["lombok.AccessLevel"],3801,"Vlie’s enum initializer lowers an implicit synthetic creation at the constant name; javac has no written expression there or associates the actual creation elsewhere."],
+[0,"2:54-61","e",[],["lombok.AccessLevel"],3801,"Vlie’s enum initializer lowers an implicit synthetic creation at the constant name; javac has no written expression there or associates the actual creation elsewhere."],
+[0,"2:63-70","e",[],["lombok.AccessLevel"],3801,"Vlie’s enum initializer lowers an implicit synthetic creation at the constant name; javac has no written expression there or associates the actual creation elsewhere."],
+[0,"2:72-76","e",[],["lombok.AccessLevel"],3801,"Vlie’s enum initializer lowers an implicit synthetic creation at the constant name; javac has no written expression there or associates the actual creation elsewhere."],
+[1,"2:56-74","x",["lombok.AccessLevel"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."]
+]
+}

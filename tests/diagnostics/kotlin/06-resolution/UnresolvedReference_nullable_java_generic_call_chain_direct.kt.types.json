@@ -1,0 +1,37 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.4.21"},
+"source_hash":"f387529c3aa48ad7",
+"files":["UnresolvedReference_nullable_java_generic_call_chain_direct.kt"],
+"records":[
+["7:1-20","e","kotlin.Suppress!"],
+["7:11-19","e","kotlin.String!"],
+["8:36-12:2","e",":bottom"],
+["9:9-15","d","x(kotlin.collections.Map<kotlin.String!,kotlin.String!>!,kotlin.collections.Map<kotlin.String!,kotlin.String!>?)"],
+["9:18-53","e","x(java.util.concurrent.ExecutorService!,java.util.concurrent.ExecutorService?)"],
+["9:18-53","s","f(;;x(java.util.concurrent.ExecutorService!,java.util.concurrent.ExecutorService?))"],
+["9:18-10:47","e","x(java.util.concurrent.Future<x(kotlin.collections.Map<kotlin.String!,kotlin.String!>!,kotlin.collections.Map<kotlin.String!,kotlin.String!>?)>!,java.util.concurrent.Future<x(kotlin.collections.Map<kotlin.String!,kotlin.String!>!,kotlin.collections.Map<kotlin.String!,kotlin.String!>?)>?)"],
+["9:18-10:47","t","t(x(kotlin.collections.Map<kotlin.String!,kotlin.String!>!,kotlin.collections.Map<kotlin.String!,kotlin.String!>?))"],
+["9:18-10:47","s","f(;x(java.util.concurrent.Callable<x(kotlin.collections.Map<kotlin.String!,kotlin.String!>!,kotlin.collections.Map<kotlin.String!,kotlin.String!>?)>!,java.util.concurrent.Callable<x(kotlin.collections.Map<kotlin.String!,kotlin.String!>!,kotlin.collections.Map<kotlin.String!,kotlin.String!>?)>?);x(java.util.concurrent.Future<x(kotlin.collections.Map<kotlin.String!,kotlin.String!>!,kotlin.collections.Map<kotlin.String!,kotlin.String!>?)>!,java.util.concurrent.Future<x(kotlin.collections.Map<kotlin.String!,kotlin.String!>!,kotlin.collections.Map<kotlin.String!,kotlin.String!>?)>?))"],
+["9:18-10:53","e","x(kotlin.collections.Map<kotlin.String!,kotlin.String!>!,kotlin.collections.Map<kotlin.String!,kotlin.String!>?)"],
+["9:18-10:53","s","f(;;x(kotlin.collections.Map<kotlin.String!,kotlin.String!>!,kotlin.collections.Map<kotlin.String!,kotlin.String!>?))"],
+["10:39-47","e","f(;;x(kotlin.collections.Map<kotlin.String!,kotlin.String!>!,kotlin.collections.Map<kotlin.String!,kotlin.String!>?))!"],
+["10:41-45","e",":bottom?"],
+["11:5-28","e",":bottom"],
+["11:12-18","e","x(kotlin.collections.Map<kotlin.String!,kotlin.String!>!,kotlin.collections.Map<kotlin.String!,kotlin.String!>?)"],
+["11:12-28","e","kotlin.collections.Map<kotlin.String!,kotlin.String!>!"],
+["11:12-28","t","t(kotlin.String!,kotlin.String!)"],
+["11:12-28","s","f(kotlin.collections.Map<kotlin.String!,kotlin.String!>?;;kotlin.collections.Map<kotlin.String!,kotlin.String!>!)"],
+["11:12-28","x","kotlin.collections.Map<kotlin.String!,kotlin.String!>!"],
+["14:64-70","e","kotlin.collections.Map<kotlin.String!,kotlin.String!>?"],
+["14:64-80","e","kotlin.collections.Map<kotlin.String!,kotlin.String!>!"],
+["14:64-80","t","t(kotlin.String!,kotlin.String!)"],
+["14:64-80","s","f(kotlin.collections.Map<kotlin.String!,kotlin.String!>?;;kotlin.collections.Map<kotlin.String!,kotlin.String!>!)"],
+["14:64-80","x","kotlin.collections.Map<kotlin.String!,kotlin.String!>!"]
+],
+"known_differences":[
+["7:1-20","e",["kotlin.Suppress!"],[],3787,"FIR annotation constructor/value attribution differs from the HIR annotation observations; retain the resolved annotation owner, element mapping and contextual target type."],
+["10:39-47","e",["f(;;x(kotlin.collections.Map<kotlin.String!,kotlin.String!>!,kotlin.collections.Map<kotlin.String!,kotlin.String!>?))!"],["x(java.util.concurrent.Callable<x(kotlin.collections.Map<kotlin.String!,kotlin.String!>!,kotlin.collections.Map<kotlin.String!,kotlin.String!>?)>!,java.util.concurrent.Callable<x(kotlin.collections.Map<kotlin.String!,kotlin.String!>!,kotlin.collections.Map<kotlin.String!,kotlin.String!>?)>?)"],3782,"The published platform bounds, nested projections or Kotlin/Java mapped type differ from FIR; preserve the actual flexible lower and upper bounds through member substitution and contextual conversion."],
+["10:39-47","x",[],["x(java.util.concurrent.Callable<x(kotlin.collections.Map<kotlin.String!,kotlin.String!>!,kotlin.collections.Map<kotlin.String!,kotlin.String!>?)>!,java.util.concurrent.Callable<x(kotlin.collections.Map<kotlin.String!,kotlin.String!>!,kotlin.collections.Map<kotlin.String!,kotlin.String!>?)>?)"],3782,"The published platform bounds, nested projections or Kotlin/Java mapped type differ from FIR; preserve the actual flexible lower and upper bounds through member substitution and contextual conversion."]
+]
+}

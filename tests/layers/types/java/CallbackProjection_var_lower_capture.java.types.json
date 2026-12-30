@@ -1,0 +1,19 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"2aa8813eee73a487",
+"files":["CallbackProjection_var_lower_capture.java"],
+"records":[
+["4:60-64","e",":bottom?"],
+["4:60-64","x","java.util.List<-'T>"],
+["7:13-19","d","java.util.List<*>"],
+["7:22-26","e","A.Sink<*>"],
+["7:22-33","e","java.util.List<c(c(,java.lang.Object),java.lang.Object)>"],
+["7:22-33","s","f(;;java.util.List<-c(,java.lang.Object)>)"],
+["8:23-29","e","java.util.List<c(,java.lang.Object)>"],
+["8:23-29","x","java.lang.Object"]
+],
+"known_differences":[
+["7:22-26","e",["A.Sink<*>"],["A.Sink<c(,java.lang.Object)>"],3777,"Capture conversion, wildcard projection or generic substitution leaves a different attributed structural type or retained solved type-argument vector."]
+]
+}

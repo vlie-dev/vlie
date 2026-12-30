@@ -1,0 +1,12 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"6912b005f9e78b1a",
+"files":["StatementNotExpected_enum_as_for_each_body.java"],
+"records":[
+["2:42-43","e",":int[]"]
+],
+"known_differences":[
+["2:54-55","e",[],["E"],3778,"The pinned javac lexical/syntax recovery attributes a different recovered subtree or error type; Vlie retains its recovered HIR and associated best-effort value type."]
+]
+}

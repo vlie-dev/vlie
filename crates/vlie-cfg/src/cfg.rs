@@ -98,6 +98,9 @@ pub struct NestedGraph<'db> {
     /// The lambda expression.
     pub lambda: ExprId<'db>,
     pub graph: Cfg<'db>,
+    /// The typed graph invokes this lambda at the call site. Optional
+    /// invocations have a bypass edge around the operation that invokes it.
+    pub invoked_in_place: bool,
     /// Whether the call the lambda is passed to runs it at least once before
     /// it completes, by a Kotlin `callsInPlace` contract of `EXACTLY_ONCE` or
     /// `AT_LEAST_ONCE`: what its body definitely assigns where it completes
@@ -298,6 +301,15 @@ impl<'db> Cfg<'db> {
     /// Whether the body can complete normally ([`Cfg::normal_exits`]).
     pub fn completes_normally(&self) -> bool {
         !self.normal_exits(&crate::reachable_blocks(self)).is_empty()
+    }
+
+    /// Whether a reachable path falls off the body, without an explicit
+    /// return or a non-local jump.
+    pub fn reaches_body_end(&self) -> bool {
+        let reachable = crate::reachable_blocks(self);
+        self.normal_exits(&reachable).into_iter().any(|block| {
+            matches!(self.blocks[block].terminator, Terminator::Goto(target) if target == self.exit)
+        })
     }
 
     /// Number of tracked locals (bit-vector width for dataflow).

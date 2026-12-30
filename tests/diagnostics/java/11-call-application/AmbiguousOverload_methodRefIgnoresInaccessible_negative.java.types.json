@@ -1,0 +1,20 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"aeb2f219eeb5dc7d",
+"files":["AmbiguousOverload_methodRefIgnoresInaccessible_negative.java"],
+"records":[
+["6:60-64","e",":bottom?"],
+["6:60-64","x","Box<'T>"],
+["7:74-78","e",":bottom?"],
+["7:74-78","x","Box<'T>"],
+["11:16-26","e","java.util.function.Function<java.lang.Iterable<'T>,Box<'T>>"],
+["11:16-26","t","t('T)"],
+["11:16-26","s","f(;java.lang.Iterable<+'T>;Box<'T>)"],
+["11:16-26","x","java.util.function.Function<java.lang.Iterable<'T>,Box<'T>>"]
+],
+"known_differences":[
+["11:16-26","t",["t('T)"],[],3777,"The attributed call’s class/method type-argument vector is retained on only one side at the written invocation site."],
+["11:16-26","s",["f(;java.lang.Iterable<+'T>;Box<'T>)"],[],3774,"The selected Java method-reference member/adapted signature is not published as an invocation fact at its written site."]
+]
+}

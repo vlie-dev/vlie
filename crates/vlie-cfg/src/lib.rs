@@ -3,19 +3,17 @@
 
 //! Control-flow graph and dataflow analyses for Vlie.
 //!
-//! This crate lowers a typed HIR [`Body`](vlie_hir::Body) into a basic-block
-//! control-flow graph ([`Cfg`]) and runs the dataflow analyses on it:
-//! definite assignment, possible assignment, liveness, and reachability. It
-//! also hosts the flow-analysis diagnostics query ([`flow_diagnostics`]).
-//!
-//! The CFG is independent of the type-inference smart-cast machinery: smart
-//! casts live in `vlie-infer`'s `TypeRefinementMap`, while this crate provides
-//! the diagnostic-oriented dataflow. See
-//! `project/specs/SPC-0620-control-flow-and-dataflow.md`.
+//! This crate materializes the structural and attributed flow stages of a HIR
+//! [`Body`](vlie_hir::Body) as a basic-block [`Cfg`] with read/write operations,
+//! then runs definite assignment, possible assignment, liveness and reachability.
+//! It also hosts the diagnostics query ([`flow_diagnostics`]). Smart casts are
+//! computed in `vlie-infer` during attribution; this crate consumes those flow
+//! decisions and adds the operations and exceptional paths for diagnostic
+//! dataflow. See `project/specs/SPC-0620-control-flow-and-dataflow.md`.
 //!
 //! ## Layout
 //!
-//! - [`cfg()`] — HIR → [`Cfg`] lowering.
+//! - [`cfg()`] — synthetic Java body graph materialization.
 //! - [`solve`] / [`Analysis`] — the one forward/backward worklist solver
 //!   every dataflow analysis runs on, over every block, dead code included.
 //! - [`definite_assignment`], [`final_write_violations`], [`liveness`] —
@@ -57,7 +55,6 @@ mod single_write;
 mod ssa;
 mod try_resources;
 mod unused_locals;
-mod when_coverage;
 
 pub use bitset::BitSet;
 pub use builder::cfg;
@@ -75,7 +72,7 @@ pub use dominators::{DominanceFrontiers, Dominators};
 pub use effective_finality::not_effectively_final_locals;
 pub use exhaustiveness::SwitchCoverage;
 pub use flow::{file_flow_diagnostics, flow_diagnostics, set_memo_capacity};
-pub use flow_body::{FlowBody, body_cfg};
+pub use flow_body::{FlowBody, body_cfg, body_flow_graph};
 pub use liveness::{DeadStore, Liveness, LivenessResult, UnreadLocal, liveness};
 pub use nullability::{FlowNullability, NullabilityFlowResult, nullability_flow};
 pub use reachability::{UnreachableResult, reachable_blocks, unreachable_blocks, unreachable_code};

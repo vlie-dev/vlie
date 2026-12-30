@@ -1,0 +1,9 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"05a2e20281ed38e4",
+"files":["VarOverriddenByVal_body_property.kt"],
+"records":[
+["7:30-38","e","kotlin.Unit!"]
+]
+}

@@ -1,0 +1,12 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"f30cac36f860abd4",
+"files":["CompanionExtensionReceiverIsTypeParameter_own-type-parameter.kt"],
+"records":[
+["6:33-37","e","'T"],
+["6:33-37","x","'T"],
+["8:21-25","e","'T"],
+["8:21-25","x","'T"]
+]
+}

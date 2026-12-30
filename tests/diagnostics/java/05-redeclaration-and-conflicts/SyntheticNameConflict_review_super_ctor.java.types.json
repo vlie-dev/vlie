@@ -1,0 +1,17 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"23fcb3e8024d3a37",
+"files":["SyntheticNameConflict_review_super_ctor.java"],
+"records":[
+["12:41-48","e",":void"],
+["12:41-48","s","f(;;:void)"],
+["15:52-57","e","Outer"],
+["15:52-65","e",":void"],
+["15:52-65","s","f(;;:void)"]
+],
+"known_differences":[
+["12:41-48","s",["f(;;:void)"],[],3773,"The selected constructor signature is not published at the same written invocation site; default, delegated, qualified and anonymous constructors use special selection paths."],
+["15:52-65","s",["f(;;:void)"],[],3781,"The invocation-selection facts do not contain the attributed executable signature at this written call site."]
+]
+}

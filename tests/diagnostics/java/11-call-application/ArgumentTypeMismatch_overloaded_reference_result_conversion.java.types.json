@@ -1,0 +1,28 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"3d7d6989b5678498",
+"files":["ArgumentTypeMismatch_overloaded_reference_result_conversion.java"],
+"records":[
+["8:77-81","e",":bottom?"],
+["8:77-81","x","java.util.List<'R>"],
+["9:55-59","e",":bottom?"],
+["9:55-59","x","java.util.Set<java.lang.String>"],
+["10:54-58","e",":bottom?"],
+["10:54-58","x","java.util.Set<java.lang.String>"],
+["13:9-15","e",":error"],
+["13:9-45","e",":error"],
+["13:16-29","e","Probe.F<java.lang.Integer,java.util.List<'R>>"],
+["13:31-36","e","java.lang.Integer"],
+["13:38-44","e","java.lang.String"]
+],
+"known_differences":[
+["13:9-15","e",[":error"],[],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["13:9-45","s",[],["f(;Probe.F<'T,java.util.List<'R>>,'T,'R;java.util.List<'R>)"],3774,"The selected Java method-reference member/adapted signature is not published as an invocation fact at its written site."],
+["13:16-29","e",["Probe.F<java.lang.Integer,java.util.List<'R>>"],["f(;java.lang.Integer;java.util.Set<java.lang.String>)"],3775,"The Java functional expression publishes a natural function type, an ungrounded wildcard target, or a differently adapted descriptor instead of javac’s ground target attribution."],
+["13:16-29","s",[],["f(;java.lang.Integer;java.util.Set<java.lang.String>)"],3774,"The selected Java method-reference member/adapted signature is not published as an invocation fact at its written site."],
+["13:16-29","x",[],["Probe.F<java.lang.Integer,java.util.List<'R>>","Probe.F<'T,java.util.List<'R>>"],3775,"The Java functional expression publishes a natural function type, an ungrounded wildcard target, or a differently adapted descriptor instead of javac’s ground target attribution."],
+["13:31-36","x",[],["'T"],3776,"Vlie retains a contextual or compatibility target at this written expression that has no corresponding javac target observation; the extraction of actual parent attribution and conversion checks differs."],
+["13:38-44","x",[],["'R"],3776,"Vlie retains a contextual or compatibility target at this written expression that has no corresponding javac target observation; the extraction of actual parent attribution and conversion checks differs."]
+]
+}

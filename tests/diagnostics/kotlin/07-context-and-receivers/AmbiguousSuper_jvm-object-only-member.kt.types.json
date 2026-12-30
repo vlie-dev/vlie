@@ -1,0 +1,15 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"32b66c7d1bfb1177",
+"files":["AmbiguousSuper_jvm-object-only-member.kt"],
+"records":[
+["6:38-42","e","kotlin.String!"],
+["6:38-42","x","kotlin.String!"],
+["7:11-17","e","kotlin.Unit!"],
+["8:25-30","e","I!"],
+["8:25-39","e","kotlin.String!"],
+["8:25-39","s","f(;;kotlin.String!)"],
+["8:25-39","x","kotlin.String!"]
+]
+}

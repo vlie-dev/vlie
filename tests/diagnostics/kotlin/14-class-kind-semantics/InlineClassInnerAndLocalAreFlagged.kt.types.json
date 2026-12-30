@@ -1,0 +1,10 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"d09718c89260d77d",
+"files":["InlineClassInnerAndLocalAreFlagged.kt"],
+"records":[
+["17:5-8","d","kotlin.Unit!"],
+["17:11-20:2","e","kotlin.Unit!"]
+]
+}

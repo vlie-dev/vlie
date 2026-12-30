@@ -1,0 +1,17 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"ccc3bc4de123a5fa",
+"files":["ReturnInFunctionWithExpressionBody_object_property_getter.kt"],
+"records":[
+["4:5-6","d","kotlin.Any!"],
+["4:11-9:2","e","a(kotlin.Any!)!"],
+["6:15-8:10","e",":bottom"],
+["7:13-21","e",":bottom"],
+["7:20-21","e","kotlin.Int!"],
+["7:20-21","x","kotlin.Int!"]
+],
+"known_differences":[
+["7:20-21","x",["kotlin.Int!"],[],662,"Kotlin contextual target publication differs from FIR at this expression; the owning expected-type framing of assignments, operands, returns and blocks needs to supply the attributed target."]
+]
+}

@@ -1,0 +1,12 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"d86ee9757c1f2216",
+"files":["m/Math1.java","n/Math2.java"],
+"records":[
+[0,"2:60-61","e",":int"],
+[0,"2:60-61","x",":int"],
+[1,"2:60-61","e",":int"],
+[1,"2:60-61","x",":int"]
+]
+}

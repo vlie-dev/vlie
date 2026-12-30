@@ -1,0 +1,13 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"3a1c2f49b18e4273",
+"files":["ConcreteFunctionWithoutBodyInsideAbstractClass.kt"],
+"records":[
+["6:18-26","d","kotlin.Unit!"],
+["7:18-24","d","kotlin.Unit!"],
+["9:31-37","d","kotlin.Unit!"],
+["10:32-38","d","kotlin.Unit!"],
+["11:27-33","d","kotlin.Unit!"]
+]
+}

@@ -1,0 +1,23 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1","kotlinc":"2.5.0"},
+"source_hash":"5f90cc09adf38719",
+"files":["Models.kt","use/Use.java"],
+"records":[
+[0,"3:1-11","e","kotlin.jvm.JvmInline!"],
+[1,"7:33-45","e",":error"],
+[1,"7:33-45","x","java.util.function.IntFunction<java.lang.Object>"],
+[1,"9:33-43","e","java.util.function.IntFunction<java.lang.Object>"],
+[1,"9:33-43","s","f(;:int;:void)"],
+[1,"9:33-43","x","java.util.function.IntFunction<java.lang.Object>"],
+[1,"10:29-41","e",":error"],
+[1,"10:29-41","x","java.util.function.Supplier<java.lang.Object>"]
+],
+"known_differences":[
+[0,"3:1-11","e",["kotlin.jvm.JvmInline!"],[],3787,"FIR annotation constructor/value attribution differs from the HIR annotation observations; retain the resolved annotation owner, element mapping and contextual target type."],
+[1,"7:33-45","e",[":error"],["java.util.function.IntFunction<java.lang.Object>"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+[1,"7:33-45","s",[],["f(;:int;models.Wrapped)"],3774,"The selected Java method-reference member/adapted signature is not published as an invocation fact at its written site."],
+[1,"9:33-43","s",["f(;:int;:void)"],["f(;:int;models.Plain)"],3774,"The Java method-reference selected executable signature differs from the adapted callable descriptor, including receiver/varargs/constructor result adaptation."],
+[1,"10:29-41","e",[":error"],["f(;:int;models.Wrapped)"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."]
+]
+}

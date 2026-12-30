@@ -1,0 +1,19 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"aa6403cd403eb3de",
+"files":["AnonymousInterfaceWithArguments_class_arguments_negative.java"],
+"records":[
+["10:18-11:6","e","a(Launcher.Job)"],
+["10:18-11:6","s","f(;:int;:void)"],
+["10:18-11:6","x","java.lang.Object"],
+["10:26-27","e",":int"],
+["10:26-27","x",":int"],
+["12:21-15:6","e","a(java.lang.Object,java.lang.Runnable)"],
+["12:21-15:6","s","f(;;:void)"],
+["12:21-15:6","x","java.lang.Runnable"]
+],
+"known_differences":[
+["12:21-15:6","s",["f(;;:void)"],[],3773,"The selected constructor signature is not published at the same written invocation site; default, delegated, qualified and anonymous constructors use special selection paths."]
+]
+}

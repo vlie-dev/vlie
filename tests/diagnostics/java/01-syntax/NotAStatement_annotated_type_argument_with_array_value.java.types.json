@@ -1,0 +1,37 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"f15292509c4dd48c",
+"files":["NotAStatement_annotated_type_argument_with_array_value.java"],
+"records":[
+["8:9-29","e","java.lang.annotation.ElementType"],
+["8:9-29","x","java.lang.annotation.ElementType"],
+["10:30-32","e",":int[]"],
+["10:30-32","x",":int[]"],
+["12:32-34","e","java.lang.String[]"],
+["12:32-34","x","java.lang.String[]"],
+["14:30-32","e","Inner[]"],
+["14:30-32","x","Inner[]"],
+["29:17-18","e",":int"],
+["29:17-18","x",":int"],
+["30:17-18","e",":int"],
+["30:17-18","x",":int"],
+["31:16-17","e",":int"],
+["31:16-21","e",":boolean"],
+["31:16-30","e",":boolean"],
+["31:16-30","x",":boolean"],
+["31:20-21","e",":int"],
+["31:25-26","e",":int"],
+["31:25-30","e",":boolean"],
+["31:29-30","e",":int"]
+],
+"known_differences":[
+["8:9-29","x",["java.lang.annotation.ElementType"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
+["10:30-32","e",[":int[]"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
+["10:30-32","x",[":int[]"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
+["12:32-34","e",["java.lang.String[]"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
+["12:32-34","x",["java.lang.String[]"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
+["14:30-32","e",["Inner[]"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
+["14:30-32","x",["Inner[]"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."]
+]
+}

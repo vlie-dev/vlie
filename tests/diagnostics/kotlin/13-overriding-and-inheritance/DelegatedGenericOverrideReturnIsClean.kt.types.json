@@ -1,0 +1,13 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"dfdd5d626f7c2b33",
+"files":["DelegatedGenericOverrideReturnIsClean.kt"],
+"records":[
+["5:57-62","e","kotlin.collections.List<'T>!"],
+["5:57-62","x","kotlin.collections.List<'T>!"],
+["8:54-60","e",":bottom"],
+["8:54-60","s","f(;;:bottom)"],
+["8:54-60","x","PageImpl<kotlin.String!>!"]
+]
+}

@@ -1,0 +1,23 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"ce4a50db99bc62b5",
+"files":["Hierarchy.kt","Use.kt"],
+"records":[
+[0,"13:23-35","e","kotlin.Unit!"],
+[1,"1:31-7:2","e","kotlin.Int!"],
+[1,"1:31-7:2","x","kotlin.Int!"],
+[1,"1:37-41","e","Root!"],
+[1,"2:5-10","e","Root!"],
+[1,"2:5-10","e",":error"],
+[1,"2:14-15","e","kotlin.Int!"],
+[1,"4:5-13","e","Root!"],
+[1,"4:5-13","e",":error"],
+[1,"4:17-18","e","kotlin.Int!"],
+[1,"6:13-14","e","kotlin.Int!"]
+],
+"known_differences":[
+[1,"2:5-10","e",["Root!",":error"],[":error"],3796,"The tools retain distinct sets of contextual/when-source observations at this range; preserve each genuine attributed value and its role."],
+[1,"4:5-13","e",["Root!",":error"],[":error"],3796,"The tools retain distinct sets of contextual/when-source observations at this range; preserve each genuine attributed value and its role."]
+]
+}

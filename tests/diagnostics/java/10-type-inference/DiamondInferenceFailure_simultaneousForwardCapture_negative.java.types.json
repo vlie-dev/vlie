@@ -1,0 +1,14 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"a5ccaa9ce0bb5858",
+"files":["DiamondInferenceFailure_simultaneousForwardCapture_negative.java"],
+"records":[
+["13:16-32","e","ForwardCapture.Factory<c(,ForwardCapture.State<c(,ForwardCapture.Opts<*>),c(,ForwardCapture.Conn)>),c(,ForwardCapture.Opts<*>),c(,ForwardCapture.Conn)>"],
+["13:16-32","t","t(c(,ForwardCapture.State<c(,ForwardCapture.Opts<*>),c(,ForwardCapture.Conn)>),c(,ForwardCapture.Opts<*>),c(,ForwardCapture.Conn))"],
+["13:16-32","s","f(;ForwardCapture.Provider<c(,ForwardCapture.State<c(,ForwardCapture.Opts<*>),c(,ForwardCapture.Conn)>),c(,ForwardCapture.Opts<*>),c(,ForwardCapture.Conn)>;:void)"],
+["13:16-32","x","ForwardCapture.Factory<*,*,*>"],
+["13:30-31","e","ForwardCapture.Provider<c(,ForwardCapture.State<c(,ForwardCapture.Opts<*>),c(,ForwardCapture.Conn)>),c(,ForwardCapture.Opts<*>),c(,ForwardCapture.Conn)>"],
+["13:30-31","x","ForwardCapture.Provider<c(,ForwardCapture.State<c(,ForwardCapture.Opts<*>),c(,ForwardCapture.Conn)>),c(,ForwardCapture.Opts<*>),c(,ForwardCapture.Conn)>"]
+]
+}

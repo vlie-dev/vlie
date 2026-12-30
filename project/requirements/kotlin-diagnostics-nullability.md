@@ -1,7 +1,7 @@
 ---
 artifact: requirements
 topic: kotlin-diagnostics-nullability
-revised: 2026-12-29
+revised: 2026-12-30
 ---
 
 # Kotlin Diagnostics Nullability requirements
@@ -20,8 +20,7 @@ revised: 2026-12-29
   tests/diagnostics/kotlin/12-nullability/NullabilityMismatch_nullable-member-call-to-non-null.kt,
   tests/diagnostics/kotlin/12-nullability/NullabilityMismatch_nullable-call-to-non-null.kt,
   tests/diagnostics/kotlin/12-nullability/NullabilityMismatch_java-not-null-type-variable.kt,
-  tests/diagnostics/kotlin/11-call-application/InapplicableCandidate_java-override-specialized-nullability.kt,
-  tests/diagnostics/kotlin/10-type-inference/PclaCommittedCallsReject.kt]
+  tests/diagnostics/kotlin/11-call-application/InapplicableCandidate_java-override-specialized-nullability.kt]
 
 When a Kotlin initializer that is a call has a nullable type assignable
 to the non-null declared type except for nullability, the type inference
@@ -67,11 +66,15 @@ the type inference MUST report K12003 UnexpectedSafeCall.
 
 - class: functional
 - status: approved
-- revised: 2026-12-29
+- revised: 2026-12-30
 - verification: behavioural
-- tests: [tests/diagnostics/kotlin/06-resolution/KspReceiverLexical.kt,
+- tests:
+  [tests/diagnostics/kotlin/17-smart-casts/ClassifierQualifierSmartCasts.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_classifier_qualifier_distinct_receivers.kt,
+  tests/diagnostics/kotlin/06-resolution/KspReceiverLexical.kt,
   tests/diagnostics/kotlin/06-resolution/LeakCanaryReceiverNested.kt,
   tests/diagnostics/kotlin/06-resolution/NullableAliasLocalUseIsFlagged.kt,
+  tests/diagnostics/kotlin/06-resolution/ImplicitItOnAReceiverFires.kt,
   tests/diagnostics/kotlin/06-resolution/TypeAliasBodyTypesKeepArgumentsIsClean.kt,
   tests/diagnostics/kotlin/10-type-inference/IncompatibleInferenceBounds_java-generic-target-fallback-mismatch.kt,
   tests/diagnostics/kotlin/11-call-application/InapplicableCandidate_implicit-receiver-function-value-tower.kt,
@@ -92,15 +95,43 @@ the type inference MUST report K12003 UnexpectedSafeCall.
   tests/diagnostics/kotlin/12-nullability/UnsafeCall_unknown-receiver.kt,
   tests/diagnostics/kotlin/12-nullability/UnsafeCall_unsafe-extension-property-dispatch.kt,
   tests/diagnostics/kotlin/12-nullability/UnsafeCall_unsafe-method-call-on-nullable.kt,
+  tests/diagnostics/kotlin/17-smart-casts/AliasIdentityWritesAreClean.kt,
+  tests/diagnostics/kotlin/17-smart-casts/AliasStableAtItsGuardIsClean.kt,
+  tests/diagnostics/kotlin/17-smart-casts/CapturedInferredAliasNearMissIsClean.kt,
+  tests/diagnostics/kotlin/17-smart-casts/CapturedVariableSmartcastImpossible_reported_once.kt,
+  tests/diagnostics/kotlin/17-smart-casts/MutablePropertySmartcastImpossible_enclosing_receiver_only.kt,
+  tests/diagnostics/kotlin/17-smart-casts/MutablePropertySmartcastImpossible_mutable_lambda_receiver_property.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnstableReceiverNeedsSmartcast.kt,
+  tests/diagnostics/kotlin/17-smart-casts/CapturedVariableSmartcastImpossible_lambda_to_library_function.kt,
+  tests/diagnostics/kotlin/17-smart-casts/CapturedVariableSmartcastImpossible_local_function_write.kt,
+  tests/diagnostics/kotlin/17-smart-casts/CapturedVariableSmartcastImpossible_nested_lambda_write.kt,
+  tests/diagnostics/kotlin/17-smart-casts/NullOnlyEqualitySmartcasts.kt,
+  tests/diagnostics/kotlin/17-smart-casts/TypeMismatch_cast_exception_flow.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_alias_and_implication.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_alias_as_receiver.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_alias_at_join.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_alias_identity_boundaries.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_alias_of_alias.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_alias_of_mutable_source.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_alias_written_by_closure.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_alias_written_by_closure_nullable_property.kt,
   tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_break_before_assertion.kt,
   tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_break_before_assertion_do_while_skipped_assertion.kt,
   tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_break_before_assertion_inline_loop_exit_before_assertion.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_captured_inferred_alias.kt,
   tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_dead_join.kt,
   tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_disjunction_guard.kt,
   tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_do_while_reachable_exits.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_elvis_boolean_and_safe_call_boundaries.kt,
   tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_empty_loop.kt,
   tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_inline_loop_exit_after_assertion.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_loop_back_edge_types.kt,
   tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_loop_compound_condition.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_qualified_and_unstable_flow.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_reassigned_local.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_safe_read_alias.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_short_circuit_and_elvis_in_dead_code.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_when_join_without_else.kt,
   tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_while_conjunction_reassignment.kt,
   tests/diagnostics/kotlin/46-nullness/JavaGenericMemberPlatformReads.kt,
   tests/diagnostics/kotlin/12-nullability/UnsafeCall_nested-result-sequence-map-not-null.kt,
@@ -108,18 +139,27 @@ the type inference MUST report K12003 UnexpectedSafeCall.
 
 When a Kotlin member call or property access without a safe call or
 non-null assertion has a local or parameter receiver whose flow-narrowed
-type is nullable, the type inference MUST report K12004 UnsafeCall. A
-completed generic call with known inferred type arguments and a nullable
-result MUST also report K12004 when accessed without a safe call or
-non-null assertion. A member extension property whose selected implicit
-dispatch receiver is nullable MUST also report K12004 when no safe
-declaration applies.
+type is nullable, the type inference MUST report K12004 UnsafeCall for
+an access to a resolved member or an extension that requires a non-null
+receiver. Recovery through a selected lexical receiver-function value
+MUST also report K12004 when only a non-null version of the written
+receiver fits its receiver slot. An unresolved member MUST NOT produce
+K12004 solely because its receiver is nullable. A completed generic call
+with known inferred type arguments and a nullable result MUST also
+report K12004 when accessed without a safe call or non-null assertion. A
+member extension property whose selected implicit dispatch receiver is
+nullable MUST also report K12004 when no safe declaration applies.
+
+A resolved property, an explicit cast or a fully attributed branch
+result with a grounded nullable type MUST report K12004 when
+dereferenced without a safe call and no selected extension accepts the
+nullable receiver.
 
 ## REQ-6155
 
 - class: functional
 - status: approved
-- revised: 2026-12-23
+- revised: 2026-12-30
 - verification: behavioural
 - tests:
   [tests/diagnostics/kotlin/10-type-inference/NoInformationForTypeParameter_built-in-arithmetic-follows-kotlin-promotion.kt,
@@ -127,29 +167,38 @@ declaration applies.
   tests/diagnostics/kotlin/12-nullability/UnsafeOperatorCall_recovery.kt,
   tests/diagnostics/kotlin/12-nullability/UnsafeOperatorCall_unsafe-arithmetic-on-nullable.kt,
   tests/diagnostics/kotlin/12-nullability/UnsafeOperatorCall_unsafe-comparison-on-nullable.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_loop_back_edge_types.kt,
   tests/diagnostics/kotlin/12-nullability/UnsafeOperatorCall_unsafe-index-on-nullable.kt]
 
-When the left operand of a Kotlin arithmetic or ordering operator, or
-the base of an index, has a flow-narrowed nullable type and no operator
-extension in scope accepts that type, the type inference MUST report
-K12005 UnsafeOperatorCall.
+When the left operand of a Kotlin arithmetic or ordering operator, the
+target of an increment or decrement, or the base of an index has a
+flow-narrowed nullable type and no operator extension in scope accepts
+that type, the type inference MUST report K12005 UnsafeOperatorCall.
 
 ## REQ-6156
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-30
 - verification: behavioural
 - tests:
   [tests/diagnostics/kotlin/12-nullability/UnsafeImplicitInvokeCall_unsafe-implicit-invoke-on-nullable.kt,
+  tests/diagnostics/kotlin/17-smart-casts/SmartcastImpossibleOnImplicitInvokeReceiver_lambda_to_library_function.kt,
+  tests/diagnostics/kotlin/17-smart-casts/SmartcastImpossibleOnImplicitInvokeReceiver_lambda_write.kt,
+  tests/diagnostics/kotlin/17-smart-casts/SmartcastImpossibleOnImplicitInvokeReceiver_lambda_write_and_guard.kt,
+  tests/diagnostics/kotlin/17-smart-casts/SmartcastImpossibleOnImplicitInvokeReceiver_local_function_write.kt,
+  tests/diagnostics/kotlin/17-smart-casts/SmartcastImpossibleOnImplicitInvokeReceiver_reported_once.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_alias_written_by_closure.kt,
   tests/diagnostics/kotlin/17-smart-casts/UnsafeImplicitInvokeCall_narrowed_receiver.kt,
   tests/diagnostics/kotlin/12-nullability/UnsafeImplicitInvokeCall_recovery.kt,
+  tests/diagnostics/kotlin/12-nullability/UnsafeImplicitInvokeCall_selected_nullable_operator_result.kt,
   tests/diagnostics/kotlin/12-nullability/UnsafeCall_unknown-receiver.kt,
   tests/diagnostics/kotlin/11-call-application/InapplicableCandidate_implicit-receiver-function-value-errors.kt]
 
-When Kotlin code invokes a local whose flow-narrowed type is a nullable
-function type without an explicit invoke, the type inference MUST report
-K12006 UnsafeImplicitInvokeCall.
+When Kotlin code invokes a local or grounded expression whose
+flow-narrowed type is a nullable function type without an explicit
+invoke and no applicable declaration accepts the nullable receiver, the
+type inference MUST report K12006 UnsafeImplicitInvokeCall.
 
 ## REQ-6158
 

@@ -1,0 +1,15 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"27fff4662d360245",
+"files":["UnrelatedVariableBound.java"],
+"records":[
+["6:9-41","e",":error"],
+["6:9-47","e",":error"],
+["6:42-46","e","'D"]
+],
+"known_differences":[
+["6:9-41","e",[":error"],[],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["6:9-47","e",[":error"],[":void"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."]
+]
+}

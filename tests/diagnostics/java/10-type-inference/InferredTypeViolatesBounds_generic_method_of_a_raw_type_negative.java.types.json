@@ -1,0 +1,34 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"899a84837e4f392d",
+"files":["InferredTypeViolatesBounds_generic_method_of_a_raw_type_negative.java"],
+"records":[
+["16:19-44","e","java.lang.String[]"],
+["16:19-44","x","java.lang.String[]"],
+["16:20-30","e","java.lang.String"],
+["16:20-30","x","java.lang.String"],
+["16:32-43","e","java.lang.String"],
+["16:32-43","x","java.lang.String"],
+["19:9-10","e","Box"],
+["19:9-19","e",":void"],
+["19:9-19","t","t(java.lang.CharSequence)"],
+["19:9-19","s","f(;java.lang.CharSequence;:void)"],
+["19:15-18","e","java.lang.String"],
+["19:15-18","x","java.lang.CharSequence"],
+["20:9-10","e","Outer.In{Outer}"],
+["20:9-17","e",":void"],
+["20:9-17","t","t(java.lang.Number)"],
+["20:9-17","s","f(;java.lang.Number;:void)"],
+["20:15-16","e",":int"],
+["20:15-16","x","java.lang.Number"]
+],
+"known_differences":[
+["16:19-44","e",["java.lang.String[]"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
+["16:19-44","x",["java.lang.String[]"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
+["16:20-30","x",["java.lang.String"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
+["16:32-43","x",["java.lang.String"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
+["19:9-19","t",["t(java.lang.CharSequence)"],[],3777,"The attributed call’s class/method type-argument vector is retained on only one side at the written invocation site."],
+["20:9-17","t",["t(java.lang.Number)"],[],3777,"The attributed call’s class/method type-argument vector is retained on only one side at the written invocation site."]
+]
+}

@@ -1,0 +1,14 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"e64ce0124960b406",
+"files":["ReferenceTypeRequired_array_constructor_reference_negative.java"],
+"records":[
+["7:31-41","e","java.util.function.IntFunction<:int[]>"],
+["7:31-41","s","f(;:int;:int[])"],
+["7:31-41","x","java.util.function.IntFunction<:int[]>"]
+],
+"known_differences":[
+["7:31-41","e",["java.util.function.IntFunction<:int[]>"],["f(;:int;:int[])"],3775,"The Java functional expression publishes a natural function type, an ungrounded wildcard target, or a differently adapted descriptor instead of javac’s ground target attribution."]
+]
+}

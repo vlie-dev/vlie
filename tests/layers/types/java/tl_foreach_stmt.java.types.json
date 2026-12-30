@@ -1,0 +1,13 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"c1bf70a883c40374",
+"files":["tl_foreach_stmt.java"],
+"records":[
+["1:38-42","e","java.util.List<java.lang.String>"],
+["1:44-48","e",":void"],
+["1:44-48","s","f(;java.lang.String;:void)"],
+["1:46-47","e","java.lang.String"],
+["1:46-47","x","java.lang.String"]
+]
+}

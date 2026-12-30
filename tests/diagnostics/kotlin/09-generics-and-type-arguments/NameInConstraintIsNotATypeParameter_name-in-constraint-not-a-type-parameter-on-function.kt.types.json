@@ -1,0 +1,10 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"f30e75a77fbbd1d0",
+"files":["NameInConstraintIsNotATypeParameter_name-in-constraint-not-a-type-parameter-on-function.kt"],
+"records":[
+["3:9-10","d","kotlin.Unit!"],
+["3:32-36","e","kotlin.Unit!"]
+]
+}

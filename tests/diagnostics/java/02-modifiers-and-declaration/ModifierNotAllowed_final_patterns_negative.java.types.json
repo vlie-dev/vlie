@@ -1,0 +1,26 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"eb0bd13ebbb953cf",
+"files":["ModifierNotAllowed_final_patterns_negative.java"],
+"records":[
+["8:16-17","e","java.lang.Object"],
+["8:16-43","e",":boolean"],
+["8:16-9:53","e",":boolean"],
+["8:16-10:49","e",":boolean"],
+["8:16-11:45","e",":boolean"],
+["8:16-11:45","x",":boolean"],
+["9:20-21","e","java.lang.Object"],
+["9:20-53","e",":boolean"],
+["10:20-21","e","java.lang.Object"],
+["10:20-49","e",":boolean"],
+["10:47-48","d","java.lang.Object"],
+["11:20-21","e","java.lang.Object"],
+["11:20-45","e",":boolean"],
+["15:16-19","e","java.lang.Object"],
+["15:17-18","e","java.lang.Object"]
+],
+"known_differences":[
+["10:47-48","d",["java.lang.Object"],[],3798,"The inferred declaration or lambda parameter type differs or is observed only on one side at its written name."]
+]
+}

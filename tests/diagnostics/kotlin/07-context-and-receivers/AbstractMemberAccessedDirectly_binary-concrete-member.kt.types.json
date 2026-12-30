@@ -1,0 +1,14 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"f6fcbed7a5fcbe3b",
+"files":["AbstractMemberAccessedDirectly_binary-concrete-member.kt"],
+"records":[
+["4:17-46","e","kotlin.Unit!"],
+["5:18-23","d","kotlin.Unit!"],
+["5:26-43","e","kotlin.Unit!"],
+["5:28-33","e","java.util.ArrayList<kotlin.String!>!"],
+["5:28-41","e","kotlin.Unit!"],
+["5:28-41","s","f(;;kotlin.Unit!)"]
+]
+}

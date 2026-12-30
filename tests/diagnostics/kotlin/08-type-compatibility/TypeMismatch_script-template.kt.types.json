@@ -1,0 +1,17 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"ff32b0bb21e21e8c",
+"files":["shout.kts"],
+"records":[
+["1:5-10","d","kotlin.Unit!"],
+["1:13-3:2","e","kotlin.Unit!"],
+["2:19-26","e","kotlin.String!"],
+["2:19-26","x","kotlin.Char!"],
+["2:20-21","e","kotlin.String!"],
+["2:23-24","e","kotlin.Int!"]
+],
+"known_differences":[
+["2:20-21","e",["kotlin.String!"],[],3783,"One source attribution path omits this written value observation; provide its real source-range mapping from the corresponding attributed expression."]
+]
+}

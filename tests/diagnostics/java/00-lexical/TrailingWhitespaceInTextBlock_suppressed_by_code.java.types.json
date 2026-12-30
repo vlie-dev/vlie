@@ -1,0 +1,31 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"0c30dfa0f53cf634",
+"files":["TrailingWhitespaceInTextBlock_suppressed_by_code.java"],
+"records":[
+["6:23-43","e","java.lang.String[]"],
+["6:23-43","x","java.lang.String[]"],
+["6:24-32","e","java.lang.String"],
+["6:24-32","x","java.lang.String"],
+["6:34-42","e","java.lang.String"],
+["6:34-42","x","java.lang.String"],
+["7:24-10:12","e","java.lang.String"],
+["7:24-10:12","x","java.lang.String"],
+["13:24-16:12","e","java.lang.String"],
+["13:24-16:12","x","java.lang.String"],
+["18:23-31","e","java.lang.String"],
+["18:23-31","x","java.lang.String"],
+["19:37-22:12","e","java.lang.String"],
+["19:37-22:12","x","java.lang.String"],
+["25:22-28:12","e","java.lang.String"],
+["25:22-28:12","x","java.lang.String"]
+],
+"known_differences":[
+["6:23-43","e",["java.lang.String[]"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
+["6:23-43","x",["java.lang.String[]"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
+["6:24-32","x",["java.lang.String"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
+["6:34-42","x",["java.lang.String"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
+["18:23-31","x",["java.lang.String"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."]
+]
+}

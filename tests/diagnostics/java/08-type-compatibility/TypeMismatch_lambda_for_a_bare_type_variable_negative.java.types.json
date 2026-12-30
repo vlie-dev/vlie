@@ -1,0 +1,40 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"6baab63fd1f83e13",
+"files":["TypeMismatch_lambda_for_a_bare_type_variable_negative.java"],
+"records":[
+["12:16-21","e","'T"],
+["12:16-21","x","'T"],
+["16:39-67","e","java.util.Set<java.util.concurrent.Callable<java.lang.String>>"],
+["16:39-67","t","t(java.util.concurrent.Callable<java.lang.String>)"],
+["16:39-67","s","f(;java.util.concurrent.Callable<java.lang.String>;java.util.Set<java.util.concurrent.Callable<java.lang.String>>)"],
+["16:39-67","x","java.util.Set<java.util.concurrent.Callable<java.lang.String>>"],
+["16:49-66","e","java.util.concurrent.Callable<java.lang.String>"],
+["16:49-66","s","f(;;java.lang.String)"],
+["16:49-66","x","java.util.concurrent.Callable<java.lang.String>"],
+["16:55-66","e","java.lang.String"],
+["16:55-66","x","java.lang.String"],
+["17:33-46","e","java.util.function.Supplier<java.lang.Integer>"],
+["17:33-46","t","t(java.util.function.Supplier<java.lang.Integer>)"],
+["17:33-46","s","f(;java.util.function.Supplier<java.lang.Integer>;java.util.function.Supplier<java.lang.Integer>)"],
+["17:33-46","x","java.util.function.Supplier<java.lang.Integer>"],
+["17:38-45","e","java.util.function.Supplier<java.lang.Integer>"],
+["17:38-45","s","f(;;java.lang.Integer)"],
+["17:38-45","x","java.util.function.Supplier<java.lang.Integer>"],
+["17:44-45","e",":int"],
+["17:44-45","x","java.lang.Integer"],
+["18:30-50","e","java.lang.Runnable"],
+["18:30-50","t","t(java.lang.Runnable)"],
+["18:30-50","s","f(;java.lang.Runnable;java.lang.Runnable)"],
+["18:30-50","x","java.lang.Runnable"],
+["18:35-49","e","java.lang.Runnable"],
+["18:35-49","s","f(;;:void)"],
+["18:35-49","x","java.lang.Runnable"]
+],
+"known_differences":[
+["16:49-66","e",["java.util.concurrent.Callable<java.lang.String>"],["f(;;java.lang.String)"],3775,"The Java functional expression publishes a natural function type, an ungrounded wildcard target, or a differently adapted descriptor instead of javac’s ground target attribution."],
+["17:38-45","e",["java.util.function.Supplier<java.lang.Integer>"],["f(;;java.lang.Integer)"],3775,"The Java functional expression publishes a natural function type, an ungrounded wildcard target, or a differently adapted descriptor instead of javac’s ground target attribution."],
+["18:35-49","s",["f(;;:void)"],[],3774,"The selected Java method-reference member/adapted signature is not published as an invocation fact at its written site."]
+]
+}

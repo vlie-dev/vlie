@@ -1,0 +1,14 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"0e1ebcf856f0aeae",
+"files":["RedundantLocalType.java"],
+"records":[
+["6:23-25","e","java.lang.String"],
+["6:23-25","x","java.lang.String"],
+["8:20-25","e",":int"],
+["8:20-29","e",":int"],
+["8:20-29","x",":int"],
+["8:28-29","e",":int"]
+]
+}

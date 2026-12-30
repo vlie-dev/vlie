@@ -1,0 +1,40 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"d6abe99410b4ef4c",
+"files":["TypeMismatch_raw_field_access_negative.java"],
+"records":[
+["5:37-41","e",":bottom?"],
+["5:37-41","x","Start<java.util.List<*>>"],
+["9:51-61","e","Start<java.util.List<*>>"],
+["9:51-61","x","Start<java.util.List<*>>"],
+["12:16-20","e",":bottom?"],
+["12:16-20","x","'N"],
+["16:16-33","e","java.util.List<c(,java.lang.Object)>"],
+["16:16-33","t","t(java.util.List<*>)"],
+["16:16-33","s","f(;Start<java.util.List<*>>;java.util.List<*>)"],
+["16:16-40","e",":int"],
+["16:16-40","s","f(;;:int)"],
+["16:16-40","x",":int"],
+["16:22-32","e","Start<java.util.List<*>>"],
+["16:22-32","x","Start<java.util.List<*>>"],
+["23:23-48","e","java.lang.String[]"],
+["23:23-48","x","java.lang.String[]"],
+["23:24-35","e","java.lang.String"],
+["23:24-35","x","java.lang.String"],
+["23:37-47","e","java.lang.String"],
+["23:37-47","x","java.lang.String"],
+["25:9-13","e","Settings<'T>"],
+["25:9-18","e","java.lang.Class<'T>"],
+["25:9-30","e","java.lang.Class<'T>"],
+["25:21-25","e","Settings"],
+["25:21-30","e","java.lang.Class"],
+["25:21-30","x","java.lang.Class<'T>"]
+],
+"known_differences":[
+["23:23-48","e",["java.lang.String[]"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
+["23:23-48","x",["java.lang.String[]"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
+["23:24-35","x",["java.lang.String"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
+["23:37-47","x",["java.lang.String"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."]
+]
+}

@@ -1,0 +1,40 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"9c84f53628ab827a",
+"files":["UnresolvedReferenceWrongReceiver_extension_of_another_receiver_safe_call.kt"],
+"records":[
+["9:38-42","e","kotlin.String!"],
+["9:38-49","e","kotlin.Int!"],
+["9:38-49","x","kotlin.Int!"],
+["10:41-46","e","kotlin.Int!"],
+["10:41-46","x","kotlin.Int!"],
+["11:42-47","e","kotlin.Int!"],
+["11:42-47","x","kotlin.Int!"],
+["13:5-8","d","kotlin.Unit!"],
+["13:38-17:2","e","kotlin.Int!"],
+["14:5-10","e","p.Sheet?"],
+["14:5-23","e","kotlin.Int?"],
+["14:19-22","e","kotlin.String!"],
+["14:19-22","x","kotlin.String!"],
+["15:5-10","e","p.Sheet!"],
+["15:5-18","e","kotlin.Int!"],
+["15:5-18","s","f(p.Rule!;kotlin.Int!;kotlin.Int!)"],
+["15:17-18","e","kotlin.Int!"],
+["15:17-18","x","kotlin.Int!"],
+["16:5-10","e","p.Sheet!"],
+["16:5-13","e","kotlin.Int!"],
+["16:5-13","s","f(p.Rule!;kotlin.Int!;kotlin.Int!)"],
+["16:11-12","e","kotlin.Int!"],
+["16:11-12","x","kotlin.Int!"]
+],
+"known_differences":[
+["13:38-17:2","e",["kotlin.Int!"],[":error"],3789,"The rejected invocation has a different recovery candidate/result or attributable signature; preserve K2-compatible rejected-call attribution independently of its diagnostic."],
+["14:19-22","x",["kotlin.String!"],[],662,"Kotlin contextual target publication differs from FIR at this expression; the owning expected-type framing of assignments, operands, returns and blocks needs to supply the attributed target."],
+["15:5-18","s",["f(p.Rule!;kotlin.Int!;kotlin.Int!)"],[],3785,"The selected invocation signature is present on only one side at the written call; preserve the selected member and its complete substituted signature in lowering facts."],
+["15:17-18","x",["kotlin.Int!"],[],662,"Kotlin contextual target publication differs from FIR at this expression; the owning expected-type framing of assignments, operands, returns and blocks needs to supply the attributed target."],
+["16:5-13","e",["kotlin.Int!"],[":error"],3790,"The erroneous or partially resolved value has a different recovery observation; preserve real value attribution and distinguish it from non-value qualifiers."],
+["16:5-13","s",["f(p.Rule!;kotlin.Int!;kotlin.Int!)"],[],3785,"The selected invocation signature is present on only one side at the written call; preserve the selected member and its complete substituted signature in lowering facts."],
+["16:11-12","x",["kotlin.Int!"],[],662,"Kotlin contextual target publication differs from FIR at this expression; the owning expected-type framing of assignments, operands, returns and blocks needs to supply the attributed target."]
+]
+}

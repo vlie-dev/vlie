@@ -1,0 +1,10 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"cce8bd53bc72b731",
+"files":["WrongNumberOfTypeArguments_correct-arity.kt"],
+"records":[
+["6:5-6","d","kotlin.Unit!"],
+["6:55-57","e","kotlin.Unit!"]
+]
+}

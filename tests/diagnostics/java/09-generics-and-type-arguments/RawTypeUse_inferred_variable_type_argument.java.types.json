@@ -1,0 +1,41 @@
+{
+"schema":2,
+"compilers":{"javac":"25.0.5"},
+"source_hash":"0734db69262e85ee",
+"files":["RawTypeUse_inferred_variable_type_argument.java"],
+"records":[
+["21:9-63","e",":void"],
+["21:9-63","t","t(java.util.List)"],
+["21:9-63","s","f(;java.lang.Class<java.util.List>,java.util.function.Consumer<Spec<java.util.List>>;:void)"],
+["21:18-28","e","java.lang.Class<java.util.List>"],
+["21:18-28","x","java.lang.Class<java.util.List>"],
+["21:30-62","e","java.util.function.Consumer<Spec<java.util.List>>"],
+["21:30-62","s","f(;Spec<java.util.List>;:void)"],
+["21:30-62","x","java.util.function.Consumer<Spec<java.util.List>>"],
+["21:38-42","e","Spec<java.util.List>"],
+["21:38-62","e",":void"],
+["21:38-62","s","f(;java.util.function.Function<java.lang.String,java.util.List>;:void)"],
+["21:38-62","x",":void"],
+["21:52-61","e","java.util.function.Function<java.lang.String,java.util.List>"],
+["21:52-61","s","f(;java.lang.String;java.util.List)"],
+["21:52-61","x","java.util.function.Function<java.lang.String,java.util.List>"],
+["21:57-61","e",":bottom?"],
+["21:57-61","x","java.util.List"],
+["23:45-52","e","java.util.function.Consumer<java.util.List<java.util.List<java.util.List>>>"],
+["23:45-52","s","f(;java.util.List<java.util.List<java.util.List>>;:void)"],
+["23:45-52","x","java.util.function.Consumer<java.util.List<java.util.List<java.util.List>>>"],
+["26:48-55","e","java.util.function.Consumer<java.util.List<+java.util.List>>"],
+["26:48-55","s","f(;java.util.List<+java.util.List>;:void)"],
+["26:48-55","x","java.util.function.Consumer<java.util.List<+java.util.List>>"],
+["29:22-49","e","java.util.ArrayList<java.util.List<java.util.List>>"],
+["29:22-49","t","t(java.util.List<java.util.List>)"],
+["29:22-49","s","f(;;:void)"]
+],
+"known_differences":[
+["21:30-34","d",[],["Spec<java.util.List>"],3798,"The inferred declaration or lambda parameter type differs or is observed only on one side at its written name."],
+["21:52-53","d",[],["java.lang.String"],3798,"The inferred declaration or lambda parameter type differs or is observed only on one side at its written name."],
+["23:45-46","d",[],["java.util.List<java.util.List<java.util.List>>"],3798,"The inferred declaration or lambda parameter type differs or is observed only on one side at its written name."],
+["26:48-49","d",[],["java.util.List<+java.util.List>"],3798,"The inferred declaration or lambda parameter type differs or is observed only on one side at its written name."],
+["29:18-19","d",[],["java.util.List<java.util.List>"],3798,"The inferred declaration or lambda parameter type differs or is observed only on one side at its written name."]
+]
+}

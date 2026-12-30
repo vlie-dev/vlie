@@ -1,0 +1,20 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"69ee814e8b812f8b",
+"files":["SuperCallWithDefaultParameters_omitted_default.kt"],
+"records":[
+["4:14-15","d","kotlin.Unit!"],
+["4:25-26","e","kotlin.Int!"],
+["4:28-30","e","kotlin.Unit!"],
+["7:11-14","e","kotlin.Unit!"],
+["8:18-19","d","kotlin.Unit!"],
+["8:28-11:6","e","kotlin.Unit!"],
+["9:9-14","e","A!"],
+["9:9-18","e","kotlin.Unit!"],
+["9:9-18","s","f(;kotlin.Int!;kotlin.Unit!)"]
+],
+"known_differences":[
+["4:25-26","x",[],["kotlin.Int!"],662,"Kotlin contextual target publication differs from FIR at this expression; the owning expected-type framing of assignments, operands, returns and blocks needs to supply the attributed target."]
+]
+}

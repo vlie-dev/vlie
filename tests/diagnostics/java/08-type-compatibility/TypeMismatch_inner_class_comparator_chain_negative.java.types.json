@@ -1,0 +1,29 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"06b4f8fcb3e9d840",
+"files":["TypeMismatch_inner_class_comparator_chain_negative.java"],
+"records":[
+["4:106-110","e",":bottom?"],
+["4:106-110","x","'A"],
+["4:129-133","e",":bottom?"],
+["4:129-133","x","'B"],
+["4:168-194","e","java.util.Comparator<X.P{X<'A,'B>}>"],
+["4:168-194","t","t(X.P{X<'A,'B>},'A)"],
+["4:168-194","s","f(;java.util.function.Function<-X.P{X<'A,'B>},+'A>;java.util.Comparator<X.P{X<'A,'B>}>)"],
+["4:168-214","e","java.util.Comparator<X.P{X<'A,'B>}>"],
+["4:168-214","t","t('B)"],
+["4:168-214","s","f(;java.util.function.Function<-X.P{X<'A,'B>},+'B>;java.util.Comparator<X.P{X<'A,'B>}>)"],
+["4:168-214","x","java.util.Comparator<X.P{X<'A,'B>}>"],
+["4:189-193","e","java.util.function.Function<X.P{X<'A,'B>},'A>"],
+["4:189-193","s","f(;;'A)"],
+["4:189-193","x","java.util.function.Function<-X.P{X<'A,'B>},+'A>"],
+["4:209-213","e","java.util.function.Function<X.P{X<'A,'B>},'B>"],
+["4:209-213","s","f(;;'B)"],
+["4:209-213","x","java.util.function.Function<-X.P{X<'A,'B>},+'B>"]
+],
+"known_differences":[
+["4:189-193","e",["java.util.function.Function<X.P{X<'A,'B>},'A>"],["f(;X.P{X<'A,'B>};'A)"],3775,"The Java functional expression publishes a natural function type, an ungrounded wildcard target, or a differently adapted descriptor instead of javac’s ground target attribution."],
+["4:209-213","e",["java.util.function.Function<X.P{X<'A,'B>},'B>"],["f(;X.P{X<'A,'B>};'B)"],3775,"The Java functional expression publishes a natural function type, an ungrounded wildcard target, or a differently adapted descriptor instead of javac’s ground target attribution."]
+]
+}

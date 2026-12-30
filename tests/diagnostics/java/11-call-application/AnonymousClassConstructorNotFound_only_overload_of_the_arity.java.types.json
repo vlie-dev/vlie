@@ -1,0 +1,13 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"890c1120831b100a",
+"files":["AnonymousClassConstructorNotFound_only_overload_of_the_arity.java"],
+"records":[
+["12:9-29","e",":error"],
+["12:19-25","e","java.lang.String"]
+],
+"known_differences":[
+["12:9-29","e",[":error"],["a(Shape)"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."]
+]
+}

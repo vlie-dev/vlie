@@ -1,0 +1,14 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"baa513d8f176d73c",
+"files":["UnresolvedMethod_004.java"],
+"records":[
+["4:9-10","e","java.lang.String"],
+["4:9-15","e",":error"],
+["4:9-17","e",":error"]
+],
+"known_differences":[
+["4:9-15","e",[":error"],[],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."]
+]
+}

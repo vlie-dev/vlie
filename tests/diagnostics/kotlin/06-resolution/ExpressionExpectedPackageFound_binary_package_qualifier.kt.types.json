@@ -1,0 +1,14 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"786370099017efd9",
+"files":["ExpressionExpectedPackageFound_binary_package_qualifier.kt"],
+"records":[
+["4:35-58","e","x(java.time.Instant!,java.time.Instant?)"],
+["4:35-58","x","java.time.Instant?"]
+],
+"known_differences":[
+["4:35-39","e",[],[":error"],3790,"Resolution exposes a different attributed value or an extra erroneous qualifier observation; use resolved real value/qualifier classification and selected member types."],
+["4:35-44","e",[],[":error"],3790,"Resolution exposes a different attributed value or an extra erroneous qualifier observation; use resolved real value/qualifier classification and selected member types."]
+]
+}

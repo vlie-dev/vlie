@@ -17,9 +17,10 @@ use super::receivers::member_classes;
 use super::resolve::is_final_class;
 use crate::context::InferenceContext;
 use crate::refinements::{
-    NarrowingVec, collect_assigned_targets, excludes_null, is_non_null_equality_literal, type_facts,
+    NarrowingVec, checker_for, collect_assigned_targets, excludes_null,
+    is_non_null_equality_literal, type_facts,
 };
-use crate::subtype_checker::{SubtypeChecker, redeclares_object_method};
+use crate::subtype_checker::redeclares_object_method;
 
 /// Which comparison Kotlin code writes.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -61,9 +62,11 @@ pub(crate) fn equal_type_facts<'db>(
     if !identity && !compares_by_identity(ctx, left) {
         return none();
     }
+    // Both operands have types in this body, including its rigid type
+    // parameters. Only a genuine subtype relation makes a fact redundant.
     let adds = |own: Type<'db>, other: Type<'db>| {
         (excludes_null(ctx.db, ctx.view, other) && !excludes_null(ctx.db, ctx.view, own))
-            || !SubtypeChecker::new(ctx.db, ctx.view).is_subtype(own, other)
+            || !checker_for(ctx.db, ctx.view, [own, other]).is_subtype(own, other)
     };
     let (mut of_left, mut of_right) = none();
     if adds(left, right) {

@@ -49,7 +49,7 @@
 use std::cmp::Reverse;
 
 use vlie_salsa::{Db, TypeId, WellKnownType};
-use vlie_types::{InferVarId, Nullability, Type, TypeKind};
+use vlie_types::{CaptureBounds, CaptureSite, InferVarId, Nullability, Type, TypeArg, TypeKind};
 
 use crate::kotlin_view;
 use crate::subtype_checker::SubtypeChecker;
@@ -82,6 +82,23 @@ const KOTLIN_REDUCTION: ReductionOptions = ReductionOptions {
 
 /// K2 inference policy.
 pub(crate) struct KotlinPolicy;
+
+/// A projected receiver argument with a recursively captured self bound.
+/// Its nominal upper approximation loses the capture's identity.
+pub(crate) fn recursive_receiver_capture<'db>(db: &'db dyn Db, ty: Type<'db>) -> bool {
+    let TypeKind::Captured {
+        owner,
+        index,
+        upper,
+        ..
+    } = ty.kind(db)
+    else {
+        return false;
+    };
+    upper.mentions_type_param_where(db, &|other_owner, other_index| {
+        other_owner == *owner && Type::decode_capture_placeholder(other_index) == Some(*index)
+    })
+}
 
 impl KotlinPolicy {
     /// Reduction after Kotlin's pre-rewrite arms (`TypeParam <: α?`, `T & Any`).
@@ -384,7 +401,11 @@ impl<'db> InferencePolicy<'db> for KotlinPolicy {
         t: Type<'db>,
     ) -> Type<'db> {
         let t = literal::approximate_integer_literal(db, sess, var, t);
-        if var.capture.is_some() || !preferring_proper(db, sess, &var.bounds.equal).is_empty() {
+        if var.capture.is_some()
+            || !preferring_proper(db, sess, &var.bounds.equal).is_empty()
+            || recursive_receiver_capture(db, t)
+                && recursive_declared_capture(db, sess, var) == Some(t)
+        {
             return t;
         }
         capture::approximate_captured_type(db, sess, var, t)
@@ -548,12 +569,91 @@ fn resolve_kotlin<'db>(
         return resolve_from_lowers(db, sess, var, &lowers);
     }
     if steps >= StepSet::All {
+        if let Some(capture) = recursive_declared_capture(db, sess, var) {
+            return Resolution::Solved(capture);
+        }
         let uppers = preferring_proper(db, sess, &var.bounds.upper);
         if !uppers.is_empty() {
             return resolve_from_uppers(db, sess, var, &uppers);
         }
     }
     Resolution::NoBound
+}
+
+/// A genuinely self-typed class can supply a captured argument to an
+/// otherwise uninformed variable. For `class C<T : C<T>>`, the recursive
+/// declared bound alone gives `C()` an existential argument `CAP : C<CAP>`.
+/// Ordinary F-bounds on non-recursive class parameters (e.g. Comparable)
+/// still need actual call-site information. Preserve the capture's recursive
+/// identity instead of fixing the variable to a type containing itself.
+fn recursive_declared_capture<'db>(
+    db: &'db dyn Db,
+    sess: &InferenceSession<'db>,
+    var: &InferVar<'db>,
+) -> Option<Type<'db>> {
+    if !var.bounds.lower.is_empty()
+        || !var.bounds.equal.is_empty()
+        || var
+            .bounds
+            .upper
+            .iter()
+            .any(|b| b.source != BoundSource::DeclaredBound)
+    {
+        return None;
+    }
+    for bound in &var.bounds.upper {
+        let upper = sess.substitute(db, bound.ty);
+        let TypeKind::Applied { base, args, .. } = upper.kind(db) else {
+            continue;
+        };
+        if upper.nullability(db) == Nullability::Nullable
+            || sess.vars_in(db, upper).iter().any(|&id| id != var.id)
+        {
+            continue;
+        }
+        let Some(index) = args
+            .iter()
+            .position(
+                |arg| matches!(arg, TypeArg::Invariant(ty) if sess.var_of(db, *ty) == Some(var.id)),
+            )
+            .and_then(|index| u16::try_from(index).ok())
+        else {
+            continue;
+        };
+        let recursive = crate::declared_bounds::declared_bounds_as_written(db, sess.view, *base, index)
+            .is_some_and(|bounds| bounds.into_iter().any(|bound| {
+                matches!(bound.kind(db), TypeKind::Applied { base: bound_base, args, .. }
+                    if bound_base == base && matches!(args.get(usize::from(index)),
+                        Some(TypeArg::Invariant(ty)) if matches!(ty.kind(db), TypeKind::TypeParam { owner, index: bound_index }
+                            if owner == base && *bound_index == index)))
+            }));
+        if !recursive {
+            continue;
+        }
+        let placeholder = Type::capture_self_placeholder(db, *base, index);
+        let upper = sess.replace_var(db, upper, var.id, placeholder);
+        let capture = Type::capture_group_with_nullability(
+            db,
+            *base,
+            CaptureSite::Resolution(var.id),
+            &[CaptureBounds {
+                index,
+                upper,
+                lower: None,
+            }],
+            Nullability::NotNull,
+        )
+        .into_iter()
+        .next()?;
+        let mut checker = SubtypeChecker::new(db, sess.view);
+        if var.bounds.upper.iter().all(|bound| {
+            let expected = sess.replace_var(db, sess.substitute(db, bound.ty), var.id, capture);
+            sess.is_ground(db, expected) && checker.is_subtype(capture, expected)
+        }) {
+            return Some(capture);
+        }
+    }
+    None
 }
 
 fn resolve_from_lowers<'db>(
@@ -847,6 +947,16 @@ fn reduce_nullable_variable<'db>(
         return Some(true);
     }
     if let Some(var) = lhs {
+        if c.rel != Rel::Equal
+            && let TypeKind::Captured {
+                lower: Some(lower), ..
+            } = c.rhs.kind(db)
+        {
+            // A captured contravariant argument accepts every subtype of
+            // its actual lower bound, including nullable values. The
+            // capture wrapper's nullability alone cannot decide this.
+            return reduce_nullable_variable(db, sess, Constraint { rhs: *lower, ..c }, out);
+        }
         if !takes_null(c.rhs) {
             return Some(false);
         }
@@ -857,11 +967,19 @@ fn reduce_nullable_variable<'db>(
                 // nullable even if `β` fixes before `α` does.
                 let nothing_nullable = Type::new(db, TypeKind::Never, Nullability::Nullable);
                 out.push_bound(above, Bound::lower(nothing_nullable, c.source));
+                if c.rel == Rel::Equal {
+                    // Store the reverse relation on β while it is open.
+                    // `β <: α?` cannot become `β <: α`: β may itself be
+                    // nullable, even if α has a declared non-null bound.
+                    out.push_bound(above, Bound::upper(c.lhs, c.source));
+                }
             }
-            None => out.push_bound(var, Bound::upper(c.rhs, c.source)),
-        }
-        if c.rel == Rel::Equal {
-            out.push_bound(var, Bound::lower(non_null(c.rhs), c.source));
+            None => {
+                out.push_bound(var, Bound::upper(c.rhs, c.source));
+                if c.rel == Rel::Equal {
+                    out.push_bound(var, Bound::lower(non_null(c.rhs), c.source));
+                }
+            }
         }
     }
     if let Some(var) = rhs {
@@ -874,10 +992,13 @@ fn reduce_nullable_variable<'db>(
                     out.push_bound(above, Bound::lower(c.rhs, c.source));
                     let nothing_nullable = Type::new(db, TypeKind::Never, Nullability::Nullable);
                     out.push_bound(above, Bound::lower(nothing_nullable, c.source));
+                    out.push_bound(above, Bound::upper(c.rhs, c.source));
                 }
-                None => out.push_bound(var, Bound::upper(c.lhs, c.source)),
+                None => {
+                    out.push_bound(var, Bound::upper(c.lhs, c.source));
+                    out.push_bound(var, Bound::lower(non_null(c.lhs), c.source));
+                }
             }
-            out.push_bound(var, Bound::lower(non_null(c.lhs), c.source));
         } else if let Some(below) = sess.var_of(db, c.lhs) {
             // Keep `β <: α?` as an upper bound on `β` rather than stripping `?`
             // from the open variable `β`: when `β` receives a nullable lower

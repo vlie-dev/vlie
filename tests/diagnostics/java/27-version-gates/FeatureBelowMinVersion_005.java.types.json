@@ -1,0 +1,11 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"236aec98617ff427",
+"files":["FeatureBelowMinVersion_005.java"],
+"records":[
+["5:16-19","e","java.lang.String"],
+["5:17-18","e","java.lang.String"],
+["6:18-22","e",":bottom?"]
+]
+}

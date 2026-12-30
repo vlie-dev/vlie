@@ -1,0 +1,19 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"72d740ff80980946",
+"files":["NonLocalContinueInNonInlineLambda_local_function.kt"],
+"records":[
+["2:5-6","d","kotlin.Unit!"],
+["2:9-7:2","e","kotlin.Unit!"],
+["3:12-16","e","kotlin.Boolean!"],
+["3:18-6:6","e","kotlin.Unit!"],
+["4:13-14","d","kotlin.Unit!"],
+["4:17-29","e",":bottom"],
+["4:19-27","e",":bottom"]
+],
+"known_differences":[
+["2:9-7:2","e",["kotlin.Unit!"],[":bottom"],3784,"The attributed result or source role of a statement/lowered control-flow expression differs; retain the real Unit/bottom/value observation according to its source construct."],
+["4:13-14","d",["kotlin.Unit!"],[":bottom"],3784,"The attributed result or source role of a statement/lowered control-flow expression differs; retain the real Unit/bottom/value observation according to its source construct."]
+]
+}

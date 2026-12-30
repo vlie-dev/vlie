@@ -1,0 +1,13 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"fc88f3972cdcdf19",
+"files":["lombok/Data.java"],
+"records":[
+["2:61-63","e","java.lang.String"],
+["2:61-63","x","java.lang.String"]
+],
+"known_differences":[
+["2:61-63","x",["java.lang.String"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."]
+]
+}

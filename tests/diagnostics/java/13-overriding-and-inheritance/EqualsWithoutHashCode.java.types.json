@@ -1,0 +1,12 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"d070fe2628174a53",
+"files":["EqualsWithoutHashCode.java"],
+"records":[
+["8:16-21","e","java.lang.Object"],
+["8:16-29","e",":boolean"],
+["8:16-29","x",":boolean"],
+["8:25-29","e","Point"]
+]
+}

@@ -1,0 +1,10 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"b7a0e451dbfaf7dc",
+"files":["UnterminatedMultilineString_closed_raw_string.kt"],
+"records":[
+["4:5-6","d","kotlin.String!"],
+["4:9-5:8","e","kotlin.String!"]
+]
+}

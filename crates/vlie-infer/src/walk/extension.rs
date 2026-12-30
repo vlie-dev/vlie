@@ -369,7 +369,7 @@ pub(super) fn name_applies<'db>(
         return false;
     }
     if let ResolvedName::Local(binding) = name.name {
-        return super::call::local_extension(ctx, binding, call).is_some();
+        return super::call::local_extension(ctx, binding, call, Some(receiver)).is_some();
     }
     if let Some(mut candidate) = candidate(ctx, call.expr_id, name) {
         candidate.called_on = Some(receiver);
@@ -445,7 +445,7 @@ pub(super) fn type_extension_call<'db>(
     if let [name] = &names[..]
         && let ResolvedName::Local(binding) = name.name
     {
-        let function = super::call::local_extension(ctx, binding, call)?;
+        let function = super::call::local_extension(ctx, binding, call, Some(receiver))?;
         return Some((
             name.name.clone(),
             super::call::type_value_call(ctx, call, &function),
@@ -491,7 +491,7 @@ pub(super) fn type_extension_call<'db>(
         super::call::check_self_recursion(ctx, call.expr_id, &function);
     }
     if let ResolvedName::Local(binding) = function {
-        let selected = super::call::local_extension(ctx, binding, call)?;
+        let selected = super::call::local_extension(ctx, binding, call, Some(receiver))?;
         return Some((function, super::call::type_value_call(ctx, call, &selected)));
     }
 

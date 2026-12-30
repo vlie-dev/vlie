@@ -655,7 +655,11 @@ over-invalidation.
 - revised: 2026-12-27
 - verification: static
 - tests: [crates/vlie-common/src/fixture.rs,
-  crates/vlie-common/src/verdict.rs, crates/vlie-oracle/src/verdict.rs,
+  crates/vlie-common/src/verdict.rs,
+  crates/vlie-common/src/inferred_types.rs,
+  crates/vlie-oracle/src/verdict.rs,
+  crates/vlie-gold/src/type_records.rs,
+  crates/vlie-gold/src/type_records/corpus.rs,
   crates/vlie-testsuite/tests/diagnostics.rs]
 
 Every diagnostics fixture whose embedded files are all Java MUST carry,
@@ -669,6 +673,15 @@ options. Other mixed fixtures do not require a javac verdict.
 A verdict is committed data: captured once where a reference compiler
 runs, it lets CI compare Vlie against the compiler's output on every run
 without requiring a compiler installation in CI.
+
+Every diagnostics fixture with a reference verdict and every types-layer
+fixture MUST also carry the compiler-attributed type observations for
+its source files, with the compiler versions and fixture-input hash. The
+type comparison MUST match semantic structures at source ranges,
+including missing and extra entries. An existing difference requires its
+exact observations, cause and tracking issue; the harness MUST report
+new or resolved differences and reject missing or stale type records
+with the renewal command.
 
 ## REQ-9424
 

@@ -1,0 +1,12 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"d6946a2c73839780",
+"files":["UnexpectedChar_identifier_part_negative.kt"],
+"records":[
+["5:5-8","d","kotlin.Int!"],
+["5:11-12","e","kotlin.Int!"],
+["6:5-9","d","kotlin.Int!"],
+["6:12-13","e","kotlin.Int!"]
+]
+}

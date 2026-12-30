@@ -1,0 +1,14 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"c4e17c7e0499c8d3",
+"files":["m/m/api/Own.java"],
+"records":[
+["4:40-44","e",":bottom?"],
+["4:40-44","x","m.api.Own.Pk"],
+["5:36-40","e",":bottom?"],
+["5:36-40","x","m.api.Own.Prot"],
+["6:35-39","e",":bottom?"],
+["6:35-39","x","m.api.Own.Shown"]
+]
+}

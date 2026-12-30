@@ -1,0 +1,13 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"6dc455db430e344e",
+"files":["PossibleHeapPollutionVarargs_annotation_after_type_parameters_negative.java"],
+"records":[
+["10:27-38","e","java.lang.String"],
+["10:27-38","x","java.lang.String"]
+],
+"known_differences":[
+["10:27-38","x",["java.lang.String"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."]
+]
+}

@@ -1,0 +1,14 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"845526e909fb8c8e",
+"files":["UnsafeCall_unsafe-method-call-on-nullable.kt"],
+"records":[
+["4:23-24","e","kotlin.Int!"],
+["4:23-24","x","kotlin.Int!"],
+["7:25-26","e","Box?"],
+["7:25-33","e","kotlin.Int!"],
+["7:25-33","s","f(;;kotlin.Int!)"],
+["7:25-33","x","kotlin.Int!"]
+]
+}

@@ -1,0 +1,23 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"002e4a4951a0d5c2",
+"files":["UnsafeOperatorCall_recovery.kt"],
+"records":[
+["3:33-34","e","kotlin.Int?"],
+["3:33-38","e","kotlin.Int!"],
+["3:33-38","s","f(;kotlin.Int!;kotlin.Int!)"],
+["3:33-38","x","kotlin.Int!"],
+["3:37-38","e","kotlin.Int!"],
+["3:37-38","x","kotlin.Int!"],
+["6:5-25","d","kotlin.Unit!"],
+["6:28-8:2","e","kotlin.Unit!"],
+["7:22-28","e","kotlin.String!"],
+["7:22-28","x","kotlin.Int!"]
+],
+"known_differences":[
+["3:33-38","e",["kotlin.Int!"],["kotlin.Int?"],3793,"The otherwise matching type has a different effective nullability at this attributed value; retain final stable flow refinement or declared fallback."],
+["3:33-38","s",["f(;kotlin.Int!;kotlin.Int!)"],[],3764,"The intrinsic operator has different or missing selected signature/operand target facts; record the actual built-in convention attribution."],
+["3:37-38","x",["kotlin.Int!"],[],662,"Kotlin contextual target publication differs from FIR at this expression; the owning expected-type framing of assignments, operands, returns and blocks needs to supply the attributed target."]
+]
+}

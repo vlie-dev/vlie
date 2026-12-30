@@ -1,0 +1,26 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"4cccd759449dd7d7",
+"files":["TypeMismatch_local_record_and_enum_supertypes_negative.java"],
+"records":[
+["10:16-30","e","Local"],
+["10:16-30","s","f(;java.lang.String;:void)"],
+["10:16-30","x","java.lang.Record"],
+["10:26-29","e","java.lang.String"],
+["10:26-29","x","java.lang.String"],
+["15:16-25","e","Color"],
+["15:16-25","x","java.lang.Enum<*>"],
+["20:16-26","e","Size"],
+["20:16-48","e",":int"],
+["20:16-48","s","f(;Size;:int)"],
+["20:16-48","x",":int"],
+["20:37-47","e","Size"],
+["20:37-47","x","Size"]
+],
+"known_differences":[
+["14:22-25","e",[],["Color"],3801,"Vlie’s enum initializer lowers an implicit synthetic creation at the constant name; javac has no written expression there or associates the actual creation elsewhere."],
+["19:21-26","e",[],["Size"],3801,"Vlie’s enum initializer lowers an implicit synthetic creation at the constant name; javac has no written expression there or associates the actual creation elsewhere."],
+["19:28-33","e",[],["Size"],3801,"Vlie’s enum initializer lowers an implicit synthetic creation at the constant name; javac has no written expression there or associates the actual creation elsewhere."]
+]
+}

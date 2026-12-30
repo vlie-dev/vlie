@@ -1,0 +1,12 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"c131e18c87d3d0e0",
+"files":["FunctionExpected_property_that_cant_be_invoked.kt"],
+"records":[
+["7:5-8","d","kotlin.Unit!"],
+["7:17-10:2","e",":error"],
+["8:5-6","e","p.Box!"],
+["8:5-13","e",":error"]
+]
+}

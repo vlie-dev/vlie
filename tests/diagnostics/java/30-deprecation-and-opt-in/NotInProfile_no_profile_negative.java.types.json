@@ -1,0 +1,14 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"a11ed23cead6ffa5",
+"files":["NotInProfile_no_profile_negative.java"],
+"records":[
+["9:13-34","e",":int"],
+["9:13-34","x",":int"]
+],
+"known_differences":[
+["9:13-17","e",[],[":error"],3779,"Vlie retains an error-bearing recovery type or observation while javac’s attributed value or absence differs."],
+["9:13-21","e",[],[":error"],3779,"Vlie retains an error-bearing recovery type or observation while javac’s attributed value or absence differs."]
+]
+}

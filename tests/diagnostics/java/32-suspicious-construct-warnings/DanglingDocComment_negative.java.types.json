@@ -1,0 +1,18 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"ec59cb9bcf064ba6",
+"files":["DanglingDocComment_negative.java"],
+"records":[
+["20:17-18","e",":int"],
+["20:17-18","x",":int"],
+["21:22-23:10","e","java.lang.Runnable"],
+["21:22-23:10","s","f(;;:void)"],
+["21:22-23:10","x","java.lang.Runnable"]
+],
+"known_differences":[
+["21:22-23:10","e",["java.lang.Runnable"],["f(;;:void)"],3775,"The Java functional expression publishes a natural function type, an ungrounded wildcard target, or a differently adapted descriptor instead of javac’s ground target attribution."],
+["25:14-15","e",[],["Docs.E"],3801,"Vlie’s enum initializer lowers an implicit synthetic creation at the constant name; javac has no written expression there or associates the actual creation elsewhere."],
+["25:17-18","e",[],["Docs.E"],3801,"Vlie’s enum initializer lowers an implicit synthetic creation at the constant name; javac has no written expression there or associates the actual creation elsewhere."]
+]
+}

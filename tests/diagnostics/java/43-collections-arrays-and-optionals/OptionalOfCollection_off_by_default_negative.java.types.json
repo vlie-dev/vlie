@@ -1,0 +1,24 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"445e21bdbbc94335",
+"files":["OptionalOfCollection_off_by_default_negative.java"],
+"records":[
+["10:41-57","e","java.util.Optional<java.lang.String[]>"],
+["10:41-57","t","t(java.lang.String[])"],
+["10:41-57","s","f(;;java.util.Optional<java.lang.String[]>)"],
+["10:41-57","x","java.util.Optional<java.lang.String[]>"],
+["11:51-67","e","java.util.Optional<java.util.Map<java.lang.String,java.lang.Integer>>"],
+["11:51-67","t","t(java.util.Map<java.lang.String,java.lang.Integer>)"],
+["11:51-67","s","f(;;java.util.Optional<java.util.Map<java.lang.String,java.lang.Integer>>)"],
+["11:51-67","x","java.util.Optional<java.util.Map<java.lang.String,java.lang.Integer>>"],
+["14:16-46","e","java.util.Optional<java.util.List<java.lang.String>>"],
+["14:16-46","t","t(java.util.List<java.lang.String>)"],
+["14:16-46","s","f(;;java.util.Optional<java.util.List<java.lang.String>>)"],
+["14:16-46","x","java.lang.Object"]
+],
+"known_differences":[
+["10:41-57","s",["f(;;java.util.Optional<java.lang.String[]>)"],["f(;;java.util.Optional<'T>)"],3777,"Capture conversion, wildcard projection or generic substitution leaves a different attributed structural type or retained solved type-argument vector."],
+["11:51-67","s",["f(;;java.util.Optional<java.util.Map<java.lang.String,java.lang.Integer>>)"],["f(;;java.util.Optional<'T>)"],3777,"Capture conversion, wildcard projection or generic substitution leaves a different attributed structural type or retained solved type-argument vector."]
+]
+}

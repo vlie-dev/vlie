@@ -1,0 +1,13 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"5ae5306cf8ef07d4",
+"files":["InvalidRepeatableAnnotation_negative.java"],
+"records":[
+["5:13-23","e","java.lang.Class<Tags>"],
+["5:13-23","x","java.lang.Class<+java.lang.annotation.Annotation>"]
+],
+"known_differences":[
+["5:13-23","x",["java.lang.Class<+java.lang.annotation.Annotation>"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."]
+]
+}

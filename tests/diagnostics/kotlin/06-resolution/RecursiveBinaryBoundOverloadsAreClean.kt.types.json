@@ -1,0 +1,43 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"109f1211634ce79a",
+"files":["Use.kt"],
+"records":[
+["4:21-26","d","Choice!"],
+["4:28-34","d","Choice!"],
+["7:5-27","e","x(java.util.EnumSet<x(Choice!,Choice?)>!,java.util.EnumSet<x(Choice!,Choice?)>?)"],
+["7:5-27","t","t(x(Choice!,Choice?))"],
+["7:5-27","s","f(;x(java.util.EnumSet<x(Choice!,Choice?)>!,java.util.EnumSet<x(Choice!,Choice?)>?);x(java.util.EnumSet<x(Choice!,Choice?)>!,java.util.EnumSet<x(Choice!,Choice?)>?))"],
+["7:5-27","x","java.util.EnumSet<Choice!>?"],
+["7:20-26","e","java.util.EnumSet<Choice!>!"],
+["7:20-26","x","x(java.util.EnumSet<x(Choice!,Choice?)>!,java.util.EnumSet<x(Choice!,Choice?)>?)"],
+["10:5-25","e","x(kotlin.String!,kotlin.String?)"],
+["10:5-25","t","t(x(kotlin.String!,kotlin.String?))"],
+["10:5-25","s","f(;x(kotlin.collections.MutableList<x(kotlin.String!,kotlin.String?)>!,kotlin.collections.List<x(kotlin.String!,kotlin.String?)>?);x(kotlin.String!,kotlin.String?))"],
+["10:5-25","x","kotlin.String?"],
+["10:18-24","e","kotlin.collections.List<kotlin.String!>!"],
+["10:18-24","x","x(kotlin.collections.MutableList<x(kotlin.String!,kotlin.String?)>!,kotlin.collections.List<x(kotlin.String!,kotlin.String?)>?)"],
+["13:5-25","e","x(kotlin.Any!,kotlin.Any?)"],
+["13:5-25","t","t(x(kotlin.String!,kotlin.String?))"],
+["13:5-25","s","f(;x(kotlin.collections.MutableCollection<x(kotlin.String!,kotlin.String?)>!,kotlin.collections.Collection<x(kotlin.String!,kotlin.String?)>?);x(kotlin.Any!,kotlin.Any?))"],
+["13:5-25","x","kotlin.Any?"],
+["13:18-24","e","kotlin.collections.Set<kotlin.String!>!"],
+["13:18-24","x","x(kotlin.collections.MutableCollection<x(kotlin.String!,kotlin.String?)>!,kotlin.collections.Collection<x(kotlin.String!,kotlin.String?)>?)"]
+],
+"known_differences":[
+["4:21-26","d",["Choice!"],[],3791,"The inferred binding or declaration type is present on only one side; retain its actual declaration source mapping and final inference result."],
+["4:21-27","e",[],["kotlin.Unit!"],3784,"The attributed result or source role of a statement/lowered control-flow expression differs; retain the real Unit/bottom/value observation according to its source construct."],
+["4:28-34","e",[],["kotlin.Unit!"],3784,"The attributed result or source role of a statement/lowered control-flow expression differs; retain the real Unit/bottom/value observation according to its source construct."],
+["4:28-34","d",["Choice!"],[],3791,"The inferred binding or declaration type is present on only one side; retain its actual declaration source mapping and final inference result."],
+["7:5-27","t",["t(x(Choice!,Choice?))"],["t(Choice!)"],3782,"The published platform bounds, nested projections or Kotlin/Java mapped type differ from FIR; preserve the actual flexible lower and upper bounds through member substitution and contextual conversion."],
+["7:5-27","s",["f(;x(java.util.EnumSet<x(Choice!,Choice?)>!,java.util.EnumSet<x(Choice!,Choice?)>?);x(java.util.EnumSet<x(Choice!,Choice?)>!,java.util.EnumSet<x(Choice!,Choice?)>?))"],[],3782,"The published platform bounds, nested projections or Kotlin/Java mapped type differ from FIR; preserve the actual flexible lower and upper bounds through member substitution and contextual conversion."],
+["7:20-26","x",["x(java.util.EnumSet<x(Choice!,Choice?)>!,java.util.EnumSet<x(Choice!,Choice?)>?)"],[],3782,"The published platform bounds, nested projections or Kotlin/Java mapped type differ from FIR; preserve the actual flexible lower and upper bounds through member substitution and contextual conversion."],
+["10:5-25","t",["t(x(kotlin.String!,kotlin.String?))"],["t(kotlin.String!)"],3782,"The published platform bounds, nested projections or Kotlin/Java mapped type differ from FIR; preserve the actual flexible lower and upper bounds through member substitution and contextual conversion."],
+["10:5-25","s",["f(;x(kotlin.collections.MutableList<x(kotlin.String!,kotlin.String?)>!,kotlin.collections.List<x(kotlin.String!,kotlin.String?)>?);x(kotlin.String!,kotlin.String?))"],[],3782,"The published platform bounds, nested projections or Kotlin/Java mapped type differ from FIR; preserve the actual flexible lower and upper bounds through member substitution and contextual conversion."],
+["10:18-24","x",["x(kotlin.collections.MutableList<x(kotlin.String!,kotlin.String?)>!,kotlin.collections.List<x(kotlin.String!,kotlin.String?)>?)"],[],3782,"The published platform bounds, nested projections or Kotlin/Java mapped type differ from FIR; preserve the actual flexible lower and upper bounds through member substitution and contextual conversion."],
+["13:5-25","t",["t(x(kotlin.String!,kotlin.String?))"],["t(kotlin.String!)"],3782,"The published platform bounds, nested projections or Kotlin/Java mapped type differ from FIR; preserve the actual flexible lower and upper bounds through member substitution and contextual conversion."],
+["13:5-25","s",["f(;x(kotlin.collections.MutableCollection<x(kotlin.String!,kotlin.String?)>!,kotlin.collections.Collection<x(kotlin.String!,kotlin.String?)>?);x(kotlin.Any!,kotlin.Any?))"],[],3782,"The published platform bounds, nested projections or Kotlin/Java mapped type differ from FIR; preserve the actual flexible lower and upper bounds through member substitution and contextual conversion."],
+["13:18-24","x",["x(kotlin.collections.MutableCollection<x(kotlin.String!,kotlin.String?)>!,kotlin.collections.Collection<x(kotlin.String!,kotlin.String?)>?)"],[],3782,"The published platform bounds, nested projections or Kotlin/Java mapped type differ from FIR; preserve the actual flexible lower and upper bounds through member substitution and contextual conversion."]
+]
+}

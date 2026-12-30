@@ -1,0 +1,12 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"480ce48f5c4e55a9",
+"files":["IllegalFieldReference.java"],
+"records":[
+["2:19-20","e",":int"],
+["2:19-20","x",":int"],
+["2:30-31","e",":int"],
+["2:30-31","x",":int"]
+]
+}

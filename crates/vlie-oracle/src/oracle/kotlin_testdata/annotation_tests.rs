@@ -120,5 +120,6 @@ fn a_run_of_only_invalid_comparisons_reports_them() {
     );
     assert_eq!(report["files"], serde_json::json!([]));
     assert_eq!(report["lines"], serde_json::json!([]));
+    assert_eq!(report["inferred_types"], serde_json::json!([]));
     assert_eq!(report["summary"]["files_compiler_accepts"], 0);
 }

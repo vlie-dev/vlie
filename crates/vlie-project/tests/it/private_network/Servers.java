@@ -96,7 +96,7 @@ public class Servers {
         }
     }
 
-    /** Answers one CONNECT: the private host goes to the repository, any other where it says. */
+    /** Answers one CONNECT to the fixture repository. No external traffic leaves this proxy. */
     static void tunnel(Socket client, String login, String host, int repositoryPort) {
         try (client) {
             InputStream in = client.getInputStream();
@@ -119,15 +119,15 @@ public class Servers {
                     continue;
                 }
                 String[] parts = request.split(" ");
-                if (!parts[0].equals("CONNECT")) {
+                if (parts.length < 2 || !parts[0].equals("CONNECT")) {
                     reply(out, "405 Method Not Allowed\r\nContent-Length: 0");
                     continue;
                 }
-                String[] target = parts[1].split(":");
-                boolean mine = target[0].equals(host);
-                try (Socket server = new Socket(
-                        mine ? InetAddress.getLoopbackAddress().getHostAddress() : target[0],
-                        mine ? repositoryPort : Integer.parseInt(target[1]))) {
+                if (!parts[1].equals(host + ":443")) {
+                    reply(out, "502 Bad Gateway\r\nContent-Length: 0");
+                    return;
+                }
+                try (Socket server = new Socket(InetAddress.getLoopbackAddress(), repositoryPort)) {
                     reply(out, "200 Connection Established");
                     Thread up = new Thread(() -> pump(client, server));
                     up.start();

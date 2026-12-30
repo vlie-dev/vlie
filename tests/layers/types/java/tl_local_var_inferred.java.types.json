@@ -1,0 +1,10 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"0a7e5d46d0601a30",
+"files":["tl_local_var_inferred.java"],
+"records":[
+["1:26-27","d",":int"],
+["1:30-31","e",":int"]
+]
+}

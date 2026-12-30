@@ -1,0 +1,20 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"801f1da88f9c87ab",
+"files":["AnnotationNotApplicable_negative.java"],
+"records":[
+["6:9-48","e","java.lang.annotation.ElementType[]"],
+["6:9-48","x","java.lang.annotation.ElementType[]"],
+["6:10-28","e","java.lang.annotation.ElementType"],
+["6:10-28","x","java.lang.annotation.ElementType"],
+["6:30-47","e","java.lang.annotation.ElementType"],
+["6:30-47","x","java.lang.annotation.ElementType"]
+],
+"known_differences":[
+["6:9-48","e",["java.lang.annotation.ElementType[]"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
+["6:9-48","x",["java.lang.annotation.ElementType[]"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
+["6:10-28","x",["java.lang.annotation.ElementType"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
+["6:30-47","x",["java.lang.annotation.ElementType"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."]
+]
+}

@@ -1,0 +1,14 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"5514ee607b763d9e",
+"files":["EnumEntryAsType_binary_enum_type.kt"],
+"records":[
+["4:38-64","e","java.time.DayOfWeek!"],
+["4:38-64","x","java.time.DayOfWeek?"]
+],
+"known_differences":[
+["4:38-42","e",[],[":error"],3790,"Resolution exposes a different attributed value or an extra erroneous qualifier observation; use resolved real value/qualifier classification and selected member types."],
+["4:38-47","e",[],[":error"],3790,"Resolution exposes a different attributed value or an extra erroneous qualifier observation; use resolved real value/qualifier classification and selected member types."]
+]
+}

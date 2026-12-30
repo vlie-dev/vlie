@@ -1,0 +1,21 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"3f510bb6110dd4f5",
+"files":["tl_try_with_resources.java"],
+"records":[
+["1:31-32","d","F.R"],
+["1:35-41","e","F.R"],
+["1:35-41","s","f(;;F.R)"],
+["1:45-51","e",":void"],
+["1:45-51","s","f(;F.R;:void)"],
+["1:49-50","e","F.R"],
+["1:49-50","x","F.R"],
+["1:75-82","e","F.R"],
+["1:75-82","s","f(;;:void)"],
+["1:75-82","x","F.R"]
+],
+"known_differences":[
+["1:75-82","s",["f(;;:void)"],[],3773,"The selected constructor signature is not published at the same written invocation site; default, delegated, qualified and anonymous constructors use special selection paths."]
+]
+}

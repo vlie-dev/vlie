@@ -1,0 +1,9 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"efa27cf77eddbd8c",
+"files":["SupertypeInitializedWithoutPrimaryConstructor_empty_supertype_initializer.kt"],
+"records":[
+["5:11-17","e","kotlin.Unit!"]
+]
+}

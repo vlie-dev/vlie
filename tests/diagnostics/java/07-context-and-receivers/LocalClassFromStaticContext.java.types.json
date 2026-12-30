@@ -1,0 +1,20 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"01964ae78ca60af1",
+"files":["LocalClassFromStaticContext.java"],
+"records":[
+["5:15-19","e","java.lang.Object"],
+["5:15-30","e",":int"],
+["5:15-30","s","f(;;:int)"],
+["7:17-27","e","Part"],
+["7:17-27","s","f(;;:void)"],
+["11:24-34","e","Part"],
+["11:24-34","s","f(;;:void)"],
+["11:24-34","x","java.lang.Object"]
+],
+"known_differences":[
+["7:17-27","s",["f(;;:void)"],[],3773,"The selected constructor signature is not published at the same written invocation site; default, delegated, qualified and anonymous constructors use special selection paths."],
+["11:24-34","s",["f(;;:void)"],[],3773,"The selected constructor signature is not published at the same written invocation site; default, delegated, qualified and anonymous constructors use special selection paths."]
+]
+}

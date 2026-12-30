@@ -1,0 +1,11 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"9b2e602e3d935a4a",
+"files":["AnnotatedRecordPattern.java"],
+"records":[
+["5:16-17","e","java.lang.Object"],
+["5:16-60","e",":boolean"],
+["5:16-60","x",":boolean"]
+]
+}

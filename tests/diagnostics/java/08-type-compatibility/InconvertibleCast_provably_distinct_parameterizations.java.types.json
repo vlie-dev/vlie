@@ -1,0 +1,21 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"b093c384ad4d2917",
+"files":["InconvertibleCast_provably_distinct_parameterizations.java"],
+"records":[
+["8:26-49","e",":error"],
+["8:26-49","x","java.lang.Object"],
+["8:41-49","e","java.util.List<java.lang.Integer>"],
+["10:16-63","e",":error"],
+["10:16-63","x","java.lang.Object"],
+["10:36-63","e","a(java.util.ArrayList<java.lang.Object>)"],
+["10:36-63","t","t(java.lang.Object)"],
+["10:36-63","s","f(;;:void)"]
+],
+"known_differences":[
+["8:26-49","e",[":error"],["java.util.List<java.lang.String>"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["10:16-63","e",[":error"],["java.util.ArrayList<java.lang.String>"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["10:36-63","t",["t(java.lang.Object)"],[],3777,"The attributed call’s class/method type-argument vector is retained on only one side at the written invocation site."]
+]
+}

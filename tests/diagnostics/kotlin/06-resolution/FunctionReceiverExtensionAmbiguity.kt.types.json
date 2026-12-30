@@ -1,0 +1,28 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"ce63b5ac27fb32eb",
+"files":["FunctionReceiverExtensionAmbiguity.kt"],
+"records":[
+["7:1-27","e","kotlin.jvm.JvmName!"],
+["7:10-26","e","kotlin.String!"],
+["8:40-41","e","kotlin.Int!"],
+["8:40-41","x","kotlin.Int!"],
+["9:1-28","e","kotlin.jvm.JvmName!"],
+["9:10-27","e","kotlin.String!"],
+["10:44-46","e","kotlin.String!"],
+["10:44-46","x","kotlin.String!"],
+["11:5-14","d",":error"],
+["11:19-41","e","f(;Input!;Both!)!"],
+["11:19-50","e",":error"],
+["11:33-39","e","Both!"],
+["11:33-39","s","f(;;Both!)"]
+],
+"known_differences":[
+["7:1-27","e",["kotlin.jvm.JvmName!"],[],3787,"FIR annotation constructor/value attribution differs from the HIR annotation observations; retain the resolved annotation owner, element mapping and contextual target type."],
+["9:1-28","e",["kotlin.jvm.JvmName!"],[],3787,"FIR annotation constructor/value attribution differs from the HIR annotation observations; retain the resolved annotation owner, element mapping and contextual target type."],
+["11:5-14","d",[":error"],["kotlin.Int!"],3788,"An erroneous or recovered declaration retains a different attributed type or lacks a source observation; publish the recovered declaration type and preserve later valid attribution."],
+["11:19-50","e",[":error"],["kotlin.Int!"],3789,"The rejected invocation has a different recovery candidate/result or attributable signature; preserve K2-compatible rejected-call attribution independently of its diagnostic."],
+["11:19-50","s",[],["f(f(;Input!;First!)!;;kotlin.Int!)"],3785,"The selected invocation signature is present on only one side at the written call; preserve the selected member and its complete substituted signature in lowering facts."]
+]
+}

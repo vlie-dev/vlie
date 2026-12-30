@@ -1,0 +1,12 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"c1163d9e674d1866",
+"files":["UnresolvedTypeRef_unresolved_type_argument.kt"],
+"records":[
+["3:5-12","d","kotlin.Unit!"],
+["3:62-7:2","e","kotlin.Unit!"],
+["6:21-22","e","kotlin.Int!"],
+["6:21-22","x","kotlin.Int!"]
+]
+}

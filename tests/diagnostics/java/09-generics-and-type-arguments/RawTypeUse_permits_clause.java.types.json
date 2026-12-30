@@ -1,0 +1,10 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"935ba777978a664f",
+"files":["RawTypeUse_permits_clause.java"],
+"records":[
+["14:20-21","e",":int"],
+["14:20-21","x",":int"]
+]
+}

@@ -1,0 +1,18 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"093894efc136a581",
+"files":["AnonymousInterfaceQualifiedNew_unqualified_negative.java"],
+"records":[
+["6:23-40","e","a(Outer.Listener,java.lang.Object)"],
+["6:23-40","s","f(;;:void)"],
+["6:23-40","x","java.lang.Object"],
+["7:20-43","e","a(Outer.Listener,java.lang.Object)"],
+["7:20-43","s","f(;;:void)"],
+["7:20-43","x","java.lang.Object"]
+],
+"known_differences":[
+["6:23-40","s",["f(;;:void)"],[],3773,"The selected constructor signature is not published at the same written invocation site; default, delegated, qualified and anonymous constructors use special selection paths."],
+["7:20-43","s",["f(;;:void)"],[],3773,"The selected constructor signature is not published at the same written invocation site; default, delegated, qualified and anonymous constructors use special selection paths."]
+]
+}

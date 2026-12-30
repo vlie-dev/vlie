@@ -1,0 +1,29 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"2a37b31fe9ffe9ec",
+"files":["Copies.java","org/jspecify/annotations/Nullable.java"],
+"records":[
+[0,"9:16-21","e","'T[]"],
+[0,"9:16-21","x","'T[]"],
+[0,"17:16-20","e","FrozenList<java.lang.annotation.Annotation>"],
+[0,"17:16-47","e","java.lang.annotation.Annotation[]"],
+[0,"17:16-47","t","t(java.lang.annotation.Annotation)"],
+[0,"17:16-47","s","f(;java.lang.annotation.Annotation[];java.lang.annotation.Annotation[])"],
+[0,"17:16-47","x","java.lang.annotation.Annotation[]"],
+[0,"17:29-46","e","java.lang.annotation.Annotation[]"],
+[0,"17:29-46","x","java.lang.annotation.Annotation[]"],
+[0,"17:44-45","e",":int"],
+[0,"17:44-45","x",":int"],
+[0,"21:16-20","e","FrozenList<java.lang.annotation.Annotation>"],
+[0,"21:16-31","e","java.util.Iterator<java.lang.annotation.Annotation>"],
+[0,"21:16-31","s","f(;;java.util.Iterator<java.lang.annotation.Annotation>)"],
+[0,"21:16-31","x","java.util.Iterator<java.lang.annotation.Annotation>"],
+[1,"6:9-29","e","java.lang.annotation.ElementType"],
+[1,"6:9-29","x","java.lang.annotation.ElementType"]
+],
+"known_differences":[
+[0,"17:44-45","x",[":int"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."],
+[1,"6:9-29","x",["java.lang.annotation.ElementType"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."]
+]
+}

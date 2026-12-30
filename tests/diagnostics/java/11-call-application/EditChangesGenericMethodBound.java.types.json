@@ -1,0 +1,16 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"3d69795a73c23c71",
+"files":["Bounds.java","Use.java"],
+"records":[
+[0,"3:16-21","e","'T"],
+[0,"3:16-21","x","'T"],
+[1,"3:16-37","e","java.lang.Integer"],
+[1,"3:16-37","t","t(java.lang.Integer)"],
+[1,"3:16-37","s","f(;java.lang.Integer;java.lang.Integer)"],
+[1,"3:16-37","x","java.lang.Integer"],
+[1,"3:35-36","e",":int"],
+[1,"3:35-36","x","java.lang.Integer"]
+]
+}
