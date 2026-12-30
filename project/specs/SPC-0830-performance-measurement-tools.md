@@ -1171,7 +1171,8 @@ request or in the merge queue. Its jobs neither restore nor save Actions
 caches. A build job compiles `vlie`, `vlied`, `vlie-bench`, and
 `vlie-corpus` once in the `release` profile on `ubuntu-24.04`. A matrix
 job over `hamkrest` (Kotlin), `ktlint` (Kotlin), and `retrofit` (mixed)
-prepares each pinned corpus project and runs `vlie-bench bench check --project <name> --runs 3` and
+prepares each pinned corpus project and runs
+`vlie-bench bench check --project <name> --runs 3` and
 `vlie-bench bench edit --project <name> --runs 3`, uploading the
 resulting `target/bench/` JSON records (each naming the project's
 language) as workflow artifacts.
