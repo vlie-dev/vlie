@@ -29,13 +29,7 @@ const top = read("release");
 const prepare = read("release-prepare");
 const pkg = read("release-package");
 /** The workflows that `release.yml` calls, then `release.yml` itself. */
-const files = [
-  read("release-build"),
-  pkg,
-  read("release-verify"),
-  read("release-publish"),
-  top,
-];
+const files = [read("release-build"), pkg, read("release-verify"), read("release-publish"), top];
 const workflow = files.join("\n");
 
 /** The text of one job, up to the next job's key. */
