@@ -1751,13 +1751,31 @@ allprojects {
                         }
                     }
                 }
+                def hasRefinedKotlinSources = { rootSs ->
+                    def queue = [rootSs]
+                    def visited = [] as Set
+                    while (!queue.isEmpty()) {
+                        def cur = queue.remove(0)
+                        def curName = cur?.name
+                        if (cur == null || (curName != null && !visited.add(curName))) continue
+                        def dirs = null
+                        inspect { dirs = cur.kotlin?.srcDirs }
+                        if (dirs != null && dirs.any { it.isDirectory() }) return true
+                        def parents = null
+                        inspect { parents = cur.dependsOn }
+                        if (parents != null) {
+                            parents.each { parent ->
+                                if (parent != null) queue << parent
+                            }
+                        }
+                    }
+                    return false
+                }
                 def needsPrepare = { ss ->
                     if (!hasJavaSets) return true
                     def name = ss?.name
                     if (name == null || standardSetNames.contains(name)) return false
-                    def dirs = null
-                    inspect { dirs = ss.kotlin?.srcDirs }
-                    return dirs != null && dirs.any { it.isDirectory() }
+                    return hasRefinedKotlinSources(ss)
                 }
                 def compiles = [] as LinkedHashSet
                 inspect {
@@ -3043,6 +3061,21 @@ allprojects {
                         if (task != null) tasksBySet[name] = task
                       }
                     }
+                    def hasEffectiveSources = { startName ->
+                        def queue = [startName]
+                        def visited = [] as Set
+                        while (!queue.isEmpty()) {
+                            def curName = queue.remove(0)
+                            if (curName == null || !visited.add(curName)) continue
+                            def cur = bySet[curName]
+                            if (cur == null) continue
+                            if (cur.source_roots && !cur.source_roots.isEmpty()) return true
+                            (cur.kmp_depends_on ?: []).each { parent ->
+                                if (parent != null) queue << parent
+                            }
+                        }
+                        return false
+                    }
                     bySet.each { name, c ->
                       kotlinModel(proj, name, 'compilation') {
                         c.kmp_depends_on = (c.kmp_depends_on ?: []).findAll { bySet.containsKey(it) }
@@ -3223,7 +3256,7 @@ allprojects {
                         // compile configuration, and a failed view keeps its
                         // available artifacts and reports the missing ones.
                         def needsClasspath = !useStandardSourceSets ||
-                            (!standardCompilations.contains(name) && !c.source_roots.isEmpty())
+                            (!standardCompilations.contains(name) && hasEffectiveSources(name))
                         def libraries = null
                         def librariesFailed = false
                         if (task != null && needsClasspath) {
@@ -3285,7 +3318,10 @@ allprojects {
                         // The variant each Kotlin Multiplatform library resolves to for
                         // a platform compilation, which picks the source sets of the
                         // library's composite metadata a shared source set reads.
-                        if (needsClasspath && c.target_platform != 'common' && sets[name]?.compilation != null) c.kmp_default_source_set = true
+                        if ((!useStandardSourceSets || !standardCompilations.contains(name)) &&
+                                c.target_platform != 'common' && sets[name]?.compilation != null) {
+                            c.kmp_default_source_set = true
+                        }
                         def compileConf = c.target_platform == 'common' ? null :
                             proj.configurations.findByName(read(sets[name]?.compilation,'compileDependencyConfigurationName') ?: '')
                         if (compileConf?.canBeResolved && needsClasspath) {

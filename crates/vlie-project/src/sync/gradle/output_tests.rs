@@ -958,9 +958,10 @@ fn gradle_custom_test_artifacts_reach_kotlin_and_java_consumers() {
 }
 
 /// Source-less Java+Kotlin modules skip classpath resolution (`REQ-8702`),
-/// while a multiplatform+`java` module with Kotlin source roots resolves its
-/// Kotlin compilations' classpaths, prepares task-backed library producers,
-/// and records `kmp_default_source_set`.
+/// while multiplatform+`java` modules with Kotlin source roots—including a
+/// rootless platform compilation refining a sourced `commonMain`—resolve their
+/// Kotlin compilations' classpaths, prepare task-backed library producers, and
+/// record `kmp_default_source_set`.
 #[test]
 fn gradle_sync_skips_sourceless_kotlin_classpath_and_handles_kmp_with_java() {
     if lacks("gradle on PATH", which::which("gradle").is_ok()) {
@@ -975,7 +976,7 @@ fn gradle_sync_skips_sourceless_kotlin_classpath_and_handles_kmp_with_java() {
     };
     write(
         "settings.gradle",
-        "rootProject.name = 'p'\ninclude 'sourceless', 'kmp-java'\n",
+        "rootProject.name = 'p'\ninclude 'sourceless', 'kmp-java', 'kmp-java-refined'\n",
     );
     write(
         "sourceless/build.gradle",
@@ -1022,9 +1023,50 @@ fn gradle_sync_skips_sourceless_kotlin_classpath_and_handles_kmp_with_java() {
         ))
     "#,
     );
+    write("kmp-java/src/jvmMain/kotlin/K.kt", "package k\nclass K\n");
+    // Rootless jvmMain refining sourced commonMain in a Java+KMP module.
     write(
-        "kmp-java/src/jvmMain/kotlin/K.kt",
-        "package k\nclass K\n",
+        "kmp-java-refined/build.gradle",
+        r#"
+        plugins { id 'java' }
+        def platformLib = file('build/generated-kmp/platform.jar')
+        def makePlatformLib = tasks.register('makePlatformLib') {
+            outputs.file(platformLib)
+            doLast {
+                platformLib.parentFile.mkdirs()
+                platformLib.text = 'jar'
+            }
+        }
+        def commonMain = new Expando(name: 'commonMain', dependsOn: [],
+            kotlin: new Expando(srcDirs: [file('src/commonMain/kotlin')]))
+        def jvmMain = new Expando(name: 'jvmMain', dependsOn: [commonMain],
+            kotlin: new Expando(srcDirs: [file('src/jvmMain/kotlin')]))
+        def commonConf = configurations.create('commonMainCompileClasspath')
+        def jvmConf = configurations.create('jvmMainCompileClasspath')
+        dependencies {
+            jvmMainCompileClasspath files('libs/platform-dep.jar')
+        }
+        def jvmComp = new Expando(
+            name: 'main',
+            defaultSourceSet: jvmMain,
+            compileDependencyConfigurationName: jvmConf.name,
+            compileTaskProvider: providers.provider {
+                new Expando(libraries: files(makePlatformLib.map { platformLib }))
+            },
+            output: new Expando(classesDirs: files()),
+            associatedCompilations: [],
+        )
+        extensions.add('kotlin', new Expando(
+            kotlinPluginVersion: '2.4.20',
+            targets: [new Expando(platformType: 'jvm', compilations: [jvmComp])],
+            sourceSets: [commonMain, jvmMain],
+        ))
+    "#,
+    );
+    write("kmp-java-refined/libs/platform-dep.jar", "placeholder");
+    write(
+        "kmp-java-refined/src/commonMain/kotlin/Common.kt",
+        "package c\nclass Common\n",
     );
 
     let mut options = SyncOptions::new(root.clone());
@@ -1043,15 +1085,16 @@ fn gradle_sync_skips_sourceless_kotlin_classpath_and_handles_kmp_with_java() {
         .unwrap();
     assert!(sourceless.dependency_refs.is_empty());
     for comp in &sourceless.compilations {
-        assert!(comp.classpath.is_empty(), "{}: {:?}", comp.name, comp.classpath);
+        assert!(
+            comp.classpath.is_empty(),
+            "{}: {:?}",
+            comp.name,
+            comp.classpath
+        );
         assert!(!comp.classpath_incomplete, "{}", comp.name);
     }
 
-    let kmp_java = model
-        .modules
-        .iter()
-        .find(|m| m.id == ":kmp-java")
-        .unwrap();
+    let kmp_java = model.modules.iter().find(|m| m.id == ":kmp-java").unwrap();
     let jvm_main = kmp_java
         .compilations
         .iter()
@@ -1067,6 +1110,39 @@ fn gradle_sync_skips_sourceless_kotlin_classpath_and_handles_kmp_with_java() {
         }),
         "expected prepared task-backed library in jvmMain classpath: {:?}",
         jvm_main.classpath
+    );
+
+    let kmp_refined = model
+        .modules
+        .iter()
+        .find(|m| m.id == ":kmp-java-refined")
+        .unwrap();
+    let refined_jvm = kmp_refined
+        .compilations
+        .iter()
+        .find(|c| c.name == "jvmMain")
+        .unwrap();
+    assert!(refined_jvm.source_roots.is_empty());
+    assert!(refined_jvm.kmp_default_source_set);
+    assert!(
+        refined_jvm.classpath.iter().any(|item| match item {
+            crate::ClasspathItem::Archive { index } => {
+                model.jar_pool[*index].path.ends_with("platform-dep.jar")
+            }
+            _ => false,
+        }),
+        "expected platform-dep.jar in rootless jvmMain classpath: {:?}",
+        refined_jvm.classpath
+    );
+    assert!(
+        refined_jvm.classpath.iter().any(|item| match item {
+            crate::ClasspathItem::Archive { index } => {
+                model.jar_pool[*index].path.ends_with("platform.jar")
+            }
+            _ => false,
+        }),
+        "expected prepared platform.jar in rootless jvmMain classpath: {:?}",
+        refined_jvm.classpath
     );
 }
 
@@ -1086,7 +1162,10 @@ fn gradle_sync_shared_generated_root_keeps_main_and_test_with_dependency() {
         std::fs::create_dir_all(file.parent().unwrap()).unwrap();
         std::fs::write(file, content).unwrap();
     };
-    write("settings.gradle", "rootProject.name = 'p'\ninclude 'misk-jooq'\n");
+    write(
+        "settings.gradle",
+        "rootProject.name = 'p'\ninclude 'misk-jooq'\n",
+    );
     write(
         "misk-jooq/build.gradle",
         r#"
@@ -1109,11 +1188,7 @@ fn gradle_sync_shared_generated_root_keeps_main_and_test_with_dependency() {
     let mut options = SyncOptions::new(root.clone());
     options.offline = true;
     let model = sync_gradle(&root, &options).unwrap();
-    let module = model
-        .modules
-        .iter()
-        .find(|m| m.id == ":misk-jooq")
-        .unwrap();
+    let module = model.modules.iter().find(|m| m.id == ":misk-jooq").unwrap();
     let main = module
         .compilations
         .iter()
@@ -1125,7 +1200,19 @@ fn gradle_sync_shared_generated_root_keeps_main_and_test_with_dependency() {
         .find(|c| c.name == "test")
         .unwrap();
     let shared = "misk-jooq/src/test/generated/kotlin";
-    assert!(main.source_roots.iter().any(|p| p == shared), "{:?}", main.source_roots);
-    assert!(test.source_roots.iter().any(|p| p == shared), "{:?}", test.source_roots);
-    assert!(test.depends_on.contains(&"main".into()), "{:?}", test.depends_on);
+    assert!(
+        main.source_roots.iter().any(|p| p == shared),
+        "{:?}",
+        main.source_roots
+    );
+    assert!(
+        test.source_roots.iter().any(|p| p == shared),
+        "{:?}",
+        test.source_roots
+    );
+    assert!(
+        test.depends_on.contains(&"main".into()),
+        "{:?}",
+        test.depends_on
+    );
 }
