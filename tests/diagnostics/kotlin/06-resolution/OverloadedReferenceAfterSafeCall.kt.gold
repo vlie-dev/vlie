@@ -1,5 +1,5 @@
 ## Source
-//! verdict: kotlinc 2.4.20 accept h=d3efa7de7b457f40
+//! verdict: kotlinc 2.5.0 accept h=d3efa7de7b457f40
 //! tests: K06008 overloaded-reference-after-safe-call
 //! expect: none
 fun splitNames(names: String): List<String> =

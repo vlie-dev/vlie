@@ -1,5 +1,5 @@
 //! tests: K06011 generic-receiver-extension-chains
-//! verdict: kotlinc 2.4.20 accept h=a22d831cd8883a0d
+//! verdict: kotlinc 2.5.0 accept h=a22d831cd8883a0d
 //! expect: none
 interface Value<P> { val value: P }
 interface Factory<V : Value<P>, P> {

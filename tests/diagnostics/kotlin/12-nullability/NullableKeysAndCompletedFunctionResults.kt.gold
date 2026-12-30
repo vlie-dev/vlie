@@ -1,6 +1,6 @@
 ## Source
 //! tests: K12004 nullable-keys-and-completed-function-results
-//! verdict: kotlinc 2.4.20 accept h=33e7bb44d8bf835b
+//! verdict: kotlinc 2.5.0 accept h=33e7bb44d8bf835b
 //! expect: none
 class Key(val value: String)
 fun interface Matcher<in T> { fun matches(value: T): Boolean }

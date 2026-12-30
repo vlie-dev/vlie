@@ -1,5 +1,5 @@
 ## Source
-//! verdict: kotlinc 2.4.20 accept h=b6a537ba5655afad
+//! verdict: kotlinc 2.5.0 accept h=b6a537ba5655afad
 //! tests: K05003 function-receiver-signature-overloads
 //! tests: K06008 function-receiver-signature-overloads
 //! expect: none

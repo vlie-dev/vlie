@@ -1,5 +1,5 @@
 //! tests: K15001 data-copy-in-generic-callbacks
-//! verdict: kotlinc 2.4.20 accept h=5623f6bb17e86d9e
+//! verdict: kotlinc 2.5.0 accept h=5623f6bb17e86d9e
 //! expect: none
 data class Form(val fields: Map<String, String>, val errors: List<String> = emptyList())
 class Spec<T> {

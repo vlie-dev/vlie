@@ -1,6 +1,6 @@
 ## Source
 //! tests: K08001 default-argument-from-inherited-generic-invoke
-//! verdict: kotlinc 2.4.20 accept h=3bd817d3dedc0190
+//! verdict: kotlinc 2.5.0 accept h=3bd817d3dedc0190
 //! expect: none
 // ===== file: key/Key.kt =====
 package key
