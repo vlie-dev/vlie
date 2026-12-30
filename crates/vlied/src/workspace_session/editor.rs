@@ -41,7 +41,7 @@ impl WorkspaceSession {
                     Some(path) => {
                         let explicit = vlie_project::load(&path)?;
                         let default = vlie_project::load_from(&config_dir)?;
-                        if explicit != default {
+                        if !vlie_workspace::same_settings(&explicit, &default) {
                             return Err(SessionError::Configuration.into());
                         }
                         explicit

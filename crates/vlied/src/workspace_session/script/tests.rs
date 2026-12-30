@@ -545,6 +545,58 @@ fn navigation_disk_snapshot_does_not_retain_a_second_workspace() {
     editor.has_applied(&root, &file, "class Unsaved884 {}");
 }
 
+/// REQ-6222: a `check` runs on the workspace of an editor that names the
+/// folder by another path, also when `--config` gives the folder's own
+/// configuration by a third spelling, and loads nothing beside it.
+#[test]
+fn a_check_shares_an_editor_that_names_its_folder_by_another_path() {
+    let (dir, root, _) = folder();
+    #[cfg(unix)]
+    let (_links, named) = {
+        let links = tempfile::tempdir().unwrap();
+        let named = links.path().join("link");
+        std::os::unix::fs::symlink(dir.path(), &named).unwrap();
+        (links, named)
+    };
+    #[cfg(not(unix))]
+    let named = dir.path().to_path_buf();
+    assert_ne!(named, root);
+    let editor = Editor::connect(&[&named]);
+    settle(&editor.endpoint, &root);
+    let mut session = WorkspaceSession::retained();
+    session.set_editor(Some(Arc::clone(&editor.endpoint)));
+    let mut check = |config: Option<&Path>| {
+        let outcome = session.check(
+            crate::CheckRequest {
+                project_dir: &root,
+                config_path: config,
+                jobs_flag: Some(1),
+                scope: crate::CheckScope::WorkingSet,
+                min_severity: None,
+                reporting: crate::CheckReporting {
+                    strict: false,
+                    measure: crate::Measure::default(),
+                    format: vlie::cli::OutputFormat::Text,
+                },
+            },
+            |_| {},
+        );
+        outcome.unwrap();
+        session.is_loaded()
+    };
+    assert!(!check(None), "the editor's workspace serves the check");
+    assert!(
+        !check(Some(&named.join(".vlie.toml"))),
+        "the folder's own configuration is no other one"
+    );
+
+    // Another configuration takes a workspace of the command's own.
+    let other = tempfile::tempdir().unwrap();
+    let config = other.path().join(".vlie.toml");
+    std::fs::copy(root.join(".vlie.toml"), &config).unwrap();
+    assert!(check(Some(&config)));
+}
+
 #[test]
 fn attached_editor_check_computes_quick_fixes_for_text_json_and_agent() {
     let (_dir, root, file) = folder();

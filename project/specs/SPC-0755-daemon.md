@@ -2,7 +2,7 @@
 id: SPC-0755
 artifact: spec
 status: live
-revised: 2026-12-29
+revised: 2026-12-30
 states:
   [
     REQ-0722,
@@ -632,7 +632,12 @@ only if the revision still matches. A source read or discovery failure
 reports the affected path and fails the call. If indexing failed, the
 endpoint closed, or the configuration or trust decision differs, the
 command uses a disk session and reports disk provenance for divergent
-editor buffers. `vlie check --fix` always analyzes and modifies saved
+editor buffers. The configurations are the same when their settings are
+equal and come from the same folder, whatever path names it: an editor
+may open the root through a symbolic link, and on Windows it names the
+root without the verbatim prefix of the canonical path. The same holds
+between `--config` and the configuration of the root (`REQ-6222`).
+`vlie check --fix` always analyzes and modifies saved
 disk files on a disk session, reports `text_source=disk` provenance for
 unsaved editor buffers under the workspace root, and restores any
 in-memory overlays and content hashes on `--dry-run`, error,

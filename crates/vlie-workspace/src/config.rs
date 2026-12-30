@@ -12,7 +12,7 @@
 //! `LanguageVersions::overrides` that bootstrap already populated.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use smol_str::SmolStr;
@@ -131,6 +131,28 @@ fn levels<K: Ord + Clone>(
         .collect()
 }
 
+/// The canonical path of the folder `path` names, where an empty path, as the
+/// parent of a bare file name is, names the current one.
+fn canonical_folder(path: &Path) -> PathBuf {
+    if path.as_os_str().is_empty() {
+        Vfs::canonical_path(Path::new("."))
+    } else {
+        Vfs::canonical_path(path)
+    }
+}
+
+/// Whether `a` and `b` hold the same settings, read from the same folder. The
+/// path each was loaded by may name that folder differently: through a
+/// symbolic link, or on Windows with and without the verbatim prefix.
+pub fn same_settings(a: &Config, b: &Config) -> bool {
+    let folder = |config: &Config| config.folder.as_deref().map(canonical_folder);
+    let b_as_a = Config {
+        folder: a.folder.clone(),
+        ..b.clone()
+    };
+    *a == b_as_a && (a.folder == b.folder || folder(a) == folder(b))
+}
+
 /// The path-scoped settings of `config`'s `[lint]` table, with the folder
 /// their globs are relative to: the one that holds the `.vlie.toml`.
 ///
@@ -138,17 +160,9 @@ fn levels<K: Ord + Clone>(
 /// `project_dir` through a symlink has no such folder above them, so its globs
 /// match the path from its folder to `project_dir`, then the path below it.
 pub fn path_lints(config: &Config, project_dir: &Path) -> PathLints {
-    let canonical = |path: &Path| {
-        let path = if path.as_os_str().is_empty() {
-            Path::new(".")
-        } else {
-            path
-        };
-        Vfs::canonical_path(path)
-    };
     let folder = config.folder.as_deref().unwrap_or(project_dir);
-    let (mut root, mut prefix) = (canonical(folder), SmolStr::default());
-    let project = canonical(project_dir);
+    let (mut root, mut prefix) = (canonical_folder(folder), SmolStr::default());
+    let project = canonical_folder(project_dir);
     if !project.starts_with(&root)
         && let Ok(below) = project_dir.strip_prefix(folder)
     {
@@ -519,6 +533,35 @@ mod tests {
             std::fs::write(linked.join(".vlie.toml"), text).unwrap();
             check(&linked.join("app"));
         }
+    }
+
+    /// REQ-6222: two paths of one configuration file give the same settings,
+    /// and equal files of two folders do not, since globs are relative to the
+    /// folder.
+    #[test]
+    fn settings_are_the_same_by_folder_and_not_by_its_spelling() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let load = |folder: &Path| vlie_project::load_from(folder).unwrap();
+        let (app, other) = (tmp.path().join("app"), tmp.path().join("other"));
+        for folder in [&app, &other] {
+            std::fs::create_dir(folder).unwrap();
+            std::fs::write(folder.join(".vlie.toml"), "[lint]\nexclude = [\"gen/**\"]\n").unwrap();
+        }
+        #[cfg(unix)]
+        let named = {
+            let link = tmp.path().join("link");
+            std::os::unix::fs::symlink(&app, &link).unwrap();
+            link
+        };
+        #[cfg(not(unix))]
+        let named = app.clone();
+        let canonical = load(&app.canonicalize().unwrap());
+        assert_ne!(load(&named), canonical);
+        assert!(same_settings(&load(&named), &canonical));
+        assert!(!same_settings(&load(&other), &canonical));
+        assert!(!same_settings(&Config::default(), &canonical));
+        std::fs::write(app.join(".vlie.toml"), "[lint]\nexclude = []\n").unwrap();
+        assert!(!same_settings(&load(&named), &canonical));
     }
 
     #[test]

@@ -648,14 +648,18 @@ impl ServerState {
             .find(|folder| Vfs::canonical_path(folder) == canonical)
             .ok_or(SessionError::Closed)?;
         let trusted = vlie_project::is_workspace_trusted(root);
-        if self
+        // The editor and the command may name the folder by different paths.
+        let shared = |installed: Option<&vlie_project::Config>| {
+            installed.is_some_and(|installed| vlie_workspace::same_settings(installed, config))
+        };
+        let of_folder = self
             .workspace
             .project_configs
             .iter()
             .find(|(path, _)| Vfs::canonical_path(path) == canonical)
-            .map(|(_, config)| config)
-            != Some(config)
-            || self.project_config() != Some(config)
+            .map(|(_, config)| config);
+        if !shared(of_folder)
+            || !shared(self.project_config())
             || self.is_folder_trusted(folder) != trusted
         {
             return Err(SessionError::Configuration);

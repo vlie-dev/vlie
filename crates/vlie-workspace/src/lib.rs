@@ -29,6 +29,9 @@
 //! | A transaction writes its durable manifest with a new file's permissions, never its directory's, which Windows refuses on a file | an error path that no source file can reach | REQ-0648 | `write::tests::the_manifest_has_the_permissions_of_a_new_file` |
 //! | A lint listing names the setting that decides each code's state | configuration, project-model or command-line parsing | REQ-6227 | `lint_listing::tests::a_listing_names_the_deciding_setting` |
 //! | Parsed `[lint.rules]` parameters flow into `DiagnosticsConfig` and are readable through `vlie_salsa` | configuration, project-model or command-line parsing | REQ-1285 | `config::tests::diagnostics_config_copies_rule_params` |
+//! | Settings of one configuration file are the same by whatever path they were loaded, and those of two folders are not | configuration, project-model or command-line parsing | REQ-6222 | `config::tests::settings_are_the_same_by_folder_and_not_by_its_spelling` |
+//! | A bootstrap fingerprint stays current for a folder named by another path than the canonical one | configuration, project-model or command-line parsing | REQ-6222 | `freshness::tests::a_fingerprint_taken_through_another_path_of_the_root_is_current` |
+//! | A bootstrap fingerprint sees a configuration above its folder's link and a link that leads elsewhere | configuration, project-model or command-line parsing | REQ-6222 | `freshness::tests::a_fingerprint_follows_the_link_its_folder_was_named_by` |
 //! | A compilation reads source path classes through its own source path alone, in entry order | configuration, project-model or command-line parsing | REQ-9509 | `tests/source_paths.rs::a_compilation_reads_the_classes_of_its_own_source_path_in_entry_order` |
 //! | A descriptor counts only for the compilation whose source path holds it | configuration, project-model or command-line parsing | REQ-6836 | `tests/source_paths.rs::a_descriptor_puts_only_the_compilation_whose_source_path_holds_it_in_its_module` |
 //! | A missing platform dependency constrains metadata visibility according to the consuming plugin rule. | pure data structure or algorithm | REQ-9716 | `kmp_metadata::tests::omitted_platforms_obey_the_consuming_visibility_rule` |
@@ -84,7 +87,9 @@ pub use bootstrap::{
 pub use changes::{
     ChangeSummary, PendingChanges, apply_disk_changes, apply_validated_changes, apply_watch_changes,
 };
-pub use config::{apply_language_versions, apply_refactor_options, diagnostics_config, path_lints};
+pub use config::{
+    apply_language_versions, apply_refactor_options, diagnostics_config, path_lints, same_settings,
+};
 pub use delta::{
     DeltaMethod, DetailedWorktreeDelta, UnchangedFileStats, WorktreeDelta, worktree_delta,
     worktree_delta_detailed,
