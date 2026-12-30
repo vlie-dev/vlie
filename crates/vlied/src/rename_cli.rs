@@ -148,7 +148,7 @@ mod tests {
         assert_eq!(code, 2);
     }
 
-    /// The configuration above a linked workspace applies to a
+    /// REQ-8853: the configuration above a linked workspace applies to a
     /// rename too, so a malformed one refuses it.
     #[cfg(unix)]
     #[test]

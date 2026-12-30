@@ -183,16 +183,24 @@ impl ProjectSettings {
 ///
 /// Source files are known by their canonical path. A configuration found above
 /// `project_dir` through a symlink has no such folder above them, so its globs
-/// match the path from its folder to `project_dir`, then the path below it.
+/// match the path from its folder to `project_dir`, then the path below it. The
+/// name of `project_dir` alone decides that path: its nearest ancestor that is
+/// the configuration's folder starts it, by whatever path the configuration
+/// was loaded.
 pub fn path_lints(config: &Config, project_dir: &Path) -> PathLints {
     let folder = config.folder.as_deref().unwrap_or(project_dir);
     let (mut root, mut prefix) = (canonical_folder(folder), SmolStr::default());
     let project = canonical_folder(project_dir);
-    if !project.starts_with(&root)
-        && let Ok(below) = project_dir.strip_prefix(folder)
-    {
-        root = project;
-        prefix = vlie_common::logical_path(below);
+    if !project.starts_with(&root) {
+        let named = std::path::absolute(project_dir).unwrap_or_else(|_| project_dir.to_path_buf());
+        if let Some(above) = named
+            .ancestors()
+            .find(|above| canonical_folder(above) == root)
+            && let Ok(below) = named.strip_prefix(above)
+        {
+            root = project;
+            prefix = vlie_common::logical_path(below);
+        }
     }
     let overrides = config
         .lint
@@ -560,6 +568,48 @@ mod tests {
         }
     }
 
+    /// REQ-6222: a configuration above a linked project has the same globs by
+    /// each of its paths, and they match the project's files.
+    #[cfg(unix)]
+    #[test]
+    fn path_lints_find_the_configuration_folder_by_any_of_its_names() {
+        use vlie_common::PathSettings;
+        let tmp = tempfile::TempDir::new().unwrap();
+        let link = |to: &Path, at: &Path| std::os::unix::fs::symlink(to, at).unwrap();
+        let project = tmp.path().join("real/project");
+        let links = tmp.path().join("links");
+        let alias = tmp.path().join("alias");
+        std::fs::create_dir_all(&project).unwrap();
+        std::fs::create_dir_all(links.join("nested")).unwrap();
+        link(&project, &links.join("project"));
+        link(&project, &links.join("nested/project"));
+        link(&links, &alias);
+        let text = "[lint]\nexclude = [\"project/gen/**\", \"nested/project/out/**\"]\n";
+        std::fs::write(links.join(".vlie.toml"), text).unwrap();
+
+        for (below, excluded, checked) in [
+            ("project", "gen/A.java", "out/A.java"),
+            ("nested/project", "out/A.java", "gen/A.java"),
+        ] {
+            let mut given = Vec::new();
+            for named in [&links, &alias] {
+                for loaded in [&links, &alias, &links.canonicalize().unwrap()] {
+                    let config = vlie_project::load(&loaded.join(".vlie.toml")).unwrap();
+                    let project_dir = named.join(below);
+                    let lints = path_lints(&config, &project_dir);
+                    let at = |file: &str| {
+                        let path = Vfs::canonical_path(&project.join(file));
+                        lints.settings_for(&vlie_common::logical_path(&path))
+                    };
+                    assert_eq!(at(excluded), PathSettings::Excluded, "{below} {named:?}");
+                    assert_eq!(at(checked), PathSettings::Unmatched, "{below} {named:?}");
+                    given.push(ProjectSettings::new(&config, &project_dir));
+                }
+            }
+            assert!(given.iter().all(|settings| *settings == given[0]));
+        }
+    }
+
     /// REQ-6222: two paths of one configuration file give the same settings,
     /// and equal files of two folders do not, since globs are relative to the
     /// folder.
@@ -570,7 +620,11 @@ mod tests {
         let (app, other) = (tmp.path().join("app"), tmp.path().join("other"));
         for folder in [&app, &other] {
             std::fs::create_dir(folder).unwrap();
-            std::fs::write(folder.join(".vlie.toml"), "[lint]\nexclude = [\"gen/**\"]\n").unwrap();
+            std::fs::write(
+                folder.join(".vlie.toml"),
+                "[lint]\nexclude = [\"gen/**\"]\n",
+            )
+            .unwrap();
         }
         #[cfg(unix)]
         let named = {

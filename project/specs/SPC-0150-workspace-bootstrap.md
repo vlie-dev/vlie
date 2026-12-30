@@ -131,11 +131,12 @@ and change when a symbolic link leads to another folder.
 settings, the canonical path of its folder, and the path-scoped lint
 settings as they apply to the project. `BootstrapSettings` holds it, so
 two paths of one root or of one configuration file are the same inputs,
-while two links that the globs of a configuration above them tell apart
-are not. `same_settings` compares two configurations without a project.
-Both `apply_workspace_scan` and `apply_classpath` merge
-across multiple workspace roots so multi-root LSP workspaces accumulate
-files, modules, compilations, and classpath entries cleanly.
+also for a configuration above a linked root, while two links that the
+globs of such a configuration tell apart are not. `same_settings`
+compares two configurations without a project. Both
+`apply_workspace_scan` and `apply_classpath` merge across multiple
+workspace roots so multi-root LSP workspaces accumulate files, modules,
+compilations, and classpath entries cleanly.
 
 ## Behaviour
 

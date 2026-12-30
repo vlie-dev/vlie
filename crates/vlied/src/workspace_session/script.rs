@@ -287,13 +287,8 @@ pub fn run_script_with_editor(
             prepared,
             editor: buffers,
         } = run_on(&settings, limits, call, &mut || {
-            let snapshot = editor_snapshot(
-                editor,
-                root,
-                &config,
-                (source, isolation),
-                call.cancelled,
-            )?;
+            let snapshot =
+                editor_snapshot(editor, root, &config, (source, isolation), call.cancelled)?;
             let config = snapshot
                 .db
                 .diagnostics_config()

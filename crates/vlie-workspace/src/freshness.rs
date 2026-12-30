@@ -315,6 +315,15 @@ mod tests {
         };
         assert!(agree("[analysis]\njobs = 2\n"));
         assert!(!agree("[lint]\nexclude = [\"first/gen/**\"]\n"));
+
+        // Another path of that configuration's folder tells nothing apart.
+        let alias = directory.path().join("alias");
+        std::os::unix::fs::symlink(&links, &alias).unwrap();
+        let settings = BootstrapSettings::read(&first, None);
+        let (named, config) = (alias.join("first"), alias.join(".vlie.toml"));
+        assert!(settings == BootstrapSettings::read(&named, None));
+        assert!(settings == BootstrapSettings::read(&first, Some(&config)));
+        assert!(settings == BootstrapSettings::read(&named, Some(&links.join(".vlie.toml"))));
     }
 
     /// REQ-6222: a configuration above a symbolic link belongs to the folder

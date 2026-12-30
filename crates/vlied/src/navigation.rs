@@ -201,7 +201,8 @@ impl crate::WorkspaceSession {
                     // editor continues to own the retained workspace.
                     let mut temporary = crate::WorkspaceSession::default();
                     temporary.set_cancellation(Some(stop));
-                    let mut answer = temporary.inspect_disk(config_dir, config, request, warning)?;
+                    let mut answer =
+                        temporary.inspect_disk(config_dir, config, request, warning)?;
                     answer.disk_sources = disk_sources;
                     return Ok(answer);
                 }
