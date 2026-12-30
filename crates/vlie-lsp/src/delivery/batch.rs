@@ -168,8 +168,8 @@ impl Batch {
     /// and the close publishes the other documents anew.
     ///
     /// The plan is made on the first snapshot, and every round runs it: a
-    /// round's snapshot comes only under the run's rerun rules, which never
-    /// go on after a reload, so its files keep their ids.
+    /// round's snapshot comes only under the run's rerun rules and from the
+    /// same storage, so its input handles remain valid.
     ///
     /// The batch runs on the permit of the request or job that calls it,
     /// which backs a round's snapshot, and each worker clones a handle of
@@ -325,6 +325,116 @@ mod tests {
         runs: usize,
         rounds: usize,
         reused: usize,
+    }
+
+    /// An idle rebuild can land after a cancelled diagnostic round drops
+    /// its snapshot. The next run must prepare a new plan for the storage.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_batch_cancelled_before_an_idle_rebuild_prepares_a_new_plan() {
+        use crate::executor::{Resuming, run_on_snapshot};
+        use crate::guard::Update;
+        use vlie_salsa::{Durability, VfsChange, apply_vfs_changes};
+
+        struct Edit(FileId);
+        struct Rebuild;
+
+        let workspace = tempfile::tempdir().unwrap();
+        std::fs::write(workspace.path().join("A.java"), "class A {}").unwrap();
+        std::fs::write(workspace.path().join("B.kt"), "class B").unwrap();
+        let root = workspace.path().to_path_buf();
+        let mut wire = Wire::serve(move |router| {
+            router.event::<Edit>(|state, Edit(file)| {
+                state.internal_change();
+                state.before_db_mutation(Update::Disk);
+                apply_vfs_changes(
+                    &mut state.workspace.db,
+                    &[VfsChange::modify(file, "class A {".into(), Durability::LOW)],
+                );
+                std::ops::ControlFlow::Continue(())
+            });
+            router.event::<Rebuild>(|state, _| {
+                // This event is queued from Requeued, before the next
+                // snapshot request. Let the cancelled round release its
+                // snapshot, as the idle action requires.
+                let deadline = std::time::Instant::now() + Duration::from_secs(30);
+                while state.workspace.db.outstanding_snapshots() != 0 {
+                    assert!(std::time::Instant::now() < deadline);
+                    std::thread::yield_now();
+                }
+                crate::idle::rebuild(state);
+                std::ops::ControlFlow::Continue(())
+            });
+            router.request::<HeldBatch, _>(move |state, _| {
+                let runs = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+                let root = root.clone();
+                run_on_snapshot::<HeldBatch, Value, _, _>(
+                    state,
+                    move |state| {
+                        let mapper = state.uri_mapper();
+                        let targets: Vec<_> = ["A.java", "B.kt"]
+                            .into_iter()
+                            .map(|name| {
+                                let file = state.workspace.vfs.lookup(&root.join(name)).unwrap();
+                                Target {
+                                    file,
+                                    views: state.workspace.vfs.ids_of(file),
+                                    uri: mapper.uri(file, state.workspace.vfs.file_path(file)),
+                                    version: None,
+                                    demand: Demand::Requested,
+                                }
+                            })
+                            .collect();
+                        let edited = targets[0].file;
+                        let batch = Batch::new(state, targets);
+                        let runs = runs.clone();
+                        let client = state.client.clone();
+                        Resuming(move |snapshots: &mut Snapshots| {
+                            let run = runs.fetch_add(1, Ordering::SeqCst) + 1;
+                            let analyzed = batch.diagnostics(snapshots, |db, _, event| {
+                                match event {
+                                    DriverEvent::Finished(0, _) if run == 1 => {
+                                        client.emit(Edit(edited)).unwrap();
+                                        let (started, _waiting) = mpsc::channel();
+                                        // AssertUnwindSafe: this holds no mutable state
+                                        // and only waits for cancellation of this round.
+                                        let held = salsa::Cancelled::catch(
+                                            std::panic::AssertUnwindSafe(|| {
+                                                hold_until_cancelled(db, &started);
+                                            }),
+                                        );
+                                        assert!(held.is_err());
+                                    }
+                                    DriverEvent::Requeued { .. } if run == 1 => {
+                                        client.emit(Rebuild).unwrap()
+                                    }
+                                    _ => {}
+                                }
+                            })?;
+                            let found = analyzed.reports[analyzed.plan.ranges[0].clone()]
+                                .iter()
+                                .map(|report| report.diagnostics.len())
+                                .sum::<usize>();
+                            Some(json!({"runs": run, "found": found}))
+                        })
+                    },
+                    Reruns::ALWAYS,
+                    None,
+                )
+            });
+        });
+        wire.initialize_ready(json!({
+            "processId": null,
+            "rootUri": uri::from_path(workspace.path()).0,
+            "capabilities": {"textDocument": {"diagnostic": {}}},
+            "initializationOptions": {"jobs": 1},
+            "trace": "messages"
+        }))
+        .await;
+        wire.wait_for_usage_collection().await;
+        wire.send_request(1, "test/heldBatch", Value::Null).await;
+        let answer = wire.response(1).await;
+        assert_eq!(answer["result"]["runs"], 2, "{answer}");
+        assert!(answer["result"]["found"].as_u64().unwrap() > 0, "{answer}");
     }
 
     /// REQ-1300, REQ-8796, REQ-9887: a batch whose client asks for 16 jobs

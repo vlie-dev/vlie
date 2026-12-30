@@ -88,8 +88,6 @@ fn run_check_indexes_files_and_reports_syntax_errors() {
 /// database's inputs, including the diagnostic baseline.
 #[test]
 fn run_check_reports_with_rebuilt_inputs() {
-    use std::panic::{AssertUnwindSafe, catch_unwind};
-
     use salsa::Setter as _;
     use vlie_salsa::{CompletionStats, ExternalDiagnostics, ProjectConfig, ProjectModel};
 
@@ -113,7 +111,10 @@ fn run_check_reports_with_rebuilt_inputs() {
 
     let baseline = Arc::new(vlie_salsa::Baseline::new(root, root));
     let db = &mut loaded.db;
-    db.diagnostics_config().unwrap().set_baseline(db).to(Some(baseline.clone()));
+    db.diagnostics_config()
+        .unwrap()
+        .set_baseline(db)
+        .to(Some(baseline.clone()));
     // Install the inputs that an ordinary check need not populate, too.
     db.set_project_config(ProjectConfig::new(
         db,
@@ -161,36 +162,127 @@ fn run_check_reports_with_rebuilt_inputs() {
         vlie_salsa::ScopeId::new(db, loaded.files_indexed[0], vec![i].into_boxed_slice());
     }
 
-    let result = catch_unwind(AssertUnwindSafe(|| {
-        run_loaded_check(
-            &mut loaded,
-            LoadedCheckContext {
+    let outcome = run_loaded_check(
+        &mut loaded,
+        LoadedCheckContext {
+            project_dir: root,
+            config_path: None,
+            scope: CheckScope::WorkingSet,
+            reporting: CheckReporting {
+                strict: false,
+                measure: Measure::default(),
+                format: OutputFormat::Compact,
+            },
+            load_timings: &load_timings,
+            warm: false,
+            cancellation: None,
+            work_before: &vlie_analysis::counters::work_counts(),
+            checks_before: &check_snapshot(),
+            fallback_sources: Vec::new(),
+            selected: None,
+        },
+    )
+    .unwrap();
+    assert_eq!(outcome.file_timings.len(), file_count);
+    assert_eq!(outcome.baseline, Some(baseline));
+    assert_eq!(inputs(&loaded.db), before);
+    assert!(
+        loaded.files_indexed.iter().all(|&id| {
+            loaded
+                .db
+                .lookup_file(id)
+                .unwrap()
+                .persisted(&loaded.db)
+                .is_some()
+        }),
+        "the check must have carried the item trees across a rebuild"
+    );
+}
+
+/// A normal modeled Java project with a dependency and cross-file type
+/// checking also finishes a multi-wave CLI check after reclaiming storage.
+#[test]
+fn run_check_reports_modeled_java_project_across_waves() {
+    let tmp = super::toolchain_tests::gate_project(61, 25);
+    let root = tmp.path();
+    let sources = root.join("src/main/java/app");
+    std::fs::write(
+        sources.join("Account.java"),
+        "package app; class Account { int balance() { return 1; } }",
+    )
+    .unwrap();
+    std::fs::write(
+        sources.join("Report.java"),
+        "package app; class Report { String summary(Account a) { return a.balance(); } }",
+    )
+    .unwrap();
+    let file_count = Waves::CHECK_SIZE.get() + 1;
+    for i in 3..file_count {
+        std::fs::write(
+            sources.join(format!("C{i}.java")),
+            format!("package app; class C{i} {{}}"),
+        )
+        .unwrap();
+    }
+
+    let mut session = WorkspaceSession::retained();
+    let baseline = Arc::new(vlie_salsa::Baseline::new(root, root));
+    session.set_baseline_override(Some(baseline.clone()));
+    let loaded = session
+        .prepare(root, None, Some(2), None, Sources::Project, &mut |_| {})
+        .unwrap()
+        .loaded;
+    assert_eq!(loaded.files_indexed.len(), file_count);
+    loaded.store = None;
+    for i in 0..=u32::try_from(RebuildCeiling::CHECK.structs).unwrap() {
+        vlie_salsa::ScopeId::new(
+            &loaded.db,
+            loaded.files_indexed[0],
+            vec![i].into_boxed_slice(),
+        );
+    }
+    let outcome = session
+        .check(
+            CheckRequest {
                 project_dir: root,
                 config_path: None,
+                jobs_flag: Some(2),
                 scope: CheckScope::WorkingSet,
+                min_severity: None,
                 reporting: CheckReporting {
                     strict: false,
                     measure: Measure::default(),
                     format: OutputFormat::Compact,
                 },
-                load_timings: &load_timings,
-                warm: false,
-                cancellation: None,
-                work_before: &vlie_analysis::counters::work_counts(),
-                checks_before: &check_snapshot(),
-                fallback_sources: Vec::new(),
-                selected: None,
             },
+            |_| {},
         )
-    }));
-    assert!(result.is_ok(), "reporting after rebuilding the database panicked");
-    let outcome = result.unwrap().unwrap();
+        .unwrap();
     assert_eq!(outcome.file_timings.len(), file_count);
     assert_eq!(outcome.baseline, Some(baseline));
-    assert_eq!(inputs(&loaded.db), before);
+    assert!(
+        outcome
+            .diagnostics
+            .iter()
+            .any(|d| d.path.ends_with("Report.java")
+                && d.diagnostic.kind == DiagnosticKind::TypeMismatch)
+    );
+    assert!(
+        !outcome
+            .diagnostics
+            .iter()
+            .any(|d| d.path.ends_with("Use.java")
+                && d.diagnostic.kind == DiagnosticKind::UnresolvedImport)
+    );
+    let loaded = session.loaded().unwrap();
     assert!(loaded.files_indexed.iter().all(|&id| {
-        loaded.db.lookup_file(id).unwrap().persisted(&loaded.db).is_some()
-    }), "the check must have carried the item trees across a rebuild");
+        loaded
+            .db
+            .lookup_file(id)
+            .unwrap()
+            .persisted(&loaded.db)
+            .is_some()
+    }));
 }
 
 /// A large shared index raises the next rebuild threshold independently

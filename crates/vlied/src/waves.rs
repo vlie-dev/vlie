@@ -243,7 +243,8 @@ pub(crate) fn collect_with_waves<E: From<vlie_analysis::DriverError>>(
                 .iter()
                 .filter_map(|&at| db.lookup_file(batch[at]).map(|unit| (at, batch[at], unit)))
                 .collect();
-            let units: Vec<vlie_salsa::SourceFile> = wave.iter().map(|&(_, _, unit)| unit).collect();
+            let units: Vec<vlie_salsa::SourceFile> =
+                wave.iter().map(|&(_, _, unit)| unit).collect();
             let result = match waves.costs {
                 Some(costs) => vlie_analysis::diagnostics_for_costed(db, &units, jobs, costs),
                 None => vlie_analysis::diagnostics_for(

@@ -271,11 +271,15 @@ invariance and worker-count (`--jobs`) invariance (REQ-8304).
   its entries and its files' references in one atomic LMDB write
   transaction (REQ-9909). `Batch` exposes the steps one by one. Only
   `Batch::of` and `Batch::encode` read the database, so the language
-  server holds no snapshot while it waits on the store (`SPC-0260`).
+  server holds no snapshot while it waits on the store (`SPC-0260`). The
+  batch stores stable file IDs and owned store entries. Encoding
+  reacquires each source input from the database, and encoded values
+  carry only file IDs and owned data when passed to the store.
   `Presence` and handles tell what a store held when it was probed. A
   reclaim can remove values since, so write-back always probes the store
-  and never relies on a handle. `Batch::encode` leaves out a file whose
-  content or compilation changed since the batch was made.
+  and never relies on a handle. `Batch::encode` leaves out a missing
+  file or one whose content or compilation changed since the batch was
+  made.
 - **Table coverage** differs by caller. `vlie check` reads and writes
   item trees and type names. The benchmark writes all seven content
   indexes. The language server loads all eight indexes and refreshes

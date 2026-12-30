@@ -2,7 +2,7 @@
 id: SPC-0260
 artifact: spec
 status: live
-revised: 2026-12-28
+revised: 2026-12-30
 states:
   [
     REQ-1296,
@@ -848,9 +848,12 @@ a private scheduler and transport runtime:
   analysis thread until the main loop handles it, after the write that
   cancelled the last snapshot. The main loop grants a snapshot of its
   current revision only when the run's `Reruns` permit going on after
-  the changes since the last snapshot the run took, and never after a
-  reload, whose renumbered files the work's plan doesn't name. It hands
-  the snapshot over through the guard's `Claim`, which a newer
+  the changes since the last snapshot the run took. `SnapshotVersion`
+  records workspace reloads and storage-only rebuilds, both of which end
+  the run's snapshot sequence. A permitted outer rerun prepares its plan
+  from the active database; a storage-only rebuild without an input
+  change permits every outer rerun except `Reruns::NEVER`. The main loop
+  hands the snapshot over through the guard's `Claim`, which a newer
   superseding request also tracks. A refused, shed or superseded ask
   answers `None`, and the work ends its run as `Run::Cancelled`. That
   run's rerun is decided from the revision of the last snapshot the
@@ -923,9 +926,11 @@ a private scheduler and transport runtime:
   or writes a store, where it reaches no cancellation point, so an edit
   never waits for the disk or for another writer of the store
   (`REQ-6049`). It asks for the same revision again (`Snapshots::again`)
-  to encode each batch of missing values. Any change in between ends the
-  run as cancelled, and its rerun rules apply. A semantic gate in
-  between changes no input, so the run and its result stand.
+  to encode each batch of missing values. Prepared batches retain file
+  IDs and owned entries; encoding resolves the source handles on that
+  read. Any input change or storage rebuild in between ends the run as
+  cancelled, and its rerun rules apply. A semantic gate in between
+  changes no input, so the run and its result stand.
 - **Turns at the stores (`usages/turns.rs`, `REQ-6049`, `REQ-9909`)**:
   Collections and the shutdown flush take turns at a session's workspace
   stores. A turn covers one record of the files held, one probe or one
@@ -1146,7 +1151,8 @@ treated as a defect to fix rather than a reason to raise the budget:
 
 The main loop reclaims analysis memory without extra cancellation
 whenever no snapshot is outstanding and no indexing, usage collection,
-or build sync is active:
+or build sync is active. Idle tick actions are skipped once shutdown
+begins:
 
 | Moment                                                 | Action                                                                                                                                                                                                                                                                                                                  |
 | :----------------------------------------------------- | :---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

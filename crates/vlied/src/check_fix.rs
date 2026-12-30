@@ -416,15 +416,8 @@ impl WorkspaceSession {
                     Ok(())
                 };
                 let collected = validated.and_then(|()| {
-                    collect_with_timings_sweeping(
-                        db,
-                        vfs,
-                        project_root,
-                        &analyzed,
-                        jobs,
-                        &waves,
-                    )
-                    .map_err(CheckError::from)
+                    collect_with_timings_sweeping(db, vfs, project_root, &analyzed, jobs, &waves)
+                        .map_err(CheckError::from)
                 });
                 (fixpoint, collected, analysis_started.elapsed())
             })
@@ -637,9 +630,18 @@ mod tests {
             original,
         );
         assert!(
-            loaded.files_indexed.iter().filter(|&&id| id != file).all(|&id| {
-                loaded.db.lookup_file(id).unwrap().persisted(&loaded.db).is_some()
-            }),
+            loaded
+                .files_indexed
+                .iter()
+                .filter(|&&id| id != file)
+                .all(|&id| {
+                    loaded
+                        .db
+                        .lookup_file(id)
+                        .unwrap()
+                        .persisted(&loaded.db)
+                        .is_some()
+                }),
             "the final check must have carried the unchanged item trees across a rebuild"
         );
     }

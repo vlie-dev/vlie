@@ -363,8 +363,9 @@ pub struct ServerState {
     /// on demand: formatting answers before indexing ends and for files
     /// outside the first folder.
     pub(crate) format_configs: crate::formatting::WorkspaceFormats,
-    /// Set by the `shutdown` request, after which no warming starts.
-    shutting_down: bool,
+    /// Set by the `shutdown` request, after which no warming or idle
+    /// reclamation starts.
+    pub(crate) shutting_down: bool,
     /// The client's `jobs` initialization option, which outranks every other
     /// source of the job count.
     pub(crate) requested_jobs: Option<usize>,

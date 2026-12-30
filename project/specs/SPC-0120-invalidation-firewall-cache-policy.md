@@ -270,8 +270,8 @@ parses nothing.
   The wave loop retains file IDs and owned results across replacements
   and resolves source and diagnostic configuration handles from the
   active database for each wave. Warming the declaration index requires
-  no new source parses. The final compilation diagnostics
-  combine completed classes from all waves.
+  no new source parses. The final compilation diagnostics combine
+  completed classes from all waves.
 - **Server memory pressure**. The server releases resident store pages
   under pressure with documents open. With documents closed, it can also
   rebuild its database after an idle flush (SPC-0260). The reference

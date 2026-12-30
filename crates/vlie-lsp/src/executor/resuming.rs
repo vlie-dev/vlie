@@ -12,8 +12,8 @@
 //! run's [`Reruns`] let it go on after the changes since the last one, and
 //! it hands it over through the snapshot guard's claim (REQ-8796). The run
 //! keeps its background permit across the snapshots it takes (REQ-1300). A
-//! reload refuses every ask, because the work names files by the ids the
-//! reload replaced.
+//! reload or storage rebuild refuses every ask, because the work can
+//! retain input handles from its first snapshot.
 
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::Arc;
@@ -217,8 +217,8 @@ impl Snapshots {
 
 /// A snapshot of `state`'s current revision, claimed through the guard,
 /// with what the run records of it, when `reruns` let a run whose last
-/// snapshot was of revision `started` go on at it; `None` after a reload or
-/// once a newer request superseded the run.
+/// snapshot was of revision `started` go on at it; `None` after storage
+/// replacement or once a newer request superseded the run.
 fn grant(
     state: &mut ServerState,
     started: SnapshotVersion,
@@ -226,7 +226,7 @@ fn grant(
     cancel: Option<&CancelHandle>,
 ) -> Option<(Claim, Latest)> {
     let current = SnapshotVersion::current(state);
-    if current.reloads != started.reloads || !current.permits(started, reruns, StartKind::Rerun) {
+    if !current.same_storage(started) || !current.permits(started, reruns, StartKind::Rerun) {
         return None;
     }
     Some((claim(state, cancel)?, Latest::of(state)))
@@ -336,6 +336,30 @@ mod tests {
         state.workspace.rebuilds.reloaded();
         assert!(grant(&mut state, started, Reruns::TO_COMPLETION, None).is_none());
         assert_eq!(state.workspace.db.outstanding_snapshots(), 0);
+    }
+
+    /// Dropping a snapshot for I/O or another diagnostic round must not
+    /// allow its handles to be read from a replacement storage.
+    #[test]
+    fn a_storage_rebuild_refuses_in_run_reads_but_allows_fresh_work() {
+        let mut state = ServerState::for_test();
+        let file = FileId::new(0);
+        state.workspace.db = holding(VlieDatabase::new(), file, "class A {}");
+        let started = SnapshotVersion::current(&state);
+        let snapshot = state.snapshot();
+        assert_eq!(text(&snapshot, file), "class A {}");
+        drop(snapshot);
+        crate::idle::rebuild(&mut state);
+        let current = SnapshotVersion::current(&state);
+        assert!(
+            !current.has_inputs_of(started),
+            "read_again must refuse the old storage"
+        );
+        assert!(grant(&mut state, started, Reruns::TO_COMPLETION, None).is_none());
+        assert_eq!(state.workspace.db.outstanding_snapshots(), 0);
+        assert!(current.permits(started, Reruns::AFTER_INTERNAL, StartKind::Rerun));
+        assert!(current.permits(started, Reruns::TO_COMPLETION, StartKind::Rerun));
+        assert_eq!(text(&state.workspace.db, file), "class A {}");
     }
 
     /// REQ-1355: a round a newer request superseded takes no snapshot, and

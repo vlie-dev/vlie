@@ -744,6 +744,9 @@ An input handle belongs to the Salsa storage that created it. Across a
 database replacement, callers retain stable `FileId`s and owned values
 and resolve source and singleton input handles from the active database.
 The loaded CLI workspace holds its configuration in the database itself.
+The language server marks a storage rebuild in its snapshot version,
+refusing an in-run read across the replacement and preparing a fresh run
+when its rerun rules permit one (`SPC-0260`).
 
 `VlieDatabase::outstanding_snapshots` reports live database clones so
 the language server only runs idle reclamation when no request snapshot

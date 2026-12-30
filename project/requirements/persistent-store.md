@@ -273,7 +273,10 @@ path identify the same files.
 - verification: evaluation
 - tests: [crates/vlie-def/src/decl_queries.rs,
   crates/vlie-def/src/persist/tests.rs,
-  crates/vlie-infer/src/supertypes.rs, crates/vlie-lsp/src/idle.rs,
+  crates/vlie-infer/src/supertypes.rs,
+  crates/vlie-lsp/src/delivery/batch.rs,
+  crates/vlie-lsp/src/executor/resuming.rs, crates/vlie-lsp/src/idle.rs,
+  crates/vlie-lsp/src/usages/write_back.rs,
   crates/vlied/src/check/tests.rs, crates/vlied/src/check_fix.rs,
   crates/vlied/src/waves/tests.rs]
 
@@ -324,10 +327,11 @@ correct results and leave the state readable.
 
 - class: functional
 - status: approved
-- revised: 2026-12-20
+- revised: 2026-12-30
 - verification: behavioural
 - tests: [crates/vlie-lsp/tests/it/session.rs,
   crates/vlie-lsp/src/usages/tests/contention.rs,
+  crates/vlie-lsp/src/usages/write_back.rs,
   crates/vlie-def/src/persist/tests.rs]
 
 When a workspace file changes, the process MUST rewrite only the

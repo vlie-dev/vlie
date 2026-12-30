@@ -556,10 +556,14 @@ impl WorkspaceSession {
             loaded.memo_budget = budget;
             let diagnostics = crate::installed_diagnostics_config(&loaded.db);
             if diagnostics.min_severity(&loaded.db) != min_severity {
-                diagnostics.set_min_severity(&mut loaded.db).to(min_severity);
+                diagnostics
+                    .set_min_severity(&mut loaded.db)
+                    .to(min_severity);
             }
             if diagnostics.baseline(&loaded.db) != effective_baseline {
-                diagnostics.set_baseline(&mut loaded.db).to(effective_baseline);
+                diagnostics
+                    .set_baseline(&mut loaded.db)
+                    .to(effective_baseline);
             }
             for warning in &loaded.warnings {
                 on_warning(warning);

@@ -24,7 +24,6 @@ use crate::server::ServerState;
 
 /// One view of an open document, as a snapshot had it.
 struct Buffer {
-    file: SourceFile,
     id: FileId,
     language: Language,
     entry: StoreEntry,
@@ -32,7 +31,6 @@ struct Buffer {
 
 /// One file of a folder, as a snapshot had it.
 struct Member {
-    file: SourceFile,
     id: FileId,
     entry: StoreEntry,
     /// Whether the file's handle names every table for its content, so that
@@ -55,7 +53,7 @@ struct Unsaved {
     ids: FxHashMap<FileId, Option<ContentHash>>,
     /// What each one's saved text declares, or `None` for one with no
     /// readable text on disk.
-    declarations: Vec<(SourceFile, Option<DeclarationHash>)>,
+    declarations: Vec<(FileId, Option<DeclarationHash>)>,
 }
 
 impl Unsaved {
@@ -77,8 +75,10 @@ impl Unsaved {
     /// the workspace declaration fingerprint is the one the saved files
     /// alone give, which the next start computes.
     fn declares_as_saved(&self, db: &VlieDatabase) -> bool {
-        self.declarations.iter().all(|&(file, saved)| {
-            saved == Some(vlie_service::declarations::file_declaration_hash(db, file))
+        self.declarations.iter().all(|&(id, saved)| {
+            db.lookup_file(id).is_some_and(|file| {
+                saved == Some(vlie_service::declarations::file_declaration_hash(db, file))
+            })
         })
     }
 }
@@ -196,7 +196,6 @@ impl IndexWrite {
         let buffer = |&id: &FileId| {
             let file = db.lookup_file(id)?;
             Some(Buffer {
-                file,
                 id,
                 language: file.language(db),
                 entry: StoreEntry::of(db, file),
@@ -208,7 +207,6 @@ impl IndexWrite {
             let file = db.lookup_file(id)?;
             let entry = StoreEntry::of(db, file);
             Some(Member {
-                file,
                 id,
                 attached: attached(id, file, &entry),
                 entry,
@@ -253,7 +251,7 @@ impl IndexWrite {
                         view.language,
                     )
                 });
-                unsaved.declarations.push((view.file, declarations));
+                unsaved.declarations.push((view.id, declarations));
             }
         }
         unsaved
@@ -262,7 +260,7 @@ impl IndexWrite {
     /// Record the saved files each folder holds, write the values the stores
     /// lack of them, and run the stores' daily maintenance. Returns the files
     /// whose values it wrote, or `None` when a change ended the run.
-    fn write(&self, access: &mut Access<'_>, prepared: &Prepared) -> Option<FxHashSet<SourceFile>> {
+    fn write(&self, access: &mut Access<'_>, prepared: &Prepared) -> Option<FxHashSet<FileId>> {
         let unsaved = self.unsaved(&prepared.buffers);
         let open: Vec<&Buffer> = prepared
             .buffers
@@ -292,7 +290,7 @@ impl IndexWrite {
     /// Probe each folder's store for the files whose handle missed a table
     /// or whose values the run wrote, on the job's thread, so the main loop
     /// only attaches the result (REQ-6049).
-    fn refreshed(&self, prepared: Prepared, rewritten: &FxHashSet<SourceFile>) -> Vec<Refreshed> {
+    fn refreshed(&self, prepared: Prepared, rewritten: &FxHashSet<FileId>) -> Vec<Refreshed> {
         let indexes = vlie_service::workspace_indexes();
         self.stores
             .iter()
@@ -300,7 +298,7 @@ impl IndexWrite {
             .map(|(folder, members)| {
                 let stale: Vec<Member> = members
                     .into_iter()
-                    .filter(|member| !member.attached || rewritten.contains(&member.file))
+                    .filter(|member| !member.attached || rewritten.contains(&member.id))
                     .collect();
                 let entries: Vec<StoreEntry> =
                     stale.iter().map(|member| member.entry.clone()).collect();
@@ -308,7 +306,7 @@ impl IndexWrite {
                     store: folder.store.clone(),
                     files: stale
                         .iter()
-                        .map(|member| (member.id, rewritten.contains(&member.file)))
+                        .map(|member| (member.id, rewritten.contains(&member.id)))
                         .collect(),
                     presence: vlie_def::persist::probe_paths(&folder.store, &entries, &indexes),
                 }
@@ -321,7 +319,7 @@ impl IndexWrite {
 struct FolderWrite<'r, 'a> {
     access: &'r mut Access<'a>,
     store: &'r CheckoutStore,
-    rewritten: &'r mut FxHashSet<SourceFile>,
+    rewritten: &'r mut FxHashSet<FileId>,
 }
 
 impl FolderWrite<'_, '_> {
@@ -341,7 +339,7 @@ impl FolderWrite<'_, '_> {
         let saved: Vec<_> = members
             .iter()
             .filter(|member| !unsaved.ids.contains_key(&member.id))
-            .map(|member| (member.file, member.entry.clone()))
+            .map(|member| (member.id, member.entry.clone()))
             .collect();
         let content = vlie_service::content_indexes();
         let mut written = 0;
@@ -357,7 +355,7 @@ impl FolderWrite<'_, '_> {
         let listed: Vec<_> = open
             .iter()
             .filter(|view| ids.contains(&view.id))
-            .map(|view| (view.file, view.entry.clone()))
+            .map(|view| (view.id, view.entry.clone()))
             .collect();
         let usage = [vlie_def::persist::erased::<vlie_service::usages::UsageIndex>()];
         for chunk in listed.chunks(BATCH_FILES) {
@@ -373,7 +371,7 @@ impl FolderWrite<'_, '_> {
     /// says the database's values are the saved files'.
     fn batch(
         &mut self,
-        files: &[(SourceFile, StoreEntry)],
+        files: &[(FileId, StoreEntry)],
         indexes: &[&dyn StoredIndex],
         holds: impl FnOnce(&VlieDatabase) -> bool,
     ) -> Option<Result<usize, StoreError>> {
@@ -398,5 +396,44 @@ impl FolderWrite<'_, '_> {
                 .extend(fresh.iter().map(|value| value.file()));
         }
         Some(written)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use vlie_salsa::{Durability, VfsChange, Workspace, apply_vfs_changes};
+    use vlie_vfs::FileLanguage;
+
+    #[test]
+    fn unsaved_declarations_resolve_the_view_in_the_current_storage() {
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join("A.java");
+        std::fs::write(&path, "class A { int value() { return 1; } }").unwrap();
+        let overlay = "class A { int value() { return 2; } }";
+        let mut state = ServerState::for_test();
+        let id = state.workspace.vfs.intern_file(&path, FileLanguage::Java);
+        state.workspace.vfs.set_overlay(id, overlay);
+        let db = &mut state.workspace.db;
+        let workspace = Workspace::new(db, Arc::from([id]));
+        db.set_workspace_handle(workspace);
+        apply_vfs_changes(
+            db,
+            &[VfsChange::create(
+                id,
+                overlay.into(),
+                Language::Java,
+                vlie_common::logical_path(&path),
+                Durability::LOW,
+            )],
+        );
+        let write = IndexWrite::new(&state);
+        let prepared = write.prepare(&state.workspace.db);
+        let unsaved = write.unsaved(&prepared.buffers);
+        assert_eq!(unsaved.ids.len(), 1);
+        assert!(unsaved.declares_as_saved(&state.workspace.db));
+
+        crate::idle::rebuild(&mut state);
+        assert!(unsaved.declares_as_saved(&state.workspace.db));
     }
 }
