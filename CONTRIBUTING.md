@@ -49,8 +49,7 @@ internals or confidential employer/NDA materials.
 AI coding tools are welcome when a human contributor reads, verifies,
 and owns every submitted line. See [CLEAN_ROOM.md](CLEAN_ROOM.md) and
 [AI_POLICY.md](AI_POLICY.md) for the full policies, including guidance
-for contributors with recent access to proprietary Java or Kotlin
-tooling.
+for contributors with access to proprietary Java or Kotlin tooling.
 
 ## Work on an issue
 

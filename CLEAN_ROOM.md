@@ -67,24 +67,28 @@ contribution:
   through current or former employment, contracting, or non-disclosure
   agreements.
 
-## Contributor independence and recent proprietary access
+## Contributor independence and proprietary access
 
-If you currently have, or within the past 12 months have had, access to
-proprietary or confidential source code, internal design documents, or
-non-public architecture of a third-party Java or Kotlin compiler, IDE,
-language server, or static analyzer:
+If you currently have, or have previously had, access to proprietary or
+confidential source code, internal design documents, or non-public
+architecture of a third-party Java or Kotlin compiler, IDE, language
+server, or static analyzer:
 
-- Do not contribute code to overlapping Vlie subsystems (such as
-  parsing, type inference, semantic resolution, compiler-plugin
-  modeling, or proprietary metadata handling) that could draw on
-  non-public knowledge.
-- Confine contributions to clearly non-overlapping areas (for example,
-  documentation, CLI ergonomics, formatting, editor thin clients, build
-  integration, or black-box tests derived strictly from public
-  specifications), or wait until your work is unambiguously independent.
-- If you are unsure whether an area overlaps, check with a maintainer
-  before opening a pull request—without sharing any confidential
-  information.
+- **Verify your own obligations:** before contributing, confirm that
+  your contribution complies with your current and former employment
+  agreements, IP-assignment terms, non-disclosure agreements (NDAs), and
+  any applicable non-compete clauses.
+- **Keep contributions strictly independent:** do not draw on
+  confidential knowledge, non-public designs, or proprietary internals
+  in overlapping Vlie subsystems (such as parsing, type inference,
+  semantic resolution, compiler-plugin modeling, or metadata handling).
+  Base every contribution solely on permitted public sources.
+- **When in doubt, separate or ask:** if there is any ambiguity about
+  overlap with confidential material, focus on clearly non-overlapping
+  areas (for example, documentation, CLI ergonomics, formatting, editor
+  thin clients, build integration, or black-box tests) or check with a
+  maintainer before opening a pull request—without sharing any
+  confidential information.
 
 This guidance applies to proprietary and confidential materials, not to
 publicly licensed open-source compiler repositories.
