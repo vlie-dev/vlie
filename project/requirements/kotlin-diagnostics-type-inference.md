@@ -90,7 +90,9 @@ ImplicitNothingType.
 - revised: 2026-12-30
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/10-type-inference/NoInformationForTypeParameter_invoked-value-parameter-branches.kt,
+  [tests/diagnostics/kotlin/10-type-inference/CannotInferParameterType_ordinary-lambda-receiver-binding.kt,
+  tests/diagnostics/kotlin/10-type-inference/KotlinInferenceOverloadNearMissesFire.kt,
+  tests/diagnostics/kotlin/10-type-inference/NoInformationForTypeParameter_invoked-value-parameter-branches.kt,
   tests/diagnostics/kotlin/10-type-inference/NoInformationForTypeParameter_invoked-value-parameter.kt,
   tests/diagnostics/kotlin/10-type-inference/NoInformationForTypeParameter_invoked-value-unconstrained.kt,
   tests/diagnostics/kotlin/10-type-inference/NoInformationForTypeParameter_lambda-decides-the-receiver-of-another.kt,
