@@ -2,17 +2,17 @@
 //! tests: J06007 type-without-a-platform-library
 //! workspace-classpath: no-jdk
 //! compilation: J33062
-//! verdict: javac 27.0.1.1 reject h=5dffb7cdce3bbeaa compiler.err.already.defined(-,kindname.variable)@7:50
+//! verdict: javac 27.0.1.1 reject h=4d6999db11d11cdc compiler.err.cant.resolve.location(compiler.misc.location,kindname.variable)@7:47
 // Without a platform library, a JDK type is unresolved where it is used.
-// The second field of the name is an error with a platform too.
-class MissingPlatformLibrary { int value; String value; }
-//                                        ^ J06007
-//                                               ^ J05006
+// The initializer holds an error with a platform too.
+class MissingPlatformLibrary { String value = missing; }
+//                             ^ J06007
+//                                            ^ J06004
 
 ## Diagnostics
   (count: 2)
-J06007    UnresolvedTypeRef                    Cannot resolve type 'String'. Import it, add the dependency, or correct the name.  7:43..7:49    "String"
-J05006    FieldAlreadyDefined                  This class already declares a field named 'value'. Rename one of them.  7:50..7:55    "value"
+J06007    UnresolvedTypeRef                    Cannot resolve type 'String'. Import it, add the dependency, or correct the name.  7:32..7:38    "String"
+J06004    UnresolvedName                       Cannot find symbol 'missing'. Check the spelling, import the type, or declare the variable.  7:47..7:54    "missing"
 
 ## Compilation diagnostics
 J33062 Workspace 'default' has compilations missing JDK. Configure the platform library to enable complete analysis.

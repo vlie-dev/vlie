@@ -682,7 +682,9 @@ The edit sequence covers:
   names the javac key javac reports on that line, reports on the same
   line, contains javac's reported position inside its range (or
   `reported` line), and matches the theme specification's `javac ref:`
-  entries.
+  entries. A `workspace-classpath: no-jdk` fixture hides the JDK from
+  Vlie alone, so there a position that another diagnostic holds is not
+  compared with an unresolved name.
 - **Requirement coverage
   (`crates/vlie-testsuite/tests/it/requirements.rs`):** Verifies every
   emitted Java error code is named by a requirement in force.
