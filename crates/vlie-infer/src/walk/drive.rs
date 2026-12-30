@@ -204,7 +204,16 @@ pub(super) fn run_worklist<'db>(ctx: &mut InferenceContext<'db>, root: ExprId<'d
             Step::SkipSafeCallLink => ctx.refinements.skip_safe_call_link(),
             Step::ForkElvis(expr) => {
                 let entry = ctx.refinements.freeze_point();
+                let null_only = crate::refinements::is_null_value(ctx, expr)
+                    && !crate::context::branch_result_is_postponed(
+                        &ctx.bwsm.body,
+                        &ctx.postponed_branch_results,
+                        expr,
+                    );
                 assume_expr_non_null(ctx, expr);
+                if null_only {
+                    ctx.refinements.end_normal_flow();
+                }
                 ctx.refinements.defer_continuation();
                 ctx.refinements.follow_point(entry);
                 assume_expr_null(ctx, expr);

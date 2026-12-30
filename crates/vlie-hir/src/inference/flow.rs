@@ -131,9 +131,10 @@ impl<'db> InferenceResult<'db> {
     }
 
     /// Outgoing edges of the typed stage. The skeleton is immutable; types
-    /// close value exits, unmatched branches and required invocation bypasses,
-    /// and invocation bounds introduce the repeat edge. The structural prefix
-    /// retains each edge in its original order, followed by any new edges.
+    /// close value exits, null-only Elvis bypasses, unmatched branches and
+    /// required invocation bypasses, and invocation bounds introduce the
+    /// repeat edge. The structural prefix retains each edge in its original
+    /// order, followed by any new edges.
     pub fn typed_successors(
         &self,
         skeleton: &FlowSkeleton<'db>,
@@ -153,6 +154,15 @@ impl<'db> InferenceResult<'db> {
         for &edge in skeleton.successors(point) {
             let mut typed = edge;
             if dead_exit && edge.kind != Edge::Dead {
+                typed.kind = Edge::Dead;
+            }
+            if let FlowPoint::Exit(HirNode::Expr(expr)) = point
+                && edge.kind == Edge::NonNull
+                && self
+                    .extras
+                    .as_deref()
+                    .is_some_and(|extras| extras.null_only_elvis_operands.contains(expr))
+            {
                 typed.kind = Edge::Dead;
             }
             if let FlowPoint::MatchMiss(expr) = point

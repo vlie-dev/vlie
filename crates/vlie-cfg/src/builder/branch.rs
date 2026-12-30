@@ -304,14 +304,28 @@ impl<'a, 'db> CfgBuilder<'a, 'db> {
         // only runs on the non-null branch, an Elvis fallback on the null
         // branch. The operation expansion of the selector reuses the value
         // already tested, without evaluating its receiver twice.
-        self.set_terminator(
-            block,
-            Terminator::Branch {
-                condition: tested,
-                then_block: block_for(non_null),
-                else_block: block_for(null),
-            },
-        );
+        let then_block = block_for(non_null);
+        let else_block = block_for(null);
+        let non_null_dead = non_null.is_some_and(|edge| edge.kind == Edge::Dead);
+        let null_dead = null.is_some_and(|edge| edge.kind == Edge::Dead);
+        if non_null_dead != null_dead {
+            let (taken, untaken) = if non_null_dead {
+                (else_block, then_block)
+            } else {
+                (then_block, else_block)
+            };
+            self.set_goto(block, taken);
+            self.blocks[block].dead_successor = Some(untaken);
+        } else {
+            self.set_terminator(
+                block,
+                Terminator::Branch {
+                    condition: tested,
+                    then_block,
+                    else_block,
+                },
+            );
+        }
         self.tasks.push(Task::Join(Some(skip)));
         if let Some(selector) = non_null.and_then(|edge| entered_expression(edge.target)) {
             self.tasks.push(Task::SelectorAt {

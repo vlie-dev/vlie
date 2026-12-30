@@ -66,18 +66,20 @@ warning (`K20003`).
   `Nothing`. Explicit `return` and `throw` use dedicated terminators.
   Expressions in `InferenceResult::dead_normal_exits`, including calls
   and values of type `Nothing`, and required in-place lambdas that
-  cannot complete end their normal CFG path (`SPC-0620`). A function
-  type is such a type. The expansion resolves the written name in its
-  scope (the enclosing classes outward, the file, explicit imports, the
-  package's other files, star imports, then the default imports) and
-  follows typealiases of any file, so a nested class that shadows an
-  alias, a nullable alias target such as `Unit?` and a type that doesn't
-  resolve all keep the report. A missing return type defaults to `Unit`
-  and is excluded, as is a lambda literal. A `break@label` or
-  `continue@label` jumps to the loop the label is written on, never to
-  the function's exit, so it is no fall-through path. Neither is a
-  `break` or `continue` with no loop to go to, outside one or to a label
-  nothing has. (REQ-6551)
+  cannot complete end their normal CFG path (`SPC-0620`). An Elvis with
+  a left operand of type `Nothing?` and a returning fallback also leaves
+  no path to the body's end. A function type is a type requiring a
+  return. The expansion resolves the written name in its scope (the
+  enclosing classes outward, the file, explicit imports, the package's
+  other files, star imports, then the default imports) and follows
+  typealiases of any file, so a nested class that shadows an alias, a
+  nullable alias target such as `Unit?` and a type that doesn't resolve
+  all keep the report. A missing return type defaults to `Unit` and is
+  excluded, as is a lambda literal. A `break@label` or `continue@label`
+  jumps to the loop the label is written on, never to the function's
+  exit, so it is no fall-through path. Neither is a `break` or
+  `continue` with no loop to go to, outside one or to a label nothing
+  has. (REQ-6551)
 - **Stage and range**: flow analysis
   (`crates/vlie-cfg/src/kotlin_flow.rs`); anchored on the body block's
   closing brace (`closing_brace_range`).
@@ -191,6 +193,7 @@ warning (`K20003`).
 | `K20001` | `finally-returns`                       | `near-miss`  | a `finally` that returns                                                                                                          |
 | `K20001` | `return-through-finally`                | `near-miss`  | a `return` that runs a `finally`                                                                                                  |
 | `K20001` | `nothing-call`                          | `near-miss`  | paths ending in a `Nothing` call                                                                                                  |
+| `K20001` | `null-only-elvis-returns`               | `near-miss`  | a null-only Elvis left operand and a returning fallback leave no normal exit                                                      |
 | `K20001` | `in-place-lambda-returns`               | `near-miss`  | an in-place lambda that cannot complete                                                                                           |
 | `K20001` | `unit-return-type`                      | `near-miss`  | no written return type                                                                                                            |
 | `K20001` | `unit-typealias`                        | `near-miss`  | aliases that expand to `Unit`                                                                                                     |

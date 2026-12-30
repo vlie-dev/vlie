@@ -274,6 +274,9 @@ pub struct InferenceExtras<'db> {
     /// Expressions whose typed value has no normal continuation. Structural
     /// jumps own their own edges independently of this type-dependent set.
     pub dead_normal_exits: SparseSet<ExprId<'db>>,
+    /// Null-only Elvis operands whose non-null bypass is closed during
+    /// attribution or by completion of the full expression to `Nothing`.
+    pub null_only_elvis_operands: SparseSet<ExprId<'db>>,
     /// In-place literals with their invocation bound; a present `None` is
     /// an unknown number of invocations, including a transparent inline lambda.
     pub lambda_invocations: SparseMap<ExprId<'db>, Option<vlie_def::InvocationKind>>,
@@ -409,6 +412,7 @@ impl<'db> InferenceExtras<'db> {
             && self.when_coverage.is_empty()
             && self.java_exhaustive_switches.is_empty()
             && self.dead_normal_exits.is_empty()
+            && self.null_only_elvis_operands.is_empty()
             && self.lambda_invocations.is_empty()
             && self.lambda_outcomes.is_empty()
             && self.nonlocal_loop_jumps.is_empty()

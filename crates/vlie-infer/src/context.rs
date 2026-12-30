@@ -936,6 +936,9 @@ pub(crate) struct InferenceContext<'db> {
     /// takes what it leaves open from the other branches, so what it can't
     /// infer is known once they are joined.
     pub(crate) kotlin_branch_results: FxHashSet<ExprId<'db>>,
+    /// Branch results whose return type depends on a postponed callback.
+    /// Their type cannot close an Elvis bypass before the branch completes.
+    pub(crate) postponed_branch_results: FxHashSet<ExprId<'db>>,
     /// K17005/K17006: the local `var`s a closure of the body reassigns (a
     /// lambda, a local function, or a member of a class the body declares),
     /// with candidate writes used to decide whether a narrowing survives.
@@ -1512,6 +1515,7 @@ impl<'db> InferenceContext<'db> {
             polymorphic_cast_targets: FxHashMap::default(),
             lambda_results,
             kotlin_branch_results,
+            postponed_branch_results: FxHashSet::default(),
             captured_mutable_locals,
             enclosing_captures: FxHashMap::default(),
             enclosing_write_values: FxHashMap::default(),
@@ -2662,13 +2666,40 @@ impl<'db> InferenceContext<'db> {
 
         let lambda_outcomes = self.refinements.lambda_outcomes();
         let nonlocal_loop_jumps = self.refinements.into_nonlocal_loop_jumps();
+        let ty_of = |expr: ExprId<'db>| {
+            expr_types
+                .get(expr.into_raw().into_u32() as usize)
+                .copied()
+                .flatten()
+        };
+        let null_only_elvis_operands = if kotlin {
+            SparseSet::from_keys(
+                self.bwsm
+                    .body
+                    .exprs
+                    .iter()
+                    .filter_map(|(id, expr)| {
+                        let Expr::Elvis { expr: lhs, .. } = expr else {
+                            return None;
+                        };
+                        let null_only = ty_of(*lhs)
+                            .is_some_and(|ty| crate::refinements::is_null_only_type(db, ty));
+                        let completed_bottom = ty_of(id).is_some_and(|ty| ty.is_nothing(db));
+                        (null_only
+                            && (completed_bottom
+                                || !branch_result_is_postponed(
+                                    &self.bwsm.body,
+                                    &self.postponed_branch_results,
+                                    *lhs,
+                                )))
+                        .then_some(*lhs)
+                    })
+                    .collect(),
+            )
+        } else {
+            SparseSet::default()
+        };
         let dead_normal_exits = if kotlin {
-            let ty_of = |expr: ExprId<'db>| {
-                expr_types
-                    .get(expr.into_raw().into_u32() as usize)
-                    .copied()
-                    .flatten()
-            };
             SparseSet::from_keys(
                 self.bwsm
                     .body
@@ -2739,6 +2770,7 @@ impl<'db> InferenceContext<'db> {
             when_coverage: SparseMap::empty(),
             java_exhaustive_switches: SparseSet::empty(),
             dead_normal_exits,
+            null_only_elvis_operands,
             nonlocal_loop_jumps,
             record_component_types: SparseMap::from_entries(
                 self.record_component_types
@@ -3587,6 +3619,25 @@ fn branch_result_expressions<'db>(body: &vlie_hir::Body<'db>) -> FxHashSet<ExprI
         }
     }
     results
+}
+
+/// A transparent wrapper carries the completion state of its result.
+pub(crate) fn branch_result_is_postponed<'db>(
+    body: &vlie_hir::Body<'db>,
+    postponed: &FxHashSet<ExprId<'db>>,
+    mut expr: ExprId<'db>,
+) -> bool {
+    use vlie_hir::Expr;
+    loop {
+        match body.exprs[expr] {
+            Expr::Block {
+                tail: Some(inner), ..
+            }
+            | Expr::Annotated { expr: inner, .. }
+            | Expr::Opaque { expr: inner, .. } => expr = inner,
+            _ => return postponed.contains(&expr),
+        }
+    }
 }
 
 /// A class file's type variable `name` as a type parameter of `class` or of a
