@@ -181,7 +181,8 @@ silently overwritten.
 - tests: [tests/it/unsaved_buffers.rs,
   tests/it/unsaved_buffers/transactions.rs,
   tests/it/unsaved_buffers/transactions/snapshots.rs,
-  crates/vlie-workspace/tests/write.rs]
+  crates/vlie-workspace/tests/write.rs,
+  crates/vlied/src/daemon/editors.rs]
 
 Applying edits from the CLI or MCP MUST NOT overwrite a file that a
 running Vlie language server reports as having unsaved changes in an

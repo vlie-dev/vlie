@@ -388,15 +388,18 @@ path and its parent directory before atomic replacement. For LSP the
 daemon assembles complete `Content-Length` frames even when an IPC chunk
 ends inside a header or body. Headers hold up to 8 KiB excluding the
 delimiter, and message bodies hold up to 64 MiB. The same limits apply
-when the delimiter spans IPC chunks. It maps file URIs in both message
-values and object keys, including workspace edit maps, and recomputes
-the frame length. Legacy initialization `rootPath` is mapped. The scoped
-transport uses the connection to monitor the client and clears
-`initialize.processId`, because a container's process ID belongs to its
-own process namespace. A malformed or unauthorized path terminates the
-confined LSP session with an error. Virtual `vlie-lib:` URIs retain
-their library document identity. A confined client without
-`workspace.textDocumentContent` receives no library cache location.
+when the delimiter spans IPC chunks. The framing cursor scans each
+header delimiter candidate once, retains the decoded length until its
+body is complete, and compacts the unread suffix once per input chunk.
+It maps file URIs in both message values and object keys, including
+workspace edit maps, and recomputes the frame length. Legacy
+initialization `rootPath` is mapped. The scoped transport uses the
+connection to monitor the client and clears `initialize.processId`,
+because a container's process ID belongs to its own process namespace. A
+malformed or unauthorized path terminates the confined LSP session with
+an error. Virtual `vlie-lib:` URIs retain their library document
+identity. A confined client without `workspace.textDocumentContent`
+receives no library cache location.
 
 ## Idle exit
 
@@ -588,16 +591,24 @@ after disk updates.
 `RootWatcher` watches each active root's parent directory
 non-recursively via `NativeWatcher::watch_file` with parent reference
 counting and receiver-thread filtering (so the notify callback never
-takes locks held by registration), backed by non-blocking existence
-checks during periodic reclaim and inspection. When a worktree's root
-directory disappears (for example after `git worktree remove`), the
-daemon acquires the session via `try_lock` (deferring teardown to a
-later pass while a call still holds the session lock), removes its slot
-when no editor is attached, releases the session and sibling snapshot,
-prunes zero-reference entries from the interner partition, purges free
-allocator pages, and unwatches the removed root. Slot removal precedes
-session reclamation so inspection cannot list a reclaimed worktree as
-busy.
+takes locks held by registration), backed by existence checks during
+periodic reclaim and inspection. Those checks use a snapshot of the
+retained slots and release the registry lock before filesystem access.
+Teardown checks that the observed slot still owns its registry entry, so
+an observation about an earlier slot leaves a replacement intact. When a
+worktree's root directory disappears (for example after
+`git worktree remove`), the daemon acquires the session via `try_lock`
+(deferring teardown to a later pass while a call still holds the session
+lock), removes its slot when no editor is attached, releases the session
+and sibling snapshot, prunes zero-reference entries from the interner
+partition, purges free allocator pages, and unwatches the removed root.
+Slot removal precedes session reclamation so inspection cannot list a
+reclaimed worktree as busy.
+
+Attaching editor folders resolves each missing root's repository group
+once outside the registry lock, including roots retired during group
+resolution. The registry stays locked from slot selection through
+publication of editor associations.
 
 The call takes the root's asynchronous admission lock before taking a
 batch permit and handing work to the daemon's shared analysis scheduler.
@@ -806,8 +817,10 @@ the daemon may send it. The reply lists each of those paths that a
 connection's buffer holds with text that differs from disk, with a
 description of the session: the editor's `clientInfo` name, its process
 ID, and its folders. The daemon asks every session it serves, with or
-without folders. A connection's buffers go when it closes, so a lost
-language server leaves nothing behind.
+without folders. Endpoints attached to the same in-process workspace
+writer share one overlay lookup in registration order. A connection's
+buffers go when it closes, so a lost language server leaves nothing
+behind.
 
 A language server that runs in a worker holds its own buffers. Before it
 reads the editor's first message, it opens a connection to its daemon
