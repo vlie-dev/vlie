@@ -312,11 +312,12 @@ extension called on an incompatible receiver type (`K06011`) (REQ-8498).
   by bare name supplies its own type even beside a same-named method, so
   subsequent member accesses resolve on that property type. Java record
   accessors and methods exposed as mapped Kotlin properties supply their
-  value types. An inferred getter in a companion object, including one
-  returning a `lateinit` property reference's `isInitialized`, resolves
-  by bare name in the enclosing class (REQ-8495). Ordinary member,
-  local, and captured functions do not hide values, classifiers, or
-  package qualifiers (REQ-9716).
+  value types. The `isInitialized` extension on a `lateinit` property
+  reference supplies `Boolean`, directly or through an inferred getter
+  (SPC-0560). Consequently, conditions and the `!` operator on its
+  result resolve, including through bare reads of a companion getter
+  (REQ-8495). Ordinary member, local, and captured functions do not hide
+  values, classifiers, or package qualifiers (REQ-9716).
 - Property or field (`infer_field_access`): `recv.member` is absent from
   the effective receiver type and its resolved supertypes, including
   each component of a smart-cast intersection (`SPC-0560`), after
@@ -515,20 +516,23 @@ extension called on an incompatible receiver type (`K06011`) (REQ-8498).
   declaration even when the reference function types have identical
   parameters (`SPC-0560`). A generic Java `BiFunction` parameter with
   lower-bounded inputs can select the applicable `List<String>::plus`
-  overload when its input types are lists (REQ-5858). Incomparable
-  receivers remain ambiguous even when only one of the declarations is
-  generic. For ordinary calls, if no unique winner emerges, selection
-  tries non-generic declarations and then the SAM conversion preference
-  and declared parameter types (SPC-0550). Between mutually specific
-  signatures, non-generic declarations take precedence over generic
-  declarations, followed by fixed arity over variable arity and fewer
-  omitted defaults. Generic signatures compare through the constraint
-  solver with the full declared upper bounds of source and class-file
-  type parameters (SPC-0550, SPC-0580). Distinct source overloads whose
-  argument mapping yields the same formal types still compete.
-  Class-file generic overloads retain recursive bounds with their type
-  arguments (SPC-0580); calls such as `EnumSet.copyOf(EnumSet<Choice>)`
-  and compiled overloads taking a list or a collection of recursively
+  overload when its input types are lists, including when the call is an
+  argument to an inherited overloaded setter accepting a
+  wildcard-bounded generic value or appears inside a generic Java SAM
+  callback (REQ-5858). Incomparable receivers remain ambiguous even when
+  only one of the declarations is generic. For ordinary calls, if no
+  unique winner emerges, selection tries non-generic declarations and
+  then the SAM conversion preference and declared parameter types
+  (SPC-0550). Between mutually specific signatures, non-generic
+  declarations take precedence over generic declarations, followed by
+  fixed arity over variable arity and fewer omitted defaults. Generic
+  signatures compare through the constraint solver with the full
+  declared upper bounds of source and class-file type parameters
+  (SPC-0550, SPC-0580). Distinct source overloads whose argument mapping
+  yields the same formal types still compete. Class-file generic
+  overloads retain recursive bounds with their type arguments
+  (SPC-0580); calls such as `EnumSet.copyOf(EnumSet<Choice>)` and
+  compiled overloads taking a list or a collection of recursively
   bounded elements select the narrower formal type. Extension candidates
   on a type-parameter, intersection, captured, aliased, or flexible
   receiver are filtered against all reachable upper-bound classes
@@ -996,7 +1000,7 @@ recovery path, or language gate that the fixture checks (`REQ-3435`).
 | `K06004` | `classpath-mapped-function-is-no-property`                   | `binary`    | Classpath mapped function is no property reads a declaration from the class path.                                                     |
 | `K06004` | `classpath-method-with-parameters-is-no-property`            | `binary`    | Classpath method with parameters is no property reads a declaration from the class path.                                              |
 | `K06004` | `constructor-property-ref`                                   | `near-miss` | The constructor property ref lookup resolves in its applicable lexical or receiver scope.                                             |
-| `K06004` | `companion-lateinit-getter`                                  | `near-miss` | Bare reads in the enclosing class reach an inferred companion getter that tests a property reference's initialization.                |
+| `K06004` | `lateinit-is-initialized-boolean-type`                       | `near-miss` | The `isInitialized` extension has type `Boolean` on a property reference and through an inferred companion getter.                    |
 | `K06004` | `context-param-ref`                                          | `near-miss` | The context param ref lookup resolves in its applicable lexical or receiver scope.                                                    |
 | `K06004` | `dsl-marker-hides-outer-receiver`                            | `fires`     | The dsl marker hides outer receiver lookup has no binding in the applicable value or receiver scope.                                  |
 | `K06004` | `dsl-marker-in-nested-literals`                              | `fires`     | The dsl marker in nested literals lookup has no binding in the applicable value or receiver scope.                                    |
@@ -1183,7 +1187,7 @@ recovery path, or language gate that the fixture checks (`REQ-3435`).
 | `K06008` | `function-over-sam`                                          | `near-miss` | The function over sam call selects a unique best candidate.                                                                           |
 | `K06008` | `function-typed-overload-is-more-specific`                   | `near-miss` | The function typed overload is more specific call selects a unique best candidate.                                                    |
 | `K06008` | `generic-companion-call-overloaded-reference`                | `near-miss` | Overloaded callable references in generic callbacks select by their rigid enclosing type parameters.                                  |
-| `K06008` | `generic-java-sam-list-plus-reference`                       | `binary`    | A generic class-file `BiFunction` signature guides selection of `List<String>::plus` with list receiver and argument types.           |
+| `K06008` | `generic-java-sam-list-plus-reference`                       | `binary`    | A class-file `BiFunction` selects `List<String>::plus` in direct returns, overloaded setters, and generic SAM callbacks.              |
 | `K06008` | `implicit-receiver-extension-order`                          | `near-miss` | The implicit receiver extension order call selects a unique best candidate.                                                           |
 | `K06008` | `java-property-among-accessor-overloads`                     | `near-miss` | The java property among accessor overloads call selects a unique best candidate.                                                      |
 | `K06008` | `java-enum-entries-read-only-compound-assign`                | `near-miss` | `entries` of a Java enum can't be written, so `*=` on it only calls `timesAssign`.                                                    |
