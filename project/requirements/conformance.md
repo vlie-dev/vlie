@@ -1,7 +1,7 @@
 ---
 artifact: requirements
 topic: conformance
-revised: 2026-12-29
+revised: 2026-12-30
 ---
 
 # Conformance requirements
@@ -2358,10 +2358,11 @@ although the build compiles it.
 
 - class: functional
 - status: approved
-- revised: 2026-12-29
+- revised: 2026-12-30
 - verification: behavioural
 - tests: [crates/vlie-project/src/sync/config.rs,
   crates/vlie-project/src/sync/gradle.rs,
+  crates/vlie-project/src/sync/gradle/failure_tests.rs,
   crates/vlie-project/src/sync/gradle/kmp_export_tests.rs,
   crates/vlie-project/src/sync/gradle/output_tests.rs,
   crates/vlie-project/src/sync/maven/lifecycle_tests.rs,
@@ -2387,6 +2388,14 @@ remain binary classpath entries. Android Kotlin compilations MUST read
 the compiler-selected artifact variant, preserve resolved artifacts and
 their coordinates when other entries fail, and read the compile
 configuration if the compiler libraries are empty.
+
+Gradle sync MUST schedule direct non-compile producers of task-backed
+Kotlin libraries before model extraction in the same Gradle invocation,
+including providers nested in callable file collections. It MUST
+preserve the resolved entries and report producer failures while
+allowing independent producers and model extraction to proceed.
+Configuration and artifact-view build dependencies and compiler task
+prerequisites MUST remain outside classpath preparation.
 
 javac reads the first copy of a class the class path holds. guava's
 tests read `PublicSuffixPatterns` from the `guava` module, which the
