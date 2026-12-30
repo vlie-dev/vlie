@@ -34,7 +34,10 @@ use super::options::BuildTool;
 #[cfg(test)]
 use generation::{GenerationOutcome, GenerationState, apply_generation_outcome, run_generation};
 #[cfg(test)]
-use invocation::{build_warnings, missing_protoc_plugins, model_task_options, prefixed_lines};
+use invocation::{
+    build_warnings, configure_test_gradle_command, missing_protoc_plugins, model_task_options,
+    prefixed_lines,
+};
 #[cfg(test)]
 use jvm::{
     discover_java_installations, discover_java_installations_under, java_home_at_least,

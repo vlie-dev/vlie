@@ -163,6 +163,11 @@ description = "Run all tests: nextest, the doctests, the combined layer gold sui
 run = "cargo xtask maven-test-repository"
 description = "Download the Maven plugins the offline Maven sync tests of vlie-project build with"
 
+[tasks.gradle-test-store]
+usage = 'arg "<output>" help="Directory to populate with the prepared read-only Gradle store"'
+run = 'cargo xtask gradle-test-store "$usage_output"'
+description = "Prepare a read-only Gradle store of derived caches for vlie-project tests"
+
 [tasks.doc]
 run = "cargo doc --workspace --no-deps"
 env = { RUSTDOCFLAGS = "-D warnings" }

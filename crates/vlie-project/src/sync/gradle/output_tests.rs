@@ -514,15 +514,12 @@ fn scala_only_output_reaches_kotlin_compilation() {
     );
 
     let script = bundled_gradle_init_script().unwrap();
-    let output = Command::new(gradle)
+    let mut cmd = Command::new(gradle);
+    configure_test_gradle_command(&mut cmd, &root);
+    let output = cmd
         .current_dir(&root)
         .args(script.model_args(None))
-        .args([
-            "--offline",
-            "--no-daemon",
-            "--max-workers=1",
-            "-Dorg.gradle.jvmargs=-Xmx512m -XX:TieredStopAtLevel=1",
-        ])
+        .arg("--offline")
         .output()
         .unwrap();
     assert!(
@@ -1307,14 +1304,11 @@ rootProject.tasks.named('vlieProjectModel').configure {
 "#,
     );
     let script = bundled_gradle_init_script().unwrap();
-    let output = Command::new(gradle)
+    let mut cmd = Command::new(gradle);
+    configure_test_gradle_command(&mut cmd, &root);
+    let output = cmd
         .current_dir(&root)
         .args(script.model_args(None))
-        .args([
-            "--no-daemon",
-            "--max-workers=1",
-            "-Dorg.gradle.jvmargs=-Xmx512m -XX:TieredStopAtLevel=1",
-        ])
         .output()
         .unwrap();
     assert!(
@@ -1393,15 +1387,12 @@ extensions.add('kotlin', new Expando(kotlinPluginVersion: '2.0.21',
     write("src/main/kotlin/A.kt", "class A\n");
     write("src/test/kotlin/B.kt", "class B\n");
     let script = bundled_gradle_init_script().unwrap();
-    let output = Command::new(gradle)
+    let mut cmd = Command::new(gradle);
+    configure_test_gradle_command(&mut cmd, &root);
+    let output = cmd
         .current_dir(&root)
         .args(script.model_args(None))
-        .args([
-            "--offline",
-            "--no-daemon",
-            "--max-workers=1",
-            "-Dorg.gradle.jvmargs=-Xmx512m -XX:TieredStopAtLevel=1",
-        ])
+        .arg("--offline")
         .output()
         .unwrap();
     assert!(
