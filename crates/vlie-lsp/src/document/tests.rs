@@ -1252,3 +1252,253 @@ async fn large_document_keystrokes_preserve_folds() {
         }
     }
 }
+
+/// REQ-9883: typing inside a method or function body followed by a syntax
+/// request (`textDocument/foldingRange`) must stay on incremental lexing and
+/// body reparsing without purging the allocator or running full-file parses.
+#[tokio::test(flavor = "multi_thread")]
+async fn keystroke_syntax_answer_does_not_purge_or_reparse_whole_file() {
+    use std::fmt::Write as _;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::time::Duration;
+
+    use gen_lsp_types::{LspRequestMethod, MessageDirection, Request};
+    use serde_json::{Value, json};
+
+    const CHILD: &str = "VLIE_TEST_KEYSTROKE_WORK";
+    if std::env::var_os(CHILD).is_none() {
+        let output = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "document::tests::keystroke_syntax_answer_does_not_purge_or_reparse_whole_file",
+            ])
+            .env(CHILD, "1")
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "child failed:\nstdout:\n{}\nstderr:\n{}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
+        return;
+    }
+
+    static PURGES: AtomicUsize = AtomicUsize::new(0);
+    vlie_common::memory::set_purge(|| {
+        PURGES.fetch_add(1, Ordering::SeqCst);
+    });
+
+    enum Settled {}
+    impl Request for Settled {
+        type Params = Value;
+        type Result = bool;
+        const METHOD: LspRequestMethod<'static> = LspRequestMethod::Custom("test/keystrokeSettled");
+        const MESSAGE_DIRECTION: MessageDirection = MessageDirection::ClientToServer;
+    }
+
+    let parser_count = |name: &str| -> u64 {
+        vlie_parser::counters::snapshot()
+            .iter()
+            .filter(|c| c.name == name)
+            .map(|c| c.value)
+            .sum()
+    };
+
+    let mut wire = crate::guard::tests::Wire::serve(|router| {
+        router.request::<Settled, _>(|state, _| {
+            let idle = state.workspace.db.outstanding_snapshots() == 0
+                && !state.workspace.usages.is_running();
+            std::future::ready(Ok(idle))
+        });
+    });
+    wire.initialize_full(json!({"textDocument": {"diagnostic": {}}}))
+        .await;
+
+    let mut next_id = 10i64;
+    for (uri, language, lang_enum, header, statement, result) in [
+        (
+            "file:///keystroke/Work.java",
+            "java",
+            Language::Java,
+            "int f",
+            "        x += 1;\n",
+            "        return x;\n",
+        ),
+        (
+            "file:///keystroke/Work.kt",
+            "kotlin",
+            Language::Kotlin,
+            "fun f",
+            "        x += 1\n",
+            "        return x\n",
+        ),
+    ] {
+        let mut text = String::from("class Work {\n");
+        for n in 0..80 {
+            if lang_enum == Language::Java {
+                let _ = writeln!(text, "    {header}{n}() {{\n        int x = 0;");
+            } else {
+                let _ = writeln!(text, "    {header}{n}(): Int {{\n        var x = 0");
+            }
+            for _ in 0..10 {
+                text.push_str(statement);
+            }
+            text.push_str(result);
+            text.push_str("    }\n");
+        }
+        text.push_str("}\n");
+        let total_tokens =
+            vlie_parser::token_cache::TokenSnapshot::lex(lang_enum, Arc::from(text.as_str()))
+                .tokens()
+                .len() as u64;
+        // Pick a statement line strictly inside a method/function body near the middle.
+        let line = text
+            .lines()
+            .enumerate()
+            .skip(text.lines().count() / 2)
+            .find_map(|(idx, line)| line.starts_with("        x += 1").then_some(idx as u32))
+            .expect("body line");
+
+        wire.notify(
+            "textDocument/didOpen",
+            json!({
+                "textDocument": {
+                    "uri": uri,
+                    "languageId": language,
+                    "version": 1,
+                    "text": text,
+                }
+            }),
+        )
+        .await;
+
+        // Wait until open-time diagnostics and usage collection settle so only
+        // the keystrokes themselves are counted.
+        loop {
+            let id = next_id;
+            next_id += 1;
+            wire.send_request(
+                id,
+                "textDocument/diagnostic",
+                json!({"textDocument": {"uri": uri}}),
+            )
+            .await;
+            let answer = wire.response(id).await;
+            if answer.get("result").is_some() {
+                break;
+            }
+            assert_eq!(
+                answer["error"]["code"],
+                json!(crate::cancellation::SERVER_CANCELLED.0),
+                "{language}: {answer}"
+            );
+        }
+        tokio::time::timeout(Duration::from_secs(10), async {
+            loop {
+                let id = next_id;
+                next_id += 1;
+                wire.send_request(id, "test/keystrokeSettled", Value::Null)
+                    .await;
+                let answer = wire.response(id).await;
+                if answer["result"] == json!(true) {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+        })
+        .await
+        .expect("background work settled before keystrokes");
+
+        // Warm foldingRange once before measuring keystroke work.
+        let warm_id = next_id;
+        next_id += 1;
+        wire.send_request(
+            warm_id,
+            "textDocument/foldingRange",
+            json!({"textDocument": {"uri": uri}}),
+        )
+        .await;
+        let warm = wire.response(warm_id).await;
+        let baseline_folds = warm["result"]
+            .as_array()
+            .expect("warm folding ranges")
+            .len();
+        assert_eq!(baseline_folds, 81, "{language}");
+
+        let purges_before = PURGES.load(Ordering::SeqCst);
+        let files_lexed_before = parser_count("files_lexed");
+        let full_parses_before = parser_count("full_parses");
+        let diet_parses_before = parser_count("diet_parses");
+        let tokens_lexed_before = parser_count("tokens_lexed");
+
+        for key in 0..10i32 {
+            let insert = key % 2 == 0;
+            let change = if insert {
+                json!({
+                    "range": {
+                        "start": {"line": line, "character": 0},
+                        "end": {"line": line, "character": 0}
+                    },
+                    "text": " "
+                })
+            } else {
+                json!({
+                    "range": {
+                        "start": {"line": line, "character": 0},
+                        "end": {"line": line, "character": 1}
+                    },
+                    "text": ""
+                })
+            };
+            wire.notify(
+                "textDocument/didChange",
+                json!({
+                    "textDocument": {"uri": uri, "version": key + 2},
+                    "contentChanges": [change]
+                }),
+            )
+            .await;
+            let id = next_id;
+            next_id += 1;
+            wire.send_request(
+                id,
+                "textDocument/foldingRange",
+                json!({"textDocument": {"uri": uri}}),
+            )
+            .await;
+            let answer = wire.response(id).await;
+            let folds = answer["result"]
+                .as_array()
+                .unwrap_or_else(|| panic!("{language} key {key}: {answer}"));
+            assert_eq!(folds.len(), baseline_folds, "{language} key {key}");
+        }
+
+        let purges_delta = PURGES.load(Ordering::SeqCst) - purges_before;
+        let files_lexed_delta = parser_count("files_lexed") - files_lexed_before;
+        let full_parses_delta = parser_count("full_parses") - full_parses_before;
+        let diet_parses_delta = parser_count("diet_parses") - diet_parses_before;
+        let tokens_lexed_delta = parser_count("tokens_lexed") - tokens_lexed_before;
+
+        assert_eq!(
+            purges_delta, 0,
+            "{language}: interactive keystroke syntax requests must not purge the allocator"
+        );
+        assert_eq!(
+            files_lexed_delta, 0,
+            "{language}: body keystrokes must not run a full-file lex"
+        );
+        assert_eq!(
+            full_parses_delta, 0,
+            "{language}: body keystrokes must not fall back to a full parse"
+        );
+        assert_eq!(
+            diet_parses_delta, 0,
+            "{language}: body keystrokes must not fall back to a full diet parse"
+        );
+        assert!(
+            tokens_lexed_delta < total_tokens,
+            "{language}: 10 body keystrokes lexed {tokens_lexed_delta} tokens (file has {total_tokens})"
+        );
+    }
+}

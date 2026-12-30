@@ -162,9 +162,15 @@ impl Scheduler {
             // The scheduler reads none of that state again; the caller
             // receives the payload and owns recovery of any shared state.
             let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(work));
-            // Fixed workers retain their allocator heap between calls.
-            crate::memory::purge();
             drop(sender.send(result));
+            // Fixed workers retain their allocator heap between calls.
+            // Interactive requests skip per-call purges so syntax and typing
+            // answers do not pay for an allocator sweep; deferred idle-tick
+            // purges after periodic edit sweeps, idle sweeps and flushes, and
+            // daemon reclamation purge worker heaps instead.
+            if lane != Lane::Interactive {
+                crate::memory::purge();
+            }
         }));
         receiver
     }

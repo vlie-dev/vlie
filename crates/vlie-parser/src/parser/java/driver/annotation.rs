@@ -22,7 +22,9 @@ pub(super) enum AnnTask {
     ElementsLoop,
     /// Parse `key = value` as `ANNOTATION_ELEM`.
     Elem,
-    /// Finish `ANNOTATION_ELEM`.
+    /// Finish `ANNOTATION_ELEM`. `bare_name_start` records the token position
+    /// of an initial bare identifier to distinguish a missing `=` from
+    /// trailing tokens after an expression.
     FinishElem {
         m: Marker,
         bare_name_start: Option<usize>,
@@ -66,9 +68,9 @@ impl JavaDriver<'_, '_> {
             AnnTask::FinishElem { m, bare_name_start } => {
                 m.complete(self.p, SyntaxKind::ANNOTATION_ELEM);
                 if bare_name_start.is_some_and(|start| self.p.current_pos() == start + 1)
-                    && !self.p.at(SyntaxKind::COMMA)
-                    && !self.p.at(SyntaxKind::R_PAREN)
-                    && !self.p.at_end()
+                    && (self.p.at(SyntaxKind::AT)
+                        || self.p.at(SyntaxKind::L_BRACE)
+                        || is_annotation_value_start(self.p))
                 {
                     let rest = self.p.start();
                     self.p.missing_token_diagnostic(DiagnosticKind::JExpectedEq);

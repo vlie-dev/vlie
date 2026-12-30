@@ -34,6 +34,7 @@ use clap::Args;
 use serde_json::{Value, json};
 
 use super::budgets::Budget;
+use super::keystroke::keystroke_line;
 use super::probe;
 use super::record::{Conditions, Figure, ProjectRecord, Record, Unit};
 use crate::facts;
@@ -463,10 +464,10 @@ fn session(
         &sites.private,
         short_target,
     )?;
+    let keystrokes = keystrokes(&mut client, &uri, &text)?;
     if let Some(secondary_uri) = short_uri {
         client.close(&secondary_uri)?;
     }
-    let keystrokes = keystrokes(&mut client, &uri, &text)?;
     let tokens = match tokens_file {
         Some(file) => tokens::sample(&mut client, file, &uri, positions)?,
         None => Vec::new(),
@@ -560,11 +561,21 @@ fn readiness(client: &mut Client, uri: &str, timeout: Duration) -> Result<Respon
     }
 }
 
-/// Ten keystrokes in the middle of the file, each a space typed at a
-/// line's start and then deleted, every one timed from `didChange` to the
-/// folding ranges, which need the reparsed tree (ADR-0431, REQ-9883).
+/// Ten keystrokes inside the method or function body nearest the middle of the
+/// file, each a space typed at a line's start and then deleted, every one timed
+/// from `didChange` to the folding ranges, which need the reparsed tree
+/// (REQ-9883). Warms the document's syntax tree once before timing so keystroke
+/// 0 measures incremental reparsing rather than an LRU-evicted full parse.
 fn keystrokes(client: &mut Client, uri: &str, text: &str) -> Result<Vec<f64>> {
-    let line = text.lines().count() / 2;
+    let warm = client.request(
+        "textDocument/foldingRange",
+        json!({"textDocument": {"uri": uri}}),
+        REQUEST_TIMEOUT,
+    )?;
+    if warm.result.is_err() {
+        bail!("keystroke warmup syntax request failed");
+    }
+    let line = keystroke_line(uri, text);
     let mut times = Vec::new();
     for keystroke in 0..10 {
         let at = json!({"line": line, "character": 0});
