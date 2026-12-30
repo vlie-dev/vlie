@@ -418,6 +418,7 @@ whichever worker ran the project.
 - revised: 2026-12-29
 - verification: behavioural
 - tests: [crates/vlie-def/src/decl_queries.rs,
+  crates/vlie-project/src/sync/gradle/output_tests.rs,
   crates/vlie-workspace/src/bootstrap.rs,
   crates/vlie-workspace/src/bootstrap/model_tests.rs,
   crates/vlie-workspace/tests/kotlin_compilations.rs,
