@@ -629,12 +629,14 @@ Vlie against OpenJDK's `test/langtools/tools/javac/diags/examples` tree:
   manual dispatch across `javac` (`--javac-examples`), `kotlin`
   (`--kotlin-testdata --suite kotlin`), and `mixed`
   (`--kotlin-testdata --suite mixed`) suites and uploads the logs and
-  JSON reports as workflow artifacts. `--shard K/N` makes a
-  `--kotlin-testdata` run take every `N`th matching test, starting with
-  the `K`th, in file-name order; CI runs `kotlin` in 8 shards and
-  `mixed` in 2 on separate runners, because one `kotlinc` run per test
-  doesn't fit a job's time limit, and uploads one artifact per shard
-  (`oracle-<suite>-<K>-of-<N>`). A `subpath` dispatch runs one shard.
+  JSON reports as workflow artifacts. Its jobs build the oracle and
+  install tools without reading or writing Actions caches. `--shard K/N`
+  makes a `--kotlin-testdata` run take every `N`th matching test,
+  starting with the `K`th, in file-name order; CI runs `kotlin` in 8
+  shards and `mixed` in 2 on separate runners, because one `kotlinc` run
+  per test doesn't fit a job's time limit, and uploads one artifact per
+  shard (`oracle-<suite>-<K>-of-<N>`). A `subpath` dispatch runs one
+  shard.
 
 ## Failure paths
 

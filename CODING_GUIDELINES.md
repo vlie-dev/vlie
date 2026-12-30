@@ -610,6 +610,57 @@ crates.io. Vlie publishes none, so these rules don't apply here:
 - A second snapshot or test-case library such as `insta` or `rstest`,
   because gold fixtures and `expect_test` already cover what they do.
 
+## CI caches
+
+The repository's GitHub Actions caches share a 10 GB budget, including
+old revisions. Keep their combined size below that limit. Inspect the
+repository cache inventory when adding a cache or changing its key. A
+missing or stale entry only costs build or download time. Test results
+are never cached.
+
+| Cache                                       | Readers                                                               | Writers                                             |
+| ------------------------------------------- | --------------------------------------------------------------------- | --------------------------------------------------- |
+| `debug-sccache-v1` (2 GiB local disk limit) | Debug binaries, including test archives                               | Main pushes, manual main CI and nightly main builds |
+| Rust dependency outputs                     | Clippy, API docs, EditorConfig, MSRV, Zed and Linux editor end-to-end | Main runs of those jobs                             |
+| Kotlin libraries                            | Test environment preparation                                          | Main test environment preparation                   |
+| Maven repository                            | Crate tests with Maven                                                | Main crate tests with Maven                         |
+| Bazel repository and Android disk cache     | Bazel sync and Android fixture tests                                  | Main Android fixture preparation                    |
+| HikariCP project and Maven repository       | Parallel determinism                                                  | Main parallel determinism                           |
+| Linux editor Maven repository               | VS Code and Neovim end-to-end                                         | Main Linux editor end-to-end                        |
+| npm downloads                               | VS Code and Vim checks and Vim plugin tests                           | Main runs of those jobs                             |
+
+Debug binaries first looks for an exact build artifact with the same
+commit, source tree, ref, toolchain, runner image, build flags and build
+mode. The artifact contains staged binaries, the test listing and every
+crate's compressed test archive. It expires after one day and uses
+workflow artifact storage, outside the 10 GB Actions cache quota. A run
+can reuse its own ref's build artifacts after checking workflow-run
+provenance. Pull requests cannot supply artifacts to main. An exact hit
+skips Cargo compilation and reports zero workspace crate compilations.
+Each run selects its own jobs and publishes the selected archives for
+its tests, which always run anew.
+
+On an exact miss, Debug binaries restores one compiler archive keyed by
+toolchain and commit, falling back to the newest archive for that
+toolchain. A single sccache wrapper uses non-incremental compilation and
+caches library and supported proc-macro invocations. Unit-test
+harnesses, integration tests, binaries and build scripts compile in full
+when Cargo needs them. The summary reports workspace target build
+requests, executable and test-harness compilations, and sccache hits,
+misses and non-cacheable calls. Main pushes that reuse a successful
+merge group build warm both layers without repeating tests. Older
+compiler archives are retired after the new main archive exists. The
+retirement job reports total compressed repository cache bytes against
+the shared budget.
+
+Pull requests and merge groups restore the shared caches. Only main
+writes them. Nightly-only jobs, non-Linux editor end-to-end jobs and
+release workflows neither read nor write Actions caches. Mise steps
+install their pinned tools without the implicit Actions cache. Fuzzing
+starts from checkout seeds and uploads findings and minimized corpora as
+run artifacts. The nightly run can refresh caches used by daytime jobs.
+No benchmark runs in the pull request or merge queue gate.
+
 ## Verification
 
 The gate table in `AGENTS.md` lists the verbs, and they run in two

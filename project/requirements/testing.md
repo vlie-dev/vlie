@@ -1069,7 +1069,7 @@ written for that path.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-30
 - verification: behavioural
 - tests: [crates/vlie-testsuite/tests/it/main.rs,
   crates/vlie-xtask/src/verify/archives.rs,
@@ -1077,7 +1077,9 @@ written for that path.
 
 CI MUST run the workspace `nextest` suite and the diagnostics gold suite
 to completion on GitHub-hosted runners in separate jobs, with each job
-reporting its own independent verdict.
+reporting its own independent verdict. The build may reuse compiler
+outputs, but every selected test MUST execute against the build of the
+run's commit, independently of any cache hit.
 
 `nextest`'s default filter excludes the gold test binary and stops at
 its first failure, so running the gold suite sequentially after

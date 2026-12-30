@@ -1097,9 +1097,10 @@ groups of 2,048 files and sweeps transient syntax trees between groups.
 ### Nightly LSP budget gate
 
 `.github/workflows/lsp-budgets.yml` runs nightly and on manual dispatch.
-Two independent jobs on the fixed `ubuntu-24.04` runner class prepare
-the pinned Java `hikaricp` and Kotlin `kittinunf-result` corpus projects
-and measure the release binary with
+Its jobs build the tools without restoring or saving Actions caches. Two
+independent jobs on the fixed `ubuntu-24.04` runner class prepare the
+pinned Java `hikaricp` and Kotlin `kittinunf-result` corpus projects and
+measure the release binary with
 `bench lsp --project <name> --runs 1 --gate`. Each job checks the
 thresholds in `crates/vlie-bench/src/bench/budgets.rs` against the
 measured p95, including cold full and cached delta semantic-token
