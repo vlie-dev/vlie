@@ -3,5 +3,5 @@
 
 plugins { id 'java' }
 repositories { mavenLocal() }
-dependencies { implementation 'org.apache.commons:commons-lang3:3.17.0' }
+dependencies { implementation 'org.apache.commons:commons-lang3:3.18.0' }
 java { sourceCompatibility = JavaVersion.VERSION_21; targetCompatibility = JavaVersion.VERSION_21 }
