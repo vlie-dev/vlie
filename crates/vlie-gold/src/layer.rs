@@ -499,10 +499,7 @@ pub fn assert_sidecar(path: &Path, actual: &str) {
 /// Run `check_gold` (`expect_test`'s sidecar comparison) and combine any
 /// unwind with `problems` reported by the fixture's own checks, as
 /// [`finish_check`] does.
-pub fn finish_gold_check(
-    problems: Vec<String>,
-    check_gold: impl FnOnce(),
-) -> Result<(), Failed> {
+pub fn finish_gold_check(problems: Vec<String>, check_gold: impl FnOnce()) -> Result<(), Failed> {
     finish_check(problems, || {
         check_gold();
         Ok(())

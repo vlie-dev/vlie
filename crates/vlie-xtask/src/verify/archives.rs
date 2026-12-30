@@ -56,7 +56,11 @@ pub(super) fn write(
             .stdout(Stdio::null())
             .status()
             .context("running `cargo nextest archive`")?;
-        ensure!(status.success(), "archiving the tests of {} failed", job.krate);
+        ensure!(
+            status.success(),
+            "archiving the tests of {} failed",
+            job.krate
+        );
         held.insert(job.krate.clone(), held_binaries(&file)?);
     }
     check(list, jobs, &held)
@@ -163,7 +167,10 @@ mod tests {
         let mut held = filtered(&list, &jobs);
         assert_eq!(held.keys().collect::<Vec<_>>(), ["vlie-cfg", "vlie-config"]);
         check(&list, &jobs, &held).expect("complete archives");
-        held.insert("vlie-ipc".to_owned(), BTreeSet::from(["vlie-ipc".to_owned()]));
+        held.insert(
+            "vlie-ipc".to_owned(),
+            BTreeSet::from(["vlie-ipc".to_owned()]),
+        );
         assert!(check(&list, &jobs, &held).is_err());
     }
 
@@ -178,7 +185,10 @@ mod tests {
         assert!(check(&list, &jobs, &missing).is_err());
         let mut repeated = whole.clone();
         let other = repeated["vlie-config"].first().expect("a binary").clone();
-        repeated.get_mut("vlie-cfg").expect("an archive").insert(other);
+        repeated
+            .get_mut("vlie-cfg")
+            .expect("an archive")
+            .insert(other);
         assert!(check(&list, &jobs, &repeated).is_err());
         let mut absent = whole;
         absent.remove("vlie-cfg");

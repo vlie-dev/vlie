@@ -136,11 +136,7 @@ fn check_function<'db>(
             if let Some(e) = judged(stmt)
                 && !dead.contains(&e)
             {
-                out.push(place.describe(
-                    &bwsm,
-                    e,
-                    "unreachable by 14.22, live in the graph",
-                ));
+                out.push(place.describe(&bwsm, e, "unreachable by 14.22, live in the graph"));
             }
         }
     }

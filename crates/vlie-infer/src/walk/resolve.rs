@@ -493,17 +493,14 @@ pub(super) fn infer_path<'db>(
                     && !report_bare_name_inaccessible(ctx, scope, name, expr_id)
                 {
                     let range = ctx.expr_diagnostic_range(expr_id);
-                    let report = if denotes_several_classifiers(
-                        ctx,
-                        name,
-                        ctx.expr_position(expr_id),
-                    ) {
-                        ctx.fim().ambiguous_classifier(name, range)
-                    } else {
-                        unresolved_read(ctx, expr_id, scope, name).map(|kind| {
-                            vlie_common::Diagnostic::with_args(kind, range, [name.clone()])
-                        })
-                    };
+                    let report =
+                        if denotes_several_classifiers(ctx, name, ctx.expr_position(expr_id)) {
+                            ctx.fim().ambiguous_classifier(name, range)
+                        } else {
+                            unresolved_read(ctx, expr_id, scope, name).map(|kind| {
+                                vlie_common::Diagnostic::with_args(kind, range, [name.clone()])
+                            })
+                        };
                     ctx.in_progress.diagnostics.extend(report);
                 }
             }

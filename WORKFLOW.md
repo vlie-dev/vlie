@@ -67,9 +67,9 @@ workflow per area: `policies.yml`, `code-checks.yml`,
 `build-and-test.yml`, `grammars.yml`, `editors.yml`, and `guide.yml`.
 `binaries.yml` builds `vlie`, `vlied`, and the tests once for the whole
 run, and the other jobs download what they run: a crate's test job gets
-the archive of its crate. CodeQL code scanning is off: its
-analyses held the runners the merge queue needs. Use `workflow_dispatch`
-of `ci.yml` for a full main verification run before tagging.
+the archive of its crate. CodeQL code scanning is off: its analyses held
+the runners the merge queue needs. Use `workflow_dispatch` of `ci.yml`
+for a full main verification run before tagging.
 
 The merge queue merges up to eight pull requests as one batch. Each
 entry holds the changes ahead of it, so a new entry cancels the run of

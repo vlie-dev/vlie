@@ -80,7 +80,7 @@ J05004 DuplicateLabel, as JLS section 14.7 allows.
 
 - class: functional
 - status: approved
-- revised: 2026-12-27
+- revised: 2026-12-30
 - verification: behavioural
 - tests:
   [tests/diagnostics/java/05-redeclaration-and-conflicts/VariableAlreadyDefined.java,
@@ -89,7 +89,8 @@ J05004 DuplicateLabel, as JLS section 14.7 allows.
   tests/diagnostics/java/05-redeclaration-and-conflicts/VariableAlreadyDefined_completing_exhaustive_switch_negative.java,
   tests/diagnostics/java/05-redeclaration-and-conflicts/VariableAlreadyDefined_exhaustive_else_switch_introduces_nothing.java,
   tests/diagnostics/java/05-redeclaration-and-conflicts/VariableAlreadyDefined_exhaustive_switch_before_unreachable_break.java,
-  tests/diagnostics/java/05-redeclaration-and-conflicts/VariableAlreadyDefined_local_redeclares_pattern_after_exhaustive_switch.java]
+  tests/diagnostics/java/05-redeclaration-and-conflicts/VariableAlreadyDefined_local_redeclares_pattern_after_exhaustive_switch.java,
+  tests/diagnostics/java/05-redeclaration-and-conflicts/FieldAlreadyDefined_without_a_platform_library.java]
 
 A local variable, parameter, exception parameter or lambda parameter
 declared while a local variable or parameter of its name is in scope
@@ -101,12 +102,13 @@ second declaration a compile-time error, and javac 25 rejects it with
 
 - class: functional
 - status: approved
-- revised: 2026-11-13
+- revised: 2026-12-30
 - verification: behavioural
 - tests:
   [tests/diagnostics/java/05-redeclaration-and-conflicts/FieldAlreadyDefined.java,
   tests/diagnostics/java/05-redeclaration-and-conflicts/FieldAlreadyDefined_enum_constant.java,
-  tests/diagnostics/java/05-redeclaration-and-conflicts/FieldAlreadyDefined_enum_fields.java]
+  tests/diagnostics/java/05-redeclaration-and-conflicts/FieldAlreadyDefined_enum_fields.java,
+  tests/diagnostics/java/05-redeclaration-and-conflicts/FieldAlreadyDefined_without_a_platform_library.java]
 
 A second field of one name in one class body MUST report J05006
 FieldAlreadyDefined, because JLS 8.3 forbids two fields of one name in a
@@ -117,12 +119,13 @@ class, and javac 25 rejects the second with
 
 - class: functional
 - status: approved
-- revised: 2026-11-13
+- revised: 2026-12-30
 - verification: behavioural
 - tests:
   [tests/diagnostics/java/05-redeclaration-and-conflicts/MethodAlreadyDefined.java,
   tests/diagnostics/java/05-redeclaration-and-conflicts/MethodAlreadyDefined_duplicate_constructor.java,
-  tests/diagnostics/java/05-redeclaration-and-conflicts/MethodAlreadyDefined_enum_implicit_methods.java]
+  tests/diagnostics/java/05-redeclaration-and-conflicts/MethodAlreadyDefined_enum_implicit_methods.java,
+  tests/diagnostics/java/05-redeclaration-and-conflicts/FieldAlreadyDefined_without_a_platform_library.java]
 
 A method or constructor declared in one body with the same name and
 signature as an earlier one MUST report J05007 MethodAlreadyDefined,

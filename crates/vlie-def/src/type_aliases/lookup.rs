@@ -392,8 +392,7 @@ fn lookup_qualified<'db>(
             |candidates| {
                 let mut hits: SmallVec<[QualifiedLookup<'db>; 1]> = SmallVec::new();
                 for &candidate in candidates {
-                    if let Some(hit) =
-                        member_path(db, view, site, candidate, rest, name.as_str())
+                    if let Some(hit) = member_path(db, view, site, candidate, rest, name.as_str())
                         && hits.iter().all(|known| known.lookup != hit.lookup)
                     {
                         hits.push(hit);
@@ -667,9 +666,9 @@ fn star_import_candidates<'db>(
 fn renames(imports: &[ImportItem], owner: &str, name: &str) -> bool {
     imports.iter().any(|import| {
         matches!(import, ImportItem::Named { path, alias: Some(_) }
-            if path.split_last().is_some_and(|(declared, prefix)| {
-                declared.as_str() == name && dotted(prefix) == owner
-            }))
+        if path.split_last().is_some_and(|(declared, prefix)| {
+            declared.as_str() == name && dotted(prefix) == owner
+        }))
     })
 }
 
@@ -851,9 +850,14 @@ fn resolve_imported_classifier<'db>(
     declared: &str,
     include_inaccessible: bool,
 ) -> ClassifierLookup<'db> {
-    if let Some(found) =
-        package_classifier(db, view, from, &dotted(prefix), declared, include_inaccessible)
-    {
+    if let Some(found) = package_classifier(
+        db,
+        view,
+        from,
+        &dotted(prefix),
+        declared,
+        include_inaccessible,
+    ) {
         return found;
     }
     let site = AccessSite {

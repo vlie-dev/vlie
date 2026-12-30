@@ -152,10 +152,10 @@ indexes while each fixture keeps its own database. The trial of a
 `.java` fixture under `tests/diagnostics/java/` in the `diagnostics`
 binary also checks that the Java reachability walk and the control-flow
 graph agree (SPC-0620), on the database that holds the fixture's
-analysis. Always spell gold commands with `--workspace` so every
-target shares the unified workspace feature set without compiling a
-second dependency tree. Use `VLIE_GOLD_EDITS=full|sample|stated|none`
-(default `full`) to scope `edit::` trials during local iteration.
+analysis. Always spell gold commands with `--workspace` so every target
+shares the unified workspace feature set without compiling a second
+dependency tree. Use `VLIE_GOLD_EDITS=full|sample|stated|none` (default
+`full`) to scope `edit::` trials during local iteration.
 
 `cargo xtask verify --fast`, like the CI of a pull request, runs a part
 of the diagnostics and pipeline trials and names it in the file

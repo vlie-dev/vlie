@@ -15,12 +15,11 @@ use crate::gold_trials::{Check, EditMode, GoldTrial, gold_trials};
 
 /// Every Java fixture of the diagnostics tree, by its trial name.
 fn java_fixtures() -> Vec<String> {
-    let mut names: Vec<String> =
-        collect_fixtures(&workspace_root().join("tests/diagnostics/java"))
-            .iter()
-            .filter(|fixture| fixture.extension().is_some_and(|e| e == "java"))
-            .map(|fixture| trial_name(fixture))
-            .collect();
+    let mut names: Vec<String> = collect_fixtures(&workspace_root().join("tests/diagnostics/java"))
+        .iter()
+        .filter(|fixture| fixture.extension().is_some_and(|e| e == "java"))
+        .map(|fixture| trial_name(fixture))
+        .collect();
     names.sort();
     assert!(!names.is_empty(), "no Java gold fixtures found");
     names
@@ -87,8 +86,5 @@ fn a_malformed_fixture_header_leaves_nothing_to_check() {
     )
     .err()
     .expect("a malformed header must fail the fixture instead of passing it");
-    assert!(
-        error.to_string().contains("unknown-header-key"),
-        "{error}"
-    );
+    assert!(error.to_string().contains("unknown-header-key"), "{error}");
 }

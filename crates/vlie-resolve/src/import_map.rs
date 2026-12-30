@@ -1527,10 +1527,7 @@ fn bind_kotlin_import<'db>(
 
 /// Whether `target` is a class or typealias and `bound`, what other Kotlin
 /// imports of its name bind, has a different one, so that the imports conflict.
-fn names_another_classifier<'db>(
-    bound: &[ImportTarget<'db>],
-    target: &ImportTarget<'db>,
-) -> bool {
+fn names_another_classifier<'db>(bound: &[ImportTarget<'db>], target: &ImportTarget<'db>) -> bool {
     let is_classifier = |target: &ImportTarget<'db>| {
         matches!(target, ImportTarget::Type(_) | ImportTarget::TypeAlias(_))
     };

@@ -96,7 +96,10 @@ fn each_crate_job_downloads_the_archive_of_its_crate() -> Result<()> {
     let built = position(&|step| text(step, "run").contains("cargo nextest list"));
     let plan = running(build, "test-jobs \"${arguments[@]}\"")?;
     let run = text(plan, "run");
-    assert!(run.contains(r#"--archives "$RUNNER_TEMP/archives""#), "{run}");
+    assert!(
+        run.contains(r#"--archives "$RUNNER_TEMP/archives""#),
+        "{run}"
+    );
     assert!(run.contains(r#"if [ "$FULL" != true ]; then arguments+=(--base "$BASE"); fi"#));
     // A pipe would hide a plan that failed.
     assert!(!run.contains(" | "), "{run}");

@@ -1559,13 +1559,13 @@ arms.
       projects to `TypeRef::Error` (projection or substitution exceeding
       `MAX_TYPE_REF_NODES` also returns `TypeRef::Error`).
       `TypeRef::Error` lowers to the poison `Type::Error` in inference,
-      absorbing operations without cascading diagnostics, and
-      the use of a declared alias has no `K06001` whatever its outcome
-      is: as in kotlinc, the missing name or the cycle is reported where
-      the alias is written. A name that is a part of a cycle, in the
-      type of an alias that `alias_on_cycle` finds on one or in a class
-      header, is reported there. An alias that only names one on a cycle
-      is `Recursive` but not on it. Navigation reads the declaration
+      absorbing operations without cascading diagnostics, and the use of
+      a declared alias has no `K06001` whatever its outcome is: as in
+      kotlinc, the missing name or the cycle is reported where the alias
+      is written. A name that is a part of a cycle, in the type of an
+      alias that `alias_on_cycle` finds on one or in a class header, is
+      reported there. An alias that only names one on a cycle is
+      `Recursive` but not on it. Navigation reads the declaration
       through `type_alias_in_scope`, retaining alias identity while
       honoring the same shadowing rules. The class an alias expands to
       is what a constructor call (`P(1)`, `C.P(1)`) and a class literal

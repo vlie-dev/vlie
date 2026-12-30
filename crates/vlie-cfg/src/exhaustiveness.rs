@@ -11,8 +11,8 @@ mod java;
 use rustc_hash::FxHashSet;
 use vlie_common::{Diagnostic, DiagnosticKind};
 use vlie_hir::{
-    Body, BodySourceMap, BodyWithSourceMap, Expr, ExprId, FunctionLoc, InferenceResult, MatchArm, Pat,
-    PatId,
+    Body, BodySourceMap, BodyWithSourceMap, Expr, ExprId, FunctionLoc, InferenceResult, MatchArm,
+    Pat, PatId,
 };
 use vlie_infer::SubtypeChecker;
 use vlie_resolve::import_map::file_import_map;

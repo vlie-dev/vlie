@@ -377,10 +377,8 @@ pub(crate) fn type_alias_gives_way<'db>(
     loc: TypeAliasLoc<'db>,
 ) -> bool {
     let hidden_since = match loc {
-        TypeAliasLoc::Source { .. } | TypeAliasLoc::Member { .. } => {
-            source_alias_item(db, loc)
-                .and_then(|(file, alias)| source_hidden_since(db, file, &alias.annotations))
-        }
+        TypeAliasLoc::Source { .. } | TypeAliasLoc::Member { .. } => source_alias_item(db, loc)
+            .and_then(|(file, alias)| source_hidden_since(db, file, &alias.annotations)),
         TypeAliasLoc::Library { facade, index } => {
             type_decl_in(db, ClassViewKey::of_file(db, from), facade)
                 .kotlin_type_aliases()

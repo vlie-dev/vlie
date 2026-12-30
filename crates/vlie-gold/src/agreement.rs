@@ -76,7 +76,8 @@ pub fn compare_with_verdict(
         })
     };
     let read_no_file = verdict.diagnostics.iter().any(|d| {
-        d.key.starts_with("compiler.err.") && codes_of(d).is_some_and(|codes| rejects_options(codes))
+        d.key.starts_with("compiler.err.")
+            && codes_of(d).is_some_and(|codes| rejects_options(codes))
     });
     // The line each error answers.
     let answered: Vec<usize> = errors

@@ -1084,7 +1084,9 @@ fn a_switch_expression_with_a_result_is_left_through_its_arms_alone() {
     // `x` is unassigned on the arm that gives the value, so no vacuous edge
     // stands beside it.
     assert_eq!(
-        switch_expression_flow("int r = switch (v) { case 1 -> throw new Error(); default -> 1; };"),
+        switch_expression_flow(
+            "int r = switch (v) { case 1 -> throw new Error(); default -> 1; };"
+        ),
         (true, 1)
     );
     // A switch in dead code starts no reachable path.
@@ -1110,15 +1112,33 @@ fn the_last_group_of_a_partial_switch_expression_leaves_no_state() {
         ("int r = switch (v) { case 1: }; v = x;", &[][..]),
         ("int r = switch (v) { default: }; v = x;", &["J21001"]),
         ("int r = switch (v) { case 1 -> { } }; v = x;", &["J21001"]),
-        ("int r = switch (v) { case 1: yield 1; case 2: }; v = x;", &["J21001"]),
-        ("int r = switch (v) { case 1: x = 1; yield 1; case 2: }; v = x;", &[]),
+        (
+            "int r = switch (v) { case 1: yield 1; case 2: }; v = x;",
+            &["J21001"],
+        ),
+        (
+            "int r = switch (v) { case 1: x = 1; yield 1; case 2: }; v = x;",
+            &[],
+        ),
         ("int r = switch (v) { case 1: x = 1; }; x = 2;", &[]),
-        ("int r = switch (v) { default: x = 1; }; x = 2;", &["J21002"]),
-        ("int r = switch (e) { case A: case B: }; v = x;", &["J21001"]),
+        (
+            "int r = switch (v) { default: x = 1; }; x = 2;",
+            &["J21002"],
+        ),
+        (
+            "int r = switch (e) { case A: case B: }; v = x;",
+            &["J21001"],
+        ),
         ("int r = switch (e) { case B: }; v = x;", &[]),
         ("while (b) { int r = switch (v) { case 1: x = 1; }; }", &[]),
-        ("while (b) { int r = switch (v) { default: x = 1; }; }", &["J21003"]),
-        ("Runnable r = () -> { int y; int q = switch (v) { case 1: }; y++; };", &[]),
+        (
+            "while (b) { int r = switch (v) { default: x = 1; }; }",
+            &["J21003"],
+        ),
+        (
+            "Runnable r = () -> { int y; int q = switch (v) { case 1: }; y++; };",
+            &[],
+        ),
     ] {
         assert_eq!(errors(body), expected, "{body}");
     }
