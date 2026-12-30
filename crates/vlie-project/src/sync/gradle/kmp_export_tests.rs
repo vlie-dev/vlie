@@ -412,9 +412,13 @@ fn kmp_task_backed_libraries_are_available_in_model_run() {
         }
         def compile = tasks.register('compileKotlinNative') {
             dependsOn unrelated
-            ext.libraries = files(distribution.map { it.outputs.files.singleFile },
+            // Kotlin exposes some source-set libraries as callables that
+            // return file collections containing mapped task providers.
+            ext.libraries = files(({ files(distribution.map { it.outputs.files.singleFile }) }
+                    as java.util.concurrent.Callable),
                 metadata.map { it.archiveFile.get().asFile },
-                transformed.map { it.outputs.files.singleFile },
+                ({ files(transformed.map { it.outputs.files.singleFile }) }
+                    as java.util.concurrent.Callable),
                 configurations.nativeCompileClasspath,
                 configurations.nativeCompileClasspath.elements,
                 configurations.nativeCompileClasspath.incoming.artifactView {}.files)

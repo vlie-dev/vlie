@@ -2,7 +2,7 @@
 id: SPC-0160
 artifact: spec
 status: live
-revised: 2026-12-29
+revised: 2026-12-30
 states:
   [
     REQ-7930,
@@ -1424,31 +1424,31 @@ drop):
 - **Model extraction (`vlieProjectModel`)**: The same invocation first
   schedules `vliePrepareClasspath`, which walks Kotlin compilation
   library collections to find direct producers of task-backed providers,
-  including output paths readable before their contents exist. It skips
-  configurations, artifact views, and compilation task prerequisites.
-  This includes Kotlin Multiplatform and Android Kotlin compilations. An
-  incompatible Kotlin plugin getter, including a linkage error, is
-  isolated at its target, compilation, source set, or library input
-  during preparation. Other elements still contribute producers, and
-  model extraction reports the unreadable elements. The model task is
-  ordered after preparation and `--continue` allows the independent
-  model task to extract available inputs after a producer failure. If
-  Gradle cannot plan the dependencies of a named producer, sync excludes
-  that task and retries preparation, recording the failure even when
-  extraction succeeds. Model extraction runs serially (`--no-parallel`)
-  on `rootProject` only, modeling every source-bearing or
-  bytecode-bearing subproject rather than subsetting at sync time so
-  `vlie check` indexes the whole tree. Scalability comes from
-  deduplicating every JAR and class directory once in `jar_pool` (keyed
-  by absolute path via `internJar`, REQ-8701) and skipping external
-  classpath resolution for modules with no source roots, no existing
-  unanalyzed compiler output, and no source-bearing compile task writing
-  a declared unanalyzed output (recomputed fresh on every sync while
-  keeping those modules and their `module_deps`, REQ-8702). Parallel
-  subproject resolution is avoided because Gradle's cross-project
-  configuration locks serialize or fail
-  (`"was attempted without an exclusive lock"`). Source sets resolve
-  leniently via `lenientConfiguration.getArtifacts` and
+  including providers nested in callable file collections and output
+  paths readable before their contents exist. It skips configurations,
+  artifact views, and compilation task prerequisites. This includes
+  Kotlin Multiplatform and Android Kotlin compilations. An incompatible
+  Kotlin plugin getter, including a linkage error, is isolated at its
+  target, compilation, source set, or library input during preparation.
+  Other elements still contribute producers, and model extraction
+  reports the unreadable elements. The model task is ordered after
+  preparation and `--continue` allows the independent model task to
+  extract available inputs after a producer failure. If Gradle cannot
+  plan the dependencies of a named producer, sync excludes that task and
+  retries preparation, recording the failure even when extraction
+  succeeds. Model extraction runs serially (`--no-parallel`) on
+  `rootProject` only, modeling every source-bearing or bytecode-bearing
+  subproject rather than subsetting at sync time so `vlie check` indexes
+  the whole tree. Scalability comes from deduplicating every JAR and
+  class directory once in `jar_pool` (keyed by absolute path via
+  `internJar`, REQ-8701) and skipping external classpath resolution for
+  modules with no source roots, no existing unanalyzed compiler output,
+  and no source-bearing compile task writing a declared unanalyzed
+  output (recomputed fresh on every sync while keeping those modules and
+  their `module_deps`, REQ-8702). Parallel subproject resolution is
+  avoided because Gradle's cross-project configuration locks serialize
+  or fail (`"was attempted without an exclusive lock"`). Source sets
+  resolve leniently via `lenientConfiguration.getArtifacts` and
   `conf.incoming.artifactView { it.lenient = true }` inside `catch`
   blocks so a single failing artifact transform or subproject does not
   forfeit the entire project's classpath, and each branch resolves
