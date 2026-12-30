@@ -2,6 +2,13 @@
 // SPDX-License-Identifier: Apache-2.0
 
 pub(super) use super::*;
+use crate::parser::kotlin::lists::ListEnd;
+
+/// The end of a type argument or type parameter list.
+pub(super) const TYPE_LIST: ListEnd = ListEnd {
+    token: SyntaxKind::GT,
+    missing: DiagnosticKind::KExpectedGt,
+};
 
 // === Type Arguments ===
 
@@ -19,40 +26,19 @@ pub(crate) fn parse_type_arg_list(p: &mut Parser) -> CompletedMarker {
     let mut faulty = false;
     if !p.at(SyntaxKind::GT) {
         parse_type_projection(p);
-        faulty |= recover_in_type_list(p, skip_to_type_arg_recovery);
+        faulty |= TYPE_LIST.recover(p, skip_to_type_arg_recovery);
         while p.eat(SyntaxKind::COMMA) {
             if p.at(SyntaxKind::GT) {
                 break;
             }
             parse_type_projection(p);
-            faulty |= recover_in_type_list(p, skip_to_type_arg_recovery);
+            faulty |= TYPE_LIST.recover(p, skip_to_type_arg_recovery);
         }
     }
-    close_type_list(p, faulty);
+    TYPE_LIST.close(p, faulty);
     let cm = m.complete(p, SyntaxKind::KT_TYPE_ARG_LIST);
     p.context_error_code = saved_ctx;
     cm
-}
-
-/// After an entry of a type argument or type parameter list: when neither `,`
-/// nor `>` follows, reports the missing `>`, unless the entry has an error at
-/// that token, and lets `skip` pass what doesn't belong to the list. Returns
-/// whether it had to.
-pub(super) fn recover_in_type_list(p: &mut Parser, skip: fn(&mut Parser)) -> bool {
-    let faulty = !matches!(p.current(), SyntaxKind::COMMA | SyntaxKind::GT);
-    if faulty {
-        p.missing_token_diagnostic(DiagnosticKind::KExpectedGt);
-        skip(p);
-    }
-    faulty
-}
-
-/// Closes a type argument or type parameter list. A `>` missing from a
-/// `faulty` one has its error already.
-pub(super) fn close_type_list(p: &mut Parser, faulty: bool) {
-    if !p.eat(SyntaxKind::GT) && !faulty {
-        p.missing_token_diagnostic(DiagnosticKind::KExpectedGt);
-    }
 }
 
 /// Skip stuck tokens in a type argument list up to the next `,` or `>`.

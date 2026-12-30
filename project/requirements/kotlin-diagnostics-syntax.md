@@ -21,6 +21,7 @@ revised: 2026-12-22
   tests/diagnostics/kotlin/01-syntax/ExpectedRParen_destructuring.kt,
   tests/diagnostics/kotlin/01-syntax/ExpectedRParen_do_while_condition.kt,
   tests/diagnostics/kotlin/01-syntax/ExpectedRParen_for_header.kt,
+  tests/diagnostics/kotlin/01-syntax/ExpectedRParen_function_type_parameter_second_name.kt,
   tests/diagnostics/kotlin/01-syntax/ExpectedRParen_function_type_parameters.kt,
   tests/diagnostics/kotlin/01-syntax/ExpectedRParen_if_condition.kt,
   tests/diagnostics/kotlin/01-syntax/ExpectedRParen_parameter_list.kt,
@@ -48,6 +49,7 @@ parser MUST report K01001 ExpectedRParen.
   tests/diagnostics/kotlin/01-syntax/ExpectedRBracket_destructuring.kt,
   tests/diagnostics/kotlin/01-syntax/ExpectedRBracket_file_annotation_list.kt,
   tests/diagnostics/kotlin/01-syntax/ExpectedRBracket_index.kt,
+  tests/diagnostics/kotlin/01-syntax/ExpectedRBracket_index_second_value.kt,
   tests/diagnostics/kotlin/01-syntax/ExpectedRBracket_lambda_destructuring.kt]
 
 When a Kotlin index or annotation-array bracket group reaches the point
@@ -322,6 +324,8 @@ ExpectedLabelName.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests:
+  [tests/diagnostics/kotlin/01-syntax/UnexpectedInDeclaration_block.kt]
 
 When a token at the top of a Kotlin declaration is neither a declaration
 start nor a modifier, the parser MUST report K01020
@@ -373,6 +377,8 @@ MUST report K01023 UnexpectedInType.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests:
+  [tests/diagnostics/kotlin/01-syntax/UnexpectedInClassBody_block.kt]
 
 When a token inside a Kotlin class body cannot begin a member
 declaration, the parser MUST report K01024 UnexpectedInClassBody.
@@ -610,11 +616,15 @@ expression, the parser MUST report K01046 UnexpectedInWhenCondition.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-30
 - verification: behavioural
+- tests:
+  [tests/diagnostics/kotlin/01-syntax/TypeConstraintsBeforeTheRest.kt,
+  tests/diagnostics/kotlin/01-syntax/UnexpectedInTypeConstraintList_second_name.kt]
 
 When the bound after a colon in a Kotlin where clause fails to parse as
-a type, the parser MUST report K01047 UnexpectedInTypeConstraintList.
+a type, or a token after the bound neither goes on with the clause nor
+ends it, the parser MUST report K01047 UnexpectedInTypeConstraintList.
 
 ## REQ-5598
 

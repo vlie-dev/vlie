@@ -1,0 +1,33 @@
+## Source
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+class Plain {
+    { val inBlock: Int = 1 } //~ K01024
+    private { } //~ K01024
+    val after: Int = "" //~ K08001
+}
+enum class Entries {
+    ONE;
+    { } //~ K01024
+    val after: Int = "" //~ K08001
+}
+interface Contract { { } } //~ K01024
+val literal = object {
+    { } //~ K01024
+    val after: Int = "" //~ K08001
+}
+fun local() {
+    fun open(block: () -> Unit) = block()
+    open { }
+}
+
+## Diagnostics
+  (count: 8)
+K01024    KUnexpectedInClassBody               This token is not valid inside a class body. Use a property, function, init block, companion object, or nested class.  4:5..4:6      "{"
+K01024    KUnexpectedInClassBody               This token is not valid inside a class body. Use a property, function, init block, companion object, or nested class.  5:13..5:14    "{"
+K08001    KTypeMismatch                        Initializer type mismatch: expected 'Int', actual 'String'. Convert the value, or change the declared type.  6:22..6:24    """"
+K01024    KUnexpectedInClassBody               This token is not valid inside a class body. Use a property, function, init block, companion object, or nested class.  10:5..10:6    "{"
+K08001    KTypeMismatch                        Initializer type mismatch: expected 'Int', actual 'String'. Convert the value, or change the declared type.  11:22..11:24  """"
+K01024    KUnexpectedInClassBody               This token is not valid inside a class body. Use a property, function, init block, companion object, or nested class.  13:22..13:23  "{"
+K01024    KUnexpectedInClassBody               This token is not valid inside a class body. Use a property, function, init block, companion object, or nested class.  15:5..15:6    "{"
+K08001    KTypeMismatch                        Initializer type mismatch: expected 'Int', actual 'String'. Convert the value, or change the declared type.  16:22..16:24  """"

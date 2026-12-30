@@ -2,7 +2,7 @@
 id: SPC-0440
 artifact: spec
 status: live
-revised: 2026-12-29
+revised: 2026-12-30
 states:
   [
     REQ-0402,
@@ -146,7 +146,11 @@ recursion budget can reach at once.
   it, and those of the bounds a `where` gives it, in `ERROR` nodes that
   have no child node, so no type, parameter or name inside them is
   resolved. `val (a, b) name` is a destructuring declaration, not an
-  extension property, because a receiver is one type. Speculative
+  extension property, because a receiver is one type. A `{` where a file
+  or a class body is due a declaration opens the body of a function with
+  no `fun` and no name, as in kotlinc: the `{` has the one error, and
+  `parse_top_level_or_member_declaration` parses the block up to its
+  `}`. In a statement such a `{` starts a lambda. Speculative
   backtracking over soft keywords through `checkpoint` and `rollback`
   discards speculative events and restores error bookkeeping so it
   leaves no recovery diagnostic (`REQ-8124`).
@@ -164,15 +168,21 @@ recursion budget can reach at once.
   budget sets silent recovery: the tokens left belong to the same fault,
   so no parser error is emitted for them until the parser bumps a `;`,
   `{`, or `}` or another skip reaches its recovery point, and one fault
-  yields one diagnostic however long it runs (`REQ-8087`). Every list,
-  constraint, type-argument, index, lambda-parameter, destructuring,
-  import, record-component, annotation-argument, `for`, case-label,
-  `package` with no name, module-info `import`, module-body, trailing
-  module-descriptor, statement-position `package`, missing Kotlin
-  statement separator, string interpolation, and `contract [...]` skip,
-  and `java::recovery::resync_after_fault`, runs through them. Where the
-  end of the fault is known to be near (the `}` of an interpolation, or
-  the `]`, brace, `=`, or `;` that ends a `contract` clause), the rule
+  yields one diagnostic however long it runs (`REQ-8087`). A rule
+  reports its fault before it skips, because a report after a stop at
+  the budget is silenced: Kotlin's type argument, type parameter,
+  function type parameter and index lists report the missing closing
+  token through `ListEnd::recover` (`parser/kotlin/lists.rs`), and a
+  `where` clause reports the first token that neither goes on with it
+  nor ends it. Every list, constraint, type-argument, index,
+  lambda-parameter, destructuring, import, record-component,
+  annotation-argument, `for`, case-label, `package` with no name,
+  module-info `import`, module-body, trailing module-descriptor,
+  statement-position `package`, missing Kotlin statement separator,
+  string interpolation, and `contract [...]` skip, and
+  `java::recovery::resync_after_fault`, runs through them. Where the end
+  of the fault is known to be near (the `}` of an interpolation, or the
+  `]`, brace, `=`, or `;` that ends a `contract` clause), the rule
   repeats the skip after a budget stop, so the tokens left go into
   further `ERROR` nodes and the code after them keeps its structure.
   Single-token recoveries (`error_and_bump_*`) wrap the token in an
