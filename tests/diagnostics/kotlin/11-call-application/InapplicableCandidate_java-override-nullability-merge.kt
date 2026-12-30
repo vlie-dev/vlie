@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 accept h=3aad7b8d1cac24d2
+//! verdict: kotlinc 2.5.0 accept h=3aad7b8d1cac24d2
 //! tests: K11003 java-override-nullability-merge
 //! expect: none
 // ===== file: k/Contracts.kt =====

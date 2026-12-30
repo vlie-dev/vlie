@@ -1,5 +1,5 @@
 ## Source
-//! verdict: kotlinc 2.4.20 accept h=c35a856a6f0c8fdd
+//! verdict: kotlinc 2.5.0 accept h=c35a856a6f0c8fdd
 //! tests: K12012 redundant-nullable-single
 //! expect: none
 fun a(x: String?, y: (Int)?) {}

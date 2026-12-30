@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 accept h=1f8d3b2e3d13f850
+//! verdict: kotlinc 2.5.0 accept h=1f8d3b2e3d13f850
 //! expect: none
 //! tests: K10003 supertype-delegate
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
