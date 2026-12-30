@@ -283,6 +283,7 @@ fixtures under `tests/diagnostics/kotlin/22-exhaustiveness/`
 | `K22005` | `no-initializer`              | fires       | A subject variable without an initializer.                                                      |
 | `K22005` | `val-subject`                 | near-miss   | A `val` subject variable with an initializer.                                                   |
 | `K22005` | `mutable-subject`             | `fires`     | A `var` subject, including with a declaration annotation.                                       |
+| `K22005` | `variable-subject`            | `fires`     | A `var` subject for a compiler that takes any destructured one.                                 |
 | `K22005` | `subject-without-initializer` | `fires`     | A bare, typed or annotated subject variable without an initializer.                             |
 | `K22005` | `initialized-subject`         | `near-miss` | Named initialized `val` subjects with and without annotations and ordinary expression subjects. |
 | `K22005` | -                             | unknown     | the rule reads only the syntax tree; no name or type is resolved                                |
