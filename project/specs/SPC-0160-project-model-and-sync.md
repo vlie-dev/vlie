@@ -1033,7 +1033,8 @@ target resolution failure. Reading a Kotlin compilation task's
 compilation. The model invocation schedules the direct producers of
 task-backed library providers, including native distributions, metadata
 archives, and transformations. Preparation skips configuration and
-artifact-view build dependencies and compiler task prerequisites. A
+artifact-view build dependencies, compiler task prerequisites, and
+same-project compilation archives owned by an analyzed compilation. A
 failed producer never discards already-resolved libraries or aborts
 extraction of `kmp_default_source_set`, `kmp_variants`, or generated
 source roots. Owned outputs become module edges, and intra-module
@@ -1064,21 +1065,24 @@ roots for which Gradle exposes neither a resolvable metadata
 configuration nor task libraries records a resolution failure and is
 marked `classpath_incomplete: true`, as is any compilation named in
 `vlieResolutionFailures` (including its annotation processor
-configuration or a module-wide `kotlin`/`android` failure). During `vlieGenerate`, the init script emits generator-to-source-set
-ownership markers (`vlie-generator-owner`) and skipped native codegen
-markers (`vlie-generator-skipped`); any compilation whose source
-generator failed, could not be created or planned, or skipped a missing
-native protoc plugin (even when the fallback retry succeeds or a later
-model retry runs) is marked `generated_sources_incomplete: true` and
-recorded in the root `failed_builds` entry. Both `vlieGenerate`
-(including Android compile-task prerequisites) and `vliePrepareClasspath`
-skip prerequisites and library producers that transitively depend on a
-Java or Kotlin compile task so broken project sources are not compiled
-during generation or classpath preparation. A Java or Kotlin compile task
-(`compileJava`, `compileKotlin`, and source-set, KMP, or Android
-variants) that fails solely on user source compilation errors (including
-`-Werror`) does not mark its compilation or the build incomplete.
-Non-analyzed language compilers such as `compileGroovy` and
+configuration or a module-wide `kotlin`/`android` failure). During
+`vlieGenerate`, the init script emits generator-to-source-set ownership
+markers (`vlie-generator-owner`) and skipped native codegen markers
+(`vlie-generator-skipped`); any compilation whose source generator
+failed, could not be created or planned, or skipped a missing native
+protoc plugin (even when the fallback retry succeeds or a later model
+retry runs) is marked `generated_sources_incomplete: true` and recorded
+in the root `failed_builds` entry. Java and Android `vlieGenerate` share
+one compile-task prerequisite filter that keeps cross-project archive
+tasks, source producers of the compile task, tasks writing into the
+source set's directories, and same-project tasks that do not
+transitively reach a Java or Kotlin compile task; per-prerequisite
+resolution failures emit `vlie-generator-warning:` without dropping
+later prerequisites. A Java or Kotlin compile task (`compileJava`,
+`compileKotlin`, and source-set, KMP, or Android variants) that fails
+solely on user source compilation errors (including `-Werror`) does not
+mark its compilation or the build incomplete during generation or model
+extraction. Non-analyzed language compilers such as `compileGroovy` and
 `compileScala` still mark their compilation
 `generated_sources_incomplete: true` when they fail, because their
 compiled bytecode is their only declaration source. Processor-bearing
@@ -2189,11 +2193,14 @@ generated roots under the build directory
 `generated/ap_generated_sources/debug/out`, and
 `generated/source/proto/debug/*`) as `generated`. When
 `applicationVariants`/`libraryVariants` exist (AGP 7–8), `vlieGenerate`
-wires pre-compile non-`AbstractCompile` dependencies from the debug
-variant's compile providers and `vlieProjectModel` reads each variant's
-`javaCompileProvider` classpath; when those variant collections are
-absent (AGP 9+), `vlieGenerate` and `vlieProjectModel` fall back
-directly to `compileDebugJavaWithJavac`,
+filters pre-compile dependencies from the debug variant's compile
+providers through the shared compile-task prerequisite filter (keeping
+source producers, tasks writing into Android source or generated
+directories, and tasks that do not reach a compile task, and reporting
+per-prerequisite resolution failures via `vlie-generator-warning:`) and
+`vlieProjectModel` reads each variant's `javaCompileProvider` classpath;
+when those variant collections are absent (AGP 9+), `vlieGenerate` and
+`vlieProjectModel` fall back directly to `compileDebugJavaWithJavac`,
 `compileDebugUnitTestJavaWithJavac`, and
 `compileDebugAndroidTestJavaWithJavac` (and lenient
 `debug*CompileClasspath` configurations). Java and Kotlin Android
