@@ -55,9 +55,6 @@ jobs:
         with:
           persist-credentials: false
       - run: rustup toolchain install
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          save-if: ${{ github.ref == 'refs/heads/main' }}
       # The release profile, which a local `check-corpus` measures too. The
       # driver records the workspace path it was built in, and every job checks
       # out to the same path, so it finds the baselines there.
@@ -132,6 +129,7 @@ jobs:
         with:
           version: 2026.12.5
           install: false
+          cache: false
       # The JDK, Gradle, Maven (and Kotlin when requested) that `mise.toml`
       # pins, the toolchain JDKs named in `~/.m2/toolchains.xml`, and
       # `/usr/bin/time`, which reports each check's peak memory.

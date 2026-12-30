@@ -58,14 +58,6 @@ fn named<'a>(steps: &'a [Value], name: &str) -> Result<(usize, &'a Value)> {
     step(steps, |step| step["name"] == name)
 }
 
-fn using<'a>(steps: &'a [Value], action: &str) -> Result<(usize, &'a Value)> {
-    step(steps, |step| {
-        step["uses"]
-            .as_str()
-            .is_some_and(|uses| uses.starts_with(action))
-    })
-}
-
 fn script(step: &Value) -> Result<&str> {
     step["run"].as_str().context("`run:`")
 }
@@ -115,13 +107,19 @@ fn both_fuzz_workflows_pin_the_same_toolchain() -> Result<()> {
 }
 
 #[test]
-fn each_target_fuzzes_for_an_hour_between_restoring_and_saving_its_corpus() -> Result<()> {
+fn each_target_fuzzes_for_an_hour_and_uploads_its_corpus() -> Result<()> {
     let steps = steps()?;
-    let (restore_at, restore) = using(&steps, "actions/cache/restore@")?;
     let (fuzz_at, fuzz) = named(&steps, "Fuzz for an hour")?;
     let (cmin_at, cmin) = named(&steps, "Minimize the corpus")?;
-    let (save_at, save) = using(&steps, "actions/cache/save@")?;
-    assert!(restore_at < fuzz_at && fuzz_at < cmin_at && cmin_at < save_at);
+    let (upload_at, upload) = step(&steps, |step| {
+        step["with"]["name"] == "fuzz-corpus-${{ matrix.target }}"
+    })?;
+    assert!(fuzz_at < cmin_at && cmin_at < upload_at);
+    assert!(steps.iter().all(|step| {
+        !step["uses"]
+            .as_str()
+            .is_some_and(|uses| uses.starts_with("actions/cache"))
+    }));
 
     assert_eq!(fuzz["id"], "fuzz");
     assert!(fuzz["continue-on-error"].is_null());
@@ -136,18 +134,10 @@ fn each_target_fuzzes_for_an_hour_between_restoring_and_saving_its_corpus() -> R
         assert!(run.contains(part), "missing {part}");
     }
 
-    let key = save["with"]["key"].as_str().context("`key:`")?;
-    let prefix = restore["with"]["restore-keys"]
-        .as_str()
-        .context("`restore-keys:`")?;
-    assert_eq!(restore["with"]["key"], key);
-    assert!(key.starts_with(prefix) && prefix.contains("matrix.target"));
-    assert!(key.contains("github.run_id"));
-    for step in [restore, save] {
-        assert_eq!(step["with"]["path"], "fuzz/corpus/${{ matrix.target }}");
-    }
+    assert_eq!(upload["with"]["path"], "fuzz/corpus/${{ matrix.target }}");
+    assert_eq!(upload["with"]["retention-days"], 1);
     // A finding fails the fuzz step, and the corpus is still kept.
-    for step in [cmin, save] {
+    for step in [cmin, upload] {
         assert_eq!(
             step["if"],
             "${{ !cancelled() && steps.fuzz.outcome != 'skipped' }}"
@@ -181,7 +171,9 @@ fn only_full_pipeline_raises_the_resident_limit() -> Result<()> {
 fn a_finding_fails_the_job_and_uploads_its_input() -> Result<()> {
     let steps = steps()?;
     let (fuzz_at, _) = named(&steps, "Fuzz for an hour")?;
-    let (upload_at, upload) = using(&steps, "actions/upload-artifact@")?;
+    let (upload_at, upload) = step(&steps, |step| {
+        step["with"]["name"] == "fuzz-crash-${{ matrix.target }}"
+    })?;
     assert!(fuzz_at < upload_at);
     assert_eq!(upload["if"], "failure() && steps.fuzz.outcome == 'failure'");
     assert_eq!(

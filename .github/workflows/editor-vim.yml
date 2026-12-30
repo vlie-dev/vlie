@@ -20,8 +20,13 @@ jobs:
         with:
           # The release `mise.toml` pins; this workflow runs without mise.
           node-version: 26.14.0
-          cache: npm
-          cache-dependency-path: editors/vim/coc-vlie/package-lock.json
+          package-manager-cache: false
+      - name: Restore npm downloads
+        id: npm-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.npm
+          key: npm-v1-${{ hashFiles('editors/vim/coc-vlie/package-lock.json') }}
       - name: Check coc-vlie
         working-directory: editors/vim/coc-vlie
         run: |
@@ -33,6 +38,12 @@ jobs:
           npm run build
           npm run -s check-package
           npm run -s settings -- --check
+      - name: Save npm downloads
+        if: github.ref == 'refs/heads/main' && steps.npm-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.npm
+          key: ${{ steps.npm-cache.outputs.cache-primary-key }}
 
   plugins:
     name: Vim plugin tests
@@ -46,8 +57,13 @@ jobs:
         with:
           # The release `mise.toml` pins; this workflow runs without mise.
           node-version: 26.14.0
-          cache: npm
-          cache-dependency-path: editors/vim/coc-vlie/package-lock.json
+          package-manager-cache: false
+      - name: Restore npm downloads
+        id: npm-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.npm
+          key: npm-v1-${{ hashFiles('editors/vim/coc-vlie/package-lock.json') }}
       - name: Download the debug binaries
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -63,6 +79,12 @@ jobs:
           npm run -s settings -- --server "$GITHUB_WORKSPACE/target/debug/vlie"
           npm exec -- prettier --write package.json
           git diff --exit-code -- package.json schema
+      - name: Save npm downloads
+        if: github.ref == 'refs/heads/main' && steps.npm-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.npm
+          key: ${{ steps.npm-cache.outputs.cache-primary-key }}
       - name: Test in Vim
         run: |
           command -v vim >/dev/null || { sudo apt-get update && sudo apt-get install -y vim-nox; }

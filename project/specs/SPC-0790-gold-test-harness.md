@@ -263,6 +263,25 @@ the jobs of a run and writes a test archive for each crate job.
   unified for the whole workspace, and lists them with
   `cargo nextest list`. Each package with a test that runs by default
   gets one job, so all jobs together run each test once.
+- **Exact build** — `binaries.yml` looks for a one-day build artifact
+  with the same commit, source tree, ref, toolchain, runner image, flags
+  and build mode. It checks the source workflow run before downloading
+  the bundle of staged binaries, test listing and every crate's test
+  archive. On an exact hit it performs no workspace compilation and
+  reports zero workspace crate compilations. Job selection runs anew
+  against the current base and publishes only the selected archives. The
+  bundle occupies workflow artifact storage; it contains no test
+  verdicts.
+- **Compiler cache** — on an exact miss, the debug build uses one local
+  sccache wrapper for the workspace libraries and test build, with
+  incremental compilation disabled, proc-macro caching enabled and a 2
+  GiB disk limit. A main-only cache archive is restored by toolchain and
+  commit, or the latest compatible prefix. Main pushes reusing a merge
+  group verdict warm both build layers without running tests. The
+  summary reports workspace target build requests, executable and
+  test-harness compilations, and compiler hits, misses and non-cacheable
+  calls. On a miss, unit-test harnesses, integration tests, binaries and
+  build scripts compile in full when Cargo needs them.
 - **Archives** — each crate job has a nextest archive of its own,
   `nextest-<crate>.tar.zst`, and downloads no other
   (`crates/vlie-xtask/src/verify/archives.rs`). The archives are cut
@@ -833,18 +852,17 @@ The edit sequence covers:
   under `tests/diagnostics/` for the parsers, both with the language
   selector byte for `full_pipeline`, the classes of the `vlie-stubs`
   test jars for `class_reader`, and `fuzz/seeds/extension_manifest/`.
-  The corpus is restored from the newest Actions cache entry of the
-  target, minimized with `cargo fuzz cmin` after the run, and saved
-  under the run's key, also when the run found a failure. A crash, hang,
-  or out-of-memory input fails the job and is uploaded as the
+  The target starts from the checked-in seeds, minimizes its generated
+  corpus with `cargo fuzz cmin` after the run, and uploads the corpus as
+  a one-day run artifact, also when the run found a failure. A crash,
+  hang, or out-of-memory input fails the job and is uploaded as the
   `fuzz-crash-<target>` artifact. A failed `cargo fuzz cmin` also fails
   the job and leaves the corpus whole.
   `crates/vlie-xtask/tests/it/fuzz_workflow.rs` requires a matrix job
   and seed inputs for every target in `fuzz/Cargo.toml`, runs the seed
-  and minimization scripts, and checks the time limits, the cache steps,
-  and the artifact upload. A change to a workflow or to
-  `fuzz/Cargo.toml` selects the `vlie-xtask` tests in
-  `cargo xtask verify`.
+  and minimization scripts, and checks the time limits and artifact
+  uploads. A change to a workflow or to `fuzz/Cargo.toml` selects the
+  `vlie-xtask` tests in `cargo xtask verify`.
 - **Extension manifest fuzzing (`SPC-0330`):** The `extension_manifest`
   target calls `Manifest::parse` with arbitrary UTF-8 and checks that a
   typed refusal renders a nonempty message. It also checks that adding

@@ -134,8 +134,11 @@ changes to the extension engine and `fuzz/`, and to `ci.yml` or
 `code-checks.yml`.
 
 A push to `main` links to a successful merge group CI run for the exact
-commit when available. CI runs the full gate when the commit needs
-verification.
+commit when available. A separate cache-only build warms the main
+compiler cache and publishes the exact build artifact after such a push.
+CI runs the full gate when the commit needs verification. The cache-only
+build and retirement of obsolete compiler archives are outside the
+required CI verdict.
 
 ## Commits and pull requests
 
