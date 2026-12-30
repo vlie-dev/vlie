@@ -1,0 +1,71 @@
+# Installs the pinned Rust toolchain and target link settings shared by
+# `release-prepare.yml` and `release-build.yml`, so both stages compile with
+# identical C runtime and linker flags.
+name: Setup release toolchain
+description: Install the pinned Rust toolchain and target linker settings for a release platform
+
+inputs:
+  platform:
+    description: Release platform name (e.g. linux-x64-musl, win32-arm64)
+    required: true
+  target:
+    description: Rust target triple
+    required: true
+
+runs:
+  using: composite
+  steps:
+    # rust-toolchain.toml names the channel. The x64 images carry rustup, but
+    # the `windows-11-arm` image isn't known to, so rustup is installed where
+    # it's missing and one image can't block every release.
+    - name: Install rustup (Windows)
+      if: runner.os == 'Windows'
+      shell: bash
+      env:
+        TARGET: ${{ inputs.target }}
+      run: |
+        set -euo pipefail
+        if command -v rustup > /dev/null; then exit 0; fi
+        host="${TARGET%%-*}-pc-windows-msvc"
+        url="https://static.rust-lang.org/rustup/dist/$host/rustup-init.exe"
+        curl --proto '=https' --tlsv1.2 -sSf -o "$RUNNER_TEMP/rustup-init.exe" "$url"
+        expected=$(curl --proto '=https' --tlsv1.2 -sSf "$url.sha256" | cut -d' ' -f1)
+        actual=$(sha256sum "$RUNNER_TEMP/rustup-init.exe" | cut -d' ' -f1)
+        if [ "$expected" != "$actual" ]; then
+          echo "::error::rustup-init.exe doesn't match its published checksum"
+          exit 1
+        fi
+        "$RUNNER_TEMP/rustup-init.exe" -y --profile minimal --default-toolchain none
+        printf '%s\\bin\n' "${CARGO_HOME:-$USERPROFILE\\.cargo}" >> "$GITHUB_PATH"
+
+    - name: Install the toolchain
+      shell: bash
+      env:
+        TARGET: ${{ inputs.target }}
+      run: |
+        rustup toolchain install
+        rustup target add "$TARGET"
+        rustc --version
+
+    - name: Install musl tools
+      if: endsWith(inputs.target, '-musl')
+      shell: bash
+      env:
+        PLATFORM: ${{ inputs.platform }}
+      run: |
+        sudo apt-get update
+        sudo apt-get install --yes musl-tools
+        echo "RUSTFLAGS=-C target-feature=+crt-static" >> "$GITHUB_ENV"
+        if [ "$PLATFORM" = linux-x64-musl ]; then
+          echo "CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER=musl-gcc" >> "$GITHUB_ENV"
+        else
+          echo "CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_LINKER=musl-gcc" >> "$GITHUB_ENV"
+        fi
+        echo "TARGET_CC=musl-gcc" >> "$GITHUB_ENV"
+
+    # A static C runtime, so the Windows binary needs no Visual C++
+    # redistributable on the user's machine.
+    - name: Link the C runtime statically
+      if: runner.os == 'Windows'
+      shell: bash
+      run: echo "RUSTFLAGS=-C target-feature=+crt-static" >> "$GITHUB_ENV"

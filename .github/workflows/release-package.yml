@@ -77,6 +77,7 @@ jobs:
         with:
           name: vlie-${{ matrix.platform }}
           path: dist/*
+          overwrite: true
           if-no-files-found: error
 
   checksums:
@@ -109,6 +110,7 @@ jobs:
         with:
           name: server-archives
           path: dist/*
+          overwrite: true
           if-no-files-found: error
 
   vscode:
@@ -135,9 +137,6 @@ jobs:
         run: |
           npm ci
           npm run build
-          npm run check-package
-          npm run settings -- --check
-          npm run assets -- --check
           npm run package -- --assets "$RUNNER_TEMP/server-archives" --out "$RUNNER_TEMP/vsix"
           # Each VSIX inventory lists its bundled server and the npm packages
           # the extension bundle contains.
@@ -165,6 +164,7 @@ jobs:
           path: |
             ${{ runner.temp }}/vsix/*.vsix
             ${{ runner.temp }}/vsix/*.cdx.json
+          overwrite: true
           if-no-files-found: error
 
   # The `.deb` and `.rpm` hold the glibc archive's binaries, so nothing
@@ -210,11 +210,13 @@ jobs:
         with:
           name: linux-packages
           path: packages/*
+          overwrite: true
           if-no-files-found: error
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: linux-packages-previous
           path: previous-packages/*
+          overwrite: true
           if-no-files-found: error
 
   bundle:
@@ -284,4 +286,5 @@ jobs:
           path: |
             dist/*
             !dist/*.signing
+          overwrite: true
           if-no-files-found: error

@@ -96,6 +96,7 @@ jobs:
         with:
           name: verification-${{ matrix.platform }}
           path: ${{ runner.temp }}/verification/*.txt
+          overwrite: true
           if-no-files-found: error
 
   # Recipients run the same script on the published archives. Each win32 archive
@@ -204,6 +205,7 @@ jobs:
         with:
           name: first-use-timings
           path: ${{ runner.temp }}/first-use.json
+          overwrite: true
           if-no-files-found: error
 
   # Exercises the documented `cargo install` command from the release tag into

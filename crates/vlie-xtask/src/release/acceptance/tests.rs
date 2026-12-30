@@ -9,36 +9,10 @@ use std::fs;
 #[cfg(unix)]
 use serde_json::{Value, json};
 
-use super::{Milestone, check_milestone};
 #[cfg(unix)]
 use super::{check_mcp, check_project, run_scenario_with};
 #[cfg(unix)]
 use vlie_test_support::write_executable;
-
-#[test]
-fn only_the_matching_completed_milestone_is_accepted() {
-    let closed = || Milestone {
-        title: "v1.0.0".to_owned(),
-        open_issues: 0,
-    };
-    let opened = || Milestone {
-        title: "v1.0.0".to_owned(),
-        open_issues: 1,
-    };
-    let other = Milestone {
-        title: "v2.0.0".to_owned(),
-        open_issues: 8,
-    };
-
-    check_milestone("v1.0.0", &[vec![other], vec![closed()]]).unwrap();
-    for pages in [
-        vec![vec![]],
-        vec![vec![opened()]],
-        vec![vec![closed()], vec![closed()]],
-    ] {
-        assert!(check_milestone("v1.0.0", &pages).is_err());
-    }
-}
 
 #[cfg(unix)]
 #[test]

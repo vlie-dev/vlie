@@ -76,10 +76,10 @@ jobs:
             test -n "$tag_sha" || { echo "::error::$REF_NAME must be an annotated, signed tag"; exit 1; }
             verified=$(gh api "repos/$GITHUB_REPOSITORY/git/tags/$tag_sha" --jq '.verification.verified')
             test "$verified" = true || { echo "::error::$REF_NAME has no verified signature"; exit 1; }
-            prep_run=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/release-prepare.yml/runs?branch=main&head_sha=$commit&event=workflow_dispatch&status=success&per_page=100" \
-              --jq ".workflow_runs[] | select(.head_sha == \"$commit\" and .conclusion == \"success\") | .id" 2>/dev/null | head -n 1 || true)
+            prep_run=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/release-prepare.yml/runs?head_sha=$commit&event=workflow_dispatch&status=success&per_page=100" \
+              --jq "[.workflow_runs[] | select(.head_sha == \"$commit\" and .conclusion == \"success\")][0].id // empty")
             if [ -z "$prep_run" ]; then
-              echo "::error::run Release preparation (.github/workflows/release-prepare.yml) successfully on main at $commit before tagging $REF_NAME"
+              echo "::error::run Release preparation (.github/workflows/release-prepare.yml) successfully on $commit before tagging $REF_NAME"
               exit 1
             fi
             publish=true

@@ -21,6 +21,10 @@ const packageArchive = readFileSync(
   join(import.meta.dirname, "../../../tools/package-server-archive.sh"),
   "utf8",
 );
+const toolchainAction = readFileSync(
+  join(import.meta.dirname, "../../../.github/actions/setup-release-toolchain/action.yml"),
+  "utf8",
+);
 const top = read("release");
 const prepare = read("release-prepare");
 const pkg = read("release-package");
@@ -65,9 +69,12 @@ describe("the path from a release tag to the packages (REQ-0954)", () => {
 
   it("requires a successful preparation run on the exact tagged commit before any build", () => {
     expect(job("meta", [top])).toContain("actions/workflows/release-prepare.yml/runs");
+    expect(job("meta", [top])).not.toContain("branch=main");
     expect(job("build", [top])).toContain("needs: meta");
     expect(prepare).toContain("uses: ./.github/workflows/release-package.yml");
     expect(top).toContain("uses: ./.github/workflows/release-package.yml");
+    expect(job("check-vscode", [prepare])).toContain("npm run check-package");
+    expect(job("vscode", [pkg])).not.toContain("npm run check-package");
     expect(prepare).not.toContain("--profile dist");
     expect(prepare).not.toContain("--release");
     expect(prepare).not.toContain("tools/pgo.sh");
@@ -120,7 +127,9 @@ describe("archives are built on Linux from the natively checked binaries (REQ-09
     expect(job("build")).not.toContain("EXE=");
     expect(job("build")).toContain("Check the version and build identity");
     expect(job("build")).toContain('MACOSX_DEPLOYMENT_TARGET: "11.0"');
-    expect(job("build")).toContain("-C target-feature=+crt-static");
+    expect(job("build")).toContain("uses: ./.github/actions/setup-release-toolchain");
+    expect(job("build", [prepare])).toContain("uses: ./.github/actions/setup-release-toolchain");
+    expect(toolchainAction).toContain("-C target-feature=+crt-static");
   });
 });
 

@@ -13,6 +13,7 @@ mod release_archives;
 #[cfg(target_os = "linux")]
 mod release_first_use;
 mod release_pgo;
+mod release_prepare;
 mod release_smoke;
 mod release_workflow;
 mod stub_checks;

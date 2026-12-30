@@ -242,9 +242,11 @@ Specify a stage change with `--version`, for example
 bump from pre-alpha requires an explicit version. Pass
 `--channel pre-release` for a suffixed version or `--channel release`
 for a stable version to verify the channel. The milestone name matches
-the full tag, such as `v0.0.2-pre-alpha`. Before pushing the tag, ensure
-the matching milestone exists and close or move its open issues. The
-release acceptance job requires a milestone with zero open issues.
+the full tag, such as `v0.0.2-pre-alpha`. Before starting release
+preparation, ensure the matching milestone exists, close or move its
+open issues, and close the milestone. Release preparation
+(`release-prepare.yml`) requires a closed milestone with zero open
+issues.
 
 Rerun the same command with `--apply` on a clean release branch. Review
 the manifests, lockfiles, Agent Skills (`skills/*/SKILL.md`), and

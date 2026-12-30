@@ -248,18 +248,20 @@ run an incompatible server without alerting the user.
 - verifier: person
 
 A release MUST run in two stages separated by the signed `v<version>`
-tag. Before the tag is set, a manual release preparation workflow on
-`main` MUST check manifest version agreement, changelog notes, zero open
-issues on the `v<version>` milestone, and a passing CI run on that exact
-commit, build debug binaries for all eight platforms without
-optimization or profile training, assemble the distribution through the
-shared packaging workflow, and run the local installer smoke tests
-(confirming version, reinstall, and corrupted-archive rejection), Linux
-package lifecycle checks, and the Linux acceptance scenario (installing
-the assembled candidate, trusting, syncing, and checking mixed Java and
-Kotlin Maven and Gradle projects, verifying dependency navigation and
-diagnostics in VS Code and Neovim, and querying a Kotlin function's Java
-caller through MCP).
+tag. Before the tag is set, a manual release preparation workflow on a
+commit of `main` MUST check manifest version agreement, reject
+already-tagged or reused numeric versions, verify changelog notes, a
+closed `v<version>` milestone with zero open issues, and a passing CI
+run on that exact commit, run VS Code package source checks, build debug
+binaries for all eight platforms without optimization or profile
+training, assemble the distribution through the shared packaging
+workflow, and run the local installer smoke tests (confirming version,
+matching client and engine build IDs, reinstall, and corrupted-archive
+rejection), Linux package lifecycle checks, and the Linux acceptance
+scenario (installing the assembled candidate, trusting, syncing, and
+checking mixed Java and Kotlin Maven and Gradle projects, verifying
+dependency navigation and diagnostics in VS Code and Neovim, and
+querying a Kotlin function's Java caller through MCP).
 
 When a tag `v<version>` whose version is the workspace version is
 pushed, the release workflow MUST require a successful preparation run
@@ -290,9 +292,10 @@ MUST support an explicit version, destination, and local `--assets`
 directory, upgrade on repeated invocation, and require an explicit
 version to downgrade. A failed staging or engine replacement MUST
 preserve the installed pair. Preparation local installer smoke tests
-MUST confirm the version, reinstall, and reject a corrupted archive;
-native draft installer smoke tests MUST confirm download from the draft,
-signed attestation verification, and the installed final binaries. See
+MUST confirm the version, matching sibling build IDs, reinstall, and
+reject a corrupted archive; native draft installer smoke tests MUST
+confirm download from the draft, signed attestation verification, and
+the installed final pair's version and matching build IDs. See
 [installer tests](../../crates/vlie-xtask/tests/it/installers.rs) and
 [installer smoke checks](../../crates/vlie-xtask/src/release/installer_smoke.rs).
 Release notes MUST link the passing preparation acceptance run.

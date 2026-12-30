@@ -139,45 +139,11 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Install rustup (Windows)
-        if: runner.os == 'Windows'
-        run: |
-          set -euo pipefail
-          if command -v rustup > /dev/null; then exit 0; fi
-          host="${TARGET%%-*}-pc-windows-msvc"
-          url="https://static.rust-lang.org/rustup/dist/$host/rustup-init.exe"
-          curl --proto '=https' --tlsv1.2 -sSf -o "$RUNNER_TEMP/rustup-init.exe" "$url"
-          expected=$(curl --proto '=https' --tlsv1.2 -sSf "$url.sha256" | cut -d' ' -f1)
-          actual=$(sha256sum "$RUNNER_TEMP/rustup-init.exe" | cut -d' ' -f1)
-          if [ "$expected" != "$actual" ]; then
-            echo "::error::rustup-init.exe doesn't match its published checksum"
-            exit 1
-          fi
-          "$RUNNER_TEMP/rustup-init.exe" -y --profile minimal --default-toolchain none
-          printf '%s\\bin\n' "${CARGO_HOME:-$USERPROFILE\\.cargo}" >> "$GITHUB_PATH"
-
-      - name: Install the toolchain
-        run: |
-          rustup toolchain install
-          rustup target add "$TARGET"
-          rustc --version
-
-      - name: Install musl tools
-        if: endsWith(matrix.target, '-musl')
-        run: |
-          sudo apt-get update
-          sudo apt-get install --yes musl-tools
-          echo "RUSTFLAGS=-C target-feature=+crt-static" >> "$GITHUB_ENV"
-          if [ "$PLATFORM" = linux-x64-musl ]; then
-            echo "CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER=musl-gcc" >> "$GITHUB_ENV"
-          else
-            echo "CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_LINKER=musl-gcc" >> "$GITHUB_ENV"
-          fi
-          echo "TARGET_CC=musl-gcc" >> "$GITHUB_ENV"
-
-      - name: Link the C runtime statically
-        if: runner.os == 'Windows'
-        run: echo "RUSTFLAGS=-C target-feature=+crt-static" >> "$GITHUB_ENV"
+      - name: Setup release toolchain
+        uses: ./.github/actions/setup-release-toolchain
+        with:
+          platform: ${{ matrix.platform }}
+          target: ${{ matrix.target }}
 
       - name: Build debug binaries
         run: |
@@ -194,6 +160,7 @@ jobs:
         with:
           name: binary-${{ matrix.platform }}
           path: handoff/*
+          overwrite: true
           if-no-files-found: error
 
       - name: Keep xtask for preparation checks
@@ -201,7 +168,31 @@ jobs:
         with:
           name: xtask-${{ matrix.platform }}
           path: ${{ env.VLIE_XTASK }}
+          overwrite: true
           if-no-files-found: error
+
+  # Source-only VS Code package, settings, and asset checks run once in
+  # preparation rather than repeating in `release-package.yml`.
+  check-vscode:
+    name: Check VS Code package
+    needs: [meta]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26.14.0
+          package-manager-cache: false
+      - working-directory: editors/vscode
+        run: |
+          npm ci
+          npm run build
+          npm run check-package
+          npm run settings -- --check
+          npm run assets -- --check
 
   packaging:
     name: Package

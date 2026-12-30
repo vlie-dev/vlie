@@ -20,7 +20,6 @@ use serde_json::{Value, json};
 
 use crate::workspace::workspace_root;
 
-pub(crate) use super::version::{Milestone, check_milestone};
 use super::{canonical_path, copy_dir_all, wait_until};
 
 #[cfg(test)]
@@ -36,19 +35,9 @@ pub(crate) struct AcceptanceArgs {
     assets: PathBuf,
     /// Release version without leading `v`.
     version: String,
-    /// Optional path to paginated GitHub milestones JSON.
-    #[arg(long)]
-    milestones: Option<PathBuf>,
 }
 
 pub(crate) fn run(args: &AcceptanceArgs) -> Result<()> {
-    if let Some(path) = &args.milestones {
-        let text = fs::read_to_string(path)
-            .with_context(|| format!("reading milestones from {}", path.display()))?;
-        let pages: Vec<Vec<Milestone>> =
-            serde_json::from_str(&text).context("parsing milestones JSON")?;
-        check_milestone(&format!("v{}", args.version), &pages)?;
-    }
     let assets = canonical_path(&args.assets)?;
     run_scenario(&assets, &args.version)
 }

@@ -10,6 +10,7 @@ use std::process::{Command, ExitCode};
 
 use anyhow::{Context, Result, ensure};
 use clap::Args;
+use serde_json::Value;
 
 use super::canonical_path;
 
@@ -65,6 +66,23 @@ fn verify_installed_pair(destination: &Path, version: &str) -> Result<(PathBuf, 
         "expected `vlie {version}`, got `{}`",
         actual_version.trim()
     );
+    let json_output = Command::new(&client)
+        .args(["version", "--json"])
+        .output()
+        .context("running installed vlie version --json")?;
+    ensure!(
+        json_output.status.success(),
+        "installed vlie version --json failed"
+    );
+    let json_text = String::from_utf8(json_output.stdout)?;
+    let payload: Value =
+        serde_json::from_str(json_text.trim()).context("parsing vlie version --json output")?;
+    let client_id = payload
+        .get("build_id")
+        .and_then(Value::as_str)
+        .filter(|id| !id.is_empty())
+        .context("vlie version --json reported no build_id")?;
+
     ensure!(
         engine.is_file(),
         "installed engine missing at {}",
@@ -75,8 +93,14 @@ fn verify_installed_pair(destination: &Path, version: &str) -> Result<(PathBuf, 
         .output()
         .context("running installed vlied --build-id")?;
     ensure!(
-        engine_output.status.success() && !String::from_utf8(engine_output.stdout)?.trim().is_empty(),
+        engine_output.status.success(),
         "installed vlied --build-id failed"
+    );
+    let engine_id = String::from_utf8(engine_output.stdout)?;
+    let engine_id = engine_id.trim();
+    ensure!(
+        engine_id == client_id,
+        "installed build IDs differ: vlie reported `{client_id}`, vlied reported `{engine_id}`"
     );
     Ok((client, engine))
 }

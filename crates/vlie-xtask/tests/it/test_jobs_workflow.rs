@@ -609,14 +609,14 @@ fn pull_request_and_merge_queue_never_run_release_build_or_training() -> Result<
                 repo_root()?.join(".github/workflows/editors.yml"),
             )?)?;
             assert_eq!(
-                editors_doc["on"]["workflow_call"]["inputs"]["systems"]["default"],
-                "Linux",
+                editors_doc["on"]["workflow_call"]["inputs"]["systems"]["default"], "Linux",
                 "editors.yml default systems must stay Linux"
             );
         }
     }
     for name in called_workflows("ci")? {
-        let workflow_text = fs::read_to_string(repo_root()?.join(format!(".github/workflows/{name}.yml")))?;
+        let workflow_text =
+            fs::read_to_string(repo_root()?.join(format!(".github/workflows/{name}.yml")))?;
         assert!(
             !workflow_text.contains("--profile dist")
                 && !workflow_text.contains("pgo.sh")

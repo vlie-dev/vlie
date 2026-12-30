@@ -33,6 +33,7 @@ enum Field {
 #[derive(Deserialize)]
 pub(crate) struct Milestone {
     pub(crate) title: String,
+    pub(crate) state: String,
     pub(crate) open_issues: u64,
 }
 
@@ -46,6 +47,11 @@ pub(crate) fn check_milestone(tag: &str, pages: &[Vec<Milestone>]) -> Result<()>
         matches.len() == 1,
         "Expected one milestone named {tag}, found {}",
         matches.len()
+    );
+    ensure!(
+        matches[0].state == "closed",
+        "Milestone {tag} is not closed (state: {})",
+        matches[0].state
     );
     ensure!(
         matches[0].open_issues == 0,
@@ -88,10 +94,10 @@ pub(super) fn tags(text: &str) -> impl Iterator<Item = Version> + '_ {
         .filter_map(|line| parse(line.trim().strip_prefix('v')?).ok())
 }
 
-pub(super) fn check_reuse(v: &Version, releases: &[Version], allow_same: bool) -> Result<()> {
+pub(super) fn check_reuse(v: &Version, releases: &[Version]) -> Result<()> {
     for old in releases {
         ensure!(
-            numbers(v) != numbers(old) || (allow_same && v == old),
+            numbers(v) != numbers(old),
             "Release version {v} reuses numeric version {old}"
         );
     }
@@ -110,7 +116,7 @@ pub(crate) fn run(args: &VersionArgs) -> Result<()> {
         Field::CheckTags => {
             let mut input = String::new();
             io::stdin().read_to_string(&mut input)?;
-            check_reuse(&v, &tags(&input).collect::<Vec<_>>(), true)?;
+            check_reuse(&v, &tags(&input).collect::<Vec<_>>())?;
         }
         Field::CheckMilestone => {
             let mut input = String::new();
@@ -148,5 +154,45 @@ mod tests {
         );
         assert!(parse("1.0.0-rc").unwrap() < parse("1.0.0").unwrap());
         assert!(parse("0.1.0-alpha.2").is_err());
+    }
+
+    #[test]
+    fn only_the_matching_completed_milestone_is_accepted() {
+        let closed = || Milestone {
+            title: "v1.0.0".to_owned(),
+            state: "closed".to_owned(),
+            open_issues: 0,
+        };
+        let open_empty = || Milestone {
+            title: "v1.0.0".to_owned(),
+            state: "open".to_owned(),
+            open_issues: 0,
+        };
+        let open_with_issues = || Milestone {
+            title: "v1.0.0".to_owned(),
+            state: "open".to_owned(),
+            open_issues: 1,
+        };
+        let closed_with_issues = || Milestone {
+            title: "v1.0.0".to_owned(),
+            state: "closed".to_owned(),
+            open_issues: 1,
+        };
+        let other = Milestone {
+            title: "v2.0.0".to_owned(),
+            state: "open".to_owned(),
+            open_issues: 8,
+        };
+
+        check_milestone("v1.0.0", &[vec![other], vec![closed()]]).unwrap();
+        for pages in [
+            vec![vec![]],
+            vec![vec![open_empty()]],
+            vec![vec![open_with_issues()]],
+            vec![vec![closed_with_issues()]],
+            vec![vec![closed()], vec![closed()]],
+        ] {
+            assert!(check_milestone("v1.0.0", &pages).is_err());
+        }
     }
 }

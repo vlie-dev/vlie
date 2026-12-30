@@ -150,8 +150,12 @@ function Move-Item {
         env_map.remove("GITHUB_TOKEN");
 
         let archive = assets.join(format!("vlie-1.2.3-{archive_platform}.tar.gz"));
-        let body = b"#!/bin/sh\necho 'vlie 1.2.3'\n";
-        write_tar_gz(&archive, &[("vlie", body, 0o755), ("vlied", body, 0o755)])?;
+        let client_body = b"#!/bin/sh\nif [ \"${2:-}\" = \"--json\" ]; then echo '{\"build_id\":\"fixture-build\"}'; else echo 'vlie 1.2.3'; fi\n";
+        let engine_body = b"#!/bin/sh\nif [ \"${1:-}\" = \"--build-id\" ]; then echo 'fixture-build'; else echo 'vlie 1.2.3'; fi\n";
+        write_tar_gz(
+            &archive,
+            &[("vlie", client_body, 0o755), ("vlied", engine_body, 0o755)],
+        )?;
         let digest = sha256_hex(&archive)?;
         let archive_name = archive
             .file_name()
@@ -685,16 +689,41 @@ while [ "$#" -gt 0 ]; do
     case "$1" in --dir) dir="$2"; shift 2 ;; *) shift ;; esac
 done
 mkdir -p "$dir"
-for name in vlie vlied; do
-    printf '#!/bin/sh\necho "vlie 1.2.3"\n' > "$dir/$name"
-    chmod +x "$dir/$name"
-done
+printf '#!/bin/sh\nif [ "${2:-}" = "--json" ]; then echo '\''{"build_id":"fixture-build"}'\''; else echo "vlie 1.2.3"; fi\n' > "$dir/vlie"
+printf '#!/bin/sh\necho "fixture-build"\n' > "$dir/vlied"
+chmod +x "$dir/vlie" "$dir/vlied"
 "#,
     )?;
     assert!(!res.status.success());
     let stderr = String::from_utf8_lossy(&res.stderr);
     assert!(
         stderr.contains("Corrupted archive was accepted"),
+        "{stderr}"
+    );
+    Ok(())
+}
+
+#[test]
+fn installers_xtask_installer_smoke_refuses_mismatched_build_ids() -> Result<()> {
+    let res = run_local_installer_smoke_with_stub_installer(
+        r#"#!/bin/sh
+set -eu
+dir=""
+while [ "$#" -gt 0 ]; do
+    case "$1" in --dir) dir="$2"; shift 2 ;; *) shift ;; esac
+done
+mkdir -p "$dir"
+printf '#!/bin/sh\nif [ "${2:-}" = "--json" ]; then echo '\''{"build_id":"AAA"}'\''; else echo "vlie 1.2.3"; fi\n' > "$dir/vlie"
+printf '#!/bin/sh\necho "BBB"\n' > "$dir/vlied"
+chmod +x "$dir/vlie" "$dir/vlied"
+"#,
+    )?;
+    assert!(!res.status.success());
+    let stderr = String::from_utf8_lossy(&res.stderr);
+    assert!(
+        stderr.contains("installed build IDs differ")
+            && stderr.contains("AAA")
+            && stderr.contains("BBB"),
         "{stderr}"
     );
     Ok(())
@@ -740,10 +769,9 @@ fi
 if [ -f "$dir/vlie" ]; then
     : > "$dir/reinstalled"
 fi
-for name in vlie vlied; do
-    printf '#!/bin/sh\necho "vlie 1.2.3"\n' > "$dir/$name"
-    chmod +x "$dir/$name"
-done
+printf '#!/bin/sh\nif [ "${2:-}" = "--json" ]; then echo '\''{"build_id":"fixture-build"}'\''; else echo "vlie 1.2.3"; fi\n' > "$dir/vlie"
+printf '#!/bin/sh\necho "fixture-build"\n' > "$dir/vlied"
+chmod +x "$dir/vlie" "$dir/vlied"
 "#,
     )?;
     assert!(!res.status.success());
