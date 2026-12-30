@@ -71,12 +71,7 @@ fn block_completion<'db>(
         expr_range(&bwsm.source_map, bwsm.body.body_expr?)? + vlie_hir::body_base_offset(db, func);
     let infer = inference(db, func);
     let fim = vlie_resolve::file_import_map(db, file);
-    let exhaustive = crate::exhaustiveness::expected_exhaustive_switches(
-        db,
-        vlie_def::ClassViewKey::of_file(db, func.file(db)),
-        &bwsm.body,
-        &infer,
-    );
+    let exhaustive = infer.java_exhaustive_switches().iter().copied().collect();
     let alive = vlie_resolve::completion::body_ends_alive(db, &fim, func, &bwsm, &exhaustive);
     Some((range, alive))
 }

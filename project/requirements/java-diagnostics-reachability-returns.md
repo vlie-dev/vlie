@@ -19,7 +19,8 @@ revised: 2026-12-27
   tests/diagnostics/java/20-reachability-and-returns/UnreachableStatement_pattern_shadows_constant_after_exhaustive_switch_negative.java,
   tests/diagnostics/java/20-reachability-and-returns/UnreachableStatement_yield_outside_a_switch.java,
   crates/vlie-testsuite/tests/reachability_agreement/mod.rs,
-  crates/vlie-testsuite/tests/it/gold_trials_checks.rs]
+  crates/vlie-testsuite/tests/it/gold_trials_checks.rs,
+  tests/layers/flow/java/StagedJumps.java]
 
 In a function body without a recovery node, the flow analysis MUST
 report J20001 UnreachableStatement at each statement where javac reports
@@ -62,7 +63,8 @@ initializer javac analyzes after it.
   tests/diagnostics/java/20-reachability-and-returns/MissingReturnStatement_after_a_switch_without_a_result.java,
   tests/diagnostics/java/20-reachability-and-returns/MissingReturnStatement_after_a_switch_in_dead_code.java,
   tests/diagnostics/java/20-reachability-and-returns/MissingReturnStatement_ok.java,
-  crates/vlie-testsuite/tests/reachability_agreement/mod.rs]
+  crates/vlie-testsuite/tests/reachability_agreement/mod.rs,
+  tests/layers/flow/java/StagedJumps.java]
 
 When a value-returning method in a file that parses cleanly can complete
 its body normally, the flow analysis MUST report J20003

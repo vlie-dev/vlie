@@ -12,7 +12,7 @@ use vlie_salsa::Db;
 use vlie_types::{InferTy, Type, TypeKind};
 
 use crate::context::InferenceContext;
-use crate::walk::resolve_narrow_target;
+use crate::walk::resolve_fact_target;
 
 use super::{NarrowTarget, Narrowing};
 
@@ -36,15 +36,9 @@ pub(crate) fn non_null_facts<'db>(
         if let Some(contract) = ctx.call_contract_narrowings.get(&value) {
             facts.extend(contract.on_not_null.iter().cloned());
         }
-        if let Some(target) = resolve_narrow_target(ctx, value) {
-            let local = match &target {
-                NarrowTarget::Local(binding) => Some(*binding),
-                _ => None,
-            };
-            facts.push((target, Narrowing::NotNull));
-            if let Some(binding) = local {
-                collect_local_not_null_implications(ctx, binding, &mut facts);
-            }
+        if let Some(target) = resolve_fact_target(ctx, value) {
+            facts.push((target.clone(), Narrowing::NotNull));
+            collect_local_not_null_implications(ctx, target, &mut facts);
             return facts;
         }
         match &body.exprs[value] {
@@ -64,7 +58,7 @@ pub(crate) fn non_null_facts<'db>(
             } => {
                 if let InferTy::Resolved(cast_ty) = ctx.expr_ty(value)
                     && !cast_ty.has_error(ctx.db)
-                    && let Some(target) = resolve_narrow_target(ctx, place_read(body, *operand))
+                    && let Some(target) = resolve_fact_target(ctx, place_read(body, *operand))
                 {
                     let narrowed = crate::kotlin_view::non_null(ctx.db, ctx.view, cast_ty);
                     facts.push((target, Narrowing::IsType(narrowed)));
@@ -129,34 +123,13 @@ pub(crate) fn type_facts<'db>(
     ty: Type<'db>,
 ) -> NarrowingVec<'db> {
     let is_type =
-        |place| resolve_narrow_target(ctx, place).map(|target| (target, Narrowing::IsType(ty)));
+        |place| resolve_fact_target(ctx, place).map(|target| (target, Narrowing::IsType(ty)));
     if let Some(fact) = is_type(expr) {
-        let local = match &fact.0 {
-            NarrowTarget::Local(binding) => Some(*binding),
-            _ => None,
-        };
+        let target = fact.0.clone();
         let mut facts = vec![fact];
         let non_null = excludes_null(ctx.db, ctx.view, ty);
-        if let Some(binding) = local {
-            let mut visited = FxHashSet::default();
-            let mut cur = binding;
-            while visited.insert(cur)
-                && let Some(imp) = ctx.refinements.implications(cur)
-                && let Some(aliased) = &imp.alias_of
-            {
-                let alias_fact = (aliased.clone(), Narrowing::IsType(ty));
-                if !facts.contains(&alias_fact) {
-                    facts.push(alias_fact);
-                }
-                if let NarrowTarget::Local(next) = aliased {
-                    cur = *next;
-                } else {
-                    break;
-                }
-            }
-            if non_null {
-                collect_local_not_null_implications(ctx, binding, &mut facts);
-            }
+        if non_null {
+            collect_local_not_null_implications(ctx, target, &mut facts);
         }
         if non_null && let Some(contract) = ctx.call_contract_narrowings.get(&expr) {
             facts.extend(contract.on_not_null.iter().cloned());
@@ -177,32 +150,28 @@ pub(crate) fn type_facts<'db>(
 /// without recursion (`REQ-9889`).
 fn collect_local_not_null_implications<'db>(
     ctx: &InferenceContext<'db>,
-    binding: BindingId<'db>,
+    target: NarrowTarget<'db>,
     out: &mut NarrowingVec<'db>,
 ) {
-    const MAX_IMPLICATION_HOPS: usize = 64;
-    let mut worklist = vec![binding];
+    let mut worklist = vec![target];
     let mut visited = FxHashSet::default();
-    for _ in 0..MAX_IMPLICATION_HOPS {
-        let Some(current) = worklist.pop() else {
-            break;
-        };
-        if !visited.insert(current) {
+    while let Some(current) = worklist.pop() {
+        if !visited.insert(current.clone()) {
             continue;
         }
-        let Some(imp) = ctx.refinements.implications(current) else {
+        let Some(imp) = ctx.refinements.implications_for(&current) else {
             continue;
         };
         for fact in &imp.on_not_null {
             if !out.contains(fact) {
                 out.push(fact.clone());
             }
-            if let (NarrowTarget::Local(next), narrowing) = fact
-                && (matches!(narrowing, Narrowing::NotNull)
+            let (next, narrowing) = fact;
+            if (matches!(narrowing, Narrowing::NotNull)
                     || matches!(narrowing, Narrowing::IsType(ty) if excludes_null(ctx.db, ctx.view, *ty)))
                 && !visited.contains(next)
             {
-                worklist.push(*next);
+                worklist.push(next.clone());
             }
         }
     }

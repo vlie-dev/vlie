@@ -1,0 +1,857 @@
+## Source
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+import kotlin.contracts.ExperimentalContracts
+import kotlin.contracts.InvocationKind
+import kotlin.contracts.contract
+
+@OptIn(ExperimentalContracts::class)
+inline fun once(action: () -> Unit) {
+    contract { callsInPlace(action, InvocationKind.EXACTLY_ONCE) }
+    action()
+}
+
+@OptIn(ExperimentalContracts::class)
+inline fun optional(action: () -> Unit) {
+    contract { callsInPlace(action, InvocationKind.AT_MOST_ONCE) }
+}
+
+@OptIn(ExperimentalContracts::class)
+inline fun repeated(action: () -> Unit) {
+    contract { callsInPlace(action, InvocationKind.AT_LEAST_ONCE) }
+    action()
+}
+
+@OptIn(ExperimentalContracts::class)
+inline fun unknown(action: () -> Unit) {
+    contract { callsInPlace(action, InvocationKind.UNKNOWN) }
+}
+
+fun <T> defer(action: () -> T): () -> T = action
+
+fun jumps(value: String?, stop: Nothing, flag: Boolean): Int {
+    val alias = value
+    val ok = alias != null
+    outer@ while (flag) {
+        try {
+            when {
+                ok && flag -> break@outer
+                value?.length == 0 -> continue@outer
+                else -> return value?.length ?: 0
+            }
+        } catch (e: Exception) {
+            throw e
+        } finally {
+            optional { println(value) }
+        }
+    }
+    once { if (flag) return 1 }
+    repeated { println(value) }
+    unknown { println(alias) }
+    val later = defer { alias?.length }
+    stop
+    return later() ?: 0
+}
+
+## Skeleton (once)
+e0.in --Normal--> e0.out
+e0.out --Normal--> e2.in
+e1.in --Normal--> e1.out
+e1.out --Normal--> e2.out
+e2.in --Normal--> e1.in
+e2.out --Normal--> e3.out
+e3.in --Normal--> e0.in
+e3.out --Normal--> e4.out
+e4.in --Normal--> e3.in
+e4.out --LambdaExit--> e5.out
+e5.in --Normal--> e5.out
+e5.in --LambdaEntry--> e4.in
+e5.out --Normal--> e6.out
+e6.in --Normal--> e5.in
+e6.out --Normal--> s0.out
+e7.in --Normal--> e7.out
+e7.out --Normal--> e8.out
+e8.in --Normal--> s0.in
+s0.in --Normal--> e6.in
+s0.out --Normal--> e7.in
+
+## Typed flow (once)
+e0.in --Normal--> e0.out
+e0.out --Normal--> e2.in
+e1.in --Normal--> e1.out
+e1.out --Normal--> e2.out
+e2.in --Normal--> e1.in
+e2.out --Normal--> e3.out
+e3.in --Normal--> e0.in
+e3.out --Normal--> e4.out
+e4.in --Normal--> e3.in
+e4.out --LambdaExit--> e5.out
+e5.in --Normal--> e5.out
+e5.in --LambdaEntry--> e4.in
+e5.out --Normal--> e6.out
+e6.in --Normal--> e5.in
+e6.out --Normal--> s0.out
+e7.in --Normal--> e7.out
+e7.out --Normal--> e8.out
+e8.in --Normal--> s0.in
+s0.in --Normal--> e6.in
+s0.out --Normal--> e7.in
+
+## CFG (once)
+entry=bb0 exit=bb1 locals=1
+bb0:
+    expr e5
+    lambda #0
+    expr e6
+    read v0
+    expr e7
+    goto bb1
+bb1:
+    unreachable
+
+## Skeleton (optional)
+e0.in --Normal--> e0.out
+e0.out --Normal--> e2.in
+e1.in --Normal--> e1.out
+e1.out --Normal--> e2.out
+e2.in --Normal--> e1.in
+e2.out --Normal--> e3.out
+e3.in --Normal--> e0.in
+e3.out --Normal--> e4.out
+e4.in --Normal--> e3.in
+e4.out --LambdaExit--> e5.out
+e5.in --Normal--> e5.out
+e5.in --LambdaEntry--> e4.in
+e5.out --Normal--> e6.out
+e6.in --Normal--> e5.in
+e6.out --Normal--> e7.out
+e7.in --Normal--> e6.in
+
+## Typed flow (optional)
+e0.in --Normal--> e0.out
+e0.out --Normal--> e2.in
+e1.in --Normal--> e1.out
+e1.out --Normal--> e2.out
+e2.in --Normal--> e1.in
+e2.out --Normal--> e3.out
+e3.in --Normal--> e0.in
+e3.out --Normal--> e4.out
+e4.in --Normal--> e3.in
+e4.out --LambdaExit--> e5.out
+e5.in --Normal--> e5.out
+e5.in --LambdaEntry--> e4.in
+e5.out --Normal--> e6.out
+e6.in --Normal--> e5.in
+e6.out --Normal--> e7.out
+e7.in --Normal--> e6.in
+
+## CFG (optional)
+entry=bb0 exit=bb1 locals=1
+bb0:
+    expr e5
+    lambda #0
+    expr e6
+    goto bb1
+bb1:
+    unreachable
+
+## Skeleton (repeated)
+e0.in --Normal--> e0.out
+e0.out --Normal--> e2.in
+e1.in --Normal--> e1.out
+e1.out --Normal--> e2.out
+e2.in --Normal--> e1.in
+e2.out --Normal--> e3.out
+e3.in --Normal--> e0.in
+e3.out --Normal--> e4.out
+e4.in --Normal--> e3.in
+e4.out --LambdaExit--> e5.out
+e5.in --Normal--> e5.out
+e5.in --LambdaEntry--> e4.in
+e5.out --Normal--> e6.out
+e6.in --Normal--> e5.in
+e6.out --Normal--> s0.out
+e7.in --Normal--> e7.out
+e7.out --Normal--> e8.out
+e8.in --Normal--> s0.in
+s0.in --Normal--> e6.in
+s0.out --Normal--> e7.in
+
+## Typed flow (repeated)
+e0.in --Normal--> e0.out
+e0.out --Normal--> e2.in
+e1.in --Normal--> e1.out
+e1.out --Normal--> e2.out
+e2.in --Normal--> e1.in
+e2.out --Normal--> e3.out
+e3.in --Normal--> e0.in
+e3.out --Normal--> e4.out
+e4.in --Normal--> e3.in
+e4.out --LambdaExit--> e5.out
+e5.in --Normal--> e5.out
+e5.in --LambdaEntry--> e4.in
+e5.out --Normal--> e6.out
+e6.in --Normal--> e5.in
+e6.out --Normal--> s0.out
+e7.in --Normal--> e7.out
+e7.out --Normal--> e8.out
+e8.in --Normal--> s0.in
+s0.in --Normal--> e6.in
+s0.out --Normal--> e7.in
+
+## CFG (repeated)
+entry=bb0 exit=bb1 locals=1
+bb0:
+    expr e5
+    lambda #0
+    expr e6
+    read v0
+    expr e7
+    goto bb1
+bb1:
+    unreachable
+
+## Skeleton (unknown)
+e0.in --Normal--> e0.out
+e0.out --Normal--> e2.in
+e1.in --Normal--> e1.out
+e1.out --Normal--> e2.out
+e2.in --Normal--> e1.in
+e2.out --Normal--> e3.out
+e3.in --Normal--> e0.in
+e3.out --Normal--> e4.out
+e4.in --Normal--> e3.in
+e4.out --LambdaExit--> e5.out
+e5.in --Normal--> e5.out
+e5.in --LambdaEntry--> e4.in
+e5.out --Normal--> e6.out
+e6.in --Normal--> e5.in
+e6.out --Normal--> e7.out
+e7.in --Normal--> e6.in
+
+## Typed flow (unknown)
+e0.in --Normal--> e0.out
+e0.out --Normal--> e2.in
+e1.in --Normal--> e1.out
+e1.out --Normal--> e2.out
+e2.in --Normal--> e1.in
+e2.out --Normal--> e3.out
+e3.in --Normal--> e0.in
+e3.out --Normal--> e4.out
+e4.in --Normal--> e3.in
+e4.out --LambdaExit--> e5.out
+e5.in --Normal--> e5.out
+e5.in --LambdaEntry--> e4.in
+e5.out --Normal--> e6.out
+e6.in --Normal--> e5.in
+e6.out --Normal--> e7.out
+e7.in --Normal--> e6.in
+
+## CFG (unknown)
+entry=bb0 exit=bb1 locals=1
+bb0:
+    expr e5
+    lambda #0
+    expr e6
+    goto bb1
+bb1:
+    unreachable
+
+## Skeleton (defer)
+e0.in --Normal--> e0.out
+
+## Typed flow (defer)
+e0.in --Normal--> e0.out
+
+## CFG (defer)
+entry=bb0 exit=bb1 locals=1
+bb0:
+    read v0
+    goto bb1
+bb1:
+    unreachable
+
+## Skeleton (jumps)
+e0.in --Normal--> e0.out
+e0.out --Normal--> s0.out
+e1.in --Normal--> e1.out
+e1.out --Normal--> e2.in
+e10.in --Normal--> e10.out
+e10.out --Branch--> e11.in
+e10.out --Branch--> e12.out
+e10.out --Normal--> e11.out
+e11.in --Normal--> e10.in
+e11.out --Normal--> e12.out
+e12.in --Normal--> e10.in
+e12.out --Normal--> e13.in
+e13.in --Normal--> e13.out
+e13.out --Normal--> e14.out
+e14.in --Normal--> e12.in
+e14.out --Normal--> e15.in
+e15.in --Jump--> e38.in
+e15.in --Dead--> e15.out
+e15.out --Normal--> e22.out
+e16.in --Normal--> e16.out
+e16.out --Branch--> e17.in
+e16.out --Branch--> e18.out
+e16.out --Normal--> e17.out
+e17.in --Normal--> e16.in
+e17.out --Normal--> e18.out
+e18.in --Normal--> e16.in
+e18.out --Branch--> e19.in
+e18.out --Branch--> e20.out
+e19.in --Normal--> e19.out
+e19.out --Normal--> e20.out
+e2.in --Normal--> e2.out
+e2.out --Normal--> e3.out
+e20.in --Normal--> e18.in
+e20.out --Jump--> abrupt-exit
+e20.out --Dead--> e21.out
+e21.in --Normal--> e20.in
+e21.out --Normal--> e22.out
+e22.in --Normal--> e5.in
+e22.out --Normal--> e23.out
+e23.in --Normal--> e22.in
+e23.out --Normal--> e32.in
+e23.out --Catch--> e26.in
+e24.in --Normal--> e24.out
+e24.out --Jump--> abrupt-exit
+e24.out --Dead--> e25.out
+e25.in --Normal--> e24.in
+e25.out --Normal--> e26.out
+e26.in --Normal--> e25.in
+e26.out --Normal--> e32.in
+e27.in --Normal--> e27.out
+e27.out --Normal--> e28.out
+e28.in --Normal--> e27.in
+e28.out --Normal--> e29.out
+e29.in --Normal--> e28.in
+e29.out --LambdaExit--> e30.out
+e3.in --Normal--> e1.in
+e3.out --Normal--> s1.out
+e30.in --Normal--> e30.out
+e30.in --LambdaEntry--> e29.in
+e30.out --Normal--> e31.out
+e31.in --Normal--> e30.in
+e31.out --Normal--> e32.out
+e32.in --Normal--> e31.in
+e32.out --Finally--> e33.out
+e33.in --Normal--> e23.in
+e33.out --Normal--> e34.out
+e34.in --Normal--> e33.in
+e34.out --Normal--> s3.out
+e35.in --Jump--> e39.out
+e35.in --Dead--> e35.out
+e35.out --Normal--> e37.out
+e36.in --Normal--> e4.in
+e36.out --Branch--> e35.in
+e36.out --Branch--> e37.out
+e37.in --Normal--> e36.in
+e37.out --Normal--> s2.out
+e38.in --Normal--> s2.in
+e38.out --Back--> e38.in
+e39.in --Normal--> e38.in
+e39.in --Dead--> e39.out
+e39.out --Normal--> s4.out
+e4.in --Normal--> e4.out
+e4.out --Normal--> e36.out
+e40.in --Normal--> e40.out
+e40.out --Branch--> e42.in
+e40.out --Branch--> e43.out
+e41.in --Normal--> e41.out
+e41.out --Jump--> abrupt-exit
+e41.out --Dead--> e42.out
+e42.in --Normal--> e41.in
+e42.out --Normal--> e43.out
+e43.in --Normal--> e40.in
+e43.out --Normal--> e44.out
+e44.in --Normal--> e43.in
+e44.out --LambdaExit--> e45.out
+e45.in --Normal--> e45.out
+e45.in --LambdaEntry--> e44.in
+e45.out --Normal--> e46.out
+e46.in --Normal--> e45.in
+e46.out --Normal--> s5.out
+e47.in --Normal--> e47.out
+e47.out --Normal--> e48.out
+e48.in --Normal--> e47.in
+e48.out --Normal--> e49.out
+e49.in --Normal--> e48.in
+e49.out --LambdaExit--> e50.out
+e5.in --Normal--> e5.out
+e5.out --Branch--> e8.in
+e5.out --Branch--> e14.in
+e5.out --Branch--> e21.in
+e50.in --Normal--> e50.out
+e50.in --LambdaEntry--> e49.in
+e50.out --Normal--> e51.out
+e51.in --Normal--> e50.in
+e51.out --Normal--> s6.out
+e52.in --Normal--> e52.out
+e52.out --Normal--> e53.out
+e53.in --Normal--> e52.in
+e53.out --Normal--> e54.out
+e54.in --Normal--> e53.in
+e54.out --LambdaExit--> e55.out
+e55.in --Normal--> e55.out
+e55.in --LambdaEntry--> e54.in
+e55.out --Normal--> e56.out
+e56.in --Normal--> e55.in
+e56.out --Normal--> s7.out
+e57.in --Normal--> e57.out
+e57.out --Branch--> e58.in
+e57.out --Branch--> e59.out
+e57.out --Normal--> e58.out
+e58.in --Normal--> e57.in
+e58.out --Normal--> e59.out
+e59.in --Normal--> e57.in
+e59.out --Normal--> e60.out
+e6.in --Normal--> e6.out
+e6.out --Branch--> e7.in
+e6.out --Branch--> e8.out
+e60.in --Normal--> e59.in
+e60.out --LambdaExit--> e61.out
+e61.in --Normal--> e61.out
+e61.in --LambdaEntry--> e60.in
+e61.out --Normal--> e62.out
+e62.in --Normal--> e61.in
+e62.out --Normal--> s8.out
+e63.in --Normal--> e63.out
+e63.out --Normal--> s9.out
+e64.in --Normal--> e64.out
+e64.out --Branch--> e65.in
+e64.out --Branch--> e66.out
+e65.in --Normal--> e65.out
+e65.out --Normal--> e66.out
+e66.in --Normal--> e64.in
+e66.out --Jump--> abrupt-exit
+e66.out --Dead--> e67.out
+e67.in --Normal--> e66.in
+e67.out --Normal--> e68.out
+e68.in --Normal--> s0.in
+e7.in --Normal--> e7.out
+e7.out --Normal--> e8.out
+e8.in --Normal--> e6.in
+e8.out --Normal--> e9.in
+e9.in --Jump--> e39.out
+e9.in --Dead--> e9.out
+e9.out --Normal--> e22.out
+s0.in --Normal--> e0.in
+s0.out --Normal--> s1.in
+s1.in --Normal--> e3.in
+s1.out --Normal--> s4.in
+s2.in --Normal--> e37.in
+s2.out --Normal--> s3.in
+s3.in --Normal--> e34.in
+s3.out --Normal--> e38.out
+s4.in --Normal--> e39.in
+s4.out --Normal--> s5.in
+s5.in --Normal--> e46.in
+s5.out --Normal--> s6.in
+s6.in --Normal--> e51.in
+s6.out --Normal--> s7.in
+s7.in --Normal--> e56.in
+s7.out --Normal--> s8.in
+s8.in --Normal--> e62.in
+s8.out --Normal--> s9.in
+s9.in --Normal--> e63.in
+s9.out --Normal--> e67.in
+
+## Typed flow (jumps)
+e0.in --Normal--> e0.out
+e0.out --Normal--> s0.out
+e1.in --Normal--> e1.out
+e1.out --Normal--> e2.in
+e10.in --Normal--> e10.out
+e10.out --Branch--> e11.in
+e10.out --Branch--> e12.out
+e10.out --Normal--> e11.out
+e11.in --Normal--> e10.in
+e11.out --Normal--> e12.out
+e12.in --Normal--> e10.in
+e12.out --Normal--> e13.in
+e13.in --Normal--> e13.out
+e13.out --Normal--> e14.out
+e14.in --Normal--> e12.in
+e14.out --Normal--> e15.in
+e15.in --Jump--> e38.in
+e15.in --Dead--> e15.out
+e15.out --Normal--> e22.out
+e16.in --Normal--> e16.out
+e16.out --Branch--> e17.in
+e16.out --Branch--> e18.out
+e16.out --Normal--> e17.out
+e17.in --Normal--> e16.in
+e17.out --Normal--> e18.out
+e18.in --Normal--> e16.in
+e18.out --Branch--> e19.in
+e18.out --Branch--> e20.out
+e19.in --Normal--> e19.out
+e19.out --Normal--> e20.out
+e2.in --Normal--> e2.out
+e2.out --Normal--> e3.out
+e20.in --Normal--> e18.in
+e20.out --Jump--> abrupt-exit
+e20.out --Dead--> e21.out
+e21.in --Normal--> e20.in
+e21.out --Normal--> e22.out
+e22.in --Normal--> e5.in
+e22.out --Dead--> e23.out
+e23.in --Normal--> e22.in
+e23.out --Dead--> e32.in
+e23.out --Catch--> e26.in
+e24.in --Normal--> e24.out
+e24.out --Jump--> abrupt-exit
+e24.out --Dead--> e25.out
+e25.in --Normal--> e24.in
+e25.out --Normal--> e26.out
+e26.in --Normal--> e25.in
+e26.out --Dead--> e32.in
+e27.in --Normal--> e27.out
+e27.out --Normal--> e28.out
+e28.in --Normal--> e27.in
+e28.out --Normal--> e29.out
+e29.in --Normal--> e28.in
+e29.out --LambdaExit--> e30.out
+e3.in --Normal--> e1.in
+e3.out --Normal--> s1.out
+e30.in --Normal--> e30.out
+e30.in --LambdaEntry--> e29.in
+e30.out --Normal--> e31.out
+e31.in --Normal--> e30.in
+e31.out --Normal--> e32.out
+e32.in --Normal--> e31.in
+e32.out --Finally--> e33.out
+e33.in --Normal--> e23.in
+e33.out --Dead--> e34.out
+e34.in --Normal--> e33.in
+e34.out --Dead--> s3.out
+e35.in --Jump--> e39.out
+e35.in --Dead--> e35.out
+e35.out --Normal--> e37.out
+e36.in --Normal--> e4.in
+e36.out --Branch--> e35.in
+e36.out --Branch--> e37.out
+e37.in --Normal--> e36.in
+e37.out --Normal--> s2.out
+e38.in --Normal--> s2.in
+e38.out --Back--> e38.in
+e39.in --Normal--> e38.in
+e39.in --Dead--> e39.out
+e39.out --Normal--> s4.out
+e4.in --Normal--> e4.out
+e4.out --Normal--> e36.out
+e40.in --Normal--> e40.out
+e40.out --Branch--> e42.in
+e40.out --Branch--> e43.out
+e41.in --Normal--> e41.out
+e41.out --Jump--> abrupt-exit
+e41.out --Dead--> e42.out
+e42.in --Normal--> e41.in
+e42.out --Normal--> e43.out
+e43.in --Normal--> e40.in
+e43.out --Normal--> e44.out
+e44.in --Normal--> e43.in
+e44.out --LambdaExit--> e45.out
+e45.in --Dead--> e45.out
+e45.in --LambdaEntry--> e44.in
+e45.out --Normal--> e46.out
+e46.in --Normal--> e45.in
+e46.out --Normal--> s5.out
+e47.in --Normal--> e47.out
+e47.out --Normal--> e48.out
+e48.in --Normal--> e47.in
+e48.out --Normal--> e49.out
+e49.in --Normal--> e48.in
+e49.out --LambdaExit--> e50.out
+e49.out --Back--> e49.in
+e5.in --Normal--> e5.out
+e5.out --Branch--> e8.in
+e5.out --Branch--> e14.in
+e5.out --Branch--> e21.in
+e50.in --Dead--> e50.out
+e50.in --LambdaEntry--> e49.in
+e50.out --Normal--> e51.out
+e51.in --Normal--> e50.in
+e51.out --Normal--> s6.out
+e52.in --Normal--> e52.out
+e52.out --Normal--> e53.out
+e53.in --Normal--> e52.in
+e53.out --Normal--> e54.out
+e54.in --Normal--> e53.in
+e54.out --LambdaExit--> e55.out
+e55.in --Normal--> e55.out
+e55.in --LambdaEntry--> e54.in
+e55.out --Normal--> e56.out
+e56.in --Normal--> e55.in
+e56.out --Normal--> s7.out
+e57.in --Normal--> e57.out
+e57.out --Branch--> e58.in
+e57.out --Branch--> e59.out
+e57.out --Normal--> e58.out
+e58.in --Normal--> e57.in
+e58.out --Normal--> e59.out
+e59.in --Normal--> e57.in
+e59.out --Normal--> e60.out
+e6.in --Normal--> e6.out
+e6.out --Branch--> e7.in
+e6.out --Branch--> e8.out
+e60.in --Normal--> e59.in
+e60.out --LambdaExit--> e61.out
+e61.in --Normal--> e61.out
+e61.in --LambdaEntry--> e60.in
+e61.out --Normal--> e62.out
+e62.in --Normal--> e61.in
+e62.out --Normal--> s8.out
+e63.in --Normal--> e63.out
+e63.out --Dead--> s9.out
+e64.in --Normal--> e64.out
+e64.out --Branch--> e65.in
+e64.out --Branch--> e66.out
+e65.in --Normal--> e65.out
+e65.out --Normal--> e66.out
+e66.in --Normal--> e64.in
+e66.out --Jump--> abrupt-exit
+e66.out --Dead--> e67.out
+e67.in --Normal--> e66.in
+e67.out --Normal--> e68.out
+e68.in --Normal--> s0.in
+e7.in --Normal--> e7.out
+e7.out --Normal--> e8.out
+e8.in --Normal--> e6.in
+e8.out --Normal--> e9.in
+e9.in --Jump--> e39.out
+e9.in --Dead--> e9.out
+e9.out --Normal--> e22.out
+s0.in --Normal--> e0.in
+s0.out --Normal--> s1.in
+s1.in --Normal--> e3.in
+s1.out --Normal--> s4.in
+s2.in --Normal--> e37.in
+s2.out --Normal--> s3.in
+s3.in --Normal--> e34.in
+s3.out --Normal--> e38.out
+s4.in --Normal--> e39.in
+s4.out --Normal--> s5.in
+s5.in --Normal--> e46.in
+s5.out --Normal--> s6.in
+s6.in --Normal--> e51.in
+s6.out --Normal--> s7.in
+s7.in --Normal--> e56.in
+s7.out --Normal--> s8.in
+s8.in --Normal--> e62.in
+s8.out --Normal--> s9.in
+s9.in --Normal--> e63.in
+s9.out --Normal--> e67.in
+
+## CFG (jumps)
+entry=bb0 exit=bb1 locals=7
+bb0:
+    read v0
+    declare v3
+    write v3
+    read v3
+    expr e2
+    expr e3
+    declare v4
+    write v4
+    goto bb2
+bb1:
+    unreachable
+bb2:
+    read v2
+    branch -> bb5 | bb4
+bb3:
+    expr e45
+    switch -> bb47, default bb46
+bb4:
+    goto bb3
+    dead -> bb6
+bb5:
+    goto bb7
+bb6:
+    goto bb7
+bb7:
+    goto bb12
+bb8:
+    expr e30
+    lambda #3
+    expr e31
+    unreachable
+bb9:
+    expr e30
+    lambda #4
+    expr e31
+    throw -> bb1
+bb10:
+    declare v5
+    write v5
+    goto bb40
+bb11:
+    switch -> bb10
+bb12:
+    goto bb13
+    exc -> bb11
+bb13:
+    expr e5
+    goto bb14
+    exc -> bb11
+bb14:
+    read v4
+    branch -> bb21 | bb20
+    exc -> bb11
+bb15:
+    read v0
+    branch -> bb24 | bb25
+    exc -> bb11
+bb16:
+    switch -> bb19
+    exc -> bb11
+bb17:
+    goto bb22
+    exc -> bb11
+    dead -> bb23
+bb18:
+    goto bb27
+    exc -> bb11
+    dead -> bb28
+bb19:
+    read v0
+    branch -> bb29 | bb30
+    exc -> bb11
+bb20:
+    switch -> bb17, default bb15
+    exc -> bb11
+bb21:
+    read v2
+    branch -> bb20 | bb20
+    exc -> bb11
+bb22:
+    expr e30
+    lambda #0
+    expr e31
+    goto bb3
+bb23:
+    goto bb37
+    exc -> bb11
+bb24:
+    expr e11
+    goto bb26
+    exc -> bb11
+bb25:
+    goto bb26
+    exc -> bb11
+bb26:
+    expr e13
+    expr e14
+    switch -> bb18, default bb16
+    exc -> bb11
+bb27:
+    expr e30
+    lambda #1
+    expr e31
+    goto bb2
+bb28:
+    goto bb37
+    exc -> bb11
+bb29:
+    expr e17
+    goto bb31
+    exc -> bb11
+bb30:
+    goto bb31
+    exc -> bb11
+bb31:
+    branch -> bb33 | bb32
+    exc -> bb11
+bb32:
+    expr e19
+    goto bb34
+    exc -> bb11
+bb33:
+    goto bb34
+    exc -> bb11
+bb34:
+    goto bb35
+    exc -> bb11
+    dead -> bb36
+bb35:
+    expr e30
+    lambda #2
+    expr e31
+    return
+bb36:
+    goto bb37
+    exc -> bb11
+bb37:
+    throw -> bb11
+    exc -> bb11
+    dead -> bb38
+bb38:
+    throw -> bb11
+    exc -> bb11
+    dead -> bb39
+bb39:
+    goto bb8
+    exc -> bb11
+bb40:
+    read v5
+    throw -> bb9
+    exc -> bb9
+    dead -> bb41
+bb41:
+    throw -> bb9
+    exc -> bb9
+    dead -> bb42
+bb42:
+    goto bb8
+    exc -> bb9
+bb43:
+    throw -> bb1
+    dead -> bb44
+bb44:
+    throw -> bb1
+    dead -> bb45
+bb45:
+    goto bb2
+bb46:
+    lambda #5
+    expr e46
+    expr e50
+    lambda #6
+    expr e51
+    expr e55
+    lambda #7
+    expr e56
+    expr e61
+    lambda #8
+    expr e62
+    declare v6
+    write v6
+    read v1
+    throw -> bb1
+    dead -> bb49
+bb47:
+    lambda #5 exit
+    return
+    dead -> bb48
+bb48:
+    unreachable
+bb49:
+    read v6
+    expr e64
+    branch -> bb51 | bb50
+bb50:
+    expr e65
+    goto bb52
+bb51:
+    goto bb52
+bb52:
+    return
+    dead -> bb53
+bb53:
+    throw -> bb1
+    dead -> bb54
+bb54:
+    goto bb1

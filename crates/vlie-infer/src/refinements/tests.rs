@@ -223,13 +223,13 @@ fn merge_layers_keeps_common_narrowings() {
     let narrowing = Narrowing::IsType(ty);
 
     let mut then_layer = RefinementLayer::default();
-    then_layer.narrowings.insert(
+    Arc::make_mut(&mut then_layer.narrowings).insert(
         NarrowTarget::Local(b),
         smallvec::smallvec![narrowing.clone()],
     );
 
     let mut else_layer = RefinementLayer::default();
-    else_layer.narrowings.insert(
+    Arc::make_mut(&mut else_layer.narrowings).insert(
         NarrowTarget::Local(b),
         smallvec::smallvec![narrowing.clone()],
     );
@@ -250,7 +250,7 @@ fn merge_layers_drops_non_common_narrowings() {
     let ty = Type::new_primitive(db.db(), PrimitiveType::Int);
 
     let mut then_layer = RefinementLayer::default();
-    then_layer.narrowings.insert(
+    Arc::make_mut(&mut then_layer.narrowings).insert(
         NarrowTarget::Local(b),
         smallvec::smallvec![Narrowing::IsType(ty)],
     );
@@ -282,7 +282,7 @@ fn merge_layers_keeps_only_proven_non_null_facts() {
         facts: SmallVec<[Narrowing<'db>; 2]>,
     ) -> RefinementLayer<'db> {
         RefinementLayer {
-            narrowings: std::iter::once((target.clone(), facts)).collect(),
+            narrowings: Arc::new(std::iter::once((target.clone(), facts)).collect()),
             ..RefinementLayer::default()
         }
     }
@@ -471,17 +471,13 @@ fn save_restore_top() {
     map.save_top();
     map.narrow_target(NarrowTarget::Local(b), Narrowing::NotNull);
     assert!(
-        map.layers
-            .last()
-            .unwrap()
+        map.graph.current()
             .narrowings
             .contains_key(&NarrowTarget::Local(b))
     );
     map.restore_saved();
     assert!(
-        !map.layers
-            .last()
-            .unwrap()
+        !map.graph.current()
             .narrowings
             .contains_key(&NarrowTarget::Local(b))
     );
@@ -555,9 +551,7 @@ fn try_keeps_normal_body_facts_when_catch_diverges_or_finally_runs() {
     map.narrow_target(x.clone(), Narrowing::NotNull);
     map.finish_try_finally(&writes_x);
     assert_eq!(
-        map.layers
-            .last()
-            .unwrap()
+        map.graph.current()
             .narrowings
             .get(&x)
             .map(|v| v.as_slice()),
@@ -627,7 +621,7 @@ fn nullable_intersection_and_platform_capture_preserve_nullability() {
     map.narrow_target(x.clone(), Narrowing::IsType(nullable_b));
     map.narrow_target(x.clone(), Narrowing::IsType(nullable_b));
     assert_eq!(
-        map.layers.last().unwrap().narrowings.get(&x).unwrap().len(),
+        map.graph.current().narrowings.get(&x).unwrap().len(),
         1,
         "identical narrowings must be deduplicated"
     );
@@ -680,7 +674,6 @@ fn variable_implications_branch_join_keeps_only_common_facts() {
             on_false: vec![(x.clone(), Narrowing::Null)],
             on_not_null: Vec::new(),
             on_null: Vec::new(),
-            alias_of: None,
         },
     );
     map.record_implications(
@@ -690,7 +683,6 @@ fn variable_implications_branch_join_keeps_only_common_facts() {
             on_false: Vec::new(),
             on_not_null: vec![(y.clone(), Narrowing::NotNull)],
             on_null: vec![(y.clone(), Narrowing::Null)],
-            alias_of: Some(y.clone()),
         },
     );
 
@@ -825,7 +817,7 @@ fn variable_implications_loop_entry_clears_written_targets_across_layers() {
     let empty_transparent: FxHashSet<vlie_hir::ExprId<'_>> = FxHashSet::default();
 
     map.clear_target(&x);
-    map.begin_loop(loop_id, None, 0);
+    map.begin_loop(loop_id, 0);
     assert!(
         map.implications(ok_written).is_none(),
         "implication referencing loop-mutated x must be cleared at loop entry"
@@ -937,4 +929,60 @@ fn variable_implications_try_catch_finally_invalidates_and_overlays() {
         .expect("implication recorded in finally must overlay onto continuation");
     assert_eq!(kept_finally.on_true, vec![(z, Narrowing::NotNull)]);
     assert!(map.try_stack.is_empty());
+}
+
+#[test]
+fn alias_value_survives_representative_write_and_join() {
+    let db = db();
+    let mut map = TypeRefinementMap::new(db.db(), vlie_def::ClassViewKey::POOL);
+    let source = NarrowTarget::Local(binding_id(0));
+    let first = NarrowTarget::Local(binding_id(1));
+    let second = NarrowTarget::Local(binding_id(2));
+    let condition = binding_id(3);
+    map.alias(&first, &source);
+    map.alias(&second, &first);
+    map.narrow_target(second.clone(), Narrowing::NotNull);
+    map.record_implications(condition, VariableImplications {
+        on_true: vec![(source.clone(), Narrowing::NotNull)],
+        ..VariableImplications::default()
+    });
+    assert_eq!(map.representative(&second), source);
+    assert!(map.has_narrowing(&source));
+    map.save_top();
+    map.clear_target(&source);
+    assert_eq!(map.representative(&second), first);
+    assert!(!map.has_narrowing(&source));
+    assert!(map.has_narrowing(&first));
+    assert_eq!(map.implications(condition).unwrap().on_true, vec![(first.clone(), Narrowing::NotNull)]);
+    map.join_saved();
+    assert_eq!(map.representative(&second), first);
+    assert!(map.has_narrowing(&first));
+    assert!(!map.has_narrowing(&source));
+    assert_eq!(map.implications(condition).unwrap().on_true, vec![(first.clone(), Narrowing::NotNull)]);
+    map.clear_target(&second);
+    assert!(!map.has_narrowing(&second));
+    assert!(map.has_narrowing(&first));
+}
+
+#[test]
+fn receiver_copy_preserves_its_property_value_after_source_write() {
+    let db = db();
+    let mut map = TypeRefinementMap::new(db.db(), vlie_def::ClassViewKey::POOL);
+    let source = NarrowTarget::Local(binding_id(0));
+    let receiver = NarrowTarget::Local(binding_id(1));
+    let copied_property = NarrowTarget::Local(binding_id(2));
+    let source_property = NarrowTarget::qualified(source.clone(), [smol_str::SmolStr::new("value")]);
+    let receiver_property = NarrowTarget::qualified(receiver.clone(), [smol_str::SmolStr::new("value")]);
+    map.alias(&receiver, &source);
+    map.alias(&copied_property, &receiver_property);
+    map.narrow_target(copied_property.clone(), Narrowing::NotNull);
+    assert_eq!(map.representative(&copied_property), source_property);
+    map.clear_target(&source);
+    assert_eq!(map.representative(&copied_property), receiver_property);
+    assert!(map.has_narrowing(&receiver_property));
+    assert!(!map.has_narrowing(&source_property));
+    map.clear_target(&receiver);
+    assert_eq!(map.representative(&copied_property), copied_property);
+    assert!(map.has_narrowing(&copied_property));
+    assert!(!map.has_narrowing(&receiver_property));
 }

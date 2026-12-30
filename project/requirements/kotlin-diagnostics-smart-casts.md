@@ -119,8 +119,12 @@ interface is open, and an `override` property is open unless it is
 - revised: 2026-12-29
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/17-smart-casts/CapturedVarAssignedAndReadInSameLambda.kt,
+  [tests/diagnostics/kotlin/17-smart-casts/AliasIdentityWritesAreClean.kt,
+  tests/diagnostics/kotlin/17-smart-casts/AliasStableAtItsGuardIsClean.kt,
+  tests/diagnostics/kotlin/17-smart-casts/CapturedInferredAliasNearMissIsClean.kt,
+  tests/diagnostics/kotlin/17-smart-casts/CapturedVarAssignedAndReadInSameLambda.kt,
   tests/diagnostics/kotlin/17-smart-casts/CapturedVariableBesideLocalFunction.kt,
+  tests/diagnostics/kotlin/17-smart-casts/CapturedVariableSmartcastImpossible_alias_guarded_elsewhere.kt,
   tests/diagnostics/kotlin/17-smart-casts/CapturedVariableSmartcastImpossible_anonymous_object_in_place_write.kt,
   tests/diagnostics/kotlin/17-smart-casts/CapturedVariableSmartcastImpossible_anonymous_object_method_write.kt,
   tests/diagnostics/kotlin/17-smart-casts/CapturedVariableSmartcastImpossible_anonymous_object_method_write_edit.kt,
@@ -140,6 +144,7 @@ interface is open, and an `override` property is open unless it is
   tests/diagnostics/kotlin/17-smart-casts/CapturedVariableSmartcastImpossible_read_in_earlier_closure_member_read_order.kt,
   tests/diagnostics/kotlin/17-smart-casts/CapturedVariableSmartcastImpossible_read_in_in_place_closure.kt,
   tests/diagnostics/kotlin/17-smart-casts/CapturedVariableSmartcastImpossible_read_in_later_argument.kt,
+  tests/diagnostics/kotlin/17-smart-casts/CapturedVariableSmartcastImpossible_receiver_of_property.kt,
   tests/diagnostics/kotlin/17-smart-casts/CapturedVariableSmartcastImpossible_same_named_member_write.kt,
   tests/diagnostics/kotlin/17-smart-casts/CapturedVariableSmartcastImpossible_shadowed_in_member_body.kt,
   tests/diagnostics/kotlin/17-smart-casts/CapturedVariableSmartcastImpossible_type_breaking_write.kt,
@@ -147,8 +152,20 @@ interface is open, and an `override` property is open unless it is
   tests/diagnostics/kotlin/17-smart-casts/CapturedVariableSmartcastImpossible_type_preserving_write.kt,
   tests/diagnostics/kotlin/17-smart-casts/CapturedVariableSmartcastImpossible_unknown_stored_type.kt,
   tests/diagnostics/kotlin/17-smart-casts/CapturedVariableSmartcastImpossible_value_stored_in_member_body.kt,
+  tests/diagnostics/kotlin/17-smart-casts/CapturedVariableSmartcastImpossible_written_after_closure.kt,
   tests/diagnostics/kotlin/17-smart-casts/CapturedVariableSmartcastImpossible_written_in_in_place_closure.kt,
+  tests/diagnostics/kotlin/17-smart-casts/InapplicableCandidate_alias_carries_condition.kt,
+  tests/diagnostics/kotlin/17-smart-casts/InapplicableCandidate_alias_in_closure.kt,
   tests/diagnostics/kotlin/17-smart-casts/SmartcastImpossibleOnImplicitInvokeReceiver_explicit_null_assertion.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_alias_and_implication.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_alias_as_receiver.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_alias_at_join.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_alias_of_alias.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_alias_of_mutable_source.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_alias_written_by_closure.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_captured_inferred_alias.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_safe_read_alias.kt,
+  tests/diagnostics/kotlin/17-smart-casts/WriteOffTheClosurePathIsClean.kt,
   tests/layers/types/kotlin/CapturedVariableCompletedTypes.kt]
 
 When a Kotlin read needs a smart cast on a local var that a closure
@@ -180,6 +197,12 @@ diagnostic. Flexible platform types participate in the subtype check.
 The inferred type of a direct untyped copy requires variable identity
 stability, independently of whether capturing writes preserve the
 narrowed type.
+
+An unstable alias MUST establish no guard fact about the alias or its
+source. Candidate facts proved through another stable place or before a
+closure are subject to typed read stability, including relevant writes
+that can occur after the closure is declared.
+
 
 ## REQ-6406
 

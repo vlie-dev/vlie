@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use smallvec::smallvec;
-use vlie_hir::{BinaryOp, Expr, ExprId, LabelId, MatchArm, Pat, PatId, UnaryOp};
+use vlie_hir::{BinaryOp, Expr, ExprId, MatchArm, Pat, PatId, UnaryOp};
 use vlie_types::constant::Constant;
 
 use super::{CfgBuilder, ConditionTargets, LoopFrame, SwitchBreakFrame, Task};
@@ -210,22 +210,18 @@ impl<'a, 'db> CfgBuilder<'a, 'db> {
         expr: ExprId<'db>,
         body: ExprId<'db>,
         step: Option<ExprId<'db>>,
-        label: Option<LabelId>,
-        current: BasicBlockId<'db>,
+            current: BasicBlockId<'db>,
     ) {
         let header = self.new_block();
         self.set_goto(current, header);
         let step = step.map(|step| (step, self.new_block()));
         let next = step.map_or(header, |(_, block)| block);
         let break_target = self.new_block();
-        let seq = self.alloc_break_seq();
         self.loop_stack.push(LoopFrame {
             expr,
-            label,
             continue_target: next,
             break_target,
             finally_depth: self.finally_stack.len(),
-            seq,
         });
         // Both normal completion of the body and `continue` run the step
         // (JLS 14.16). Lower it even when neither edge reaches it.
@@ -324,11 +320,10 @@ impl<'a, 'db> CfgBuilder<'a, 'db> {
             MatchJoin::Yield(target)
         } else {
             let target = self.new_block();
-            let seq = self.alloc_break_seq();
             self.switch_break_stack.push(SwitchBreakFrame {
+                expr: outer,
                 target,
                 finally_depth: self.finally_stack.len(),
-                seq,
             });
             MatchJoin::Break(target)
         };

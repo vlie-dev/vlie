@@ -275,7 +275,7 @@ fn eval_contract_cond<'db>(
                 };
                 let is_null = holds ^ *negated;
                 if is_null {
-                    if let Some(target) = super::resolve_narrow_target(ctx, arg_expr) {
+                    if let Some(target) = super::resolve_fact_target(ctx, arg_expr) {
                         out.push((target, Narrowing::Null));
                     }
                     if let Some(facts) = ctx.call_contract_narrowings.get(&arg_expr) {
@@ -301,7 +301,7 @@ fn eval_contract_cond<'db>(
                 let is_type = holds ^ *negated;
                 if is_type {
                     out.extend(crate::refinements::type_facts(ctx, arg_expr, ty));
-                } else if let Some(target) = super::resolve_narrow_target(
+                } else if let Some(target) = super::resolve_fact_target(
                     ctx,
                     crate::refinements::place_read(&ctx.bwsm.body, arg_expr),
                 ) {

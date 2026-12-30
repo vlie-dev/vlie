@@ -9,7 +9,7 @@ use vlie_hir::{BinaryOp, Expr, ExprId, UnaryOp};
 use vlie_types::Type;
 
 use crate::context::{InferenceContext, resolve_type_ref_impl};
-use crate::walk::resolve_narrow_target;
+use crate::walk::resolve_fact_target;
 
 use super::{
     NarrowTarget, Narrowing, NarrowingVec, bool_literal, collect_assigned_targets, common_facts,
@@ -195,7 +195,7 @@ pub(crate) fn extract_narrowings<'db>(
                     facts.positive = proved.positive;
                     facts.negative = proved.negative;
                     if let Some(target) =
-                        resolve_narrow_target(ctx, place_read(&ctx.bwsm.body, subject))
+                        resolve_fact_target(ctx, place_read(&ctx.bwsm.body, subject))
                         && !facts.writes.iter().any(|w| target.is_within(w))
                         && let Some(case) = crate::when_case::case_in_progress(ctx, literal)
                     {
@@ -376,24 +376,7 @@ fn atomic_facts<'db>(
             // JLS 15.20.2 narrows only the pattern variable in Java.
             if ctx.fim().language != Language::Java {
                 facts.outcome(!negated).extend(type_facts(ctx, *expr, ty));
-                if let Some(target) = resolve_narrow_target(ctx, place_read(body, *expr)) {
-                    if let NarrowTarget::Local(local) = target {
-                        let mut visited = FxHashSet::default();
-                        let mut cur = local;
-                        while visited.insert(cur)
-                            && let Some(imp) = ctx.refinements.implications(cur)
-                            && let Some(aliased) = &imp.alias_of
-                        {
-                            facts
-                                .outcome(*negated)
-                                .push((aliased.clone(), Narrowing::IsNotType(ty)));
-                            if let NarrowTarget::Local(next) = aliased {
-                                cur = *next;
-                            } else {
-                                break;
-                            }
-                        }
-                    }
+                if let Some(target) = resolve_fact_target(ctx, place_read(body, *expr)) {
                     facts
                         .outcome(*negated)
                         .push((target, Narrowing::IsNotType(ty)));
@@ -415,9 +398,8 @@ fn atomic_facts<'db>(
             };
             if let Some(subject) = subject {
                 facts.outcome(!equal).extend(non_null_facts(ctx, subject));
-                if let Some(target) = resolve_narrow_target(ctx, subject) {
-                    if let NarrowTarget::Local(local) = target
-                        && let Some(imp) = ctx.refinements.implications(local)
+                if let Some(target) = resolve_fact_target(ctx, subject) {
+                    if let Some(imp) = ctx.refinements.implications_for(&target)
                     {
                         facts.outcome(equal).extend(imp.on_null.iter().cloned());
                     }
@@ -439,7 +421,7 @@ fn atomic_facts<'db>(
                 // is not the value of the other.
                 if ctx.fim().language != Language::Java {
                     for (operand, value) in [(*lhs, *rhs), (*rhs, *lhs)] {
-                        if let Some(target) = resolve_narrow_target(ctx, place_read(body, operand))
+                        if let Some(target) = resolve_fact_target(ctx, place_read(body, operand))
                             && !facts.writes.iter().any(|w| target.is_within(w))
                             && let Some(case) = crate::when_case::case_in_progress(ctx, value)
                         {
@@ -464,8 +446,8 @@ fn atomic_facts<'db>(
             }
         }
         Expr::LocalRef(_) | Expr::Path(_) if ctx.fim().language != Language::Java => {
-            if let Some(NarrowTarget::Local(binding)) = resolve_narrow_target(ctx, id)
-                && let Some(imp) = ctx.refinements.implications(binding)
+            if let Some(target) = resolve_fact_target(ctx, id)
+                && let Some(imp) = ctx.refinements.implications_for(&target)
             {
                 facts.positive.extend(imp.on_true.iter().cloned());
                 facts.negative.extend(imp.on_false.iter().cloned());

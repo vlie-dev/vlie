@@ -274,7 +274,10 @@ guarantees that the lambda runs.
   tests/diagnostics/kotlin/17-smart-casts/StoredConditionValNearMiss.kt,
   tests/diagnostics/kotlin/17-smart-casts/MutablePropertySmartcastImpossible_intermediate_chain.kt,
   tests/diagnostics/kotlin/17-smart-casts/MutablePropertySmartcastImpossible_enclosing_receiver_only.kt,
-  crates/vlie-infer/tests/refinements.rs]
+  crates/vlie-infer/tests/refinements.rs,
+  tests/diagnostics/kotlin/17-smart-casts/AliasIdentityWritesAreClean.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_alias_and_implication.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_alias_of_mutable_source.kt]
 
 When a binding is reassigned, inference MUST clear every narrowing
 recorded for that binding and for every property read through it.
@@ -403,7 +406,8 @@ normally.
   tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_shadowed_contract_name.kt,
   tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_stdlib_contract.kt,
   tests/diagnostics/kotlin/12-nullability/UnsafeCall_infer-check-not-null-stdlib.kt,
-  crates/vlie-infer/tests/refinements.rs]
+  crates/vlie-infer/tests/refinements.rs,
+  tests/layers/flow/kotlin/StagedJumps.kt]
 
 Inference MUST read Kotlin `returns(...) implies (...)` and
 `callsInPlace` contracts from decoded `@kotlin.Metadata` and source
@@ -422,13 +426,31 @@ establish stdlib contracts).
 - revised: 2026-12-28
 - verification: behavioural
 - tests: [crates/vlie-infer/tests/refinements.rs,
+  tests/diagnostics/kotlin/17-smart-casts/AliasIdentityWritesAreClean.kt,
+  tests/diagnostics/kotlin/17-smart-casts/AliasStableAtItsGuardIsClean.kt,
+  tests/diagnostics/kotlin/17-smart-casts/CapturedInferredAliasNearMissIsClean.kt,
+  tests/diagnostics/kotlin/17-smart-casts/CapturedVariableSmartcastImpossible_alias_guarded_elsewhere.kt,
   tests/diagnostics/kotlin/17-smart-casts/CapturedVariableSmartcastImpossible_read_in_earlier_closure_member_read_order.kt,
+  tests/diagnostics/kotlin/17-smart-casts/CapturedVariableSmartcastImpossible_receiver_of_property.kt,
   tests/diagnostics/kotlin/17-smart-casts/CapturedVariableSmartcastImpossible_type_breaking_write_completed_types.kt,
   tests/diagnostics/kotlin/17-smart-casts/CapturedVariableSmartcastImpossible_type_preserving_write.kt,
+  tests/diagnostics/kotlin/17-smart-casts/CapturedVariableSmartcastImpossible_written_after_closure.kt,
+  tests/diagnostics/kotlin/17-smart-casts/InapplicableCandidate_alias_carries_condition.kt,
+  tests/diagnostics/kotlin/17-smart-casts/InapplicableCandidate_alias_in_closure.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_alias_and_implication.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_alias_as_receiver.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_alias_at_join.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_alias_of_alias.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_alias_of_mutable_source.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_alias_written_by_closure.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_captured_inferred_alias.kt,
   tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_common_non_null_join.kt,
   tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_guarded_assignment_in_loop.kt,
   tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_nullable_join.kt,
   tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_nullable_value.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_safe_read_alias.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_when_join_without_else.kt,
+  tests/diagnostics/kotlin/17-smart-casts/WriteOffTheClosurePathIsClean.kt,
   tests/diagnostics/kotlin/18-operators-and-conventions/TypeMismatch_increment_result_smart_cast.kt,
   tests/diagnostics/kotlin/18-operators-and-conventions/TypeMismatch_initializer_type.kt,
   crates/vlie-infer/src/refinements/tests.rs,
@@ -445,6 +467,11 @@ assignment fact. The completed type MUST reach the callers of a body
 supplying an omitted Kotlin type. The result of a prefix increment or
 decrement MUST have the local's stable post-write read type, or its
 declared type when the post-write narrowing is unstable.
+
+Inference MUST represent stable local copies by a shared value identity,
+end that identity on a write, and retain only identities that hold on every
+incoming path at a join. It MUST judge alias identity separately from
+whether the types written by closures preserve a smart cast.
 
 ## REQ-2259
 

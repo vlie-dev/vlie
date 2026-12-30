@@ -5667,13 +5667,20 @@ pub(super) fn infer_field_access<'db>(
     // fully-known supertype chain, and by an extension of that name in scope,
     // which resolves on the receiver without being a class member. A function
     // of the name is no property: Kotlin reads one only by calling it.
-    // A receiver typed `Any` goes unreported: its members come from a smart
-    // cast, and inference doesn't follow every one kotlinc does.
+    // A receiver typed Any can still be missing a smart cast. Report the
+    // absent member when the flow establishes an exclusion or refuses a
+    // guard because the receiver's value identity is unstable.
+    let receiver_is_any = receiver_t.is_bare(ctx.db, vlie_salsa::WellKnownType::KotlinAny);
+    let flow_refuses_member = receiver_is_any
+        && super::resolve_narrow_target(ctx, receiver_expr).is_some_and(|target| {
+            !ctx.refinements.exclusions(&target).is_empty()
+                || (ctx.refinements.is_alias(&target)
+                    && super::narrow_places::identity_unstable(ctx, receiver_expr, &target))
+        });
     if matches!(
         ctx.fim().language,
         vlie_common::Language::Kotlin | vlie_common::Language::KotlinScript
-    ) && !receiver_t.is_bare(ctx.db, vlie_salsa::WellKnownType::KotlinAny)
-        && every_class_is_declared(ctx, receiver_t)
+    ) && (flow_refuses_member || (!receiver_is_any && every_class_is_declared(ctx, receiver_t)))
         && supertypes_fully_resolved(ctx, receiver_t)
         && report_missing_kotlin_field(ctx, expr_id, field_name, receiver_t, use_site)
     {

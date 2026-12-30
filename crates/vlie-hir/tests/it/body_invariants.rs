@@ -206,12 +206,16 @@ fn same_capture_environment_treats_none_and_empty_extras_as_equal() {
         operator_resolutions: Box::new([]),
         update_setters: SparseMap::empty(),
         java_property_calls: SparseSet::empty(),
-        lambdas_called_in_place: SparseSet::empty(),
+        when_coverage: Default::default(),
+        java_exhaustive_switches: Default::default(),
+        dead_normal_exits: Default::default(),
+        lambda_invocations: SparseMap::empty(),
         nonlocal_loop_jumps: SparseMap::empty(),
         lambda_receivers: SparseMap::empty(),
         discarded_lambda_values: SparseSet::empty(),
         converted_lambda_params: SparseMap::empty(),
         class_facts: Box::new([]),
+        class_aliases: Box::new([]),
         class_implicit_params: Box::new([]),
     };
     let with_non_capture_extra = InferenceResult::new(

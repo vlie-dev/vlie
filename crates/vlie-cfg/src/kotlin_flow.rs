@@ -399,7 +399,7 @@ pub(crate) fn collect<'db>(
         // end. This is the reachability twin of Java's J20003: the CFG
         // fall-through fact, where a call of type `Nothing`, `TODO()`,
         // ends its path as a `throw` does.
-        missing_returns(db, func, bwsm, infer, &cfg, out);
+        missing_returns(db, func, bwsm, &cfg, out);
     }
 }
 
@@ -410,12 +410,11 @@ fn missing_returns<'db>(
     db: &'db dyn Db,
     func: FunctionLoc<'db>,
     bwsm: &BodyWithSourceMap<'db>,
-    infer: &InferenceResult<'db>,
     cfg: &Cfg<'db>,
     out: &mut Vec<Diagnostic>,
 ) {
     let mut report = |graph: &Cfg<'db>, block: ExprId<'db>, name: &str, ty: &TypeRef| {
-        if !falls_through(db, graph, &bwsm.body, infer) {
+        if !graph.reaches_body_end() {
             return;
         }
         if let Some(range) = expr_range(&bwsm.source_map, block) {
@@ -558,50 +557,3 @@ fn is_destructuring_component<'db>(
         .is_some_and(|ptr| ptr.kind() == vlie_common::SyntaxKind::KT_DESTRUCTURING_COMPONENT)
 }
 
-/// Whether a Kotlin body's end is reachable from its entry along a path that
-/// meets no non-completing expression. Non-returning calls and in-place
-/// lambdas that never complete, such as `with(b) { return build(b) }`,
-/// already have abrupt CFG edges, including any exceptional continuation to
-/// a handler.
-/// The builder wires the sole normal fall-through as a `Goto(exit)`;
-/// returns and throws use dedicated
-/// terminators.
-fn falls_through<'db>(
-    db: &'db dyn Db,
-    cfg: &Cfg<'db>,
-    body: &Body<'db>,
-    infer: &InferenceResult<'db>,
-) -> bool {
-    use crate::Terminator;
-    let diverges = |block: crate::BasicBlockId<'db>| {
-        let block = &cfg.blocks[block];
-        block.ops.iter().any(|op| match op {
-            // An abrupt edge already models a Nothing call, including its
-            // exceptional continuation. Preserve divergence of other values.
-            crate::CfgOp::Expr(e)
-                if !matches!(body.exprs[*e], Expr::Call { .. })
-                    && !matches!(block.terminator, Terminator::Throw { .. }) =>
-            {
-                infer.expr_types.get(*e).is_some_and(|ty| ty.is_nothing(db))
-            }
-            _ => false,
-        })
-    };
-    let mut seen = rustc_hash::FxHashSet::default();
-    let mut stack = vec![cfg.entry];
-    seen.insert(cfg.entry);
-    while let Some(block) = stack.pop() {
-        if diverges(block) {
-            continue;
-        }
-        if matches!(cfg.blocks[block].terminator, Terminator::Goto(t) if t == cfg.exit) {
-            return true;
-        }
-        for next in cfg.successors(block) {
-            if seen.insert(next) {
-                stack.push(next);
-            }
-        }
-    }
-    false
-}

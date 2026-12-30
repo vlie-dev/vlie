@@ -93,6 +93,23 @@ the compact `InferenceResult` side-table types populated downstream by
 `vlie-infer`. Lowering leaves names, calls, field accesses, and type
 references unresolved as text for `vlie-resolve` and `vlie-infer`.
 
+## Structural flow
+
+`vlie_hir::flow::flow_skeleton` is a cached query over `flow_plan`,
+which extracts control structure from the lowered body without type
+payloads. A type-only edit can reuse the skeleton.
+Its owned graph identifies expression and statement entries and exits,
+class declaration points, branch and loop continuations, abrupt jumps,
+and the entries and exits of nested callable bodies. Edges distinguish
+ordinary evaluation from lexical continuation after an abrupt jump.
+Kotlin capture analysis reads this structural graph to associate
+closure declarations with assignments that may execute after them,
+including the lexical continuation of an abrupt jump. The graph has no
+inferred types and retains no syntax handles. Its `JumpTargets`
+relation identifies the owner of each break and continue and is read
+by completion, inference, and the diagnostic CFG builder. Synthetic
+bodies compute the same relation from their own HIR.
+
 ## Boundary
 
 This specification governs the owning workspace crate(s) listed in

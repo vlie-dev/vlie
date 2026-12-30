@@ -204,7 +204,7 @@ fn eval_one_counted<'db>(
             sched_child(stack, *target);
         }
 
-        Expr::Loop { body, step, label } => {
+        Expr::Loop { body, step, .. } => {
             super::flow::clear_assigned_narrowings(ctx, *body);
             if let Some(step) = *step {
                 super::flow::clear_assigned_narrowings(ctx, step);
@@ -214,7 +214,7 @@ fn eval_one_counted<'db>(
                 ctx.refinements.save_top();
             } else {
                 ctx.refinements
-                    .begin_loop(expr_id, *label, ctx.lambda_return_frames.len());
+                    .begin_loop(expr_id, ctx.lambda_return_frames.len());
             }
             push_post(stack, PostStep::Expr(expr_id));
             if let Some(step) = *step {
@@ -1030,11 +1030,10 @@ pub(super) fn post_expr<'db>(
             ctx.in_progress.record_expr(expr_id, InferTy::Resolved(ty));
         }
         Expr::Break { .. } | Expr::Yield { .. } => {
-            if let Expr::Break { label, .. } = &hir.body.exprs[expr_id] {
+            if let Expr::Break { .. } = &hir.body.exprs[expr_id] {
                 super::loops::record_jump(
                     ctx,
                     expr_id,
-                    *label,
                     crate::refinements::LoopJump::Break,
                 );
             }
@@ -2114,8 +2113,8 @@ fn eval_leaf<'db>(ctx: &mut InferenceContext<'db>, expr_id: ExprId<'db>) {
         Expr::ClassRef(ClassRefTarget::Type(type_ref)) => {
             super::class_ref::infer_class_ref_type(ctx, expr_id, type_ref);
         }
-        Expr::Continue { label } => {
-            super::loops::record_jump(ctx, expr_id, *label, crate::refinements::LoopJump::Continue);
+        Expr::Continue { .. } => {
+            super::loops::record_jump(ctx, expr_id, crate::refinements::LoopJump::Continue);
             let ty = InferTy::Resolved(Type::new_never(ctx.db, Nullability::NotNull));
             ctx.in_progress.record_expr(expr_id, ty);
         }

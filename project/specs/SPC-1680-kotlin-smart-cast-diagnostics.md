@@ -85,8 +85,14 @@ lint category, and `Counterpart::Kotlinc` in
 ### Shared machinery
 
 - `TypeRefinementMap` (`crates/vlie-infer/src/refinements.rs`) keys
-  local facts by `BindingId` and property facts by receiver identity and
-  property name. `resolve_narrow_target` selects the same key for
+  facts and implications by their value representative. Locals use
+  `BindingId` and properties use receiver identity and property name.
+  `resolve_narrow_target` selects a place for reads and writes, and
+  `resolve_fact_target` checks alias identity before it selects the
+  representative for guards. A guard on an unstable alias establishes
+  no fact; a use needing the missing type fact reports the ordinary
+  unresolved-reference, nullability, or argument diagnostic.
+  `resolve_narrow_target` selects the same place for
   implicit and explicit reads of a single receiver, including labeled
   `this` (`SPC-0560`). Facts transferred from a non-null safe-call or
   safe-cast result use these same keys and stability checks.
@@ -414,6 +420,16 @@ kotlinc does, and the first that applies names the code:
     `InnerMember::Property`), or accessor (`InnerMember::Accessor`)
     captures nothing, because kotlinc runs the first two in place and
     records no capture for an accessor body.
+- **Writes after a closure**: The capture relation also reads the HIR
+  `flow_skeleton` for writes that may run after a local function,
+  lambda, or class is declared. It follows lexical continuations of
+  abrupt jumps for this conservative check, matching the compiler's
+  pre-resolution assignment analysis. A non-in-place closure inherits
+  these potential writes from enclosing closures. The check compares
+  the resolution position of a write with the position of the read.
+  Every active write breaks alias identity, even one that preserves the
+  narrowed type. Copy identity and typed read stability are separate
+  demands on the same ordered assignment relation.
 - **Stored values**: a capturing write breaks a smart cast when its
   stored type fails Kotlin's subtype check against the narrowed type,
   following kotlinc's `allAssignmentsPreserveType`. Flexible Java

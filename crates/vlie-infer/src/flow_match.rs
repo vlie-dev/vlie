@@ -1,33 +1,17 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! How far the branches of a Kotlin `when` cover its subject, which flow
-//! analysis reads and K22006 reports.
+//! Type-dependent branch coverage of Java switches and Kotlin `when`s.
 
 use vlie_hir::{
-    Body, BodyWithSourceMap, DefKind, Expr, ExprId, InferenceResult, MemberId, Narrowing, Pat,
+    Body, BodyWithSourceMap, DefKind, Expr, ExprId, InferenceResult, MemberId, Narrowing, Pat, PatId,
     TypeRefSource, WhenCase,
 };
-use vlie_infer::SubtypeChecker;
-use vlie_salsa::{Db, WellKnownType};
+use crate::SubtypeChecker;
+use crate::context::InferenceContext;
+use vlie_hir::flow::WhenCoverage;
+use vlie_salsa::{Db, TypeId, WellKnownType};
 use vlie_types::{Nullability, PrimitiveType, Type, TypeKind};
-
-use crate::exhaustiveness::{base_type_id, has_default_pat, is_subtype_id};
-
-/// How far the branches of a Kotlin `when` with a subject and no `else`
-/// cover the values the subject can have.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum WhenCoverage {
-    /// Every value has a branch, or data flow ruled it out.
-    Exhaustive,
-    /// A value has no branch. `finite` says that the subject is a
-    /// `Boolean`, an enum or a sealed type, which kotlinc requires a `when`
-    /// statement to cover too.
-    Missing { finite: bool },
-    /// A type involved didn't resolve or a hierarchy can't be read, so
-    /// neither answer is proven.
-    Unknown,
-}
 
 /// The coverage of each `when` of `bwsm` that has a subject and no `else`.
 pub(crate) fn kotlin_when_coverage<'db>(
@@ -36,80 +20,73 @@ pub(crate) fn kotlin_when_coverage<'db>(
     bwsm: &BodyWithSourceMap<'db>,
     infer: &InferenceResult<'db>,
 ) -> Vec<(ExprId<'db>, WhenCoverage)> {
+    bwsm.body.exprs.iter().filter_map(|(id, _)| {
+        let inputs = WhenInputs {
+            expression_type: &|expr| infer.expr_types.get(expr),
+            pattern_type: &|pat| infer.type_ref_resolution(&TypeRefSource::Pattern { pat }),
+            value_case: &|expr| when_literal_case(db, from, &bwsm.body, infer, expr),
+            ruled_out: infer.ruled_out(id),
+        };
+        coverage_at(db, from, bwsm, id, inputs).map(|coverage| (id, coverage))
+    }).collect()
+}
+
+/// The same coverage judgement at the join of an in-progress `when`.
+pub(crate) fn in_progress_when_coverage<'db>(ctx: &InferenceContext<'db>, id: ExprId<'db>) -> Option<WhenCoverage> {
+    let inputs = WhenInputs {
+        expression_type: &|expr| ctx.table.peek_resolved(&ctx.expr_ty(expr), ctx.db).filter(|ty| !ty.has_solver_state(ctx.db)),
+        pattern_type: &|pat| ctx.in_progress.type_ref_resolutions.get(&TypeRefSource::Pattern { pat }).copied(),
+        value_case: &|expr| crate::when_case::case_in_progress(ctx, expr),
+        ruled_out: if ctx.ruled_out_locals.contains_key(&id) { &[] } else { ctx.ruled_out.get(&id).map_or(&[], Box::as_ref) },
+    };
+    coverage_at(ctx.db, ctx.file, &ctx.bwsm, id, inputs)
+}
+
+struct WhenInputs<'a, 'db> {
+    expression_type: &'a dyn Fn(ExprId<'db>) -> Option<Type<'db>>,
+    pattern_type: &'a dyn Fn(PatId<'db>) -> Option<Type<'db>>,
+    value_case: &'a dyn Fn(ExprId<'db>) -> Option<WhenCase<'db>>,
+    ruled_out: &'a [Narrowing<'db>],
+}
+
+fn coverage_at<'db>(db: &'db dyn Db, from: vlie_salsa::FileId, bwsm: &BodyWithSourceMap<'db>, id: ExprId<'db>, inputs: WhenInputs<'_, 'db>) -> Option<WhenCoverage> {
+    let Expr::Match { scrutinee, arms, .. } = &bwsm.body.exprs[id] else { return None; };
+    if arms.iter().any(|arm| arm.guard.is_none() && has_default_pat(&bwsm.body, arm.pat)) {
+        return None;
+    }
+    // The implicit true of a subjectless when is not a Boolean subject.
+    bwsm.source_map.expr_source(*scrutinee)?.as_ref()?;
+    let ty = (inputs.expression_type)(*scrutinee)?;
+    let mut patterns: Vec<_> = arms.iter().filter(|arm| arm.guard.is_none()).map(|arm| arm.pat).collect();
+    let mut conditions = Vec::new();
+    let mut unresolved = false;
+    while let Some(pat) = patterns.pop() {
+        match &bwsm.body.pats[pat] {
+            Pat::Or(parts) => patterns.extend(parts.iter().copied()),
+            Pat::Literal(expr) => match (inputs.value_case)(*expr) {
+                Some(case) => conditions.push(WhenCondition::Value(case)),
+                None => unresolved |= (inputs.expression_type)(*expr).is_none_or(|ty| ty.has_error(db)),
+            },
+            Pat::TypeTest { negated, .. } => match (inputs.pattern_type)(pat) {
+                Some(ty) if !ty.has_error(db) => conditions.push(WhenCondition::Type { ty, negated: *negated }),
+                _ => unresolved = true,
+            },
+            _ => {}
+        }
+    }
+    for fact in inputs.ruled_out {
+        match *fact {
+            Narrowing::IsNotType(ty) => conditions.push(WhenCondition::Type { ty, negated: false }),
+            Narrowing::NotEqualTo(case) => conditions.push(WhenCondition::Value(case)),
+            Narrowing::IsType(_) | Narrowing::NotNull | Narrowing::Null => {}
+        }
+    }
     let mut checker = SubtypeChecker::new(db, vlie_def::ClassViewKey::of_file(db, from));
-    bwsm.body
-        .exprs
-        .iter()
-        .filter_map(|(id, expr)| {
-            let Expr::Match {
-                scrutinee, arms, ..
-            } = expr
-            else {
-                return None;
-            };
-            if arms
-                .iter()
-                .any(|arm| arm.guard.is_none() && has_default_pat(&bwsm.body, arm.pat))
-            {
-                return None;
-            }
-            // The implicit true of a subjectless when is not a Boolean subject.
-            bwsm.source_map.expr_source(*scrutinee)?.as_ref()?;
-            let ty = infer.expr_types.get(*scrutinee)?;
-            let mut patterns: Vec<_> = arms
-                .iter()
-                .filter(|arm| arm.guard.is_none())
-                .map(|arm| arm.pat)
-                .collect();
-            let mut conditions = Vec::new();
-            let mut unresolved = false;
-            while let Some(pat) = patterns.pop() {
-                match &bwsm.body.pats[pat] {
-                    Pat::Or(parts) => patterns.extend(parts.iter().copied()),
-                    // A value that names no case covers none, as for
-                    // kotlinc. One that didn't resolve could name any.
-                    Pat::Literal(expr) => {
-                        match when_literal_case(db, from, &bwsm.body, infer, *expr) {
-                            Some(case) => conditions.push(WhenCondition::Value(case)),
-                            None => {
-                                unresolved |= infer
-                                    .expr_types
-                                    .get(*expr)
-                                    .is_none_or(|ty| ty.has_error(db));
-                            }
-                        }
-                    }
-                    Pat::TypeTest { negated, .. } => {
-                        match infer.type_ref_resolution(&TypeRefSource::Pattern { pat }) {
-                            Some(ty) if !ty.has_error(db) => {
-                                conditions.push(WhenCondition::Type {
-                                    ty,
-                                    negated: *negated,
-                                });
-                            }
-                            _ => unresolved = true,
-                        }
-                    }
-                    _ => {}
-                }
-            }
-            for fact in infer.ruled_out(id) {
-                match *fact {
-                    Narrowing::IsNotType(ty) => {
-                        conditions.push(WhenCondition::Type { ty, negated: false });
-                    }
-                    Narrowing::NotEqualTo(case) => conditions.push(WhenCondition::Value(case)),
-                    Narrowing::IsType(_) | Narrowing::NotNull | Narrowing::Null => {}
-                }
-            }
-            let subject = subject_components(db, checker.view(), ty);
-            let coverage = match when_coverage(db, from, &mut checker, subject, &conditions) {
-                WhenCoverage::Missing { .. } if unresolved => WhenCoverage::Unknown,
-                coverage => coverage,
-            };
-            Some((id, coverage))
-        })
-        .collect()
+    let subject = subject_components(db, checker.view(), ty);
+    Some(match when_coverage(db, from, &mut checker, subject, &conditions) {
+        WhenCoverage::Missing { .. } if unresolved => WhenCoverage::Unknown,
+        coverage => coverage,
+    })
 }
 
 /// Expand a compound subject without recursing through cyclic bounds. Each
@@ -137,7 +114,7 @@ fn subject_components<'db>(
                 let nonnull = nonnull
                     || parts
                         .iter()
-                        .any(|&part| vlie_infer::type_excludes_null(db, view, part));
+                        .any(|&part| crate::type_excludes_null(db, view, part));
                 pending.extend(parts.iter().map(|&part| (part, nonnull)));
             }
             TypeKind::Flexible { lower, .. } => pending.push((*lower, nonnull)),
@@ -148,7 +125,7 @@ fn subject_components<'db>(
             TypeKind::TypeParam { owner, index } => {
                 components.push(component);
                 pending.extend(
-                    vlie_infer::type_parameter_upper_bounds(db, view, *owner, *index)
+                    crate::type_parameter_upper_bounds(db, view, *owner, *index)
                         .into_iter()
                         .map(|bound| (bound, nonnull)),
                 );
@@ -302,7 +279,7 @@ fn when_cases<'db>(db: &'db dyn Db, from: vlie_salsa::FileId, ty: Type<'db>) -> 
         if decl.kind(db) == vlie_def::DeclKind::Error {
             return WhenDomain::Unreadable;
         }
-        let Some(subclasses) = vlie_infer::kotlin_sealed_subtypes(db, from, root) else {
+        let Some(subclasses) = crate::kotlin_sealed_subtypes(db, from, root) else {
             return WhenDomain::Open;
         };
         if !subclasses.complete {
@@ -328,7 +305,7 @@ fn when_cases<'db>(db: &'db dyn Db, from: vlie_salsa::FileId, ty: Type<'db>) -> 
                         .then_some(WhenCase::Enum(MemberId::new(id, member.member_index)))
                 }));
             }
-            _ => match vlie_infer::kotlin_sealed_subtypes(db, from, id) {
+            _ => match crate::kotlin_sealed_subtypes(db, from, id) {
                 Some(children) if !children.complete => return WhenDomain::Unreadable,
                 Some(children) => {
                     if children.includes_self {
@@ -372,5 +349,89 @@ fn when_literal_case<'db>(
             .or(Some(id)),
         _ => None,
     });
-    vlie_infer::when_case(db, from, &body.exprs[expr], member, referenced)
+    crate::when_case(db, from, &body.exprs[expr], member, referenced)
+}
+
+pub(crate) fn expected_exhaustive_switches<'db>(
+    db: &'db dyn Db,
+    view: vlie_def::ClassViewKey<'db>,
+    body: &Body<'db>,
+    infer: &InferenceResult<'db>,
+) -> Vec<ExprId<'db>> {
+    body.exprs
+        .iter()
+        .filter(|(_, expr)| match expr {
+            Expr::Match {
+                scrutinee,
+                arms,
+                is_expression,
+            } => {
+                *is_expression
+                    || arms.iter().any(|a| has_pattern_or_null_label(body, a.pat))
+                    || infer.expr_types.get(*scrutinee).is_some_and(|ty| {
+                        vlie_resolve::completion::selector_type_is_enhanced(
+                            db,
+                            view,
+                            ty.capture_upper_bound(db),
+                        )
+                    })
+            }
+            _ => false,
+        })
+        .map(|(id, _)| id)
+        .collect()
+}
+
+/// Whether a switch pattern or null label requires an enhanced switch.
+pub fn has_pattern_or_null_label<'db>(body: &Body<'db>, pat: PatId<'db>) -> bool {
+    match &body.pats[pat] {
+        Pat::TypeTest { .. } | Pat::Destructure { .. } => true,
+        Pat::Literal(e) => matches!(
+            &body.exprs[*e],
+            Expr::Literal(lit) if matches!(lit.kind, vlie_hir::LiteralKind::Null)
+        ),
+        Pat::Or(pats) => pats.iter().any(|p| has_pattern_or_null_label(body, *p)),
+        _ => false,
+    }
+}
+
+/// Whether the pattern includes a default branch.
+pub fn has_default_pat(body: &Body<'_>, pat: PatId<'_>) -> bool {
+    match &body.pats[pat] {
+        Pat::Wild => true,
+        Pat::Or(pats) => pats.iter().any(|p| has_default_pat(body, *p)),
+        _ => false,
+    }
+}
+
+/// The base `TypeId` of a nominal (`Applied`) selector type.
+pub fn base_type_id<'db>(db: &'db dyn Db, ty: Type<'db>) -> Option<TypeId<'db>> {
+    match ty.kind(db) {
+        TypeKind::Applied { base, .. } => Some(*base),
+        _ => None,
+    }
+}
+
+/// Whether `sub` is a subtype of `sup`, comparing bare nominal types by `TypeId`.
+fn is_subtype_id<'db>(
+    db: &'db dyn Db,
+    checker: &mut SubtypeChecker<'db>,
+    sub: TypeId<'db>,
+    sup: TypeId<'db>,
+) -> bool {
+    if sub == sup {
+        return true;
+    }
+    let mk = |t: TypeId<'db>| {
+        Type::new(
+            db,
+            TypeKind::Applied {
+                base: t,
+                args: Box::new([]),
+                outer: None,
+            },
+            vlie_types::Nullability::NotNull,
+        )
+    };
+    checker.is_subtype(mk(sub), mk(sup))
 }

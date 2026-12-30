@@ -5,6 +5,86 @@ fun foo(): Int {
     return y + z
 }
 
+## Skeleton (foo)
+e0.in --Normal--> e0.out
+e0.out --Normal--> e1.in
+e1.in --Normal--> e1.out
+e1.out --Normal--> e2.in
+e10.in --Normal--> e10.out
+e10.out --Normal--> e11.in
+e11.in --Normal--> e11.out
+e11.out --Normal--> e12.out
+e12.in --Normal--> e10.in
+e12.out --Jump--> abrupt-exit
+e12.out --Dead--> e13.out
+e13.in --Normal--> e12.in
+e13.out --Normal--> e14.out
+e14.in --Normal--> s0.in
+e2.in --Normal--> e2.out
+e2.out --Normal--> e3.out
+e3.in --Normal--> e0.in
+e3.out --Normal--> s0.out
+e4.in --Normal--> e4.out
+e4.out --Normal--> e5.out
+e5.in --Normal--> e4.in
+e5.out --Normal--> s1.out
+e6.in --Normal--> e6.out
+e6.out --Normal--> e7.out
+e7.in --Normal--> e6.in
+e7.out --Normal--> s2.out
+e8.in --Normal--> e8.out
+e8.out --Normal--> e9.out
+e9.in --Normal--> e8.in
+e9.out --Normal--> s3.out
+s0.in --Normal--> e3.in
+s0.out --Normal--> s1.in
+s1.in --Normal--> e5.in
+s1.out --Normal--> s2.in
+s2.in --Normal--> e7.in
+s2.out --Normal--> s3.in
+s3.in --Normal--> e9.in
+s3.out --Normal--> e13.in
+
+## Typed flow (foo)
+e0.in --Normal--> e0.out
+e0.out --Normal--> e1.in
+e1.in --Normal--> e1.out
+e1.out --Normal--> e2.in
+e10.in --Normal--> e10.out
+e10.out --Normal--> e11.in
+e11.in --Normal--> e11.out
+e11.out --Normal--> e12.out
+e12.in --Normal--> e10.in
+e12.out --Jump--> abrupt-exit
+e12.out --Dead--> e13.out
+e13.in --Normal--> e12.in
+e13.out --Normal--> e14.out
+e14.in --Normal--> s0.in
+e2.in --Normal--> e2.out
+e2.out --Normal--> e3.out
+e3.in --Normal--> e0.in
+e3.out --Normal--> s0.out
+e4.in --Normal--> e4.out
+e4.out --Normal--> e5.out
+e5.in --Normal--> e4.in
+e5.out --Normal--> s1.out
+e6.in --Normal--> e6.out
+e6.out --Normal--> e7.out
+e7.in --Normal--> e6.in
+e7.out --Normal--> s2.out
+e8.in --Normal--> e8.out
+e8.out --Normal--> e9.out
+e9.in --Normal--> e8.in
+e9.out --Normal--> s3.out
+s0.in --Normal--> e3.in
+s0.out --Normal--> s1.in
+s1.in --Normal--> e5.in
+s1.out --Normal--> s2.in
+s2.in --Normal--> e7.in
+s2.out --Normal--> s3.in
+s3.in --Normal--> e9.in
+s3.out --Normal--> e13.in
+
 ## CFG (foo)
 entry=bb0 exit=bb1 locals=4
 bb0:
@@ -34,4 +114,7 @@ bb0:
 bb1:
     unreachable
 bb2:
+    throw -> bb1
+    dead -> bb3
+bb3:
     goto bb1

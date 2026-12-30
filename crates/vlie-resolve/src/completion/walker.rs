@@ -6,7 +6,7 @@
 use rustc_hash::FxHashSet;
 use vlie_common::SyntaxKind;
 use vlie_hir::{
-    BodyWithSourceMap, Expr, ExprId, FunctionLoc, HirNode, LabelId, MatchArm, Pat, PatId, Stmt,
+    BodyWithSourceMap, Expr, ExprId, FunctionLoc, HirNode, MatchArm, Pat, PatId, Stmt,
     StmtId, each_child,
 };
 use vlie_salsa::Db;
@@ -14,21 +14,6 @@ use vlie_types::constant::Constant;
 
 use crate::constant::OnDemandConstants;
 use crate::import_map::FileImportMap;
-
-/// What a `break` or `continue` can name as its target.
-#[derive(Copy, Clone, Debug, PartialEq, Eq)]
-enum TargetKind {
-    Loop,
-    Switch,
-    Labeled,
-}
-
-#[derive(Copy, Clone, Debug)]
-struct Target<'db> {
-    expr: ExprId<'db>,
-    kind: TargetKind,
-    label: Option<LabelId>,
-}
 
 /// Whether control reaches the point after a statement, in the three states
 /// of javac's `Flow.Liveness`. A walk that revives nothing only knows
@@ -73,7 +58,8 @@ pub(super) struct Walker<'a, 'db> {
     constants: Option<OnDemandConstants<'a, 'db>>,
     /// The statements enclosing the current one that a jump can target,
     /// innermost last.
-    targets: Vec<Target<'db>>,
+    targets: Vec<ExprId<'db>>,
+    skeleton: std::sync::Arc<vlie_hir::flow::FlowSkeleton<'db>>,
     /// The targets of the reachable `break`s that exit their statement.
     pub(super) broken: FxHashSet<ExprId<'db>>,
     /// The loops a reachable `continue` continues.
@@ -120,6 +106,11 @@ impl<'a, 'db> Walker<'a, 'db> {
             bwsm,
             constants: None,
             targets: Vec::new(),
+            skeleton: if std::ptr::eq(bwsm, vlie_hir::function_body(db, func).as_ref()) {
+                vlie_hir::flow::flow_skeleton(db, func)
+            } else {
+                std::sync::Arc::new(vlie_hir::flow::FlowSkeleton::of_body(bwsm, false))
+            },
             broken: FxHashSet::default(),
             continued: FxHashSet::default(),
             yielded: false,
@@ -269,7 +260,7 @@ impl<'a, 'db> Walker<'a, 'db> {
                 // `yield` alone.
                 given |= arm_walk.yielded
                     || !after.is_dead() && !matches!(body.exprs[arm.body], Expr::Block { .. });
-                let enclosing = |t: &ExprId<'db>| self.targets.iter().any(|e| e.expr == *t);
+                let enclosing = |t: &ExprId<'db>| self.targets.contains(t);
                 let broken: Vec<ExprId<'db>> =
                     arm_walk.broken.iter().copied().filter(enclosing).collect();
                 let continued: Vec<ExprId<'db>> = arm_walk
@@ -285,30 +276,15 @@ impl<'a, 'db> Walker<'a, 'db> {
         given
     }
 
-    fn with_target<T>(&mut self, target: Target<'db>, walk: impl FnOnce(&mut Self) -> T) -> T {
+    fn with_target<T>(&mut self, target: ExprId<'db>, walk: impl FnOnce(&mut Self) -> T) -> T {
         self.targets.push(target);
         let result = walk(self);
         self.targets.pop();
         result
     }
 
-    fn break_target(&self, label: Option<LabelId>) -> Option<ExprId<'db>> {
-        self.targets
-            .iter()
-            .rev()
-            .find(|t| match label {
-                Some(label) => t.label == Some(label),
-                None => matches!(t.kind, TargetKind::Loop | TargetKind::Switch),
-            })
-            .map(|t| t.expr)
-    }
-
-    fn continue_target(&self, label: Option<LabelId>) -> Option<ExprId<'db>> {
-        self.targets
-            .iter()
-            .rev()
-            .find(|t| t.kind == TargetKind::Loop && label.is_none_or(|l| t.label == Some(l)))
-            .map(|t| t.expr)
+    fn jump_target(&self, expr: ExprId<'db>) -> Option<ExprId<'db>> {
+        self.skeleton.jump_targets().owner(expr).filter(|target| self.targets.contains(target))
     }
 
     /// The liveness after the statement `expr`, entered with the liveness
@@ -319,13 +295,8 @@ impl<'a, 'db> Walker<'a, 'db> {
             Expr::Block { stmts, label, .. } => {
                 let stmts = stmts.clone();
                 match label {
-                    Some(label) => {
-                        let target = Target {
-                            expr,
-                            kind: TargetKind::Labeled,
-                            label: Some(*label),
-                        };
-                        let after = self.with_target(target, |w| w.sequence(&stmts, entered));
+                    Some(_) => {
+                        let after = self.with_target(expr, |w| w.sequence(&stmts, entered));
                         after.or(Liveness::from(self.broken.contains(&expr)))
                     }
                     None => self.sequence(&stmts, entered),
@@ -348,24 +319,19 @@ impl<'a, 'db> Walker<'a, 'db> {
             Expr::Loop {
                 body: loop_body,
                 step,
-                label,
+                ..
             } => {
-                let (loop_body, step, label) = (*loop_body, *step, *label);
-                let target = Target {
-                    expr,
-                    kind: TargetKind::Loop,
-                    label,
-                };
-                self.with_target(target, |w| w.after_loop(expr, loop_body, step, entered))
+                let (loop_body, step) = (*loop_body, *step);
+                self.with_target(expr, |w| w.after_loop(expr, loop_body, step, entered))
             }
-            Expr::Break { label, .. } => {
-                if let Some(target) = self.break_target(*label) {
+            Expr::Break { .. } => {
+                if let Some(target) = self.jump_target(expr) {
                     self.broken.insert(target);
                 }
                 Liveness::Dead
             }
-            Expr::Continue { label } => {
-                if let Some(target) = self.continue_target(*label) {
+            Expr::Continue { .. } => {
+                if let Some(target) = self.jump_target(expr) {
                     self.continued.insert(target);
                 }
                 Liveness::Dead
@@ -398,12 +364,7 @@ impl<'a, 'db> Walker<'a, 'db> {
                 ..
             } => {
                 let arms = arms.clone();
-                let target = Target {
-                    expr,
-                    kind: TargetKind::Switch,
-                    label: None,
-                };
-                self.with_target(target, |w| w.after_switch(expr, &arms))
+                self.with_target(expr, |w| w.after_switch(expr, &arms))
             }
             // Every other expression is an expression statement, which
             // completes normally.

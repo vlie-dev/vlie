@@ -6,7 +6,7 @@ use crate::{BasicBlockId, Cfg, CfgOp, NestedGraph, Terminator};
 use rustc_hash::FxHashSet;
 use smallvec::SmallVec;
 use std::sync::Arc;
-use vlie_hir::{BindingId, ExprId, LabelId, PatId, StmtId};
+use vlie_hir::{BindingId, ExprId, PatId, StmtId};
 
 /// A step of the depth-first walk. A task may schedule children and a
 /// continuation, in reverse execution order. Children with their own entry
@@ -104,8 +104,8 @@ pub(super) enum Jump<'db> {
     /// A `return` from the body the graph is of.
     Return,
     Throw,
-    Break(Option<LabelId>),
-    Continue(Option<LabelId>),
+    Break(ExprId<'db>),
+    Continue(ExprId<'db>),
     /// An inline lambda jumps to a loop in a graph around it or returns from
     /// a lambda or the function around it ([`Cfg::nonlocal_exits`]).
     External(ExprId<'db>),
@@ -323,6 +323,7 @@ impl<'a, 'db> CfgBuilder<'a, 'db> {
             self.expected_exhaustive,
             self.uncovered_groups,
             self.locals.clone(),
+            self.jump_targets,
         );
         inner.root = Some(body);
         inner.params = params;
@@ -333,7 +334,7 @@ impl<'a, 'db> CfgBuilder<'a, 'db> {
             assignment_rebinds: flow.assignment_rebinds,
             called_in_place: flow.called_in_place,
             nonlocal_loop_jumps: flow.nonlocal_loop_jumps,
-            nothing_calls: flow.nothing_calls,
+            dead_normal_exits: flow.dead_normal_exits,
             value_callees: flow.value_callees,
             source: flow.source,
             call_labels: flow.call_labels,
@@ -400,9 +401,9 @@ impl<'a, 'db> CfgBuilder<'a, 'db> {
                     .iter()
                     .rev()
                     .find(|frame| frame.expr == jump.target)
-                    .map_or(Jump::External(jump.source), |frame| match jump.kind {
-                        vlie_hir::LoopJump::Break => Jump::Break(frame.label),
-                        vlie_hir::LoopJump::Continue => Jump::Continue(frame.label),
+                    .map_or(Jump::External(jump.source), |_| match jump.kind {
+                        vlie_hir::LoopJump::Break => Jump::Break(jump.target),
+                        vlie_hir::LoopJump::Continue => Jump::Continue(jump.target),
                     });
                 (jump.source, route)
             })

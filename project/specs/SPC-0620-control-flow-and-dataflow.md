@@ -77,8 +77,8 @@ infrastructure. `vlie-infer` never depends on `vlie-cfg`, and
 `InferenceResult` (`REQ-2700`), taking constant values
 (`BodyConstants`), the Java `SwitchCoverage`, and the Kotlin
 compound-assignment rebinding predicate
-(`assignment_rebinds(assignment, binding)`) and the set of calls whose
-inferred type is non-null `Nothing` as explicit side inputs. Keeping
+(`assignment_rebinds(assignment, binding)`) and the typed expression
+exits of `InferenceResult::dead_normal_exits` as explicit side inputs. Keeping
 flow outside inference requires a second body walk and keeps
 type-dependent exception flow (Java checked-exception checking,
 `SPC-0650`) in `infer_body` while CFG exception edges remain
@@ -93,27 +93,20 @@ and `tailrec` self-calls.
 | Type inference | `vlie-infer::TypeRefinementMap` | Smart casts on locals, enclosing properties, and qualified property paths during the HIR walk |
 | CFG / dataflow | `vlie-cfg`                      | Definite assignment, finality, captures, reachability, exhaustiveness, non-local jumps        |
 
-Smart casts live in `vlie-infer`'s forward `TypeRefinementMap` walk
-(`REQ-2733`) rather than in `vlie-cfg` because expression-local type
-refinements are needed before member calls on narrowed values are typed,
-ahead of the separate CFG phase. The forward walk detects divergence
-from non-null `Never` types, intersects facts at `if`, `when`, `try`,
-loop and short-circuit joins, and resolves loop exits from HIR break
-targets, so it consumes no CFG or post-dominator data. Branch-divergence
-and loop-mutation tracking therefore exist in both `vlie-infer` and
-`vlie-cfg`, and a narrowing that holds only through control flow the
-forward walk does not model leaves the value un-narrowed.
-
-A Kotlin call inferred to have non-null `Nothing` evaluates its receiver
-and arguments, emits the call, and ends the block with a throw edge to
-the active handler or exit. The following code lowers through a dead
-successor, preserving Kotlin's definite-assignment state for unreachable
-code. Nested lambda graphs receive the same set of non-returning calls.
-The set excludes calls with an unresolved receiver type, since inference
-can select `Nothing` from a fallback lambda alone. It also excludes
-calls whose in-place lambda jumps to an enclosing loop: nested graphs
-have separate loop stacks, so the call retains a conservative
-continuation. A do-while loop uses the generic loop body and step
+Smart casts live in the `RefinementGraph` of `vlie-infer`'s forward
+walk (`REQ-2733`) because expression-local type refinements are needed
+before member calls on narrowed values are typed. The structural HIR
+`flow_skeleton` supplies pre-resolution path information to capture
+analysis. Inference nodes hold persistent facts and derive joins from
+incoming graph points. The flow diagnostic builder reads the
+non-completing expression exits published by inference. A Kotlin
+expression of non-null `Nothing` evaluates its operands, emits its
+operation and ends the block with a throw edge to the active handler
+or exit. Its lexical successor is dead, preserving Kotlin's
+assignment state for unreachable code. The typed exit set excludes
+calls with unresolved receiver types and calls with resolved non-local
+loop jumps through their lambdas. The latter retain their jump routes.
+A do-while loop uses the generic loop body and step
 representation, so it accepts a recovered or non-block body without
 requiring a specific synthetic block shape.
 
@@ -240,7 +233,7 @@ pub fn nullability_flow<'db>(db: &'db dyn Db, func: FunctionLoc<'db>) -> Arc<Nul
 | `unused_locals.rs`                                 | Chooses liveness candidates and maps `LivenessResult` to `J50002`/`J50003` and `K29001`–`K29004`, for `flow_diagnostics`.                                                                                                                                                                                                                                                                       |
 | `field_init.rs`                                    | `java_field_init_diagnostics`: Java blank `final` field initialization across static initializers, constructors, default constructors, processor-plugin constructors, and local/anonymous classes (JLS 8.3.1.2, 16.9).                                                                                                                                                                          |
 | `initializers.rs`                                  | `java_initializer_diagnostics`: javac's liveness across each Java class's initializers, `J20002` and the `J20001` of the initializer after a dead one (JLS 8.6, 8.7, 14.22).                                                                                                                                                                                                                    |
-| `exhaustiveness.rs`                                | `SwitchCoverage` (the switches that must be exhaustive and the colon-form switch expressions that miss a value), `expected_exhaustive_switches` and `collect_exhaustiveness` for Java switch expressions/statements (`J22001`, `J22002`); `exhaustiveness/java.rs` implements Java pattern-set coverage with a bounded matrix worklist. `kotlin_when_coverage` computes Kotlin `when` coverage. |
+| `exhaustiveness.rs`                                | `SwitchCoverage` reads the inference result’s switches that must be exhaustive and computes colon-form switch expressions that miss a value; `collect_exhaustiveness` reports Java switch diagnostics (`J22001`, `J22002`). `exhaustiveness/java.rs` implements Java pattern-set coverage with a bounded matrix worklist. |
 | `flow_diagnostics.rs`                              | Salsa queries `flow_diagnostics` and `file_flow_diagnostics`, `set_memo_capacity`, and Java diagnostic collection.                                                                                                                                                                                                                                                                              |
 | `kotlin_flow.rs`                                   | Kotlin diagnostic collection over the CFG: `K11010`, `K20001`, `K20003`, `K21001`, `K21002`, `K22006` for a `when` with a subject, and `K29001`–`K29004` through `unused_locals.rs`.                                                                                                                                                                                                            |
 | `kotlin_jumps.rs`                                  | The walker of Kotlin jumps out of lambdas and functions (`K19009`–`K19011`, `K27013`).                                                                                                                                                                                                                                                                                                          |
@@ -598,12 +591,12 @@ Key CFG lowering invariants and trade-offs:
 
 ### Java flow diagnostics
 
-Java flow runs over `exhaustiveness::expected_exhaustive_switches`,
-`vlie_resolve::constant::body_constants_with` (using `SwitchFacts` from
-`expected_exhaustive_switches` so pattern variables introduced after
-enhanced switch statements shadow constant fields), and
-`vlie_resolve::completion::scopes_in_force` (parameterized by
-`expected_exhaustive_switches` so pattern introductions after enhanced
+Java flow reads `InferenceResult::java_exhaustive_switches`,
+`vlie_resolve::constant::body_constants_with` (using `SwitchFacts` over
+those switches so pattern variables introduced after enhanced switch
+statements shadow constant fields), and
+`vlie_resolve::completion::scopes_in_force` (parameterized by the same
+switch set so pattern introductions after enhanced
 switch statements match inference and name resolution), reporting all
 findings in a body (`REQ-7555`). Blank `final` field initialization
 (`field_init.rs`) maps switches in each synthetic initialization body
@@ -707,9 +700,10 @@ body, `REQ-2723`)**:
 ### Kotlin flow diagnostics
 
 Kotlin flow builds the CFG with empty `BodyConstants` (folding bare
-boolean literals). `KotlinInputs::gather` supplies the proven exhaustive
-`when` IDs and non-returning calls to both diagnostics and `FlowBody`.
-`kotlin_when_coverage` in `when_coverage.rs` answers, for each `when`
+boolean literals). `KotlinInputs::gather` reads proven exhaustive
+`when` IDs, dead normal exits, and lambda invocation kinds from the
+inference result for diagnostics and `FlowBody`.
+`kotlin_when_coverage` in `vlie-infer/src/flow_match.rs` answers, for each `when`
 with a subject and no `else`, whether it is exhaustive, has a value
 without a branch, or is unknown: a type involved didn't resolve or a
 hierarchy can't be read whole. It compares unguarded conditions, and
@@ -827,8 +821,8 @@ The CFG runs the following passes:
 - `K20001 KNoReturnInFunctionWithBlockBody`: Block-body function or
   getter with a return type that doesn't expand to `Unit` or `Nothing`
   through its typealiases (`vlie_def::expand_kotlin_type`) where
-  `falls_through` finds a normal path to the exit that meets no
-  non-completing expression or in-place lambda (`SPC-1710`), reported at
+  `Cfg::reaches_body_end` finds a reachable normal fall-through edge
+  to the exit (`SPC-1710`), reported at
   the closing brace.
 - `K29001`–`K29004`: Off by default, as kotlinc reports them only under
   `-Wextra`. Unused, never-read and overwritten locals from `liveness`

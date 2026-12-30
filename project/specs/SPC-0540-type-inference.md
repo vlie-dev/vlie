@@ -243,6 +243,11 @@ consumed by `fixup`:
   an `Expected`: a type, nothing, the variable of a Kotlin result with
   no written type, the shared callback inputs of extension overloads, or
   a type inference couldn't tell (`SPC-0560`).
+  The refinement map owns an arena of graph points with persistent
+  narrowing, implication, and alias maps. Structural jump targets and
+  evaluation points come from `vlie_hir::flow::flow_skeleton`. Inference
+  publishes dead normal exits, lambda invocation kinds, and typed match
+  coverage in `InferenceResult` (SPC-0620).
 - Deferred and post-pass tracking: `deferred_lambdas`, `lambda_targets`,
   `lambda_inference_sites`, `functional_targets`,
   `serializable_functions`, `final_bindings`, `hidden_members`,

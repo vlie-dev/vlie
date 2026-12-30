@@ -860,7 +860,9 @@ and maps every `ExprId` and `StmtId` to its innermost `ScopeIdx<'db>`
   take an on-demand `is_enhanced` predicate answering whether a Java
   `switch` statement is enhanced by its selector's inferred type
   (`completion::selector_type_is_enhanced`, JLS 14.11.2), which cannot
-  complete normally by matching no label. The completion walker consults
+  complete normally by matching no label. Break and continue ownership
+  comes from the structural HIR `JumpTargets` relation (SPC-0610).
+  The completion walker consults
   `is_enhanced` only for a switch statement with no `default`, no
   pattern or `null` label, no completing arm, and no reachable `break`.
   Inside an active inference walk (`vlie-infer`), `WalkFacts` answers

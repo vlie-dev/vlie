@@ -59,8 +59,8 @@ warning (`K20003`).
 
 - **Trigger**: in a clean-parsed Kotlin or Kotlin script body, the block
   body of a function (top-level, member, object expression's, local or
-  anonymous) or of a property getter, `falls_through` finds a path from
-  the CFG entry to a block ending in `Terminator::Goto(cfg.exit)`
+  anonymous) or of a property getter, `Cfg::reaches_body_end` finds a
+  path from the CFG entry to a block ending in `Terminator::Goto(cfg.exit)`
   (explicit `return` and `throw` use dedicated terminators; calls in the
   non-returning set end their normal CFG path as specified in
   `SPC-0620`. Other expressions of type `Nothing` and lambdas run in
@@ -143,10 +143,10 @@ warning (`K20003`).
   except after a loop whose condition is the constant `true` and that no
   `break` leaves. The arms of a `when` after an `else` that is not last
   are reachable. An abrupt exit out of a `try` routes through a fresh
-  copy of each enclosing `finally`; calls inferred to return non-null
-  `Nothing` (such as `error`) end their normal CFG path and can trigger
-  `K20003` when the receiver type is known and no in-place lambda jumps
-  to an enclosing loop (`SPC-0620`). (REQ-6593)
+  copy of each enclosing `finally`; expressions inferred to have
+  non-null `Nothing`, including a parameter or stable property read,
+  end their normal CFG path. Calls require a known receiver type and
+  must have no in-place lambda jump to an enclosing loop (`SPC-0620`). (REQ-6593)
 - **Stage and range**: flow analysis
   (`crates/vlie-cfg/src/kotlin_flow.rs`); anchored on the earliest
   unreachable expression; `Severity::Warning` with

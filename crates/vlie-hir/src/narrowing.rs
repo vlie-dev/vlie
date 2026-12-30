@@ -300,3 +300,6 @@ fn root_equals_target<'db>(root: &NarrowRoot<'db>, target: &NarrowTarget<'db>) -
 
 /// The facts that hold at one point of a body.
 pub type Facts<'db> = Box<[(NarrowTarget<'db>, Narrowing<'db>)]>;
+
+/// Directed copies of a value, in the order they were established.
+pub type ValueAliases<'db> = Box<[(NarrowTarget<'db>, NarrowTarget<'db>)]>;

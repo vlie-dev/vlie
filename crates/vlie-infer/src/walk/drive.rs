@@ -19,7 +19,7 @@
 //! [`Step::PushExpected`]/[`Step::PopExpected`] steps so bidirectional
 //! inference is preserved exactly, without call recursion.
 
-use vlie_hir::{BinaryOp, ExprId, StmtId};
+use vlie_hir::{BinaryOp, ExprId, HirNode, StmtId, flow::FlowPoint};
 use vlie_types::InferTy;
 
 use crate::context::{Expected, InferenceContext};
@@ -144,11 +144,13 @@ pub(super) enum Step<'db> {
     /// Evaluate an expression: record its inferred type, scheduling its children
     /// and a [`Step::Post`] for its post-child logic.
     Eval(ExprId<'db>),
-    /// A Nothing-typed expression cannot reach the next expression in a loop.
-    CheckLoopReachability(ExprId<'db>),
+    /// A Nothing-typed expression has no normal continuation.
+    CheckFlowReachability(ExprId<'db>),
     /// Evaluate a statement: bind its pattern / drive its initializer, scheduling
     /// its child expressions.
     EvalStmt(StmtId<'db>),
+    /// Associate the statement exit with its resulting flow.
+    FinishStmt(StmtId<'db>),
     /// Record the facts in force where a local class is declared.
     DeclareClass(vlie_hir::InnerClass),
     /// Snapshot facts immediately before a conditional child starts.
@@ -215,21 +217,28 @@ pub(super) fn run_worklist<'db>(ctx: &mut InferenceContext<'db>, root: ExprId<'d
             // its type recorded" already holds from the first visit.
             Step::Eval(id) if ctx.in_progress.expr_tys.get(id).is_some() => {}
             Step::Eval(id) => {
-                if ctx.refinements.has_active_loop() {
-                    stack.push(Step::CheckLoopReachability(id));
-                }
+                ctx.refinements.record_point(FlowPoint::Enter(HirNode::Expr(id)));
+                stack.push(Step::CheckFlowReachability(id));
                 super::expr::eval_one(ctx, id, &mut stack);
                 super::integer_literal::record_contextual_type(ctx, id);
             }
             // The enclosing candidate checks this call after resuming its atoms.
-            Step::CheckLoopReachability(id) if ctx.kotlin_suspended.contains_key(&id) => {}
-            Step::CheckLoopReachability(id) => {
-                super::loops::resolve_lambda_args(ctx, id);
-                if super::flow::is_never(ctx, &ctx.expr_ty(id)) {
+            Step::CheckFlowReachability(id) if ctx.kotlin_suspended.contains_key(&id) => {}
+            Step::CheckFlowReachability(id) => {
+                if ctx.refinements.has_active_loop() {
+                    super::loops::resolve_lambda_args(ctx, id);
+                }
+                if !super::flow::is_java(ctx) && super::flow::is_never(ctx, &ctx.expr_ty(id)) {
                     ctx.refinements.mark_unreachable();
                 }
+                ctx.refinements.record_point(FlowPoint::Exit(HirNode::Expr(id)));
             }
-            Step::EvalStmt(id) => super::flow::eval_stmt_one(ctx, id, &mut stack),
+            Step::EvalStmt(id) => {
+                ctx.refinements.record_point(FlowPoint::Enter(HirNode::Stmt(id)));
+                stack.push(Step::FinishStmt(id));
+                super::flow::eval_stmt_one(ctx, id, &mut stack);
+            }
+            Step::FinishStmt(id) => ctx.refinements.record_point(FlowPoint::Exit(HirNode::Stmt(id))),
         }
     }
 }
@@ -260,7 +269,7 @@ fn run_post<'db>(ctx: &mut InferenceContext<'db>, post: PostStep<'db>, stack: &m
             for frame in &mut ctx.lambda_return_frames {
                 for (depth, exit) in &mut frame.return_exits {
                     if *depth > outer_depth {
-                        exit.clear_targets(&writes);
+                        *exit = ctx.refinements.clear_node_targets(*exit, &writes);
                         *depth = outer_depth;
                     }
                 }
@@ -366,9 +375,8 @@ pub(super) fn assume_expr_non_null<'db>(ctx: &mut InferenceContext<'db>, expr: E
 /// `x ?: y`): narrow the place `expr` names to `Null` and apply any
 /// `returns(null) implies` contract facts recorded for `expr`.
 pub(super) fn assume_expr_null<'db>(ctx: &mut InferenceContext<'db>, expr: ExprId<'db>) {
-    if let Some(target) = super::resolve_narrow_target(ctx, expr) {
-        if let NarrowTarget::Local(local) = target
-            && let Some(imp) = ctx.refinements.implications(local)
+    if let Some(target) = super::resolve_fact_target(ctx, expr) {
+        if let Some(imp) = ctx.refinements.implications_for(&target)
         {
             let on_null = imp.on_null.clone();
             for (t, narrowing) in on_null {

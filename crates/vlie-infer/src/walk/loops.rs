@@ -5,7 +5,7 @@
 
 use rustc_hash::FxHashSet;
 use smallvec::SmallVec;
-use vlie_hir::{Body, Expr, ExprId, HirNode, LabelId, LiteralKind, UnaryOp, each_child};
+use vlie_hir::{Body, Expr, ExprId, HirNode, LiteralKind, UnaryOp, each_child};
 
 use crate::context::InferenceContext;
 use crate::refinements::LoopJump;
@@ -13,44 +13,23 @@ use crate::refinements::LoopJump;
 /// A conditional loop has a synthetic break. An explicit break exits the
 /// innermost loop or Java switch statement unless it names a label.
 pub(super) fn can_exit<'db>(ctx: &InferenceContext<'db>, id: ExprId<'db>) -> bool {
-    let java = super::flow::is_java(ctx);
     let body = &ctx.bwsm.body;
-    let label = match body.exprs[id] {
-        Expr::Loop { label, .. } => label,
-        _ => None,
-    };
-    // Carry the nearest unlabeled break target with each pending subtree.
-    // HIR labels are unique IDs, so a named jump needs no name lookup.
     let mut pending = Vec::new();
-    each_child(body, HirNode::Expr(id), |child| pending.push((child, id)));
+    each_child(body, HirNode::Expr(id), |child| pending.push(child));
     let mut seen = FxHashSet::default();
-    while let Some((node, mut nearest)) = pending.pop() {
-        if !seen.insert((node, nearest)) {
-            continue;
-        }
+    while let Some(node) = pending.pop() {
+        if !seen.insert(node) { continue; }
         if let HirNode::Expr(expr) = node {
             match &body.exprs[expr] {
                 Expr::Lambda { .. } if !ctx.inline_loop_lambdas.contains(&expr) => continue,
-                Expr::Loop { .. } => nearest = expr,
-                Expr::Match {
-                    is_expression: false,
-                    ..
-                } if java => nearest = expr,
-                Expr::Break { label: None, .. } if nearest == id => return true,
-                Expr::Break {
-                    label: Some(target),
-                    ..
-                } if label == Some(*target) => return true,
+                Expr::Break { .. } if ctx.refinements.jump_owner(expr) == Some(id) => return true,
                 Expr::If { condition, .. }
                     if body.loop_condition_tests.contains(&expr)
-                        && constant_true_test(body, *condition) =>
-                {
-                    continue;
-                }
+                        && constant_true_test(body, *condition) => continue,
                 _ => {}
             }
         }
-        each_child(body, node, |child| pending.push((child, nearest)));
+        each_child(body, node, |child| pending.push(child));
     }
     false
 }
@@ -136,13 +115,12 @@ pub(super) fn resolve_lambda_args<'db>(ctx: &mut InferenceContext<'db>, call: Ex
 pub(super) fn record_jump<'db>(
     ctx: &mut InferenceContext<'db>,
     expr: ExprId<'db>,
-    label: Option<LabelId>,
     jump: LoopJump,
 ) {
     if ctx.bwsm.source_map.unresolved_jump_label(&expr).is_some() {
         return;
     }
-    let Some((target, depth)) = ctx.refinements.loop_target(label) else {
+    let Some((target, depth)) = ctx.refinements.loop_target(expr) else {
         return;
     };
     let Some(frames) = ctx.lambda_return_frames.get(depth..) else {

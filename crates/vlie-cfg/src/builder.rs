@@ -36,11 +36,12 @@ use smallvec::SmallVec;
 
 use smol_str::SmolStr;
 use vlie_hir::{
-    BindingId, Body, BodyScopes, BodyWithSourceMap, Expr, ExprId, ForEachOp, LabelId, Pat, PatId,
+    BindingId, Body, BodyScopes, BodyWithSourceMap, Expr, ExprId, ForEachOp, Pat, PatId,
     ReturnScope, Stmt,
 };
 
 use crate::SwitchCoverage;
+use vlie_hir::flow::JumpTargets;
 use crate::cfg::{
     BasicBlock, BasicBlockId, Cfg, CfgOp, NestedGraph, Terminator, compute_dead_predecessors,
     compute_predecessors, empty_block,
@@ -65,13 +66,21 @@ pub fn cfg<'db>(
     constants: &vlie_resolve::constant::BodyConstants<'db>,
     switches: &SwitchCoverage<'db>,
 ) -> Cfg<'db> {
+    let jumps = JumpTargets::of_body(body, false);
+    cfg_with_targets(body, scopes, constants, switches, &jumps)
+}
+
+/// Materialize the Java graph using the shared structural jump targets.
+pub(crate) fn cfg_with_targets<'db>(
+    body: &Body<'db>,
+    scopes: &BodyScopes<'db>,
+    constants: &vlie_resolve::constant::BodyConstants<'db>,
+    switches: &SwitchCoverage<'db>,
+    jumps: &JumpTargets<'db>,
+) -> Cfg<'db> {
     build_body(CfgBuilder::new(
-        body,
-        scopes,
-        constants,
-        &switches.expected_exhaustive,
-        &switches.uncovered_groups,
-        tracked_locals(body),
+        body, scopes, constants, &switches.expected_exhaustive,
+        &switches.uncovered_groups, tracked_locals(body), jumps,
     ))
 }
 
@@ -82,14 +91,15 @@ pub(crate) struct KotlinInputs<'db> {
     /// The `when`s with a subject and no `else` that have a value without a
     /// branch, each with whether the subject's domain is finite.
     pub(crate) missing_cases: Vec<(ExprId<'db>, bool)>,
-    pub(crate) nothing_calls: FxHashSet<ExprId<'db>>,
+    pub(crate) dead_normal_exits: FxHashSet<ExprId<'db>>,
+    pub(crate) skeleton: Option<Arc<vlie_hir::flow::FlowSkeleton<'db>>>,
     /// Call expressions whose selected callee is a value binding in this body.
     pub(crate) value_callees: FxHashMap<ExprId<'db>, BindingId<'db>>,
 }
 
 /// The graph of a Kotlin body: [`cfg`]'s lowering, with a dead edge
 /// ([`BasicBlock::dead_successor`](crate::BasicBlock::dead_successor)) from
-/// each block a jump or a call in `nothing_calls` ends to a dead block,
+/// each block a jump or a call in `dead_normal_exits` ends to a dead block,
 /// where lowering continues with the rest of its expression and then
 /// the next statement. The assignment analyses check that code from the state the
 /// jump leaves, as kotlinc does. A Java graph has no dead edge: a jump has no
@@ -104,6 +114,11 @@ pub(crate) fn kotlin_cfg<'db>(
     let constants = Default::default();
     let uncovered_groups = Default::default();
     let call_labels = source.body.call_argument_labels().collect();
+    let fallback;
+    let jumps = if let Some(skeleton) = &inputs.skeleton { skeleton.jump_targets() } else {
+        fallback = JumpTargets::of_body(&source.body, true);
+        &fallback
+    };
     let mut builder = CfgBuilder::new(
         &source.body,
         &source.scopes,
@@ -111,12 +126,13 @@ pub(crate) fn kotlin_cfg<'db>(
         &inputs.exhaustive,
         &uncovered_groups,
         tracked_locals(&source.body),
+        jumps,
     );
     builder.kotlin = Some(KotlinFlow {
         assignment_rebinds,
         called_in_place,
         nonlocal_loop_jumps,
-        nothing_calls: &inputs.nothing_calls,
+        dead_normal_exits: &inputs.dead_normal_exits,
         value_callees: &inputs.value_callees,
         source,
         call_labels: &call_labels,
@@ -153,17 +169,13 @@ fn share_declared_with_value<'db>(cfg: &mut Cfg<'db>, declared: &Arc<FxHashSet<B
 
 struct LoopFrame<'db> {
     expr: ExprId<'db>,
-    label: Option<LabelId>,
     continue_target: BasicBlockId<'db>,
     break_target: BasicBlockId<'db>,
     /// `finally_stack` depth at loop entry. A `break`/`continue` targeting this
     /// loop must run the `finally` blocks pushed after the loop was entered
     /// (`finally_stack[finally_depth..]`) before jumping.
     finally_depth: usize,
-    /// Push order, shared with [`SwitchBreakFrame`], so an unlabeled `break`
-    /// can tell which of a loop or a switch statement is innermost when both
-    /// are on the stack.
-    seq: usize,
+
 }
 
 /// A `switch` *statement*'s break target — JLS `break` (unlike `continue`)
@@ -171,9 +183,9 @@ struct LoopFrame<'db> {
 /// Pushed only for statement switches (never expressions, which use `yield`
 /// via `switch_join_stack` instead).
 struct SwitchBreakFrame<'db> {
+    expr: ExprId<'db>,
     target: BasicBlockId<'db>,
     finally_depth: usize,
-    seq: usize,
 }
 
 /// A pending `finally` block that an abrupt exit (`break`/`continue`/`return`)
@@ -194,13 +206,14 @@ struct FinallyFrame<'db> {
 /// `do`/`while` whose label the loop itself did not claim lands here too.
 /// Never a `continue` target: §14.16 restricts `continue` to loops.
 struct LabeledBlockFrame<'db> {
-    label: LabelId,
+    expr: ExprId<'db>,
     break_target: BasicBlockId<'db>,
     finally_depth: usize,
 }
 
 struct CfgBuilder<'a, 'db> {
     body: &'a Body<'db>,
+    jump_targets: &'a JumpTargets<'db>,
     scopes: &'a BodyScopes<'db>,
     /// The body's constant expressions (JLS 15.29), which decide a constant
     /// condition's folding and vacuous edges.
@@ -220,9 +233,6 @@ struct CfgBuilder<'a, 'db> {
     loop_stack: Vec<LoopFrame<'db>>,
     /// Break targets for enclosing switch *statements* — see [`SwitchBreakFrame`].
     switch_break_stack: Vec<SwitchBreakFrame<'db>>,
-    /// Push-order counter shared by `loop_stack` and `switch_break_stack`, so an
-    /// unlabeled `break` can find whichever of the two is innermost.
-    next_break_seq: usize,
     /// Stack of exception-handler target blocks.
     handler_stack: Vec<BasicBlockId<'db>>,
     /// Stack of enclosing `try … finally` blocks. An abrupt exit
@@ -285,7 +295,7 @@ struct KotlinFlow<'a, 'db> {
     called_in_place: &'a dyn Fn(ExprId<'db>) -> bool,
     nonlocal_loop_jumps: &'a dyn Fn(ExprId<'db>) -> Vec<vlie_hir::NonLocalLoopJump<'db>>,
     /// Calls whose inferred return type is non-null Nothing.
-    nothing_calls: &'a FxHashSet<ExprId<'db>>,
+    dead_normal_exits: &'a FxHashSet<ExprId<'db>>,
     /// Selected local values read implicitly by call expressions.
     value_callees: &'a FxHashMap<ExprId<'db>, BindingId<'db>>,
     source: &'a BodyWithSourceMap<'db>,
@@ -336,12 +346,14 @@ impl<'a, 'db> CfgBuilder<'a, 'db> {
         expected_exhaustive: &'a FxHashSet<ExprId<'db>>,
         uncovered_groups: &'a FxHashSet<ExprId<'db>>,
         locals: Arc<[BindingId<'db>]>,
+        jump_targets: &'a JumpTargets<'db>,
     ) -> Self {
         let mut blocks = Arena::new();
         let entry = blocks.alloc(empty_block(None));
         let exit = blocks.alloc(empty_block(None));
         Self {
             body,
+            jump_targets,
             scopes,
             constants,
             expected_exhaustive,
@@ -355,7 +367,6 @@ impl<'a, 'db> CfgBuilder<'a, 'db> {
             expr_copy_blocks: FxHashMap::default(),
             loop_stack: Vec::new(),
             switch_break_stack: Vec::new(),
-            next_break_seq: 0,
             handler_stack: Vec::new(),
             finally_stack: Vec::new(),
             labeled_block_stack: Vec::new(),
@@ -604,49 +615,15 @@ impl<'a, 'db> CfgBuilder<'a, 'db> {
         self.body.property_named(name)
     }
 
-    fn loop_frame(&self, label: Option<LabelId>) -> Option<&LoopFrame<'db>> {
-        match label {
-            // Labeled jump: find the matching frame by label identity.
-            Some(l) => self.loop_stack.iter().rev().find(|f| f.label == Some(l)),
-            // Unlabeled jump: innermost loop.
-            None => self.loop_stack.last(),
-        }
+    fn loop_frame(&self, owner: ExprId<'db>) -> Option<&LoopFrame<'db>> {
+        self.loop_stack.iter().rev().find(|frame| frame.expr == owner)
     }
 
-    /// The next shared push-order number for a loop or switch-statement break
-    /// frame (see `seq` on [`LoopFrame`]/[`SwitchBreakFrame`]).
-    fn alloc_break_seq(&mut self) -> usize {
-        let seq = self.next_break_seq;
-        self.next_break_seq += 1;
-        seq
-    }
-
-    /// The target block and `finally_stack` depth an unlabeled or labeled
-    /// `break` should jump to. Unlike `continue` (loops only), `break` exits
-    /// the nearest enclosing loop *or* switch statement — whichever was
-    /// entered more recently, per `seq`. A labeled break targets its loop
-    /// or labeled block.
-    fn break_frame(&self, label: Option<LabelId>) -> Option<(BasicBlockId<'db>, usize)> {
-        if label.is_some() {
-            // A named `break` targets the enclosing loop of that name, or —
-            // JLS §14.15 allows any labeled statement — the labeled block.
-            return self
-                .loop_frame(label)
-                .map(|f| (f.break_target, f.finally_depth))
-                .or_else(|| {
-                    self.labeled_block_stack
-                        .iter()
-                        .rev()
-                        .find(|f| Some(f.label) == label)
-                        .map(|f| (f.break_target, f.finally_depth))
-                });
-        }
-        match (self.loop_stack.last(), self.switch_break_stack.last()) {
-            (Some(l), Some(s)) if l.seq > s.seq => Some((l.break_target, l.finally_depth)),
-            (Some(l), None) => Some((l.break_target, l.finally_depth)),
-            (_, Some(s)) => Some((s.target, s.finally_depth)),
-            (None, None) => None,
-        }
+    /// The block and finally depth of the structural break target.
+    fn break_frame(&self, owner: ExprId<'db>) -> Option<(BasicBlockId<'db>, usize)> {
+        self.loop_frame(owner).map(|frame| (frame.break_target, frame.finally_depth))
+            .or_else(|| self.switch_break_stack.iter().rev().find(|frame| frame.expr == owner).map(|frame| (frame.target, frame.finally_depth)))
+            .or_else(|| self.labeled_block_stack.iter().rev().find(|frame| frame.expr == owner).map(|frame| (frame.break_target, frame.finally_depth)))
     }
 
     /// Whether `init` takes the next element of an enhanced `for`, which

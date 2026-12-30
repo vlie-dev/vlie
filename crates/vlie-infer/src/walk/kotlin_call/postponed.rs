@@ -821,9 +821,7 @@ pub(in crate::walk) fn complete_kotlin_call<'db>(
         ctx.open_calls.remove(&args[i]);
         ctx.refinements.save_top();
         ctx.refinements.replace_top(facts);
-        if ctx.refinements.has_active_loop() {
-            stack.push(Step::CheckLoopReachability(args[i]));
-        }
+        stack.push(Step::CheckFlowReachability(args[i]));
         push_post(stack, PostStep::JoinRefinements);
         stack.push(Step::PopExpected);
         push_post(

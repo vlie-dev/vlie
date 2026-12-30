@@ -69,6 +69,42 @@ fn render_types(writer: &GoldWriter) -> String {
     sections.concat()
 }
 
+fn flow_point(point: vlie_hir::flow::FlowPoint<'_>) -> String {
+    use vlie_hir::{HirNode, flow::FlowPoint};
+    let (node, suffix) = match point {
+        FlowPoint::Enter(node) => (node, "in"),
+        FlowPoint::Exit(node) => (node, "out"),
+        FlowPoint::Class(class) => return format!("Class({class:?})"),
+        FlowPoint::AbruptExit => return "abrupt-exit".into(),
+    };
+    match node {
+        HirNode::Expr(expr) => format!("e{}.{suffix}", expr.into_raw().into_u32()),
+        HirNode::Stmt(stmt) => format!("s{}.{suffix}", stmt.into_raw().into_u32()),
+    }
+}
+
+fn render_flow_stages<'db>(db: &'db dyn vlie_salsa::Db, func: vlie_hir::FunctionLoc<'db>, label: &str) -> String {
+    use std::fmt::Write;
+    let skeleton = vlie_hir::flow::flow_skeleton(db, func);
+    let infer = vlie_infer::inference(db, func);
+    let mut points: Vec<_> = skeleton.edges().map(|(from, _)| (flow_point(from), from)).collect();
+    points.sort_by(|left, right| left.0.cmp(&right.0));
+    points.dedup_by(|left, right| left.1 == right.1);
+    let mut output = format!("\n## Skeleton ({label})\n");
+    for (name, point) in &points {
+        for edge in skeleton.successors(*point) {
+            let _ = writeln!(output, "{name} --{:?}--> {}", edge.kind, flow_point(edge.target));
+        }
+    }
+    let _ = writeln!(output, "\n## Typed flow ({label})");
+    for (name, point) in points {
+        for edge in infer.typed_successors(&skeleton, point) {
+            let _ = writeln!(output, "{name} --{:?}--> {}", edge.kind, flow_point(edge.target));
+        }
+    }
+    output
+}
+
 fn render_flow(writer: &GoldWriter) -> String {
     let db = writer.test_db();
     let primary = writer.primary_file();
@@ -111,7 +147,7 @@ fn render_flow(writer: &GoldWriter) -> String {
                     }
                 },
             };
-            format!("\n## CFG ({label})\n{}", graph.display())
+            format!("{}\n## CFG ({label})\n{}", render_flow_stages(db.db(), *function, label), graph.display())
         })
         .collect()
 }

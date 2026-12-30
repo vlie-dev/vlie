@@ -24,17 +24,16 @@ impl<'a, 'db> CfgBuilder<'a, 'db> {
 
     /// Schedule the arguments of the call `expr` and then the call.
     fn schedule_call(&mut self, expr: ExprId<'db>, args: &'a [ExprId<'db>]) {
-        // A call of non-null Nothing cannot complete normally (Kotlin
-        // specification, control-flow graph and kotlin.Nothing).
-        if self
-            .kotlin
-            .as_ref()
-            .is_some_and(|flow| flow.nothing_calls.contains(&expr))
-        {
-            self.tasks.push(Task::Jump(Jump::Throw));
-        }
         self.tasks.push(Task::Emit(CfgOp::Expr(expr)));
         self.schedule_exprs(args);
+    }
+
+    /// A typed value with no normal exit takes the same exceptional path as
+    /// a throw, including the dead continuation used by assignment analysis.
+    fn schedule_typed_exit(&mut self, expr: ExprId<'db>) {
+        if self.kotlin.as_ref().is_some_and(|flow| flow.dead_normal_exits.contains(&expr)) {
+            self.tasks.push(Task::Jump(Jump::Throw));
+        }
     }
 
     /// Lower the selector of a safe call on `receiver`, which the null test
@@ -50,6 +49,7 @@ impl<'a, 'db> CfgBuilder<'a, 'db> {
             return;
         };
         self.record_block(selector, current);
+        self.schedule_typed_exit(selector);
         match shape {
             SafeSelector::Property => self.emit(current, CfgOp::Expr(selector)),
             SafeSelector::Method { args } => self.schedule_call(selector, args),
@@ -67,6 +67,7 @@ impl<'a, 'db> CfgBuilder<'a, 'db> {
 
     pub(super) fn lower_expr(&mut self, expr: ExprId<'db>, current: BasicBlockId<'db>) {
         self.record_block(expr, current);
+        self.schedule_typed_exit(expr);
 
         // Arena entries outlive the worklist, so a sequence can borrow its
         // operands directly while the builder allocates blocks and edges.
@@ -256,7 +257,7 @@ impl<'a, 'db> CfgBuilder<'a, 'db> {
             }
 
             Expr::Block { stmts, tail, label } => {
-                self.schedule_block(stmts, *tail, *label);
+                self.schedule_block(expr, stmts, *tail, label.is_some());
             }
             Expr::If {
                 condition,
@@ -265,8 +266,8 @@ impl<'a, 'db> CfgBuilder<'a, 'db> {
             } => {
                 self.lower_if(expr, *condition, *then_branch, *else_branch, current);
             }
-            Expr::Loop { body, step, label } => {
-                self.lower_loop(expr, *body, *step, *label, current);
+            Expr::Loop { body, step, .. } => {
+                self.lower_loop(expr, *body, *step, current);
             }
             Expr::Assert { condition, message } => self.lower_assert(*condition, *message, current),
             Expr::Match { scrutinee, .. } => {
@@ -295,12 +296,12 @@ impl<'a, 'db> CfgBuilder<'a, 'db> {
             {
                 self.schedule_jump(Jump::Nowhere, None);
             }
-            Expr::Break { label, value } => {
-                let jump = self.external_jump(expr).unwrap_or(Jump::Break(*label));
+            Expr::Break { value, .. } => {
+                let jump = self.external_jump(expr).unwrap_or_else(|| self.jump_targets.owner(expr).map_or(Jump::Nowhere, Jump::Break));
                 self.schedule_jump(jump, *value);
             }
-            Expr::Continue { label } => {
-                let jump = self.external_jump(expr).unwrap_or(Jump::Continue(*label));
+            Expr::Continue { .. } => {
+                let jump = self.external_jump(expr).unwrap_or_else(|| self.jump_targets.owner(expr).map_or(Jump::Nowhere, Jump::Continue));
                 self.schedule_jump(jump, None);
             }
         }
@@ -356,14 +357,15 @@ impl<'a, 'db> CfgBuilder<'a, 'db> {
 
     fn schedule_block(
         &mut self,
+        expr: ExprId<'db>,
         stmts: &'a [StmtId<'db>],
         tail: Option<ExprId<'db>>,
-        label: Option<vlie_hir::LabelId>,
+        labeled: bool,
     ) {
-        if let Some(label) = label {
+        if labeled {
             let break_target = self.new_block();
             self.labeled_block_stack.push(super::LabeledBlockFrame {
-                label,
+                expr,
                 break_target,
                 finally_depth: self.finally_stack.len(),
             });

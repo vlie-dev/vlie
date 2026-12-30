@@ -102,6 +102,52 @@ pub(crate) fn resolve_narrow_target<'db>(
     })
 }
 
+/// Whether the place read at this expression can have its identity changed
+/// by a closure. Unlike a read's type demand, identity requires every
+/// capturing write to be excluded.
+pub(super) fn identity_unstable<'db>(
+    ctx: &InferenceContext<'db>,
+    expr: ExprId<'db>,
+    place: &NarrowTarget<'db>,
+) -> bool {
+    let root = match place {
+        NarrowTarget::Qualified { root, .. } => NarrowTarget::from_root((**root).clone()),
+        other => other.clone(),
+    };
+    let (owner, binding) = match root {
+        NarrowTarget::Local(binding) => (ctx.func, binding),
+        NarrowTarget::Captured { owner, binding } => (owner, binding),
+        _ => return false,
+    };
+    let read = crate::refinements::LocalRead {
+        body: ctx.func,
+        expr,
+        scope: ctx.bwsm.scopes.scope_of(expr),
+        at: ctx.expr_diagnostic_range(expr).start(),
+        narrowed: None,
+    };
+    ctx.local_read_unstable(owner, binding, &read, |lambda| ctx.in_place_closures.contains(&lambda))
+}
+
+/// The value that a guard, assertion or contract can establish facts about.
+/// A captured copy whose identity is unstable cannot establish a fact about
+/// its representative or its own value. A non-alias still records candidate
+/// type facts for the ordinary typed stability check at reads.
+pub(crate) fn resolve_fact_target<'db>(
+    ctx: &InferenceContext<'db>,
+    expr: ExprId<'db>,
+) -> Option<NarrowTarget<'db>> {
+    let target = resolve_narrow_target(ctx, expr)?;
+    let root = match &target {
+        NarrowTarget::Qualified { root, .. } => NarrowTarget::from_root((**root).clone()),
+        other => other.clone(),
+    };
+    if ctx.refinements.is_alias(&root) && identity_unstable(ctx, expr, &root) {
+        return None;
+    }
+    Some(ctx.refinements.representative(&target))
+}
+
 /// The implicit receiver around `expr` that supplies the property of `owner` a
 /// bare name reads through a receiver. The property may be one the receiver
 /// inherits. The innermost such receiver of an extension or a function literal
@@ -297,17 +343,21 @@ pub(super) fn receiver_chain_stability<'db>(
                 }
             }
             _ => match resolve_narrow_target(ctx, node) {
-                Some(NarrowTarget::Local(local)) => {
-                    if super::resolve::closure_reassigns(ctx, local) {
-                        return ChainStability::Untrackable;
+                Some(place @ (NarrowTarget::Local(_) | NarrowTarget::Captured { .. })) => {
+                    let representative = ctx.refinements.representative(&place);
+                    for target in [&place, &representative] {
+                        if identity_unstable(ctx, node, target) {
+                            let name = match *target {
+                                NarrowTarget::Local(binding) => ctx.bwsm.body.bindings[binding].name.clone(),
+                                NarrowTarget::Captured { owner, binding } => vlie_hir::function_body(ctx.db, owner).body.bindings[binding].name.clone(),
+                                _ => continue,
+                            };
+                            first_err.get_or_insert((vlie_common::DiagnosticKind::KCapturedVariableSmartcastImpossible, name));
+                            break;
+                        }
                     }
                 }
-                Some(NarrowTarget::ImplicitIt(_)) => {}
-                Some(NarrowTarget::Captured { owner, binding }) => {
-                    if vlie_hir::function_body(ctx.db, owner).body.bindings[binding].is_mutable {
-                        return ChainStability::Untrackable;
-                    }
-                }
+                Some(NarrowTarget::ImplicitIt(_) | NarrowTarget::Receiver(_)) => {}
                 Some(NarrowTarget::Property { name, .. }) => {
                     let member = match ctx.in_progress.path_resolutions.get(node) {
                         Some(
@@ -387,7 +437,7 @@ pub(super) fn is_stable_sink<'db>(ctx: &InferenceContext<'db>, expr: ExprId<'db>
     }
     match resolve_narrow_target(ctx, read) {
         Some(
-            NarrowTarget::Local(_) | NarrowTarget::Captured { .. } | NarrowTarget::ImplicitIt(_),
+            NarrowTarget::Local(_) | NarrowTarget::Captured { .. } | NarrowTarget::ImplicitIt(_) | NarrowTarget::Receiver(_),
         ) => true,
         Some(NarrowTarget::Property { .. }) => match ctx.in_progress.path_resolutions.get(read) {
             Some(

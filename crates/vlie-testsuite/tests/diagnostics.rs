@@ -222,7 +222,8 @@ fn check_diagnostics_fixture(path: &Path, reachability: bool) -> Result<(), Fail
     let disagreement = reachability
         .then(|| reachability_agreement::disagreement(&fixture.writer))
         .flatten();
-    finish_check(disagreement.into_iter().collect(), move || {
+    let stages = reachability_agreement::stage_disagreement(&fixture.writer);
+    finish_check(disagreement.into_iter().chain(stages).collect(), move || {
         let Findings {
             problems,
             mut output,

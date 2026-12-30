@@ -8,7 +8,7 @@ use vlie_types::{Type, TypeKind};
 
 use crate::{
     BindingId, DefId, ExprId, Facts, FunctionLoc, InnerClass, MemberId, NarrowTarget, Narrowing,
-    PatId, ScopeIdx, SparseKey, SparseMap, SparseSet,
+    PatId, ScopeIdx, SparseKey, SparseMap, SparseSet, ValueAliases,
 };
 
 /// Exact-fit dense table of inferred expression types (`4` bytes per slot).
@@ -142,7 +142,7 @@ pub struct SchemaSources<'db> {
 /// Rare side tables boxed behind `Option<Box<InferenceExtras<'db>>>` so bodies
 /// without method references, constructors, type refs, anonymous classes, or
 /// record patterns pay 8 bytes inline and zero heap allocations (ADR-0774).
-#[derive(Clone, PartialEq)]
+#[derive(Clone, Default, PartialEq)]
 pub struct InferenceExtras<'db> {
     /// Source expressions and originating columns of generated schemas.
     pub schema_sources: SparseMap<ExprId<'db>, SchemaSources<'db>>,
@@ -248,10 +248,15 @@ pub struct InferenceExtras<'db> {
     /// The Kotlin calls of the value of a Java getter's property,
     /// `r.callback(1)`, whose call resolution is the getter.
     pub java_property_calls: SparseSet<ExprId<'db>>,
-    /// The Kotlin lambda arguments a `callsInPlace` contract of the chosen
-    /// callee runs at least once, `EXACTLY_ONCE` or `AT_LEAST_ONCE`, before
-    /// the call completes.
-    pub lambdas_called_in_place: SparseSet<ExprId<'db>>,
+    /// Type-dependent coverage of Kotlin `when` subjects.
+    pub when_coverage: SparseMap<ExprId<'db>, crate::flow::WhenCoverage>,
+    /// Java switches whose type or written labels require exhaustiveness.
+    pub java_exhaustive_switches: SparseSet<ExprId<'db>>,
+    /// Expressions whose typed value has no normal continuation. Structural
+    /// jumps own their own edges independently of this type-dependent set.
+    pub dead_normal_exits: SparseSet<ExprId<'db>>,
+    /// The resolved cardinality of each explicit calls-in-place contract.
+    pub lambda_invocations: SparseMap<ExprId<'db>, vlie_def::InvocationKind>,
     /// Non-local Kotlin loop exits reached from a lambda, keyed by the
     /// crossed literals, each of which passes the jump to its parent.
     pub nonlocal_loop_jumps: SparseMap<ExprId<'db>, Box<[NonLocalLoopJump<'db>]>>,
@@ -271,6 +276,8 @@ pub struct InferenceExtras<'db> {
     /// The smart casts in force where a Kotlin body declares each of its
     /// classes that has any, which its members' bodies start from.
     pub class_facts: Box<[(InnerClass, Facts<'db>)]>,
+    /// Value identities in force where each Kotlin class is declared.
+    pub class_aliases: Box<[(InnerClass, ValueAliases<'db>)]>,
     /// The implicit name-read result and ordered dotted-call candidates
     /// at each Kotlin class declaration surrounded by a parameterless lambda.
     pub class_implicit_params: Box<[(InnerClass, ClassImplicitParams<'db>)]>,
@@ -373,12 +380,16 @@ impl<'db> InferenceExtras<'db> {
             && self.operator_resolutions.is_empty()
             && self.update_setters.is_empty()
             && self.java_property_calls.is_empty()
-            && self.lambdas_called_in_place.is_empty()
+            && self.when_coverage.is_empty()
+            && self.java_exhaustive_switches.is_empty()
+            && self.dead_normal_exits.is_empty()
+            && self.lambda_invocations.is_empty()
             && self.nonlocal_loop_jumps.is_empty()
             && self.lambda_receivers.is_empty()
             && self.discarded_lambda_values.is_empty()
             && self.converted_lambda_params.is_empty()
             && self.class_facts.is_empty()
+            && self.class_aliases.is_empty()
             && self.class_implicit_params.is_empty()
     }
 }
@@ -603,6 +614,13 @@ impl<'db> InferenceResult<'db> {
             .map_or(&[], |(_, facts)| facts)
     }
 
+    /// Returns the value aliases in force where the body declares `class`.
+    pub fn class_aliases(&self, class: InnerClass) -> &[(NarrowTarget<'db>, NarrowTarget<'db>)] {
+        self.extras.as_deref()
+            .and_then(|extras| extras.class_aliases.iter().find(|(of, _)| *of == class))
+            .map_or(&[], |(_, aliases)| aliases)
+    }
+
     /// The name-read and dotted-call facts for `it` captured by `class`.
     pub fn class_implicit_params(&self, class: InnerClass) -> Option<&ClassImplicitParams<'db>> {
         self.extras
@@ -683,13 +701,87 @@ impl<'db> InferenceResult<'db> {
             .and_then(|extras| extras.implicit_return_calls.get(expr).copied())
     }
 
+    /// Attach type-dependent match decisions before publishing inference.
+    pub fn with_match_flow(mut self, when_coverage: Vec<(ExprId<'db>, crate::flow::WhenCoverage)>, java_exhaustive_switches: Vec<ExprId<'db>>) -> Self {
+        if !when_coverage.is_empty() || !java_exhaustive_switches.is_empty() {
+            let extras = self.extras.get_or_insert_with(Default::default);
+            extras.when_coverage = SparseMap::from_entries(when_coverage);
+            extras.java_exhaustive_switches = SparseSet::from_keys(java_exhaustive_switches);
+        }
+        self
+    }
+
+    /// The Kotlin subject coverage inferred for this body.
+    pub fn when_coverage(&self) -> &[(ExprId<'db>, crate::flow::WhenCoverage)] {
+        self.extras.as_deref().map_or(&[], |extras| extras.when_coverage.as_slice())
+    }
+
+    /// The Java switches with no possible default bypass by their type.
+    pub fn java_exhaustive_switches(&self) -> &[ExprId<'db>] {
+        self.extras.as_deref().map_or(&[], |extras| extras.java_exhaustive_switches.as_slice())
+    }
+
+    /// The expression exits that type inference proves dead.
+    pub fn dead_normal_exits(&self) -> &[ExprId<'db>] {
+        self.extras.as_deref().map_or(&[], |extras| extras.dead_normal_exits.as_slice())
+    }
+
     /// Whether a `callsInPlace` contract runs the lambda `lambda` at least
     /// once before the call it is passed to completes.
     #[inline]
     pub fn is_called_in_place(&self, lambda: ExprId<'db>) -> bool {
         self.extras
             .as_deref()
-            .is_some_and(|extras| extras.lambdas_called_in_place.contains(lambda))
+            .is_some_and(|extras| matches!(extras.lambda_invocations.get(lambda), Some(vlie_def::InvocationKind::ExactlyOnce | vlie_def::InvocationKind::AtLeastOnce)))
+    }
+
+    /// The invocation bound of a function literal, where the selected call
+    /// supplies a calls-in-place contract.
+    pub fn lambda_invocation(&self, lambda: ExprId<'db>) -> Option<vlie_def::InvocationKind> {
+        self.extras.as_deref()?.lambda_invocations.get(lambda).copied()
+    }
+
+    /// The outgoing edges of the typed stage at `point`. The original
+    /// skeleton remains available unchanged. A Nothing value kills its
+    /// normal edge, guaranteed calls kill the bypass edge of their lambda,
+    /// and repeated invocations add a back edge to the lambda body.
+    pub fn typed_successors(
+        &self,
+        skeleton: &crate::flow::FlowSkeleton<'db>,
+        point: crate::flow::FlowPoint<'db>,
+    ) -> smallvec::SmallVec<[crate::flow::FlowEdge<'db>; 3]> {
+        use crate::{HirNode, flow::{FlowEdge, FlowEdgeKind as Edge, FlowPoint}};
+        let dead_exit = matches!(point, FlowPoint::Exit(HirNode::Expr(expr)) if self.dead_normal_exits().binary_search_by_key(&expr.into_raw().into_u32(), |id| id.into_raw().into_u32()).is_ok());
+        let mut edges = smallvec::SmallVec::new();
+        for &edge in skeleton.successors(point) {
+            let mut typed = edge;
+            if dead_exit && matches!(edge.kind, Edge::Normal | Edge::Branch | Edge::Back | Edge::LambdaExit | Edge::Finally) {
+                typed.kind = Edge::Dead;
+            }
+            if edge.kind == Edge::Branch
+                && let FlowPoint::Exit(HirNode::Expr(target)) = edge.target
+                && (self.java_exhaustive_switches().contains(&target)
+                    || self.when_coverage().iter().any(|&(id, coverage)| id == target && coverage == crate::flow::WhenCoverage::Exhaustive))
+            {
+                typed.kind = Edge::Dead;
+            }
+            if let FlowPoint::Enter(HirNode::Expr(lambda)) = point
+                && edge.target == FlowPoint::Exit(HirNode::Expr(lambda))
+                && edge.kind == Edge::Normal
+                && self.is_called_in_place(lambda)
+            {
+                typed.kind = Edge::Dead;
+            }
+            edges.push(typed);
+            if let (FlowPoint::Exit(HirNode::Expr(body)), FlowPoint::Exit(HirNode::Expr(lambda))) = (point, edge.target)
+                && typed.kind == Edge::LambdaExit
+                && (self.lambda_invocation(lambda) == Some(vlie_def::InvocationKind::AtLeastOnce)
+                    || (self.lambda_invocation(lambda).is_none() && self.capture_in_place_closures().contains(&lambda)))
+            {
+                edges.push(FlowEdge { target: FlowPoint::Enter(HirNode::Expr(body)), kind: Edge::Back });
+            }
+        }
+        edges
     }
 
     /// Reachable Kotlin jumps that cross this literal into its enclosing CFG.
@@ -717,6 +809,8 @@ impl<'db> InferenceResult<'db> {
             && self.capture_in_place_closures() == other.capture_in_place_closures()
             && self.extras.as_deref().map_or(&[][..], |e| &e.class_facts)
                 == other.extras.as_deref().map_or(&[][..], |e| &e.class_facts)
+            && self.extras.as_deref().map_or(&[][..], |e| &e.class_aliases)
+                == other.extras.as_deref().map_or(&[][..], |e| &e.class_aliases)
             && self
                 .extras
                 .as_deref()

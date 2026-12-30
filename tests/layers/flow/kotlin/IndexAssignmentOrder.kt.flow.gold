@@ -3,6 +3,32 @@ fun f(a: IntArray, i: () -> Int, v: () -> Int) {
     a[i()] = v()
 }
 
+## Skeleton (f)
+e0.in --Normal--> e0.out
+e0.out --Normal--> e1.in
+e1.in --Normal--> e1.out
+e1.out --Normal--> e2.out
+e2.in --Normal--> e0.in
+e2.out --Normal--> e3.in
+e3.in --Normal--> e3.out
+e3.out --Normal--> e4.out
+e4.in --Normal--> e2.in
+e4.out --Normal--> e5.out
+e5.in --Normal--> e4.in
+
+## Typed flow (f)
+e0.in --Normal--> e0.out
+e0.out --Normal--> e1.in
+e1.in --Normal--> e1.out
+e1.out --Normal--> e2.out
+e2.in --Normal--> e0.in
+e2.out --Normal--> e3.in
+e3.in --Normal--> e3.out
+e3.out --Normal--> e4.out
+e4.in --Normal--> e2.in
+e4.out --Normal--> e5.out
+e5.in --Normal--> e4.in
+
 ## CFG (f)
 entry=bb0 exit=bb1 locals=3
 bb0:

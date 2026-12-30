@@ -128,7 +128,8 @@ lint category, and `Counterpart::Kotlinc` in
 - **Trigger with a subject**: flow analysis reports a `when` with no
   unguarded `else` whose unguarded conditions, with what data flow ruled
   out, leave a value of the subject without a branch
-  (`kotlin_when_coverage`, `SPC-0620`), when the value of the `when` is
+  (`vlie-infer::flow_match::kotlin_when_coverage`, SPC-0620), when the value of the
+  `when` is
   used or the subject is a `Boolean`, an enum or a sealed type. The last
   statement of a lambda literal counts as unused; the body of a local or
   anonymous function does not. A `when` with no entries whose value is

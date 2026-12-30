@@ -22,15 +22,14 @@ use std::sync::Arc;
 
 use rustc_hash::FxHashSet;
 use vlie_hir::{
-    Body, BodyScopes, BodyWithSourceMap, DefKind, Expr, ExprId, FunctionLoc, InferenceResult,
-    WalkStep, function_body, walk_body,
+    BodyScopes, BodyWithSourceMap, DefKind, Expr, FunctionLoc, InferenceResult, function_body,
 };
 use vlie_resolve::FileImportMap;
 use vlie_resolve::constant::BodyConstants;
 use vlie_salsa::{Db, SourceFile};
 
 use crate::builder::KotlinInputs;
-use crate::when_coverage::WhenCoverage;
+use vlie_hir::flow::WhenCoverage;
 use crate::{Cfg, DefiniteAssignmentResult, LivenessResult, SwitchCoverage, UnreachableResult};
 
 /// The inputs of a Java graph beyond the body.
@@ -39,6 +38,7 @@ pub(crate) struct JavaInputs<'a, 'db> {
     pub(crate) scopes: Cow<'a, BodyScopes<'db>>,
     pub(crate) constants: Arc<BodyConstants<'db>>,
     pub(crate) switches: SwitchCoverage<'db>,
+    pub(crate) skeleton: Arc<vlie_hir::flow::FlowSkeleton<'db>>,
 }
 
 impl<'a, 'db> JavaInputs<'a, 'db> {
@@ -61,12 +61,13 @@ impl<'a, 'db> JavaInputs<'a, 'db> {
             scopes,
             constants,
             switches,
+            skeleton: vlie_hir::flow::flow_skeleton(db, func),
         }
     }
 
     /// The graph of `body` from these inputs.
     pub(crate) fn graph(&self, body: &vlie_hir::Body<'db>) -> Cfg<'db> {
-        crate::cfg(body, &self.scopes, &self.constants, &self.switches)
+        crate::builder::cfg_with_targets(body, &self.scopes, &self.constants, &self.switches, self.skeleton.jump_targets())
     }
 
     fn into_owned(self) -> JavaInputs<'db, 'db> {
@@ -75,6 +76,7 @@ impl<'a, 'db> JavaInputs<'a, 'db> {
             scopes: Cow::Owned(self.scopes.into_owned()),
             constants: self.constants,
             switches: self.switches,
+            skeleton: self.skeleton,
         }
     }
 }
@@ -88,9 +90,7 @@ impl<'db> KotlinInputs<'db> {
     ) -> Self {
         let mut exhaustive = FxHashSet::default();
         let mut missing_cases = Vec::new();
-        for (when, coverage) in
-            crate::when_coverage::kotlin_when_coverage(db, func.file(db), bwsm, infer)
-        {
+        for &(when, coverage) in infer.when_coverage() {
             match coverage {
                 WhenCoverage::Exhaustive => {
                     exhaustive.insert(when);
@@ -118,7 +118,8 @@ impl<'db> KotlinInputs<'db> {
         Self {
             exhaustive,
             missing_cases,
-            nothing_calls: nothing_calls(db, bwsm, infer),
+            dead_normal_exits: infer.dead_normal_exits().iter().copied().collect(),
+            skeleton: Some(vlie_hir::flow::flow_skeleton(db, func)),
             value_callees,
         }
     }
@@ -176,94 +177,6 @@ pub(crate) fn kotlin_body_cfg<'db>(
         &|lambda| infer.nonlocal_loop_jumps(lambda).to_vec(),
         inputs,
     )
-}
-
-/// Collect calls that cannot return normally from the inferred expression types.
-fn nothing_calls<'db>(
-    db: &'db dyn Db,
-    bwsm: &BodyWithSourceMap<'db>,
-    infer: &InferenceResult<'db>,
-) -> FxHashSet<ExprId<'db>> {
-    let mut calls: FxHashSet<_> = bwsm
-        .body
-        .exprs
-        .iter()
-        .filter_map(|(id, expr)| {
-            let Expr::Call { receiver, .. } = expr else {
-                return None;
-            };
-            // A generic extension can infer Nothing from its fallback lambda
-            // alone when the receiver's type is missing. That is insufficient
-            // evidence that the actual call never returns.
-            (infer.expr_types.get(id).is_some_and(|ty| ty.is_nothing(db))
-                && receiver.is_none_or(|receiver| {
-                    infer
-                        .expr_types
-                        .get(receiver)
-                        .is_some_and(|ty| !ty.has_error(db))
-                }))
-            .then_some(id)
-        })
-        .collect();
-    if !calls.is_empty() {
-        let escaping = loop_escaping_lambdas(&bwsm.body, infer);
-        calls.retain(|id| {
-            let Expr::Call { args, .. } = &bwsm.body.exprs[*id] else {
-                return false;
-            };
-            !args.iter().any(|arg| escaping.contains(arg))
-        });
-    }
-    calls
-}
-
-/// The nested graphs have separate loop stacks. Keep the enclosing call's
-/// continuation when a lambda can jump to a loop outside its own graph.
-fn loop_escaping_lambdas<'db>(
-    body: &Body<'db>,
-    infer: &InferenceResult<'db>,
-) -> FxHashSet<ExprId<'db>> {
-    let mut frames = Vec::new();
-    let mut escaping = FxHashSet::default();
-    walk_body(body, |step| {
-        let (node, entering) = match step {
-            WalkStep::Enter(node) => (node, true),
-            WalkStep::Exit(node) => (node, false),
-        };
-        let Some(id) = node.as_expr() else { return };
-        match &body.exprs[id] {
-            Expr::Loop { .. } | Expr::Lambda { .. } => {
-                if entering {
-                    frames.push(id);
-                } else {
-                    frames.pop();
-                }
-            }
-            Expr::Break { label, .. } | Expr::Continue { label } if entering => {
-                // Find the actual target before recording crossed lambdas;
-                // a jump to a loop inside the lambda does not escape it.
-                let mut crossed = Vec::new();
-                for &frame in frames.iter().rev() {
-                    match &body.exprs[frame] {
-                        Expr::Loop { label: target, .. } if label.is_none() || label == target => {
-                            escaping.extend(crossed);
-                            break;
-                        }
-                        Expr::Lambda { .. } if infer.is_called_in_place(frame) => {
-                            crossed.push(frame);
-                        }
-                        Expr::Lambda { .. } => break,
-                        _ => {}
-                    }
-                }
-            }
-            Expr::Annotated { expr, .. } if !entering && escaping.contains(expr) => {
-                escaping.insert(id);
-            }
-            _ => {}
-        }
-    });
-    escaping
 }
 
 /// One function body with the inputs its flow passes read.

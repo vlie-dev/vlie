@@ -11,6 +11,7 @@ use vlie_hir::{
     InnerMember, ScopeIdx, each_child,
 };
 use vlie_salsa::Db;
+use vlie_hir::flow::{FlowEdgeKind, FlowPoint};
 use vlie_types::Type;
 
 use crate::context::InferenceContext;
@@ -37,6 +38,8 @@ pub(crate) type CaptureValueSnapshot<'db> = Box<[(FunctionLoc<'db>, ExprId<'db>,
 pub(crate) struct CapturedLocals<'db> {
     owner: Option<FunctionLoc<'db>>,
     captures: FxHashMap<BindingId<'db>, Vec<Capture<'db>>>,
+    /// Writes that may execute after a closure has been created.
+    later: FxHashMap<BindingId<'db>, Vec<LaterWrite<'db>>>,
     /// The member bodies through which a read reaches the declaring body.
     members: FxHashMap<FunctionLoc<'db>, MemberPlacement<'db>>,
     /// Delayed argument bodies, ordered outermost first.
@@ -51,6 +54,15 @@ pub(crate) struct CapturedLocals<'db> {
     declared_in: FxHashMap<BindingId<'db>, ScopeIdx<'db>>,
     /// Each lambda of the body, by the scope its parameters live in.
     lambdas: FxHashMap<ScopeIdx<'db>, ExprId<'db>>,
+}
+
+/// A syntactically later write, related to the closure whose creation
+/// precedes it on the structural graph.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct LaterWrite<'db> {
+    closure: FlowPoint<'db>,
+    expr: ExprId<'db>,
+    available_at: TextSize,
 }
 
 /// One write that can reassign a local from a closure.
@@ -165,13 +177,13 @@ pub(crate) struct LocalRead<'db> {
 impl<'db> CapturedLocals<'db> {
     /// Whether the body has no closure writes at all.
     pub(crate) fn is_empty(&self) -> bool {
-        self.captures.is_empty()
+        self.captures.is_empty() && self.later.is_empty()
     }
 
     /// Whether `binding` has any candidate closure write in the body (before
     /// filtering by `runs_in_place`).
     pub(crate) fn has_captures(&self, binding: BindingId<'db>) -> bool {
-        self.captures.contains_key(&binding)
+        self.captures.contains_key(&binding) || self.later.contains_key(&binding)
     }
 
     /// Whether some closure of the body that doesn't run in place, as
@@ -200,6 +212,9 @@ impl<'db> CapturedLocals<'db> {
         read: &LocalRead<'db>,
         runs_in_place: impl Fn(ExprId<'db>) -> bool,
     ) -> bool {
+        if self.later_write_breaks(binding, ctx, read, &runs_in_place) {
+            return true;
+        }
         let Some(captures) = self.captures.get(&binding) else {
             return false;
         };
@@ -255,6 +270,34 @@ impl<'db> CapturedLocals<'db> {
         lambdas_within(&ctx.bwsm.scopes, declared, read.scope)
             .filter_map(|scope| self.lambdas.get(&scope))
             .any(|&lambda| !runs_in_place(lambda))
+    }
+
+    fn later_write_breaks(
+        &self,
+        binding: BindingId<'db>,
+        ctx: &InferenceContext<'db>,
+        read: &LocalRead<'db>,
+        runs_in_place: &impl Fn(ExprId<'db>) -> bool,
+    ) -> bool {
+        let Some(writes) = self.later.get(&binding) else { return false; };
+        let Some(&declared) = self.declared_in.get(&binding) else { return false; };
+        let Some(owner) = self.owner else { return false; };
+        let source = if owner == read.body { ctx.bwsm.clone() } else { vlie_hir::function_body(ctx.db, owner) };
+        let member = self.members.get(&read.body);
+        let scope = member.map_or(read.scope, |member| member.scope);
+        let active: FxHashSet<_> = lambdas_within(&source.scopes, declared, scope)
+            .filter_map(|scope| self.lambdas.get(&scope).copied())
+            .filter(|&lambda| !runs_in_place(lambda))
+            .map(|lambda| FlowPoint::Exit(HirNode::Expr(lambda)))
+            .chain(member.filter(|member| member.deferred || in_lambda(&ctx.bwsm.scopes, read.scope))
+                .map(|member| FlowPoint::Class(member.class)))
+            .collect();
+        let read_at = self.position(read.at + member.map_or(TextSize::default(), |member| member.offset));
+        writes.iter().any(|write| {
+            active.contains(&write.closure)
+                && (self.position(write.available_at) >= read_at
+                    || self.stored.get(&(owner, write.expr)).copied().unwrap_or(Stored::Unknown).breaks(ctx, read.narrowed))
+        })
     }
 
     /// Judge a read from a member using the declaring body's completed
@@ -585,9 +628,10 @@ pub(crate) fn compute_captured_mutated_locals<'db>(
         )
     });
     captured.delayed.dedup();
+    record_later_writes(db, func, bwsm, &closures, &mut captured);
     captured.declared_in = captured
         .captures
-        .keys()
+        .keys().chain(captured.later.keys())
         .filter_map(|&binding| Some((binding, *closures.declared_in.get(&binding)?)))
         .collect();
     captured.lambdas = closures
@@ -596,6 +640,52 @@ pub(crate) fn compute_captured_mutated_locals<'db>(
         .map(|(&scope, lambda)| (scope, lambda.expr))
         .collect();
     captured
+}
+
+// A closure can run after assignments on its continuation, even when those
+// assignments are not themselves captured. The compiler's pre-resolution
+// assignment analysis follows lexical continuations of jumps as well.
+fn record_later_writes<'db>(
+    db: &'db dyn Db,
+    func: FunctionLoc<'db>,
+    bwsm: &BodyWithSourceMap<'db>,
+    closures: &Closures<'db>,
+    captured: &mut CapturedLocals<'db>,
+) {
+    let writes: Vec<_> = bwsm.body.exprs.iter().filter_map(|(id, expr)| {
+        let target = unwrapped_target(&bwsm.body, written_target(expr)?);
+        let binding = resolve_local(target, &bwsm.body, &bwsm.scopes)?;
+        bwsm.body.bindings[binding].is_mutable.then_some((id, binding))
+    }).collect();
+    if writes.is_empty() || (closures.lambdas.is_empty() && captured.members.is_empty()) { return; }
+    let graph = vlie_hir::flow::flow_skeleton(db, func);
+    let mut forks: FxHashMap<_, _> = closures.lambdas.iter().map(|(&scope, lambda)| (FlowPoint::Exit(HirNode::Expr(lambda.expr)), scope)).collect();
+    for member in captured.members.values() {
+        forks.insert(FlowPoint::Class(member.class), member.scope);
+    }
+    for (closure, scope) in forks {
+        let reached = graph.reachable(closure, |kind| kind != FlowEdgeKind::Jump);
+        for &(expr, binding) in &writes {
+            if !closures.declared_in.get(&binding).is_some_and(|&declared| bwsm.scopes.strictly_encloses(declared, scope)
+                || (matches!(closure, FlowPoint::Class(_)) && bwsm.scopes.encloses(declared, scope)))
+                || !reached.contains(&FlowPoint::Exit(HirNode::Expr(expr)))
+            { continue; }
+            captured.later.entry(binding).or_default().push(LaterWrite {
+                closure, expr, available_at: bwsm.source_map.expr_range(expr).end(),
+            });
+            captured.stored.entry((func, expr)).or_insert(Stored::Unknown);
+        }
+    }
+    // The map's equality is a Salsa dependency. Normalize the order of its
+    // values independently of hash-map iteration.
+    for writes in captured.later.values_mut() {
+        writes.sort_by_key(|write| (write.expr.into_raw().into_u32(), match write.closure {
+            FlowPoint::Exit(HirNode::Expr(lambda)) => (0, lambda.into_raw().into_u32()),
+            FlowPoint::Class(InnerClass::Local(index)) => (1, index),
+            FlowPoint::Class(InnerClass::Anonymous(index)) => (2, index),
+            _ => (3, 0),
+        }));
+    }
 }
 
 /// A lambda of the body under scan.
@@ -812,6 +902,7 @@ fn record_member_writes<'db>(
 /// declares the outermost class around it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct MemberPlacement<'db> {
+    class: InnerClass,
     /// The scope of the body under scan where that class is declared.
     scope: ScopeIdx<'db>,
     /// Where that class's declaration or creation starts.
@@ -845,6 +936,7 @@ impl<'db> MemberPlacement<'db> {
             if site.owner == func {
                 let class_start = class_declaration_start(bwsm, site.class)?;
                 return Some(Self {
+                    class: site.class,
                     scope: site.scope,
                     class_start,
                     offset: vlie_hir::body_offset_in_ancestor(db, member, func)?,

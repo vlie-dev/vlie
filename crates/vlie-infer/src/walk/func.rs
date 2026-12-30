@@ -2886,9 +2886,7 @@ pub(super) fn begin_lambda_body<'db>(
     target: Expected<'db>,
 ) {
     if in_place == Some(vlie_def::InvocationKind::AtLeastOnce)
-        || (ctx.refinements.has_active_loop()
-            && ctx.in_place_closures.contains(&lambda)
-            && in_place.is_none())
+        || (ctx.in_place_closures.contains(&lambda) && in_place.is_none())
     {
         super::flow::clear_assigned_narrowings(ctx, body);
     }
@@ -2903,6 +2901,7 @@ pub(super) fn begin_lambda_body<'db>(
         lambda,
         scope,
         target,
+        invocation: in_place,
         return_exits: Vec::new(),
         returns: Vec::new(),
     });
@@ -2926,16 +2925,11 @@ pub(super) fn finish_lambda_body<'db>(
         return raw_body_ty;
     };
     let raw_body_diverges = super::flow::is_never(ctx, &raw_body_ty);
-    let mut normal_exit = (!raw_body_diverges).then(|| ctx.refinements.snapshot_top());
+    let mut normal_exit = (!raw_body_diverges && !ctx.refinements.is_unreachable()).then(|| ctx.refinements.snapshot_top());
     for (_, exit) in &frame.return_exits {
         normal_exit = Some(match normal_exit {
-            Some(prev) => crate::refinements::TypeRefinementMap::merge_layers(
-                ctx.db,
-                ctx.view,
-                &prev,
-                Some(exit),
-            ),
-            None => exit.clone(),
+            Some(prev) => ctx.refinements.join_nodes(prev, *exit),
+            None => *exit,
         });
     }
     if let Some(exit) = normal_exit {
@@ -2946,6 +2940,11 @@ pub(super) fn finish_lambda_body<'db>(
     // are recorded separately and make subsequent smart casts unstable.
     if !super::flow::is_java(ctx) && !ctx.in_place_closures.contains(&lambda) {
         ctx.refinements.restore_saved();
+    } else if normal_exit.is_none()
+        && matches!(frame.invocation, Some(vlie_def::InvocationKind::ExactlyOnce | vlie_def::InvocationKind::AtLeastOnce))
+    {
+        ctx.refinements.pop_saved();
+        ctx.refinements.mark_unreachable();
     } else {
         ctx.refinements.join_saved();
     }

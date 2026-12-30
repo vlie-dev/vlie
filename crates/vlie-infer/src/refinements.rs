@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
+mod aliases;
 mod conditions;
 mod facts;
 mod join;
@@ -9,6 +10,8 @@ pub(crate) use vlie_hir::LoopJump;
 mod writes;
 use facts::is_null_expr;
 pub use facts::type_excludes_null;
+
+use std::sync::Arc;
 
 use rustc_hash::{FxHashMap, FxHashSet};
 use smallvec::SmallVec;
@@ -37,8 +40,8 @@ pub(crate) use self::writes::{
 /// Mirrors K2 dataflow implications: a Boolean `val` carries the condition
 /// facts of its initializer (`on_true`/`on_false`), a `val` initialized from a
 /// safe call, safe cast, or contract call carries its `on_not_null`/`on_null`
-/// facts, and an untyped local alias (`val a = x`) forwards type checks to the
-/// aliased stable place (`alias_of`). Writes to any implicated target drop
+/// facts. Implications belong to the value represented by the place.
+/// Writes to any implicated target drop
 /// those facts in [`RefinementLayer::clear_target`].
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(crate) struct VariableImplications<'db> {
@@ -46,7 +49,6 @@ pub(crate) struct VariableImplications<'db> {
     pub(crate) on_false: NarrowingVec<'db>,
     pub(crate) on_not_null: NarrowingVec<'db>,
     pub(crate) on_null: NarrowingVec<'db>,
-    pub(crate) alias_of: Option<NarrowTarget<'db>>,
 }
 
 impl<'db> VariableImplications<'db> {
@@ -55,7 +57,11 @@ impl<'db> VariableImplications<'db> {
             && self.on_false.is_empty()
             && self.on_not_null.is_empty()
             && self.on_null.is_empty()
-            && self.alias_of.is_none()
+    }
+
+    fn depends_on(&self, target: &NarrowTarget<'db>) -> bool {
+        [&self.on_true, &self.on_false, &self.on_not_null, &self.on_null]
+            .into_iter().flatten().any(|(place, _)| place.is_within(target))
     }
 
     fn clear_written(&mut self, target: &NarrowTarget<'db>) {
@@ -64,12 +70,19 @@ impl<'db> VariableImplications<'db> {
         self.on_false.retain(keeps);
         self.on_not_null.retain(keeps);
         self.on_null.retain(keeps);
-        if self
-            .alias_of
-            .as_ref()
-            .is_some_and(|place| place.is_within(target))
-        {
-            self.alias_of = None;
+
+    }
+
+    fn map_targets(&mut self, map: &impl Fn(&NarrowTarget<'db>) -> Option<NarrowTarget<'db>>) {
+        for facts in [&mut self.on_true, &mut self.on_false, &mut self.on_not_null, &mut self.on_null] {
+            facts.retain_mut(|(place, _)| {
+                if let Some(mapped) = map(place) {
+                    *place = mapped;
+                    true
+                } else {
+                    false
+                }
+            });
         }
     }
 
@@ -85,9 +98,7 @@ impl<'db> VariableImplications<'db> {
         extend_unique(&mut self.on_false, &other.on_false);
         extend_unique(&mut self.on_not_null, &other.on_not_null);
         extend_unique(&mut self.on_null, &other.on_null);
-        if self.alias_of.is_none() {
-            self.alias_of = other.alias_of.clone();
-        }
+
     }
 }
 
@@ -95,11 +106,11 @@ impl<'db> VariableImplications<'db> {
 /// at this layer.
 #[derive(Clone, Default)]
 pub(crate) struct RefinementLayer<'db> {
-    narrowings: FxHashMap<NarrowTarget<'db>, SmallVec<[Narrowing<'db>; 2]>>,
-    /// The other places that hold the value a place holds, both ways round.
-    aliases: FxHashMap<NarrowTarget<'db>, SmallVec<[NarrowTarget<'db>; 2]>>,
+    narrowings: Arc<FxHashMap<NarrowTarget<'db>, SmallVec<[Narrowing<'db>; 2]>>>,
+    /// Directed value identity, shared by type facts and implications.
+    aliases: Arc<aliases::Aliases<'db>>,
     /// Value-derived implications attached to local bindings in this layer.
-    implications: FxHashMap<BindingId<'db>, VariableImplications<'db>>,
+    implications: Arc<FxHashMap<NarrowTarget<'db>, VariableImplications<'db>>>,
     /// No path reaches this point, so a join takes the other side's facts.
     unreachable: bool,
 }
@@ -115,114 +126,236 @@ impl<'db> RefinementLayer<'db> {
     /// a write to `a` changes what `a.b` reads and invalidates stored local
     /// implications referencing `a` or its members.
     fn clear_target(&mut self, target: &NarrowTarget<'db>) {
-        self.narrowings.remove(target);
-        self.clear_dependent_targets(target);
+        // A write to a local replaces its value. A write through an alias
+        // changes the property of the object shared with its representative.
+        let written = if target.segments().is_empty() {
+            target.clone()
+        } else {
+            self.aliases.representative(target)
+        };
+        let replacements = if self.aliases.affects(&written) {
+            Arc::make_mut(&mut self.aliases).detach(&written)
+        } else {
+            FxHashMap::default()
+        };
+        if replacements.is_empty() {
+            if self.narrowings.keys().any(|place| place.is_within(&written)) {
+                Arc::make_mut(&mut self.narrowings).retain(|place, _| !place.is_within(&written));
+            }
+            if self.implications.iter().any(|(place, imp)| place.is_within(&written) || imp.depends_on(&written)) {
+                Arc::make_mut(&mut self.implications).retain(|place, imp| {
+                    imp.clear_written(&written);
+                    !place.is_within(&written) && !imp.is_empty()
+                });
+            }
+            return;
+        }
+        let remap = |place: &NarrowTarget<'db>| {
+            if !place.is_within(&written) {
+                return Some(place.clone());
+            }
+            replacements.iter()
+                .filter(|(old, _)| place.is_within(old))
+                .max_by_key(|(old, _)| old.segments().len())
+                .map(|(old, new)| NarrowTarget::qualified(
+                    new.clone(), place.segments()[old.segments().len()..].iter().cloned()
+                ))
+        };
+        let narrowings = Arc::make_mut(&mut self.narrowings);
+        *narrowings = std::mem::take(narrowings).into_iter()
+            .filter_map(|(place, facts)| remap(&place).map(|key| (key, facts))).collect();
+        let implications = Arc::make_mut(&mut self.implications);
+        *implications = std::mem::take(implications).into_iter()
+            .filter_map(|(place, mut imp)| {
+                let key = remap(&place)?;
+                imp.map_targets(&remap);
+                (!imp.is_empty()).then_some((key, imp))
+            }).collect();
     }
 
     fn clear_dependent_targets(&mut self, target: &NarrowTarget<'db>) {
-        if self
-            .narrowings
-            .keys()
-            .any(|place| matches!(place, NarrowTarget::Qualified { .. }))
-        {
-            self.narrowings
-                .retain(|place, _| place == target || !place.is_within(target));
+        if self.aliases.is_alias(target) {
+            return;
         }
-        // A written place no longer holds the value the others do.
-        self.aliases.retain(|place, _| !place.is_within(target));
-        self.aliases.retain(|_, others| {
-            others.retain(|other| !other.is_within(target));
-            !others.is_empty()
+        let target = self.aliases.representative(target);
+        Arc::make_mut(&mut self.narrowings).retain(|place, _| place == &target || !place.is_within(&target));
+        Arc::make_mut(&mut self.implications).retain(|place, imp| {
+            imp.clear_written(&target);
+            place != &target && !imp.is_empty()
         });
-        if !self.implications.is_empty() {
-            if let NarrowTarget::Local(binding) = target {
-                self.implications.remove(binding);
-            }
-            self.implications.retain(|_, imp| {
-                imp.clear_written(target);
-                !imp.is_empty()
-            });
-        }
     }
 
     fn push_fact(&mut self, target: NarrowTarget<'db>, fact: Narrowing<'db>) {
-        for other in self.aliases.get(&target).into_iter().flatten() {
-            let facts = self.narrowings.entry(other.clone()).or_default();
-            if !facts.contains(&fact) {
-                facts.push(fact.clone());
-            }
-        }
-        let facts = self.narrowings.entry(target).or_default();
+        let target = self.aliases.representative(&target);
+        let facts = Arc::make_mut(&mut self.narrowings).entry(target).or_default();
         if !facts.contains(&fact) {
             facts.push(fact);
         }
     }
 
-    /// Record that `target` now holds the value `source` does, so what is
-    /// known of either is known of both.
+    /// Record that `target` now holds the value `source` does.
     fn link(&mut self, target: &NarrowTarget<'db>, source: &NarrowTarget<'db>) {
-        let mut class: SmallVec<[NarrowTarget<'db>; 4]> = SmallVec::new();
-        for place in [target, source] {
-            for member in
-                std::iter::once(place).chain(self.aliases.get(place).into_iter().flatten())
-            {
-                if !class.contains(member) {
-                    class.push(member.clone());
-                }
+        let representative = self.aliases.representative(source);
+        if representative == *target {
+            return;
+        }
+        Arc::make_mut(&mut self.aliases).link(target.clone(), &representative);
+        let affected: Vec<_> = self.narrowings.keys().filter(|place| place.is_within(target)).cloned().collect();
+        for place in affected {
+            if let Some(facts) = Arc::make_mut(&mut self.narrowings).remove(&place) {
+                for fact in facts { self.push_fact(place.clone(), fact); }
             }
         }
-        let mut facts: SmallVec<[Narrowing<'db>; 4]> = SmallVec::new();
-        for member in &class {
-            for fact in self.narrowings.get(member).into_iter().flatten() {
-                if !facts.contains(fact) {
-                    facts.push(fact.clone());
-                }
+        let affected: Vec<_> = self.implications.keys().filter(|place| place.is_within(target)).cloned().collect();
+        for place in affected {
+            if let Some(imp) = Arc::make_mut(&mut self.implications).remove(&place) {
+                Arc::make_mut(&mut self.implications).entry(self.aliases.representative(&place)).or_default().extend_from(&imp);
             }
         }
-        for member in &class {
-            if !facts.is_empty() {
-                let own = self.narrowings.entry(member.clone()).or_default();
-                for fact in &facts {
-                    if !own.contains(fact) {
-                        own.push(fact.clone());
-                    }
-                }
+        if self.implications.values().any(|imp| imp.depends_on(target)) {
+            for imp in Arc::make_mut(&mut self.implications).values_mut() {
+                imp.map_targets(&|place| Some(self.aliases.representative(place)));
             }
-            let others = class
-                .iter()
-                .filter(|other| *other != member)
-                .cloned()
-                .collect();
-            self.aliases.insert(member.clone(), others);
         }
+
     }
 
     fn overlay(&mut self, other: &RefinementLayer<'db>) {
         if other.unreachable {
             self.unreachable = true;
         }
-        for (target, facts) in &other.narrowings {
-            let entry = self.narrowings.entry(target.clone()).or_default();
+        for (target, facts) in other.narrowings.iter() {
             for fact in facts {
-                if !entry.contains(fact) {
-                    entry.push(fact.clone());
-                }
+                self.push_fact(target.clone(), fact.clone());
             }
         }
-        for (place, others) in &other.aliases {
-            let entry = self.aliases.entry(place.clone()).or_default();
-            for alias in others {
-                if !entry.contains(alias) {
-                    entry.push(alias.clone());
-                }
+        for (place, representative) in other.aliases.ordered() {
+            self.link(place, representative);
+        }
+        for (place, imp) in other.implications.iter() {
+            Arc::make_mut(&mut self.implications).entry(self.aliases.representative(place)).or_default().extend_from(imp);
+        }
+    }
+}
+
+/// A flow point of the inference walk. Values are arena indices into the
+/// current body's inference graph and never cross a query boundary.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct FlowNodeId(usize);
+
+struct IncomingEdge {
+    source: FlowNodeId,
+    dead: bool,
+}
+
+struct FlowNode<'db> {
+    incoming: SmallVec<[IncomingEdge; 2]>,
+    facts: RefinementLayer<'db>,
+    attributed: bool,
+}
+
+/// The graph is append-only. A saved point never changes when the walk
+/// takes another edge from it; the current point alone can acquire facts.
+struct RefinementGraph<'db> {
+    nodes: Vec<FlowNode<'db>>,
+    current: FlowNodeId,
+    points: FxHashMap<vlie_hir::flow::FlowPoint<'db>, FlowNodeId>,
+    jump_targets: vlie_hir::flow::JumpTargets<'db>,
+}
+
+impl<'db> RefinementGraph<'db> {
+    fn new(skeleton: &vlie_hir::flow::FlowSkeleton<'db>) -> Self {
+        let empty = RefinementLayer::default();
+        let mut graph = Self {
+            nodes: vec![FlowNode { incoming: SmallVec::new(), facts: empty.clone(), attributed: true }],
+            current: FlowNodeId(0),
+            points: FxHashMap::default(),
+            jump_targets: skeleton.jump_targets().clone(),
+        };
+        let points: FxHashSet<_> = skeleton.edges().flat_map(|(point, edge)| [point, edge.target]).collect();
+        for point in points {
+            let node = graph.node(SmallVec::new(), empty.clone());
+            graph.nodes[node.0].attributed = false;
+            graph.points.insert(point, node);
+        }
+        graph
+    }
+
+    fn facts(&self, node: FlowNodeId) -> &RefinementLayer<'db> {
+        &self.nodes[node.0].facts
+    }
+
+    fn current(&self) -> &RefinementLayer<'db> {
+        self.facts(self.current)
+    }
+
+    fn current_mut(&mut self) -> &mut RefinementLayer<'db> {
+        &mut self.nodes[self.current.0].facts
+    }
+
+    fn node(&mut self, incoming: SmallVec<[FlowNodeId; 2]>, facts: RefinementLayer<'db>) -> FlowNodeId {
+        let id = FlowNodeId(self.nodes.len());
+        let edges = incoming.into_iter().map(|source| IncomingEdge { source, dead: self.facts(source).unreachable }).collect();
+        self.nodes.push(FlowNode { incoming: edges, facts, attributed: true });
+        id
+    }
+
+    fn derive(&mut self, from: FlowNodeId, transfer: impl FnOnce(&mut RefinementLayer<'db>)) -> FlowNodeId {
+        let mut facts = self.facts(from).clone();
+        transfer(&mut facts);
+        self.node(smallvec::smallvec![from], facts)
+    }
+
+    fn enter_from(&mut self, from: FlowNodeId) {
+        self.current = self.derive(from, |_| {});
+    }
+
+    fn snapshot(&mut self) -> FlowNodeId {
+        let node = self.current;
+        self.enter_from(node);
+        node
+    }
+
+    fn record_point(&mut self, point: vlie_hir::flow::FlowPoint<'db>) {
+        let from = self.current;
+        let facts = self.facts(from).clone();
+        let node = match self.points.get(&point).copied() {
+            Some(id) if !self.nodes[id.0].attributed => {
+                self.nodes[id.0] = FlowNode { incoming: smallvec::smallvec![IncomingEdge { source: from, dead: facts.unreachable }], facts, attributed: true };
+                id
             }
-        }
-        for (&binding, imp) in &other.implications {
-            self.implications
-                .entry(binding)
-                .or_default()
-                .extend_from(imp);
-        }
+            // A missing structural point, or another attribution of a
+            // postponed expression, adds a node without changing a point
+            // an earlier edge already reads.
+            _ => self.node(smallvec::smallvec![from], facts),
+        };
+        self.points.insert(point, node);
+        self.enter_from(node);
+    }
+
+    fn join(&mut self, db: &'db dyn Db, view: vlie_def::ClassViewKey<'db>, left: FlowNodeId, right: FlowNodeId) -> FlowNodeId {
+        let node = self.node(smallvec::smallvec![left, right], RefinementLayer::default());
+        let incoming = &self.nodes[node.0].incoming;
+        let left = &incoming[0];
+        let right = &incoming[1];
+        let facts = match (left.dead, right.dead) {
+            (true, false) => self.facts(right.source).clone(),
+            (false, true) => self.facts(left.source).clone(),
+            _ => TypeRefinementMap::merge_layers(db, view, self.facts(left.source), Some(self.facts(right.source))),
+        };
+        self.nodes[node.0].facts = facts;
+        node
+    }
+
+    fn clear(&mut self, node: FlowNodeId, targets: &FxHashSet<NarrowTarget<'db>>) -> FlowNodeId {
+        self.derive(node, |facts| facts.clear_targets(targets))
+    }
+
+    fn finally_exit(&mut self, entry: FlowNodeId, finally: FlowNodeId, writes: &FxHashSet<NarrowTarget<'db>>) -> FlowNodeId {
+        let mut facts = self.facts(entry).clone();
+        facts.clear_targets(writes);
+        facts.overlay(self.facts(finally));
+        self.node(smallvec::smallvec![entry, finally], facts)
     }
 }
 
@@ -231,30 +364,23 @@ impl<'db> RefinementLayer<'db> {
 /// Separates normal completion (body joined with non-diverging catches) from
 /// exceptional entry into catches (`entry \ writes(body)`) and into `finally`
 /// (`entry \ writes(body) \ union(writes(catches))`).
-struct TryState<'db> {
-    normal_exit: Option<RefinementLayer<'db>>,
-    catch_entry: RefinementLayer<'db>,
-    finally_exceptional: RefinementLayer<'db>,
+#[derive(Clone, Copy)]
+struct TryState {
+    normal_exit: Option<FlowNodeId>,
+    catch_entry: FlowNodeId,
+    finally_exceptional: FlowNodeId,
 }
 
-/// Flow-sensitive type narrowing map.
-///
-/// Maintained during the forward body walk. No separate CFG is needed for
-/// inference — the walk structure mirrors control flow closely enough.
-///
-/// Rules:
-/// - `is T` check in condition → narrow binding to `T` in then-branch
-/// - `!= null` / `!!` → push `NotNull` narrowing
-/// - Reassignment of `x = …` → clear all narrowings for `x`
-/// - On loop entry → clear narrowings for any binding mutated in the loop
+/// The graph of value facts built as the Java and Kotlin inference walk
+/// attributes a body. Its edges retain the persistent flow of their source;
+/// a merge derives its facts from the reachable incoming edges.
 pub(crate) struct TypeRefinementMap<'db> {
     db: &'db dyn Db,
-    layers: Vec<RefinementLayer<'db>>,
-    /// The top layers saved while a branch is walked, so the walk's steps
-    /// carry no layer of their own.
-    saved: Vec<RefinementLayer<'db>>,
+    graph: RefinementGraph<'db>,
+    /// Alternate graph continuations waiting for their corresponding walk steps.
+    saved: Vec<FlowNodeId>,
     /// Active `try`/`catch`/`finally` refinement frames, innermost on top.
-    try_stack: Vec<TryState<'db>>,
+    try_stack: Vec<TryState>,
     /// The facts only a non-null value of each Kotlin safe call `x?.f()`
     /// proves, keyed by the outermost safe call of a chain: its selector ran
     /// to its end, so what held there holds.
@@ -268,10 +394,16 @@ pub(crate) struct TypeRefinementMap<'db> {
 }
 
 impl<'db> TypeRefinementMap<'db> {
+    #[cfg(test)]
     pub(crate) fn new(db: &'db dyn Db, view: vlie_def::ClassViewKey<'db>) -> Self {
+        Self::with_skeleton(db, view, &vlie_hir::flow::FlowSkeleton::default())
+    }
+
+    /// Start inference from the shared, type-free structural graph.
+    pub(crate) fn with_skeleton(db: &'db dyn Db, view: vlie_def::ClassViewKey<'db>, skeleton: &vlie_hir::flow::FlowSkeleton<'db>) -> Self {
         TypeRefinementMap {
             db,
-            layers: vec![RefinementLayer::default()],
+            graph: RefinementGraph::new(skeleton),
             saved: Vec::new(),
             try_stack: Vec::new(),
             safe_call_facts: FxHashMap::default(),
@@ -283,16 +415,22 @@ impl<'db> TypeRefinementMap<'db> {
 
     /// Record a narrowing for an arbitrary [`NarrowTarget`] in the current layer.
     pub(crate) fn narrow_target(&mut self, target: NarrowTarget<'db>, narrowing: Narrowing<'db>) {
-        if let Some(layer) = self.layers.last_mut() {
-            layer.push_fact(target, narrowing);
-        }
+        self.graph.current_mut().push_fact(target, narrowing);
     }
 
     /// Record that `target` holds the value `source` does from here on.
     pub(crate) fn alias(&mut self, target: &NarrowTarget<'db>, source: &NarrowTarget<'db>) {
-        if let Some(layer) = self.layers.last_mut() {
-            layer.link(target, source);
-        }
+        self.graph.current_mut().link(target, source);
+    }
+
+    /// Place that currently represents the value of `target`.
+    pub(crate) fn representative(&self, target: &NarrowTarget<'db>) -> NarrowTarget<'db> {
+        self.graph.current().aliases.representative(target)
+    }
+
+    /// Whether this place is a local copy of another value.
+    pub(crate) fn is_alias(&self, target: &NarrowTarget<'db>) -> bool {
+        self.graph.current().aliases.is_alias(target)
     }
 
     /// Record value-derived implications for `binding` in the current layer.
@@ -304,66 +442,69 @@ impl<'db> TypeRefinementMap<'db> {
         if implications.is_empty() {
             return;
         }
-        if let Some(layer) = self.layers.last_mut() {
-            layer.implications.insert(binding, implications);
+        {
+            let layer = self.graph.current_mut();
+            let key = layer.aliases.representative(&NarrowTarget::Local(binding));
+            let mut implications = implications;
+            implications.map_targets(&|place| Some(layer.aliases.representative(place)));
+            Arc::make_mut(&mut layer.implications).entry(key).or_default().extend_from(&implications);
         }
     }
 
     /// Active implications for `binding` in the current layer, if any.
+    #[cfg(test)]
     pub(crate) fn implications(
         &self,
         binding: BindingId<'db>,
     ) -> Option<&VariableImplications<'db>> {
-        self.layers.last()?.implications.get(&binding)
+        self.implications_for(&NarrowTarget::Local(binding))
+
+    }
+
+    /// Implications of the value represented by `place`.
+    pub(crate) fn implications_for(&self, place: &NarrowTarget<'db>) -> Option<&VariableImplications<'db>> {
+        let layer = self.graph.current();
+        layer.implications.get(&layer.aliases.representative(place))
     }
 
     /// Clear all narrowings for `target`.
     pub(crate) fn clear_target(&mut self, target: &NarrowTarget<'db>) {
-        for layer in &mut self.layers {
-            layer.clear_target(target);
-        }
+        self.graph.current_mut().clear_target(target);
     }
 
     /// Clear reads through a captured local that may change, preserving its
     /// own candidate facts for the capture stability check.
     pub(crate) fn clear_dependent_targets(&mut self, target: &NarrowTarget<'db>) {
-        for layer in &mut self.layers {
-            layer.clear_dependent_targets(target);
-        }
+        self.graph.current_mut().clear_dependent_targets(target);
+    }
+
+    /// Value identity in creation order, for the bodies of declared classes.
+    pub(crate) fn value_aliases(&self) -> vlie_hir::ValueAliases<'db> {
+        self.graph.current().aliases.ordered().into_iter().map(|(place, rep)| (place.clone(), rep.clone())).collect()
     }
 
     /// The facts in force, each with the place it is about.
     pub(crate) fn facts(&self) -> impl Iterator<Item = (NarrowTarget<'db>, Narrowing<'db>)> + '_ {
-        self.layers
-            .last()
-            .into_iter()
-            .flat_map(|layer| &layer.narrowings)
+        self.graph.current().narrowings.iter()
             .flat_map(|(target, facts)| facts.iter().map(|fact| (target.clone(), fact.clone())))
     }
 
     /// Whether `target` has any active narrowing in the current layer.
     pub(crate) fn has_narrowing(&self, target: &NarrowTarget<'db>) -> bool {
-        self.layers
-            .last()
-            .is_some_and(|l| l.narrowings.contains_key(target))
+        let layer = self.graph.current();
+        layer.narrowings.contains_key(&layer.aliases.representative(target))
     }
 
     /// Whether a fact about an implicit receiver itself is in force.
     pub(crate) fn narrows_receivers(&self) -> bool {
-        self.layers.last().is_some_and(|layer| {
-            layer
-                .narrowings
-                .keys()
-                .any(|target| matches!(target, NarrowTarget::Receiver(_)))
-        })
+        self.graph.current().narrowings.keys().any(|target| matches!(target, NarrowTarget::Receiver(_)))
     }
 
     /// What the current layer proves `target` isn't: the types its tests
     /// excluded and the values it compared unequal to.
     pub(crate) fn exclusions(&self, target: &NarrowTarget<'db>) -> Vec<Narrowing<'db>> {
-        self.layers
-            .last()
-            .and_then(|layer| layer.narrowings.get(target))
+        let layer = self.graph.current();
+        layer.narrowings.get(&layer.aliases.representative(target))
             .into_iter()
             .flatten()
             .filter(|fact| matches!(fact, Narrowing::IsNotType(_) | Narrowing::NotEqualTo(_)))
@@ -372,8 +513,8 @@ impl<'db> TypeRefinementMap<'db> {
     }
 
     /// The facts of the current layer.
-    pub(crate) fn top(&self) -> Option<&RefinementLayer<'db>> {
-        self.layers.last()
+    pub(crate) fn top(&self) -> FlowNodeId {
+        self.graph.current
     }
 
     /// Compute the effective type of `binding` given its declared `base_type`.
@@ -392,19 +533,9 @@ impl<'db> TypeRefinementMap<'db> {
     /// Whether a smart cast applies to `binding`, whatever its type. A type
     /// test or a comparison that failed names no type, so it casts nothing.
     pub(crate) fn narrows(&self, binding: BindingId<'db>) -> bool {
-        self.layers.last().is_some_and(|layer| {
-            layer
-                .narrowings
-                .get(&NarrowTarget::Local(binding))
-                .is_some_and(|narrowings| {
-                    narrowings.iter().any(|narrowing| {
-                        !matches!(
-                            narrowing,
-                            Narrowing::IsNotType(_) | Narrowing::NotEqualTo(_)
-                        )
-                    })
-                })
-        })
+        let layer = self.graph.current();
+        layer.narrowings.get(&layer.aliases.representative(&NarrowTarget::Local(binding)))
+            .is_some_and(|narrowings| narrowings.iter().any(|narrowing| !matches!(narrowing, Narrowing::IsNotType(_) | Narrowing::NotEqualTo(_))))
     }
 
     /// [`narrowed_type`](Self::narrowed_type) for an arbitrary [`NarrowTarget`].
@@ -414,19 +545,20 @@ impl<'db> TypeRefinementMap<'db> {
         base_type: Type<'db>,
         db: &'db dyn Db,
     ) -> Type<'db> {
-        self.narrowed_type_in(self.layers.last(), target, base_type, db)
+        self.narrowed_type_in(self.graph.current, target, base_type, db)
     }
 
     /// [`narrowed_type_target`](Self::narrowed_type_target) under the facts of
     /// `layer`, a snapshot of an earlier point.
     pub(crate) fn narrowed_type_in(
         &self,
-        layer: Option<&RefinementLayer<'db>>,
+        point: FlowNodeId,
         target: &NarrowTarget<'db>,
         base_type: Type<'db>,
         db: &'db dyn Db,
     ) -> Type<'db> {
-        let Some(narrowings) = layer.and_then(|layer| layer.narrowings.get(target)) else {
+        let layer = self.graph.facts(point);
+        let Some(narrowings) = layer.narrowings.get(&layer.aliases.representative(target)) else {
             return base_type;
         };
 
@@ -451,37 +583,55 @@ impl<'db> TypeRefinementMap<'db> {
             None => RefinementLayer::default(),
             Some(else_l) if then_layer.unreachable && !else_l.unreachable => else_l.clone(),
             Some(else_l) if else_l.unreachable && !then_layer.unreachable => then_layer.clone(),
+            Some(else_l) if then_layer.unreachable == else_l.unreachable
+                && Arc::ptr_eq(&then_layer.narrowings, &else_l.narrowings)
+                && Arc::ptr_eq(&then_layer.aliases, &else_l.aliases)
+                && Arc::ptr_eq(&then_layer.implications, &else_l.implications) => then_layer.clone(),
             Some(else_l) => {
                 let mut merged = RefinementLayer {
                     unreachable: then_layer.unreachable && else_l.unreachable,
                     ..RefinementLayer::default()
                 };
-                for (target, then_ns) in &then_layer.narrowings {
-                    if let Some(else_ns) = else_l.narrowings.get(target) {
+                merged.aliases = Arc::new(then_layer.aliases.join(&else_l.aliases));
+                let mut places: FxHashSet<_> = then_layer.narrowings.keys().chain(then_layer.implications.keys())
+                    .flat_map(|place| then_layer.aliases.places_for(place))
+                    .chain(else_l.narrowings.keys().chain(else_l.implications.keys())
+                        .flat_map(|place| else_l.aliases.places_for(place)))
+                    .collect();
+                for (place, _) in then_layer.aliases.ordered().into_iter().chain(else_l.aliases.ordered()) {
+                    places.insert(place.clone());
+                }
+                for target in places {
+                    let left = then_layer.aliases.representative(&target);
+                    let right = else_l.aliases.representative(&target);
+                    let key = merged.aliases.representative(&target);
+                    if let (Some(then_ns), Some(else_ns)) = (then_layer.narrowings.get(&left), else_l.narrowings.get(&right)) {
                         let common = join::join_narrowings(db, view, then_ns, else_ns);
                         if !common.is_empty() {
-                            merged.narrowings.insert(target.clone(), common);
+                            Arc::make_mut(&mut merged.narrowings).insert(key.clone(), common);
                         }
                     }
-                }
-                for (place, then_others) in &then_layer.aliases {
-                    let Some(else_others) = else_l.aliases.get(place) else {
-                        continue;
-                    };
-                    let common: SmallVec<_> = then_others
-                        .iter()
-                        .filter(|other| else_others.contains(other))
-                        .cloned()
-                        .collect();
-                    if !common.is_empty() {
-                        merged.aliases.insert(place.clone(), common);
-                    }
-                }
-                if !then_layer.implications.is_empty() && !else_l.implications.is_empty() {
-                    for (&binding, then_imp) in &then_layer.implications {
-                        let Some(else_imp) = else_l.implications.get(&binding) else {
-                            continue;
+                    if let (Some(then_imp), Some(else_imp)) = (then_layer.implications.get(&left), else_l.implications.get(&right)) {
+                        let normalize = |imp: &VariableImplications<'db>, aliases: &aliases::Aliases<'db>| {
+                            let facts = |facts: &NarrowingVec<'db>| {
+                                let mut normalized = Vec::new();
+                                for (place, fact) in facts {
+                                    for name in aliases.places_for(place) {
+                                        let entry = (merged.aliases.representative(&name), fact.clone());
+                                        if !normalized.contains(&entry) { normalized.push(entry); }
+                                    }
+                                }
+                                normalized
+                            };
+                            VariableImplications {
+                                on_true: facts(&imp.on_true),
+                                on_false: facts(&imp.on_false),
+                                on_not_null: facts(&imp.on_not_null),
+                                on_null: facts(&imp.on_null),
+                            }
                         };
+                        let then_imp = normalize(then_imp, &then_layer.aliases);
+                        let else_imp = normalize(else_imp, &else_l.aliases);
                         let joined = VariableImplications {
                             on_true: join::common_facts_with(
                                 db,
@@ -507,14 +657,9 @@ impl<'db> TypeRefinementMap<'db> {
                                 &then_imp.on_null,
                                 &else_imp.on_null,
                             ),
-                            alias_of: if then_imp.alias_of == else_imp.alias_of {
-                                then_imp.alias_of.clone()
-                            } else {
-                                None
-                            },
                         };
                         if !joined.is_empty() {
-                            merged.implications.insert(binding, joined);
+                            Arc::make_mut(&mut merged.implications).insert(key, joined);
                         }
                     }
                 }
@@ -523,98 +668,104 @@ impl<'db> TypeRefinementMap<'db> {
         }
     }
 
-    /// Replace the current top layer with a pre-computed merged layer.
-    pub(crate) fn replace_top(&mut self, layer: RefinementLayer<'db>) {
-        if let Some(top) = self.layers.last_mut() {
-            *top = layer;
-        }
+    /// Attach the current persistent flow to the structural entry or exit
+    /// of an expression the inference walk has reached.
+    pub(crate) fn record_point(&mut self, point: vlie_hir::flow::FlowPoint<'db>) {
+        self.graph.record_point(point);
     }
 
-    /// Snapshot the current top layer for branch-splitting.
-    pub(crate) fn snapshot_top(&self) -> RefinementLayer<'db> {
-        self.layers.last().cloned().unwrap_or_default()
+    /// Whether a structural expression exit was dead when attributed.
+    pub(crate) fn dead_exit(&self, expr: ExprId<'db>) -> bool {
+        use vlie_hir::{HirNode, flow::FlowPoint};
+        self.graph.points.get(&FlowPoint::Exit(HirNode::Expr(expr)))
+            .is_some_and(|&point| self.graph.nodes[point.0].attributed && self.graph.facts(point).unreachable)
     }
 
-    /// Save a snapshot of the top layer, for [`Self::restore_saved`] to put
-    /// back once a branch is walked. Saves nest: the walk restores them in
-    /// the reverse order it made them, as it finishes the branches.
+    /// The structural owner of a jump, independent of its typed validity.
+    pub(crate) fn jump_owner(&self, jump: ExprId<'db>) -> Option<ExprId<'db>> {
+        self.graph.jump_targets.owner(jump)
+    }
+
+    /// Join two incoming edges of the graph.
+    pub(crate) fn join_nodes(&mut self, left: FlowNodeId, right: FlowNodeId) -> FlowNodeId {
+        self.graph.join(self.db, self.view, left, right)
+    }
+
+    /// Continue the walk from a previously reached graph point.
+    pub(crate) fn replace_top(&mut self, node: FlowNodeId) {
+        self.graph.enter_from(node);
+    }
+
+    /// Freeze a graph point for a branch, lambda or abrupt exit.
+    pub(crate) fn snapshot_top(&mut self) -> FlowNodeId {
+        self.graph.snapshot()
+    }
+
+    /// Forget writes on an edge passing through an exceptional region.
+    pub(crate) fn clear_node_targets(&mut self, node: FlowNodeId, targets: &FxHashSet<NarrowTarget<'db>>) -> FlowNodeId {
+        self.graph.clear(node, targets)
+    }
+
+    /// Save a graph point for the alternate continuation.
     pub(crate) fn save_top(&mut self) {
-        let layer = self.snapshot_top();
-        self.saved.push(layer);
+        let node = self.snapshot_top();
+        self.saved.push(node);
     }
 
-    /// Save a common exit that no alternative has reached yet, for
-    /// [`Self::finish_alternative`] to fold each one's exit into.
+    /// Save a common exit that no alternative has reached yet.
     pub(crate) fn save_unreached_exit(&mut self) {
-        self.saved.push(RefinementLayer {
-            unreachable: true,
-            ..RefinementLayer::default()
-        });
+        let node = self.graph.node(SmallVec::new(), RefinementLayer { unreachable: true, ..RefinementLayer::default() });
+        self.saved.push(node);
     }
 
     /// Whether the current flow has no normal continuation.
     pub(crate) fn is_unreachable(&self) -> bool {
-        self.layers.last().is_some_and(|layer| layer.unreachable)
+        self.graph.current().unreachable
     }
 
     /// Record that no path continues from the current point.
     pub(crate) fn mark_unreachable(&mut self) {
-        if let Some(layer) = self.layers.last_mut() {
-            layer.unreachable = true;
-        }
+        self.graph.current_mut().unreachable = true;
     }
 
-    /// Save `layer`, a branch's own narrowings, for [`Self::pop_saved`] to
-    /// return once the next branch is walked.
-    pub(crate) fn push_saved(&mut self, layer: RefinementLayer<'db>) {
-        self.saved.push(layer);
+    /// Save a branch's exit for the join after the next branch.
+    pub(crate) fn push_saved(&mut self, node: FlowNodeId) {
+        self.saved.push(node);
     }
 
-    /// Take the most recent saved layer. Every walk step that pops one
-    /// pairs with an earlier one that pushed it, so the stack is never
-    /// empty here; a release build that breaks the pairing reads an empty
-    /// layer.
-    pub(crate) fn pop_saved(&mut self) -> RefinementLayer<'db> {
-        debug_assert!(
-            !self.saved.is_empty(),
-            "pop_saved pairs with an earlier push_saved"
-        );
-        self.saved.pop().unwrap_or_default()
+    /// Take the most recent saved graph point.
+    pub(crate) fn pop_saved(&mut self) -> FlowNodeId {
+        debug_assert!(!self.saved.is_empty(), "pop_saved pairs with an earlier push_saved");
+        self.saved.pop().unwrap_or_else(|| self.graph.node(SmallVec::new(), RefinementLayer::default()))
     }
 
-    /// Join a possibly skipped region with its entry. A fact survives if it
-    /// still holds after any writes on the path through the region.
+    /// Join a possibly skipped region with its entry.
     pub(crate) fn join_saved(&mut self) {
         let entry = self.pop_saved();
-        let joined = Self::merge_layers(self.db, self.view, &entry, self.layers.last());
-        self.replace_top(joined);
+        self.graph.current = self.join_nodes(entry, self.graph.current);
     }
 
-    /// Fold the paths on which the next link of a safe-call chain doesn't run
-    /// into the saved ones, which leave the chain with the facts so far.
+    /// Fold the paths on which the next link of a safe-call chain doesn't run.
     pub(crate) fn skip_safe_call_link(&mut self) {
         let skipped = self.pop_saved();
-        self.push_saved(Self::merge_layers(
-            self.db,
-            self.view,
-            &skipped,
-            self.layers.last(),
-        ));
+        let current = self.snapshot_top();
+        let joined = self.join_nodes(skipped, current);
+        self.push_saved(joined);
     }
 
-    /// Leave the safe call `call`: join its last selector's exit with the
-    /// paths that skipped a link, and keep the facts the join loses for
-    /// [`non_null_facts`].
+    /// Join a safe-call selector's exit with the paths that skip it, and keep
+    /// the facts true only when the selector produces a non-null value.
     pub(crate) fn join_safe_call(&mut self, call: ExprId<'db>) {
         let skipped = self.pop_saved();
-        let ran = self.layers.last_mut().map(std::mem::take);
-        let joined = Self::merge_layers(self.db, self.view, &skipped, ran.as_ref());
+        let ran = self.graph.current;
+        let joined = self.join_nodes(skipped, ran);
         let mut lost = NarrowingVec::new();
-        for (target, facts) in ran.into_iter().flat_map(|ran| ran.narrowings) {
-            let kept = joined.narrowings.get(&target);
+        let joined_facts = self.graph.facts(joined);
+        for (target, facts) in self.graph.facts(ran).narrowings.iter() {
+            let kept = joined_facts.narrowings.get(target);
             for fact in facts {
-                if kept.is_none_or(|kept| !kept.contains(&fact)) {
-                    lost.push((target.clone(), fact));
+                if kept.is_none_or(|kept| !kept.contains(fact)) {
+                    lost.push((target.clone(), fact.clone()));
                 }
             }
         }
@@ -623,27 +774,22 @@ impl<'db> TypeRefinementMap<'db> {
         } else {
             self.safe_call_facts.insert(call, lost);
         }
-        self.replace_top(joined);
+        self.graph.current = joined;
     }
 
-    /// Fold one arm into the saved common exit, then resume at its entry
-    /// so writes in this arm do not affect a mutually exclusive sibling.
+    /// Fold one arm into the common exit and enter the next arm.
     pub(crate) fn finish_alternative(&mut self) {
         let entry = self.pop_saved();
         let exits = self.pop_saved();
-        self.push_saved(Self::merge_layers(
-            self.db,
-            self.view,
-            &exits,
-            self.layers.last(),
-        ));
+        let joined = self.join_nodes(exits, self.graph.current);
+        self.push_saved(joined);
         self.replace_top(entry);
     }
 
-    /// Replace the top layer with the most recent saved one.
+    /// Resume the most recently saved edge.
     pub(crate) fn restore_saved(&mut self) {
-        let layer = self.pop_saved();
-        self.replace_top(layer);
+        let node = self.pop_saved();
+        self.replace_top(node);
     }
 
     /// Current nesting depth of active `try` expressions.
@@ -656,7 +802,7 @@ impl<'db> TypeRefinementMap<'db> {
         let entry = self.snapshot_top();
         self.try_stack.push(TryState {
             normal_exit: None,
-            catch_entry: entry.clone(),
+            catch_entry: entry,
             finally_exceptional: entry,
         });
     }
@@ -673,16 +819,12 @@ impl<'db> TypeRefinementMap<'db> {
             !self.try_stack.is_empty(),
             "finish_try_body pairs with begin_try"
         );
-        let Some(state) = self.try_stack.last_mut() else {
-            return;
-        };
-        if !body_diverges {
-            state.normal_exit = Some(body_exit);
-        }
-        state.catch_entry.clear_targets(body_writes);
-        state.finally_exceptional.clear_targets(body_writes);
-        let catch_entry = state.catch_entry.clone();
-        self.replace_top(catch_entry);
+        let Some(mut state) = self.try_stack.pop() else { return; };
+        if !body_diverges { state.normal_exit = Some(body_exit); }
+        state.catch_entry = self.graph.clear(state.catch_entry, body_writes);
+        state.finally_exceptional = self.graph.clear(state.finally_exceptional, body_writes);
+        self.replace_top(state.catch_entry);
+        self.try_stack.push(state);
     }
 
     /// Fold one `catch` handler's completion into the normal exit when it does
@@ -698,18 +840,16 @@ impl<'db> TypeRefinementMap<'db> {
             !self.try_stack.is_empty(),
             "finish_try_catch pairs with begin_try"
         );
-        let Some(state) = self.try_stack.last_mut() else {
-            return;
-        };
+        let Some(mut state) = self.try_stack.pop() else { return; };
         if !catch_diverges {
-            state.normal_exit = Some(match state.normal_exit.take() {
+            state.normal_exit = Some(match state.normal_exit {
                 None => catch_exit,
-                Some(prev) => Self::merge_layers(self.db, self.view, &prev, Some(&catch_exit)),
+                Some(previous) => self.join_nodes(previous, catch_exit),
             });
         }
-        state.finally_exceptional.clear_targets(catch_writes);
-        let catch_entry = state.catch_entry.clone();
-        self.replace_top(catch_entry);
+        state.finally_exceptional = self.graph.clear(state.finally_exceptional, catch_writes);
+        self.replace_top(state.catch_entry);
+        self.try_stack.push(state);
     }
 
     /// Enter `finally` with only the facts that hold across both normal
@@ -720,16 +860,12 @@ impl<'db> TypeRefinementMap<'db> {
             !self.try_stack.is_empty(),
             "begin_try_finally pairs with begin_try"
         );
-        let Some(state) = self.try_stack.last() else {
-            return;
+        let Some(state) = self.try_stack.last().copied() else { return; };
+        let entry = match state.normal_exit {
+            Some(normal) => self.join_nodes(normal, state.finally_exceptional),
+            None => state.finally_exceptional,
         };
-        let finally_entry = match &state.normal_exit {
-            Some(normal) => {
-                Self::merge_layers(self.db, self.view, normal, Some(&state.finally_exceptional))
-            }
-            None => state.finally_exceptional.clone(),
-        };
-        self.replace_top(finally_entry);
+        self.replace_top(entry);
     }
 
     /// Finish `try` after `finally`: normal continuation keeps normal-exit
@@ -745,14 +881,9 @@ impl<'db> TypeRefinementMap<'db> {
         let Some(state) = self.try_stack.pop() else {
             return;
         };
-        self.finish_loop_try(depth, Some((&finally_exit, finally_writes)));
-        if let Some(mut normal) = state.normal_exit {
-            normal.clear_targets(finally_writes);
-            normal.overlay(&finally_exit);
-            self.replace_top(normal);
-        } else {
-            self.replace_top(finally_exit);
-        }
+        self.finish_loop_try(depth, Some((finally_exit, finally_writes)));
+        let exit = state.normal_exit.map_or(finally_exit, |normal| self.graph.finally_exit(normal, finally_exit, finally_writes));
+        self.replace_top(exit);
     }
 
     /// Finish `try` with no `finally` clause using the joined normal exits of
@@ -768,9 +899,7 @@ impl<'db> TypeRefinementMap<'db> {
         };
         self.finish_loop_try(depth, None);
         let exit = state.normal_exit.unwrap_or_else(|| {
-            let mut exit = state.finally_exceptional;
-            exit.unreachable = true;
-            exit
+            self.graph.derive(state.finally_exceptional, |facts| facts.unreachable = true)
         });
         self.replace_top(exit);
     }

@@ -64,7 +64,7 @@ typing cases, scope functions, operator conventions, callable
 references, index reads, Kotlin contract narrowing, suspend functions
 and bytecode suspend lambdas, platform-type coercions,
 delegated-property and loop/destructuring operator conventions) and the
-forward-walk smart-cast engine (`TypeRefinementMap`) shared by Java and
+inference flow graph (`TypeRefinementMap`) shared by Java and
 Kotlin. It is a child of `SPC-0540` and delegates constraint-engine
 mechanics to `SPC-0570` and `SPC-0580`.
 
@@ -117,9 +117,9 @@ mechanics to `SPC-0570` and `SPC-0580`.
   receiver and are never hidden. Markers come from the receiver's class
   and its supertypes; a marker annotation written on a function type or
   on a receiver type is not read.
-- Smart casts run during the forward expression walk in `vlie-infer`
-  with no CFG; `vlie-cfg` does not feed `TypeRefinementMap`
-  (`REQ-7900`).
+- Smart casts run on the graph of persistent value facts built during
+  the forward expression walk in `vlie-infer`. Inference has no
+  dependency on the diagnostic graph of `vlie-cfg` (`REQ-7900`).
 - Kotlin generic call solving runs through `KotlinPolicy`
   (`crates/vlie-infer/src/infer/kotlin.rs`) on the shared constraint
   engine, keeping nullability significant and omitting Java
@@ -992,14 +992,21 @@ in JVM bytecode while preserving the `suspend` flag and
 ### Smart casts (`TypeRefinementMap`)
 
 The forward walk in `vlie-infer` keeps path facts separate from the
-declared types in `InferenceContext::binding_types` (`REQ-8383`). It
-consumes no CFG or post-dominator data (`REQ-7900`).
+declared types in `InferenceContext::binding_types` (`REQ-8383`). An
+append-only `RefinementGraph` associates expression entry and exit
+points with persistent flow facts. Saved continuations, deferred calls,
+lambda entries, and abrupt exits refer to graph nodes by `FlowNodeId`.
+Joins derive their facts from incoming graph nodes, ignoring dead paths
+when another path reaches the join. The type facts, alias relation and
+value implications use separate shared maps and copy on write. Inference
+publishes type-dependent dead expression exits for the diagnostic CFG
+(`REQ-7900`).
 
 ```rust
 pub(crate) struct TypeRefinementMap<'db> {
-    layers: Vec<RefinementLayer<'db>>,
-    saved: Vec<RefinementLayer<'db>>,
-    try_stack: Vec<TryState<'db>>,
+    graph: RefinementGraph<'db>,
+    saved: Vec<FlowNodeId>,
+    try_stack: Vec<TryState>,
     view: vlie_def::ClassViewKey<'db>,
 }
 
@@ -1146,26 +1153,19 @@ pub(crate) enum Narrowing<'db> {
   the fact from a safe cast of the source receiver across selector
   writes, as kotlinc does (`REQ-2251`, `REQ-2252`, `REQ-2257`).
 - **Local variable dataflow implications (`VariableImplications`,
-  `post_let`)**: Each `RefinementLayer` stores per-binding
-  `VariableImplications` (`on_true`, `on_false`, `on_not_null`,
-  `on_null`, `alias_of`). When a Kotlin local declaration finishes in
-  `post_let`, an immutable `val` initialized from a condition, safe
-  call, safe cast, contract call, or property getter with a contract
-  records its condition outcomes and non-null/null facts; an untyped
-  local initialized from a stable place (`val a = x`) aliases that place
-  so null checks and `is`/`!is` tests on `a` narrow `x`. A local `var`
-  does not record Boolean condition implications. Reassigning the local
-  or writing any implicated target (or its enclosing receiver) clears
-  the affected entries in `RefinementLayer::clear_target`, and
-  `merge_layers` intersects implications across alternative paths,
-  loops, and `try`/`catch`/`finally`. `extract_narrowings`,
-  `non_null_facts` (walking chained local implications with a bounded
-  worklist), `type_facts`, `assume_expr_null`, and subjectful `when`
-  (`walk/when_facts.rs`) consume these stored implications so Boolean
-  `val`s, safe-call/safe-cast `val`s, contracts such as
-  `isNullOrEmpty()` and getter contracts, equality checks, subjectful
-  `when` arms, and chained aliases all narrow the original checked
-  values while they remain unmodified.
+  `post_let`)**: The flow stores condition and null implications
+  (`on_true`, `on_false`, `on_not_null`, `on_null`) on the value's
+  representative. An immutable local initialized from a Boolean
+  condition, safe call, safe cast, contract call, or property getter
+  with a contract records the outcomes of its initializer. Copies of
+  a condition share the value's implications. A typed local initialized
+  by a safe property read retains the receiver fact without aliasing the
+  property. `extract_narrowings`, `non_null_facts`, `type_facts`,
+  `assume_expr_null`, and subjectful `when` use the same relation. A
+  cycle-guarded worklist transfers transitive non-null implications.
+  Writing a place ends facts and implications of its old value unless
+  a surviving copy still holds that value; joins keep implications that
+  hold on both paths.
 - A class declared in a body starts from the facts that hold at its
   declaration (`walk/class_facts.rs`): the members of an object literal
   or a local class keep a guard's smart cast of a captured value, of a
@@ -1194,11 +1194,18 @@ pub(crate) enum Narrowing<'db> {
   a closure writes is judged as a smart cast of it is, once the in-place
   closures are known, as a read that needs the variable's identity: any
   such write breaks it, also one that keeps the type.
-- A Kotlin local initialized from a stable place, or assigned one, holds
-  the same value: the refinement layer links the two, so a fact about
-  either holds for both (`TypeRefinementMap::alias`). A write to one
-  drops its links, and a join keeps the links both paths have. A local
-  that a closure reassigns is never linked.
+- An untyped Kotlin local initialized from a stable place, or a local
+  assigned a stable place, is an alias of its representative. A declared
+  type on an initializer creates a distinct value. Aliases of aliases
+  refer directly to the representative. Qualified reads use the
+  representative of their receiver. A write to a copy ends that copy's
+  identity; a write to the representative transfers facts of its old
+  value to the oldest surviving copy. A join intersects the identity
+  relations of its incoming paths. An unstable alias cannot establish
+  a guard fact about itself or its source. Its read takes the facts of
+  its representative, and capture stability judges whether its typed
+  narrowing remains valid. Class members start with the alias relation
+  in force at their declaration.
 - With `ContextSensitiveResolutionUsingExpectedType` enabled, a bare
   literal condition of a Kotlin `when` resolves against the subject's
   enum constants or singleton objects reached through sealed subtype
@@ -1403,8 +1410,10 @@ pub(crate) enum Narrowing<'db> {
   `returns(null) implies (...)` contract narrowings recorded on `x`. A
   fallback that completes joins with entry and proves nothing.
 - A lambda or anonymous function that runs in place joins its normal
-  exits with its entry. Completing the body of an escaping Kotlin
-  closure restores the entry facts; the capture scan judges stability at
+  exits with its entry for value facts. A required invocation with no
+  normal exit also ends the normal continuation of its call. Completing
+  the body of an escaping Kotlin closure restores the entry facts; the
+  capture scan judges stability at
   later reads of locals that the closure can reassign. A call that takes
   an escaping callback clears facts for its possible property writes and
   reads through reassigned locals after the call, even without a

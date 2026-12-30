@@ -1,0 +1,432 @@
+## Source
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+class StagedJumps {
+    int jumps(Object value, int n) {
+        outer: while (n > 0) {
+            try {
+                if (value instanceof String text && !text.isEmpty()) {
+                    break outer;
+                }
+                switch (n) {
+                    case 1: continue outer;
+                    case 2: return 2;
+                    default: n--;
+                }
+            } catch (RuntimeException error) {
+                throw error;
+            } finally {
+                n--;
+            }
+        }
+        return switch (n) {
+            case 0 -> 0;
+            default -> { yield n; }
+        };
+    }
+}
+
+## Skeleton (StagedJumps.jumps)
+e0.in --Normal--> e0.out
+e0.out --Normal--> e1.in
+e1.in --Normal--> e1.out
+e1.out --Normal--> e2.out
+e10.in --Normal--> s0.in
+e10.out --Normal--> e11.out
+e11.in --Normal--> e8.in
+e11.out --Normal--> s1.out
+e12.in --Normal--> e12.out
+e12.out --Branch--> e13.in
+e12.out --Branch--> e14.in
+e12.out --Branch--> e22.in
+e13.in --Normal--> e13.out
+e13.out --Normal--> e16.in
+e14.in --Normal--> e14.out
+e14.out --Normal--> e19.in
+e15.in --Jump--> e36.in
+e15.in --Dead--> e15.out
+e15.out --Normal--> s2.out
+e16.in --Normal--> s2.in
+e16.out --Normal--> e19.in
+e17.in --Normal--> e17.out
+e17.out --Jump--> abrupt-exit
+e17.out --Dead--> e18.out
+e18.in --Normal--> e17.in
+e18.out --Normal--> s3.out
+e19.in --Normal--> s3.in
+e19.out --Normal--> e22.in
+e2.in --Normal--> e0.in
+e2.out --Normal--> e34.out
+e20.in --Normal--> e20.out
+e20.out --Normal--> e21.out
+e21.in --Normal--> e20.in
+e21.out --Normal--> s4.out
+e22.in --Normal--> s4.in
+e22.out --Normal--> e23.out
+e23.in --Normal--> e12.in
+e23.out --Normal--> s5.out
+e24.in --Normal--> s1.in
+e24.out --Normal--> e30.in
+e24.out --Catch--> e27.in
+e25.in --Normal--> e25.out
+e25.out --Jump--> abrupt-exit
+e25.out --Dead--> e26.out
+e26.in --Normal--> e25.in
+e26.out --Normal--> s6.out
+e27.in --Normal--> s6.in
+e27.out --Normal--> e30.in
+e28.in --Normal--> e28.out
+e28.out --Normal--> e29.out
+e29.in --Normal--> e28.in
+e29.out --Normal--> s7.out
+e3.in --Normal--> e3.out
+e3.out --Normal--> e4.out
+e30.in --Normal--> s7.in
+e30.out --Finally--> e31.out
+e31.in --Normal--> e24.in
+e31.out --Normal--> s8.out
+e32.in --Normal--> s8.in
+e32.out --Normal--> s10.out
+e33.in --Jump--> e37.out
+e33.in --Dead--> e33.out
+e33.out --Normal--> e35.out
+e34.in --Normal--> e2.in
+e34.out --Branch--> e33.in
+e34.out --Branch--> e35.out
+e35.in --Normal--> e34.in
+e35.out --Normal--> s9.out
+e36.in --Normal--> s9.in
+e36.out --Back--> e36.in
+e37.in --Normal--> e36.in
+e37.in --Dead--> e37.out
+e37.out --Normal--> s11.out
+e38.in --Normal--> s11.in
+e38.out --Normal--> s12.out
+e39.in --Normal--> e39.out
+e39.out --Branch--> e40.in
+e39.out --Branch--> e44.in
+e4.in --Normal--> e3.in
+e4.out --Branch--> e7.in
+e4.out --Branch--> e8.out
+e40.in --Normal--> e40.out
+e40.out --Normal--> e41.in
+e41.in --Normal--> e41.out
+e41.out --Normal--> e45.out
+e42.in --Normal--> e42.out
+e42.out --Jump--> e45.out
+e42.out --Dead--> e43.out
+e43.in --Normal--> e42.in
+e43.out --Normal--> s13.out
+e44.in --Normal--> s13.in
+e44.out --Normal--> e45.out
+e45.in --Normal--> e39.in
+e45.out --Jump--> abrupt-exit
+e45.out --Dead--> e46.out
+e46.in --Normal--> e45.in
+e46.out --Normal--> s14.out
+e47.in --Normal--> s12.in
+e5.in --Normal--> e5.out
+e5.out --Normal--> e6.out
+e6.in --Normal--> e5.in
+e6.out --Normal--> e7.out
+e7.in --Normal--> e6.in
+e7.out --Normal--> e8.out
+e8.in --Normal--> e4.in
+e8.out --Branch--> e10.in
+e8.out --Branch--> e11.out
+e9.in --Jump--> e37.out
+e9.in --Dead--> e9.out
+e9.out --Normal--> s0.out
+s0.in --Normal--> e9.in
+s0.out --Normal--> e10.out
+s1.in --Normal--> e11.in
+s1.out --Normal--> s5.in
+s10.in --Normal--> e32.in
+s10.out --Normal--> e36.out
+s11.in --Normal--> e37.in
+s11.out --Normal--> e38.out
+s12.in --Normal--> e38.in
+s12.out --Normal--> s14.in
+s13.in --Normal--> e43.in
+s13.out --Normal--> e44.out
+s14.in --Normal--> e46.in
+s14.out --Normal--> e47.out
+s2.in --Normal--> e15.in
+s2.out --Normal--> e16.out
+s3.in --Normal--> e18.in
+s3.out --Normal--> e19.out
+s4.in --Normal--> e21.in
+s4.out --Normal--> e22.out
+s5.in --Normal--> e23.in
+s5.out --Normal--> e24.out
+s6.in --Normal--> e26.in
+s6.out --Normal--> e27.out
+s7.in --Normal--> e29.in
+s7.out --Normal--> e30.out
+s8.in --Normal--> e31.in
+s8.out --Normal--> e32.out
+s9.in --Normal--> e35.in
+s9.out --Normal--> s10.in
+
+## Typed flow (StagedJumps.jumps)
+e0.in --Normal--> e0.out
+e0.out --Normal--> e1.in
+e1.in --Normal--> e1.out
+e1.out --Normal--> e2.out
+e10.in --Normal--> s0.in
+e10.out --Normal--> e11.out
+e11.in --Normal--> e8.in
+e11.out --Normal--> s1.out
+e12.in --Normal--> e12.out
+e12.out --Branch--> e13.in
+e12.out --Branch--> e14.in
+e12.out --Branch--> e22.in
+e13.in --Normal--> e13.out
+e13.out --Normal--> e16.in
+e14.in --Normal--> e14.out
+e14.out --Normal--> e19.in
+e15.in --Jump--> e36.in
+e15.in --Dead--> e15.out
+e15.out --Normal--> s2.out
+e16.in --Normal--> s2.in
+e16.out --Normal--> e19.in
+e17.in --Normal--> e17.out
+e17.out --Jump--> abrupt-exit
+e17.out --Dead--> e18.out
+e18.in --Normal--> e17.in
+e18.out --Normal--> s3.out
+e19.in --Normal--> s3.in
+e19.out --Normal--> e22.in
+e2.in --Normal--> e0.in
+e2.out --Normal--> e34.out
+e20.in --Normal--> e20.out
+e20.out --Normal--> e21.out
+e21.in --Normal--> e20.in
+e21.out --Normal--> s4.out
+e22.in --Normal--> s4.in
+e22.out --Normal--> e23.out
+e23.in --Normal--> e12.in
+e23.out --Normal--> s5.out
+e24.in --Normal--> s1.in
+e24.out --Normal--> e30.in
+e24.out --Catch--> e27.in
+e25.in --Normal--> e25.out
+e25.out --Jump--> abrupt-exit
+e25.out --Dead--> e26.out
+e26.in --Normal--> e25.in
+e26.out --Normal--> s6.out
+e27.in --Normal--> s6.in
+e27.out --Normal--> e30.in
+e28.in --Normal--> e28.out
+e28.out --Normal--> e29.out
+e29.in --Normal--> e28.in
+e29.out --Normal--> s7.out
+e3.in --Normal--> e3.out
+e3.out --Normal--> e4.out
+e30.in --Normal--> s7.in
+e30.out --Finally--> e31.out
+e31.in --Normal--> e24.in
+e31.out --Normal--> s8.out
+e32.in --Normal--> s8.in
+e32.out --Normal--> s10.out
+e33.in --Jump--> e37.out
+e33.in --Dead--> e33.out
+e33.out --Normal--> e35.out
+e34.in --Normal--> e2.in
+e34.out --Branch--> e33.in
+e34.out --Branch--> e35.out
+e35.in --Normal--> e34.in
+e35.out --Normal--> s9.out
+e36.in --Normal--> s9.in
+e36.out --Back--> e36.in
+e37.in --Normal--> e36.in
+e37.in --Dead--> e37.out
+e37.out --Normal--> s11.out
+e38.in --Normal--> s11.in
+e38.out --Normal--> s12.out
+e39.in --Normal--> e39.out
+e39.out --Branch--> e40.in
+e39.out --Branch--> e44.in
+e4.in --Normal--> e3.in
+e4.out --Branch--> e7.in
+e4.out --Branch--> e8.out
+e40.in --Normal--> e40.out
+e40.out --Normal--> e41.in
+e41.in --Normal--> e41.out
+e41.out --Normal--> e45.out
+e42.in --Normal--> e42.out
+e42.out --Jump--> e45.out
+e42.out --Dead--> e43.out
+e43.in --Normal--> e42.in
+e43.out --Normal--> s13.out
+e44.in --Normal--> s13.in
+e44.out --Normal--> e45.out
+e45.in --Normal--> e39.in
+e45.out --Jump--> abrupt-exit
+e45.out --Dead--> e46.out
+e46.in --Normal--> e45.in
+e46.out --Normal--> s14.out
+e47.in --Normal--> s12.in
+e5.in --Normal--> e5.out
+e5.out --Normal--> e6.out
+e6.in --Normal--> e5.in
+e6.out --Normal--> e7.out
+e7.in --Normal--> e6.in
+e7.out --Normal--> e8.out
+e8.in --Normal--> e4.in
+e8.out --Branch--> e10.in
+e8.out --Branch--> e11.out
+e9.in --Jump--> e37.out
+e9.in --Dead--> e9.out
+e9.out --Normal--> s0.out
+s0.in --Normal--> e9.in
+s0.out --Normal--> e10.out
+s1.in --Normal--> e11.in
+s1.out --Normal--> s5.in
+s10.in --Normal--> e32.in
+s10.out --Normal--> e36.out
+s11.in --Normal--> e37.in
+s11.out --Normal--> e38.out
+s12.in --Normal--> e38.in
+s12.out --Normal--> s14.in
+s13.in --Normal--> e43.in
+s13.out --Normal--> e44.out
+s14.in --Normal--> e46.in
+s14.out --Normal--> e47.out
+s2.in --Normal--> e15.in
+s2.out --Normal--> e16.out
+s3.in --Normal--> e18.in
+s3.out --Normal--> e19.out
+s4.in --Normal--> e21.in
+s4.out --Normal--> e22.out
+s5.in --Normal--> e23.in
+s5.out --Normal--> e24.out
+s6.in --Normal--> e26.in
+s6.out --Normal--> e27.out
+s7.in --Normal--> e29.in
+s7.out --Normal--> e30.out
+s8.in --Normal--> e31.in
+s8.out --Normal--> e32.out
+s9.in --Normal--> e35.in
+s9.out --Normal--> s10.in
+
+## CFG (StagedJumps.jumps)
+entry=bb0 exit=bb1 locals=4
+bb0:
+    goto bb3
+bb1:
+    unreachable
+bb2:
+    read v1
+    switch -> bb30, bb31
+bb3:
+    read v1
+    expr e1
+    expr e2
+    branch -> bb6 | bb5
+bb4:
+    goto bb2
+bb5:
+    goto bb4
+bb6:
+    goto bb7
+bb7:
+    goto bb12
+bb8:
+    read v1
+    write v1
+    goto bb29
+bb9:
+    read v1
+    write v1
+    throw -> bb1
+bb10:
+    declare v3
+    write v3
+    goto bb28
+bb11:
+    switch -> bb10
+bb12:
+    goto bb13
+    exc -> bb11
+bb13:
+    read v0
+    declare v2
+    write v2
+    expr e4
+    branch -> bb16 | bb15
+    exc -> bb11
+bb14:
+    goto bb17
+    exc -> bb11
+bb15:
+    goto bb18
+    exc -> bb11
+bb16:
+    read v2
+    expr e6
+    branch -> bb15 | bb14
+    exc -> bb11
+bb17:
+    read v1
+    write v1
+    goto bb4
+bb18:
+    read v1
+    switch -> bb19, bb20, bb21
+    exc -> bb11
+bb19:
+    expr e13
+    goto bb23
+    exc -> bb11
+bb20:
+    expr e14
+    goto bb24
+    exc -> bb11
+bb21:
+    goto bb25
+    exc -> bb11
+bb22:
+    goto bb8
+    exc -> bb11
+bb23:
+    goto bb26
+    exc -> bb11
+bb24:
+    expr e17
+    goto bb27
+    exc -> bb11
+bb25:
+    read v1
+    write v1
+    goto bb22
+    exc -> bb11
+bb26:
+    read v1
+    write v1
+    goto bb3
+bb27:
+    read v1
+    write v1
+    return
+bb28:
+    read v3
+    throw -> bb9
+    exc -> bb9
+bb29:
+    goto bb3
+bb30:
+    expr e40
+    goto bb33
+bb31:
+    goto bb34
+bb32:
+    return
+bb33:
+    expr e41
+    goto bb32
+bb34:
+    read v1
+    expr e43
+    goto bb32

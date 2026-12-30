@@ -300,6 +300,15 @@ impl<'db> Cfg<'db> {
         !self.normal_exits(&crate::reachable_blocks(self)).is_empty()
     }
 
+    /// Whether a reachable path falls off the body, without an explicit
+    /// return or a non-local jump.
+    pub fn reaches_body_end(&self) -> bool {
+        let reachable = crate::reachable_blocks(self);
+        self.normal_exits(&reachable).into_iter().any(|block| {
+            matches!(self.blocks[block].terminator, Terminator::Goto(target) if target == self.exit)
+        })
+    }
+
     /// Number of tracked locals (bit-vector width for dataflow).
     pub fn num_locals(&self) -> usize {
         self.locals.len()

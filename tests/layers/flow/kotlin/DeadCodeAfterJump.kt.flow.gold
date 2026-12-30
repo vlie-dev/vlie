@@ -16,12 +16,50 @@ fun afterEveryArmJumps(flag: Boolean): Int {
     return x
 }
 
+## Skeleton (use)
+e0.in --Normal--> e0.out
+
+## Typed flow (use)
+e0.in --Normal--> e0.out
+
 ## CFG (use)
 entry=bb0 exit=bb1 locals=1
 bb0:
     goto bb1
 bb1:
     unreachable
+
+## Skeleton (afterReturn)
+e0.in --Normal--> e0.out
+e0.out --Jump--> abrupt-exit
+e0.out --Dead--> e1.out
+e1.in --Normal--> e0.in
+e1.out --Normal--> s1.out
+e2.in --Normal--> e2.out
+e2.out --Normal--> e3.out
+e3.in --Normal--> e2.in
+e3.out --Normal--> e4.out
+e4.in --Normal--> s0.in
+s0.in --Normal--> s0.out
+s0.out --Normal--> s1.in
+s1.in --Normal--> e1.in
+s1.out --Normal--> e3.in
+
+## Typed flow (afterReturn)
+e0.in --Normal--> e0.out
+e0.out --Jump--> abrupt-exit
+e0.out --Dead--> e1.out
+e1.in --Normal--> e0.in
+e1.out --Normal--> s1.out
+e2.in --Normal--> e2.out
+e2.out --Normal--> e3.out
+e3.in --Normal--> e2.in
+e3.out --Normal--> e4.out
+e4.in --Normal--> s0.in
+s0.in --Normal--> s0.out
+s0.out --Normal--> s1.in
+s1.in --Normal--> e1.in
+s1.out --Normal--> e3.in
 
 ## CFG (afterReturn)
 entry=bb0 exit=bb1 locals=1
@@ -36,6 +74,64 @@ bb2:
     read v0
     expr e3
     goto bb1
+
+## Skeleton (afterEveryArmJumps)
+e0.in --Normal--> e0.out
+e0.out --Branch--> e1.in
+e0.out --Branch--> e5.in
+e1.in --Normal--> e1.out
+e1.out --Normal--> e3.in
+e2.in --Normal--> e2.out
+e2.out --Jump--> abrupt-exit
+e2.out --Dead--> e3.out
+e3.in --Normal--> e2.in
+e3.out --Normal--> e6.out
+e4.in --Normal--> e4.out
+e4.out --Jump--> abrupt-exit
+e4.out --Dead--> e5.out
+e5.in --Normal--> e4.in
+e5.out --Normal--> e6.out
+e6.in --Normal--> e0.in
+e6.out --Normal--> s1.out
+e7.in --Normal--> e7.out
+e7.out --Jump--> abrupt-exit
+e7.out --Dead--> e8.out
+e8.in --Normal--> e7.in
+e8.out --Normal--> e9.out
+e9.in --Normal--> s0.in
+s0.in --Normal--> s0.out
+s0.out --Normal--> s1.in
+s1.in --Normal--> e6.in
+s1.out --Normal--> e8.in
+
+## Typed flow (afterEveryArmJumps)
+e0.in --Normal--> e0.out
+e0.out --Branch--> e1.in
+e0.out --Branch--> e5.in
+e1.in --Normal--> e1.out
+e1.out --Normal--> e3.in
+e2.in --Normal--> e2.out
+e2.out --Jump--> abrupt-exit
+e2.out --Dead--> e3.out
+e3.in --Normal--> e2.in
+e3.out --Normal--> e6.out
+e4.in --Normal--> e4.out
+e4.out --Jump--> abrupt-exit
+e4.out --Dead--> e5.out
+e5.in --Normal--> e4.in
+e5.out --Normal--> e6.out
+e6.in --Normal--> e0.in
+e6.out --Dead--> s1.out
+e7.in --Normal--> e7.out
+e7.out --Jump--> abrupt-exit
+e7.out --Dead--> e8.out
+e8.in --Normal--> e7.in
+e8.out --Normal--> e9.out
+e9.in --Normal--> s0.in
+s0.in --Normal--> s0.out
+s0.out --Normal--> s1.in
+s1.in --Normal--> e6.in
+s1.out --Normal--> e8.in
 
 ## CFG (afterEveryArmJumps)
 entry=bb0 exit=bb1 locals=2
@@ -63,8 +159,14 @@ bb6:
 bb7:
     goto bb8
 bb8:
-    read v1
-    return
+    throw -> bb1
     dead -> bb9
 bb9:
+    read v1
+    return
+    dead -> bb10
+bb10:
+    throw -> bb1
+    dead -> bb11
+bb11:
     goto bb1

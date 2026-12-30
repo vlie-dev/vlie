@@ -18,6 +18,7 @@ use super::drive::Step;
 /// Record the facts that hold where the body declares `class`, and what `it`
 /// names there.
 pub(super) fn record<'db>(ctx: &mut InferenceContext<'db>, class: InnerClass) {
+    ctx.refinements.record_point(vlie_hir::flow::FlowPoint::Class(class));
     super::implicit_it::record_at_class(ctx, class);
     let facts: Vec<_> = ctx
         .refinements
@@ -32,6 +33,10 @@ pub(super) fn record<'db>(ctx: &mut InferenceContext<'db>, class: InnerClass) {
                 || !super::resolve::closure_reassigns(ctx, local)
         })
         .collect();
+    let aliases = ctx.refinements.value_aliases();
+    if !aliases.is_empty() {
+        ctx.class_aliases.insert(class, aliases);
+    }
     if !facts.is_empty() {
         ctx.class_facts.insert(class, facts.into_boxed_slice());
     }
@@ -60,25 +65,25 @@ pub(super) fn assume<'db>(ctx: &mut InferenceContext<'db>) {
             ctx.enclosing_it = params.read;
             ctx.enclosing_it_calls = params.calls.clone();
         }
-        facts.push((site.owner, declaring.class_facts(site.class).to_vec()));
+        facts.push((site.owner, declaring.class_facts(site.class).to_vec(), declaring.class_aliases(site.class).to_vec()));
         inner = site.owner;
     }
-    for (owner, facts) in facts.into_iter().rev() {
+    for (owner, facts, aliases) in facts.into_iter().rev() {
+        let captured = |target: &NarrowTarget<'db>| target.map_root(|root| match root {
+            NarrowRoot::Local(binding) => Some(NarrowRoot::Captured { owner, binding: *binding }),
+            // `enclosing_it` is narrowed already.
+            NarrowRoot::ImplicitIt(_) => None,
+            kept => Some(kept.clone()),
+        });
+        for (place, representative) in aliases {
+            if let (Some(place), Some(representative)) = (captured(&place), captured(&representative)) {
+                ctx.refinements.alias(&place, &representative);
+            }
+        }
         for (target, fact) in facts {
-            // A property read through a place is about the same place here.
-            let target = target.map_root(|root| match root {
-                NarrowRoot::Local(binding) => Some(NarrowRoot::Captured {
-                    owner,
-                    binding: *binding,
-                }),
-                // `enclosing_it` is narrowed already.
-                NarrowRoot::ImplicitIt(_) => None,
-                kept => Some(kept.clone()),
-            });
-            let Some(target) = target else {
-                continue;
-            };
-            ctx.refinements.narrow_target(target, fact);
+            if let Some(target) = captured(&target) {
+                ctx.refinements.narrow_target(target, fact);
+            }
         }
     }
 }

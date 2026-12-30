@@ -57,7 +57,6 @@ mod single_write;
 mod ssa;
 mod try_resources;
 mod unused_locals;
-mod when_coverage;
 
 pub use bitset::BitSet;
 pub use builder::cfg;

@@ -73,6 +73,46 @@ pub(super) fn disagreement(writer: &GoldWriter) -> Option<String> {
     })
 }
 
+/// Every structural edge must remain present in the typed stage. Type
+/// inference can mark an edge dead or add a repeated invocation back edge.
+/// Both languages use the same stage check on their diagnostics fixtures.
+pub(super) fn stage_disagreement(writer: &GoldWriter) -> Option<String> {
+    use vlie_hir::{HirNode, flow::{FlowEdgeKind, FlowPoint}};
+    let db = writer.test_db().db();
+    let mut failures = Vec::new();
+    for (index, file) in writer.files().iter().enumerate() {
+        if !matches!(file.language, Language::Java | Language::Kotlin | Language::KotlinScript) {
+            continue;
+        }
+        let sf = writer.source_file(index);
+        for func in vlie_hir::file_functions(db, sf) {
+            let skeleton = vlie_hir::flow::flow_skeleton(db, func);
+            let infer = vlie_infer::inference(db, func);
+            let points: FxHashSet<_> = skeleton.edges().map(|(from, _)| from).collect();
+            for point in points {
+                let typed = infer.typed_successors(&skeleton, point);
+                let structural = skeleton.successors(point);
+                for edge in structural {
+                    if !typed.iter().any(|next| next.target == edge.target && (next.kind == edge.kind || next.kind == FlowEdgeKind::Dead)) {
+                        failures.push(format!("{point:?}: structural edge {edge:?} is missing"));
+                    }
+                }
+                for edge in typed {
+                    if structural.iter().any(|old| old.target == edge.target) {
+                        continue;
+                    }
+                    if !matches!((point, edge.target), (FlowPoint::Exit(HirNode::Expr(body)), FlowPoint::Enter(HirNode::Expr(entry))) if body == entry)
+                        || edge.kind != FlowEdgeKind::Back
+                    {
+                        failures.push(format!("{point:?}: unexpected typed edge {edge:?}"));
+                    }
+                }
+            }
+        }
+    }
+    (!failures.is_empty()).then(|| format!("control-flow stage disagreement:\n{}", failures.join("\n")))
+}
+
 /// The embedded file a disagreement lies in.
 struct Place<'a> {
     /// The file's name in a fixture of several files.

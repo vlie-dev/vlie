@@ -29,8 +29,10 @@ recovery in `SPC-0200`.
 Callers access each layer through its public traits, Salsa queries, and
 data structures. Dependencies follow the crate hierarchy in `SPC-0100`.
 
-Kotlin type inference computes smart casts during the forward HIR walk
-(`SPC-0560`). The CFG layer consumes inference results. The dependency
+Kotlin type inference computes smart casts on the graph of value facts
+built during the forward HIR walk (`SPC-0560`). The structural HIR graph
+supports pre-resolution capture analysis, and the CFG layer consumes
+inference's type-dependent exit information. The dependency
 check in `crates/vlie-testsuite/tests/it/crate_layering.rs` prevents
 `vlie-infer` from depending on `vlie-cfg` (`REQ-7900`).
 
