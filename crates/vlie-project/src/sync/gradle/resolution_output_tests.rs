@@ -284,15 +284,10 @@ fn assert_gradle_writes_model(mut gradle: Command) {
     .unwrap();
 
     let script = bundled_gradle_init_script().unwrap();
+    super::super::configure_test_gradle_command(&mut gradle, &root);
     let output = gradle
         .current_dir(&root)
-        .args([
-            "--no-daemon",
-            "--offline",
-            "--max-workers=1",
-            "-Dorg.gradle.jvmargs=-Xmx512m -XX:TieredStopAtLevel=1",
-            "--init-script",
-        ])
+        .args(["--offline", "--init-script"])
         .arg(script.path())
         .arg("vlieProjectModel")
         .output()

@@ -201,32 +201,46 @@ its workspace-relative path with `/` separators (`REQ-0518`).
   tests. All of them run prebuilt artifacts and no failure stops another
   job, so a crate's test failure cannot hide the gold verdict
   (`REQ-9446`). The section "Test jobs of a CI run" describes how the
-  jobs are chosen. The Gradle model tests and Kotlin test-data oracle
-  integration test share a nextest group limited to two concurrent JVM
-  tool runs. Tests wait for an available group slot before their
-  per-test timeout starts. Selected-crate verification includes `vlie`
-  and `vlied` when testing the oracle, whose integration test launches
-  both executables. Missing sibling executables fail immediately in CI
-  and relocated test archives. Only a local developer run can build them
-  inside the test. Gradle model tests in `vlie-project` run offline on
-  Gradle 5.5.1 with JDK 11 and on the current Gradle toolchain. The
-  Maven compile capture tests in `vlie-project` sync offline, once.
-  `cargo xtask maven-test-repository` (`mise run maven-test-repository`)
-  downloads the plugins their fixture POM pins, falling back to
-  Central's Google-hosted mirror, and proves that they serve an offline
-  run; the job of each crate that names `maven` runs it before the
-  tests. When the local Maven repository lacks a plugin, those tests
-  skip, and fail on CI. Those jobs restore the repository from a cache,
-  and a run on `main` saves it after the fill succeeds. Bazel sync tests
-  share a content-addressed repository cache, and the Android fixture's
-  dependencies are prepared before the test deadline. The runner's Bazel
-  downloader tries Central's Google-hosted mirror and retains the
-  official repositories as fallback URLs for the same verified
-  artifacts. The `prepare` job restores the reference `kotlin-stdlib`
-  jar and the pinned kotlinx jars from a cache saved on `main`, or
-  downloads them from Maven Central with its Google-hosted mirror as
-  fallback, verifies each SHA-256 checksum, and packs them for every
-  test job, which exports `KOTLIN_STDLIB` (`REQ-7908`).
+  jobs are chosen. The Gradle model tests, the private-network Gradle
+  test, and the Kotlin test-data oracle integration test share a nextest
+  group (`real-jvm`) limited to four concurrent JVM tool runs, matching
+  the four-core CI runners. Tests wait for an available group slot
+  before their per-test timeout starts. Nextest priority overrides start
+  real Bazel builds first (reserving all runner slots), followed by the
+  private-network tests and the real Gradle and Kotlin test-data JVM
+  tests ahead of fast unit tests. Selected-crate verification includes
+  `vlie` and `vlied` when testing the oracle, whose integration test
+  launches both executables. Missing sibling executables fail
+  immediately in CI and relocated test archives. Only a local developer
+  run can build them inside the test. Gradle model tests in
+  `vlie-project` run offline on Gradle 5.5.1 with JDK 11 and on the
+  current Gradle toolchain. Each Gradle test runs with its own writable
+  `GRADLE_USER_HOME` and never reads the user's home or
+  `GRADLE_RO_DEP_CACHE`; before running tests, CI prepares one read-only
+  Gradle store (`xtask gradle-test-store`, exported as
+  `VLIE_TEST_GRADLE_STORE`) holding unpacked native libraries and
+  compiled init-script caches that each test copies into its isolated
+  home. The Maven compile capture tests in `vlie-project` sync offline,
+  once. `cargo xtask maven-test-repository`
+  (`mise run maven-test-repository`) downloads the plugins their fixture
+  POM pins, falling back to Central's Google-hosted mirror, and proves
+  that they serve an offline run; the job of each crate that names
+  `maven` runs it before the tests. When the local Maven repository
+  lacks a plugin, those tests skip, and fail on CI. Those jobs restore
+  the repository from a cache, and a run on `main` saves it after the
+  fill succeeds. Bazel sync tests share a content-addressed repository
+  cache, and the Android fixture's dependencies are prepared before the
+  test deadline in `VLIE_TEST_BAZEL_ANDROID_WORKSPACE` with a Bazel disk
+  cache (`VLIE_TEST_BAZEL_DISK_CACHE`) keyed on the fixture and
+  `mise.toml` so unchanged runs reuse compiled `rules_android` tool
+  outputs without recompiling them. The runner's Bazel downloader tries
+  Central's Google-hosted mirror and retains the official repositories
+  as fallback URLs for the same verified artifacts. The `prepare` job
+  restores the reference `kotlin-stdlib` jar and the pinned kotlinx jars
+  from a cache saved on `main`, or downloads them from Maven Central
+  with its Google-hosted mirror as fallback, verifies each SHA-256
+  checksum, and packs them for every test job, which exports
+  `KOTLIN_STDLIB` (`REQ-7908`).
 - **Integration test binary layout:** Crates with multiple
   standard-harness integration tests combine them into one
   `tests/it/main.rs` binary (`[[test]] name = "it"`) to bound link-time
