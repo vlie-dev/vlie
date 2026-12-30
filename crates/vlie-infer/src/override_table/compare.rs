@@ -262,7 +262,8 @@ impl<'db> Comparer<'db> {
     /// JVM signature enhancement can require a definitely non-null variable,
     /// also nested inside an argument of a Java function interface. Platform
     /// nullability comparison preserves that distinction even for a projected
-    /// contravariant argument: an unconstrained `V` can still hold null.
+    /// contravariant argument: an unconstrained Kotlin `V` can still hold null.
+    /// A platform occurrence leaves the qualifier open.
     fn definite_nullness_differs(&self, a: Type<'db>, b: Type<'db>) -> bool {
         let db = self.db;
         match (a.kind(db), b.kind(db)) {
@@ -275,7 +276,8 @@ impl<'db> Comparer<'db> {
                 };
                 matches!(parts.as_ref(), [variable, any] if any.is_bare(db, vlie_salsa::WellKnownType::KotlinAny)
                     && (self.distinct(ordinary, *variable)
-                        || crate::kotlin_view::holds_null(db, self.view, ordinary)))
+                        || (ordinary.nullability(db) != Nullability::Unknown
+                            && crate::kotlin_view::holds_null(db, self.view, ordinary))))
             }
             (TypeKind::Applied { args: a, .. }, TypeKind::Applied { args: b, .. }) => {
                 a.len() == b.len() && a.iter().zip(b).any(|(a, b)| {
