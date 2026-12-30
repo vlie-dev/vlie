@@ -1,5 +1,6 @@
 {
   "analysis_jdk": {
+    "error": "the JDK's runtime image can't be read",
     "hint": "Set JAVA_HOME to a JDK with a readable runtime image.",
     "origin": "JAVA_HOME",
     "path": "$ROOT/jdk/lib/modules",
