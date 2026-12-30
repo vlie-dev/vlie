@@ -259,6 +259,9 @@ The initializer rule has the following fixture coverage (`REQ-9433`).
 | `K08001` | `annotation-array-elements`                         | near-miss | The Java enum constants fit the expected Kotlin annotation array component.                                 |
 | `K08001` | `annotation-array-element-mismatch`                 | fires     | A different enum type cannot initialize the declared annotation array.                                      |
 | `K08001` | `replaced-equals`                                   | fires     | Equality through a replaced `equals` gives no smart cast.                                                   |
+| `K08001` | `elvis-result-type`                                 | fires     | An Elvis with incompatible value types has their common type, which may not fit the initializer target.           |
+| `K08001` | `cast-exception-flow`                               | fires     | A cast that may throw supplies no narrowed type on its exceptional edge.                                          |
+| `K08001` | `delegated-boolean-result`                          | fires     | A delegated Boolean setter and getter do not carry the condition implication of the value supplied to the setter. |
 
 `K08001` has no evident automatic repair because the intended type or
 conversion depends on the initializer's purpose.

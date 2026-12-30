@@ -63,16 +63,18 @@ warnings (`K12012`–`K12017`).
 - Unsafe-receiver checks read the effective type after the forward walk
   applies the facts in `SPC-0560`. `K12004`, `K12005`, and
   `K12008`–`K12011` gate on `receiver_is_local`
-  (`refinements::resolve_local` in `crates/vlie-infer/src/walk/flow.rs`)
-  to satisfy `REQ-9207` soundness gating. `K12004` also checks the
-  result of a completed generic call with known type arguments and the
-  result of a uniquely selected operator with a declared return type and
-  completed type arguments if generic. Other non-local receivers remain
-  outside this subset. Member property smart-cast stability
-  (`K17001`–`K17004`, `K17007`) is checked independently in `SPC-1680`.
-  Member extension-property dispatch receivers carry their effective
-  inferred types, so `K12004` also checks the selected implicit dispatch
-  receiver when it is nullable.
+  (`crates/vlie-infer/src/walk/flow.rs`) to satisfy `REQ-9207` soundness
+  gating. This predicate accepts `InferenceContext::resolve_local`
+  results as well as grounded captured locals and implicit lambda
+  parameter receivers. `K12004` also checks the result of a completed
+  generic call with known type arguments and the result of a uniquely
+  selected operator with a declared return type and completed type
+  arguments if generic. Grounded types from a resolved property read, an
+  explicit cast or a fully attributed branch result also qualify. Member
+  property smart-cast stability (`K17001`–`K17004`, `K17007`) is checked
+  independently in `SPC-1680`. Member extension-property dispatch
+  receivers carry their effective inferred types, so `K12004` also
+  checks the selected implicit dispatch receiver when it is nullable.
 - `K12013`–`K12017` are configurable compiler warnings (`REQ-8911`,
   `REQ-9721`) silenced by `-nowarn`, `[lint.rules]` configuration
   (`SPC-0250`), or `@Suppress` with each code's kotlinc name
@@ -179,29 +181,33 @@ including near misses and recovery conditions.
   generic call whose inferred type arguments are known and whose result
   is nullable. A uniquely selected operator with a declared return type
   also qualifies when its result is known and nullable, and its own type
-  arguments, if any, are complete. After a loop, the receiver's type
-  includes smart casts common to its reachable exits (`SPC-0560`). Safe
-  calls and synthetic calls are excluded. A local initialized from a
-  Java call uses the return type classified in the Java declaration
-  view, including resolved type-parameter bounds (SPC-0500). A member
-  extension-property read or call also reports an implicit nullable
-  dispatch receiver when no safe declaration applies. A safe outer
-  dispatch receiver takes precedence. An in-scope extension that takes
-  the nullable receiver suppresses the report only when the access can
-  select it: an extension property for a read, an extension function, a
-  receiver-function value (including an enclosing lambda parameter or a
-  property of an implicit receiver), or a property whose value can be
-  called for a call, and an extension function alone for an operator
-  (`K12005`) or an infix call (`K12008`). Non-extension methods on an
-  enclosing class or implicit receiver, including bytecode and builtin
-  methods such as `Any.hashCode` and `Any.toString`, do not shadow outer
-  or default-imported nullable-receiver extensions such as
+  arguments, if any, are complete. A resolved property read, explicit
+  cast or fully attributed branch result with a grounded nullable type
+  also qualifies. After a loop, the receiver's type includes smart casts
+  common to its reachable exits (`SPC-0560`). Safe calls and synthetic
+  calls are excluded. A local initialized from a Java call uses the
+  return type classified in the Java declaration view, including
+  resolved type-parameter bounds (SPC-0500). A member extension-property
+  read or call also reports an implicit nullable dispatch receiver when
+  no safe declaration applies. A safe outer dispatch receiver takes
+  precedence. An in-scope extension that takes the nullable receiver
+  suppresses the report only when the access can select it: an extension
+  property for a read, an extension function, a receiver-function value
+  (including an enclosing lambda parameter or a property of an implicit
+  receiver), or a property whose value can be called for a call, and an
+  extension function alone for an operator (`K12005`) or an infix call
+  (`K12008`). Non-extension methods on an enclosing class or implicit
+  receiver, including bytecode and builtin methods such as
+  `Any.hashCode` and `Any.toString`, do not shadow outer or
+  default-imported nullable-receiver extensions such as
   `Any?.hashCode()` and `Any?.toString()`. For receiver calls, an
   applicable nullable extension (such as the standard library's
   `Any?.toString()`) is selected ahead of ordinary members; an
   inapplicable or wrong-arity nullable extension falls back to
-  unsafe-member recovery and does not suppress the report. (REQ-6154,
-  REQ-9717)
+  unsafe-member recovery and does not suppress the report. A nullable
+  receiver alone cannot establish an unsafe access to an unresolved
+  member: the member lookup must establish a callable or property before
+  reporting the receiver error. (REQ-6154, REQ-9717)
 - **Message:**
   `"Only safe (?.) or non-null asserted (!!) calls are allowed on a receiver of nullable type '{0}'. Use '?.', assert non-null with '!!', or guard with a null check."`
 - **Compiler reference:** `kotlinc["UNSAFE_CALL"]`.
@@ -214,8 +220,8 @@ the annotation carried in its class-file signature.
 ### K12005 UnsafeOperatorCall
 
 - **Trigger:** An arithmetic (`+`, `-`, `*`, `/`, `%`) or comparison
-  (`<`, `>`, `<=`, `>=`) `BinaryOp`, or an `Index` expression, whose
-  local-binding left operand or base has flow-narrowed
+  (`<`, `>`, `<=`, `>=`) `BinaryOp`, an `Index` expression, or an
+  increment or decrement, whose local-binding receiver has flow-narrowed
   `Nullability::Nullable`. An operator extension in scope whose receiver
   type accepts the nullable value, such as the standard library's
   `String?.plus(Any?)`, makes the operator safe. Equality (`==`, `!=`)
@@ -223,7 +229,8 @@ the annotation carried in its class-file signature.
   through `K12008`. (REQ-6155)
 - **Message:**
   `"Operator call on a receiver of nullable type '{0}'. Guard with a null check, or assert non-null with '!!'."`
-- **Compiler reference:** `kotlinc["UNSAFE_OPERATOR_CALL"]`.
+- **Compiler reference:**
+  `kotlinc["UNSAFE_OPERATOR_CALL", "UNSAFE_CALL"]`.
 
 ### K12006 UnsafeImplicitInvokeCall
 
@@ -231,7 +238,11 @@ the annotation carried in its class-file signature.
   `ResolvedName::Local`, or is the implicit `it` of a lambda, with a
   flow-narrowed `Nullable` function type. A dotted call of a lexical
   receiver-function value also reports this code when the value is
-  nullable and no applicable declaration answers the call. (REQ-6156)
+  nullable and no applicable declaration answers the call. An expression
+  called as a value, including a resolved function or operator result,
+  reports the code when its grounded function type is nullable and no
+  nullable-receiver extension accepts it (`walk/invoke.rs`,
+  `walk/call.rs`). (REQ-6156)
 - **Message:**
   `"Implicit 'invoke' on a value of nullable function type '{0}'. Use '?.invoke', assert non-null with '!!', or guard with a null check."`
 - **Compiler reference:** `kotlinc["UNSAFE_IMPLICIT_INVOKE_CALL"]`.
@@ -478,6 +489,12 @@ coverage (`REQ-9433`).
 | `K12004` | `after-reassignment`                               | fires      | A nullable reassignment inside a guarded while loop makes the next member access unsafe                                                                                                |
 | `K12004` | `after-try`                                        | fires      | An assertion in a try body does not establish non-nullness after a completing catch                                                                                                    |
 | `K12004` | `after-when`                                       | fires      | An assertion in one when arm does not establish non-nullness after the join                                                                                                            |
+| `K12004` | `alias-as-receiver`                                | fires      | A guard on a property of a captured alias whose receiver identity can change leaves the access nullable.                                                                               |
+| `K12004` | `alias-at-join`                                    | fires      | An unstable alias retained by all live paths cannot narrow itself. Different incoming sources do not narrow either source.                                                             |
+| `K12004` | `alias-of-alias`                                   | fires      | A chain of copied values does not narrow a place whose identity is unstable at the guard.                                                                                              |
+| `K12004` | `alias-of-mutable-source`                          | fires      | A mutable source holding a new value or a copy whose identity is unstable does not get the old value’s narrowing.                                                                      |
+| `K12004` | `alias-written-after-loop`                         | fires      | A class declared within a loop can be observed after a later assignment reached by breaking from the loop.                                                                             |
+| `K12004` | `alias-written-by-closure`                         | fires      | A guard on an inferred local whose identity a closure can change does not establish its non-nullness.                                                                                  |
 | `K12004` | `also-check-not-null`                              | fires      | A checkNotNull inside also does not establish non-nullness outside the callback                                                                                                        |
 | `K12004` | `annotated-array-element-nullability`              | fires      | Annotated Array Element Nullability.                                                                                                                                                   |
 | `K12004` | `apply-require-not-null`                           | fires      | A requireNotNull inside apply does not establish non-nullness outside the callback                                                                                                     |
@@ -487,6 +504,7 @@ coverage (`REQ-9433`).
 | `K12004` | `binary-record-accessor`                           | binary     | The compiler-generated accessor of a class-file Java record carries its nullable signature.                                                                                            |
 | `K12004` | `break-before-assertion`                           | fires      | A break path before an assertion leaves the receiver nullable after the loop                                                                                                           |
 | `K12004` | `break-in-when-condition`                          | fires      | A break inside a when condition can complete an otherwise endless loop                                                                                                                 |
+| `K12004` | `captured-inferred-alias`                          | fires      | An inferred copy of a nullable parameter is guarded after a local class that can assign to the copy is declared.                                                                       |
 | `K12004` | `catch-continues`                                  | fires      | A caught throw lets the null branch complete normally                                                                                                                                  |
 | `K12004` | `catch-write`                                      | fires      | A nullable write in one catch clears the narrowing after the try expression                                                                                                            |
 | `K12004` | `catch`                                            | fires      | An assertion that can throw does not narrow the receiver in the catch                                                                                                                  |
@@ -497,8 +515,13 @@ coverage (`REQ-9433`).
 | `K12004` | `conditional-loop`                                 | fires      | A conditional loop in a null branch may complete without entering its body                                                                                                             |
 | `K12004` | `conditional-write`                                | fires      | A nullable assignment on one branch clears the narrowing after the join                                                                                                                |
 | `K12004` | `continue-before-assertion`                        | fires      | A continue before an assertion leaves a nullable path through the loop condition                                                                                                       |
+| `K12004` | `dead-condition-near-miss`                         | fires      | A compound condition in dead code establishes only facts guaranteed by its specific outcome.                                                                                           |
+| `K12004` | `dead-elvis`                                       | fires      | An Elvis in dead code leaves its receiver nullable even if the fallback diverges.                                                                                                      |
 | `K12004` | `dead-join`                                        | fires      | An unreachable join does not establish a new non-null narrowing                                                                                                                        |
+| `K12004` | `dead-right-operand-write`                         | fires      | A possible right-operand write in dead code clears prior non-null facts at the join.                                                                                                   |
 | `K12004` | `declared-nullable`                                | fires      | A branch-local null check does not change the declared nullable type after the branch                                                                                                  |
+| `K12004` | `delegated-alias-destination`                      | fires      | Assigning a nullable value to a delegated local does not make the delegate read an alias of the source.                                                                                |
+| `K12004` | `delegated-alias-source`                           | fires      | A local copy of a delegated local read has a separate value identity and cannot prove the other read non-null.                                                                         |
 | `K12004` | `different-targets`                                | fires      | A disjunction of type checks on different receivers does not prove either receiver non-null                                                                                            |
 | `K12004` | `disjunction-guard`                                | fires      | A while guard that disjoins a non-null check with another condition can enter the body with a null receiver                                                                            |
 | `K12004` | `else-stays-nullable`                              | fires      | The else branch of a positive type test still permits null                                                                                                                             |
@@ -525,6 +548,7 @@ coverage (`REQ-9433`).
 | `K12004` | `java-annotations-jsr305-strict-mode`              | fires      | Java Annotations Jsr305 Strict Mode.                                                                                                                                                   |
 | `K12004` | `java-nullable-bounds`                             | fires      | Java Nullable Bounds.                                                                                                                                                                  |
 | `K12004` | `java-record-accessor-nullability`                 | near-miss  | A source Java record accessor remains a platform type in Kotlin.                                                                                                                       |
+| `K12004` | `joined-distinct-aliases`                          | fires      | Two mutable locals copy different sources on alternative paths, so a guard on one does not narrow the other.                                                                           |
 | `K12004` | `lambda`                                           | fires      | An assertion in an ordinary lambda does not establish non-nullness in the caller                                                                                                       |
 | `K12004` | `let-assertion`                                    | fires      | An assertion in let does not establish non-nullness outside the callback                                                                                                               |
 | `K12004` | `loop-when-condition-write`                        | fires      | A nullable write in a when condition on a back edge clears the loop-body narrowing                                                                                                     |
@@ -550,8 +574,10 @@ coverage (`REQ-9433`).
 | `K12004` | `nullable-type-test`                               | fires      | A test for a nullable type on a safe-call result does not prove the receiver non-null                                                                                                  |
 | `K12004` | `nullable-type-variable-occurrence-stays-nullable` | fires      | Nullable Type Variable Occurrence Stays Nullable.                                                                                                                                      |
 | `K12004` | `nullable-value`                                   | fires      | A nullable assignment replaces a local's previous non-null narrowing                                                                                                                   |
+| `K12004` | `nullable-when-exit`                               | fires      | A completing arm of an exhaustive `when` leaves a live nullable path at the join.                                                                                                      |
 | `K12004` | `on-nullable-param`                                | fires      | Unsafe Call On Nullable Param.                                                                                                                                                         |
 | `K12004` | `outer-break`                                      | fires      | A labeled break to the outer loop can complete the null branch                                                                                                                         |
+| `K12004` | `reassigned-alias`                                 | fires      | A guard on a copy that has been reassigned does not narrow its old source.                                                                                                             |
 | `K12004` | `reassigned-local`                                 | fires      | Reassigning null to a narrowed local makes subsequent member access unsafe                                                                                                             |
 | `K12004` | `reassigned-number`                                | fires      | Reassigning null to a narrowed numeric local makes a direct inc call unsafe                                                                                                            |
 | `K12004` | `recovery`                                         | recovery   | A later independent initializer is checked after the reported error.                                                                                                                   |
@@ -568,12 +594,15 @@ coverage (`REQ-9433`).
 | `K12004` | `safe-call`                                        | fires      | An assertion in a conditionally evaluated safe-call argument does not narrow afterward                                                                                                 |
 | `K12004` | `safe-cast-completes`                              | fires      | A safe cast of a safe-call result with a completing Elvis fallback proves no non-null receiver                                                                                         |
 | `K12004` | `safe-let`                                         | fires      | An assertion in a safely invoked let does not narrow afterward                                                                                                                         |
+| `K12004` | `safe-read-alias`                                  | fires      | A guarded mutable local holding the result of a safe read of a mutable property does not establish the receiver’s non-nullness.                                                        |
+| `K12004` | `shadowed-implicit-alias`                          | fires      | A guard on a captured alias of an outer lambda parameter does not narrow a different inner implicit parameter.                                                                         |
 | `K12004` | `short-circuit`                                    | fires      | An assertion on the conditional right operand of a short-circuit expression does not narrow afterward                                                                                  |
 | `K12004` | `sibling`                                          | fires      | A sibling when arm cannot use an assertion from another arm                                                                                                                            |
 | `K12004` | `smart-cast-and-chain`                             | near-miss  | Smart Cast And Chain.                                                                                                                                                                  |
 | `K12004` | `unequal-result`                                   | fires      | Inequality with a non-null operand does not prove a safe-call receiver non-null                                                                                                        |
 | `K12004` | `unguarded-receiver`                               | fires      | A nullable parameter accessed without a guard remains an unsafe receiver                                                                                                               |
 | `K12004` | `unknown-receiver`                                 | unknown    | An unresolved input prevents the rule from establishing a violation.                                                                                                                   |
+| `K12004` | `unresolved-member`                                | recovery   | An absent member on a known nullable receiver reports the unresolved reference alone.                                                                                                  |
 | `K12004` | `unsafe-call`                                      | fires      | Member access through a nullable type alias or instantiated generic type alias is unsafe                                                                                               |
 | `K12004` | `unsafe-extension-property-dispatch`               | fires      | Unsafe Extension Property Dispatch.                                                                                                                                                    |
 | `K12004` | `unsafe-method-call-on-nullable`                   | fires      | Unsafe Method Call On Nullable.                                                                                                                                                        |
@@ -627,10 +656,12 @@ coverage (`REQ-9433`).
 | `K12005` | `unsafe-arithmetic-on-nullable`                    | binary     | A nullable Int operand resolves its arithmetic operation through Kotlin built-ins.                                                                                                     |
 | `K12005` | `unsafe-comparison-on-nullable`                    | fires      | Unsafe Comparison On Nullable.                                                                                                                                                         |
 | `K12005` | `unsafe-index-on-nullable`                         | fires      | Unsafe Index On Nullable.                                                                                                                                                              |
+| `K12005` | `loop-back-edge-null`                              | fires      | A simple nullable reassignment on a loop back edge leaves an increment receiver nullable.                                                                                              |
 | `K12006` | -                                                  | binary     | The rule reads the flow-narrowed type of a local function value, rather than a member declaration.                                                                                     |
 | `K12006` | -                                                  | gate       | The rule has no language-level gate in the supported Kotlin versions.                                                                                                                  |
 | `K12006` | `non-null-function-invoke`                         | near-miss  | Non Null Function Invoke.                                                                                                                                                              |
 | `K12006` | `null-checked-invoke`                              | near-miss  | Null Checked Invoke.                                                                                                                                                                   |
+| `K12006` | `alias-written-by-closure`                         | fires      | An inferred nullable function copy guarded after a closure can write it has no proven non-null value for implicit invocation.                                                          |
 | `K12006` | `nullable-implicit-it`                             | fires      | The implicit `it` holds a nullable function and is called.                                                                                                                             |
 | `K12006` | `nullable-value`                                   | fires      | A nullable receiver function is called on a receiver, as in `sink.it()`.                                                                                                               |
 | `K12006` | `recovery`                                         | recovery   | A later independent initializer is checked after the reported error.                                                                                                                   |
@@ -738,6 +769,14 @@ coverage (`REQ-9433`).
 | `K12004` | `indexed-nullable-mapped-result`                   | fires      | A nullable result of a uniquely selected indexing operator requires a safe call inside a mapNotNull transform. The safe-call control stays accepted.                                   |
 | `K12004` | `assigned-operand`                                 | fires      | A comparison whose right operand assigns the left one's place gives no smart cast.                                                                                                     |
 | `K12004` | `assigned-subject`                                 | fires      | A condition of a `when` that assigns the subject ends its smart casts, there and in later conditions.                                                                                  |
+| `K12004` | `elvis-boolean-near-miss`                          | fires      | A Boolean Elvis outcome equal to the literal fallback establishes no non-null receiver fact.                                                                                           |
+| `K12004` | `elvis-null-fallback`                              | fires      | An Elvis whose fallback is null retains the nullable result type.                                                                                                                      |
+| `K12004` | `safe-cast-result`                                 | fires      | A safe cast result remains nullable even when its operand is already narrowed to the cast target.                                                                                      |
+| `K12004` | `loop-elvis-near-miss`                             | fires      | An Elvis fallback that asserts a different value leaves the left operand nullable.                                                                                                     |
+| `K12004` | `loop-exit-null`                                   | fires      | A loop with a nullable write can reach its exit with the local still nullable.                                                                                                         |
+| `K12004` | `asserted-other-property`                          | fires      | An assertion on a receiver and guard on one property do not narrow a different property.                                                                                               |
+| `K12004` | `distinct-property-receivers`                      | fires      | Failure of a conjunction testing two instances does not prove either instance property non-null.                                                                                       |
+| `K12004` | `unstable-when-result`                             | fires      | A when result remains nullable when one of its value branches rereads an unstable property.                                                                                            |
 | `K12014` | `jsr305-unrelated-extension-warn`                  | fires      | Calling `.substring(1)` on `@MyNullable String` still warns even when an unrelated 0-arg `fun String?.substring()` extension is in scope                                               |
 | `K12014` | `mixed-origin-receiver-warn`                       | fires      | Dereferencing a `@MyNullable` generic return carrying nested explicit `<String?>` attributes the receiver warning to `K12014` rather than `K12016`                                     |
 | `K12014` | `nowarn-configured-off`                            | configured | Configured: `-nowarn` silences `K12014`                                                                                                                                                |

@@ -2,7 +2,7 @@
 id: SPC-0240
 artifact: spec
 status: live
-revised: 2026-12-29
+revised: 2026-12-30
 states:
   [
     REQ-1209,
@@ -405,11 +405,12 @@ Kotlin `@Suppress` also silences the invisible-access errors `K04002`,
 `K13005` (`ABSTRACT_MEMBER_NOT_IMPLEMENTED`,
 `ABSTRACT_CLASS_MEMBER_NOT_IMPLEMENTED`,
 `ABSTRACT_MEMBER_NOT_IMPLEMENTED_BY_ENUM_ENTRY`,
-`INVISIBLE_ABSTRACT_MEMBER_FROM_SUPER_ERROR`) by their kotlinc names
-alone: kotlinc compiles code that suppresses them, as libraries do to
-use another module's `internal` declarations or proxy interfaces whose
-methods are satisfied at runtime. Their Vlie codes, `"all"`, every other
-source suppression mechanism, and `.vlie.toml` leave them visible.
+`INVISIBLE_ABSTRACT_MEMBER_FROM_SUPER_ERROR`) and the opt-in usage error
+`K15001` (`OPT_IN_USAGE_ERROR`) by their kotlinc names alone: kotlinc
+compiles code that suppresses them, as libraries do to use another
+module's `internal` declarations or proxy interfaces whose methods are
+satisfied at runtime. Their Vlie codes, `"all"`, every other source
+suppression mechanism, and `.vlie.toml` leave them visible.
 `INVISIBLE_MEMBER` is no kotlinc diagnostic and silences nothing.
 Internal diagnostics and all other compiler errors remain visible,
 including feature-gated diagnostics whose resolved base level is a

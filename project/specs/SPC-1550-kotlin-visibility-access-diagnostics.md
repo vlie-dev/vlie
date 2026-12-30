@@ -157,7 +157,9 @@ Every code in this theme has `Error` severity and is non-configurable.
   property alike. The call of a value whose class has an inaccessible
   `invoke` follows the same rule: an accessible function of the name or
   an extension `invoke` takes the call, and otherwise `K04002` names
-  `invoke`. (`REQ-5752`)
+  `invoke`. An accessible declaration on one intersection bound also
+  takes precedence over an inaccessible declaration of the same
+  signature on another bound. (`REQ-5752`)
 - A field `x.name` that is inaccessible (private or package-private from
   another package, in source or in a class file) never hides an
   accessible inherited Kotlin property of the same name on a supertype
@@ -311,6 +313,7 @@ recovery path, or language gate that the fixture checks (`REQ-3435`).
 | `K04002` | `invisible-private-through-inferred-receiver`                         | `fires`      | The name resolves in the invisible private through inferred receiver case, but the resolved declaration is inaccessible.                         |
 | `K04002` | `invisible-private-via-param`                                         | `fires`      | The name resolves in the invisible private via param case, but the resolved declaration is inaccessible.                                         |
 | `K04002` | `invisible-protected-from-unrelated`                                  | `fires`      | The name resolves in the invisible protected from unrelated case, but the resolved declaration is inaccessible.                                  |
+| `K04002` | `intersection-visible`                                                | near-miss    | The visible declaration of the same method signature on an intersection bound answers before the inaccessible declaration.                       |
 | `K04002` | `suppressed-by-file`                                                  | `suppressed` | Invisible reference suppressed by file is silent within the suppression scope.                                                                   |
 | `K04002` | `java-protected-member-from-same-package`                             | `near-miss`  | The java protected member from same package access finds an accessible declaration.                                                              |
 | `K04002` | `unknown-receiver`                                                    | `unknown`    | Private extension is no candidate for an unknown receiver does not add a diagnostic for an unresolved input.                                     |

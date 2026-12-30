@@ -44,7 +44,7 @@ fn nullable_object<'db>(db: &'db dyn vlie_salsa::Db) -> Type<'db> {
 #[test]
 fn optional_region_keeps_only_common_facts() {
     let db = db();
-    let mut map = TypeRefinementMap::new(db.db(), vlie_def::ClassViewKey::POOL);
+    let mut map = InferenceFlow::new(db.db(), vlie_def::ClassViewKey::POOL);
     let kept = NarrowTarget::Local(make_binding_id());
     let owner = vlie_salsa::TypeId::new(
         db.db(),
@@ -64,16 +64,16 @@ fn optional_region_keeps_only_common_facts() {
         receiver: vlie_hir::PropertyReceiver::Dispatch(other),
         name: "p".into(),
     };
-    map.narrow_target(kept.clone(), Narrowing::NotNull);
-    map.narrow_target(written.clone(), Narrowing::NotNull);
-    map.save_top();
+    map.narrow_target(&kept, Narrowing::NotNull);
+    map.narrow_target(&written, Narrowing::NotNull);
+    map.defer_continuation();
     map.clear_target(&written);
-    map.narrow_target(added.clone(), Narrowing::NotNull);
-    map.join_saved();
+    map.narrow_target(&added, Narrowing::NotNull);
+    map.join_continuation();
     assert!(map.has_narrowing(&kept));
     assert!(!map.has_narrowing(&written));
     assert!(!map.has_narrowing(&added));
-    assert!(map.saved.is_empty());
+    assert!(map.graph.pending.is_empty());
 }
 
 #[test]
@@ -150,12 +150,11 @@ fn qualified_prefix_invalidation_root_remapping_and_deep_chain() {
     assert!(!b_inner.is_within(&root_a));
 
     // Clearing `a.inner` clears `a.inner` and `a.inner.text`, leaving `a.other` and `b.inner`.
-    let mut map: TypeRefinementMap<'_> =
-        TypeRefinementMap::new(db.db(), vlie_def::ClassViewKey::POOL);
-    map.narrow_target(a_inner.clone(), Narrowing::NotNull);
-    map.narrow_target(a_inner_text.clone(), Narrowing::NotNull);
-    map.narrow_target(a_other.clone(), Narrowing::NotNull);
-    map.narrow_target(b_inner.clone(), Narrowing::NotNull);
+    let mut map: InferenceFlow<'_> = InferenceFlow::new(db.db(), vlie_def::ClassViewKey::POOL);
+    map.narrow_target(&a_inner, Narrowing::NotNull);
+    map.narrow_target(&a_inner_text, Narrowing::NotNull);
+    map.narrow_target(&a_other, Narrowing::NotNull);
+    map.narrow_target(&b_inner, Narrowing::NotNull);
     map.clear_target(&a_inner);
     assert!(!map.has_narrowing(&a_inner));
     assert!(!map.has_narrowing(&a_inner_text));
@@ -191,11 +190,10 @@ fn qualified_prefix_invalidation_root_remapping_and_deep_chain() {
 #[test]
 fn narrow_and_clear() {
     let db = db();
-    let mut map: TypeRefinementMap<'_> =
-        TypeRefinementMap::new(db.db(), vlie_def::ClassViewKey::POOL);
+    let mut map: InferenceFlow<'_> = InferenceFlow::new(db.db(), vlie_def::ClassViewKey::POOL);
     let b = make_binding_id();
     let ty = Type::new_primitive(db.db(), PrimitiveType::Int);
-    map.narrow_target(NarrowTarget::Local(b), Narrowing::IsType(ty));
+    map.narrow_target(&NarrowTarget::Local(b), Narrowing::IsType(ty));
     let base = nullable_object(db.db());
     let narrowed = map.narrowed_type(b, base, db.db());
     assert_ne!(narrowed, base);
@@ -206,10 +204,9 @@ fn narrow_and_clear() {
 #[test]
 fn not_null_narrowing_strips_nullable() {
     let db = db();
-    let mut map: TypeRefinementMap<'_> =
-        TypeRefinementMap::new(db.db(), vlie_def::ClassViewKey::POOL);
+    let mut map: InferenceFlow<'_> = InferenceFlow::new(db.db(), vlie_def::ClassViewKey::POOL);
     let b = make_binding_id();
-    map.narrow_target(NarrowTarget::Local(b), Narrowing::NotNull);
+    map.narrow_target(&NarrowTarget::Local(b), Narrowing::NotNull);
     let nullable = nullable_object(db.db());
     let narrowed = map.narrowed_type(b, nullable, db.db());
     assert_eq!(narrowed.nullability(db.db()), Nullability::NotNull);
@@ -222,19 +219,19 @@ fn merge_layers_keeps_common_narrowings() {
     let ty = Type::new_primitive(db.db(), PrimitiveType::Int);
     let narrowing = Narrowing::IsType(ty);
 
-    let mut then_layer = RefinementLayer::default();
-    then_layer.narrowings.insert(
+    let mut then_layer = FlowFacts::default();
+    Arc::make_mut(&mut then_layer.narrowings).insert(
         NarrowTarget::Local(b),
         smallvec::smallvec![narrowing.clone()],
     );
 
-    let mut else_layer = RefinementLayer::default();
-    else_layer.narrowings.insert(
+    let mut else_layer = FlowFacts::default();
+    Arc::make_mut(&mut else_layer.narrowings).insert(
         NarrowTarget::Local(b),
         smallvec::smallvec![narrowing.clone()],
     );
 
-    let merged = TypeRefinementMap::merge_layers(
+    let merged = InferenceFlow::merge_facts(
         db.db(),
         vlie_def::ClassViewKey::POOL,
         &then_layer,
@@ -249,15 +246,15 @@ fn merge_layers_drops_non_common_narrowings() {
     let b = make_binding_id();
     let ty = Type::new_primitive(db.db(), PrimitiveType::Int);
 
-    let mut then_layer = RefinementLayer::default();
-    then_layer.narrowings.insert(
+    let mut then_layer = FlowFacts::default();
+    Arc::make_mut(&mut then_layer.narrowings).insert(
         NarrowTarget::Local(b),
         smallvec::smallvec![Narrowing::IsType(ty)],
     );
 
-    let else_layer = RefinementLayer::default(); // no narrowings
+    let else_layer = FlowFacts::default(); // no narrowings
 
-    let merged = TypeRefinementMap::merge_layers(
+    let merged = InferenceFlow::merge_facts(
         db.db(),
         vlie_def::ClassViewKey::POOL,
         &then_layer,
@@ -280,10 +277,10 @@ fn merge_layers_keeps_only_proven_non_null_facts() {
     fn layer<'db>(
         target: &NarrowTarget<'db>,
         facts: SmallVec<[Narrowing<'db>; 2]>,
-    ) -> RefinementLayer<'db> {
-        RefinementLayer {
-            narrowings: std::iter::once((target.clone(), facts)).collect(),
-            ..RefinementLayer::default()
+    ) -> FlowFacts<'db> {
+        FlowFacts {
+            narrowings: Arc::new(std::iter::once((target.clone(), facts)).collect()),
+            ..FlowFacts::default()
         }
     }
     let assigned = layer(&target, smallvec::smallvec![Narrowing::IsType(int)]);
@@ -307,7 +304,7 @@ fn merge_layers_keeps_only_proven_non_null_facts() {
         (java_view, &assigned, &checked, &[][..]),
         (java_view, &assigned, &distinct, &[][..]),
     ] {
-        let merged = TypeRefinementMap::merge_layers(db, view, left, Some(right));
+        let merged = InferenceFlow::merge_facts(db, view, left, Some(right));
         assert_eq!(
             merged
                 .narrowings
@@ -465,23 +462,20 @@ fn type_excludes_null_checks_compound_types_and_bounds() {
 #[test]
 fn save_restore_top() {
     let db = db();
-    let mut map: TypeRefinementMap<'_> =
-        TypeRefinementMap::new(db.db(), vlie_def::ClassViewKey::POOL);
+    let mut map: InferenceFlow<'_> = InferenceFlow::new(db.db(), vlie_def::ClassViewKey::POOL);
     let b = make_binding_id();
-    map.save_top();
-    map.narrow_target(NarrowTarget::Local(b), Narrowing::NotNull);
+    map.defer_continuation();
+    map.narrow_target(&NarrowTarget::Local(b), Narrowing::NotNull);
     assert!(
-        map.layers
-            .last()
-            .unwrap()
+        map.graph
+            .current()
             .narrowings
             .contains_key(&NarrowTarget::Local(b))
     );
-    map.restore_saved();
+    map.follow_continuation();
     assert!(
-        !map.layers
-            .last()
-            .unwrap()
+        !map.graph
+            .current()
             .narrowings
             .contains_key(&NarrowTarget::Local(b))
     );
@@ -496,11 +490,11 @@ fn try_keeps_normal_body_facts_when_catch_diverges_or_finally_runs() {
     let writes_y: FxHashSet<_> = std::iter::once(y.clone()).collect();
 
     // 1. Body narrows x and completes; catch writes y and diverges; finally runs without writing x or y.
-    let mut map = TypeRefinementMap::new(db.db(), vlie_def::ClassViewKey::POOL);
-    map.narrow_target(y.clone(), Narrowing::NotNull);
-    map.begin_try();
-    map.narrow_target(x.clone(), Narrowing::NotNull);
-    map.finish_try_body(false, &empty);
+    let mut map = InferenceFlow::new(db.db(), vlie_def::ClassViewKey::POOL);
+    map.narrow_target(&y, Narrowing::NotNull);
+    map.begin_try(ExprId::from_raw(la_arena::RawIdx::from_u32(0)));
+    map.narrow_target(&x, Narrowing::NotNull);
+    map.finish_try_body(&empty);
     assert!(
         !map.has_narrowing(&x),
         "catch cannot assume body assertions"
@@ -510,7 +504,8 @@ fn try_keeps_normal_body_facts_when_catch_diverges_or_finally_runs() {
         "catch keeps entry facts not written in body"
     );
     map.clear_target(&y);
-    map.finish_try_catch(true, &writes_y);
+    map.end_normal_flow();
+    map.finish_try_catch(&writes_y);
     map.begin_try_finally();
     assert!(
         !map.has_narrowing(&x),
@@ -529,11 +524,11 @@ fn try_keeps_normal_body_facts_when_catch_diverges_or_finally_runs() {
         map.has_narrowing(&y),
         "normal continuation is not cleared by diverging catch's write"
     );
-    assert!(map.try_stack.is_empty());
+    assert!(map.graph.try_regions.is_empty());
 
     // 2. Finally writes x without re-narrowing: continuation drops x.
-    map.begin_try();
-    map.finish_try_body(false, &empty);
+    map.begin_try(ExprId::from_raw(la_arena::RawIdx::from_u32(0)));
+    map.finish_try_body(&empty);
     map.begin_try_finally();
     map.clear_target(&x);
     let writes_x: FxHashSet<_> = std::iter::once(x.clone()).collect();
@@ -542,29 +537,24 @@ fn try_keeps_normal_body_facts_when_catch_diverges_or_finally_runs() {
         !map.has_narrowing(&x),
         "finally write invalidates normal-exit x"
     );
-    assert!(map.try_stack.is_empty());
+    assert!(map.graph.try_regions.is_empty());
 
     // 3. Finally writes x and re-asserts NotNull: stale pre-finally IsType
     //    is dropped while finally's NotNull reaches the continuation.
     let int_ty = Type::new_primitive(db.db(), PrimitiveType::Int);
-    map.begin_try();
-    map.narrow_target(x.clone(), Narrowing::IsType(int_ty));
-    map.finish_try_body(false, &empty);
+    map.begin_try(ExprId::from_raw(la_arena::RawIdx::from_u32(0)));
+    map.narrow_target(&x, Narrowing::IsType(int_ty));
+    map.finish_try_body(&empty);
     map.begin_try_finally();
     map.clear_target(&x);
-    map.narrow_target(x.clone(), Narrowing::NotNull);
+    map.narrow_target(&x, Narrowing::NotNull);
     map.finish_try_finally(&writes_x);
     assert_eq!(
-        map.layers
-            .last()
-            .unwrap()
-            .narrowings
-            .get(&x)
-            .map(|v| v.as_slice()),
+        map.graph.current().narrowings.get(&x).map(|v| v.as_slice()),
         Some(&[Narrowing::NotNull][..]),
         "stale IsType from try body must be dropped when finally overwrites x"
     );
-    assert!(map.try_stack.is_empty());
+    assert!(map.graph.try_regions.is_empty());
 }
 
 #[test]
@@ -573,25 +563,27 @@ fn diverging_try_and_finally_preserve_unreachable_flag() {
     let empty = FxHashSet::default();
 
     // Diverging finally overrides a normally-completing try body.
-    let mut map = TypeRefinementMap::new(db.db(), vlie_def::ClassViewKey::POOL);
-    map.begin_try();
-    map.finish_try_body(false, &empty);
+    let mut map = InferenceFlow::new(db.db(), vlie_def::ClassViewKey::POOL);
+    map.begin_try(ExprId::from_raw(la_arena::RawIdx::from_u32(0)));
+    map.finish_try_body(&empty);
     map.begin_try_finally();
-    map.mark_unreachable();
+    map.end_normal_flow();
     map.finish_try_finally(&empty);
     assert!(
-        map.is_unreachable(),
+        !map.has_normal_flow(),
         "diverging finally must mark the continuation unreachable"
     );
 
     // Try and all catches diverging without finally marks continuation unreachable.
-    let mut map = TypeRefinementMap::new(db.db(), vlie_def::ClassViewKey::POOL);
-    map.begin_try();
-    map.finish_try_body(true, &empty);
-    map.finish_try_catch(true, &empty);
+    let mut map = InferenceFlow::new(db.db(), vlie_def::ClassViewKey::POOL);
+    map.begin_try(ExprId::from_raw(la_arena::RawIdx::from_u32(0)));
+    map.end_normal_flow();
+    map.finish_try_body(&empty);
+    map.end_normal_flow();
+    map.finish_try_catch(&empty);
     map.finish_try_without_finally();
     assert!(
-        map.is_unreachable(),
+        !map.has_normal_flow(),
         "try whose body and all catches diverge must be unreachable"
     );
 }
@@ -622,12 +614,12 @@ fn nullable_intersection_and_platform_capture_preserve_nullability() {
     let nullable_a = nominal("A", Nullability::Nullable);
     let nullable_b = nominal("B", Nullability::Nullable);
 
-    let mut map = TypeRefinementMap::new(db, view);
+    let mut map = InferenceFlow::new(db, view);
     let x = NarrowTarget::Local(make_binding_id());
-    map.narrow_target(x.clone(), Narrowing::IsType(nullable_b));
-    map.narrow_target(x.clone(), Narrowing::IsType(nullable_b));
+    map.narrow_target(&x, Narrowing::IsType(nullable_b));
+    map.narrow_target(&x, Narrowing::IsType(nullable_b));
     assert_eq!(
-        map.layers.last().unwrap().narrowings.get(&x).unwrap().len(),
+        map.graph.current().narrowings.get(&x).unwrap().len(),
         1,
         "identical narrowings must be deduplicated"
     );
@@ -667,7 +659,7 @@ fn binding_id<'db>(raw: u32) -> BindingId<'db> {
 #[test]
 fn variable_implications_branch_join_keeps_only_common_facts() {
     let db = db();
-    let mut map = TypeRefinementMap::new(db.db(), vlie_def::ClassViewKey::POOL);
+    let mut map = InferenceFlow::new(db.db(), vlie_def::ClassViewKey::POOL);
     let ok = binding_id(0);
     let x = NarrowTarget::Local(binding_id(1));
     let y = NarrowTarget::Local(binding_id(2));
@@ -680,7 +672,6 @@ fn variable_implications_branch_join_keeps_only_common_facts() {
             on_false: vec![(x.clone(), Narrowing::Null)],
             on_not_null: Vec::new(),
             on_null: Vec::new(),
-            alias_of: None,
         },
     );
     map.record_implications(
@@ -690,12 +681,11 @@ fn variable_implications_branch_join_keeps_only_common_facts() {
             on_false: Vec::new(),
             on_not_null: vec![(y.clone(), Narrowing::NotNull)],
             on_null: vec![(y.clone(), Narrowing::Null)],
-            alias_of: Some(y.clone()),
         },
     );
 
     // Branch 1 writes y (invalidating alias_var) and keeps ok untouched.
-    map.save_top();
+    map.defer_continuation();
     map.clear_target(&y);
     let branch_only = binding_id(4);
     map.record_implications(
@@ -705,7 +695,7 @@ fn variable_implications_branch_join_keeps_only_common_facts() {
             ..VariableImplications::default()
         },
     );
-    map.join_saved();
+    map.join_continuation();
 
     let kept = map
         .implications(ok)
@@ -725,7 +715,7 @@ fn variable_implications_branch_join_keeps_only_common_facts() {
 #[test]
 fn variable_implications_write_invalidation_direct_and_qualified() {
     let db = db();
-    let mut map = TypeRefinementMap::new(db.db(), vlie_def::ClassViewKey::POOL);
+    let mut map = InferenceFlow::new(db.db(), vlie_def::ClassViewKey::POOL);
     let holder = binding_id(0);
     let ok_deep = binding_id(1);
     let ok_sibling = binding_id(2);
@@ -796,7 +786,7 @@ fn variable_implications_write_invalidation_direct_and_qualified() {
 #[test]
 fn variable_implications_loop_entry_clears_written_targets_across_layers() {
     let db = db();
-    let mut map = TypeRefinementMap::new(db.db(), vlie_def::ClassViewKey::POOL);
+    let mut map = InferenceFlow::new(db.db(), vlie_def::ClassViewKey::POOL);
     let ok_written = binding_id(0);
     let ok_stable = binding_id(1);
     let x = NarrowTarget::Local(binding_id(2));
@@ -825,7 +815,7 @@ fn variable_implications_loop_entry_clears_written_targets_across_layers() {
     let empty_transparent: FxHashSet<vlie_hir::ExprId<'_>> = FxHashSet::default();
 
     map.clear_target(&x);
-    map.begin_loop(loop_id, None, 0);
+    map.begin_loop(loop_id, 0);
     assert!(
         map.implications(ok_written).is_none(),
         "implication referencing loop-mutated x must be cleared at loop entry"
@@ -873,7 +863,7 @@ fn variable_implications_loop_entry_clears_written_targets_across_layers() {
 #[test]
 fn variable_implications_try_catch_finally_invalidates_and_overlays() {
     let db = db();
-    let mut map = TypeRefinementMap::new(db.db(), vlie_def::ClassViewKey::POOL);
+    let mut map = InferenceFlow::new(db.db(), vlie_def::ClassViewKey::POOL);
     let ok_x = binding_id(0);
     let ok_y = binding_id(1);
     let ok_finally = binding_id(2);
@@ -900,9 +890,9 @@ fn variable_implications_try_catch_finally_invalidates_and_overlays() {
     );
 
     // Write x inside try body: catch and finally must drop ok_x while keeping ok_y.
-    map.begin_try();
+    map.begin_try(ExprId::from_raw(la_arena::RawIdx::from_u32(0)));
     map.clear_target(&x);
-    map.finish_try_body(false, &writes_x);
+    map.finish_try_body(&writes_x);
     assert!(
         map.implications(ok_x).is_none(),
         "catch must drop implication invalidated by try body write"
@@ -911,7 +901,8 @@ fn variable_implications_try_catch_finally_invalidates_and_overlays() {
         map.implications(ok_y).is_some(),
         "catch keeps implication not written in try body"
     );
-    map.finish_try_catch(true, &empty);
+    map.end_normal_flow();
+    map.finish_try_catch(&empty);
 
     // Finally writes y and records a new implication ok_finally for z.
     map.begin_try_finally();
@@ -936,5 +927,136 @@ fn variable_implications_try_catch_finally_invalidates_and_overlays() {
         .implications(ok_finally)
         .expect("implication recorded in finally must overlay onto continuation");
     assert_eq!(kept_finally.on_true, vec![(z, Narrowing::NotNull)]);
-    assert!(map.try_stack.is_empty());
+    assert!(map.graph.try_regions.is_empty());
+}
+
+#[test]
+fn alias_value_survives_representative_write_and_join() {
+    let db = db();
+    let mut map = InferenceFlow::new(db.db(), vlie_def::ClassViewKey::POOL);
+    let source = NarrowTarget::Local(binding_id(0));
+    let first = NarrowTarget::Local(binding_id(1));
+    let second = NarrowTarget::Local(binding_id(2));
+    let condition = binding_id(3);
+    map.alias(&first, &source);
+    map.alias(&second, &first);
+    map.narrow_target(&second, Narrowing::NotNull);
+    map.record_implications(
+        condition,
+        VariableImplications {
+            on_true: vec![(source.clone(), Narrowing::NotNull)],
+            ..VariableImplications::default()
+        },
+    );
+    assert_eq!(map.representative(&second), source);
+    assert!(map.has_narrowing(&source));
+    map.defer_continuation();
+    map.clear_target(&source);
+    assert_eq!(map.representative(&second), first);
+    assert!(!map.has_narrowing(&source));
+    assert!(map.has_narrowing(&first));
+    assert_eq!(
+        map.implications(condition).unwrap().on_true,
+        vec![(first.clone(), Narrowing::NotNull)]
+    );
+    map.join_continuation();
+    assert_eq!(map.representative(&second), first);
+    assert!(map.has_narrowing(&first));
+    assert!(!map.has_narrowing(&source));
+    assert_eq!(
+        map.implications(condition).unwrap().on_true,
+        vec![(first.clone(), Narrowing::NotNull)]
+    );
+    map.clear_target(&second);
+    assert!(!map.has_narrowing(&second));
+    assert!(map.has_narrowing(&first));
+}
+
+#[test]
+fn receiver_copy_preserves_its_property_value_after_source_write() {
+    let db = db();
+    let mut map = InferenceFlow::new(db.db(), vlie_def::ClassViewKey::POOL);
+    let source = NarrowTarget::Local(binding_id(0));
+    let receiver = NarrowTarget::Local(binding_id(1));
+    let copied_property = NarrowTarget::Local(binding_id(2));
+    let source_property =
+        NarrowTarget::qualified(source.clone(), [smol_str::SmolStr::new("value")]);
+    let receiver_property =
+        NarrowTarget::qualified(receiver.clone(), [smol_str::SmolStr::new("value")]);
+    map.alias(&receiver, &source);
+    map.alias(&copied_property, &receiver_property);
+    map.narrow_target(&copied_property, Narrowing::NotNull);
+    assert_eq!(map.representative(&copied_property), source_property);
+    map.clear_target(&source);
+    assert_eq!(map.representative(&copied_property), receiver_property);
+    assert!(map.has_narrowing(&receiver_property));
+    assert!(!map.has_narrowing(&source_property));
+    map.clear_target(&receiver);
+    assert_eq!(map.representative(&copied_property), copied_property);
+    assert!(map.has_narrowing(&copied_property));
+    assert!(!map.has_narrowing(&receiver_property));
+}
+
+#[test]
+fn receiver_alias_uses_the_same_property_key_as_this() {
+    let db = db();
+    let mut map = InferenceFlow::new(db.db(), vlie_def::ClassViewKey::POOL);
+    let owner = vlie_salsa::TypeId::new(
+        db.db(),
+        DeclOrigin::Error,
+        FqName::from_segments("", &["Receiver"]),
+    );
+    let receiver = vlie_hir::PropertyReceiver::Dispatch(owner);
+    let this = NarrowTarget::Receiver(receiver);
+    let copy = NarrowTarget::Local(binding_id(0));
+    let property = NarrowTarget::Property {
+        receiver,
+        name: "value".into(),
+    };
+    let copy_property = NarrowTarget::qualified(copy.clone(), ["value".into()]);
+    map.alias(&copy, &this);
+    map.narrow_target(&copy_property, Narrowing::NotNull);
+    assert_eq!(map.representative(&copy_property), property);
+    assert!(map.has_narrowing(&property));
+    map.clear_target(&property);
+    assert!(!map.has_narrowing(&copy_property));
+}
+
+#[test]
+fn branch_copies_of_different_sources_do_not_become_aliases() {
+    let db = db();
+    let mut map = InferenceFlow::new(db.db(), vlie_def::ClassViewKey::POOL);
+    let left = NarrowTarget::Local(binding_id(0));
+    let right = NarrowTarget::Local(binding_id(1));
+    let first = NarrowTarget::Local(binding_id(2));
+    let second = NarrowTarget::Local(binding_id(3));
+    map.defer_continuation();
+    map.alias(&first, &left);
+    map.alias(&second, &left);
+    let then = map.freeze_point();
+    map.follow_continuation();
+    map.alias(&first, &right);
+    map.alias(&second, &right);
+    let other = map.freeze_point();
+    let joined = map.join_nodes(then, other);
+    map.follow_point(joined);
+    map.narrow_target(&first, Narrowing::NotNull);
+    assert!(!map.has_narrowing(&second));
+    assert_ne!(map.representative(&first), map.representative(&second));
+}
+
+#[test]
+fn safe_call_facts_follow_surviving_names_at_join() {
+    let db = db();
+    let mut map = InferenceFlow::new(db.db(), vlie_def::ClassViewKey::POOL);
+    let source = NarrowTarget::Local(binding_id(0));
+    let copy = NarrowTarget::Local(binding_id(1));
+    let call = ExprId::from_raw(la_arena::RawIdx::from_u32(0));
+    map.defer_continuation();
+    map.alias(&copy, &source);
+    map.narrow_target(&copy, Narrowing::NotNull);
+    map.join_safe_call(call);
+    let facts = map.non_null_result(call);
+    assert!(facts.contains(&(source, Narrowing::NotNull)));
+    assert!(facts.contains(&(copy, Narrowing::NotNull)));
 }

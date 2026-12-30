@@ -8,7 +8,9 @@
 //! too. The declaring body records those facts by class, and each member's
 //! body starts from them.
 
-use vlie_hir::{ExprId, FunctionLoc, InnerClass, NarrowRoot, NarrowTarget};
+use vlie_hir::{
+    ExprId, FunctionLoc, InnerClass, NarrowRoot, NarrowTarget, Narrowing, ParameterlessLambda,
+};
 use vlie_types::{InferTy, Type};
 
 use crate::context::InferenceContext;
@@ -18,23 +20,119 @@ use super::drive::Step;
 /// Record the facts that hold where the body declares `class`, and what `it`
 /// names there.
 pub(super) fn record<'db>(ctx: &mut InferenceContext<'db>, class: InnerClass) {
-    super::implicit_it::record_at_class(ctx, class);
-    let facts: Vec<_> = ctx
-        .refinements
-        .facts()
-        .filter(|(target, _)| {
-            let Some(local) = target.root_local() else {
-                return true;
-            };
-            // A reassignable receiver cannot preserve a fact about one of
-            // its properties, even if its own type stays the same.
-            matches!(target, NarrowTarget::Local(_))
-                || !super::resolve::closure_reassigns(ctx, local)
-        })
-        .collect();
-    if !facts.is_empty() {
+    ctx.refinements
+        .record_point(vlie_hir::flow::FlowPoint::Class(class));
+    let visible_it = super::implicit_it::record_at_class(ctx, class);
+    let mut facts = ctx.refinements.facts().collect();
+    let mut aliases = ctx.refinements.value_aliases().into_vec();
+    project_it(&mut facts, &mut aliases, visible_it);
+    facts.retain(|(target, _)| {
+        let Some(local) = target.root_local() else {
+            return true;
+        };
+        // A reassignable receiver cannot preserve a fact about one of
+        // its properties, even if its own type stays the same.
+        matches!(target, NarrowTarget::Local(_)) || !super::resolve::closure_reassigns(ctx, local)
+    });
+    if aliases.is_empty() {
+        ctx.class_aliases.remove(&class);
+    } else {
+        ctx.class_aliases.insert(class, aliases.into_boxed_slice());
+    }
+    if facts.is_empty() {
+        ctx.class_facts.remove(&class);
+    } else {
         ctx.class_facts.insert(class, facts.into_boxed_slice());
     }
+    // The creation's environment is recorded before its constructor runs.
+    // Its in-place initializer then supplies a normal-continuation transfer.
+    if ctx.stage == crate::InferenceStage::Types {
+        return;
+    }
+    if let Some(flow) = ctx.captured_mutable_locals.initializer_flow(class) {
+        let owner = ctx.func;
+        let project = |target: &NarrowTarget<'db>| {
+            target.map_root(|root| match root {
+                NarrowRoot::Captured {
+                    owner: captured,
+                    binding,
+                } if *captured == owner => Some(NarrowRoot::Local(*binding)),
+                kept => Some(kept.clone()),
+            })
+        };
+        for target in &flow.cleared {
+            if let Some(target) = project(target) {
+                ctx.refinements.clear_target(&target);
+            }
+        }
+        for (place, representative) in &flow.aliases {
+            if let (Some(place), Some(representative)) = (project(place), project(representative)) {
+                ctx.refinements.alias(&place, &representative);
+            }
+        }
+        for (target, fact) in &flow.facts {
+            if let Some(target) = project(target) {
+                ctx.refinements.narrow_target(&target, fact.clone());
+            }
+        }
+    }
+}
+
+/// Project a lambda's implicit parameter onto the `it` visible inside the
+/// new class. Its expression indices belong to the declaring body, so the
+/// visible parameter becomes `Enclosing`. An outer, shadowed parameter
+/// has no name in the member body; its surviving copies still hold one
+/// value and can keep the facts under their oldest copy.
+fn project_it<'db>(
+    facts: &mut Vec<(NarrowTarget<'db>, Narrowing<'db>)>,
+    aliases: &mut Vec<(NarrowTarget<'db>, NarrowTarget<'db>)>,
+    visible: Option<ParameterlessLambda<'db>>,
+) {
+    let parameter = |target: &NarrowTarget<'db>| match target {
+        NarrowTarget::ImplicitIt(it) => Some(*it),
+        NarrowTarget::Qualified { root, .. } => match root.as_ref() {
+            NarrowRoot::ImplicitIt(it) => Some(*it),
+            _ => None,
+        },
+        _ => None,
+    };
+    let mut hidden: Vec<(NarrowTarget<'db>, NarrowTarget<'db>)> = Vec::new();
+    let mut ordered: Vec<_> = aliases.iter().collect();
+    ordered.sort_by_key(|(_, representative)| representative.path_len());
+    for (copy, representative) in ordered {
+        if parameter(representative).is_some_and(|it| Some(it) != visible)
+            && parameter(copy).is_none()
+            && !hidden.iter().any(|(old, _)| representative.is_within(old))
+        {
+            hidden.push((representative.clone(), copy.clone()));
+        }
+    }
+    let map = |target: &NarrowTarget<'db>| match parameter(target) {
+        None => Some(target.clone()),
+        Some(it) if Some(it) == visible => {
+            target.map_root(|_| Some(NarrowRoot::ImplicitIt(ParameterlessLambda::Enclosing)))
+        }
+        Some(_) => hidden
+            .iter()
+            .filter(|(old, _)| target.is_within(old))
+            .max_by_key(|(old, _)| old.path_len())
+            .and_then(|(old, new)| target.replace_prefix(old, new.clone())),
+    };
+    facts.retain_mut(|(target, _)| {
+        let Some(mapped) = map(target) else {
+            return false;
+        };
+        *target = mapped;
+        true
+    });
+    aliases.retain_mut(|(place, representative)| {
+        let (Some(new_place), Some(new_representative)) = (map(place), map(representative)) else {
+            return false;
+        };
+        *place = new_place;
+        *representative = new_representative;
+        place != representative
+    });
 }
 
 /// Start the body under inference from the facts recorded for the classes
@@ -60,27 +158,37 @@ pub(super) fn assume<'db>(ctx: &mut InferenceContext<'db>) {
             ctx.enclosing_it = params.read;
             ctx.enclosing_it_calls = params.calls.clone();
         }
-        facts.push((site.owner, declaring.class_facts(site.class).to_vec()));
+        let visible = (inner == ctx.func).then_some(ParameterlessLambda::Enclosing);
+        let mut class_facts = declaring.class_facts(site.class).to_vec();
+        let mut aliases = declaring.class_aliases(site.class).to_vec();
+        project_it(&mut class_facts, &mut aliases, visible);
+        facts.push((site.owner, class_facts, aliases));
         inner = site.owner;
     }
-    for (owner, facts) in facts.into_iter().rev() {
-        for (target, fact) in facts {
-            // A property read through a place is about the same place here.
-            let target = target.map_root(|root| match root {
+    for (owner, facts, aliases) in facts.into_iter().rev() {
+        let captured = |target: &NarrowTarget<'db>| {
+            target.map_root(|root| match root {
                 NarrowRoot::Local(binding) => Some(NarrowRoot::Captured {
                     owner,
                     binding: *binding,
                 }),
-                // `enclosing_it` is narrowed already.
-                NarrowRoot::ImplicitIt(_) => None,
                 kept => Some(kept.clone()),
-            });
-            let Some(target) = target else {
-                continue;
-            };
-            ctx.refinements.narrow_target(target, fact);
+            })
+        };
+        for (place, representative) in aliases {
+            if let (Some(place), Some(representative)) =
+                (captured(&place), captured(&representative))
+            {
+                ctx.refinements.alias(&place, &representative);
+            }
+        }
+        for (target, fact) in facts {
+            if let Some(target) = captured(&target) {
+                ctx.refinements.narrow_target(&target, fact);
+            }
         }
     }
+    ctx.remember_initializer_entry();
 }
 
 /// The type the local `binding` of `owner` has before any smart cast.
@@ -159,3 +267,6 @@ pub(super) fn schedule_statements<'db>(
         stack.push(Step::DeclareClass(class));
     }
 }
+
+#[cfg(test)]
+mod tests;

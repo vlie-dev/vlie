@@ -17,7 +17,6 @@ use vlie_salsa::Db;
 
 use crate::Cfg;
 use crate::flow::expr_range;
-use crate::flow_body::JavaInputs;
 
 /// A use of a local by a method of a class its body declares.
 pub(crate) struct CapturedUse<'db> {
@@ -172,8 +171,9 @@ pub fn not_effectively_final_locals<'db>(
     if bwsm.body.body_expr.is_none() {
         return Arc::default();
     }
-    let infer = inference(db, func);
-    let graph = JavaInputs::gather(db, func, sf, &bwsm, &infer).graph(&bwsm.body);
+    let Some(graph) = crate::body_flow_graph(db, func) else {
+        return Arc::default();
+    };
     let uses = inner_class_uses(db, func, &bwsm);
     Arc::new(Reassigned::new(&graph, &uses).anywhere)
 }

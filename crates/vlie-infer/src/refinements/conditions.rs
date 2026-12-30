@@ -6,10 +6,10 @@
 use rustc_hash::FxHashSet;
 use vlie_common::Language;
 use vlie_hir::{BinaryOp, Expr, ExprId, UnaryOp};
-use vlie_types::Type;
+use vlie_types::{Nullability, Type, TypeKind};
 
 use crate::context::{InferenceContext, resolve_type_ref_impl};
-use crate::walk::{Equality, resolve_narrow_target};
+use crate::walk::{Equality, resolve_fact_target};
 
 use super::{
     NarrowTarget, Narrowing, NarrowingVec, bool_literal, collect_assigned_targets, common_facts,
@@ -58,7 +58,7 @@ impl<'db> ConditionFacts<'db> {
         let saturating = matches!(op, BinaryOp::Or | BinaryOp::BitOr);
         let is_kotlin = ctx.fim().language != Language::Java;
         if is_kotlin {
-            if expr_never_completes(ctx, rhs) {
+            if ctx.refinements.right_ends_normal_flow(lhs, rhs) {
                 // The right operand cannot reach the continuation. Only the
                 // short-circuit path remains, including its pre-write facts.
                 self.outcome(!saturating).clear();
@@ -98,6 +98,10 @@ enum Step<'db> {
         rhs: ExprId<'db>,
     },
     Negate,
+    ElvisBoolean {
+        lhs: ExprId<'db>,
+        fallback: bool,
+    },
     CompareBool {
         subject: ExprId<'db>,
         equal: bool,
@@ -145,6 +149,16 @@ pub(crate) fn extract_narrowings<'db>(
                     pending.push(Step::Negate);
                     pending.push(Step::Visit(*expr));
                 }
+                Expr::Elvis { expr, fallback }
+                    if ctx.fim().language != Language::Java
+                        && let Some(fallback) = bool_literal(*fallback, &body.exprs) =>
+                {
+                    pending.push(Step::ElvisBoolean {
+                        lhs: *expr,
+                        fallback,
+                    });
+                    pending.push(Step::Visit(*expr));
+                }
                 Expr::BinaryOp {
                     lhs,
                     rhs,
@@ -172,6 +186,16 @@ pub(crate) fn extract_narrowings<'db>(
                     facts.negate();
                 }
             }
+            Step::ElvisBoolean { lhs, fallback } => {
+                if let Some(facts) = results.last_mut()
+                    && !is_non_null_bool(ctx, lhs)
+                {
+                    // A value different from the literal fallback must have
+                    // come from the non-null left operand.
+                    facts.outcome(fallback).clear();
+                    facts.outcome(!fallback).extend(non_null_facts(ctx, lhs));
+                }
+            }
             Step::CompareBool {
                 subject,
                 equal,
@@ -195,7 +219,7 @@ pub(crate) fn extract_narrowings<'db>(
                     facts.positive = proved.positive;
                     facts.negative = proved.negative;
                     if let Some(target) =
-                        resolve_narrow_target(ctx, place_read(&ctx.bwsm.body, subject))
+                        resolve_fact_target(ctx, place_read(&ctx.bwsm.body, subject))
                         && !facts.writes.iter().any(|w| target.is_within(w))
                         && let Some(case) = crate::when_case::case_in_progress(ctx, literal)
                     {
@@ -209,34 +233,6 @@ pub(crate) fn extract_narrowings<'db>(
     }
     let facts = results.pop().unwrap_or_default();
     (facts.positive, facts.negative)
-}
-
-/// Whether evaluation has no normal exit, including logical expressions
-/// whose result type remains Boolean even when their evaluation diverges.
-pub(crate) fn expr_never_completes<'db>(ctx: &InferenceContext<'db>, mut id: ExprId<'db>) -> bool {
-    loop {
-        if crate::walk::is_never(ctx, &ctx.expr_ty(id)) {
-            return true;
-        }
-        id = match &ctx.bwsm.body.exprs[id] {
-            Expr::UnaryOp {
-                expr,
-                op: UnaryOp::Not,
-            } => *expr,
-            Expr::BinaryOp {
-                lhs,
-                rhs,
-                op: op @ (BinaryOp::And | BinaryOp::Or),
-            } => {
-                if bool_literal(*lhs, &ctx.bwsm.body.exprs) == Some(*op == BinaryOp::And) {
-                    *rhs
-                } else {
-                    *lhs
-                }
-            }
-            _ => return false,
-        };
-    }
 }
 
 fn boolean_comparison<'db>(
@@ -269,17 +265,10 @@ pub(crate) fn null_comparison_subject<'db>(
     if is_null_expr(rhs, exprs) {
         return Some(lhs);
     }
-    let is_null = |operand| {
-        ctx.fim().language != Language::Java
-            && ctx
-                .table
-                .peek_resolved(&ctx.expr_ty(operand), ctx.db)
-                .is_some_and(|ty| ty.is_nullable_nothing(ctx.db))
-    };
-    if is_null(lhs) {
+    if is_null_value(ctx, lhs) {
         Some(rhs)
     } else {
-        is_null(rhs).then_some(lhs)
+        is_null_value(ctx, rhs).then_some(lhs)
     }
 }
 
@@ -353,8 +342,6 @@ fn compares_as_non_null<'db>(
     operand: ExprId<'db>,
     ty: Type<'db>,
 ) -> bool {
-    use vlie_types::Nullability;
-
     let version = vlie_salsa::resolve_target_versions(ctx.db, ctx.file).kotlin;
     if version < vlie_common::KotlinVersion::V2_5 {
         return ty.nullability(ctx.db) != Nullability::Nullable;
@@ -372,6 +359,52 @@ fn compares_as_non_null<'db>(
         .is_some(),
         Nullability::Nullable => false,
     }
+}
+
+/// A literal or a Kotlin value whose attributed type proves it is null.
+/// The null component of a smart-cast intersection carries that proof even
+/// when the intersection retains the original member scope.
+pub(crate) fn is_null_value<'db>(ctx: &InferenceContext<'db>, operand: ExprId<'db>) -> bool {
+    if is_null_expr(operand, &ctx.bwsm.body.exprs) {
+        return true;
+    }
+    if ctx.fim().language == Language::Java {
+        return false;
+    }
+    let read = place_read(&ctx.bwsm.body, operand);
+    if ctx
+        .in_progress
+        .pending_local_smartcasts
+        .get(&read)
+        .is_some_and(|local| {
+            ctx.local_read_unstable(local.owner, local.binding, &local.read, |lambda| {
+                ctx.in_place_closures.contains(&lambda)
+            })
+        })
+    {
+        return false;
+    }
+    let Some(ty) = ctx.table.peek_resolved(&ctx.expr_ty(operand), ctx.db) else {
+        return false;
+    };
+    is_null_only_type(ctx.db, ty)
+}
+
+/// The null component of a nullable intersection is still a null-only type.
+pub(crate) fn is_null_only_type<'db>(db: &'db dyn vlie_salsa::Db, ty: Type<'db>) -> bool {
+    if ty.nullability(db) != Nullability::Nullable {
+        return false;
+    }
+    let mut pending = vec![ty];
+    while let Some(ty) = pending.pop() {
+        if ty.is_nullable_nothing(db) {
+            return true;
+        }
+        if let TypeKind::Intersection(parts) = ty.kind(db) {
+            pending.extend(parts.iter().copied());
+        }
+    }
+    false
 }
 
 fn atomic_facts<'db>(
@@ -407,24 +440,7 @@ fn atomic_facts<'db>(
             // JLS 15.20.2 narrows only the pattern variable in Java.
             if ctx.fim().language != Language::Java {
                 facts.outcome(!negated).extend(type_facts(ctx, *expr, ty));
-                if let Some(target) = resolve_narrow_target(ctx, place_read(body, *expr)) {
-                    if let NarrowTarget::Local(local) = target {
-                        let mut visited = FxHashSet::default();
-                        let mut cur = local;
-                        while visited.insert(cur)
-                            && let Some(imp) = ctx.refinements.implications(cur)
-                            && let Some(aliased) = &imp.alias_of
-                        {
-                            facts
-                                .outcome(*negated)
-                                .push((aliased.clone(), Narrowing::IsNotType(ty)));
-                            if let NarrowTarget::Local(next) = aliased {
-                                cur = *next;
-                            } else {
-                                break;
-                            }
-                        }
-                    }
+                if let Some(target) = resolve_fact_target(ctx, place_read(body, *expr)) {
                     facts
                         .outcome(*negated)
                         .push((target, Narrowing::IsNotType(ty)));
@@ -439,10 +455,8 @@ fn atomic_facts<'db>(
             let equal = matches!(op, BinaryOp::Eq | BinaryOp::RefEq);
             if let Some(subject) = null_comparison_subject(ctx, *lhs, *rhs) {
                 facts.outcome(!equal).extend(non_null_facts(ctx, subject));
-                if let Some(target) = resolve_narrow_target(ctx, subject) {
-                    if let NarrowTarget::Local(local) = target
-                        && let Some(imp) = ctx.refinements.implications(local)
-                    {
+                if let Some(target) = resolve_fact_target(ctx, subject) {
+                    if let Some(imp) = ctx.refinements.implications_for(&target) {
                         facts.outcome(equal).extend(imp.on_null.iter().cloned());
                     }
                     facts.outcome(equal).push((target, Narrowing::Null));
@@ -474,7 +488,7 @@ fn atomic_facts<'db>(
                 // is not the value of the other.
                 if ctx.fim().language != Language::Java {
                     for (operand, value) in [(*lhs, *rhs), (*rhs, *lhs)] {
-                        if let Some(target) = resolve_narrow_target(ctx, place_read(body, operand))
+                        if let Some(target) = resolve_fact_target(ctx, place_read(body, operand))
                             && !facts.writes.iter().any(|w| target.is_within(w))
                             && let Some(case) = crate::when_case::case_in_progress(ctx, value)
                         {
@@ -499,8 +513,8 @@ fn atomic_facts<'db>(
             }
         }
         Expr::LocalRef(_) | Expr::Path(_) if ctx.fim().language != Language::Java => {
-            if let Some(NarrowTarget::Local(binding)) = resolve_narrow_target(ctx, id)
-                && let Some(imp) = ctx.refinements.implications(binding)
+            if let Some(target) = resolve_fact_target(ctx, id)
+                && let Some(imp) = ctx.refinements.implications_for(&target)
             {
                 facts.positive.extend(imp.on_true.iter().cloned());
                 facts.negative.extend(imp.on_false.iter().cloned());

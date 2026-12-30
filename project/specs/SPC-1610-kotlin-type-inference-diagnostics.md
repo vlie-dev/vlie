@@ -304,7 +304,10 @@ conflicting constraints (`K10004`), or a declared upper-bound violation
   variables supplies no information by itself. A proper, nontrivial
   upper bound on the enclosing variable informs a nested argument
   through a direct lower or equality relation, before fixation rewrites
-  the bounds. A postponed builder-inference variable that solves to a
+  the bounds. A common type supported by an independent call-site lower
+  or equality bound also transfers evidence when incorporation
+  constrains several nested type variables. Default fixations supply no
+  such evidence. A postponed builder-inference variable that solves to a
   non-`Error` type does not fire, and neither does a call with an
   argument of unknown type, which fits every overload and so can't tell
   which one the call means. A value whose function type names an
@@ -485,6 +488,7 @@ coverage (`REQ-9433`).
 | `K10003` | `anonymous-object-inference-basic`                                | near-miss | Anonymous object arguments can inform builder type parameters.                                                                                                                                                                                                                       |
 | `K10003` | `anonymous-object-inference-recovery`                             | recovery  | The builder call is checked and the subsequent incompatible initializer still reports.                                                                                                                                                                                               |
 | `K10003` | `binary-unconstrained`                                            | binary    | A compiled Kotlin generic member with no argument or expected type leaves its variable unconstrained.                                                                                                                                                                                |
+| `K10003` | `joint-compound-vararg-evidence`                                  | fires     | A common type that does not constrain the nested generic arguments leaves both uninferred.                                                                                                                                                                                           |
 | `K10003` | `argument-informs-variable`                                       | near-miss | The argument to an identity function supplies its type.                                                                                                                                                                                                                              |
 | `K10003` | `builder-inference-body-driven-002`                               | near-miss | Builder Inference Body Driven 002.                                                                                                                                                                                                                                                   |
 | `K10003` | `builder-inference-body-driven`                                   | near-miss | Builder Inference Body Driven.                                                                                                                                                                                                                                                       |

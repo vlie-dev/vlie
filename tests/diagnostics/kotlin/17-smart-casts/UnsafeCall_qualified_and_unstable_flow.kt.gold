@@ -1,0 +1,133 @@
+## Source
+//! verdict: kotlinc 2.5.0 reject h=0cef2d003af22985 UNSAFE_CALL@42:8 ARGUMENT_TYPE_MISMATCH@56:20 SMARTCAST_IMPOSSIBLE@63:39 SMARTCAST_IMPOSSIBLE@69:39 UNSAFE_CALL@78:14 UNSAFE_CALL@92:60 SMARTCAST_IMPOSSIBLE@100:13 UNRESOLVED_REFERENCE@101:15 UNRESOLVED_REFERENCE@102:27 UNRESOLVED_REFERENCE@103:40 INITIALIZER_TYPE_MISMATCH@112:28
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+import kotlin.properties.Delegates
+
+class A(val b: Int? = 1, val e: C? = C())
+class C(val d: Int? = 2)
+
+fun safeChild(a: A?) {
+    require(a?.b != null)
+    a.b.inc()
+}
+
+fun safeGrandchild(a: A?) {
+    require(a?.e?.d != null)
+    val k: C = a.e
+    val k2: Int = a.e.d
+    println(k2)
+}
+
+fun safeChildCondition(a: A?) {
+    val t = a?.b != null
+    require(t)
+    a.b.inc()
+}
+
+fun assertedChild(a: A?) {
+    require(a!!.b != null)
+    a.b.inc()
+}
+
+fun assertedGrandchild(a: A?) {
+    require(a!!.e!!.d != null)
+    val k: C = a.e
+    val k2: Int = a.e.d
+    println(k2)
+}
+
+fun assertedDifferentChild(a: A?) {
+    require(a!!.b != null)
+    a.e.d //~ K12004 asserted-other-property
+}
+
+fun localClass() {
+    data class Stat(val link: String? = null)
+    var stat = Stat()
+    if (stat.link != null) takeString(stat.link)
+}
+
+fun localClassWrite() {
+    data class Stat(val link: String? = null)
+    var stat = Stat()
+    if (stat.link != null) {
+        stat = Stat()
+        takeString(stat.link) //~ K11003 local-class-receiver-write
+    }
+}
+
+fun localMutable() {
+    data class Stat(var link: String?)
+    val stat = Stat(null)
+    if (stat.link != null) takeString(stat.link) //~ K17001 local-class-property
+}
+
+fun localGetter(text: String?) {
+    class Stat(val stored: String?) { val link: String? get() = stored }
+    val stat = Stat(text)
+    if (stat.link != null) takeString(stat.link) //~ K17002 local-class-getter
+}
+
+fun takeString(link: String) {}
+
+class Distinct(val x: String?) {
+    fun subjectless(other: Distinct) {
+        when {
+            x == null && other.x == null -> "1"
+            x.length > 0 -> "2" //~ K12004 distinct-property-receivers
+        }
+    }
+}
+
+fun stableWhen(s: String?): Int {
+    if (s == null) return 0
+    return when (s) { "abc" -> s; else -> "xyz" }.length
+}
+
+var shared: String? = null
+
+fun unstableWhen(): Int {
+    if (shared == null) return 0
+    return when (shared) { "abc" -> shared; else -> "xyz" }.length //~ K12004 unstable-when-result
+}
+
+class Bar { fun bar() {} }
+class Foo(var x: Any) {
+    init {
+        if (x is Bar) {
+            val y = x
+            x.bar() //~ K17001 unstable-copy
+            y.bar() //~ K06004 unstable-copy-unresolved
+            if (y == x) y.bar() //~ K06004 unstable-copy-unresolved
+            if (x !is Bar && y != x) y.bar() //~ K06004 unstable-copy-unresolved
+        }
+    }
+}
+
+fun delegatedImplication(foo: Any) {
+    var test by Delegates.observable(true) { _, _, _ -> }
+    test = foo is String
+    if (test) {
+        val text: String = foo //~ K08001 delegated-boolean-result
+    }
+    val plain = foo is String
+    if (plain) {
+        val text: String = foo
+    }
+}
+
+## Diagnostics
+  (count: 11)
+K12004    KUnsafeCall                          Only safe (?.) or non-null asserted (!!) calls are allowed on a receiver of nullable type 'C?'. Use '?.', assert non-null with '!!', or guard with a null check.  42:5..42:8    "a.e"
+K11003    KInapplicableCandidate               None of the candidates for 'takeString' is applicable to the given arguments. Adjust the argument types, or call a matching overload.  56:9..56:30   "takeString(stat.link)"
+K17001    KMutablePropertySmartcastImpossible  Smart cast to 'String' is impossible because 'link' is a mutable 'var' that could change. Copy it to a local 'val' first, then use that.  63:39..63:48  "stat.link"
+K17002    KCustomGetterSmartcastImpossible     Smart cast to 'String' is impossible because 'link' is a property with a custom getter. Copy it to a local 'val' first, then use that.  69:39..69:48  "stat.link"
+K12004    KUnsafeCall                          Only safe (?.) or non-null asserted (!!) calls are allowed on a receiver of nullable type 'String?'. Use '?.', assert non-null with '!!', or guard with a null check.  78:13..78:14  "x"
+K12004    KUnsafeCall                          Only safe (?.) or non-null asserted (!!) calls are allowed on a receiver of nullable type 'String?'. Use '?.', assert non-null with '!!', or guard with a null check.  92:12..92:60  "when (shared) { "abc" -> shared; else -> "xyz" }"
+K17001    KMutablePropertySmartcastImpossible  Smart cast to 'Bar' is impossible because 'x' is a mutable 'var' that could change. Copy it to a local 'val' first, then use that.  100:13..100:14  "x"
+K06004    KUnresolvedReference                 Unresolved reference 'bar'. No callable, member, or name with this identifier is visible here. Check the spelling, add an import, or define it.  101:13..101:20  "y.bar()"
+K06004    KUnresolvedReference                 Unresolved reference 'bar'. No callable, member, or name with this identifier is visible here. Check the spelling, add an import, or define it.  102:25..102:32  "y.bar()"
+K06004    KUnresolvedReference                 Unresolved reference 'bar'. No callable, member, or name with this identifier is visible here. Check the spelling, add an import, or define it.  103:38..103:45  "y.bar()"
+K08001    KTypeMismatch                        Initializer type mismatch: expected 'String', actual 'Any'. Convert the value, or change the declared type.  112:28..112:31  "foo"

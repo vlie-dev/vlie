@@ -62,6 +62,9 @@ revised: 2026-12-29
   tests/diagnostics/kotlin/18-operators-and-conventions/TypeMismatch_initializer_type.kt,
   tests/diagnostics/kotlin/18-operators-and-conventions/TypeMismatch_increment_result_smart_cast.kt,
   tests/diagnostics/kotlin/17-smart-casts/BareGenericAliasCastsKeepTypeArguments.kt,
+  tests/diagnostics/kotlin/17-smart-casts/TypeMismatch_cast_exception_flow.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_elvis_boolean_and_safe_call_boundaries.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_qualified_and_unstable_flow.kt,
   tests/diagnostics/kotlin/10-type-inference/PclaCommittedCallsReject.kt]
 
 When a Kotlin initializer's resolved type is not assignable to the

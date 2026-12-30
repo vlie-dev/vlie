@@ -128,6 +128,20 @@ impl<'db> NarrowTarget<'db> {
         if iter.peek().is_none() {
             return base;
         }
+        // An implicit receiver's first property is the same place as a
+        // written `this.name` or an unqualified reference to `name`.
+        let base = match base {
+            NarrowTarget::Receiver(receiver) => {
+                let Some(name) = iter.next() else {
+                    return base;
+                };
+                NarrowTarget::Property { receiver, name }
+            }
+            base => base,
+        };
+        if iter.peek().is_none() {
+            return base;
+        }
         match base {
             NarrowTarget::Qualified { root, segments } => {
                 let mut combined = segments.into_vec();
@@ -218,7 +232,50 @@ impl<'db> NarrowTarget<'db> {
     /// Whether this place is `other` or is read through it, so that a write
     /// to `other` changes it.
     pub fn is_within(&self, other: &NarrowTarget<'db>) -> bool {
-        self.root_matches(other) && self.segments().starts_with(other.segments())
+        self.suffix_after(other).is_some()
+    }
+
+    /// The number of property reads from a local or implicit receiver.
+    pub fn path_len(&self) -> usize {
+        self.segments().len() + usize::from(self.property_root().is_some())
+    }
+
+    /// Read the same trailing properties on a replacement of `prefix`.
+    /// A property on `this` includes its name when the prefix is the
+    /// receiver, even though its canonical root is a `Property`.
+    pub fn replace_prefix(&self, prefix: &Self, replacement: Self) -> Option<Self> {
+        let (first, rest) = self.suffix_after(prefix)?;
+        Some(Self::qualified(
+            replacement,
+            first.into_iter().chain(rest).cloned(),
+        ))
+    }
+
+    fn property_root(&self) -> Option<(PropertyReceiver<'db>, &smol_str::SmolStr)> {
+        match self {
+            NarrowTarget::Property { receiver, name } => Some((*receiver, name)),
+            NarrowTarget::Qualified { root, .. } => match root.as_ref() {
+                NarrowRoot::Property { receiver, name } => Some((*receiver, name)),
+                _ => None,
+            },
+            _ => None,
+        }
+    }
+
+    fn suffix_after<'a>(
+        &'a self,
+        prefix: &Self,
+    ) -> Option<(Option<&'a smol_str::SmolStr>, &'a [smol_str::SmolStr])> {
+        if let NarrowTarget::Receiver(receiver) = prefix
+            && let Some((owner, name)) = self.property_root()
+            && *receiver == owner
+        {
+            return Some((Some(name), self.segments()));
+        }
+        if !self.root_matches(prefix) {
+            return None;
+        }
+        Some((None, self.segments().strip_prefix(prefix.segments())?))
     }
 
     /// The local binding this place starts at, if its root is
@@ -243,10 +300,10 @@ impl<'db> NarrowTarget<'db> {
         match self {
             NarrowTarget::Qualified { root, segments } => {
                 let mapped = map(root)?;
-                Some(NarrowTarget::Qualified {
-                    root: Box::new(mapped),
-                    segments: segments.clone(),
-                })
+                Some(Self::qualified(
+                    Self::from_root(mapped),
+                    segments.iter().cloned(),
+                ))
             }
             non_qualified => {
                 let root = match non_qualified {
@@ -300,3 +357,6 @@ fn root_equals_target<'db>(root: &NarrowRoot<'db>, target: &NarrowTarget<'db>) -
 
 /// The facts that hold at one point of a body.
 pub type Facts<'db> = Box<[(NarrowTarget<'db>, Narrowing<'db>)]>;
+
+/// Directed copies of a value, in the order they were established.
+pub type ValueAliases<'db> = Box<[(NarrowTarget<'db>, NarrowTarget<'db>)]>;

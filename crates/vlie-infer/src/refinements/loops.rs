@@ -5,13 +5,13 @@
 
 use rustc_hash::FxHashSet;
 use smallvec::SmallVec;
-use vlie_hir::{ExprId, LabelId, LoopJump, NonLocalLoopJump, SparseMap};
+use vlie_hir::{ExprId, LoopJump, NonLocalLoopJump, SparseMap};
 
-use super::{NarrowTarget, RefinementLayer, TypeRefinementMap};
+use super::{FlowNodeId, InferenceFlow, NarrowTarget};
 
 struct LoopExit<'db> {
     source: ExprId<'db>,
-    layer: RefinementLayer<'db>,
+    layer: FlowNodeId,
     /// A jump out of a try body or catch must pass through its finally.
     try_depth: usize,
     through_finally: bool,
@@ -21,28 +21,22 @@ struct LoopExit<'db> {
 }
 
 /// Active loop and its pending exits, including jumps from inline arguments.
-pub(super) struct LoopState<'db> {
+pub(super) struct PendingLoopEdges<'db> {
     id: ExprId<'db>,
-    label: Option<LabelId>,
     lambda_depth: usize,
-    entry: RefinementLayer<'db>,
+    entry: FlowNodeId,
     breaks: Vec<LoopExit<'db>>,
     continues: Vec<LoopExit<'db>>,
 }
 
-impl<'db> TypeRefinementMap<'db> {
+impl<'db> InferenceFlow<'db> {
     /// Save a Kotlin loop's cleared entry for recovery and collect its exits.
-    pub(crate) fn begin_loop(
-        &mut self,
-        id: ExprId<'db>,
-        label: Option<LabelId>,
-        lambda_depth: usize,
-    ) {
-        self.loop_frames.push(LoopState {
+    pub(crate) fn begin_loop(&mut self, id: ExprId<'db>, lambda_depth: usize) {
+        let entry = self.freeze_point();
+        self.graph.loop_regions.push(PendingLoopEdges {
             id,
-            label,
             lambda_depth,
-            entry: self.snapshot_top(),
+            entry,
             breaks: Vec::new(),
             continues: Vec::new(),
         });
@@ -50,19 +44,20 @@ impl<'db> TypeRefinementMap<'db> {
 
     /// Whether the walk has an active Kotlin loop, possibly outside a lambda.
     pub(crate) fn has_active_loop(&self) -> bool {
-        !self.loop_frames.is_empty()
+        !self.graph.loop_regions.is_empty()
     }
 
     /// The target of a jump and the number of enclosing callable frames it
     /// shares with the jump. A labeled jump selects the matching HIR label.
-    pub(crate) fn loop_target(&self, label: Option<LabelId>) -> Option<(usize, usize)> {
-        self.loop_frames
+    pub(crate) fn loop_target(&self, jump: ExprId<'db>) -> Option<(usize, usize)> {
+        let owner = self.jump_owner(jump)?;
+        self.graph
+            .loop_regions
             .iter()
             .enumerate()
             .rev()
-            .find_map(|(index, frame)| {
-                (label.is_none() || frame.label == label).then_some((index, frame.lambda_depth))
-            })
+            .find(|(_, frame)| frame.id == owner)
+            .map(|(index, frame)| (index, frame.lambda_depth))
     }
 
     /// Capture a reachable jump. Non-local jumps are checked against the
@@ -74,12 +69,12 @@ impl<'db> TypeRefinementMap<'db> {
         crossed: SmallVec<[ExprId<'db>; 2]>,
         jump: LoopJump,
     ) {
-        let layer = self.snapshot_top();
-        if layer.unreachable {
+        let layer = self.freeze_point();
+        if !self.graph.reaches(layer) {
             return;
         }
         let try_depth = self.try_depth();
-        let Some(frame) = self.loop_frames.get_mut(target) else {
+        let Some(frame) = self.graph.loop_regions.get_mut(target) else {
             return;
         };
         let exit = LoopExit {
@@ -102,41 +97,50 @@ impl<'db> TypeRefinementMap<'db> {
         id: ExprId<'db>,
         transparent: &FxHashSet<ExprId<'db>>,
     ) {
-        let mut joined = self.snapshot_top();
-        if let Some(frame) = self.loop_frames.last_mut() {
+        let mut joined = self.freeze_point();
+        if let Some(frame) = self.graph.loop_regions.last_mut() {
             debug_assert_eq!(frame.id, id);
-            for exit in frame.continues.drain(..) {
+            for exit in std::mem::take(&mut frame.continues) {
                 if exit
                     .crossed
                     .iter()
                     .all(|lambda| transparent.contains(lambda))
                 {
-                    remember_jump(&mut self.nonlocal_loop_jumps, &exit, id, LoopJump::Continue);
-                    joined = Self::merge_layers(self.db, self.view, &joined, Some(&exit.layer));
+                    remember_jump(
+                        &mut self.graph.nonlocal_loop_jumps,
+                        &exit,
+                        id,
+                        LoopJump::Continue,
+                    );
+                    joined = self.join_nodes(joined, exit.layer);
                 }
             }
         }
-        self.replace_top(joined);
+        self.follow_point(joined);
     }
 
     /// Kotlin's smart-cast data-flow loop rule joins all reachable exits.
     /// The lowered conditional break supplies the zero-iteration path for
     /// while/for, whereas a do-while tests only after its body or a continue.
     pub(crate) fn finish_loop(&mut self, id: ExprId<'db>, transparent: &FxHashSet<ExprId<'db>>) {
-        let Some(frame) = self.loop_frames.pop() else {
+        let Some(frame) = self.graph.loop_regions.pop() else {
             return;
         };
         debug_assert_eq!(frame.id, id);
-        let mut joined = frame.entry;
-        joined.unreachable = true;
+        let mut joined = self.graph.dead_from(frame.entry);
         for exit in frame.breaks {
             if exit
                 .crossed
                 .iter()
                 .all(|lambda| transparent.contains(lambda))
             {
-                remember_jump(&mut self.nonlocal_loop_jumps, &exit, id, LoopJump::Break);
-                joined = Self::merge_layers(self.db, self.view, &joined, Some(&exit.layer));
+                remember_jump(
+                    &mut self.graph.nonlocal_loop_jumps,
+                    &exit,
+                    id,
+                    LoopJump::Break,
+                );
+                joined = self.join_nodes(joined, exit.layer);
             }
         }
         for exit in frame.continues {
@@ -145,10 +149,15 @@ impl<'db> TypeRefinementMap<'db> {
                 .iter()
                 .all(|lambda| transparent.contains(lambda))
             {
-                remember_jump(&mut self.nonlocal_loop_jumps, &exit, id, LoopJump::Continue);
+                remember_jump(
+                    &mut self.graph.nonlocal_loop_jumps,
+                    &exit,
+                    id,
+                    LoopJump::Continue,
+                );
             }
         }
-        self.replace_top(joined);
+        self.follow_point(joined);
     }
 
     /// Produce the resolved non-local exit facts for CFG construction.
@@ -156,7 +165,8 @@ impl<'db> TypeRefinementMap<'db> {
         self,
     ) -> SparseMap<ExprId<'db>, Box<[NonLocalLoopJump<'db>]>> {
         SparseMap::from_entries(
-            self.nonlocal_loop_jumps
+            self.graph
+                .nonlocal_loop_jumps
                 .into_iter()
                 .map(|(lambda, jumps)| (lambda, jumps.into_boxed_slice()))
                 .collect(),
@@ -167,7 +177,7 @@ impl<'db> TypeRefinementMap<'db> {
     /// inside the finally itself do not run it again.
     pub(super) fn begin_loop_finally(&mut self) {
         let depth = self.try_depth();
-        for frame in &mut self.loop_frames {
+        for frame in &mut self.graph.loop_regions {
             for exit in frame.breaks.iter_mut().chain(&mut frame.continues) {
                 if exit.try_depth == depth {
                     exit.through_finally = true;
@@ -181,9 +191,10 @@ impl<'db> TypeRefinementMap<'db> {
     pub(super) fn finish_loop_try(
         &mut self,
         depth: usize,
-        finally: Option<(&RefinementLayer<'db>, &FxHashSet<NarrowTarget<'db>>)>,
+        finally: Option<(FlowNodeId, &FxHashSet<NarrowTarget<'db>>)>,
     ) {
-        for frame in &mut self.loop_frames {
+        let mut regions = std::mem::take(&mut self.graph.loop_regions);
+        for frame in &mut regions {
             for exits in [&mut frame.breaks, &mut frame.continues] {
                 exits.retain_mut(|exit| {
                     if exit.try_depth != depth {
@@ -195,16 +206,16 @@ impl<'db> TypeRefinementMap<'db> {
                     }
                     exit.through_finally = false;
                     if let Some((layer, writes)) = finally {
-                        if layer.unreachable {
+                        if !self.graph.reaches(layer) {
                             return false;
                         }
-                        exit.layer.clear_targets(writes);
-                        exit.layer.overlay(layer);
+                        exit.layer = self.graph.finally_exit(self.db, exit.layer, layer, writes);
                     }
                     true
                 });
             }
         }
+        self.graph.loop_regions = regions;
     }
 }
 

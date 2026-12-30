@@ -102,6 +102,98 @@ pub(crate) fn resolve_narrow_target<'db>(
     })
 }
 
+/// The local storage at the root of a value read, including a qualified
+/// property read off that local.
+pub(super) fn root_binding<'db>(
+    ctx: &InferenceContext<'db>,
+    place: &NarrowTarget<'db>,
+) -> Option<(vlie_hir::FunctionLoc<'db>, vlie_hir::BindingId<'db>)> {
+    match place {
+        NarrowTarget::Local(binding) => Some((ctx.func, *binding)),
+        NarrowTarget::Captured { owner, binding } => Some((*owner, *binding)),
+        NarrowTarget::Qualified { root, .. } => match root.as_ref() {
+            vlie_hir::NarrowRoot::Local(binding) => Some((ctx.func, *binding)),
+            vlie_hir::NarrowRoot::Captured { owner, binding } => Some((*owner, *binding)),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+/// The `by` delegate of a local runs a new getter when it is read and a
+/// setter when it is assigned, so neither operation establishes identity.
+pub(super) fn delegated_local<'db>(
+    ctx: &InferenceContext<'db>,
+    owner: vlie_hir::FunctionLoc<'db>,
+    binding: vlie_hir::BindingId<'db>,
+) -> bool {
+    let delegated = |body: &vlie_hir::Body<'db>| {
+        body.local_declarations.get(binding).is_some_and(|&stmt| {
+            matches!(
+                body.stmts[stmt],
+                vlie_hir::Stmt::Let {
+                    delegate: Some(_),
+                    ..
+                }
+            )
+        })
+    };
+    if owner == ctx.func {
+        delegated(&ctx.bwsm.body)
+    } else {
+        delegated(&vlie_hir::function_body(ctx.db, owner).body)
+    }
+}
+
+/// Whether the place read at this expression can have its identity changed
+/// by a closure. Unlike a read's type demand, identity requires every
+/// capturing write to be excluded.
+pub(super) fn identity_unstable<'db>(
+    ctx: &InferenceContext<'db>,
+    expr: ExprId<'db>,
+    place: &NarrowTarget<'db>,
+) -> bool {
+    let Some((owner, binding)) = root_binding(ctx, place) else {
+        return false;
+    };
+    let read = crate::refinements::LocalRead {
+        body: ctx.func,
+        expr,
+        scope: ctx.bwsm.scopes.scope_of(expr),
+        at: ctx.expr_diagnostic_range(expr).start(),
+        narrowed: None,
+    };
+    ctx.local_read_unstable(owner, binding, &read, |lambda| {
+        ctx.in_place_closures.contains(&lambda)
+    })
+}
+
+/// An unstable copy cannot establish a guard about its own value or about
+/// another place reached through the copy's receiver path.
+pub(super) fn unstable_alias<'db>(
+    ctx: &InferenceContext<'db>,
+    expr: ExprId<'db>,
+    target: &NarrowTarget<'db>,
+) -> bool {
+    let root = match target {
+        NarrowTarget::Qualified { root, .. } => NarrowTarget::from_root((**root).clone()),
+        other => other.clone(),
+    };
+    ctx.refinements.is_alias(&root) && identity_unstable(ctx, expr, &root)
+}
+
+/// The value that a guard, assertion or contract can establish facts about.
+/// A captured copy whose identity is unstable cannot establish a fact about
+/// its representative or its own value. A non-alias still records candidate
+/// type facts for the ordinary typed stability check at reads.
+pub(crate) fn resolve_fact_target<'db>(
+    ctx: &InferenceContext<'db>,
+    expr: ExprId<'db>,
+) -> Option<NarrowTarget<'db>> {
+    let target = resolve_narrow_target(ctx, expr)?;
+    (!unstable_alias(ctx, expr, &target)).then(|| ctx.refinements.representative(&target))
+}
+
 /// The implicit receiver around `expr` that supplies the property of `owner` a
 /// bare name reads through a receiver. The property may be one the receiver
 /// inherits. The innermost such receiver of an extension or a function literal
@@ -296,51 +388,73 @@ pub(super) fn receiver_chain_stability<'db>(
                     None => return ChainStability::Untrackable,
                 }
             }
-            _ => match resolve_narrow_target(ctx, node) {
-                Some(NarrowTarget::Local(local)) => {
-                    if super::resolve::closure_reassigns(ctx, local) {
-                        return ChainStability::Untrackable;
-                    }
-                }
-                Some(NarrowTarget::ImplicitIt(_)) => {}
-                Some(NarrowTarget::Captured { owner, binding }) => {
-                    if vlie_hir::function_body(ctx.db, owner).body.bindings[binding].is_mutable {
-                        return ChainStability::Untrackable;
-                    }
-                }
-                Some(NarrowTarget::Property { name, .. }) => {
-                    let member = match ctx.in_progress.path_resolutions.get(node) {
-                        Some(
-                            ResolvedName::Member {
-                                owner,
-                                member_index,
-                            }
-                            | ResolvedName::Extension {
-                                receiver: owner,
-                                member_index,
-                            },
-                        ) => Some((*owner, *member_index)),
-                        _ => None,
-                    };
-                    let Some((owner, member_index)) = member else {
-                        return ChainStability::Untrackable;
-                    };
-                    let implicit = super::resolve::implicit_receiver_for_owner(ctx, owner);
-                    match super::resolve::member_property_stability(
-                        ctx,
-                        owner,
-                        member_index,
-                        implicit,
-                    ) {
-                        Some(Ok(())) => {}
-                        Some(Err(kind)) => {
-                            first_err.get_or_insert((kind, name));
+            _ => {
+                match resolve_narrow_target(ctx, node) {
+                    Some(place @ (NarrowTarget::Local(_) | NarrowTarget::Captured { .. })) => {
+                        if let Some((owner, binding)) = root_binding(ctx, &place)
+                            && delegated_local(ctx, owner, binding)
+                        {
+                            let name = vlie_hir::function_body(ctx.db, owner).body.bindings
+                                [binding]
+                                .name
+                                .clone();
+                            first_err.get_or_insert((
+                                vlie_common::DiagnosticKind::KDelegatedPropertySmartcastImpossible,
+                                name,
+                            ));
                         }
-                        None => return ChainStability::Untrackable,
+                        let representative = ctx.refinements.representative(&place);
+                        for target in [&place, &representative] {
+                            if identity_unstable(ctx, node, target)
+                                && let Some((owner, binding)) = root_binding(ctx, target)
+                            {
+                                let name = if owner == ctx.func {
+                                    ctx.bwsm.body.bindings[binding].name.clone()
+                                } else {
+                                    vlie_hir::function_body(ctx.db, owner).body.bindings[binding]
+                                        .name
+                                        .clone()
+                                };
+                                first_err.get_or_insert((vlie_common::DiagnosticKind::KCapturedVariableSmartcastImpossible, name));
+                                break;
+                            }
+                        }
                     }
+                    Some(NarrowTarget::ImplicitIt(_) | NarrowTarget::Receiver(_)) => {}
+                    Some(NarrowTarget::Property { name, .. }) => {
+                        let member = match ctx.in_progress.path_resolutions.get(node) {
+                            Some(
+                                ResolvedName::Member {
+                                    owner,
+                                    member_index,
+                                }
+                                | ResolvedName::Extension {
+                                    receiver: owner,
+                                    member_index,
+                                },
+                            ) => Some((*owner, *member_index)),
+                            _ => None,
+                        };
+                        let Some((owner, member_index)) = member else {
+                            return ChainStability::Untrackable;
+                        };
+                        let implicit = super::resolve::implicit_receiver_for_owner(ctx, owner);
+                        match super::resolve::member_property_stability(
+                            ctx,
+                            owner,
+                            member_index,
+                            implicit,
+                        ) {
+                            Some(Ok(())) => {}
+                            Some(Err(kind)) => {
+                                first_err.get_or_insert((kind, name));
+                            }
+                            None => return ChainStability::Untrackable,
+                        }
+                    }
+                    _ => return ChainStability::Untrackable,
                 }
-                _ => return ChainStability::Untrackable,
-            },
+            }
         }
     }
     if let Some((kind, property_name)) = first_err {
@@ -386,9 +500,12 @@ pub(super) fn is_stable_sink<'db>(ctx: &InferenceContext<'db>, expr: ExprId<'db>
         );
     }
     match resolve_narrow_target(ctx, read) {
-        Some(
-            NarrowTarget::Local(_) | NarrowTarget::Captured { .. } | NarrowTarget::ImplicitIt(_),
-        ) => true,
+        Some(place @ (NarrowTarget::Local(_) | NarrowTarget::Captured { .. })) => {
+            root_binding(ctx, &place).is_some_and(|(owner, binding)| {
+                super::resolve::local_property_instability(ctx, owner, binding, read).is_none()
+            })
+        }
+        Some(NarrowTarget::ImplicitIt(_) | NarrowTarget::Receiver(_)) => true,
         Some(NarrowTarget::Property { .. }) => match ctx.in_progress.path_resolutions.get(read) {
             Some(
                 ResolvedName::Member {

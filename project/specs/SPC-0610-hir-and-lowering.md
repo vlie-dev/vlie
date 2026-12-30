@@ -51,12 +51,12 @@ states:
 
 ## Status
 
-| Aspect                                                                                                                                                                                 | State           | Owning crates / modules                                                                      |
-| -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------- | -------------------------------------------------------------------------------------------- |
-| Overall                                                                                                                                                                                | **Implemented** | `crates/vlie-hir`                                                                            |
-| Shared arena HIR, `BodySourceMap`, `BodyScopes`, `InferenceResult`                                                                                                                     | Implemented     | `crates/vlie-hir/src/{lib,expr,stmt,pat,binding,def_id,scopes,source_map,inference,walk}.rs` |
-| Java lowering (statements, expressions, patterns, JLS 6.3.1–6.3.3 scopes, switch, TWR, inner/local/anonymous classes, fields, enum constants, default constructors, annotation bodies) | Implemented     | `crates/vlie-hir/src/lower/lower_java/`, `crates/vlie-hir/src/local_anon_lookup.rs`          |
-| Kotlin lowering (expressions, statements, destructuring, `when`, `by` delegates, class initialization bodies)                                                                          | Implemented     | `crates/vlie-hir/src/lower/lower_kotlin/`, `crates/vlie-hir/src/lower/class_init.rs`         |
+| Aspect                                                                                                                                                                                 | State           | Owning crates / modules                                                                           |
+| -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------- | ------------------------------------------------------------------------------------------------- |
+| Overall                                                                                                                                                                                | **Implemented** | `crates/vlie-hir`                                                                                 |
+| Shared arena HIR, `BodySourceMap`, `BodyScopes`, `InferenceResult`                                                                                                                     | Implemented     | `crates/vlie-hir/src/{lib,expr,stmt,pat,binding,def_id,scopes,source_map,inference,walk,flow}.rs` |
+| Java lowering (statements, expressions, patterns, JLS 6.3.1–6.3.3 scopes, switch, TWR, inner/local/anonymous classes, fields, enum constants, default constructors, annotation bodies) | Implemented     | `crates/vlie-hir/src/lower/lower_java/`, `crates/vlie-hir/src/local_anon_lookup.rs`               |
+| Kotlin lowering (expressions, statements, destructuring, `when`, `by` delegates, class initialization bodies)                                                                          | Implemented     | `crates/vlie-hir/src/lower/lower_kotlin/`, `crates/vlie-hir/src/lower/class_init.rs`              |
 
 ## Scope
 
@@ -103,29 +103,77 @@ by `crates/vlie-testsuite/tests/layers.rs`.
 
 ## Behaviour
 
+### Structural flow
+
+`vlie_hir::flow::flow_skeleton` is a cached query over `flow_plan`,
+which extracts control structure from the lowered body without type
+payloads. A type-only edit can reuse the skeleton. Its owned graph
+identifies body entry, normal completion and return, expression and
+statement entries and exits, class declarations, boolean outcomes, null
+branches, match tests and unmatched selectors, abrupt jumps, callable
+entries and returns, and optional default arguments. A lambda argument's
+creation exits before evaluation of subsequent arguments. Its
+`InvokeLambda` point follows evaluation of the receiver and all
+arguments, with potential entry into the callable body and continuation
+from its return point. `lambda_call` identifies the owning call, and
+`call_lambdas` gives the candidate invocations of each call in
+structural evaluation order. The typed stage determines whether these
+invocation edges run. Edges distinguish ordinary evaluation from lexical
+continuation after an abrupt jump. Exceptional edges lead to catch
+dispatch or leave the body. A match arm exposes its entry and the
+entries of its pattern alternatives (`FlowArm::entry`,
+`PatternTest::entry`). Java switch dispatch selects a label group, then
+evaluates its label operands and the guard; only the guard can fail
+after selecting that group. Kotlin match alternatives run in source
+order. A Boolean alternative uses its distinct outcome points
+(`PatternTest::boolean_test`). The typed stage can mark a match miss
+edge dead, and the diagnostic stage uses the attributed edges to connect
+basic blocks. A misplaced Kotlin `else` retains a rejection edge to its
+following arm for recovery. A shared `finally` region has entry and
+resume points keyed by its pending continuation, and `successor_context`
+follows only the matching resume. A jump inside a `finally` abandons the
+continuation it overrides. Each Java `yield` transfer targets its owning
+switch expression, so nested switches retain separate completion routes.
+Kotlin capture analysis reads this structural graph to associate closure
+declarations with assignments that may execute after them, including
+lexical continuations of abrupt jumps and potential exceptional exits to
+catch and finally regions. The graph has no inferred types and retains
+no syntax handles. Its `JumpTargets` relation identifies the owner of
+each break and continue and is read by completion, inference, and the
+diagnostic CFG builder. For recovery from an illegal Java break or
+continue across a switch expression, the relation preserves its
+enclosing target as javac's attribution does. Syntax analysis issues the
+illegal jump diagnostic, and later flow analysis uses the recovery
+target. The cached control instructions expose region structure through
+`control`, `children`, and `controls`. Java completion reads these
+instructions and applies its own reachability policy to loop tests,
+switch arms and cleanup regions. Synthetic bodies compute the same graph
+from their own HIR.
+
 ### Crate layout
 
-| Module                            | Responsibility                                                                                                                                                                                                                                                                                                                                     |
-| --------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `lib.rs`                          | `Body`, `BodyWithSourceMap`, `ExprSet`, `SafeSelector`, `AnonymousClassInfo`, `LocalClassInfo`, `InnerBodies`, Salsa queries (`function_body`, `body_sites`, `decl_name_ranges`), `set_memo_capacity`, and crate re-exports.                                                                                                                       |
-| `function_loc.rs`                 | Salsa-interned `FunctionLoc` body address and owner/inner-step helpers (`Annotated`, `BodyOwner`, `InnerClass`, `InnerMember`, `InnerStep`).                                                                                                                                                                                                       |
-| `validate.rs`                     | `validate_body` structural arena-bounds and `SafeSelector` validator (`REQ-2601`, `REQ-2603`).                                                                                                                                                                                                                                                     |
-| `bodies.rs`                       | Body enumerators: `file_functions`, `file_field_initializers`, `file_annotation_bodies`, `annotation_sites`, `declared_bodies`, `class_init_property_values`, and `inner_class_bodies`.                                                                                                                                                            |
-| `call_labels.rs`                  | `Body::unannotated` and `Body::call_argument_labels` for Kotlin implicit lambda return labels.                                                                                                                                                                                                                                                     |
-| `contracts.rs`                    | Source Kotlin `contract { ... }` block extraction (`function_contract`, `file_contracts`).                                                                                                                                                                                                                                                         |
-| `expr.rs`                         | `Expr`, `ForEachOp`, `BinaryOp`, `UnaryOp`, `Literal`, `LiteralKind`, `Path`, `ClassRefTarget`, `FunctionSignature`, `MISSING_NAME`.                                                                                                                                                                                                               |
-| `stmt.rs`, `pat.rs`, `binding.rs` | `Stmt`, `Pat`, `Binding`, `Label`, `MatchArm`, `CatchClause`, `AnnotationRef`.                                                                                                                                                                                                                                                                     |
-| `def_id.rs`                       | `DefId`, `DefKind`, `MemberId`.                                                                                                                                                                                                                                                                                                                    |
-| `scopes.rs`, `scope_index.rs`     | `BodyScopes`, `ScopeData`, `ScopeIdx`, `ScopeKind`, `ImplicitReceiver`, `ImplicitReceiverKind`, `PatternIntroduction`, `IntroductionRule` (re-exported by `vlie-resolve::scopes`), and `ScopeIndex`.                                                                                                                                               |
-| `source_map.rs`, `sites.rs`       | `CstPtr` (`O(depth)` range lookup returning `None` when outside root bounds), `BodySourceMap`, `BodySites`, `JavaSites`, `KotlinSites`, `ResourceClose`.                                                                                                                                                                                           |
-| `inference.rs`                    | `InferenceResult`, `InferenceExtras`, `ExprTypeMap`, `TypeRefSource`, `TypeName`.                                                                                                                                                                                                                                                                  |
-| `narrowing.rs`                    | `NarrowTarget`, `NarrowRoot`, `PropertyReceiver`, `Narrowing`, `Facts`.                                                                                                                                                                                                                                                                            |
-| `sparse.rs`                       | `SparseKey`, `SparseMap`, `SparseSet`.                                                                                                                                                                                                                                                                                                             |
-| `walk.rs`                         | Non-recursive worklist traversal primitives (`HirNode`, `WalkStep`, `each_child`, `each_pat_expr`, `walk_body`), including pattern-embedded expressions (`Pat::Literal`) and qualified creation outer expressions.                                                                                                                                 |
-| `java_body_class_signature.rs`    | `java_body_class_signatures`, `BodyClassSignatureType`, `BodyClassSignaturePlace` for Java local and anonymous class signature type lookup.                                                                                                                                                                                                        |
-| `local_anon_lookup.rs`            | Canonical `TypeId` minting (`anonymous_class_type_id`, `local_class_type_id`, `body_class_type_id`) and member/signature/type-parameter lookup for body-local and anonymous classes.                                                                                                                                                               |
-| `lower/`                          | `entry.rs` (`lower_function_body`), `ctx.rs` (`LoweringCtx`), `inner.rs` (members of anonymous and local classes), `class_init.rs` (`class_init_parts`), `util.rs`, `lower_java/` (`mod`, `driver/`, `expr`, `field_init`, `introduction`, `kind`, `stmt/`, `switch`), and `lower_kotlin/` (`mod`, `driver/`, `expr/`, `kind`, `members`, `stmt`). |
-| `counters.rs`                     | Lowering and scope telemetry counters (`SCOPE_PROBES`, `SCOPE_STEPS`, `BODIES_LOWERED`, `CLASS_INIT_BODIES_LOWERED`, `EXPRS_LOWERED`).                                                                                                                                                                                                             |
+| Module                                     | Responsibility                                                                                                                                                                                                                                                                                                                                     |
+| ------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `lib.rs`                                   | `Body`, `BodyWithSourceMap`, `ExprSet`, `SafeSelector`, `AnonymousClassInfo`, `LocalClassInfo`, `InnerBodies`, Salsa queries (`function_body`, `body_sites`, `decl_name_ranges`), `set_memo_capacity`, and crate re-exports.                                                                                                                       |
+| `function_loc.rs`                          | Salsa-interned `FunctionLoc` body address and owner/inner-step helpers (`Annotated`, `BodyOwner`, `InnerClass`, `InnerMember`, `InnerStep`).                                                                                                                                                                                                       |
+| `validate.rs`                              | `validate_body` structural arena-bounds and `SafeSelector` validator (`REQ-2601`, `REQ-2603`).                                                                                                                                                                                                                                                     |
+| `bodies.rs`                                | Body enumerators: `file_functions`, `file_field_initializers`, `file_annotation_bodies`, `annotation_sites`, `declared_bodies`, `class_init_property_values`, and `inner_class_bodies`.                                                                                                                                                            |
+| `call_labels.rs`                           | `Body::unannotated` and `Body::call_argument_labels` for Kotlin implicit lambda return labels.                                                                                                                                                                                                                                                     |
+| `contracts.rs`                             | Source Kotlin `contract { ... }` block extraction (`function_contract`, `file_contracts`).                                                                                                                                                                                                                                                         |
+| `expr.rs`                                  | `Expr`, `ForEachOp`, `BinaryOp`, `UnaryOp`, `Literal`, `LiteralKind`, `Path`, `ClassRefTarget`, `FunctionSignature`, `MISSING_NAME`.                                                                                                                                                                                                               |
+| `stmt.rs`, `pat.rs`, `binding.rs`          | `Stmt`, `Pat`, `Binding`, `Label`, `MatchArm`, `CatchClause`, `AnnotationRef`.                                                                                                                                                                                                                                                                     |
+| `def_id.rs`                                | `DefId`, `DefKind`, `MemberId`.                                                                                                                                                                                                                                                                                                                    |
+| `scopes.rs`, `scope_index.rs`              | `BodyScopes`, `ScopeData`, `ScopeIdx`, `ScopeKind`, `ImplicitReceiver`, `ImplicitReceiverKind`, `PatternIntroduction`, `IntroductionRule` (re-exported by `vlie-resolve::scopes`), and `ScopeIndex`.                                                                                                                                               |
+| `source_map.rs`, `sites.rs`                | `CstPtr` (`O(depth)` range lookup returning `None` when outside root bounds), `BodySourceMap`, `BodySites`, `JavaSites`, `KotlinSites`, `ResourceClose`.                                                                                                                                                                                           |
+| `inference.rs`, `inference/flow.rs`        | `InferenceResult`, `InferenceExtras`, `ExprTypeMap`, `TypeRefSource`, `TypeName`.                                                                                                                                                                                                                                                                  |
+| `narrowing.rs`                             | `NarrowTarget`, `NarrowRoot`, `PropertyReceiver`, `Narrowing`, `Facts`.                                                                                                                                                                                                                                                                            |
+| `sparse.rs`                                | `SparseKey`, `SparseMap`, `SparseSet`.                                                                                                                                                                                                                                                                                                             |
+| `flow.rs`, `flow/plan.rs`, `flow/build.rs` | Structural control-flow points and edges (`FlowSkeleton`, `FlowPoint`, `FlowEdgeKind`), control-region instructions (`FlowControl`, `FlowArm`, `PatternTest`), continuation routes (`FlowTransfer`, `FlowContext`, `finally_clauses`), the `JumpTargets` relation, `WhenCoverage`, and the cached `flow_plan` and `flow_skeleton` queries.         |
+| `walk.rs`                                  | Non-recursive worklist traversal primitives (`HirNode`, `WalkStep`, `each_child`, `each_pat_expr`, `walk_body`), including pattern-embedded expressions (`Pat::Literal`) and qualified creation outer expressions.                                                                                                                                 |
+| `java_body_class_signature.rs`             | `java_body_class_signatures`, `BodyClassSignatureType`, `BodyClassSignaturePlace` for Java local and anonymous class signature type lookup.                                                                                                                                                                                                        |
+| `local_anon_lookup.rs`                     | Canonical `TypeId` minting (`anonymous_class_type_id`, `local_class_type_id`, `body_class_type_id`) and member/signature/type-parameter lookup for body-local and anonymous classes.                                                                                                                                                               |
+| `lower/`                                   | `entry.rs` (`lower_function_body`), `ctx.rs` (`LoweringCtx`), `inner.rs` (members of anonymous and local classes), `class_init.rs` (`class_init_parts`), `util.rs`, `lower_java/` (`mod`, `driver/`, `expr`, `field_init`, `introduction`, `kind`, `stmt/`, `switch`), and `lower_kotlin/` (`mod`, `driver/`, `expr/`, `kind`, `members`, `stmt`). |
+| `counters.rs`                              | Lowering and scope telemetry counters (`SCOPE_PROBES`, `SCOPE_STEPS`, `BODIES_LOWERED`, `CLASS_INIT_BODIES_LOWERED`, `EXPRS_LOWERED`).                                                                                                                                                                                                             |
 
 Java local and anonymous class signatures read from the body CST use
 `vlie-def`'s source nullability normalization after extraction, so their
@@ -134,8 +182,8 @@ declaration and type-use annotations resolve in the owning file
 
 ### Salsa queries and `FunctionLoc` addressing
 
-`vlie-hir` exposes three Salsa tracked queries
-(`crates/vlie-hir/src/lib.rs`):
+The principal body and declaration queries in
+`crates/vlie-hir/src/lib.rs` and `crates/vlie-hir/src/flow.rs` are:
 
 ```rust
 #[salsa::tracked(lru = 128, returns(clone), unsafe(non_salsa_values))]
@@ -146,6 +194,12 @@ pub fn body_sites<'db>(db: &'db dyn Db, func: FunctionLoc<'db>) -> Arc<BodySites
 
 #[salsa::tracked(lru = 128, returns(clone))]
 pub fn decl_name_ranges(db: &dyn Db, file: SourceFile) -> Arc<[TextRange]>;
+
+#[salsa::tracked(lru = 128, returns(clone), unsafe(non_salsa_values))]
+fn flow_plan<'db>(db: &'db dyn Db, func: FunctionLoc<'db>) -> Arc<FlowPlan<'db>>;
+
+#[salsa::tracked(lru = 128, returns(clone), unsafe(non_salsa_values))]
+pub fn flow_skeleton<'db>(db: &'db dyn Db, func: FunctionLoc<'db>) -> Arc<FlowSkeleton<'db>>;
 ```
 
 `vlie_infer::inference` dispatches to bounded `inference_acyclic` or
@@ -1032,8 +1086,10 @@ inline, enforced by `def_id_and_inference_result_sizes_stay_compact` in
   Kotlin member bodies, `capture_value_types` keyed by performing body
   and expression, `capture_in_place_closures`, `has_capture_candidates`,
   `operator_resolutions`, `update_setters`, `java_property_calls`,
-  `lambdas_called_in_place`, `lambda_receivers`,
-  `discarded_lambda_values`, `converted_lambda_params`, `class_facts`,
+  `ruled_out`, `when_coverage`, `java_exhaustive_switches`,
+  `dead_normal_exits`, `lambda_invocations`, `lambda_outcomes`,
+  `nonlocal_loop_jumps`, `lambda_receivers`, `discarded_lambda_values`,
+  `converted_lambda_params`, `class_facts`, `class_aliases`,
   `class_implicit_params`, `smart_casts`, `value_callees`,
   `implicit_return_calls`, the sparse map from a Kotlin expression to
   the function or property body that supplies its implicit type, and

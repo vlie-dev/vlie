@@ -6,7 +6,10 @@ use crate::{BasicBlockId, Cfg, CfgOp, NestedGraph, Terminator};
 use rustc_hash::FxHashSet;
 use smallvec::SmallVec;
 use std::sync::Arc;
-use vlie_hir::{BindingId, ExprId, LabelId, PatId, StmtId};
+use vlie_hir::{
+    BindingId, ExprId, PatId, StmtId,
+    flow::{FlowEdgeKind, FlowPoint},
+};
 
 /// A step of the depth-first walk. A task may schedule children and a
 /// continuation, in reverse execution order. Children with their own entry
@@ -34,6 +37,8 @@ pub(super) enum Task<'a, 'db> {
     Emit(CfgOp<'db>),
     Goto(BasicBlockId<'db>),
     ParamDefault(ExprId<'db>),
+    InvokeCallLambdas(ExprId<'db>),
+    InvokeNested(PendingCallback<'db>),
     FinishLambda {
         parent: Box<CfgBuilder<'a, 'db>>,
         lambda: ExprId<'db>,
@@ -54,7 +59,10 @@ pub(super) enum Task<'a, 'db> {
         target: ExprId<'db>,
     },
     Yield(ExprId<'db>),
-    Jump(Jump<'db>),
+    Jump {
+        jump: Jump<'db>,
+        source: ExprId<'db>,
+    },
     RouteFinally(Box<FinallyRoute<'db>>),
     Condition {
         current: BasicBlockId<'db>,
@@ -71,11 +79,7 @@ pub(super) enum Task<'a, 'db> {
         else_block: BasicBlockId<'db>,
     },
     Join(Option<BasicBlockId<'db>>),
-    NullBranch {
-        tested: ExprId<'db>,
-        deferred: ExprId<'db>,
-        run_when_non_null: bool,
-    },
+    NullBranch(ExprId<'db>),
     FinishLabel(BasicBlockId<'db>),
     FinishLoop(BasicBlockId<'db>),
     FinishAssert(BasicBlockId<'db>),
@@ -99,13 +103,22 @@ pub(super) enum Task<'a, 'db> {
 
 const _: () = assert!(size_of::<Task<'static, 'static>>() <= 64);
 
+/// A literal's nested graph has been created at its argument position.
+/// Its in-place execution and non-local exits belong to the owning call,
+/// after evaluation of the other arguments.
+pub(super) struct PendingCallback<'db> {
+    lambda: ExprId<'db>,
+    index: u32,
+    jumps: Vec<(ExprId<'db>, Jump<'db>)>,
+}
+
 #[derive(Clone, Copy)]
 pub(super) enum Jump<'db> {
     /// A `return` from the body the graph is of.
     Return,
     Throw,
-    Break(Option<LabelId>),
-    Continue(Option<LabelId>),
+    Break(ExprId<'db>),
+    Continue(ExprId<'db>),
     /// An inline lambda jumps to a loop in a graph around it or returns from
     /// a lambda or the function around it ([`Cfg::nonlocal_exits`]).
     External(ExprId<'db>),
@@ -134,23 +147,18 @@ impl<'a, 'db> CfgBuilder<'a, 'db> {
     }
 
     fn schedule_root(&mut self) {
-        let defaults = match self.enclosing_lambda.map(|lambda| &self.body.exprs[lambda]) {
-            Some(vlie_hir::Expr::Lambda {
-                signature: Some(signature),
-                ..
-            }) => &signature.param_defaults[..],
-            Some(_) => &[],
-            None => &self.body.param_defaults[..],
+        let defaults = match self.enclosing_lambda {
+            Some(lambda) => match self.skeleton.control(vlie_hir::HirNode::Expr(lambda)) {
+                Some(vlie_hir::flow::FlowControl::Lambda { defaults, .. }) => defaults.as_slice(),
+                _ => &[],
+            },
+            None => self.skeleton.root_defaults(),
         };
         self.current = Some(self.entry);
         self.tasks.push(Task::Goto(self.exit));
         self.tasks.extend(self.root.map(Task::Expr));
-        self.tasks.extend(
-            defaults
-                .iter()
-                .rev()
-                .map(|&(_, default)| Task::ParamDefault(default)),
-        );
+        self.tasks
+            .extend(defaults.iter().rev().copied().map(Task::ParamDefault));
     }
 
     fn run(&mut self, task: Task<'a, 'db>) {
@@ -224,7 +232,24 @@ impl<'a, 'db> CfgBuilder<'a, 'db> {
             } => self.finish_declaration(pat, value, loop_variable),
             Task::CompoundWrite { expr, target } => self.finish_compound_write(expr, target),
             Task::Yield(expr) => self.finish_yield(expr),
-            Task::Jump(jump) => self.lower_jump(jump),
+            Task::Jump { jump, source } => self.lower_jump(jump, source),
+            Task::InvokeCallLambdas(call) => {
+                for &lambda in self.skeleton.call_lambdas(call).iter().rev() {
+                    if let Some(callback) = self.pending_callbacks.remove(&(call, lambda)) {
+                        self.tasks.push(Task::InvokeNested(callback));
+                    }
+                }
+            }
+            Task::InvokeNested(callback) => {
+                if let Some(block) = self.current {
+                    self.schedule_nested_exits(
+                        callback.lambda,
+                        callback.index,
+                        block,
+                        callback.jumps,
+                    );
+                }
+            }
             Task::RouteFinally(route) => self.route_through_finally(route),
             Task::Condition {
                 current,
@@ -244,13 +269,7 @@ impl<'a, 'db> CfgBuilder<'a, 'db> {
                 self.tasks.push(Task::ExprAt(else_expr, else_block));
             }
             Task::Join(first) => self.current = self.join(&[first, self.current]),
-            Task::NullBranch {
-                tested,
-                deferred,
-                run_when_non_null,
-            } => {
-                self.lower_null_branch(tested, deferred, run_when_non_null);
-            }
+            Task::NullBranch(outer) => self.lower_null_branch(outer),
             Task::FinishLabel(target) => {
                 self.labeled_block_stack.pop();
                 if let Some(end) = self.current {
@@ -295,12 +314,24 @@ impl<'a, 'db> CfgBuilder<'a, 'db> {
         };
         let omitted = self.new_block();
         let join = self.new_block();
+        let evaluated = FlowPoint::Enter(vlie_hir::HirNode::Expr(default));
+        let successors = self.successors(FlowPoint::DefaultArgument(default));
+        let arms = successors
+            .iter()
+            .filter_map(|edge| {
+                (edge.target == evaluated && edge.kind == FlowEdgeKind::Branch)
+                    .then_some((None, omitted))
+            })
+            .collect();
+        let supplied = successors
+            .iter()
+            .any(|edge| edge.target != evaluated && edge.kind == FlowEdgeKind::Branch);
         self.set_terminator(
             from,
             crate::Terminator::Switch {
                 scrutinee: default,
-                arms: Box::new([(None, omitted)]),
-                default: Some(join),
+                arms,
+                default: supplied.then_some(join),
             },
         );
         self.tasks.push(Task::SetCurrent(join));
@@ -320,9 +351,9 @@ impl<'a, 'db> CfgBuilder<'a, 'db> {
             self.body,
             self.scopes,
             self.constants,
-            self.expected_exhaustive,
             self.uncovered_groups,
             self.locals.clone(),
+            self.typed_flow,
         );
         inner.root = Some(body);
         inner.params = params;
@@ -331,13 +362,8 @@ impl<'a, 'db> CfgBuilder<'a, 'db> {
         inner.kotlin = self.kotlin.as_mut().map(|flow| super::KotlinFlow {
             finallys: Vec::new(),
             assignment_rebinds: flow.assignment_rebinds,
-            called_in_place: flow.called_in_place,
-            nonlocal_loop_jumps: flow.nonlocal_loop_jumps,
-            nothing_calls: flow.nothing_calls,
             value_callees: flow.value_callees,
             source: flow.source,
-            call_labels: flow.call_labels,
-            literals: flow.enter_literal(lambda),
         });
         // A local declared outside the lambda keeps how its declaration
         // assigned it, so assignment in the lambda can distinguish that case.
@@ -364,35 +390,52 @@ impl<'a, 'db> CfgBuilder<'a, 'db> {
         let mut inner = std::mem::replace(self, parent);
         self.tasks = std::mem::take(&mut inner.tasks);
         let returns = std::mem::take(&mut inner.outer_returns);
-        if let (Some(flow), Some(lowered)) = (&mut self.kotlin, &mut inner.kotlin) {
-            flow.literals = std::mem::take(&mut lowered.literals);
-            flow.literals.pop();
-        }
         // The body's graph hands every graph the finished set.
         let (graph, declared) = inner.finish(Arc::default());
         self.declared_with_value = declared;
-        let mut jumps = self.jumps_out_of(lambda);
-        jumps.extend(self.returns_out_of(&graph, returns));
+        let invocation = self.skeleton.lambda_invocation_point(lambda);
+        let successors = self.successors(invocation);
+        let invoked = successors
+            .iter()
+            .any(|edge| edge.kind == FlowEdgeKind::LambdaEntry);
+        let bypass = successors
+            .iter()
+            .any(|edge| edge.kind == FlowEdgeKind::Normal);
         let index = self.nested.len() as u32;
-        let called_in_place = self
-            .kotlin
-            .as_ref()
-            .is_some_and(|flow| (flow.called_in_place)(lambda));
+        let mut jumps = Vec::new();
+        if invoked {
+            jumps = self.jumps_out_of(lambda);
+            jumps.extend(self.returns_out_of(&graph, returns));
+        }
         self.nested.push(NestedGraph {
             lambda,
             graph,
-            called_in_place,
+            invoked_in_place: invoked,
+            called_in_place: invoked && !bypass,
         });
-        self.schedule_nested_exits(lambda, index, block, jumps);
+        if !invoked {
+            self.emit(block, CfgOp::Nested(index));
+            self.current = Some(block);
+        } else if let Some(call) = self.skeleton.lambda_call(lambda) {
+            self.pending_callbacks.insert(
+                (call, lambda),
+                PendingCallback {
+                    lambda,
+                    index,
+                    jumps,
+                },
+            );
+            self.current = Some(block);
+        } else {
+            self.schedule_nested_exits(lambda, index, block, jumps);
+        }
     }
 
     /// Where each `break` and `continue` of `lambda` that leaves its graph
     /// goes in this one.
     fn jumps_out_of(&self, lambda: ExprId<'db>) -> Vec<(ExprId<'db>, Jump<'db>)> {
-        let Some(flow) = &self.kotlin else {
-            return Vec::new();
-        };
-        (flow.nonlocal_loop_jumps)(lambda)
+        self.typed_flow
+            .nonlocal_loop_jumps(lambda)
             .iter()
             .map(|jump| {
                 let route = self
@@ -400,9 +443,9 @@ impl<'a, 'db> CfgBuilder<'a, 'db> {
                     .iter()
                     .rev()
                     .find(|frame| frame.expr == jump.target)
-                    .map_or(Jump::External(jump.source), |frame| match jump.kind {
-                        vlie_hir::LoopJump::Break => Jump::Break(frame.label),
-                        vlie_hir::LoopJump::Continue => Jump::Continue(frame.label),
+                    .map_or(Jump::External(jump.source), |_| match jump.kind {
+                        vlie_hir::LoopJump::Break => Jump::Break(jump.target),
+                        vlie_hir::LoopJump::Continue => Jump::Continue(jump.target),
                     });
                 (jump.source, route)
             })
@@ -451,24 +494,66 @@ impl<'a, 'db> CfgBuilder<'a, 'db> {
         block: BasicBlockId<'db>,
         jumps: Vec<(ExprId<'db>, Jump<'db>)>,
     ) {
-        let nested = &self.nested[index as usize];
-        let completes = !nested.called_in_place || nested.graph.completes_normally();
-        if completes && jumps.is_empty() {
+        let bypass = !self.nested[index as usize].called_in_place;
+        let successors = self.successors(FlowPoint::LambdaReturn(lambda));
+        let returns = successors
+            .iter()
+            .any(|edge| edge.kind == FlowEdgeKind::LambdaExit);
+        let repeats = successors
+            .iter()
+            .any(|edge| edge.kind == FlowEdgeKind::Back);
+        if returns && !bypass && !repeats && jumps.is_empty() {
             self.emit(block, CfgOp::Nested(index));
             self.current = Some(block);
             return;
         }
+        let dispatch = if bypass || repeats {
+            self.new_block()
+        } else {
+            block
+        };
         let ran = self.new_block();
         self.emit(ran, CfgOp::Nested(index));
-        let next = if completes {
+        let next = if bypass || repeats {
+            Some(self.new_block())
+        } else if returns {
             Some(ran)
         } else {
-            self.throw_to_handler(ran);
-            self.after_jump(block)
+            // Dead lexical code starts from the invoked callback's exit,
+            // after its assignments, not from its invocation dispatch.
+            self.after_jump(ran)
         };
+        if bypass {
+            self.set_terminator(
+                block,
+                Terminator::Switch {
+                    scrutinee: lambda,
+                    arms: Box::new([(None, dispatch)]),
+                    default: next,
+                },
+            );
+        } else if dispatch != block {
+            self.set_goto(block, dispatch);
+        }
+        if !returns {
+            self.throw_to_handler(ran);
+        } else if repeats {
+            self.set_terminator(
+                ran,
+                Terminator::Switch {
+                    scrutinee: lambda,
+                    arms: Box::new([(None, dispatch)]),
+                    default: next,
+                },
+            );
+        } else if let Some(next) = next
+            && next != ran
+        {
+            self.set_goto(ran, next);
+        }
         self.tasks.extend(next.map(Task::SetCurrent));
         if jumps.is_empty() {
-            self.set_goto(block, ran);
+            self.set_goto(dispatch, ran);
             return;
         }
         let mut arms = Vec::new();
@@ -476,11 +561,14 @@ impl<'a, 'db> CfgBuilder<'a, 'db> {
             let target = self.new_block();
             self.emit(target, CfgOp::NestedExit(index, source));
             arms.push((None, target));
-            self.tasks.push(Task::Jump(route));
+            self.tasks.push(Task::Jump {
+                jump: route,
+                source,
+            });
             self.tasks.push(Task::SetCurrent(target));
         }
         self.set_terminator(
-            block,
+            dispatch,
             Terminator::Switch {
                 scrutinee: lambda,
                 arms: arms.into_boxed_slice(),

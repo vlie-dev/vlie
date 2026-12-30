@@ -31,8 +31,8 @@
 //!   maps (REQ-9424, REQ-9428, `vlie_gold::compare_with_verdict`);
 //! - kotlinc's recorded verdict accepts it and Vlie reports an Error
 //!   (REQ-9424);
-//! - it is a Java fixture and the two judgements of reachability disagree over
-//!   one of its Java files (REQ-4950, `reachability_agreement`).
+//! - the control-flow stages disagree in a Java or Kotlin file, including the
+//!   JLS completion projection for Java (REQ-4950, `reachability_agreement`).
 //!
 //! `UPDATE_EXPECT=1` rewrites only the `.gold` sidecar and never the fixture,
 //! so the header a person wrote is never blessed by a regeneration, and a
@@ -216,17 +216,16 @@ struct Findings {
 }
 
 /// Check one diagnostics fixture: its gold, its ranges, its header and, with
-/// `reachability`, the agreement of the two judgements of reachability.
+/// the agreement of its control-flow stages and, with `reachability`, the
+/// JLS completion projection.
 fn check_diagnostics_fixture(path: &Path, reachability: bool) -> Result<(), Failed> {
     let mut fixture = DiagnosticsFixture::open(path)?;
     // The agreement check reads the database the diagnostics filled and runs
     // whatever became of them, so that a fixture that fails or panics here
     // still reports a disagreement. An edit would change what it reads.
     let findings = std::panic::catch_unwind(AssertUnwindSafe(|| fixture.findings()));
-    let disagreement = reachability
-        .then(|| reachability_agreement::disagreement(&fixture.writer))
-        .flatten();
-    finish_check(disagreement.into_iter().collect(), move || {
+    let stages = reachability_agreement::stage_disagreement(&fixture.writer, reachability);
+    finish_check(stages.into_iter().collect(), move || {
         let Findings {
             problems,
             mut output,

@@ -506,6 +506,7 @@ pub(super) fn record_increment<'db>(
         return None;
     }
     let stored = if is_built_in(ctx, convention, &target_ty, &[]) {
+        super::flow::check_unsafe_operator(ctx, expr_id, convention, target, &target_ty);
         target_ty
     } else {
         let call = ReceiverCall {

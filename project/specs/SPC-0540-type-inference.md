@@ -36,12 +36,12 @@ states:
 
 ## Status
 
-| Field                     | Value                                                                                                                                                                                                                                                 |
-| ------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| State                     | Partially implemented                                                                                                                                                                                                                                 |
-| Owning crates and modules | `vlie-infer` (`lib.rs`, `context.rs`, `resolution_facts.rs`, `table.rs`, `walk/*`, `infer/*`, `refinements.rs`), `vlie-hir` (`inference.rs`: `InferenceResult`, `ExprTypeMap`, `SparseMap`, `SparseSet`, `InferenceExtras`)                           |
-| Child specifications      | `SPC-0550` (call inference and overloads), `SPC-0560` (Kotlin inference and smart casts), `SPC-0570` (constraint inference engine), `SPC-0580` (applicability, capture, and target typing), `SPC-0590` (constraint inference re-derivation inventory) |
-| Related specifications    | `SPC-0500` (type representation), `SPC-0510` (subtype checker and assignability), `SPC-0610` (HIR and lowering), `SPC-0620` (control flow and dataflow), `SPC-0650` (checked exceptions)                                                              |
+| Field                     | Value                                                                                                                                                                                                                                                                                                                    |
+| ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| State                     | Partially implemented                                                                                                                                                                                                                                                                                                    |
+| Owning crates and modules | `vlie-infer` (`lib.rs`, `context.rs`, `resolution_facts.rs`, `table.rs`, `walk/*`, `infer/*`, `refinements.rs`, `refinements/graph.rs`, `flow_match.rs`), `vlie-hir` (`inference.rs` and `inference/flow.rs`: `InferenceResult`, `ExprTypeMap`, `SparseMap`, `SparseSet`, `InferenceExtras`; `flow.rs`: `flow_skeleton`) |
+| Child specifications      | `SPC-0550` (call inference and overloads), `SPC-0560` (Kotlin inference and smart casts), `SPC-0570` (constraint inference engine), `SPC-0580` (applicability, capture, and target typing), `SPC-0590` (constraint inference re-derivation inventory)                                                                    |
+| Related specifications    | `SPC-0500` (type representation), `SPC-0510` (subtype checker and assignability), `SPC-0610` (HIR and lowering), `SPC-0620` (control flow and dataflow), `SPC-0650` (checked exceptions)                                                                                                                                 |
 
 Per-function bidirectional type inference, the non-recursive heap
 worklist driver, deferred lambda resolution, eleven body-level
@@ -239,13 +239,20 @@ consumed by `fixup`:
   `InferenceTable::peek_resolved`) for `func` and via `inference_cyclic`
   for enclosing creating bodies.
 - Inference state: `table: InferenceTable`,
-  `in_progress: InProgressResult`, `refinements: TypeRefinementMap`,
+  `in_progress: InProgressResult`, `refinements: InferenceFlow`,
   `binding_types`, `return_ty`, `fn_return: ReturnExpectation`,
   `lambda_depth`, and three context stacks: `expected_stack`,
   `return_targets`, and `yield_targets`. A frame of `expected_stack` is
   an `Expected`: a type, nothing, the variable of a Kotlin result with
   no written type, the shared callback inputs of extension overloads, or
-  a type inference couldn't tell (`SPC-0560`).
+  a type inference couldn't tell (`SPC-0560`). `InferenceFlow` supplies
+  the value-fact transfer policy for its `RefinementGraph`. The graph
+  owns its arena of states, pending branch, loop and exception edges,
+  and safe-call outcome nodes. Each state's `FlowFacts` holds persistent
+  narrowing, implication and alias maps. Structural jump targets and
+  evaluation points come from `vlie_hir::flow::flow_skeleton`. Inference
+  publishes dead normal exits, lambda invocation kinds and outcomes, and
+  typed match coverage in `InferenceResult` (`SPC-0620`).
 - Deferred and post-pass tracking: `deferred_lambdas`, `lambda_targets`,
   `lambda_inference_sites`, `functional_targets`,
   `serializable_functions`, `final_bindings`, `hidden_members`,
@@ -288,12 +295,14 @@ fail silently).
 - `Step` schedules expression and statement evaluation, pushes and pops
   expected types and return and yield targets, and dispatches
   continuations through `Post(PostStep)`.
-- `SaveRefinements` snapshots the facts before a conditional child runs.
-  For a chain of safe calls, `SkipSafeCallLink` folds in the paths that
-  skip its next link, and `PostStep::JoinSafeCall` keeps the facts
-  shared with every skipped path. `FinishCatch` merges a handler's exit
-  and restores the common entry for the next handler. `ExceptionalExit`
-  clears facts for targets that an interrupted body could have written.
+- `SaveRefinements` defers a graph continuation before a conditional
+  child runs. `fork_condition` attributes both structural outcomes for a
+  condition. For a chain of safe calls, `SkipSafeCallLink` folds in the
+  paths that skip its next link, and `PostStep::JoinSafeCall` keeps the
+  graph facts shared with every skipped path. `FinishCatch` joins a
+  handler's exit and follows the common entry for the next handler.
+  `ExceptionalExit` clears facts for targets that an interrupted body
+  could have written.
 - `run_worklist` skips `Step::Eval(id)` when `expr_tys` already has an
   entry for `id`, preventing duplicate evaluation and duplicate
   diagnostics when HIR desugaring shares a child expression (for example
@@ -694,14 +703,44 @@ During fixup:
   bodies), `capture_value_types` (grounded values keyed by performing
   body and expression), `capture_in_place_closures`,
   `has_capture_candidates`, `operator_resolutions`, `update_setters`,
-  `java_property_calls`, `lambdas_called_in_place`,
-  `nonlocal_loop_jumps`, `lambda_receivers`, `discarded_lambda_values`,
-  `converted_lambda_params` (the type of the implicit parameter `it` of
-  each Kotlin lambda converted to a functional interface), `class_facts`
-  (sorted deterministically by class and target key),
-  `class_implicit_params` (the name-read result and ordered dotted-call
-  candidates of `it` where the body declares each local or anonymous
-  class, `SPC-0560`), `smart_casts`, and `value_callees`.
+  `java_property_calls`, `ruled_out`, `when_coverage`,
+  `java_exhaustive_switches`, `dead_normal_exits`, `lambda_invocations`,
+  `lambda_outcomes`, `nonlocal_loop_jumps`, `lambda_receivers`,
+  `discarded_lambda_values`, `converted_lambda_params` (the type of the
+  implicit parameter `it` of each Kotlin lambda converted to a
+  functional interface), `class_facts` (sorted deterministically by
+  class and target key), `class_aliases` (value identities at class
+  declarations), `initializer_flow` (the captured-place normal-exit
+  facts, aliases and invalidations of a directly executed anonymous
+  class initializer), `class_implicit_params` (the name-read result and
+  ordered dotted-call candidates of `it` where the body declares each
+  local or anonymous class, `SPC-0560`), `smart_casts`, and
+  `value_callees`.
+- **Typed flow facts**: `flow_match.rs` computes `when_coverage` (Kotlin
+  subject coverage) and `java_exhaustive_switches` (Java switches
+  requiring exhaustiveness). `dead_normal_exits` marks expressions whose
+  types end their normal path. `lambda_invocations` maps in-place lambda
+  expressions to their resolved invocation bounds. A present entry with
+  no known bound represents unknown invocation count. `lambda_outcomes`
+  records whether an attributed lambda completes normally, including a
+  reachable local return. The typed stage in
+  `vlie-hir/src/inference/flow.rs` specializes the structural graph's
+  edges through `InferenceResult::typed_successors`. `TypedFlow::new`
+  takes the structural skeleton and inference result. Its `successors`,
+  `value_exception`, `nonlocal_loop_jumps` and `skeleton` methods expose
+  the attributed graph and its routes to the diagnostic materializer.
+  `structural_edge` finds the typed counterpart of an edge's original
+  kind, preserving the port identity even when attribution closes that
+  edge. A literal's creation is independent of its invocation. A
+  required invocation kills the bypass at its call's invocation point,
+  after all arguments have evaluated. A repeated or unknown invocation
+  adds the back edge to the body entry when normal completion is
+  possible. A non-completing lambda kills its invocation's normal
+  continuation. Escaping callable bodies do not supply flow facts to
+  their creation sites. `capture_in_place_closures` records the
+  classification used by capture analysis (`SPC-0610`, `SPC-0620`). The
+  diagnostic `body_flow_graph` query in `vlie-cfg` caches
+  materialization of the completed structural and typed flow.
 - **`update_setters` contract (`SparseMap<ExprId, DefId>`)**: For a
   Kotlin `++`, `--` or compound assignment that writes back to the
   property of a Java getter, `vlie-infer` (`walk/setter_access.rs`)

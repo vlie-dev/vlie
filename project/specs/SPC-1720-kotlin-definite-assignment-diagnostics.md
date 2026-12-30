@@ -15,7 +15,7 @@ states: [REQ-6601, REQ-6602, REQ-6603]
 | Theme             | `21` (`definite-assignment-and-finality`, compiler rule)                                                                                     |
 | Implemented codes | `3` (`K21001`–`K21003`; severity: `3` errors, `0` warnings)                                                                                  |
 | Counterparts      | `3` mapped (`Counterpart::Kotlinc`) in `kind.rs`                                                                                             |
-| Gold fixtures     | `109` (`K21001`: 27, `K21002`: 28, both: 9, `K21003`: 10, other codes only: 7, clean: 28)                                                    |
+| Gold fixtures     | `110` (`K21001`: 27, `K21002`: 29, both: 10, `K21003`: 9, other codes only: 7, clean: 28) |
 | Emitting crates   | `vlie-cfg` (`src/kotlin_flow.rs`), `vlie-parser` (`analysis/kotlin/syntax_shape.rs`), `vlie-infer` (`walk/expr.rs`, `walk/setter_access.rs`) |
 
 ## Scope
@@ -34,28 +34,30 @@ expression. Three error codes (`K21001` through `K21003`) are defined.
   Kotlin-only dataflow passes because those passes consume only
   `CfgOp::Declare`, `CfgOp::Read`, and `CfgOp::Write` operations without
   depending on `clean_parse`. `builder::kotlin_cfg` stays free of
-  `InferenceResult`, taking predicates and expression IDs as explicit
-  side inputs. Inference supplies compound-assignment rebinding, so
-  in-place `*Assign` mutations do not emit local writes, the in-place
-  lambda and non-local loop-jump facts, and `KotlinInputs` with the
-  non-returning call IDs and proven exhaustive `when` IDs (`SPC-0620`).
-  Such calls end normal flow, and exhaustive matches join the arms that
-  complete normally. Neither contributes a bypass path to a live
-  assignment join. The scope tree identifies local function
-  declarations, which do not bind property reads or writes. The source
-  map identifies jumps to unknown labels, so the jump leads nowhere.
-  Conditions that the shared CFG cannot detect soundly without risking
-  false positives (such as uninitialized properties, uninitialized enum
-  entries, and captured `val` initialization inside closures) are
-  omitted from this stage rather than approximated with heuristics.
+  `InferenceResult`, consuming the shared structural graph and typed
+  predicates and expression IDs as explicit side inputs. Inference
+  supplies compound-assignment rebinding, so in-place `*Assign`
+  mutations do not emit local writes, the in-place lambda invocation and
+  completion facts, non-local loop-jump facts, and `KotlinInputs` with
+  the dead normal exit expression IDs and proven exhaustive `when` IDs
+  (`SPC-0620`). Those expressions end normal flow, and exhaustive
+  matches join the arms that complete normally. Neither contributes a
+  bypass path to a live assignment join. The scope tree identifies local
+  function declarations, which do not bind property reads or writes. The
+  source map identifies jumps to unknown labels, so the jump leads
+  nowhere. Conditions that the shared CFG cannot detect soundly without
+  risking false positives (such as uninitialized properties,
+  uninitialized enum entries, and captured `val` initialization inside
+  closures) are omitted from this stage rather than approximated with
+  heuristics.
 - Kotlin flow analysis diverges from the shared Java CFG only when a
   Kotlin HIR construct is mis-modeled by Java CFG semantics (for
   example, `when` break targets, elvis control flow, or inline
   scope-function lambdas) or when a Kotlin flow rule requires type-model
   facts inside CFG construction. Flow analysis supplies the
-  compound-assignment rebinding predicate, the in-place lambda
-  predicate, the non-local loop-jump facts,
-  `KotlinInputs::nothing_calls`, `KotlinInputs::exhaustive`, and the
+  compound-assignment rebinding predicate, the in-place lambda and
+  completion predicates, the non-local loop-jump facts,
+  `KotlinInputs::dead_normal_exits`, `KotlinInputs::exhaustive`, and the
   unknown-label predicate to the type-free CFG builder.
 - Both codes also check the graph of every lambda, anonymous function
   and local function in the body (`REQ-6601`, `REQ-6602`). Each graph
@@ -119,15 +121,18 @@ lint category, and `Counterpart::Kotlinc` in
   cover its subject case by itself. A property of a class declared in a
   body isn't read by a name that a local value of a body around it
   hides. A captured local function does not hide the property. A lambda
-  that a call runs in place at least once
-  (`NestedGraph::called_in_place`, from a `callsInPlace` contract of
-  `EXACTLY_ONCE` or `AT_LEAST_ONCE`, as of `run`, `let`, `also`, `apply`
-  and `with`) assigns at its call site what it assigns on every path on
-  which it completes normally, so
+  invoked in place (`NestedGraph::invoked_in_place`, from the attributed
+  call's `callsInPlace` edges) contributes what it assigns on every path
+  on which it completes normally. The bypass edge of an optional
+  invocation contributes no assignment, so only a required invocation
+  such as `run`, `let`, `also`, `apply` or `with` can definitely assign
+  at its call site. For example,
   `val v: Int; 1.also { v = it }; return v` reads an assigned `v`. A
-  `return@label` completes the lambda it names: with that lambda's own
-  label it is one of its normal completions, and out of a nested lambda
-  it carries the state at the jump to the end of the lambda it names, so
+  callback that never completes normally contributes no new definite
+  assignment to the dead code after its invocation. A `return@label`
+  completes the lambda it names: with that lambda's own label it is one
+  of its normal completions, and out of a nested lambda it carries the
+  state at the jump to the end of the lambda it names, so
   `run { if (c) { v = 1; return@run }; v = 2 }` assigns `v`. A lambda
   that may not run, such as one passed to `forEach`, assigns nothing
   there. A parameter's default value that reads that parameter or a
@@ -156,23 +161,31 @@ lint category, and `Counterpart::Kotlinc` in
 
 ### K21002 ValReassignment
 
-- **Trigger**: `vlie_cfg::final_write_violations` over the function
-  body's CFG, classifying immutable bindings from HIR
-  (`!binding.is_mutable` for `val` locals and for parameters other than
-  a primary constructor's `var`), reports every `FinalViolation`
-  (`Param`, `Initialized`, `MightAlreadyBeAssigned`, `AssignedInLoop`)
-  on a `CfgOp::Write`. A local function of the same name does not turn a
-  property assignment into a write to an immutable local. A deferred
-  `val x: Int` assigned once on each path without reassignment is
-  accepted. An assignment in dead code after a jump is checked from the
-  possibly-assigned state the jump leaves, along the same dead edge, so
-  it fires on a `val` the code before the jump assigned, a deferred
-  `val` included, and not on one the jump leaves unassigned. A `val`
-  whose initializer never completes counts as assigned in the dead code
-  after it. Dead code never changes a live join (`REQ-6602`). For a
-  compound assignment, an inferred value operator (`plus`, …) writes the
-  local. An inferred assignment operator (`plusAssign`, …) only reads
-  it. Flow treats an undecided operator on a `val` as a read
+- **Trigger**: `definite_assignment::kotlin_reassignments` over the
+  function body's CFG and invoked callback CFGs, classifying immutable
+  bindings from HIR (`!binding.is_mutable` for `val` locals and for
+  parameters other than a primary constructor's `var`), reports writes
+  where a prior assignment is possible. It reads the same
+  possible-assignment analysis as `final_write_violations`. A local
+  function of the same name does not turn a property assignment into a
+  write to an immutable local. A deferred `val x: Int` assigned once on
+  each path without reassignment is accepted. An assignment in dead code
+  after a jump is checked from the possibly-assigned state the jump
+  leaves, along the same dead edge, so it fires on a `val` the code
+  before the jump assigned, a deferred `val` included, and not on one
+  the jump leaves unassigned. A `val` whose initializer never completes
+  counts as assigned in the dead code after it. Dead code never changes
+  a live join (`REQ-6602`). A called-in-place lambda propagates possible
+  assignments on completing paths to the call's normal continuation, and
+  assignments that may occur before an exception to its handler. On a
+  non-completing invocation's dead continuation, these assignments still
+  count as possible. A write in an unreachable path within the lambda
+  cannot reach a live handler. The possible-assignment state at each
+  invocation also seeds the lambda itself, so a second write inside that
+  invocation or a later invocation to the same captured `val` reports
+  K21002. For a compound assignment, an inferred value operator (`plus`,
+  …) writes the local. An inferred assignment operator (`plusAssign`, …)
+  only reads it. Flow treats an undecided operator on a `val` as a read
   (`SPC-0620`).
 - **Read-only members**: `setter_access::check` reports a write to a
   `val` property other than `lateinit`, a `final` Java field, an enum
@@ -306,6 +319,7 @@ lint category, and `Counterpart::Kotlinc` in
 | `K21001` | -                                                          | unknown   | A call or type that does not resolve completes normally and covers nothing, so the read is still reported, as the recovery rows show. |
 | `K21001` | -                                                          | gate      | No language version changes definite assignment.                                                                                      |
 | `K21001` | `stdlib-in-place-lambda`                                   | binary    | The `callsInPlace` contracts of `also` and `run` come from the standard library.                                                      |
+| `K21001` | `non-completing-in-place-lambda`                           | fires     | An assignment in a non-completing callback does not definitely assign the local after the call.                                       |
 | `K21001` | `java-exhaustive-when`                                     | binary    | A Java sealed interface and enum from source and class files.                                                                         |
 | `K21001` | `java-sealed-below-java-17`                                | binary    | A Java sealed class from a class file at release 11.                                                                                  |
 | `K21001` | `unresolved-call-in-branch`                                | recovery  | A call that does not resolve is taken to complete.                                                                                    |
@@ -325,6 +339,10 @@ lint category, and `Counterpart::Kotlinc` in
 | `K21002` | `increment`                                                | fires     | `++` or `--` writes a `val` or parameter.                                                                                             |
 | `K21002` | `assigned-in-loop`                                         | fires     | A loop assigns a `val` declared outside it.                                                                                           |
 | `K21002` | `maybe-already-assigned`                                   | fires     | A path may have assigned the deferred `val`.                                                                                          |
+| `K21002` | `in-place-write-before-catch`                              | fires     | A called-in-place callback may assign a `val` before an exception reaches its catch.                                                  |
+| `K21002` | `in-place-possible-assignment`                             | fires     | A normally completing path of an invoked callback may already assign the local.                                                       |
+| `K21002` | `in-place-write-before-dead-code`                          | fires     | A non-completing invocation leaves a possible assignment in the dead code after it.                                                   |
+| `K21002` | `in-place-captured-reassignment`                           | fires     | A callback writes a captured local assigned on an earlier path of this or another in-place invocation.                                |
 | `K21002` | `loop-variable`                                            | fires     | A `for` variable is assigned.                                                                                                         |
 | `K21002` | `catch-parameter`                                          | fires     | A `catch` parameter is assigned.                                                                                                      |
 | `K21002` | `destructured-component`                                   | fires     | A component of a destructuring declaration is assigned.                                                                               |

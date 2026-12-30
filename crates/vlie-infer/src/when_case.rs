@@ -48,6 +48,9 @@ pub(crate) fn case_in_progress<'db>(
     expr: ExprId<'db>,
 ) -> Option<WhenCase<'db>> {
     use vlie_resolve::ResolvedName;
+    if crate::refinements::is_null_value(ctx, expr) {
+        return Some(WhenCase::Null);
+    }
     let resolved = ctx.in_progress.path_resolutions.get(expr);
     let member = match resolved {
         Some(

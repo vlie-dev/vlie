@@ -266,21 +266,50 @@ fn inherited_members<'db>(
                 // of one class. Between unrelated classes, those of two
                 // bounds, equal erasures leave two overloads: `f(List<Int>)`
                 // beside `f(List<String>)`.
-                let overridden = met.iter().any(|(declaring, params, from, m)| {
-                    let TypeKind::Applied { base, .. } = declaring.kind(ctx.db) else {
-                        return false;
+                let equivalent =
+                    met.iter()
+                        .enumerate()
+                        .find_map(|(index, (declaring, params, from, m))| {
+                            let TypeKind::Applied { base, .. } = declaring.kind(ctx.db) else {
+                                return None;
+                            };
+                            if *base == class {
+                                return None;
+                            }
+                            let inherited =
+                                *from == root || is_top(class) || extends(ctx, *declaring, class);
+                            let equivalent = if inherited {
+                                same_override_parameters(
+                                    ctx,
+                                    (&m.candidate, params),
+                                    (&candidate, &erased),
+                                )
+                            } else {
+                                same_signature(ctx, &m.candidate, &candidate)
+                            };
+                            equivalent.then_some((index, inherited))
+                        });
+                let selected = (ty, erased, root, ReceiverMember { candidate, outer });
+                if let Some((index, inherited)) = equivalent {
+                    // Across unrelated bounds the common signature exposes
+                    // the visible declaration even when the other bound's
+                    // declaration of that signature is inaccessible. Actual
+                    // overrides continue to hide their inherited method.
+                    let reachable = |root: usize, member: &ReceiverMember<'db>| {
+                        member.candidate.accessible
+                            && !matches!(&member.candidate.name,
+                                ResolvedName::Member { owner, member_index }
+                                if super::resolve::kotlin_member_hidden(
+                                    ctx, roots[root].tid, *owner, *member_index))
                     };
-                    if *base == class {
-                        return false;
+                    if !inherited
+                        && !reachable(met[index].2, &met[index].3)
+                        && reachable(root, &selected.3)
+                    {
+                        met[index] = selected;
                     }
-                    if *from == root || is_top(class) || extends(ctx, *declaring, class) {
-                        same_override_parameters(ctx, (&m.candidate, params), (&candidate, &erased))
-                    } else {
-                        same_signature(ctx, &m.candidate, &candidate)
-                    }
-                });
-                if !overridden {
-                    met.push((ty, erased, root, ReceiverMember { candidate, outer }));
+                } else {
+                    met.push(selected);
                 }
             }
         }

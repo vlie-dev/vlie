@@ -11,6 +11,30 @@ class FieldStoreOrder {
     }
 }
 
+## Skeleton (FieldStoreOrder.compute)
+body-entry --Normal--> e2.in
+e0.in --Normal--> e0.out
+e0.out --Return--> return-exit
+e0.out --Dead--> e1.out
+e1.in --Normal--> e0.in
+e1.out --Normal--> s0.out
+e2.in --Normal--> s0.in
+e2.out --Normal--> body-exit
+s0.in --Normal--> e1.in
+s0.out --Normal--> e2.out
+
+## Typed flow (FieldStoreOrder.compute)
+body-entry --Normal--> e2.in
+e0.in --Normal--> e0.out
+e0.out --Return--> return-exit
+e0.out --Dead--> e1.out
+e1.in --Normal--> e0.in
+e1.out --Normal--> s0.out
+e2.in --Normal--> s0.in
+e2.out --Normal--> body-exit
+s0.in --Normal--> e1.in
+s0.out --Normal--> e2.out
+
 ## CFG (FieldStoreOrder.compute)
 entry=bb0 exit=bb1 locals=0
 bb0:
@@ -18,6 +42,36 @@ bb0:
     return
 bb1:
     unreachable
+
+## Skeleton (FieldStoreOrder.assign)
+body-entry --Normal--> e4.in
+e0.in --Normal--> e0.out
+e0.out --Normal--> e1.out
+e1.in --Normal--> e0.in
+e1.out --Normal--> e2.in
+e2.in --Normal--> e2.out
+e2.out --Normal--> e3.out
+e3.in --Normal--> e1.in
+e3.out --Normal--> s0.out
+e4.in --Normal--> s0.in
+e4.out --Normal--> body-exit
+s0.in --Normal--> e3.in
+s0.out --Normal--> e4.out
+
+## Typed flow (FieldStoreOrder.assign)
+body-entry --Normal--> e4.in
+e0.in --Normal--> e0.out
+e0.out --Normal--> e1.out
+e1.in --Normal--> e0.in
+e1.out --Normal--> e2.in
+e2.in --Normal--> e2.out
+e2.out --Normal--> e3.out
+e3.in --Normal--> e1.in
+e3.out --Normal--> s0.out
+e4.in --Normal--> s0.in
+e4.out --Normal--> body-exit
+s0.in --Normal--> e3.in
+s0.out --Normal--> e4.out
 
 ## CFG (FieldStoreOrder.assign)
 entry=bb0 exit=bb1 locals=0

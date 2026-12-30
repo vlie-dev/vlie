@@ -349,20 +349,22 @@ formal types once to the check phase:
    inherit is one candidate, a method overrides one of equal erasure in
    a supertype of its class, and methods of unrelated classes are one
    candidate only when their type parameter bounds and parameter types
-   are the same. A Kotlin call through a type parameter or an
-   intersection selects once among those members. A call of a value that
-   has no function type, whatever its other known type, takes its
-   expected types from the `invoke` operators of that type. An unknown
-   or unsolved receiver or value collects none. Package-qualified Kotlin
-   calls use the source and binary top-level functions of the named
-   package together with its same-name class constructors. When neither
-   has a candidate applicable to the argument shapes and known argument
-   types, callback attribution considers the classifier's
-   functional-interface constructor or its object or companion `invoke`,
-   including applicable extensions. The package supplies no value
-   receiver, so a same-name extension-function value in scope cannot
-   supply the callback target. Candidates are filtered by
-   `explicit_type_arg_count_fits` inside
+   are the same. When the same signature is declared by unrelated
+   bounds, an accessible declaration represents that signature ahead of
+   one whose visibility hides it. A Kotlin call through a type parameter
+   or an intersection selects once among those members. A call of a
+   value that has no function type, whatever its other known type, takes
+   its expected types from the `invoke` operators of that type. An
+   unknown or unsolved receiver or value collects none.
+   Package-qualified Kotlin calls use the source and binary top-level
+   functions of the named package together with its same-name class
+   constructors. When neither has a candidate applicable to the argument
+   shapes and known argument types, callback attribution considers the
+   classifier's functional-interface constructor or its object or
+   companion `invoke`, including applicable extensions. The package
+   supplies no value receiver, so a same-name extension-function value
+   in scope cannot supply the callback target. Candidates are filtered
+   by `explicit_type_arg_count_fits` inside
    `apply_expected_argument_mapping` (for Kotlin calls with explicit
    type arguments, keeping only non-constructor candidates that declare
    that many type parameters before selecting a receiver or scope level
@@ -510,7 +512,10 @@ formal types once to the check phase:
    their type evidence through provisional target substitution. Record
    the nested invocations' solved type arguments and result types from
    the completed system. A nested call's uninformed variables remain
-   eligible for inference until completion.
+   eligible for inference until completion. Independently supported
+   common-type fixations propagate through compound constraints to all
+   nested variables they determine, without using uninformed defaults as
+   evidence.
 
 The callback and mapped-member paths use the same Kotlin argument
 mapping as selection and inference. Kotlin receiver class projection
@@ -890,8 +895,10 @@ source function of another file is no candidate.
   a multi-bound type parameter or smart-cast intersection, an
   inaccessible Java field (source or bytecode) never hides an accessible
   inherited Kotlin property of the same name, while a declared Java
-  instance field still hides an inherited Java field of its name. When
-  no accessible member property exists across any site, an inaccessible
+  instance field still hides an inherited Java field of its name. For
+  accessible properties on Kotlin intersection bounds with compatible
+  read types, the more specific read type is selected. When no
+  accessible member property exists across any site, an inaccessible
   field or property yields to the property of a getter the code can
   access, then to an extension property. When neither exists, the access
   resolves to the inaccessible member, and one declared in source is

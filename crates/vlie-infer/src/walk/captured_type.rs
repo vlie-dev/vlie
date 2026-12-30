@@ -25,39 +25,31 @@ use super::receivers::class_with_members_of;
 /// The subjects of the `when`s of the body whose value has a captured type.
 /// A subject that a `when` declares has the type of its initializer.
 pub(crate) fn captured_subjects<'db>(ctx: &InferenceContext<'db>) -> Vec<ExprId<'db>> {
-    let body = &ctx.bwsm.body;
-    let mut captured = Vec::new();
-    for (_, expr) in body.exprs.iter() {
-        let (subject, value) = match expr {
-            Expr::Match { scrutinee, .. } => (*scrutinee, *scrutinee),
-            Expr::Block {
-                stmts,
-                tail: Some(tail),
-                ..
-            } => {
-                let Expr::Match { scrutinee, .. } = body.exprs[*tail] else {
-                    continue;
-                };
-                // Only a subject that the `when` declares is read this way.
-                let (Expr::LocalRef(_), [declaration]) = (&body.exprs[scrutinee], &**stmts) else {
-                    continue;
-                };
-                let Stmt::Let {
-                    initializer: Some(value),
-                    ..
-                } = &body.stmts[*declaration]
-                else {
-                    continue;
-                };
-                (scrutinee, *value)
-            }
-            _ => continue,
+    ctx.bwsm.body.exprs.iter().filter_map(|(_, expr)| {
+        let Expr::Match { scrutinee, .. } = expr else {
+            return None;
         };
-        if type_before_approximation(ctx, value).is_some_and(|ty| is_captured(ctx, ty)) {
-            captured.push(subject);
-        }
-    }
-    captured
+        is_captured_when_subject(ctx, *scrutinee).then_some(*scrutinee)
+    }).collect()
+}
+
+/// The same classification while a `when` is attributed. A local read
+/// synthesized for a declared subject takes the type of its initializer.
+pub(crate) fn is_captured_when_subject<'db>(
+    ctx: &InferenceContext<'db>,
+    subject: ExprId<'db>,
+) -> bool {
+    let body = &ctx.bwsm.body;
+    let value = match &body.exprs[subject] {
+        Expr::LocalRef(binding) => body.local_declarations.get(*binding).and_then(|stmt| {
+            match &body.stmts[*stmt] {
+                Stmt::Let { initializer, .. } => *initializer,
+                _ => None,
+            }
+        }).unwrap_or(subject),
+        _ => subject,
+    };
+    type_before_approximation(ctx, value).is_some_and(|ty| is_captured(ctx, ty))
 }
 
 /// Whether `ty` is a captured type, possibly made nullable or non-null.

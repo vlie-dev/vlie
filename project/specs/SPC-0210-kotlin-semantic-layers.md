@@ -2,7 +2,7 @@
 id: SPC-0210
 artifact: spec
 status: live
-revised: 2026-12-29
+revised: 2026-12-30
 states: [REQ-1220, REQ-1221, REQ-1222, REQ-1112]
 ---
 
@@ -10,10 +10,10 @@ states: [REQ-1220, REQ-1221, REQ-1222, REQ-1112]
 
 ## Status
 
-| Field                   | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
-| ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Implementation state    | **Implemented** — all eight Kotlin semantic front-end layers (L1–L8) are live for sound-subset Kotlin analysis                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
-| Owning crates / modules | `vlie-stubs` (`kotlin_stdlib.rs`, `kotlin_metadata.rs`, `kotlin_builtins.rs`), `vlie-def` (`decl_provider.rs`, `expect_actual.rs`, `collector/kotlin/`), `vlie-hir` (`lower/lower_kotlin/`, `lower/class_init.rs`), `vlie-resolve` (`resolve/`, `constant.rs`, `constant/kotlin.rs`), `vlie-infer` (`infer/kotlin.rs`, `walk/call.rs`, `walk/kotlin_call/postponed.rs`, `walk/delegate.rs`, `walk/convention.rs`, `walk/setter_access.rs`, `walk/flow.rs`), `vlie-cfg` (`builder.rs`, `dataflow.rs`, `liveness.rs`, `unused_locals.rs`, `flow_diagnostics.rs`, `exhaustiveness.rs`), `vlie-parser` (`analysis/kotlin/version_gates.rs`), `vlie-analysis` (`semantic/kotlin/`) |
+| Field                   | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| ----------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Implementation state    | **Implemented** — all eight Kotlin semantic front-end layers (L1–L8) are live for sound-subset Kotlin analysis                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| Owning crates / modules | `vlie-stubs` (`kotlin_stdlib.rs`, `kotlin_metadata.rs`, `kotlin_builtins.rs`), `vlie-def` (`decl_provider.rs`, `expect_actual.rs`, `collector/kotlin/`), `vlie-hir` (`lower/lower_kotlin/`, `lower/class_init.rs`, `flow.rs`), `vlie-resolve` (`resolve/`, `constant.rs`, `constant/kotlin.rs`), `vlie-infer` (`infer/kotlin.rs`, `walk/call.rs`, `walk/kotlin_call/postponed.rs`, `walk/delegate.rs`, `walk/convention.rs`, `walk/setter_access.rs`, `walk/flow.rs`, `refinements/graph.rs`, `flow_match.rs`), `vlie-cfg` (`builder.rs`, `dataflow.rs`, `liveness.rs`, `unused_locals.rs`, `flow_diagnostics.rs`, `exhaustiveness.rs`), `vlie-parser` (`analysis/kotlin/version_gates.rs`), `vlie-analysis` (`semantic/kotlin/`) |
 
 ## Scope
 
@@ -29,8 +29,12 @@ recovery in `SPC-0200`.
 Callers access each layer through its public traits, Salsa queries, and
 data structures. Dependencies follow the crate hierarchy in `SPC-0100`.
 
-Kotlin type inference computes smart casts during the forward HIR walk
-(`SPC-0560`). The CFG layer consumes inference results. The dependency
+Kotlin type inference computes smart casts on the graph of value facts
+built during the forward HIR walk (`SPC-0560`). The structural HIR graph
+supports pre-resolution capture analysis. Type inference specializes its
+edges with typed match coverage, invocation bounds and normal completion
+information, and the CFG layer materializes diagnostic operation blocks
+from the shared control instructions and typed facts. The dependency
 check in `crates/vlie-testsuite/tests/it/crate_layering.rs` prevents
 `vlie-infer` from depending on `vlie-cfg` (`REQ-7900`).
 

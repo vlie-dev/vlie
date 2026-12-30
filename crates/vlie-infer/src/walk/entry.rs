@@ -849,10 +849,10 @@ pub(crate) fn walk_body<'db>(ctx: &mut InferenceContext<'db>) {
     for mut deferred_lambda in deferred {
         if deferred_lambda.visit_count < 2 {
             deferred_lambda.visit_count += 1;
-            ctx.refinements.save_top();
-            ctx.refinements.replace_top(deferred_lambda.refinements);
+            ctx.refinements.defer_continuation();
+            ctx.refinements.follow_point(deferred_lambda.entry);
             infer_lambda_deferred(ctx, deferred_lambda.expr_id);
-            ctx.refinements.restore_saved();
+            ctx.refinements.follow_continuation();
         }
         // K10006: even after Phase 2, a deferred lambda's own type may never
         // have been unified with a concrete `Function`/SAM type (the

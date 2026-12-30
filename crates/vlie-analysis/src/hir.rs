@@ -47,6 +47,8 @@ use vlie_types::Type;
 
 use crate::semantic::SemanticContext;
 
+type GraphProvider<'a, 'db> = fn(&HirContext<'a, 'db>) -> Arc<vlie_cfg::Cfg<'db>>;
+
 /// The read-only typed model for one function body, handed to every
 /// [`HirVisitor`] during the walk.
 ///
@@ -61,19 +63,20 @@ pub struct HirContext<'a, 'db> {
     language: Language,
     bwsm: &'a BodyWithSourceMap<'db>,
     inference: &'a InferenceResult<'db>,
-    cfg: OnceCell<vlie_cfg::Cfg<'db>>,
+    graph_provider: GraphProvider<'a, 'db>,
+    cfg: OnceCell<Arc<vlie_cfg::Cfg<'db>>>,
     receivers: OnceCell<ImplicitReceivers<'db>>,
 }
 
 impl<'a, 'db> HirContext<'a, 'db> {
-    #[cfg(test)]
-    pub(crate) fn for_test(
+    fn new(
         db: &'db dyn Db,
         func: FunctionLoc<'db>,
         file: SourceFile,
         language: Language,
         bwsm: &'a BodyWithSourceMap<'db>,
         inference: &'a InferenceResult<'db>,
+        graph_provider: GraphProvider<'a, 'db>,
     ) -> Self {
         Self {
             db,
@@ -82,9 +85,24 @@ impl<'a, 'db> HirContext<'a, 'db> {
             language,
             bwsm,
             inference,
+            graph_provider,
             cfg: OnceCell::new(),
             receivers: OnceCell::new(),
         }
+    }
+
+    fn cached_graph(cx: &Self) -> Arc<vlie_cfg::Cfg<'db>> {
+        vlie_cfg::body_flow_graph(cx.db, cx.func).unwrap_or_else(|| Self::input_graph(cx))
+    }
+
+    fn input_graph(cx: &Self) -> Arc<vlie_cfg::Cfg<'db>> {
+        Arc::new(vlie_cfg::body_cfg(
+            cx.db,
+            cx.func,
+            cx.file,
+            cx.bwsm,
+            cx.inference,
+        ))
     }
 
     /// The Salsa database.
@@ -122,13 +140,13 @@ impl<'a, 'db> HirContext<'a, 'db> {
         &self.bwsm.scopes
     }
 
-    /// The body's control-flow graph, built lazily on first access from the
-    /// same inputs flow analysis passes to [`vlie_cfg::cfg`]. A check that
-    /// never calls this adds no dependency on CFG inputs.
+    /// The materialized flow graph selected when this context was constructed,
+    /// read lazily on first access.
+    /// A check that never calls this adds no dependency on flow analysis.
     pub fn cfg(&self) -> &vlie_cfg::Cfg<'db> {
-        self.cfg.get_or_init(|| {
-            vlie_cfg::body_cfg(self.db, self.func, self.file, self.bwsm, self.inference)
-        })
+        self.cfg
+            .get_or_init(|| (self.graph_provider)(self))
+            .as_ref()
     }
 
     /// The expression at `id`.
@@ -441,16 +459,15 @@ pub fn hir_diagnostics(db: &dyn Db, file: SourceFile) -> Arc<[Diagnostic]> {
             crate::counters::HIR_CHECK_BODIES.incr();
             let bwsm = function_body(db, func);
             let infer = inference(db, func);
-            let cx = HirContext {
+            let cx = HirContext::new(
                 db,
                 func,
                 file,
                 language,
-                bwsm: &bwsm,
-                inference: &infer,
-                cfg: OnceCell::new(),
-                receivers: OnceCell::new(),
-            };
+                &bwsm,
+                &infer,
+                HirContext::cached_graph,
+            );
             run_checks_on_body(&cx, &checks, &mut out);
         }
     }

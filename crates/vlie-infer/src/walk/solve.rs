@@ -1197,7 +1197,7 @@ fn solve_with<'db>(
     // A relation between two open Kotlin variables is not information by
     // itself. Capture the evidence before Full completion can replace one
     // side of that relation with a declared-bound default.
-    let kotlin_evidence = if !super::flow::is_java(ctx)
+    let mut kotlin_evidence = if !super::flow::is_java(ctx)
         && (!joined.is_empty()
             || !p.recorded.is_empty()
             || sess.postponed_aliases().count() > ids.len())
@@ -1213,7 +1213,29 @@ fn solve_with<'db>(
     } else {
         Vec::new()
     };
+    // A proper common type chosen for an informed variable can constrain
+    // several nested variables at once. Preserve the pre-completion bounds
+    // in that case, so evidence can be propagated without default fixations.
+    let evidence_session = kotlin_evidence.as_ref().filter(|_| !joined.is_empty()).and_then(|informed| {
+        informed
+            .iter()
+            .any(|id| {
+                sess.var(*id).is_some_and(|var| {
+                    var.bounds.all().any(|bound| {
+                        sess.vars_in(db, bound.ty)
+                            .iter()
+                            .filter(|dependency| !informed.contains(dependency))
+                            .count()
+                            > 1
+                    })
+                })
+            })
+            .then(|| sess.clone())
+    });
     sess.solve(db, policy, effective_mode);
+    if let (Some(evidence), Some(mut proof)) = (&mut kotlin_evidence, evidence_session) {
+        extend_kotlin_joint_evidence(ctx, policy, &sess, &mut proof, &ids, &joined_vars, evidence);
+    }
     let completed_partially = effective_mode.is_partial();
     // The only capture variables are those of the return type's capture
     // (JLS 18.5.2.1), so one that fails is the return type not fitting the
@@ -1482,6 +1504,56 @@ fn kotlin_joint_evidence<'db>(
         if informed.len() == before {
             return informed;
         }
+    }
+}
+
+/// Replay independently supported fixations through the original constraints.
+/// In particular, two lower bounds `Pair<K, V>` and `Pair<A, B>` for an
+/// enclosing vararg element variable can inform both `A` and `B` when the
+/// chosen common type is `Pair<K, V>`. A default such as `Any?` cannot do so.
+fn extend_kotlin_joint_evidence<'db>(
+    ctx: &InferenceContext<'db>,
+    policy: &dyn InferencePolicy<'db>,
+    solved: &InferenceSession<'db>,
+    proof: &mut InferenceSession<'db>,
+    roots: &[InferVarId],
+    joined: &JoinedVars<'db>,
+    informed: &mut rustc_hash::FxHashSet<InferVarId>,
+) {
+    let db = ctx.db;
+    loop {
+        let mut candidates: Vec<_> = informed.iter().copied().collect();
+        candidates.sort_unstable();
+        let mut changed = false;
+        for id in candidates {
+            let Some(var) = proof.var(id).filter(|var| var.instantiation.is_none()) else {
+                continue;
+            };
+            let Some(ty) = solved.var(id).and_then(|var| var.instantiation) else {
+                continue;
+            };
+            let ty = solved.substitute(db, ty);
+            if ty.has_error(db) || !proof.vars_in(db, ty).is_empty() {
+                continue;
+            }
+            // Require a proper call-site bound supporting the chosen type.
+            // This excludes fixations obtained only by defaulting another
+            // variable, even when the completed session has a concrete type.
+            let supported = var
+                .bounds
+                .equal
+                .iter()
+                .chain(&var.bounds.lower)
+                .any(|bound| bound.source != BoundSource::DeclaredBound && bound.ty == ty);
+            if supported {
+                proof.fix(db, policy, id, ty);
+                changed = true;
+            }
+        }
+        if !changed {
+            break;
+        }
+        informed.extend(kotlin_joint_evidence(ctx, proof, roots, joined));
     }
 }
 

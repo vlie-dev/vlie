@@ -84,6 +84,7 @@ mod context;
 pub mod counters;
 mod declared_bounds;
 mod delegates;
+pub mod flow_match;
 pub mod identity;
 mod infer;
 mod inline_argument;

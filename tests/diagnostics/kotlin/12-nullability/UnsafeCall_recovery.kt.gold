@@ -1,6 +1,7 @@
 ## Source
-//! verdict: kotlinc 2.5.0 reject h=dd8ec9a3d8dd0858 UNSAFE_CALL@3:32 INITIALIZER_TYPE_MISMATCH@7:20
+//! verdict: kotlinc 2.5.0 reject h=4282ccff37d1efdc UNSAFE_CALL@4:32 INITIALIZER_TYPE_MISMATCH@8:20 UNRESOLVED_REFERENCE@12:7 UNRESOLVED_REFERENCE@13:7 UNSAFE_CALL@14:6 UNSAFE_CALL@15:6 UNSAFE_CALL@21:11
 //! tests: K12004 recovery
+//! tests: K12004 unresolved-member
 fun length(s: String?): Int = s.length
                            // ^ K12004
 
@@ -8,7 +9,25 @@ fun recoveredDeclaration() {
     val later: Int = "text" //~ K08001
 }
 
+fun missingMember(s: String?) {
+    s.missing() //~ K06004
+    s.missing //~ K06004
+    s.length //~ K12004
+    s.isEmpty() //~ K12004
+}
+
+class CallableHolder(val invokeMe: () -> Unit)
+
+fun callMemberProperty(holder: CallableHolder?) {
+    holder.invokeMe() //~ K12004
+}
+
 ## Diagnostics
-  (count: 2)
-K12004    KUnsafeCall                          Only safe (?.) or non-null asserted (!!) calls are allowed on a receiver of nullable type 'String?'. Use '?.', assert non-null with '!!', or guard with a null check.  3:31..3:32    "s"
-K08001    KTypeMismatch                        Initializer type mismatch: expected 'Int', actual 'String'. Convert the value, or change the declared type.  7:22..7:28    ""text""
+  (count: 7)
+K12004    KUnsafeCall                          Only safe (?.) or non-null asserted (!!) calls are allowed on a receiver of nullable type 'String?'. Use '?.', assert non-null with '!!', or guard with a null check.  4:31..4:32    "s"
+K08001    KTypeMismatch                        Initializer type mismatch: expected 'Int', actual 'String'. Convert the value, or change the declared type.  8:22..8:28    ""text""
+K06004    KUnresolvedReference                 Unresolved reference 'missing'. No callable, member, or name with this identifier is visible here. Check the spelling, add an import, or define it.  12:5..12:16   "s.missing()"
+K06004    KUnresolvedReference                 Unresolved reference 'missing'. No callable, member, or name with this identifier is visible here. Check the spelling, add an import, or define it.  13:5..13:14   "s.missing"
+K12004    KUnsafeCall                          Only safe (?.) or non-null asserted (!!) calls are allowed on a receiver of nullable type 'String?'. Use '?.', assert non-null with '!!', or guard with a null check.  14:5..14:6    "s"
+K12004    KUnsafeCall                          Only safe (?.) or non-null asserted (!!) calls are allowed on a receiver of nullable type 'String?'. Use '?.', assert non-null with '!!', or guard with a null check.  15:5..15:6    "s"
+K12004    KUnsafeCall                          Only safe (?.) or non-null asserted (!!) calls are allowed on a receiver of nullable type 'CallableHolder?'. Use '?.', assert non-null with '!!', or guard with a null check.  21:5..21:11   "holder"

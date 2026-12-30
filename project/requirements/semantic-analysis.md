@@ -1,7 +1,7 @@
 ---
 artifact: requirements
 topic: semantic-analysis
-revised: 2026-12-29
+revised: 2026-12-30
 ---
 
 # Semantic Analysis requirements
@@ -244,7 +244,7 @@ Kotlin stdlib.
 
 - class: non-functional
 - status: approved
-- revised: 2026-12-29
+- revised: 2026-12-30
 - verification: static
 - tests: [crates/vlie-analysis/src/hir/tests.rs]
 
@@ -1769,7 +1769,7 @@ large generated parser file does not dominate a project's analysis time.
 
 - class: non-functional
 - status: approved
-- revised: 2026-12-23
+- revised: 2026-12-30
 - verification: static
 - tests: [crates/vlie-salsa/tests/it/availability_levels.rs,
   crates/vlie-salsa/tests/it/partial_eq_guard.rs,
@@ -1777,6 +1777,7 @@ large generated parser file does not dominate a project's analysis time.
   crates/vlie-analysis/src/incremental_property/single_file.rs,
   crates/vlie-resolve/tests/patched_classes.rs,
   crates/vlie-infer/tests/dataframe_refinement.rs,
+  crates/vlie-hir/src/flow/tests.rs, crates/vlie-cfg/src/flow_body.rs,
   crates/vlie-analysis/src/module_graph/descriptor_tests.rs]
 
 A change that adds or widens a memo MUST come with a test that mutates a

@@ -116,6 +116,7 @@ fn nested_catch_throws_to_the_enclosing_handler() {
                 goto bb10
             bb3:
                 switch -> bb2
+                exc -> bb1
             bb4:
                 goto bb5
                 exc -> bb3
@@ -713,6 +714,7 @@ fn try_catch_finally() {
                 goto bb8
             bb5:
                 switch -> bb4
+                exc -> bb3
             bb6:
                 goto bb7
                 exc -> bb5
@@ -755,6 +757,7 @@ fn try_catch_with_malformed_catch_type_does_not_panic() {
                 goto bb6
             bb3:
                 switch -> bb2
+                exc -> bb1
             bb4:
                 goto bb5
                 exc -> bb3

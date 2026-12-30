@@ -1,5 +1,5 @@
 ## Source
-//! verdict: kotlinc 2.5.0 reject h=27fdfc3c8d114ed2 SMARTCAST_IMPOSSIBLE@16:24 ARGUMENT_TYPE_MISMATCH@17:24 ARGUMENT_TYPE_MISMATCH@18:24 ARGUMENT_TYPE_MISMATCH@20:13 ARGUMENT_TYPE_MISMATCH@26:24 INITIALIZER_TYPE_MISMATCH@27:29 INITIALIZER_TYPE_MISMATCH@28:36 SMARTCAST_IMPOSSIBLE@30:17 ARGUMENT_TYPE_MISMATCH@33:24 ARGUMENT_TYPE_MISMATCH@39:20 ARGUMENT_TYPE_MISMATCH@40:20 ARGUMENT_TYPE_MISMATCH@41:20 INITIALIZER_TYPE_MISMATCH@42:28 SMARTCAST_IMPOSSIBLE@43:37 ARGUMENT_TYPE_MISMATCH@47:22 RETURN_TYPE_MISMATCH@53:16 ARGUMENT_TYPE_MISMATCH@62:20 ARGUMENT_TYPE_MISMATCH@67:24
+//! verdict: kotlinc 2.5.0 reject h=3bca25abc89dcf56 SMARTCAST_IMPOSSIBLE@16:24 ARGUMENT_TYPE_MISMATCH@17:24 ARGUMENT_TYPE_MISMATCH@18:24 ARGUMENT_TYPE_MISMATCH@20:13 ARGUMENT_TYPE_MISMATCH@26:24 INITIALIZER_TYPE_MISMATCH@27:29 INITIALIZER_TYPE_MISMATCH@28:36 SMARTCAST_IMPOSSIBLE@30:17 ARGUMENT_TYPE_MISMATCH@33:24 ARGUMENT_TYPE_MISMATCH@39:20 ARGUMENT_TYPE_MISMATCH@40:20 ARGUMENT_TYPE_MISMATCH@41:20 INITIALIZER_TYPE_MISMATCH@42:28 SMARTCAST_IMPOSSIBLE@43:37 ARGUMENT_TYPE_MISMATCH@47:22 RETURN_TYPE_MISMATCH@53:16 ARGUMENT_TYPE_MISMATCH@62:20 ARGUMENT_TYPE_MISMATCH@67:24 ARGUMENT_TYPE_MISMATCH@77:20 ARGUMENT_TYPE_MISMATCH@82:24
 // The declared type of the read that gives a branching expression its value
 // doesn't satisfy these uses, whichever branch and block it stands in.
 class Holder(var name: String?, var value: Any?, var any: Any, var count: Int?)
@@ -57,12 +57,12 @@ fun result(holder: Holder, flag: Boolean): String? {
 }
 
 fun capturedLocals(start: String?, given: Any?, flag: Boolean) {
-    var name = start
+    var name: String? = start
     val clearName = { name = null }
     if (name != null) {
         acceptText(if (flag) name else "fallback") //~ K17005 branch-needs-smartcast
     }
-    var value = given
+    var value: Any? = given
     val clearValue = { value = null }
     if (value is String) {
         acceptNullable(if (flag) value else "fallback") //~ K17005 branch-needs-smartcast
@@ -71,8 +71,23 @@ fun capturedLocals(start: String?, given: Any?, flag: Boolean) {
     clearValue()
 }
 
+fun capturedAliases(start: String?, given: Any?, flag: Boolean) {
+    var name = start
+    val clearName = { name = null }
+    if (name != null) {
+        acceptText(if (flag) name else "fallback") //~ K11003 alias-written-by-closure
+    }
+    var value = given
+    val clearValue = { value = null }
+    if (value is String) {
+        acceptNullable(if (flag) value else "fallback") //~ K11003 alias-written-by-closure
+    }
+    clearName()
+    clearValue()
+}
+
 ## Diagnostics
-  (count: 18)
+  (count: 20)
 K17001    KMutablePropertySmartcastImpossible  Smart cast to 'String' is impossible because 'value' is a mutable 'var' that could change. Copy it to a local 'val' first, then use that.  16:24..16:36  "holder.value"
 K17001    KMutablePropertySmartcastImpossible  Smart cast to 'String' is impossible because 'value' is a mutable 'var' that could change. Copy it to a local 'val' first, then use that.  17:34..17:46  "holder.value"
 K17001    KMutablePropertySmartcastImpossible  Smart cast to 'String' is impossible because 'value' is a mutable 'var' that could change. Copy it to a local 'val' first, then use that.  18:36..18:48  "holder.value"
@@ -91,3 +106,5 @@ K17001    KMutablePropertySmartcastImpossible  Smart cast to 'Int' is impossible
 K17001    KMutablePropertySmartcastImpossible  Smart cast to 'String' is impossible because 'value' is a mutable 'var' that could change. Copy it to a local 'val' first, then use that.  53:26..53:38  "holder.value"
 K17005    KCapturedVariableSmartcastImpossible  Smart cast to 'String' is impossible because 'name' is a local 'var' captured and reassigned by a closure. Copy it to a local 'val' before the closure, then use that.  62:30..62:34  "name"
 K17005    KCapturedVariableSmartcastImpossible  Smart cast to 'String' is impossible because 'value' is a local 'var' captured and reassigned by a closure. Copy it to a local 'val' before the closure, then use that.  67:34..67:39  "value"
+K11003    KInapplicableCandidate               None of the candidates for 'acceptText' is applicable to the given arguments. Adjust the argument types, or call a matching overload.  77:9..77:51   "acceptText(if (flag) name else "fallback")"
+K11003    KInapplicableCandidate               None of the candidates for 'acceptNullable' is applicable to the given arguments. Adjust the argument types, or call a matching overload.  82:9..82:56   "acceptNullable(if (flag) value else "fallback")"

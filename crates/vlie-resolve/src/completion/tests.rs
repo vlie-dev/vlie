@@ -57,6 +57,9 @@ class C {
     void switchRuleExpr() { switch (n) { case 1 -> n++; default -> throw new RuntimeException(); } }
     void switchPattern(Object o) { switch (o) { case String s -> { return; } case Object p -> { return; } } }
     void emptySwitch() { switch (n) { } }
+    void switchNullDefault(String s) { switch (s) { case null, default -> { return; } } }
+    void lambdaInsideLoop() { while (true) { Runnable r = () -> { while (true) { break; } }; } }
+    void switchValueInIf() { if (n == 0) { n = switch (n) { default -> 1; }; return; } }
     void afterReturn() { return; n++; }
     void loopAfterDead() { return; while (n > 0) { } }
     void elseAfterDead() { return; if (n > 0) n++; else return; }
@@ -96,7 +99,16 @@ fn method_body_reachability(name: &str) -> (bool, bool, usize) {
     );
     let bwsm = function_body(db, func);
     let fim = file_import_map(db, sf);
-    let reach = body_reachability(db, &fim, func, &bwsm, &FxHashSet::default());
+    let exhaustive = FxHashSet::default();
+    let reach = body_reachability(db, &fim, func, &bwsm, &exhaustive);
+    // Synthetic initializer bodies use the same graph projection without
+    // a memo. Exercise both entry points for every statement rule.
+    let synthetic = bwsm.as_ref().clone();
+    assert_eq!(
+        reach,
+        body_reachability(db, &fim, func, &synthetic, &exhaustive),
+        "cached and synthetic completion differ for {name}"
+    );
     (
         reach.can_complete_normally,
         reach.reaches_end,
@@ -187,6 +199,15 @@ fn switch_statements() {
     assert!(completes("emptySwitch"));
 }
 
+/// The structural graph supplies the combined default case, the lexical
+/// boundary of a Java lambda, and the absence of an ordinary if's else.
+#[test]
+fn shared_graph_regions_keep_java_statement_rules() {
+    assert!(!completes("switchNullDefault"));
+    assert!(!completes("lambdaInsideLoop"));
+    assert!(completes("switchValueInIf"));
+}
+
 #[test]
 fn a_statement_after_a_return_is_unreachable() {
     assert_eq!(method_body_completes("afterReturn"), (false, 1));
@@ -226,7 +247,10 @@ fn a_loop_breaks_to_itself_only_by_its_own_break() {
         let Stmt::Expr(first) = &bwsm.body.stmts[stmts[0]] else {
             panic!("{name} starts with a statement");
         };
-        completion(db, &fim, func, &bwsm, *first)
+        let result = completion(db, &fim, func, &bwsm, *first);
+        let synthetic = bwsm.as_ref().clone();
+        assert_eq!(result, completion(db, &fim, func, &synthetic, *first));
+        result
     };
     assert!(loop_of("whileTrueBreak").breaks_to_itself);
     assert!(!loop_of("innerBreak").breaks_to_itself);
@@ -247,10 +271,10 @@ fn nested_finally_work(depth: usize) -> (usize, usize) {
     let func = FunctionLoc::of_member(db, file.file_id(db), vlie_def::ItemLoc::top_level(0), 0);
     let bwsm = function_body(db, func);
     let fim = file_import_map(db, file);
-    walker::tests::STATEMENTS_WALKED.set(0);
+    reader::tests::STATEMENTS_READ.set(0);
     let walks = body_walks(db, &fim, func, &bwsm, &FxHashSet::default());
     (
-        walker::tests::STATEMENTS_WALKED.get(),
+        reader::tests::STATEMENTS_READ.get(),
         walks.body.abrupt_finallies.len(),
     )
 }
