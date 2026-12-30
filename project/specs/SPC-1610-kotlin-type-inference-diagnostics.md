@@ -22,16 +22,16 @@ states:
 
 ## Status
 
-- **Descriptors in `kind.rs`:** 9 (`K10001`–`K10009`), all `Error`, seven
-  emitted and two reserved legacy identities, all with
+- **Descriptors in `kind.rs`:** 9 (`K10001`–`K10009`), all `Error`,
+  seven emitted and two reserved legacy identities, all with
   `Counterpart::Kotlinc`. The emitted codes have gold fixtures under
   `tests/diagnostics/kotlin/10-type-inference/`.
 - **Emitting crate:** `vlie-infer`:
 - `lib.rs` (`implicit_return_type_diagnostics`): `K10001`, `K10002`.
 - `walk/call.rs` (consuming `walk/solve.rs` and `infer/kotlin.rs`):
   `K10003`–`K10005`.
-- `walk/pcla.rs`: `K10008`, called by call, property, callable-reference,
-  and operator resolution.
+- `walk/pcla.rs`: `K10008`, called by call, property,
+  callable-reference, and operator resolution.
 - `walk/entry.rs` (`report_unresolved_deferred_params`): `K10006`.
 
 ## Scope
@@ -42,8 +42,8 @@ violating a declared bound, a lambda parameter with no inferable type,
 an implicit return type that depends on itself or resolves to `Nothing`,
 and body-driven builder inference. Seven descriptors (`K10001` through
 `K10006` and `K10008`) are emitted. `K10007` and `K10009` preserve
-historical code identities. Supported K2 versions use the ordinary constraint solver for
-these builder shapes.
+historical code identities. Supported K2 versions use the ordinary
+constraint solver for these builder shapes.
 
 ## Boundary
 
@@ -96,8 +96,8 @@ these builder shapes.
 
 ### Builder inference (PCLA)
 
-- For a builder-shaped lambda argument's unresolved type parameter in
-  a receiver or compound value parameter, the walk mints an inference
+- For a builder-shaped lambda argument's unresolved type parameter in a
+  receiver or compound value parameter, the walk mints an inference
   variable `TypeKind::InferVar` with flavor
   `InferVarFlavour::BuilderReceiver`, decided by the structural
   predicate `builder_lambda_args_for` in `vlie_infer::walk::call`.
@@ -115,35 +115,37 @@ these builder shapes.
   builder-shaped lambda parameter from the call's syntax before
   arguments are inferred and substitutes the `BuilderReceiver` variable
   into the callback's input type, including a compound SAM parameter;
-  `mint_postponed_var_id` derives a
-  deterministic variable ID from the call expression and type-parameter
-  index. `resolve_call_targets` and `resolve_generic_method` cover both
-  source declarations and complete imported or stdlib class-path
-  builders (`buildList`, `buildMap`, `sequence`), skipping
-  `K10003`–`K10005` only for erased or incomplete class-file signatures,
-  annotated callbacks whose attribution stays provisional, and calls
-  that are already ill-formed or reported.
+  `mint_postponed_var_id` derives a deterministic variable ID from the
+  call expression and type-parameter index. `resolve_call_targets` and
+  `resolve_generic_method` cover both source declarations and complete
+  imported or stdlib class-path builders (`buildList`, `buildMap`,
+  `sequence`), skipping `K10003`–`K10005` only for erased or incomplete
+  class-file signatures, annotated callbacks whose attribution stays
+  provisional, and calls that are already ill-formed or reported.
 - Constraint recording and fixup invariant: `record_builder_bounds`
   reads the selected candidate of every call in the lambda body, generic
   or not, member, extension, constructor or function value, with its
-  parameters substituted through the receiver's type arguments. `extract_postponed_bindings` and, for
-  an extension of the builder, `extract_invariant_bindings` record the
-  bounds into the body's PCLA inference-session storage, with their
-  direction and expression identity (`SPC-0560`). Selected generic PCLA
-  calls also contribute their reduced candidate constraints. A nullable
-  Kotlin variable occurrence `α?` takes the non-null part of the actual
-  type as its bound for `α` (`SPC-0570`, REQ-2412). Reverse
-  expected-type contexts (typed locals, assignments, destructuring
-  components, and the parameters of typed calls) record directional
-  bounds via `record_postponed_from_expected` (`BoundKind::Upper` in
-  covariant positions, `BoundKind::Lower` in contravariant positions,
-  and `BoundKind::Equal` in invariant positions) and defer statement
+  parameters substituted through type arguments, including written
+  arguments. `extract_postponed_bindings` and
+  `extract_postponed_from_expected` reduce the argument and extension
+  receiver types according to declared variance. They record bounds in
+  the body's PCLA inference-session storage, with their direction and
+  expression identity (`SPC-0560`). Selected generic PCLA calls also
+  contribute their reduced candidate constraints. A nullable Kotlin
+  variable occurrence `α?` takes the non-null part of the actual type as
+  its bound for `α` (`SPC-0570`, REQ-2412). Reverse expected-type
+  contexts (typed locals, assignments, destructuring components, and the
+  parameters of typed calls) record directional bounds via
+  `record_postponed_from_expected` (`BoundKind::Upper` in covariant
+  positions, `BoundKind::Lower` in contravariant positions, and
+  `BoundKind::Equal` in invariant positions) and defer statement
   assignability checks into `InferenceContext::postponed_assignability`
-  so reverse expected-type mismatches report at the inner statement
-  (`K08001`, `K12001`). Completion checks all settled body variables,
-  including variables of nested generic calls. Committed calls defer
-  `K10003` until their final substitutions are known.
-  `resolve_generic_method` passes the bounds of both directions into
+  so reverse expected-type mismatches report at the owning inner use
+  (`K08001`, `K12001` for assignments or `K11003` for selected call
+  arguments). Completion checks all settled body variables, including
+  variables of nested generic calls. Committed calls defer `K10003`
+  until their final substitutions are known. `resolve_generic_method`
+  passes the bounds of both directions into
   `walk::solve::solve_kotlin_call` and enforces
   `@kotlin.internal.OnlyInputTypes` via `K10004`.
   `InferenceContext::fixup` runs `substitute_solved_infer_vars`
@@ -178,7 +180,7 @@ Every descriptor in this theme has severity `Error`, is emitted by
 | `K10005` | `KInferredTypeViolatesBounds`             | Error | `kotlinc["INFERENCE_ERROR", "NEW_INFERENCE_ERROR", "ARGUMENT_TYPE_MISMATCH", "CANNOT_INFER_PARAMETER_TYPE", "NONE_APPLICABLE"]` | Inference | Emitted  |
 | `K10006` | `KCannotInferParameterType`               | Error | `kotlinc["CANNOT_INFER_VALUE_PARAMETER_TYPE", "VALUE_PARAMETER_WITHOUT_EXPLICIT_TYPE"]`                                         | Inference | Emitted  |
 | `K10007` | `KBuilderInferenceMultiLambdaRestriction` | Error | `kotlinc["BUILDER_INFERENCE_MULTI_LAMBDA_RESTRICTION"]`                                                                         | Inference | Reserved |
-| `K10008` | `KBuilderInferenceStubReceiverEscapes`    | Error | `kotlinc["BUILDER_INFERENCE_STUB_RECEIVER"]`                                                                                    | Inference | Emitted |
+| `K10008` | `KBuilderInferenceStubReceiverEscapes`    | Error | `kotlinc["BUILDER_INFERENCE_STUB_RECEIVER"]`                                                                                    | Inference | Emitted  |
 | `K10009` | `KBuilderInferenceAnonymousType`          | Error | `kotlinc["AMBIGUOUS_ANONYMOUS_TYPE_INFERRED"]`                                                                                  | Inference | Reserved |
 
 When the constraint solver cannot fix a type variable of a Kotlin
@@ -426,18 +428,22 @@ compatibility.
 
 A selected call, property, callable reference or operator reports
 `K10008` at the explicit receiver expression when it exposes an unfixed
-original builder type variable, including through a flexible lower
-bound or an intersection. The check follows K2's
+original builder type variable, including through a flexible lower bound
+or an intersection. The check follows K2's
 `TypeVariablesInExplicitReceivers` resolution stage. Receiver
 semi-fixation runs first so a receiver with sufficient constraints can
-use its fixed type. Delegate convention calls are exempt. Passing or
-returning the variable through an ordinary value position contributes
-constraints through the regular solver (REQ-6058).
+use its fixed type. Delegate convention calls and the synthetic
+`iterator()` of a `for` loop are exempt. A written `iterator()` call and
+selected prefix or postfix increment/decrement operators check the
+explicit receiver. Passing or returning the variable through an ordinary
+value position contributes constraints through the regular solver
+(REQ-6058).
 
 - Emission: `walk/pcla.rs` (`report_stub_receiver`), on the receiver's
   source range, with one diagnostic per range.
 - Quick fix: no evident repair. The enclosing constraints and the
-  intended receiver type determine the type argument or prior constraint.
+  intended receiver type determine the type argument or prior
+  constraint.
 
 ### Conditions
 
@@ -538,9 +544,10 @@ coverage (`REQ-9433`).
 | `K10003` | `generic-function-result-substitution`                            | near-miss | Generic Function Result Substitution.                                                                                                                                                                                                                                                |
 | `K10003` | `generic-source-extension-receiver-informs`                       | near-miss | Generic Source Extension Receiver Informs.                                                                                                                                                                                                                                           |
 | `K10003` | `infer-builder-inference`                                         | near-miss | Infer Builder Inference.                                                                                                                                                                                                                                                             |
-| `K10003` | `pcla-constructor-argument` | near-miss | A selected constructor constrains the builder through an argument. |
-| `K10003` | `pcla-function-value-receiver` | near-miss | A function value supplies the expected type of the builder receiver. |
-| `K10003` | `pcla-delegate-conventions` | near-miss | Selected delegate getter, setter and provider calls constrain an open initializer. |
+| `K10003` | `pcla-constructor-argument`                                       | near-miss | A selected constructor constrains the builder through an argument.                                                                                                                                                                                                                   |
+| `K10003` | `pcla-function-value-receiver`                                    | near-miss | A function value supplies the expected type of the builder receiver.                                                                                                                                                                                                                 |
+| `K10003` | `pcla-delegate-conventions`                                       | near-miss | Selected delegate getter, setter and provider calls constrain an open initializer.                                                                                                                                                                                                   |
+| `K10003` | `pcla-nested-collection-callbacks`                                | near-miss | Collection callbacks preserve open inputs, and a nested collection builder receives its expected type from the enclosing builder's prior constraints.                                                                                                                                |
 | `K10003` | `infer-control-flow`                                              | near-miss | Infer Control Flow.                                                                                                                                                                                                                                                                  |
 | `K10003` | `infer-literals`                                                  | near-miss | Infer Literals.                                                                                                                                                                                                                                                                      |
 | `K10003` | `infer-loop-expressions`                                          | near-miss | Infer Loop Expressions.                                                                                                                                                                                                                                                              |
@@ -734,13 +741,13 @@ coverage (`REQ-9433`).
 | `K10006` | `kotlin-callback-competing-any`                                   | near-miss | A Kotlin callback overload supplies the lambda parameter type beside Any.                                                                                                                                                                                                            |
 | `K10006` | `member-overloads-across-bounds`                                  | near-miss | Overloads from unrelated bounds retain the applicable lambda parameter type.                                                                                                                                                                                                         |
 | `K10006` | `forkhandles-overloadedinfix`                                     | near-miss | The successful callback overload of a generic infix extension gets its parameter type from either receiver type argument.                                                                                                                                                            |
-| `K10006` | `pcla-parameter-input` | near-miss | A compound callback input remains open while calls in the body constrain its argument. |
-| `K10008` | `pcla-unfixed-explicit-receiver` | fires | Member, extension, callable-reference, property and operator access on an unfixed explicit receiver. |
-| `K10008` | `pcla-fixed-or-non-receiver` | near-miss | Fixed receiver accesses and ordinary value uses of an open variable. |
-| `K10008` | `pcla-recovery` | recovery | After a report, a later constraint fixes the receiver and its members resolve. |
-| `K10008` | - | gate | The rule applies at all supported Kotlin levels. |
-| `K10008` | `pcla-binary-member` | binary | `toString` resolves through the standard library receiver bound. |
-| `K10008` | `pcla-unknown-member` | unknown | An unknown member has no selected callable. |
+| `K10006` | `pcla-parameter-input`                                            | near-miss | A compound callback input remains open while calls in the body constrain its argument.                                                                                                                                                                                               |
+| `K10008` | `pcla-unfixed-explicit-receiver`                                  | fires     | Member, extension, callable-reference, property and operator access on an unfixed explicit receiver, including written iteration and updates.                                                                                                                                        |
+| `K10008` | `pcla-fixed-or-non-receiver`                                      | near-miss | Fixed receiver accesses, implicit iteration and ordinary value uses of an open variable.                                                                                                                                                                                             |
+| `K10008` | `pcla-recovery`                                                   | recovery  | After a report, a later constraint fixes the receiver and its members resolve.                                                                                                                                                                                                       |
+| `K10008` | -                                                                 | gate      | The rule applies at all supported Kotlin levels.                                                                                                                                                                                                                                     |
+| `K10008` | `pcla-binary-member`                                              | binary    | `toString` resolves through the standard library receiver bound.                                                                                                                                                                                                                     |
+| `K10008` | `pcla-unknown-member`                                             | unknown   | An unknown member has no selected callable.                                                                                                                                                                                                                                          |
 
 ## Failure paths
 

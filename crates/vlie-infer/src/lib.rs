@@ -107,6 +107,8 @@ mod super_members;
 mod supertypes;
 mod table;
 mod type_printer;
+/// Compiler-independent semantic type observations.
+pub mod type_records;
 mod walk;
 mod when_case;
 

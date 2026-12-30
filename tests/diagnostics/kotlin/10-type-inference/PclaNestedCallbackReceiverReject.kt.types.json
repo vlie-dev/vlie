@@ -1,0 +1,3633 @@
+{
+  "schema": 1,
+  "compilers": {
+    "kotlinc": "2.5.0"
+  },
+  "source_hash": "9eb9f9220a266c9b",
+  "records": [
+    {
+      "range": {
+        "file": "PclaNestedCallbackReceiverReject.kt",
+        "start": {
+          "line": 6,
+          "column": 39
+        },
+        "end": {
+          "line": 6,
+          "column": 42
+        }
+      },
+      "role": "declaration",
+      "type": {
+        "kind": "nominal",
+        "name": "kotlin.Unit",
+        "nullability": "not_null"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCallbackReceiverReject.kt",
+        "start": {
+          "line": 7,
+          "column": 56
+        },
+        "end": {
+          "line": 7,
+          "column": 62
+        }
+      },
+      "role": "expression",
+      "type": {
+        "kind": "bottom",
+        "nullability": "not_null"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCallbackReceiverReject.kt",
+        "start": {
+          "line": 7,
+          "column": 56
+        },
+        "end": {
+          "line": 7,
+          "column": 62
+        }
+      },
+      "role": "signature",
+      "type": {
+        "kind": "function",
+        "parameters": [],
+        "result": {
+          "kind": "bottom",
+          "nullability": "not_null"
+        },
+        "suspend": false,
+        "nullability": "unknown"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCallbackReceiverReject.kt",
+        "start": {
+          "line": 7,
+          "column": 56
+        },
+        "end": {
+          "line": 7,
+          "column": 62
+        }
+      },
+      "role": "expected",
+      "type": {
+        "kind": "type_parameter",
+        "name": "T",
+        "nullability": "unknown"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCallbackReceiverReject.kt",
+        "start": {
+          "line": 8,
+          "column": 9
+        },
+        "end": {
+          "line": 8,
+          "column": 21
+        }
+      },
+      "role": "declaration",
+      "type": {
+        "kind": "nominal",
+        "name": "kotlin.Unit",
+        "nullability": "not_null"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCallbackReceiverReject.kt",
+        "start": {
+          "line": 8,
+          "column": 54
+        },
+        "end": {
+          "line": 8,
+          "column": 56
+        }
+      },
+      "role": "expression",
+      "type": {
+        "kind": "nominal",
+        "name": "kotlin.Unit",
+        "nullability": "not_null"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCallbackReceiverReject.kt",
+        "start": {
+          "line": 9,
+          "column": 9
+        },
+        "end": {
+          "line": 9,
+          "column": 21
+        }
+      },
+      "role": "declaration",
+      "type": {
+        "kind": "nominal",
+        "name": "kotlin.Unit",
+        "nullability": "not_null"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCallbackReceiverReject.kt",
+        "start": {
+          "line": 9,
+          "column": 53
+        },
+        "end": {
+          "line": 9,
+          "column": 55
+        }
+      },
+      "role": "expression",
+      "type": {
+        "kind": "nominal",
+        "name": "kotlin.Unit",
+        "nullability": "not_null"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCallbackReceiverReject.kt",
+        "start": {
+          "line": 12,
+          "column": 5
+        },
+        "end": {
+          "line": 12,
+          "column": 10
+        }
+      },
+      "role": "declaration",
+      "type": {
+        "kind": "nominal",
+        "name": "kotlin.Unit",
+        "nullability": "not_null"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCallbackReceiverReject.kt",
+        "start": {
+          "line": 12,
+          "column": 41
+        },
+        "end": {
+          "line": 19,
+          "column": 2
+        }
+      },
+      "role": "expression",
+      "type": {
+        "kind": "nominal",
+        "name": "kotlin.Unit",
+        "nullability": "not_null"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCallbackReceiverReject.kt",
+        "start": {
+          "line": 13,
+          "column": 9
+        },
+        "end": {
+          "line": 13,
+          "column": 15
+        }
+      },
+      "role": "declaration",
+      "type": {
+        "kind": "nominal",
+        "name": "Derived",
+        "nullability": "not_null"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCallbackReceiverReject.kt",
+        "start": {
+          "line": 13,
+          "column": 18
+        },
+        "end": {
+          "line": 17,
+          "column": 6
+        }
+      },
+      "role": "expression",
+      "type": {
+        "kind": "nominal",
+        "name": "Derived",
+        "nullability": "not_null"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCallbackReceiverReject.kt",
+        "start": {
+          "line": 13,
+          "column": 18
+        },
+        "end": {
+          "line": 17,
+          "column": 6
+        }
+      },
+      "role": "type_arguments",
+      "type": {
+        "kind": "tuple",
+        "types": [
+          {
+            "kind": "nominal",
+            "name": "Derived",
+            "nullability": "not_null"
+          }
+        ],
+        "nullability": "unknown"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCallbackReceiverReject.kt",
+        "start": {
+          "line": 13,
+          "column": 18
+        },
+        "end": {
+          "line": 17,
+          "column": 6
+        }
+      },
+      "role": "signature",
+      "type": {
+        "kind": "function",
+        "parameters": [
+          {
+            "kind": "function",
+            "parameters": [],
+            "result": {
+              "kind": "nominal",
+              "name": "kotlin.Unit",
+              "nullability": "not_null"
+            },
+            "receiver": {
+              "kind": "nominal",
+              "name": "Slot",
+              "arguments": [
+                {
+                  "variance": "invariant",
+                  "type": {
+                    "kind": "nominal",
+                    "name": "Derived",
+                    "nullability": "not_null"
+                  }
+                }
+              ],
+              "nullability": "not_null"
+            },
+            "suspend": true,
+            "nullability": "not_null"
+          }
+        ],
+        "result": {
+          "kind": "nominal",
+          "name": "Derived",
+          "nullability": "not_null"
+        },
+        "suspend": false,
+        "nullability": "unknown"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCallbackReceiverReject.kt",
+        "start": {
+          "line": 13,
+          "column": 24
+        },
+        "end": {
+          "line": 17,
+          "column": 6
+        }
+      },
+      "role": "expression",
+      "type": {
+        "kind": "function",
+        "parameters": [],
+        "result": {
+          "kind": "nominal",
+          "name": "kotlin.Unit",
+          "nullability": "not_null"
+        },
+        "receiver": {
+          "kind": "nominal",
+          "name": "Slot",
+          "arguments": [
+            {
+              "variance": "invariant",
+              "type": {
+                "kind": "nominal",
+                "name": "Derived",
+                "nullability": "not_null"
+              }
+            }
+          ],
+          "nullability": "not_null"
+        },
+        "suspend": true,
+        "nullability": "not_null"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCallbackReceiverReject.kt",
+        "start": {
+          "line": 13,
+          "column": 24
+        },
+        "end": {
+          "line": 17,
+          "column": 6
+        }
+      },
+      "role": "expected",
+      "type": {
+        "kind": "function",
+        "parameters": [],
+        "result": {
+          "kind": "nominal",
+          "name": "kotlin.Unit",
+          "nullability": "not_null"
+        },
+        "receiver": {
+          "kind": "nominal",
+          "name": "Slot",
+          "arguments": [
+            {
+              "variance": "invariant",
+              "type": {
+                "kind": "nominal",
+                "name": "Derived",
+                "nullability": "not_null"
+              }
+            }
+          ],
+          "nullability": "not_null"
+        },
+        "suspend": true,
+        "nullability": "not_null"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCallbackReceiverReject.kt",
+        "start": {
+          "line": 14,
+          "column": 9
+        },
+        "end": {
+          "line": 14,
+          "column": 21
+        }
+      },
+      "role": "expression",
+      "type": {
+        "kind": "nominal",
+        "name": "kotlin.Unit",
+        "nullability": "not_null"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCallbackReceiverReject.kt",
+        "start": {
+          "line": 14,
+          "column": 9
+        },
+        "end": {
+          "line": 14,
+          "column": 21
+        }
+      },
+      "role": "signature",
+      "type": {
+        "kind": "function",
+        "parameters": [
+          {
+            "kind": "nominal",
+            "name": "Derived",
+            "nullability": "not_null"
+          }
+        ],
+        "result": {
+          "kind": "nominal",
+          "name": "kotlin.Unit",
+          "nullability": "not_null"
+        },
+        "suspend": false,
+        "nullability": "unknown"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCallbackReceiverReject.kt",
+        "start": {
+          "line": 14,
+          "column": 9
+        },
+        "end": {
+          "line": 16,
+          "column": 18
+        }
+      },
+      "role": "expression",
+      "type": {
+        "kind": "nominal",
+        "name": "kotlin.Unit",
+        "nullability": "not_null"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCallbackReceiverReject.kt",
+        "start": {
+          "line": 14,
+          "column": 13
+        },
+        "end": {
+          "line": 14,
+          "column": 20
+        }
+      },
+      "role": "expression",
+      "type": {
+        "kind": "nominal",
+        "name": "Derived",
+        "nullability": "not_null"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCallbackReceiverReject.kt",
+        "start": {
+          "line": 14,
+          "column": 13
+        },
+        "end": {
+          "line": 14,
+          "column": 20
+        }
+      },
+      "role": "expected",
+      "type": {
+        "kind": "nominal",
+        "name": "Derived",
+        "nullability": "not_null"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCallbackReceiverReject.kt",
+        "start": {
+          "line": 15,
+          "column": 9
+        },
+        "end": {
+          "line": 15,
+          "column": 38
+        }
+      },
+      "role": "expression",
+      "type": {
+        "kind": "nominal",
+        "name": "kotlin.Unit",
+        "nullability": "not_null"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCallbackReceiverReject.kt",
+        "start": {
+          "line": 15,
+          "column": 9
+        },
+        "end": {
+          "line": 15,
+          "column": 38
+        }
+      },
+      "role": "type_arguments",
+      "type": {
+        "kind": "tuple",
+        "types": [
+          {
+            "kind": "nominal",
+            "name": "Derived",
+            "nullability": "not_null"
+          }
+        ],
+        "nullability": "unknown"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCallbackReceiverReject.kt",
+        "start": {
+          "line": 15,
+          "column": 9
+        },
+        "end": {
+          "line": 15,
+          "column": 38
+        }
+      },
+      "role": "signature",
+      "type": {
+        "kind": "function",
+        "parameters": [
+          {
+            "kind": "nominal",
+            "name": "Derived",
+            "nullability": "not_null"
+          },
+          {
+            "kind": "function",
+            "parameters": [],
+            "result": {
+              "kind": "nominal",
+              "name": "kotlin.Unit",
+              "nullability": "not_null"
+            },
+            "receiver": {
+              "kind": "nominal",
+              "name": "Derived",
+              "nullability": "not_null"
+            },
+            "suspend": false,
+            "nullability": "not_null"
+          }
+        ],
+        "result": {
+          "kind": "nominal",
+          "name": "kotlin.Unit",
+          "nullability": "not_null"
+        },
+        "suspend": false,
+        "nullability": "unknown"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCallbackReceiverReject.kt",
+        "start": {
+          "line": 15,
+          "column": 22
+        },
+        "end": {
+          "line": 15,
+          "column": 27
+        }
+      },
+      "role": "expression",
+      "type": {
+        "kind": "nominal",
+        "name": "Derived",
+        "nullability": "not_null"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCallbackReceiverReject.kt",
+        "start": {
+          "line": 15,
+          "column": 22
+        },
+        "end": {
+          "line": 15,
+          "column": 27
+        }
+      },
+      "role": "signature",
+      "type": {
+        "kind": "function",
+        "parameters": [],
+        "result": {
+          "kind": "nominal",
+          "name": "Derived",
+          "nullability": "not_null"
+        },
+        "suspend": false,
+        "nullability": "unknown"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCallbackReceiverReject.kt",
+        "start": {
+          "line": 15,
+          "column": 22
+        },
+        "end": {
+          "line": 15,
+          "column": 27
+        }
+      },
+      "role": "expected",
+      "type": {
+        "kind": "nominal",
+        "name": "Derived",
+        "nullability": "not_null"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCallbackReceiverReject.kt",
+        "start": {
+          "line": 15,
+          "column": 29
+        },
+        "end": {
+          "line": 15,
+          "column": 38
+        }
+      },
+      "role": "expression",
+      "type": {
+        "kind": "function",
+        "parameters": [],
+        "result": {
+          "kind": "nominal",
+          "name": "kotlin.Unit",
+          "nullability": "not_null"
+        },
+        "receiver": {
+          "kind": "nominal",
+          "name": "Derived",
+          "nullability": "not_null"
+        },
+        "suspend": false,
+        "nullability": "not_null"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCallbackReceiverReject.kt",
+        "start": {
+          "line": 15,
+          "column": 29
+        },
+        "end": {
+          "line": 15,
+          "column": 38
+        }
+      },
+      "role": "expected",
+      "type": {
+        "kind": "function",
+        "parameters": [],
+        "result": {
+          "kind": "nominal",
+          "name": "kotlin.Unit",
+          "nullability": "not_null"
+        },
+        "receiver": {
+          "kind": "nominal",
+          "name": "Derived",
+          "nullability": "not_null"
+        },
+        "suspend": false,
+        "nullability": "not_null"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCallbackReceiverReject.kt",
+        "start": {
+          "line": 15,
+          "column": 31
+        },
+        "end": {
+          "line": 15,
+          "column": 32
+        }
+      },
+      "role": "expression",
+      "type": {
+        "kind": "nominal",
+        "name": "kotlin.Int",
+        "nullability": "not_null"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCallbackReceiverReject.kt",
+        "start": {
+          "line": 15,
+          "column": 31
+        },
+        "end": {
+          "line": 15,
+          "column": 36
+        }
+      },
+      "role": "expression",
+      "type": {
+        "kind": "nominal",
+        "name": "kotlin.Int",
+        "nullability": "not_null"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCallbackReceiverReject.kt",
+        "start": {
+          "line": 15,
+          "column": 31
+        },
+        "end": {
+          "line": 15,
+          "column": 36
+        }
+      },
+      "role": "expression",
+      "type": {
+        "kind": "nominal",
+        "name": "kotlin.Unit",
+        "nullability": "not_null"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCallbackReceiverReject.kt",
+        "start": {
+          "line": 15,
+          "column": 31
+        },
+        "end": {
+          "line": 15,
+          "column": 36
+        }
+      },
+      "role": "signature",
+      "type": {
+        "kind": "function",
+        "parameters": [
+          {
+            "kind": "nominal",
+            "name": "kotlin.Int",
+            "nullability": "not_null"
+          }
+        ],
+        "result": {
+          "kind": "nominal",
+          "name": "kotlin.Int",
+          "nullability": "not_null"
+        },
+        "suspend": false,
+        "nullability": "unknown"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCallbackReceiverReject.kt",
+        "start": {
+          "line": 15,
+          "column": 35
+        },
+        "end": {
+          "line": 15,
+          "column": 36
+        }
+      },
+      "role": "expression",
+      "type": {
+        "kind": "nominal",
+        "name": "kotlin.Int",
+        "nullability": "not_null"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCallbackReceiverReject.kt",
+        "start": {
+          "line": 15,
+          "column": 35
+        },
+        "end": {
+          "line": 15,
+          "column": 36
+        }
+      },
+      "role": "expected",
+      "type": {
+        "kind": "nominal",
+        "name": "kotlin.Int",
+        "nullability": "not_null"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCallbackReceiverReject.kt",
+        "start": {
+          "line": 16,
+          "column": 9
+        },
+        "end": {
+          "line": 16,
+          "column": 18
+        }
+      },
+      "role": "expression",
+      "type": {
+        "kind": "nominal",
+        "name": "kotlin.Unit",
+        "nullability": "not_null"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCallbackReceiverReject.kt",
+        "start": {
+          "line": 16,
+          "column": 9
+        },
+        "end": {
+          "line": 16,
+          "column": 18
+        }
+      },
+      "role": "signature",
+      "type": {
+        "kind": "function",
+        "parameters": [
+          {
+            "kind": "nominal",
+            "name": "Derived",
+            "nullability": "not_null"
+          }
+        ],
+        "result": {
+          "kind": "nominal",
+          "name": "kotlin.Unit",
+          "nullability": "not_null"
+        },
+        "suspend": false,
+        "nullability": "unknown"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCallbackReceiverReject.kt",
+        "start": {
+          "line": 16,
+          "column": 13
+        },
+        "end": {
+          "line": 16,
+          "column": 17
+        }
+      },
+      "role": "expression",
+      "type": {
+        "kind": "nominal",
+        "name": "Base",
+        "nullability": "not_null"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCallbackReceiverReject.kt",
+        "start": {
+          "line": 16,
+          "column": 13
+        },
+        "end": {
+          "line": 16,
+          "column": 17
+        }
+      },
+      "role": "expected",
+      "type": {
+        "kind": "nominal",
+        "name": "Derived",
+        "nullability": "not_null"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCallbackReceiverReject.kt",
+        "start": {
+          "line": 18,
+          "column": 5
+        },
+        "end": {
+          "line": 18,
+          "column": 22
+        }
+      },
+      "role": "expression",
+      "type": {
+        "kind": "nominal",
+        "name": "kotlin.Unit",
+        "nullability": "not_null"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCallbackReceiverReject.kt",
+        "start": {
+          "line": 18,
+          "column": 5
+        },
+        "end": {
+          "line": 18,
+          "column": 22
+        }
+      },
+      "role": "signature",
+      "type": {
+        "kind": "function",
+        "parameters": [
+          {
+            "kind": "nominal",
+            "name": "kotlin.Int",
+            "nullability": "not_null"
+          }
+        ],
+        "result": {
+          "kind": "nominal",
+          "name": "kotlin.Unit",
+          "nullability": "not_null"
+        },
+        "suspend": false,
+        "nullability": "unknown"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCallbackReceiverReject.kt",
+        "start": {
+          "line": 18,
+          "column": 13
+        },
+        "end": {
+          "line": 18,
+          "column": 19
+        }
+      },
+      "role": "expression",
+      "type": {
+        "kind": "nominal",
+        "name": "Derived",
+        "nullability": "not_null"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCallbackReceiverReject.kt",
+        "start": {
+          "line": 18,
+          "column": 13
+        },
+        "end": {
+          "line": 18,
+          "column": 21
+        }
+      },
+      "role": "expression",
+      "type": {
+        "kind": "nominal",
+        "name": "kotlin.Int",
+        "nullability": "not_null"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCallbackReceiverReject.kt",
+        "start": {
+          "line": 18,
+          "column": 13
+        },
+        "end": {
+          "line": 18,
+          "column": 21
+        }
+      },
+      "role": "expected",
+      "type": {
+        "kind": "nominal",
+        "name": "kotlin.Int",
+        "nullability": "not_null"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCallbackReceiverReject.kt",
+        "start": {
+          "line": 20,
+          "column": 5
+        },
+        "end": {
+          "line": 20,
+          "column": 16
+        }
+      },
+      "role": "declaration",
+      "type": {
+        "kind": "nominal",
+        "name": "kotlin.Unit",
+        "nullability": "not_null"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCallbackReceiverReject.kt",
+        "start": {
+          "line": 20,
+          "column": 29
+        },
+        "end": {
+          "line": 20,
+          "column": 31
+        }
+      },
+      "role": "expression",
+      "type": {
+        "kind": "nominal",
+        "name": "kotlin.Unit",
+        "nullability": "not_null"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCallbackReceiverReject.kt",
+        "start": {
+          "line": 21,
+          "column": 5
+        },
+        "end": {
+          "line": 21,
+          "column": 21
+        }
+      },
+      "role": "declaration",
+      "type": {
+        "kind": "nominal",
+        "name": "kotlin.Unit",
+        "nullability": "not_null"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCallbackReceiverReject.kt",
+        "start": {
+          "line": 21,
+          "column": 24
+        },
+        "end": {
+          "line": 27,
+          "column": 2
+        }
+      },
+      "role": "expression",
+      "type": {
+        "kind": "nominal",
+        "name": "kotlin.Int",
+        "nullability": "not_null"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCallbackReceiverReject.kt",
+        "start": {
+          "line": 22,
+          "column": 5
+        },
+        "end": {
+          "line": 26,
+          "column": 6
+        }
+      },
+      "role": "expression",
+      "type": {
+        "kind": "nominal",
+        "name": "kotlin.String",
+        "nullability": "not_null"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCallbackReceiverReject.kt",
+        "start": {
+          "line": 22,
+          "column": 5
+        },
+        "end": {
+          "line": 26,
+          "column": 6
+        }
+      },
+      "role": "type_arguments",
+      "type": {
+        "kind": "tuple",
+        "types": [
+          {
+            "kind": "nominal",
+            "name": "kotlin.String",
+            "nullability": "not_null"
+          }
+        ],
+        "nullability": "unknown"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCallbackReceiverReject.kt",
+        "start": {
+          "line": 22,
+          "column": 5
+        },
+        "end": {
+          "line": 26,
+          "column": 6
+        }
+      },
+      "role": "signature",
+      "type": {
+        "kind": "function",
+        "parameters": [
+          {
+            "kind": "function",
+            "parameters": [],
+            "result": {
+              "kind": "nominal",
+              "name": "kotlin.Unit",
+              "nullability": "not_null"
+            },
+            "receiver": {
+              "kind": "nominal",
+              "name": "Slot",
+              "arguments": [
+                {
+                  "variance": "invariant",
+                  "type": {
+                    "kind": "nominal",
+                    "name": "kotlin.String",
+                    "nullability": "not_null"
+                  }
+                }
+              ],
+              "nullability": "not_null"
+            },
+            "suspend": true,
+            "nullability": "not_null"
+          }
+        ],
+        "result": {
+          "kind": "nominal",
+          "name": "kotlin.String",
+          "nullability": "not_null"
+        },
+        "suspend": false,
+        "nullability": "unknown"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCallbackReceiverReject.kt",
+        "start": {
+          "line": 22,
+          "column": 5
+        },
+        "end": {
+          "line": 26,
+          "column": 13
+        }
+      },
+      "role": "expression",
+      "type": {
+        "kind": "nominal",
+        "name": "kotlin.Int",
+        "nullability": "not_null"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCallbackReceiverReject.kt",
+        "start": {
+          "line": 22,
+          "column": 11
+        },
+        "end": {
+          "line": 26,
+          "column": 6
+        }
+      },
+      "role": "expression",
+      "type": {
+        "kind": "function",
+        "parameters": [],
+        "result": {
+          "kind": "nominal",
+          "name": "kotlin.Unit",
+          "nullability": "not_null"
+        },
+        "receiver": {
+          "kind": "nominal",
+          "name": "Slot",
+          "arguments": [
+            {
+              "variance": "invariant",
+              "type": {
+                "kind": "nominal",
+                "name": "kotlin.String",
+                "nullability": "not_null"
+              }
+            }
+          ],
+          "nullability": "not_null"
+        },
+        "suspend": true,
+        "nullability": "not_null"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCallbackReceiverReject.kt",
+        "start": {
+          "line": 22,
+          "column": 11
+        },
+        "end": {
+          "line": 26,
+          "column": 6
+        }
+      },
+      "role": "expected",
+      "type": {
+        "kind": "function",
+        "parameters": [],
+        "result": {
+          "kind": "nominal",
+          "name": "kotlin.Unit",
+          "nullability": "not_null"
+        },
+        "receiver": {
+          "kind": "nominal",
+          "name": "Slot",
+          "arguments": [
+            {
+              "variance": "invariant",
+              "type": {
+                "kind": "nominal",
+                "name": "kotlin.String",
+                "nullability": "not_null"
+              }
+            }
+          ],
+          "nullability": "not_null"
+        },
+        "suspend": true,
+        "nullability": "not_null"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCallbackReceiverReject.kt",
+        "start": {
+          "line": 23,
+          "column": 9
+        },
+        "end": {
+          "line": 23,
+          "column": 27
+        }
+      },
+      "role": "expression",
+      "type": {
+        "kind": "nominal",
+        "name": "kotlin.Unit",
+        "nullability": "not_null"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCallbackReceiverReject.kt",
+        "start": {
+          "line": 23,
+          "column": 9
+        },
+        "end": {
+          "line": 23,
+          "column": 27
+        }
+      },
+      "role": "signature",
+      "type": {
+        "kind": "function",
+        "parameters": [
+          {
+            "kind": "nominal",
+            "name": "kotlin.Any",
+            "nullability": "not_null"
+          }
+        ],
+        "result": {
+          "kind": "nominal",
+          "name": "kotlin.Unit",
+          "nullability": "not_null"
+        },
+        "suspend": false,
+        "nullability": "unknown"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCallbackReceiverReject.kt",
+        "start": {
+          "line": 23,
+          "column": 9
+        },
+        "end": {
+          "line": 25,
+          "column": 20
+        }
+      },
+      "role": "expression",
+      "type": {
+        "kind": "nominal",
+        "name": "kotlin.Unit",
+        "nullability": "not_null"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCallbackReceiverReject.kt",
+        "start": {
+          "line": 23,
+          "column": 21
+        },
+        "end": {
+          "line": 23,
+          "column": 26
+        }
+      },
+      "role": "expression",
+      "type": {
+        "kind": "nominal",
+        "name": "kotlin.String",
+        "nullability": "not_null"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCallbackReceiverReject.kt",
+        "start": {
+          "line": 23,
+          "column": 21
+        },
+        "end": {
+          "line": 23,
+          "column": 26
+        }
+      },
+      "role": "signature",
+      "type": {
+        "kind": "function",
+        "parameters": [],
+        "result": {
+          "kind": "nominal",
+          "name": "kotlin.String",
+          "nullability": "not_null"
+        },
+        "suspend": false,
+        "nullability": "unknown"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCallbackReceiverReject.kt",
+        "start": {
+          "line": 23,
+          "column": 21
+        },
+        "end": {
+          "line": 23,
+          "column": 26
+        }
+      },
+      "role": "expected",
+      "type": {
+        "kind": "nominal",
+        "name": "kotlin.Any",
+        "nullability": "not_null"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCallbackReceiverReject.kt",
+        "start": {
+          "line": 24,
+          "column": 9
+        },
+        "end": {
+          "line": 24,
+          "column": 42
+        }
+      },
+      "role": "expression",
+      "type": {
+        "kind": "nominal",
+        "name": "kotlin.Unit",
+        "nullability": "not_null"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCallbackReceiverReject.kt",
+        "start": {
+          "line": 24,
+          "column": 9
+        },
+        "end": {
+          "line": 24,
+          "column": 42
+        }
+      },
+      "role": "type_arguments",
+      "type": {
+        "kind": "tuple",
+        "types": [
+          {
+            "kind": "nominal",
+            "name": "kotlin.String",
+            "nullability": "not_null"
+          }
+        ],
+        "nullability": "unknown"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCallbackReceiverReject.kt",
+        "start": {
+          "line": 24,
+          "column": 9
+        },
+        "end": {
+          "line": 24,
+          "column": 42
+        }
+      },
+      "role": "signature",
+      "type": {
+        "kind": "function",
+        "parameters": [
+          {
+            "kind": "nominal",
+            "name": "kotlin.String",
+            "nullability": "not_null"
+          },
+          {
+            "kind": "function",
+            "parameters": [
+              {
+                "kind": "nominal",
+                "name": "kotlin.String",
+                "nullability": "not_null"
+              }
+            ],
+            "result": {
+              "kind": "nominal",
+              "name": "kotlin.Unit",
+              "nullability": "not_null"
+            },
+            "suspend": false,
+            "nullability": "not_null"
+          }
+        ],
+        "result": {
+          "kind": "nominal",
+          "name": "kotlin.Unit",
+          "nullability": "not_null"
+        },
+        "suspend": false,
+        "nullability": "unknown"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCallbackReceiverReject.kt",
+        "start": {
+          "line": 24,
+          "column": 22
+        },
+        "end": {
+          "line": 24,
+          "column": 27
+        }
+      },
+      "role": "expression",
+      "type": {
+        "kind": "nominal",
+        "name": "kotlin.String",
+        "nullability": "not_null"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCallbackReceiverReject.kt",
+        "start": {
+          "line": 24,
+          "column": 22
+        },
+        "end": {
+          "line": 24,
+          "column": 27
+        }
+      },
+      "role": "signature",
+      "type": {
+        "kind": "function",
+        "parameters": [],
+        "result": {
+          "kind": "nominal",
+          "name": "kotlin.String",
+          "nullability": "not_null"
+        },
+        "suspend": false,
+        "nullability": "unknown"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCallbackReceiverReject.kt",
+        "start": {
+          "line": 24,
+          "column": 22
+        },
+        "end": {
+          "line": 24,
+          "column": 27
+        }
+      },
+      "role": "expected",
+      "type": {
+        "kind": "nominal",
+        "name": "kotlin.String",
+        "nullability": "not_null"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCallbackReceiverReject.kt",
+        "start": {
+          "line": 24,
+          "column": 29
+        },
+        "end": {
+          "line": 24,
+          "column": 42
+        }
+      },
+      "role": "expression",
+      "type": {
+        "kind": "function",
+        "parameters": [
+          {
+            "kind": "nominal",
+            "name": "kotlin.String",
+            "nullability": "not_null"
+          }
+        ],
+        "result": {
+          "kind": "nominal",
+          "name": "kotlin.Unit",
+          "nullability": "not_null"
+        },
+        "suspend": false,
+        "nullability": "not_null"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCallbackReceiverReject.kt",
+        "start": {
+          "line": 24,
+          "column": 29
+        },
+        "end": {
+          "line": 24,
+          "column": 42
+        }
+      },
+      "role": "expected",
+      "type": {
+        "kind": "function",
+        "parameters": [
+          {
+            "kind": "nominal",
+            "name": "kotlin.String",
+            "nullability": "not_null"
+          }
+        ],
+        "result": {
+          "kind": "nominal",
+          "name": "kotlin.Unit",
+          "nullability": "not_null"
+        },
+        "suspend": false,
+        "nullability": "not_null"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCallbackReceiverReject.kt",
+        "start": {
+          "line": 24,
+          "column": 31
+        },
+        "end": {
+          "line": 24,
+          "column": 33
+        }
+      },
+      "role": "expression",
+      "type": {
+        "kind": "nominal",
+        "name": "kotlin.String",
+        "nullability": "not_null"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCallbackReceiverReject.kt",
+        "start": {
+          "line": 24,
+          "column": 31
+        },
+        "end": {
+          "line": 24,
+          "column": 40
+        }
+      },
+      "role": "expression",
+      "type": {
+        "kind": "nominal",
+        "name": "kotlin.Unit",
+        "nullability": "not_null"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCallbackReceiverReject.kt",
+        "start": {
+          "line": 24,
+          "column": 31
+        },
+        "end": {
+          "line": 24,
+          "column": 40
+        }
+      },
+      "role": "expression",
+      "type": {
+        "kind": "error",
+        "nullability": "not_null"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCallbackReceiverReject.kt",
+        "start": {
+          "line": 25,
+          "column": 9
+        },
+        "end": {
+          "line": 25,
+          "column": 20
+        }
+      },
+      "role": "expression",
+      "type": {
+        "kind": "nominal",
+        "name": "kotlin.Unit",
+        "nullability": "not_null"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCallbackReceiverReject.kt",
+        "start": {
+          "line": 25,
+          "column": 9
+        },
+        "end": {
+          "line": 25,
+          "column": 20
+        }
+      },
+      "role": "signature",
+      "type": {
+        "kind": "function",
+        "parameters": [
+          {
+            "kind": "nominal",
+            "name": "kotlin.String",
+            "nullability": "not_null"
+          }
+        ],
+        "result": {
+          "kind": "nominal",
+          "name": "kotlin.Unit",
+          "nullability": "not_null"
+        },
+        "suspend": false,
+        "nullability": "unknown"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCallbackReceiverReject.kt",
+        "start": {
+          "line": 25,
+          "column": 13
+        },
+        "end": {
+          "line": 25,
+          "column": 19
+        }
+      },
+      "role": "expression",
+      "type": {
+        "kind": "nominal",
+        "name": "kotlin.String",
+        "nullability": "not_null"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCallbackReceiverReject.kt",
+        "start": {
+          "line": 25,
+          "column": 13
+        },
+        "end": {
+          "line": 25,
+          "column": 19
+        }
+      },
+      "role": "expected",
+      "type": {
+        "kind": "nominal",
+        "name": "kotlin.String",
+        "nullability": "not_null"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCallbackReceiverReject.kt",
+        "start": {
+          "line": 29,
+          "column": 5
+        },
+        "end": {
+          "line": 29,
+          "column": 22
+        }
+      },
+      "role": "declaration",
+      "type": {
+        "kind": "nominal",
+        "name": "kotlin.Unit",
+        "nullability": "not_null"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCallbackReceiverReject.kt",
+        "start": {
+          "line": 29,
+          "column": 35
+        },
+        "end": {
+          "line": 36,
+          "column": 2
+        }
+      },
+      "role": "expression",
+      "type": {
+        "kind": "nominal",
+        "name": "kotlin.Unit",
+        "nullability": "not_null"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCallbackReceiverReject.kt",
+        "start": {
+          "line": 30,
+          "column": 5
+        },
+        "end": {
+          "line": 30,
+          "column": 38
+        }
+      },
+      "role": "expression",
+      "type": {
+        "kind": "nominal",
+        "name": "kotlin.Unit",
+        "nullability": "not_null"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCallbackReceiverReject.kt",
+        "start": {
+          "line": 30,
+          "column": 5
+        },
+        "end": {
+          "line": 30,
+          "column": 38
+        }
+      },
+      "role": "type_arguments",
+      "type": {
+        "kind": "tuple",
+        "types": [
+          {
+            "kind": "nominal",
+            "name": "kotlin.Any",
+            "nullability": "not_null"
+          }
+        ],
+        "nullability": "unknown"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCallbackReceiverReject.kt",
+        "start": {
+          "line": 30,
+          "column": 5
+        },
+        "end": {
+          "line": 30,
+          "column": 38
+        }
+      },
+      "role": "signature",
+      "type": {
+        "kind": "function",
+        "parameters": [
+          {
+            "kind": "nominal",
+            "name": "kotlin.Any",
+            "nullability": "not_null"
+          },
+          {
+            "kind": "function",
+            "parameters": [
+              {
+                "kind": "nominal",
+                "name": "kotlin.Any",
+                "nullability": "not_null"
+              }
+            ],
+            "result": {
+              "kind": "nominal",
+              "name": "kotlin.Unit",
+              "nullability": "not_null"
+            },
+            "suspend": false,
+            "nullability": "not_null"
+          }
+        ],
+        "result": {
+          "kind": "nominal",
+          "name": "kotlin.Unit",
+          "nullability": "not_null"
+        },
+        "suspend": false,
+        "nullability": "unknown"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCallbackReceiverReject.kt",
+        "start": {
+          "line": 30,
+          "column": 18
+        },
+        "end": {
+          "line": 30,
+          "column": 23
+        }
+      },
+      "role": "expression",
+      "type": {
+        "kind": "nominal",
+        "name": "kotlin.Any",
+        "nullability": "not_null"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCallbackReceiverReject.kt",
+        "start": {
+          "line": 30,
+          "column": 18
+        },
+        "end": {
+          "line": 30,
+          "column": 23
+        }
+      },
+      "role": "expected",
+      "type": {
+        "kind": "nominal",
+        "name": "kotlin.Any",
+        "nullability": "not_null"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCallbackReceiverReject.kt",
+        "start": {
+          "line": 30,
+          "column": 25
+        },
+        "end": {
+          "line": 30,
+          "column": 38
+        }
+      },
+      "role": "expression",
+      "type": {
+        "kind": "function",
+        "parameters": [
+          {
+            "kind": "nominal",
+            "name": "kotlin.Any",
+            "nullability": "not_null"
+          }
+        ],
+        "result": {
+          "kind": "nominal",
+          "name": "kotlin.Unit",
+          "nullability": "not_null"
+        },
+        "suspend": false,
+        "nullability": "not_null"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCallbackReceiverReject.kt",
+        "start": {
+          "line": 30,
+          "column": 25
+        },
+        "end": {
+          "line": 30,
+          "column": 38
+        }
+      },
+      "role": "expected",
+      "type": {
+        "kind": "function",
+        "parameters": [
+          {
+            "kind": "nominal",
+            "name": "kotlin.Any",
+            "nullability": "not_null"
+          }
+        ],
+        "result": {
+          "kind": "nominal",
+          "name": "kotlin.Unit",
+          "nullability": "not_null"
+        },
+        "suspend": false,
+        "nullability": "not_null"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCallbackReceiverReject.kt",
+        "start": {
+          "line": 30,
+          "column": 27
+        },
+        "end": {
+          "line": 30,
+          "column": 29
+        }
+      },
+      "role": "expression",
+      "type": {
+        "kind": "nominal",
+        "name": "kotlin.Any",
+        "nullability": "not_null"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCallbackReceiverReject.kt",
+        "start": {
+          "line": 30,
+          "column": 27
+        },
+        "end": {
+          "line": 30,
+          "column": 36
+        }
+      },
+      "role": "expression",
+      "type": {
+        "kind": "nominal",
+        "name": "kotlin.Unit",
+        "nullability": "not_null"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCallbackReceiverReject.kt",
+        "start": {
+          "line": 30,
+          "column": 27
+        },
+        "end": {
+          "line": 30,
+          "column": 36
+        }
+      },
+      "role": "expression",
+      "type": {
+        "kind": "error",
+        "nullability": "not_null"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCallbackReceiverReject.kt",
+        "start": {
+          "line": 31,
+          "column": 5
+        },
+        "end": {
+          "line": 31,
+          "column": 50
+        }
+      },
+      "role": "expression",
+      "type": {
+        "kind": "nominal",
+        "name": "kotlin.Unit",
+        "nullability": "not_null"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCallbackReceiverReject.kt",
+        "start": {
+          "line": 31,
+          "column": 5
+        },
+        "end": {
+          "line": 31,
+          "column": 50
+        }
+      },
+      "role": "type_arguments",
+      "type": {
+        "kind": "tuple",
+        "types": [
+          {
+            "kind": "nominal",
+            "name": "kotlin.Any",
+            "nullability": "not_null"
+          }
+        ],
+        "nullability": "unknown"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCallbackReceiverReject.kt",
+        "start": {
+          "line": 31,
+          "column": 5
+        },
+        "end": {
+          "line": 31,
+          "column": 50
+        }
+      },
+      "role": "signature",
+      "type": {
+        "kind": "function",
+        "parameters": [
+          {
+            "kind": "nominal",
+            "name": "kotlin.Any",
+            "nullability": "not_null"
+          },
+          {
+            "kind": "function",
+            "parameters": [
+              {
+                "kind": "nominal",
+                "name": "kotlin.Any",
+                "nullability": "not_null"
+              }
+            ],
+            "result": {
+              "kind": "nominal",
+              "name": "kotlin.Unit",
+              "nullability": "not_null"
+            },
+            "suspend": false,
+            "nullability": "not_null"
+          }
+        ],
+        "result": {
+          "kind": "nominal",
+          "name": "kotlin.Unit",
+          "nullability": "not_null"
+        },
+        "suspend": false,
+        "nullability": "unknown"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCallbackReceiverReject.kt",
+        "start": {
+          "line": 31,
+          "column": 18
+        },
+        "end": {
+          "line": 31,
+          "column": 23
+        }
+      },
+      "role": "expression",
+      "type": {
+        "kind": "nominal",
+        "name": "kotlin.Any",
+        "nullability": "not_null"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCallbackReceiverReject.kt",
+        "start": {
+          "line": 31,
+          "column": 18
+        },
+        "end": {
+          "line": 31,
+          "column": 23
+        }
+      },
+      "role": "expected",
+      "type": {
+        "kind": "nominal",
+        "name": "kotlin.Any",
+        "nullability": "not_null"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCallbackReceiverReject.kt",
+        "start": {
+          "line": 31,
+          "column": 25
+        },
+        "end": {
+          "line": 31,
+          "column": 50
+        }
+      },
+      "role": "expression",
+      "type": {
+        "kind": "function",
+        "parameters": [
+          {
+            "kind": "nominal",
+            "name": "kotlin.Any",
+            "nullability": "not_null"
+          }
+        ],
+        "result": {
+          "kind": "nominal",
+          "name": "kotlin.Unit",
+          "nullability": "not_null"
+        },
+        "suspend": false,
+        "nullability": "not_null"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCallbackReceiverReject.kt",
+        "start": {
+          "line": 31,
+          "column": 25
+        },
+        "end": {
+          "line": 31,
+          "column": 50
+        }
+      },
+      "role": "expected",
+      "type": {
+        "kind": "function",
+        "parameters": [
+          {
+            "kind": "nominal",
+            "name": "kotlin.Any",
+            "nullability": "not_null"
+          }
+        ],
+        "result": {
+          "kind": "nominal",
+          "name": "kotlin.Unit",
+          "nullability": "not_null"
+        },
+        "suspend": false,
+        "nullability": "not_null"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCallbackReceiverReject.kt",
+        "start": {
+          "line": 31,
+          "column": 27
+        },
+        "end": {
+          "line": 31,
+          "column": 32
+        }
+      },
+      "role": "declaration",
+      "type": {
+        "kind": "nominal",
+        "name": "kotlin.Any",
+        "nullability": "not_null"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCallbackReceiverReject.kt",
+        "start": {
+          "line": 31,
+          "column": 36
+        },
+        "end": {
+          "line": 31,
+          "column": 41
+        }
+      },
+      "role": "expression",
+      "type": {
+        "kind": "nominal",
+        "name": "kotlin.Any",
+        "nullability": "not_null"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCallbackReceiverReject.kt",
+        "start": {
+          "line": 31,
+          "column": 36
+        },
+        "end": {
+          "line": 31,
+          "column": 48
+        }
+      },
+      "role": "expression",
+      "type": {
+        "kind": "nominal",
+        "name": "kotlin.Unit",
+        "nullability": "not_null"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCallbackReceiverReject.kt",
+        "start": {
+          "line": 31,
+          "column": 36
+        },
+        "end": {
+          "line": 31,
+          "column": 48
+        }
+      },
+      "role": "expression",
+      "type": {
+        "kind": "error",
+        "nullability": "not_null"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCallbackReceiverReject.kt",
+        "start": {
+          "line": 32,
+          "column": 5
+        },
+        "end": {
+          "line": 32,
+          "column": 40
+        }
+      },
+      "role": "expression",
+      "type": {
+        "kind": "nominal",
+        "name": "kotlin.Unit",
+        "nullability": "not_null"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCallbackReceiverReject.kt",
+        "start": {
+          "line": 32,
+          "column": 5
+        },
+        "end": {
+          "line": 32,
+          "column": 40
+        }
+      },
+      "role": "type_arguments",
+      "type": {
+        "kind": "tuple",
+        "types": [
+          {
+            "kind": "nominal",
+            "name": "kotlin.Any",
+            "nullability": "not_null"
+          }
+        ],
+        "nullability": "unknown"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCallbackReceiverReject.kt",
+        "start": {
+          "line": 32,
+          "column": 5
+        },
+        "end": {
+          "line": 32,
+          "column": 40
+        }
+      },
+      "role": "signature",
+      "type": {
+        "kind": "function",
+        "parameters": [
+          {
+            "kind": "nominal",
+            "name": "kotlin.Any",
+            "nullability": "not_null"
+          },
+          {
+            "kind": "function",
+            "parameters": [],
+            "result": {
+              "kind": "nominal",
+              "name": "kotlin.Unit",
+              "nullability": "not_null"
+            },
+            "receiver": {
+              "kind": "nominal",
+              "name": "kotlin.Any",
+              "nullability": "not_null"
+            },
+            "suspend": false,
+            "nullability": "not_null"
+          }
+        ],
+        "result": {
+          "kind": "nominal",
+          "name": "kotlin.Unit",
+          "nullability": "not_null"
+        },
+        "suspend": false,
+        "nullability": "unknown"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCallbackReceiverReject.kt",
+        "start": {
+          "line": 32,
+          "column": 18
+        },
+        "end": {
+          "line": 32,
+          "column": 23
+        }
+      },
+      "role": "expression",
+      "type": {
+        "kind": "nominal",
+        "name": "kotlin.Any",
+        "nullability": "not_null"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCallbackReceiverReject.kt",
+        "start": {
+          "line": 32,
+          "column": 18
+        },
+        "end": {
+          "line": 32,
+          "column": 23
+        }
+      },
+      "role": "expected",
+      "type": {
+        "kind": "nominal",
+        "name": "kotlin.Any",
+        "nullability": "not_null"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCallbackReceiverReject.kt",
+        "start": {
+          "line": 32,
+          "column": 25
+        },
+        "end": {
+          "line": 32,
+          "column": 40
+        }
+      },
+      "role": "expression",
+      "type": {
+        "kind": "function",
+        "parameters": [],
+        "result": {
+          "kind": "nominal",
+          "name": "kotlin.Unit",
+          "nullability": "not_null"
+        },
+        "receiver": {
+          "kind": "nominal",
+          "name": "kotlin.Any",
+          "nullability": "not_null"
+        },
+        "suspend": false,
+        "nullability": "not_null"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCallbackReceiverReject.kt",
+        "start": {
+          "line": 32,
+          "column": 25
+        },
+        "end": {
+          "line": 32,
+          "column": 40
+        }
+      },
+      "role": "expected",
+      "type": {
+        "kind": "function",
+        "parameters": [],
+        "result": {
+          "kind": "nominal",
+          "name": "kotlin.Unit",
+          "nullability": "not_null"
+        },
+        "receiver": {
+          "kind": "nominal",
+          "name": "kotlin.Any",
+          "nullability": "not_null"
+        },
+        "suspend": false,
+        "nullability": "not_null"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCallbackReceiverReject.kt",
+        "start": {
+          "line": 32,
+          "column": 27
+        },
+        "end": {
+          "line": 32,
+          "column": 31
+        }
+      },
+      "role": "expression",
+      "type": {
+        "kind": "nominal",
+        "name": "kotlin.Any",
+        "nullability": "not_null"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCallbackReceiverReject.kt",
+        "start": {
+          "line": 32,
+          "column": 27
+        },
+        "end": {
+          "line": 32,
+          "column": 38
+        }
+      },
+      "role": "expression",
+      "type": {
+        "kind": "nominal",
+        "name": "kotlin.Unit",
+        "nullability": "not_null"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCallbackReceiverReject.kt",
+        "start": {
+          "line": 32,
+          "column": 27
+        },
+        "end": {
+          "line": 32,
+          "column": 38
+        }
+      },
+      "role": "expression",
+      "type": {
+        "kind": "error",
+        "nullability": "not_null"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCallbackReceiverReject.kt",
+        "start": {
+          "line": 33,
+          "column": 5
+        },
+        "end": {
+          "line": 33,
+          "column": 56
+        }
+      },
+      "role": "expression",
+      "type": {
+        "kind": "nominal",
+        "name": "kotlin.Unit",
+        "nullability": "not_null"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCallbackReceiverReject.kt",
+        "start": {
+          "line": 33,
+          "column": 5
+        },
+        "end": {
+          "line": 33,
+          "column": 56
+        }
+      },
+      "role": "type_arguments",
+      "type": {
+        "kind": "tuple",
+        "types": [
+          {
+            "kind": "nominal",
+            "name": "kotlin.Any",
+            "nullability": "not_null"
+          }
+        ],
+        "nullability": "unknown"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCallbackReceiverReject.kt",
+        "start": {
+          "line": 33,
+          "column": 5
+        },
+        "end": {
+          "line": 33,
+          "column": 56
+        }
+      },
+      "role": "signature",
+      "type": {
+        "kind": "function",
+        "parameters": [
+          {
+            "kind": "nominal",
+            "name": "kotlin.Any",
+            "nullability": "not_null"
+          },
+          {
+            "kind": "function",
+            "parameters": [
+              {
+                "kind": "nominal",
+                "name": "kotlin.Any",
+                "nullability": "not_null"
+              }
+            ],
+            "result": {
+              "kind": "nominal",
+              "name": "kotlin.Unit",
+              "nullability": "not_null"
+            },
+            "suspend": false,
+            "nullability": "not_null"
+          }
+        ],
+        "result": {
+          "kind": "nominal",
+          "name": "kotlin.Unit",
+          "nullability": "not_null"
+        },
+        "suspend": false,
+        "nullability": "unknown"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCallbackReceiverReject.kt",
+        "start": {
+          "line": 33,
+          "column": 18
+        },
+        "end": {
+          "line": 33,
+          "column": 23
+        }
+      },
+      "role": "expression",
+      "type": {
+        "kind": "nominal",
+        "name": "kotlin.Any",
+        "nullability": "not_null"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCallbackReceiverReject.kt",
+        "start": {
+          "line": 33,
+          "column": 18
+        },
+        "end": {
+          "line": 33,
+          "column": 23
+        }
+      },
+      "role": "expected",
+      "type": {
+        "kind": "nominal",
+        "name": "kotlin.Any",
+        "nullability": "not_null"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCallbackReceiverReject.kt",
+        "start": {
+          "line": 33,
+          "column": 25
+        },
+        "end": {
+          "line": 33,
+          "column": 56
+        }
+      },
+      "role": "expression",
+      "type": {
+        "kind": "function",
+        "parameters": [
+          {
+            "kind": "nominal",
+            "name": "kotlin.Any",
+            "nullability": "not_null"
+          }
+        ],
+        "result": {
+          "kind": "nominal",
+          "name": "kotlin.Unit",
+          "nullability": "not_null"
+        },
+        "suspend": false,
+        "nullability": "not_null"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCallbackReceiverReject.kt",
+        "start": {
+          "line": 33,
+          "column": 25
+        },
+        "end": {
+          "line": 33,
+          "column": 56
+        }
+      },
+      "role": "expected",
+      "type": {
+        "kind": "function",
+        "parameters": [
+          {
+            "kind": "nominal",
+            "name": "kotlin.Any",
+            "nullability": "not_null"
+          }
+        ],
+        "result": {
+          "kind": "nominal",
+          "name": "kotlin.Unit",
+          "nullability": "not_null"
+        },
+        "suspend": false,
+        "nullability": "not_null"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCallbackReceiverReject.kt",
+        "start": {
+          "line": 33,
+          "column": 27
+        },
+        "end": {
+          "line": 33,
+          "column": 54
+        }
+      },
+      "role": "expression",
+      "type": {
+        "kind": "nominal",
+        "name": "kotlin.Unit",
+        "nullability": "not_null"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCallbackReceiverReject.kt",
+        "start": {
+          "line": 33,
+          "column": 31
+        },
+        "end": {
+          "line": 33,
+          "column": 33
+        }
+      },
+      "role": "expression",
+      "type": {
+        "kind": "nominal",
+        "name": "kotlin.Any",
+        "nullability": "not_null"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCallbackReceiverReject.kt",
+        "start": {
+          "line": 33,
+          "column": 31
+        },
+        "end": {
+          "line": 33,
+          "column": 43
+        }
+      },
+      "role": "expression",
+      "type": {
+        "kind": "nominal",
+        "name": "kotlin.Boolean",
+        "nullability": "not_null"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCallbackReceiverReject.kt",
+        "start": {
+          "line": 33,
+          "column": 45
+        },
+        "end": {
+          "line": 33,
+          "column": 47
+        }
+      },
+      "role": "expression",
+      "type": {
+        "kind": "nominal",
+        "name": "kotlin.String",
+        "nullability": "not_null"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCallbackReceiverReject.kt",
+        "start": {
+          "line": 33,
+          "column": 45
+        },
+        "end": {
+          "line": 33,
+          "column": 54
+        }
+      },
+      "role": "expression",
+      "type": {
+        "kind": "nominal",
+        "name": "kotlin.Int",
+        "nullability": "not_null"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCallbackReceiverReject.kt",
+        "start": {
+          "line": 34,
+          "column": 5
+        },
+        "end": {
+          "line": 34,
+          "column": 71
+        }
+      },
+      "role": "expression",
+      "type": {
+        "kind": "nominal",
+        "name": "kotlin.Unit",
+        "nullability": "not_null"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCallbackReceiverReject.kt",
+        "start": {
+          "line": 34,
+          "column": 5
+        },
+        "end": {
+          "line": 34,
+          "column": 71
+        }
+      },
+      "role": "type_arguments",
+      "type": {
+        "kind": "tuple",
+        "types": [
+          {
+            "kind": "nominal",
+            "name": "kotlin.Any",
+            "nullability": "not_null"
+          }
+        ],
+        "nullability": "unknown"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCallbackReceiverReject.kt",
+        "start": {
+          "line": 34,
+          "column": 5
+        },
+        "end": {
+          "line": 34,
+          "column": 71
+        }
+      },
+      "role": "signature",
+      "type": {
+        "kind": "function",
+        "parameters": [
+          {
+            "kind": "nominal",
+            "name": "kotlin.Any",
+            "nullability": "not_null"
+          },
+          {
+            "kind": "function",
+            "parameters": [
+              {
+                "kind": "nominal",
+                "name": "kotlin.Any",
+                "nullability": "not_null"
+              }
+            ],
+            "result": {
+              "kind": "nominal",
+              "name": "kotlin.Unit",
+              "nullability": "not_null"
+            },
+            "suspend": false,
+            "nullability": "not_null"
+          }
+        ],
+        "result": {
+          "kind": "nominal",
+          "name": "kotlin.Unit",
+          "nullability": "not_null"
+        },
+        "suspend": false,
+        "nullability": "unknown"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCallbackReceiverReject.kt",
+        "start": {
+          "line": 34,
+          "column": 18
+        },
+        "end": {
+          "line": 34,
+          "column": 23
+        }
+      },
+      "role": "expression",
+      "type": {
+        "kind": "nominal",
+        "name": "kotlin.Any",
+        "nullability": "not_null"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCallbackReceiverReject.kt",
+        "start": {
+          "line": 34,
+          "column": 18
+        },
+        "end": {
+          "line": 34,
+          "column": 23
+        }
+      },
+      "role": "expected",
+      "type": {
+        "kind": "nominal",
+        "name": "kotlin.Any",
+        "nullability": "not_null"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCallbackReceiverReject.kt",
+        "start": {
+          "line": 34,
+          "column": 25
+        },
+        "end": {
+          "line": 34,
+          "column": 71
+        }
+      },
+      "role": "expression",
+      "type": {
+        "kind": "function",
+        "parameters": [
+          {
+            "kind": "nominal",
+            "name": "kotlin.Any",
+            "nullability": "not_null"
+          }
+        ],
+        "result": {
+          "kind": "nominal",
+          "name": "kotlin.Unit",
+          "nullability": "not_null"
+        },
+        "suspend": false,
+        "nullability": "not_null"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCallbackReceiverReject.kt",
+        "start": {
+          "line": 34,
+          "column": 25
+        },
+        "end": {
+          "line": 34,
+          "column": 71
+        }
+      },
+      "role": "expected",
+      "type": {
+        "kind": "function",
+        "parameters": [
+          {
+            "kind": "nominal",
+            "name": "kotlin.Any",
+            "nullability": "not_null"
+          }
+        ],
+        "result": {
+          "kind": "nominal",
+          "name": "kotlin.Unit",
+          "nullability": "not_null"
+        },
+        "suspend": false,
+        "nullability": "not_null"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCallbackReceiverReject.kt",
+        "start": {
+          "line": 34,
+          "column": 27
+        },
+        "end": {
+          "line": 34,
+          "column": 32
+        }
+      },
+      "role": "declaration",
+      "type": {
+        "kind": "nominal",
+        "name": "kotlin.Any",
+        "nullability": "not_null"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCallbackReceiverReject.kt",
+        "start": {
+          "line": 34,
+          "column": 36
+        },
+        "end": {
+          "line": 34,
+          "column": 69
+        }
+      },
+      "role": "expression",
+      "type": {
+        "kind": "nominal",
+        "name": "kotlin.Unit",
+        "nullability": "not_null"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCallbackReceiverReject.kt",
+        "start": {
+          "line": 34,
+          "column": 40
+        },
+        "end": {
+          "line": 34,
+          "column": 45
+        }
+      },
+      "role": "expression",
+      "type": {
+        "kind": "nominal",
+        "name": "kotlin.Any",
+        "nullability": "not_null"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCallbackReceiverReject.kt",
+        "start": {
+          "line": 34,
+          "column": 40
+        },
+        "end": {
+          "line": 34,
+          "column": 55
+        }
+      },
+      "role": "expression",
+      "type": {
+        "kind": "nominal",
+        "name": "kotlin.Boolean",
+        "nullability": "not_null"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCallbackReceiverReject.kt",
+        "start": {
+          "line": 34,
+          "column": 57
+        },
+        "end": {
+          "line": 34,
+          "column": 62
+        }
+      },
+      "role": "expression",
+      "type": {
+        "kind": "nominal",
+        "name": "kotlin.String",
+        "nullability": "not_null"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCallbackReceiverReject.kt",
+        "start": {
+          "line": 34,
+          "column": 57
+        },
+        "end": {
+          "line": 34,
+          "column": 69
+        }
+      },
+      "role": "expression",
+      "type": {
+        "kind": "nominal",
+        "name": "kotlin.Int",
+        "nullability": "not_null"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCallbackReceiverReject.kt",
+        "start": {
+          "line": 35,
+          "column": 5
+        },
+        "end": {
+          "line": 35,
+          "column": 60
+        }
+      },
+      "role": "expression",
+      "type": {
+        "kind": "nominal",
+        "name": "kotlin.Unit",
+        "nullability": "not_null"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCallbackReceiverReject.kt",
+        "start": {
+          "line": 35,
+          "column": 5
+        },
+        "end": {
+          "line": 35,
+          "column": 60
+        }
+      },
+      "role": "type_arguments",
+      "type": {
+        "kind": "tuple",
+        "types": [
+          {
+            "kind": "nominal",
+            "name": "kotlin.Any",
+            "nullability": "not_null"
+          }
+        ],
+        "nullability": "unknown"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCallbackReceiverReject.kt",
+        "start": {
+          "line": 35,
+          "column": 5
+        },
+        "end": {
+          "line": 35,
+          "column": 60
+        }
+      },
+      "role": "signature",
+      "type": {
+        "kind": "function",
+        "parameters": [
+          {
+            "kind": "nominal",
+            "name": "kotlin.Any",
+            "nullability": "not_null"
+          },
+          {
+            "kind": "function",
+            "parameters": [],
+            "result": {
+              "kind": "nominal",
+              "name": "kotlin.Unit",
+              "nullability": "not_null"
+            },
+            "receiver": {
+              "kind": "nominal",
+              "name": "kotlin.Any",
+              "nullability": "not_null"
+            },
+            "suspend": false,
+            "nullability": "not_null"
+          }
+        ],
+        "result": {
+          "kind": "nominal",
+          "name": "kotlin.Unit",
+          "nullability": "not_null"
+        },
+        "suspend": false,
+        "nullability": "unknown"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCallbackReceiverReject.kt",
+        "start": {
+          "line": 35,
+          "column": 18
+        },
+        "end": {
+          "line": 35,
+          "column": 23
+        }
+      },
+      "role": "expression",
+      "type": {
+        "kind": "nominal",
+        "name": "kotlin.Any",
+        "nullability": "not_null"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCallbackReceiverReject.kt",
+        "start": {
+          "line": 35,
+          "column": 18
+        },
+        "end": {
+          "line": 35,
+          "column": 23
+        }
+      },
+      "role": "expected",
+      "type": {
+        "kind": "nominal",
+        "name": "kotlin.Any",
+        "nullability": "not_null"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCallbackReceiverReject.kt",
+        "start": {
+          "line": 35,
+          "column": 25
+        },
+        "end": {
+          "line": 35,
+          "column": 60
+        }
+      },
+      "role": "expression",
+      "type": {
+        "kind": "function",
+        "parameters": [],
+        "result": {
+          "kind": "nominal",
+          "name": "kotlin.Unit",
+          "nullability": "not_null"
+        },
+        "receiver": {
+          "kind": "nominal",
+          "name": "kotlin.Any",
+          "nullability": "not_null"
+        },
+        "suspend": false,
+        "nullability": "not_null"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCallbackReceiverReject.kt",
+        "start": {
+          "line": 35,
+          "column": 25
+        },
+        "end": {
+          "line": 35,
+          "column": 60
+        }
+      },
+      "role": "expected",
+      "type": {
+        "kind": "function",
+        "parameters": [],
+        "result": {
+          "kind": "nominal",
+          "name": "kotlin.Unit",
+          "nullability": "not_null"
+        },
+        "receiver": {
+          "kind": "nominal",
+          "name": "kotlin.Any",
+          "nullability": "not_null"
+        },
+        "suspend": false,
+        "nullability": "not_null"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCallbackReceiverReject.kt",
+        "start": {
+          "line": 35,
+          "column": 27
+        },
+        "end": {
+          "line": 35,
+          "column": 58
+        }
+      },
+      "role": "expression",
+      "type": {
+        "kind": "nominal",
+        "name": "kotlin.Unit",
+        "nullability": "not_null"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCallbackReceiverReject.kt",
+        "start": {
+          "line": 35,
+          "column": 31
+        },
+        "end": {
+          "line": 35,
+          "column": 35
+        }
+      },
+      "role": "expression",
+      "type": {
+        "kind": "nominal",
+        "name": "kotlin.Any",
+        "nullability": "not_null"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCallbackReceiverReject.kt",
+        "start": {
+          "line": 35,
+          "column": 31
+        },
+        "end": {
+          "line": 35,
+          "column": 45
+        }
+      },
+      "role": "expression",
+      "type": {
+        "kind": "nominal",
+        "name": "kotlin.Boolean",
+        "nullability": "not_null"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCallbackReceiverReject.kt",
+        "start": {
+          "line": 35,
+          "column": 47
+        },
+        "end": {
+          "line": 35,
+          "column": 51
+        }
+      },
+      "role": "expression",
+      "type": {
+        "kind": "nominal",
+        "name": "kotlin.String",
+        "nullability": "not_null"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCallbackReceiverReject.kt",
+        "start": {
+          "line": 35,
+          "column": 47
+        },
+        "end": {
+          "line": 35,
+          "column": 58
+        }
+      },
+      "role": "expression",
+      "type": {
+        "kind": "nominal",
+        "name": "kotlin.Int",
+        "nullability": "not_null"
+      }
+    }
+  ],
+  "known_differences": [
+    {
+      "difference": {
+        "range": {
+          "file": "PclaNestedCallbackReceiverReject.kt",
+          "start": {
+            "line": 15,
+            "column": 31
+          },
+          "end": {
+            "line": 15,
+            "column": 36
+          }
+        },
+        "role": "signature",
+        "compiler": [
+          {
+            "kind": "function",
+            "parameters": [
+              {
+                "kind": "nominal",
+                "name": "kotlin.Int",
+                "nullability": "not_null"
+              }
+            ],
+            "result": {
+              "kind": "nominal",
+              "name": "kotlin.Int",
+              "nullability": "not_null"
+            },
+            "suspend": false,
+            "nullability": "unknown"
+          }
+        ],
+        "vlie": []
+      },
+      "reason": "The Int.plus(Int) intrinsic is typed by the numeric operator rule without retaining its formal signature or contextual argument target in the type records.",
+      "issue": 3764
+    },
+    {
+      "difference": {
+        "range": {
+          "file": "PclaNestedCallbackReceiverReject.kt",
+          "start": {
+            "line": 15,
+            "column": 35
+          },
+          "end": {
+            "line": 15,
+            "column": 36
+          }
+        },
+        "role": "expected",
+        "compiler": [
+          {
+            "kind": "nominal",
+            "name": "kotlin.Int",
+            "nullability": "not_null"
+          }
+        ],
+        "vlie": []
+      },
+      "reason": "The Int.plus(Int) intrinsic is typed by the numeric operator rule without retaining its formal signature or contextual argument target in the type records.",
+      "issue": 3764
+    },
+    {
+      "difference": {
+        "range": {
+          "file": "PclaNestedCallbackReceiverReject.kt",
+          "start": {
+            "line": 24,
+            "column": 29
+          },
+          "end": {
+            "line": 24,
+            "column": 42
+          }
+        },
+        "role": "expression",
+        "compiler": [
+          {
+            "kind": "function",
+            "parameters": [
+              {
+                "kind": "nominal",
+                "name": "kotlin.String",
+                "nullability": "not_null"
+              }
+            ],
+            "result": {
+              "kind": "nominal",
+              "name": "kotlin.Unit",
+              "nullability": "not_null"
+            },
+            "suspend": false,
+            "nullability": "not_null"
+          }
+        ],
+        "vlie": [
+          {
+            "kind": "function",
+            "parameters": [
+              {
+                "kind": "nominal",
+                "name": "kotlin.Any",
+                "nullability": "not_null"
+              }
+            ],
+            "result": {
+              "kind": "nominal",
+              "name": "kotlin.Unit",
+              "nullability": "not_null"
+            },
+            "suspend": false,
+            "nullability": "not_null"
+          }
+        ]
+      },
+      "reason": "The callback member check uses the provisional Any input before the later String bound. The compiler retains that rejection while publishing the final String input type; Vlie retains Any in the final expression attribution.",
+      "issue": 3698
+    },
+    {
+      "difference": {
+        "range": {
+          "file": "PclaNestedCallbackReceiverReject.kt",
+          "start": {
+            "line": 24,
+            "column": 31
+          },
+          "end": {
+            "line": 24,
+            "column": 33
+          }
+        },
+        "role": "expression",
+        "compiler": [
+          {
+            "kind": "nominal",
+            "name": "kotlin.String",
+            "nullability": "not_null"
+          }
+        ],
+        "vlie": [
+          {
+            "kind": "nominal",
+            "name": "kotlin.Any",
+            "nullability": "not_null"
+          }
+        ]
+      },
+      "reason": "The callback member check uses the provisional Any input before the later String bound. The compiler retains that rejection while publishing the final String input type; Vlie retains Any in the final expression attribution.",
+      "issue": 3698
+    }
+  ]
+}

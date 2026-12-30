@@ -12,7 +12,7 @@
 
 use smol_str::SmolStr;
 use vlie_common::{Diagnostic, DiagnosticKind};
-use vlie_hir::ExprId;
+use vlie_hir::{Expr, ExprId};
 use vlie_resolve::ResolvedName;
 use vlie_salsa::TypeId;
 use vlie_types::{InferTy, Nullability, Type, TypeKind};
@@ -197,7 +197,10 @@ fn member_outcome<'db>(
         && candidate.type_params.is_none()
         && applies(ctx, candidate, args)
     {
-        args.iter().copied().zip(candidate.params.iter().copied()).collect()
+        args.iter()
+            .copied()
+            .zip(candidate.params.iter().copied())
+            .collect()
     } else {
         Vec::new()
     };
@@ -273,21 +276,30 @@ fn extension_outcome<'db>(
     // arity-compatible declaration or an ambiguous set has no such effect.
     let pairs = if first.operator && !none_takes {
         match first.candidate.as_ref() {
-            Some(candidate) if selected.len() == 1 && candidate.accessible
-                && applies(ctx, candidate, &full_args) => {
+            Some(candidate)
+                if selected.len() == 1
+                    && candidate.accessible
+                    && applies(ctx, candidate, &full_args) =>
+            {
                 let solved = receiver_solution(ctx, candidate, receiver);
-                full_args.iter().copied().zip(candidate.params.iter().copied())
+                full_args
+                    .iter()
+                    .copied()
+                    .zip(candidate.params.iter().copied())
                     .map(|(actual, formal)| {
                         let formal = match (&candidate.type_params, &solved) {
-                            (Some(own), Some(solved)) => super::call::substitute_type_params(
-                                ctx, own.owner, formal, solved,
-                            ),
+                            (Some(own), Some(solved)) => {
+                                super::call::substitute_type_params(ctx, own.owner, formal, solved)
+                            }
                             _ => formal,
                         };
                         (actual, formal)
-                    }).collect()
+                    })
+                    .collect()
             }
-            None if best.len() == 1 => full_args.iter().copied()
+            None if best.len() == 1 => full_args
+                .iter()
+                .copied()
                 .zip(std::iter::once(first.formal).chain(first.local_params.iter().copied()))
                 .collect(),
             _ => Vec::new(),
@@ -295,7 +307,12 @@ fn extension_outcome<'db>(
     } else {
         Vec::new()
     };
-    OperatorLookup::Found(InferTy::Resolved(first.result), functions, !first.operator, pairs)
+    OperatorLookup::Found(
+        InferTy::Resolved(first.result),
+        functions,
+        !first.operator,
+        pairs,
+    )
 }
 
 /// Whether `candidate` takes arguments of the types `args`.
@@ -378,16 +395,33 @@ fn record_delegate_operators<'db>(
         .extend(functions);
 }
 
-/// A delegate call that contributed a partial candidate shares its pending
-/// system with the chosen accessor calls (K2 delegated-property inference).
+/// K2's delegate-resolution session shares the outer constraint system
+/// for a resolvable call or access. A receiver value such as `this` has
+/// no candidate of its own to complete in delegate mode.
+fn shares_delegate_constraints<'db>(ctx: &InferenceContext<'db>, delegate: ExprId<'db>) -> bool {
+    let Some(access) = ctx.bwsm.body.unannotated(delegate) else {
+        return false;
+    };
+    matches!(
+        ctx.bwsm.body.exprs[access],
+        Expr::Call { .. }
+            | Expr::FieldAccess { .. }
+            | Expr::Path(_)
+            | Expr::LocalRef(_)
+            | Expr::SafeCall { .. }
+    ) && matches!(ctx.expr_ty(delegate), InferTy::Resolved(ty)
+        if super::call::type_contains_any_postponed(ctx, ty))
+}
+
+/// Feed selected convention bounds into the delegate's shared system.
 fn record_delegate_constraints<'db>(
     ctx: &mut InferenceContext<'db>,
     delegate: ExprId<'db>,
     pairs: Vec<(Type<'db>, Type<'db>)>,
 ) {
-    if ctx.pcla.committed(delegate) {
+    if shares_delegate_constraints(ctx, delegate) {
         for (actual, expected) in pairs {
-            super::call::record_postponed_from_expected(ctx, delegate, actual, expected, false);
+            super::call::record_postponed_from_expected(ctx, delegate, actual, expected, None);
         }
     }
 }
@@ -739,11 +773,17 @@ pub(super) fn check_delegate_contract<'db>(
             record_delegate_operators(ctx, delegate_expr, functions);
             let applicable = !pairs.is_empty();
             record_delegate_constraints(ctx, delegate_expr, pairs);
-            if applicable && ctx.pcla.committed(delegate_expr)
-                && let (InferTy::Resolved(actual), Some(InferTy::Resolved(expected))) = (&ty, declared)
+            if applicable
+                && shares_delegate_constraints(ctx, delegate_expr)
+                && let (InferTy::Resolved(actual), Some(InferTy::Resolved(expected))) =
+                    (&ty, declared)
             {
                 super::call::record_postponed_from_expected(
-                    ctx, delegate_expr, *actual, *expected, false,
+                    ctx,
+                    delegate_expr,
+                    *actual,
+                    *expected,
+                    None,
                 );
             }
             Some(ty)
@@ -756,14 +796,47 @@ pub(super) fn check_delegate_contract<'db>(
     };
     if let (Some(result), Some(InferTy::Resolved(declared))) = (&get_ty, declared)
         && let result = super::overload::arg_type(ctx, result)
-        && [delegate_type, accessors, result, *declared]
+        && let comparison = if [delegate_type, accessors, result, *declared]
             .iter()
             .all(monomorphic)
-        && !SubtypeChecker::new(ctx.db, ctx.view).is_assignable(result, *declared)
+        {
+            Some(result)
+        } else if !shares_delegate_constraints(ctx, delegate_expr)
+            && super::call::type_contains_any_postponed(ctx, result)
+            && !declared.has_solver_state(ctx.db)
+        {
+            // A non-resolvable delegate expression has no delegate candidate
+            // to join. Its getter must fit the declared type through the open
+            // variables' declared bounds, before body constraints fix them.
+            Some(super::call::replace_infer_vars(ctx.db, result, &|id, _| {
+                let bounds: Vec<_> = ctx
+                    .pcla
+                    .bounds(id)
+                    .filter(|bound| {
+                        bound.source.is_from_declared_bound() && !bound.ty.has_solver_state(ctx.db)
+                    })
+                    .map(|bound| bound.ty)
+                    .collect();
+                match bounds.as_slice() {
+                    [] => crate::kotlin_view::top_class(ctx.db, ctx.view)
+                        .with_top_nullability(ctx.db, Nullability::Nullable),
+                    [bound] => *bound,
+                    _ => Type::new(
+                        ctx.db,
+                        TypeKind::Intersection(bounds.into_boxed_slice()),
+                        Nullability::NotNull,
+                    ),
+                }
+            }))
+        } else {
+            None
+        }
+        && let Some(comparison) = comparison
+        && !SubtypeChecker::new(ctx.db, ctx.view).is_assignable(comparison, *declared)
     {
         let printer = ctx.type_printer();
         let (found, wanted) = (
-            printer.display_type(result),
+            printer.display_type(comparison),
             printer.display_type(*declared),
         );
         push_contract_error(ctx, kinds.return_type_mismatch, range, &[&found, &wanted]);

@@ -225,24 +225,27 @@ moving a trailing lambda inside parentheses, or restructuring
   applicability reports `K11003` for incompatible value arguments.
   Invocation inference checks the written type arguments against their
   declared bounds. Candidates rejected by argument mapping do not affect
-  that decision. After explicit receiver fixation in a builder body,
-  a later argument incompatible with the fixed parameter is rejected
-  by ordinary applicability (SPC-0560). Generic candidates with platform
-  type parameter occurrences use flexible bounds (SPC-0570), so a nullable
-  fallback does not make an otherwise compatible Java overload
-  inapplicable.
-  Receiver type arguments substituted into unannotated Java member
-  parameter occurrences retain the flexible bounds (SPC-0510), including
-  nested invariant arguments. Where the substituted occurrence is
-  flexible, both nullable and non-null forms of the matching type can
-  satisfy it. Java members that override a Kotlin member or carry
-  predefined JDK qualifiers use their enhanced signature before receiver
-  substitution. Inherited qualifiers follow the overriding owner's
-  supertype arguments and are merged across declarations (SPC-0530). For
-  a single mapped recovery candidate, a null literal rejected by a
-  non-null effective parameter or vararg element is diagnosed as
-  `K12002` (`NULL_FOR_NONNULL_TYPE`) at the literal (SPC-1630).
-  (REQ-6103)
+  that decision. After explicit receiver fixation in a builder body, a
+  later argument incompatible with the fixed parameter is rejected by
+  ordinary applicability (SPC-0560). Generic candidates with platform
+  type parameter occurrences use flexible bounds (SPC-0570), so a
+  nullable fallback does not make an otherwise compatible Java overload
+  inapplicable. Receiver type arguments substituted into unannotated
+  Java member parameter occurrences retain the flexible bounds
+  (SPC-0510), including nested invariant arguments. Where the
+  substituted occurrence is flexible, both nullable and non-null forms
+  of the matching type can satisfy it. Java members that override a
+  Kotlin member or carry predefined JDK qualifiers use their enhanced
+  signature before receiver substitution. Inherited qualifiers follow
+  the overriding owner's supertype arguments and are merged across
+  declarations (SPC-0530). For a single mapped recovery candidate, a
+  null literal rejected by a non-null effective parameter or vararg
+  element is diagnosed as `K12002` (`NULL_FOR_NONNULL_TYPE`) at the
+  literal (SPC-1630). (REQ-6103)
+- A selected value argument in a builder body may contribute an upper
+  bound while its type is open. If completion settles that variable from
+  incompatible lower bounds, replay its deferred assignability check and
+  report `K11003` at the argument's owning call.
 - The applicability diagnostic covers the call. Several incompatible
   arguments to one candidate, including multiple `vararg` elements,
   produce one `K11003` at that call.
@@ -633,9 +636,11 @@ coverage (`REQ-9433`).
 | `K11003` | `forkhandles-fold`                                            | near-miss  | A generic fold of a covariant result type accepts a callable reference and a lambda appending to the smart-cast successful value.                                                 |
 | `K11003` | `generic-java-callable-map-result`                            | near-miss  | A Java generic Callable built from a Kotlin callback preserves its result type through a mapped Future read.                                                                      |
 | `K11003` | `nullable-takeif-list-concatenation`                          | near-miss  | A nullable takeIf result passed to listOfNotNull and mapped non-null elements give compatible list concatenation.                                                                 |
-| `K11003` | `pcla-value-parameter-receiver-fixed` | fires | A later call passes an incompatible argument after the builder variable is fixed by an operator receiver. |
-| `K11003` | `pcla-operator-receiver-fixed` | fires | A later incompatible argument follows fixation through indexing, invoke or compound assignment. |
-| `K11003` | `pcla-value-parameter-receiver-compatible` | near-miss | The later argument is compatible with the fixed type. |
+| `K11003` | `pcla-value-parameter-receiver-fixed`                         | fires      | A later call passes an incompatible argument after the builder variable is fixed by an operator receiver.                                                                         |
+| `K11003` | `pcla-nested-callback-input-fixed`                            | fires      | A later incompatible argument follows fixation of an enclosing builder variable during nested callback input attribution.                                                         |
+| `K11003` | `pcla-labeled-outer-receiver`                                 | fires      | A nested builder passes a value from the explicitly labeled outer receiver to an incompatible parameter.                                                                          |
+| `K11003` | `pcla-operator-receiver-fixed`                                | fires      | A later incompatible argument follows fixation through indexing, invoke or compound assignment.                                                                                   |
+| `K11003` | `pcla-value-parameter-receiver-compatible`                    | near-miss  | The later argument is compatible with the fixed type.                                                                                                                             |
 | `K11003` | `untrusted-equals`                                            | fires      | Equality with a left operand whose `equals` a class can replace gives no smart cast.                                                                                              |
 | `K11004` | -                                                             | gate       | The rule has no language-level gate in the supported Kotlin versions.                                                                                                             |
 | `K11004` | `constructor-unknown-named-arg`                               | unknown    | a constructor call with a named argument matching no parameter                                                                                                                    |

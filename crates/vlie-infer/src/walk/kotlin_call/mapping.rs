@@ -384,12 +384,16 @@ pub(super) fn map_candidate_arguments<'db>(
         let vararg_element = signature.params.last().map(|last| {
             crate::kotlin_view::array_element(ctx.db, ctx.view, *last).unwrap_or(*last)
         });
+        let declaration_params = ctx
+            .record_lowering_facts
+            .then(|| signature.params.clone().into_boxed_slice());
         signature.params = mapped_params.clone();
         signature.varargs = false;
         signature.kotlin_mapping = Some(KotlinArgumentMapping {
             omitted_defaults: 0,
             varargs: true,
             vararg_element,
+            declaration_params,
         });
         return (CandidateMapping::Mapped, Some(mapped_params));
     }
@@ -464,12 +468,16 @@ fn map_arguments_with_mode<'db>(
                     element
                 });
             }
+            let declaration_params = ctx
+                .record_lowering_facts
+                .then(|| candidate.params.clone().into_boxed_slice());
             candidate.params = mapped_params;
             candidate.varargs = false;
             candidate.kotlin_mapping = Some(KotlinArgumentMapping {
                 omitted_defaults: 0,
                 varargs: true,
                 vararg_element: Some(element),
+                declaration_params,
             });
         }
         return true;
@@ -571,12 +579,20 @@ fn expand_kotlin_slots<'db>(
         })
     });
     if !ordered_plain {
+        let declaration_params = ctx.record_lowering_facts.then(|| {
+            let mut types = signature.params.clone();
+            if vararg_is_element && let Some(index) = params.iter().position(|p| p.is_vararg) {
+                types[index] = crate::kotlin_view::vararg_parameter(ctx.db, ctx.view, types[index]);
+            }
+            types.into_boxed_slice()
+        });
         signature.params = mapped_params.clone();
         signature.varargs = false;
         signature.kotlin_mapping = Some(KotlinArgumentMapping {
             omitted_defaults,
             varargs: has_vararg,
             vararg_element,
+            declaration_params,
         });
     }
     (CandidateMapping::Mapped, Some(mapped_params))

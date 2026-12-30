@@ -1807,7 +1807,13 @@ pub(super) fn post_let<'db>(
             let actual = ctx
                 .table
                 .resolve_completely(actual_ty.clone(), None, ctx.db);
-            super::call::record_postponed_from_expected(ctx, init_expr, actual, *expected, true);
+            super::call::record_postponed_from_expected(
+                ctx,
+                init_expr,
+                actual,
+                *expected,
+                Some(crate::context::DeferredAssignabilityKind::Assignment),
+            );
         }
         let_binding_type(ctx, Some(pat), initializer, declared, init_ty)
     };

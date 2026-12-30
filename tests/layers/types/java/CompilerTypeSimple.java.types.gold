@@ -1,0 +1,10 @@
+## Source
+//! types: recorded
+class CompilerTypeSimple {
+    int one() { return 1; }
+}
+
+## Inference: CompilerTypeSimple.one
+  69..71      " 1"                  Literal             Int
+  62..72      " return 1;"          Return              Nothing
+  60..74      " { return 1; }"      Block               Unit

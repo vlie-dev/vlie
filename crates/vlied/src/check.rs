@@ -495,6 +495,29 @@ pub(crate) fn ensure_complete_sources(
     }
 }
 
+/// Writes owned source-range type observations from the workspace database
+/// used for the diagnostic run. The ordinary check never calls this unless
+/// the conformance oracle requests the separate output.
+fn write_oracle_type_records(
+    db: &vlie_salsa::VlieDatabase,
+    vfs: &Vfs,
+    analyzed: &[FileId],
+    path: &Path,
+) -> std::io::Result<()> {
+    let mut records = Vec::new();
+    for &id in analyzed {
+        if let Some(source) = db.lookup_file(id) {
+            records.extend(vlie_infer::type_records::collect_file(
+                db,
+                source,
+                vfs.file_path(id).display().to_string(),
+                source.content(db).as_ref(),
+            ));
+        }
+    }
+    serde_json::to_writer(std::fs::File::create(path)?, &records).map_err(std::io::Error::other)
+}
+
 pub(crate) fn run_loaded_check(
     loaded: &mut Loaded,
     context: LoadedCheckContext<'_>,
@@ -626,6 +649,12 @@ pub(crate) fn run_loaded_check(
         return Err(vlie_analysis::DriverError::Cancelled.into());
     }
     let (diagnostics, file_timings, analyzing) = analyzed_run?;
+    // The conformance oracle requests type records from the same resolved
+    // project and files. Keep this tooling-only output separate from the
+    // ordinary diagnostic stream and avoid collecting it in regular checks.
+    if let Some(path) = std::env::var_os("VLIE_ORACLE_TYPE_RECORDS") {
+        write_oracle_type_records(db, vfs, &analyzed, Path::new(&path))?;
+    }
     stats.lines = file_timings.iter().map(|t| t.lines).sum();
     let analysis = selecting + analyzing;
     let stub_decode = vlie_stubs::stub_decode_elapsed().saturating_sub(decode_before);

@@ -10,20 +10,152 @@
 //! through `tools/kotlinc-verdict`.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::ffi::OsString;
 use std::fs;
 use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use anyhow::{Context, Result, bail};
 use parking_lot::Mutex;
+use vlie_common::inferred_types::CompilerTypeRow;
 use vlie_common::{FixtureFile, Language, VerdictDiagnostic};
 
 use super::{Tool, module_dir};
 use crate::oracle::{Level, parse_kotlinc_line};
 
 /// The helper's path under the workspace root.
-pub(super) const HELPER: &str = "tools/kotlinc-verdict/KotlinVerdict.java";
+pub(crate) const HELPER: &str = "tools/kotlinc-verdict/KotlinVerdict.java";
+
+/// The FIR plugin is compiled with the same compiler that loads it. Its
+/// internal APIs are deliberately never linked into the Vlie process.
+pub(crate) fn type_plugin(
+    java: &Path,
+    home: &Path,
+    helper: &Path,
+    scratch: &Path,
+) -> Result<PathBuf> {
+    fs::create_dir_all(scratch)?;
+    let scratch = fs::canonicalize(scratch)?;
+    let classes = scratch.join("classes");
+    let archive = scratch.join("vlie-kotlin-types.jar");
+    let source = helper.with_file_name("KotlinTypes.kt");
+    let version =
+        crate::kotlinc::installed_version(home).context("the FIR compiler has no build version")?;
+    let mut parts = version.split('.');
+    let major = parts
+        .next()
+        .context("missing Kotlin compiler major version")?
+        .parse::<u32>()?;
+    let minor = parts
+        .next()
+        .context("missing Kotlin compiler minor version")?
+        .parse::<u32>()?;
+    let legacy_checker = (major, minor) < (2, 2);
+    let legacy_registrar = (major, minor) < (2, 3);
+    let checker = helper.with_file_name(if legacy_checker {
+        "KotlinTypesCheckerLegacy.kt"
+    } else {
+        "KotlinTypesChecker.kt"
+    });
+    let registrar = helper.with_file_name(if legacy_registrar {
+        "KotlinTypesRegistrarLegacy.kt"
+    } else {
+        "KotlinTypesRegistrar.kt"
+    });
+    let compiler = home.join("lib/kotlin-compiler.jar");
+    let mut child = Command::new(java)
+        .arg("-cp")
+        .arg(&compiler)
+        .arg(helper)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .context("starting kotlinc for the FIR type plugin")?;
+    let mut words = vec![
+        "-classpath".to_string(),
+        compiler.to_string_lossy().into_owned(),
+        "-jvm-target=17".to_string(),
+        "-d".to_string(),
+        classes.to_string_lossy().into_owned(),
+        source.to_string_lossy().into_owned(),
+        checker.to_string_lossy().into_owned(),
+        registrar.to_string_lossy().into_owned(),
+    ];
+    if !legacy_checker {
+        words.insert(0, "-Xcontext-parameters".to_string());
+    }
+    if words.iter().any(|word| word.contains(['\t', '\n'])) {
+        bail!("a FIR plugin compiler argument holds a tab or a line break");
+    }
+    let mut input = child
+        .stdin
+        .take()
+        .context("FIR plugin compiler has no input")?;
+    writeln!(input, "{}", words.join("\t"))?;
+    drop(input);
+    let output = child.wait_with_output()?;
+    let text = String::from_utf8_lossy(&output.stdout);
+    if !output.status.success() || !text.lines().any(|line| line == "\u{1}OK") {
+        bail!(
+            "compiling the FIR type plugin failed: {text}{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+    }
+    let services = classes.join("META-INF/services");
+    fs::create_dir_all(&services)?;
+    fs::write(
+        services.join("org.jetbrains.kotlin.compiler.plugin.CompilerPluginRegistrar"),
+        "vlie.types.TypesPluginRegistrar\n",
+    )?;
+    fs::write(
+        services.join("org.jetbrains.kotlin.compiler.plugin.CommandLineProcessor"),
+        "vlie.types.TypesCommandLineProcessor\n",
+    )?;
+    let jar = java.with_file_name(if cfg!(windows) { "jar.exe" } else { "jar" });
+    let packed = Command::new(&jar)
+        .arg("--create")
+        .arg("--file")
+        .arg(&archive)
+        .arg("-C")
+        .arg(&classes)
+        .arg(".")
+        .output()?;
+    if !packed.status.success() {
+        bail!(
+            "packing the FIR type plugin failed: {}",
+            String::from_utf8_lossy(&packed.stderr)
+        );
+    }
+    Ok(archive)
+}
+
+/// The CLI arguments for requesting resolved FIR type records. The output is
+/// distinct for each invocation, including compilations in parallel workers.
+pub(crate) fn type_args(plugin: &Path, records: &Path) -> [String; 3] {
+    [
+        format!("-Xplugin={}", plugin.display()),
+        "-P".into(),
+        format!("plugin:vlie.types:output={}", records.display()),
+    ]
+}
+
+/// Decode every compiler row, rejecting a malformed output instead of
+/// interpreting the missing attribution as an empty result.
+pub(crate) fn read_type_rows(path: &Path) -> Result<Vec<CompilerTypeRow>> {
+    let text = fs::read_to_string(path)
+        .with_context(|| format!("reading FIR type records {}", path.display()))?;
+    text.lines()
+        .map(|line| {
+            let row = line
+                .strip_prefix("VLIE_TYPE\t")
+                .context("invalid FIR type record prefix")?;
+            serde_json::from_str(row).context("decoding FIR type record")
+        })
+        .collect()
+}
 
 /// The `-jvm-target` the helper replaces with the release of the JDK it runs
 /// on, or the newest one before it that the compiler knows.
@@ -68,23 +200,30 @@ impl Drop for Worker {
 pub(super) struct Output {
     pub(super) succeeded: bool,
     pub(super) text: String,
+    pub(super) types: Vec<CompilerTypeRow>,
 }
 
 /// The pinned compilers a run uses, and their idle JVMs.
 pub(super) struct Compilers<'a> {
     java: &'a Path,
     helper: &'a Path,
+    scratch: &'a Path,
     homes: Mutex<BTreeMap<String, PathBuf>>,
     idle: Mutex<BTreeMap<String, Vec<Worker>>>,
+    plugins: Mutex<BTreeMap<String, PathBuf>>,
+    next_record: AtomicUsize,
 }
 
 impl<'a> Compilers<'a> {
-    pub(super) fn new(java: &'a Path, helper: &'a Path) -> Self {
+    pub(super) fn new(java: &'a Path, helper: &'a Path, scratch: &'a Path) -> Self {
         Self {
             java,
             helper,
+            scratch,
             homes: Mutex::default(),
             idle: Mutex::default(),
+            plugins: Mutex::default(),
+            next_record: AtomicUsize::new(0),
         }
     }
 
@@ -159,8 +298,42 @@ impl<'a> Compilers<'a> {
                 .entry(version.to_string())
                 .or_default()
                 .push(worker);
-            return Ok(Output { succeeded, text });
+            return Ok(Output {
+                succeeded,
+                text,
+                types: Vec::new(),
+            });
         }
+    }
+
+    /// Run the pinned K2 compilation and read its resolved FIR types in the
+    /// same pass as diagnostics, including a rejected source file.
+    pub(super) fn compile_with_types(&self, version: &str, args: &[String]) -> Result<Output> {
+        let plugin = {
+            let mut plugins = self.plugins.lock();
+            if let Some(plugin) = plugins.get(version) {
+                plugin.clone()
+            } else {
+                let scratch = self.scratch.join("type-plugin").join(version);
+                let plugin = type_plugin(self.java, &self.home(version)?, self.helper, &scratch)?;
+                plugins.insert(version.to_string(), plugin.clone());
+                plugin
+            }
+        };
+        let dir = plugin
+            .parent()
+            .context("FIR plugin has no parent directory")?;
+        let records = dir.join(format!(
+            "records-{}",
+            self.next_record.fetch_add(1, Ordering::Relaxed)
+        ));
+        fs::write(&records, [])?;
+        let mut args = args.to_vec();
+        args.extend(type_args(&plugin, &records));
+        let mut output = self.compile(version, &args)?;
+        output.types = read_type_rows(&records)?;
+        fs::remove_file(records)?;
+        Ok(output)
     }
 }
 
@@ -186,13 +359,17 @@ pub(super) struct Compilation<'a> {
 impl Compilation<'_> {
     /// Whether kotlinc accepts the fixture, and what it reports, at positions
     /// in the whole fixture.
-    pub(super) fn run(&self, tool: &Tool<'_>) -> Result<(bool, Vec<VerdictDiagnostic>)> {
+    pub(super) fn run(
+        &self,
+        tool: &Tool<'_>,
+    ) -> Result<(bool, Vec<VerdictDiagnostic>, Vec<CompilerTypeRow>)> {
         let mut diagnostics = Vec::new();
+        let mut types = Vec::new();
         let mut accepts = true;
         match units(self.files) {
             Some(units) => {
                 for unit in units {
-                    accepts &= self.compile(tool, &unit, &mut diagnostics)?;
+                    accepts &= self.compile(tool, &unit, &mut diagnostics, &mut types)?;
                 }
             }
             None => {
@@ -203,11 +380,11 @@ impl Compilation<'_> {
                     fragments: Vec::new(),
                     files: (0..self.files.len()).collect(),
                 };
-                accepts &= self.compile(tool, &unit, &mut diagnostics)?;
+                accepts &= self.compile(tool, &unit, &mut diagnostics, &mut types)?;
             }
         }
         diagnostics.sort();
-        Ok((accepts, diagnostics))
+        Ok((accepts, diagnostics, types))
     }
 
     /// Compiles one unit, adds what kotlinc reports, and returns whether it
@@ -217,6 +394,7 @@ impl Compilation<'_> {
         tool: &Tool<'_>,
         unit: &Unit,
         diagnostics: &mut Vec<VerdictDiagnostic>,
+        types: &mut Vec<CompilerTypeRow>,
     ) -> Result<bool> {
         let out = self.out.join(&unit.out);
         fs::create_dir_all(&out)?;
@@ -276,7 +454,8 @@ impl Compilation<'_> {
             }
             args.extend(kotlin.iter().map(|(_, path)| (*path).to_string()));
             args.extend(java.iter().map(|path| java_source_root(path)));
-            let output = tool.kotlinc.compile(self.version, &args)?;
+            let output = tool.kotlinc.compile_with_types(self.version, &args)?;
+            types.extend(output.types);
             let mut errors = false;
             for line in output.text.lines() {
                 if SETUP_ERRORS.iter().any(|error| line.starts_with(error)) {
@@ -313,10 +492,32 @@ impl Compilation<'_> {
         }
         // A unit that depends on this one reads its Java classes too, which
         // kotlinc leaves to javac.
-        if succeeded && !java.is_empty() && unit.out != "." {
+        if !java.is_empty() {
             let home = tool.kotlinc.home(self.version)?;
             class_path.push(home.join("lib/kotlin-stdlib.jar"));
             class_path.push(out.clone());
+            let mut options = vec![
+                OsString::from("-proc:none"),
+                OsString::from("-classpath"),
+                joined(&class_path)?.into(),
+            ];
+            if let Some(release) = self
+                .args
+                .iter()
+                .find_map(|arg| arg.strip_prefix("-Xjdk-release="))
+            {
+                options.extend([OsString::from("--release"), OsString::from(release)]);
+            }
+            let sources: Vec<_> = java.iter().map(PathBuf::from).collect();
+            types.extend(super::capture_javac_types(
+                tool.java,
+                tool.helper,
+                &options,
+                &sources,
+            )?);
+            if !succeeded || unit.out == "." {
+                return Ok(succeeded);
+            }
             let javac = tool
                 .java
                 .parent()
@@ -505,6 +706,112 @@ mod tests {
     use vlie_common::split_multi_file_fixture;
 
     use super::*;
+
+    #[test]
+    fn fir_type_plugin_reads_attributed_rejected_file() {
+        use vlie_common::inferred_types::{SemanticShape, TypeNullability, TypeRole};
+
+        let root = crate::oracle::workspace_root().expect("workspace root");
+        let pins = crate::jdk::pins(&root).expect("reference pins");
+        let java = super::super::find_java(None).expect("reference java");
+        let helper = root.join(HELPER);
+        let scratch = tempfile::tempdir().expect("compiler probe directory");
+        let compilers = Compilers::new(&java, &helper, scratch.path());
+        let source = r#"fun <T> id(t: T): T = t
+fun example(x: Any?): String {
+    println("😀")
+    val a = id("text")
+    if (x is String) return id(x).substring(1)
+    return a
+}
+val getterText: String get() = "getter"
+fun runBlock(block: () -> Unit) {}
+fun commentRange() { runBlock { println("body") // trailing comment
+} }
+fun rejected() { val mismatch: Int = "text" }
+"#;
+        let input = scratch.path().join("Types.kt");
+        fs::write(&input, source).expect("write source");
+        let version = &pins.kotlinc.version;
+        let home = compilers.home(version).expect("reference kotlinc");
+        let plugin = type_plugin(&java, &home, &helper, &scratch.path().join("plugin"))
+            .expect("compile reference FIR plugin");
+        let records = scratch.path().join("records");
+        fs::write(&records, []).expect("prepare records");
+        let mut args = vec![
+            "-d".to_string(),
+            scratch.path().join("out").to_string_lossy().into_owned(),
+            input.to_string_lossy().into_owned(),
+        ];
+        args.extend(type_args(&plugin, &records));
+        let output = compilers
+            .compile(version, &args)
+            .expect("compile rejected source");
+        assert!(
+            !output.succeeded,
+            "the fixture deliberately has a type mismatch"
+        );
+        let rows = read_type_rows(&records).expect("read attributed types");
+        let offset = |byte: usize| source[..byte].encode_utf16().count();
+        let string = |row: &CompilerTypeRow| {
+            matches!(&row.ty.shape, SemanticShape::Nominal { name, .. } if name == "kotlin.String")
+                && row.ty.nullability == TypeNullability::NotNull
+        };
+        let id_call = source.find("id(\"text\")").expect("generic call");
+        let local = source.find("val a").expect("inferred local") + 4;
+        let getter = source.find("\"getter\"").expect("property getter result");
+        assert!(
+            rows.iter().any(|row| row.role == TypeRole::Expected
+                && row.start == offset(getter)
+                && row.end == offset(getter + "\"getter\"".len())
+                && string(row)),
+            "getter inherits its property's expected type"
+        );
+        let body = source.find("println(\"body\")").expect("lambda body");
+        let body_end = body + "println(\"body\")".len();
+        assert!(rows.iter().any(|row| row.role == TypeRole::Expression
+            && row.start == offset(body)
+            && row.end == offset(body_end)));
+        assert!(
+            !rows.iter().any(|row| row.role == TypeRole::Expression
+                && row.start == offset(body)
+                && row.end > offset(body_end)),
+            "a lambda body range excludes its trailing comment"
+        );
+        assert!(
+            rows.iter().any(|row| row.role == TypeRole::Declaration
+                && row.start == offset(local)
+                && row.end == offset(local + 1)
+                && string(row)),
+            "inferred declaration: {rows:?}"
+        );
+        assert!(
+            rows.iter().any(|row| row.role == TypeRole::Expression
+                && row.start == offset(id_call)
+                && string(row)),
+            "generic call return"
+        );
+        assert!(
+            rows.iter().any(|row| row.role == TypeRole::TypeArguments
+                && row.start == offset(id_call)
+                && matches!(&row.ty.shape, SemanticShape::Tuple { types } if types.len() == 1)),
+            "inferred type arguments"
+        );
+        assert!(rows.iter().any(|row| row.role == TypeRole::Signature
+            && row.start == offset(id_call) && matches!(&row.ty.shape, SemanticShape::Function { result, .. }
+                if matches!(&result.shape, SemanticShape::Nominal { name, .. } if name == "kotlin.String"))), "substituted signature");
+        let smart = source.find("id(x)").expect("smart cast use") + 3;
+        assert!(
+            rows.iter().any(|row| row.role == TypeRole::Expression
+                && row.start == offset(smart)
+                && row.end == offset(smart + 1)
+                && string(row)),
+            "post-smart-cast expression"
+        );
+        let mismatch = source.rfind("\"text\"").expect("mismatched expression");
+        assert!(rows.iter().any(|row| row.role == TypeRole::Expected
+            && row.start == offset(mismatch) && matches!(&row.ty.shape, SemanticShape::Nominal { name, .. } if name == "kotlin.Int")), "expected type on rejected expression");
+    }
 
     fn units_of(source: &str) -> Vec<Unit> {
         units(&split_multi_file_fixture(source, Language::Kotlin)).unwrap()

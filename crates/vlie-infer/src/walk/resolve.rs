@@ -5861,9 +5861,10 @@ pub(super) fn infer_field_access<'db>(
     // which resolves on the receiver without being a class member. A function
     // of the name is no property: Kotlin reads one only by calling it.
     // A receiver typed Any can still be missing a smart cast. Report the
-    // absent member when the flow establishes an exclusion or refuses a
-    // guard because the receiver's value identity is unstable.
+    // absent member when its attributed callback descriptor supplies Any,
+    // or when flow establishes an exclusion or refuses an unstable guard.
     let receiver_is_any = receiver_t.is_bare(ctx.db, vlie_salsa::WellKnownType::KotlinAny);
+    let known_top = receiver_is_any && known_callback_top(ctx, receiver_expr);
     let flow_refuses_member = receiver_is_any
         && super::resolve_narrow_target(ctx, receiver_expr).is_some_and(|target| {
             !ctx.refinements.exclusions(&target).is_empty()
@@ -5872,8 +5873,9 @@ pub(super) fn infer_field_access<'db>(
     if matches!(
         ctx.fim().language,
         vlie_common::Language::Kotlin | vlie_common::Language::KotlinScript
-    ) && (flow_refuses_member || (!receiver_is_any && every_class_is_declared(ctx, receiver_t)))
-        && supertypes_fully_resolved(ctx, receiver_t)
+    ) && (known_top
+        || ((flow_refuses_member || (!receiver_is_any && every_class_is_declared(ctx, receiver_t)))
+            && supertypes_fully_resolved(ctx, receiver_t)))
         && report_missing_kotlin_field(ctx, expr_id, field_name, receiver_t, use_site)
     {
         return ctx.error_ty();
@@ -6936,6 +6938,42 @@ pub(super) fn resolve_when_shorthand<'db>(
             ));
     }
     Some(ordinary.unwrap_or_else(|| ctx.error_ty()))
+}
+
+/// Whether the top receiver type comes from an attributed callback input.
+/// Unlike a recovery expression typed as the top class, these three lexical
+/// receiver forms retain the parameter or receiver type given to the body.
+fn known_callback_top<'db>(ctx: &InferenceContext<'db>, expr: ExprId<'db>) -> bool {
+    let top = |ty: Type<'db>| ty.is_bare(ctx.db, vlie_salsa::WellKnownType::KotlinAny);
+    if let Some(it) = super::implicit_it::implicit_it(ctx, expr) {
+        return it.ty.is_some_and(top);
+    }
+    if let Expr::This { qualifier } = &ctx.bwsm.body.exprs[expr] {
+        return super::receivers::kotlin_this(ctx, expr, qualifier.as_deref()).is_some_and(
+            |(receiver, ty)| {
+                matches!(receiver, vlie_hir::PropertyReceiver::Lambda { .. }) && top(ty)
+            },
+        );
+    }
+    let binding = match &ctx.bwsm.body.exprs[expr] {
+        Expr::LocalRef(binding) => *binding,
+        _ => match ctx.in_progress.path_resolutions.get(expr) {
+            Some(ResolvedName::Local(binding)) => *binding,
+            _ => return false,
+        },
+    };
+    if !matches!(ctx.binding_types.get(&binding), Some(InferTy::Resolved(ty)) if top(*ty)) {
+        return false;
+    }
+    let supplies = |lambda| {
+        matches!(&ctx.bwsm.body.exprs[lambda], Expr::Lambda { params, .. }
+            if params.iter().any(|&pat| matches!(ctx.bwsm.body.pats[pat],
+                vlie_hir::Pat::Bind { binding: parameter, .. } if parameter == binding)))
+    };
+    ctx.lambda_frames
+        .iter()
+        .any(|(lambda, _)| supplies(*lambda))
+        || ctx.lambda_targets.keys().copied().any(supplies)
 }
 
 /// Report an absent Kotlin member once lookup has exhausted the known receiver,

@@ -9,9 +9,11 @@ use std::fs;
 use std::path::{Component, Path, PathBuf};
 use std::process::Command;
 
+use super::super::type_records;
 use anyhow::{Context, Result};
 use rustc_hash::{FxHashMap, FxHashSet};
 use vlie_common::Language;
+use vlie_common::inferred_types::TypeRecord;
 
 use super::super::check_command;
 use super::super::parse::{Level, ToolDiagnostic, parse_kotlinc_line, parse_vlie_line};
@@ -23,6 +25,7 @@ use super::{StagedModule, StagedTest};
 /// and, when the run can't stand as that tool's verdict, why.
 pub(super) struct ToolRun {
     pub(super) diagnostics: Vec<ToolDiagnostic>,
+    pub(super) types: Vec<TypeRecord>,
     pub(super) failure: Option<String>,
 }
 
@@ -30,6 +33,7 @@ impl ToolRun {
     pub(super) fn failed(reason: String) -> Self {
         Self {
             diagnostics: Vec::new(),
+            types: Vec::new(),
             failure: Some(reason),
         }
     }
@@ -234,6 +238,54 @@ pub(super) fn kotlinc_args_for_unit(
     Ok(args)
 }
 
+/// Attribute the Java sources participating in a Kotlin test compilation.
+/// The test's declared class path, prior module outputs and Kotlin class
+/// output are all visible, as they are for the fixture's Kotlin call sites.
+fn capture_java_unit(
+    javac: &Path,
+    kotlinc: &Path,
+    unit: &CompilationUnit<'_>,
+    args: &[OsString],
+    classes: &Path,
+) -> Result<Vec<TypeRecord>> {
+    let files: Vec<_> = unit
+        .modules
+        .iter()
+        .flat_map(|m| m.files.iter())
+        .filter(|(_, _, language)| *language == Language::Java)
+        .map(|(name, path, _)| (path.clone(), name.clone()))
+        .collect();
+    if files.is_empty() {
+        return Ok(Vec::new());
+    }
+    let home = kotlinc
+        .parent()
+        .and_then(Path::parent)
+        .context("kotlinc installation directory")?;
+    let mut classpath = vec![classes.to_path_buf(), home.join("lib/kotlin-stdlib.jar")];
+    if let Some(cp) = args.windows(2).find(|pair| pair[0] == "-cp") {
+        classpath.extend(std::env::split_paths(&cp[1]));
+    }
+    let mut options = vec![
+        OsString::from("-proc:none"),
+        OsString::from("-classpath"),
+        std::env::join_paths(classpath).context("joining Java type classpath")?,
+    ];
+    let sourcepath: Vec<_> = args
+        .iter()
+        .filter_map(|arg| {
+            arg.to_str()?
+                .strip_prefix("-Xjava-source-roots=")
+                .map(PathBuf::from)
+        })
+        .collect();
+    if !sourcepath.is_empty() {
+        options.push(OsString::from("-sourcepath"));
+        options.push(std::env::join_paths(sourcepath).context("joining Java dependency roots")?);
+    }
+    type_records::java(javac, &options, &files)
+}
+
 /// Compiles every module of `test` with `kotlinc` in dependency order, passing
 /// both `.kt` and `.java` files of each module so `kotlinc` checks mixed
 /// Java+Kotlin tests against Java declarations. Modules connected by `refines`
@@ -243,8 +295,14 @@ pub(super) fn kotlinc_args_for_unit(
 /// printing an error on a staged source file. Any other exit, such as `2` for
 /// an internal error, or an error exit with no source diagnostic, is a failed
 /// run that holds no verdict.
-pub(super) fn run_kotlinc_test(kotlinc: &Path, test: &StagedTest) -> Result<ToolRun> {
+pub(super) fn run_kotlinc_test(
+    kotlinc: &Path,
+    test: &StagedTest,
+    plugin: Option<&Path>,
+    javac: Option<&Path>,
+) -> Result<ToolRun> {
     let mut diagnostics = Vec::new();
+    let mut types = Vec::new();
     let mut prior = PriorOutputs::default();
     let units = compilation_units(&test.modules);
 
@@ -254,7 +312,13 @@ pub(super) fn run_kotlinc_test(kotlinc: &Path, test: &StagedTest) -> Result<Tool
             .iter()
             .flat_map(|m| m.files.iter())
             .any(|(_, _, l)| *l == Language::Kotlin);
+        let classes = test.project_dir.join("classes").join(format!("m{idx}"));
+        fs::create_dir_all(&classes)?;
+        let args = kotlinc_args_for_unit(test, unit, &prior, &classes)?;
         if !has_kt {
+            if let Some(javac) = javac {
+                types.extend(capture_java_unit(javac, kotlinc, unit, &args, &classes)?);
+            }
             let has_java = unit
                 .modules
                 .iter()
@@ -269,11 +333,12 @@ pub(super) fn run_kotlinc_test(kotlinc: &Path, test: &StagedTest) -> Result<Tool
             }
             continue;
         }
-        let classes = test.project_dir.join("classes").join(format!("m{idx}"));
-        fs::create_dir_all(&classes)?;
-
-        let args = kotlinc_args_for_unit(test, unit, &prior, &classes)?;
-        let output = Command::new(kotlinc)
+        let mut command = Command::new(kotlinc);
+        let type_output = classes.join("vlie-types.jsonl");
+        if let Some(plugin) = plugin {
+            type_records::configure_kotlin(&mut command, plugin, &type_output)?;
+        }
+        let output = command
             .args(&args)
             .output()
             .context("running kotlinc — is it on PATH?")?;
@@ -305,6 +370,19 @@ pub(super) fn run_kotlinc_test(kotlinc: &Path, test: &StagedTest) -> Result<Tool
                 first_line(&stderr)
             )));
         }
+        if plugin.is_some() {
+            let files: Vec<_> = unit
+                .modules
+                .iter()
+                .flat_map(|m| m.files.iter())
+                .filter(|(_, _, language)| *language == Language::Kotlin)
+                .map(|(name, path, _)| (path.clone(), name.clone()))
+                .collect();
+            types.extend(type_records::read_kotlin(&type_output, &files)?);
+        }
+        if let Some(javac) = javac {
+            types.extend(capture_java_unit(javac, kotlinc, unit, &args, &classes)?);
+        }
         for module in &unit.modules {
             prior.classes.insert(module.name.as_str(), classes.clone());
         }
@@ -312,14 +390,25 @@ pub(super) fn run_kotlinc_test(kotlinc: &Path, test: &StagedTest) -> Result<Tool
 
     Ok(ToolRun {
         diagnostics,
+        types,
         failure: None,
     })
 }
 
 /// Checks `test` with `vlie check`. Its verdict stands only when it exits `0`
 /// (no error) or `1` (errors reported); any other exit is a failed run.
-pub(super) fn run_vlie_test(vlie: &Path, test: &StagedTest, stdlib_jar: &Path) -> Result<ToolRun> {
-    let output = check_command(vlie)
+pub(super) fn run_vlie_test(
+    vlie: &Path,
+    test: &StagedTest,
+    stdlib_jar: &Path,
+    capture_types: bool,
+) -> Result<ToolRun> {
+    let mut command = check_command(vlie);
+    let type_output = test.project_dir.join(".vlie/oracle-types.json");
+    if capture_types {
+        type_records::configure_vlie(&mut command, &type_output)?;
+    }
+    let output = command
         .args(["--jobs", "1"])
         .arg("--config")
         .arg(test.project_dir.join(".vlie.toml"))
@@ -350,8 +439,24 @@ pub(super) fn run_vlie_test(vlie: &Path, test: &StagedTest, stdlib_jar: &Path) -
             diagnostics.push(diagnostic);
         }
     }
+    let types = if capture_types {
+        type_records::read_vlie(&type_output)?
+            .into_iter()
+            .filter_map(|mut record| {
+                let (name, _, _) = find_staged_file(
+                    test.modules.iter().flat_map(|m| m.files.iter()),
+                    &record.range.file,
+                )?;
+                record.range.file = name.clone();
+                Some(record)
+            })
+            .collect()
+    } else {
+        Vec::new()
+    };
     Ok(ToolRun {
         diagnostics,
+        types,
         failure: None,
     })
 }
@@ -360,8 +465,11 @@ pub(super) fn run_vlie_test(vlie: &Path, test: &StagedTest, stdlib_jar: &Path) -
 pub(super) struct ValidRuns {
     /// The Kotlin files of the valid comparisons: the acceptance denominator.
     pub(super) file_names: Vec<String>,
+    pub(super) type_file_names: Vec<String>,
     pub(super) compiler: Vec<ToolDiagnostic>,
     pub(super) vlie: Vec<ToolDiagnostic>,
+    pub(super) compiler_types: Vec<TypeRecord>,
+    pub(super) vlie_types: Vec<TypeRecord>,
     pub(super) failed: Vec<FailedRun>,
 }
 
@@ -377,8 +485,11 @@ pub(super) fn collect_runs(
 ) -> ValidRuns {
     let mut valid = ValidRuns {
         file_names: Vec::new(),
+        type_file_names: Vec::new(),
         compiler: Vec::new(),
         vlie: Vec::new(),
+        compiler_types: Vec::new(),
+        vlie_types: Vec::new(),
         failed: Vec::new(),
     };
     for ((test, compiler), vlie) in tests.iter().zip(compiler_runs).zip(vlie_runs) {
@@ -405,8 +516,16 @@ pub(super) fn collect_runs(
                 .filter(|(_, _, lang)| *lang == Language::Kotlin)
                 .map(|(name, _, _)| name.clone()),
         );
+        valid.type_file_names.extend(
+            test.modules
+                .iter()
+                .flat_map(|m| m.files.iter())
+                .map(|(name, _, _)| name.clone()),
+        );
         valid.compiler.extend(compiler.diagnostics);
         valid.vlie.extend(vlie.diagnostics);
+        valid.compiler_types.extend(compiler.types);
+        valid.vlie_types.extend(vlie.types);
     }
     valid
 }

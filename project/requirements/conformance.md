@@ -253,7 +253,11 @@ hides which one moved.
 - revised: 2026-11-02
 - verification: behavioural
 - tests: [crates/vlie-oracle/src/jdk.rs,
-  crates/vlie-oracle/src/oracle/kotlin_testdata/runs_tests.rs]
+  crates/vlie-oracle/src/oracle/kotlin_testdata/runs_tests.rs,
+  crates/vlie-oracle/src/oracle/report.rs,
+  crates/vlie-oracle/tests/out_flag.rs,
+  crates/vlie-oracle/tests/kotlin_testdata.rs,
+  crates/vlied/src/check/tests.rs]
 
 For each Java or Kotlin source file it is given, the conformance oracle
 MUST report whether `javac` or `kotlinc` accepts the file and whether
@@ -262,7 +266,12 @@ test bundle hold a valid verdict. A run that crashes, ends abnormally,
 can't start, or exits with an error and no diagnostic on a source file
 holds no verdict: the oracle MUST report it as a failed run naming its
 bundle, tool, and reason, and MUST count nothing from the bundle in any
-conformance figure.
+conformance figure. For each valid source file it MUST compare the
+compiler's and Vlie's attributed semantic types by source range and
+role, including the types retained in rejected files. It MUST report the
+union count, equal count, differing count and both sides of each
+difference, including a missing observation. Timing is collected by the
+nightly workflow.
 
 ## REQ-9702
 

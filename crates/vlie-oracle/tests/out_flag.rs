@@ -46,12 +46,20 @@ fn run_oracle(dir: &Path, mode: &str, input: &Path, out: &Path) {
         .trim_matches('"');
     let jdk = dir.join("jdk");
     script(&jdk.join("bin/javac"), &format!("echo 'javac {version}'"));
-    script(&jdk.join("bin/java"), "exit 0");
+    script(&jdk.join("bin/java"), "echo VLIE_TYPES_COMPLETE");
     let vlie = dir.join("vlie");
-    script(&vlie, "exit 0");
+    script(
+        &vlie,
+        r#"if [ -n "$VLIE_ORACLE_TYPE_RECORDS" ]; then printf '[]\n' > "$VLIE_ORACLE_TYPE_RECORDS"; fi; exit 0"#,
+    );
 
-    let output = Command::new(oracle_bin())
-        .args(["oracle", mode, "--java"])
+    let mut command = Command::new(oracle_bin());
+    command.arg("oracle");
+    if !mode.is_empty() {
+        command.arg(mode);
+    }
+    let output = command
+        .arg("--java")
         .arg(&jdk)
         .arg("--vlie")
         .arg(&vlie)
@@ -105,7 +113,30 @@ fn out_names_the_output_directory_of_a_project_comparison() {
             report.display(),
             default.display()
         );
+        let report: serde_json::Value = serde_json::from_slice(&fs::read(report).unwrap()).unwrap();
+        let types = report["report"]["inferred_types"]
+            .as_array()
+            .expect("type counts");
+        assert_eq!(types.len(), 1);
+        assert_eq!(types[0]["compared"], 0);
+        assert_eq!(types[0]["equal"], 0);
+        assert_eq!(types[0]["differing"], 0);
     }
+}
+
+#[test]
+fn file_comparison_reports_empty_captured_type_sets() {
+    let dir = tempfile::tempdir().unwrap();
+    let source = dir.path().join("A.java");
+    fs::write(&source, "class A {}\n").unwrap();
+    let out = dir.path().join("report.json");
+    run_oracle(dir.path(), "", &source, &out);
+    let report: serde_json::Value = serde_json::from_slice(&fs::read(out).unwrap()).unwrap();
+    let types = report["inferred_types"].as_array().expect("type counts");
+    assert_eq!(types.len(), 1);
+    assert_eq!(types[0]["compared"], 0);
+    assert_eq!(types[0]["equal"], 0);
+    assert_eq!(types[0]["differing"], 0);
 }
 
 #[test]

@@ -166,19 +166,46 @@ fn run_with(
         bail!("no matching Kotlin compiler tests under the given paths");
     }
 
+    let plugin = if tests.is_empty() {
+        None
+    } else {
+        let plugin_dir = work.join("type-plugin");
+        fs::create_dir_all(&plugin_dir)?;
+        let kotlin_home = stdlib
+            .kotlinc
+            .parent()
+            .and_then(Path::parent)
+            .context("kotlinc launcher has no installation directory")?;
+        Some(super::type_records::kotlin_plugin(
+            kotlin_home,
+            &plugin_dir,
+        )?)
+    };
+    let javac = if tests.iter().any(|test| test.bundle.is_mixed()) {
+        let root = super::workspace_root()?;
+        let version = crate::jdk::pinned_version(&root)?;
+        Some(crate::jdk::javac(&crate::jdk::reference_jdk(
+            None, &version,
+        )?))
+    } else {
+        None
+    };
     let compiler_runs: Vec<Result<ToolRun>> = tests
         .par_iter()
-        .map(|test| run_kotlinc_test(&stdlib.kotlinc, test))
+        .map(|test| run_kotlinc_test(&stdlib.kotlinc, test, plugin.as_deref(), javac.as_deref()))
         .collect();
     let vlie_runs: Vec<Result<ToolRun>> = tests
         .par_iter()
-        .map(|test| run_vlie_test(vlie, test, &stdlib.jar))
+        .map(|test| run_vlie_test(vlie, test, &stdlib.jar, true))
         .collect();
     let runs = collect_runs(&tests, compiler_runs, vlie_runs);
     let ValidRuns {
         file_names,
+        type_file_names,
         compiler: compiler_diagnostics,
         vlie: vlie_diagnostics,
+        compiler_types,
+        vlie_types,
         failed,
     } = runs;
 
@@ -197,6 +224,8 @@ fn run_with(
         &key_map,
         versions,
     );
+    report.inferred_types =
+        report::compare_file_types(&type_file_names, &compiler_types, &vlie_types);
     report.failed_runs = failed;
     report.invalid_comparisons.clone_from(&invalid);
 

@@ -7,9 +7,10 @@
 use std::sync::Arc;
 
 use vlie_hir::{Expr, ExprId};
-use vlie_types::{InferTy, Type, TypeKind};
+use vlie_types::{InferTy, InferVarId, Type, TypeKind};
 
 use crate::context::{Expected, InferenceContext};
+use crate::infer::{Bound, BoundSource};
 use crate::walk::call::{
     is_callback_argument, post_call_args, register_kotlin_lambda_args, type_contains_any_postponed,
 };
@@ -136,6 +137,8 @@ fn inputs_ready<'db>(
 pub(in crate::walk) struct Targets<'db> {
     /// Projected expected types in the call's argument order.
     pub(in crate::walk) types: Vec<Expected<'db>>,
+    /// Body variables fixed by attribution of the corresponding callback.
+    pub(in crate::walk) input_fixations: Vec<(ExprId<'db>, InferVarId, Type<'db>)>,
     /// Atoms whose bodies have yet to be attributed.
     pub(in crate::walk) postponed: PostponedAtoms,
     /// A unique generic candidate can propagate its pending atoms to an enclosing call.
@@ -151,6 +154,7 @@ impl<'db> Targets<'db> {
     ) -> Self {
         Self {
             types,
+            input_fixations: Vec::new(),
             postponed: PostponedAtoms::of(ctx, args),
             can_suspend: false,
         }
@@ -809,6 +813,16 @@ pub(in crate::walk) fn complete_kotlin_call<'db>(
         post_call_args(ctx, expr_id);
         return;
     };
+    for (arg, id, ty) in targets.input_fixations {
+        if arg == args[i] && inputs_ready(ctx, arg, &agreed[i]) {
+            super::super::call::record_postponed_bindings(
+                ctx,
+                arg,
+                vec![(id, Bound::equal(ty, BoundSource::Receiver))],
+            );
+            ctx.pcla.complete(&[(id, ty)]);
+        }
+    }
     push_post(
         stack,
         PostStep::CompleteKotlinCall {
@@ -878,23 +892,27 @@ impl<'db> super::KotlinCandidate<'db> {
             .iter()
             .any(|&arg| crate::walk::call::is_callback_argument(ctx, arg))
         {
+            let instantiated = crate::walk::func::candidate_target_instantiation(
+                ctx, call, signature, args, known,
+            );
             return super::Targets {
-                types: crate::walk::func::candidate_expected_types(
-                    ctx, call, signature, args, known,
-                ),
+                types: instantiated.types,
+                input_fixations: instantiated.input_fixations,
                 postponed: super::PostponedAtoms::default(),
                 can_suspend: signature.is_generic(),
             };
         }
         let candidate = Self::new(ctx, signature.clone(), Some(call), args, args.len(), &[]);
+        let instantiated = crate::walk::func::candidate_target_instantiation(
+            ctx,
+            call,
+            &candidate.signature,
+            args,
+            known,
+        );
         super::Targets {
-            types: crate::walk::func::candidate_expected_types(
-                ctx,
-                call,
-                &candidate.signature,
-                args,
-                known,
-            ),
+            types: instantiated.types,
+            input_fixations: instantiated.input_fixations,
             postponed: candidate.postponed,
             can_suspend: candidate.signature.is_generic(),
         }

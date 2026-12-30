@@ -96,6 +96,8 @@ the functions' parameters alone.
   tests/diagnostics/kotlin/10-type-inference/NoInformationForTypeParameter_partial-completion-nested-call.kt,
   tests/diagnostics/kotlin/10-type-inference/PclaValueParameterConstraintsAreClean.kt,
   tests/diagnostics/kotlin/10-type-inference/PclaValueParameterReceiverFixation.kt,
+  tests/diagnostics/kotlin/10-type-inference/PclaNestedCallbackReceiverReject.kt,
+  tests/diagnostics/kotlin/10-type-inference/PclaLabeledOuterReceiverReject.kt,
   tests/diagnostics/kotlin/10-type-inference/PclaReceiverFixationThroughBodyReject.kt,
   tests/diagnostics/kotlin/11-call-application/AddAllOfMappedLambdaIsClean.kt,
   tests/diagnostics/kotlin/11-call-application/BoundNamingAnotherTypeParameterIsClean.kt,
@@ -171,10 +173,11 @@ call's argument mapping, or when an overloaded callable reference with
 complete known candidates fits no overload of a concrete expected
 callable type. If just one source generic candidate needs inference and
 accepts the call's argument mapping, generic inference owns constraint
-diagnostics. A scope-resolved Kotlin candidate whose supplied arguments
-map to its value parameters MUST remain eligible when all unbound
-parameters are defaulted (including inherited defaults on overrides) or
-empty varargs.
+diagnostics. A selected call whose deferred value argument is
+incompatible after builder completion MUST report K11003 at that call. A
+scope-resolved Kotlin candidate whose supplied arguments map to its
+value parameters MUST remain eligible when all unbound parameters are
+defaulted (including inherited defaults on overrides) or empty varargs.
 
 ## REQ-6104
 

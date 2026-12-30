@@ -897,7 +897,10 @@ fn extension_value_selection<'db>(
 ) -> Option<KotlinSelection<'db>> {
     let (params, ret) = receiver_function_params(ctx, callee, receiver)?;
     let mut candidate = super::call::function_invoke_candidate(ctx, callee, params.to_vec(), ret);
-    if let TypeKind::Function { receiver: formal, .. } = callee.kind(ctx.db) {
+    if let TypeKind::Function {
+        receiver: formal, ..
+    } = callee.kind(ctx.db)
+    {
         candidate.extended = *formal;
         candidate.called_on = Some(receiver);
     }

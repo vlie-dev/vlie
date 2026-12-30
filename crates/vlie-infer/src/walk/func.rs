@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
+use rustc_hash::FxHashSet;
 use vlie_def::TypeRef;
 use vlie_hir::{Expr, ExprId, ReturnScope};
 use vlie_resolve::{ConventionName, ResolvedName};
@@ -11,6 +12,7 @@ use crate::context::{
     CallbackInputs, Expected, InferenceContext, LambdaFrame, LambdaReturnFrame,
     resolve_type_ref_impl, resolve_type_ref_with_type_params,
 };
+use crate::infer::{Bound, BoundKind};
 
 use super::call::{mint_postponed_var_id, substitute_type_params, type_arg_inner};
 use super::candidate::{Candidate, CandidateResult, Site, expression_body_result};
@@ -5567,6 +5569,12 @@ fn expected_from_overloads<'db>(
             known_arg_tys,
         );
         targets.can_suspend &= all_generic;
+        if candidates.len() != 1
+            || !candidate.accessible
+            || !candidate_fits_known_args(ctx, candidate, args, known_arg_tys)
+        {
+            targets.input_fixations.clear();
+        }
         let params = &targets.types;
         targetless &= (0..)
             .zip(args)
@@ -5616,12 +5624,32 @@ pub(in crate::walk) fn candidate_expected_types<'db>(
     args: &[ExprId<'db>],
     known_arg_tys: &[Option<Type<'db>>],
 ) -> Vec<Expected<'db>> {
+    candidate_target_instantiation(ctx, expr_id, candidate, args, known_arg_tys).types
+}
+
+/// The argument targets and the body variables that become fixed when the
+/// corresponding callback's input types are committed.
+pub(in crate::walk) struct TargetInstantiation<'db> {
+    pub(in crate::walk) types: Vec<Expected<'db>>,
+    pub(in crate::walk) input_fixations: Vec<(ExprId<'db>, InferVarId, Type<'db>)>,
+}
+
+pub(in crate::walk) fn candidate_target_instantiation<'db>(
+    ctx: &InferenceContext<'db>,
+    expr_id: ExprId<'db>,
+    candidate: &Candidate<'db>,
+    args: &[ExprId<'db>],
+    known_arg_tys: &[Option<Type<'db>>],
+) -> TargetInstantiation<'db> {
     match &candidate.type_params {
         Some(own) => generic_param_types(ctx, expr_id, candidate, own, args, known_arg_tys),
-        None => expected_per_argument(ctx, candidate, args, known_arg_tys)
-            .into_iter()
-            .map(|p| Expected::of_argument(p.map(InferTy::Resolved)))
-            .collect(),
+        None => TargetInstantiation {
+            types: expected_per_argument(ctx, candidate, args, known_arg_tys)
+                .into_iter()
+                .map(|p| Expected::of_argument(p.map(InferTy::Resolved)))
+                .collect(),
+            input_fixations: Vec::new(),
+        },
     }
 }
 
@@ -6249,7 +6277,7 @@ fn generic_param_types<'db>(
     // any earlier binding source (design: "a type parameter solvable only
     // from a callback argument", Phase 1).
     known_arg_tys: &[Option<Type<'db>>],
-) -> Vec<Expected<'db>> {
+) -> TargetInstantiation<'db> {
     crate::counters::record_generic_call_site();
     let tp_owner = own.owner;
     // The candidate's parameter types keep its own type parameters as
@@ -6364,10 +6392,10 @@ fn generic_param_types<'db>(
         .filter_map(|(pt, a)| callback_at(ctx, *a, (*pt)?))
         .collect();
     // Written type arguments are the instantiation, so nothing is left to find.
-    let resolved = if exact.is_empty() {
+    let (resolved, input_fixations) = if exact.is_empty() {
         partial_instantiation(ctx, &problem, candidate.result.probe(), &callbacks, &joined)
     } else {
-        exact.iter().map(|(_, ty)| Some(*ty)).collect()
+        (exact.iter().map(|(_, ty)| Some(*ty)).collect(), Vec::new())
     };
 
     // A variable nothing has informed yet is not resolved from its declared
@@ -6394,7 +6422,7 @@ fn generic_param_types<'db>(
                 }
                 super::call::builder_input_occurs(ctx, *pt, tp_owner, i)
                     || super::call::callback_return_type(ctx, *pt)
-                    .is_some_and(|ret| ret.mentions_type_param(ctx.db, tp_owner, i))
+                        .is_some_and(|ret| ret.mentions_type_param(ctx.db, tp_owner, i))
             });
             if is_postponed {
                 let id = InferVarId::new(mint_postponed_var_id(expr_id, i));
@@ -6430,7 +6458,7 @@ fn generic_param_types<'db>(
         }
         _ => false,
     };
-    placeholder_types
+    let types = placeholder_types
         .iter()
         .map(|t| match *t {
             None => Expected::Unknown,
@@ -6439,7 +6467,11 @@ fn generic_param_types<'db>(
                 ctx, tp_owner, t, &solved,
             ))),
         })
-        .collect()
+        .collect();
+    TargetInstantiation {
+        types,
+        input_fixations,
+    }
 }
 
 /// Partial completion of a Kotlin candidate: instantiate its type parameters
@@ -6459,7 +6491,10 @@ fn partial_instantiation<'db>(
     return_type: Type<'db>,
     callbacks: &[Callback<'db>],
     joined: &[super::solve::Joined<'db>],
-) -> Vec<Option<Type<'db>>> {
+) -> (
+    Vec<Option<Type<'db>>>,
+    Vec<(ExprId<'db>, InferVarId, Type<'db>)>,
+) {
     let owner = problem.owner;
     let count = problem.declared_bounds.len();
     // Each callback's input and output variables: those its function type
@@ -6473,25 +6508,7 @@ fn partial_instantiation<'db>(
         .iter()
         .map(|c| {
             let inputs = if c.has_inputs {
-                match c.param.kind(ctx.db) {
-                    TypeKind::Function {
-                        receiver, params, ..
-                    } => receiver
-                        .iter()
-                        .chain(params.iter())
-                        .copied()
-                        .flat_map(&vars_of)
-                        .collect(),
-                    _ => function_type(c.param, ctx)
-                        .map(|sam| {
-                            sam.receiver
-                                .into_iter()
-                                .chain(sam.params)
-                                .flat_map(&vars_of)
-                                .collect()
-                        })
-                        .unwrap_or_default(),
-                }
+                c.input_types(ctx).into_iter().flat_map(&vars_of).collect()
             } else {
                 Vec::new()
             };
@@ -6516,15 +6533,98 @@ fn partial_instantiation<'db>(
         return_type,
         &postponed_outputs,
     );
-    (0..count)
-        .map(|i| {
-            if sol.informed[i] || sol.types[i].is_some() {
-                sol.types[i]
-            } else {
-                None
+    let mut types = sol.types;
+    let mut input_fixations = Vec::new();
+    if let Some(call) = problem.call
+        && !sol.inconsistent
+        && !sol.unsettled
+    {
+        // A bare callback input can depend on an already constrained body
+        // variable through a shallow lower/equality relation. A nominal
+        // input does not require fixing its own type arguments for lookup.
+        for callback in callbacks.iter().filter(|c| c.has_inputs) {
+            if ctx.in_progress.expr_tys.get(callback.arg).is_some() {
+                continue;
             }
-        })
-        .collect()
+            for input in callback.input_types(ctx) {
+                let TypeKind::TypeParam {
+                    owner: input_owner,
+                    index,
+                } = *input.kind(ctx.db)
+                else {
+                    continue;
+                };
+                if input_owner != owner {
+                    continue;
+                }
+                let root = InferVarId::new(mint_postponed_var_id(call, index));
+                let dependencies: Vec<_> = shallow_input_dependencies(ctx, &sol.pcla_bounds, root)
+                    .into_iter()
+                    .filter(|&id| {
+                        let outer = super::call::postponed_var_call(id);
+                        outer != call && ctx.encloses(outer, call)
+                    })
+                    .collect();
+                let target = &mut types[usize::from(index)];
+                if let Some(ty) = *target {
+                    for id in dependencies {
+                        if ctx.pcla.callback_input_type(ctx.db, id) == Some((ty, true))
+                            && !input_fixations.contains(&(callback.arg, id, ty))
+                        {
+                            input_fixations.push((callback.arg, id, ty));
+                        }
+                    }
+                } else if let [id] = dependencies.as_slice() {
+                    // The single open body variable is already the input's
+                    // informative bound. Keep that value visible to the
+                    // callback so forwarding it contributes ordinary bounds
+                    // to the enclosing candidate, even without member scope.
+                    *target = Some(Type::new(
+                        ctx.db,
+                        TypeKind::InferVar {
+                            id: *id,
+                            flavour: InferVarFlavour::BuilderReceiver,
+                        },
+                        Nullability::NotNull,
+                    ));
+                }
+            }
+        }
+    }
+    (types, input_fixations)
+}
+
+/// Follow only bare-variable dependencies from the input's lower and equal
+/// bounds. The reverse orientation of an upper bound carries the same edge.
+fn shallow_input_dependencies<'db>(
+    ctx: &InferenceContext<'db>,
+    bounds: &[(InferVarId, Bound<'db>)],
+    root: InferVarId,
+) -> Vec<InferVarId> {
+    let mut queue = vec![root];
+    let mut seen = FxHashSet::default();
+    let mut dependencies = Vec::new();
+    while let Some(id) = queue.pop() {
+        if !seen.insert(id) {
+            continue;
+        }
+        dependencies.push(id);
+        for &(target, bound) in bounds {
+            let TypeKind::InferVar {
+                id: other,
+                flavour: InferVarFlavour::BuilderReceiver,
+            } = *bound.ty.kind(ctx.db)
+            else {
+                continue;
+            };
+            if target == id && matches!(bound.kind, BoundKind::Lower | BoundKind::Equal) {
+                queue.push(other);
+            } else if other == id && matches!(bound.kind, BoundKind::Upper | BoundKind::Equal) {
+                queue.push(target);
+            }
+        }
+    }
+    dependencies
 }
 
 /// A lambda or method reference argument of a call, by its parameter type
@@ -6534,8 +6634,22 @@ fn partial_instantiation<'db>(
 /// aren't (JLS 15.12.2.2, 18.5.2.2).
 #[derive(Clone, Copy)]
 struct Callback<'db> {
+    arg: ExprId<'db>,
     param: Type<'db>,
     has_inputs: bool,
+}
+
+impl<'db> Callback<'db> {
+    fn input_types(self, ctx: &InferenceContext<'db>) -> Vec<Type<'db>> {
+        match self.param.kind(ctx.db) {
+            TypeKind::Function {
+                receiver, params, ..
+            } => receiver.iter().chain(params.iter()).copied().collect(),
+            _ => function_type(self.param, ctx)
+                .map(|sam| sam.receiver.into_iter().chain(sam.params).collect())
+                .unwrap_or_default(),
+        }
+    }
 }
 
 /// The [`Callback`] the argument `arg` at parameter `param` is, if it is a
@@ -6564,7 +6678,11 @@ fn callback_at<'db>(
         Expr::MethodRef { .. } => !method_ref_is_exact(ctx, arg),
         _ => return None,
     };
-    Some(Callback { param, has_inputs })
+    Some(Callback {
+        arg,
+        param,
+        has_inputs,
+    })
 }
 
 // ── SAM conversion ────────────────────────────────────────────────────────

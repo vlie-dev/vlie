@@ -30,3 +30,7 @@ parking_lot = { workspace = true }
 expect-test = "1"
 libtest-mimic = "0.8"
 salsa = "0.28"
+serde_json = { workspace = true }
+
+[dev-dependencies]
+tempfile = "3"

@@ -304,13 +304,13 @@ return the property's type with receiver arguments substituted.
 - Inside the lambda body, every selected call passes through
   `record_builder_bounds` (`walk/call.rs`), a generic or a plain one, on
   a written or an implicit receiver. Selected constructors, constructor
-  delegations, and function-value calls collect these
-  bounds too. Explicit type witnesses substitute the callee's parameters
-  before bound collection. Receiver-function values and local extensions
-  retain the actual receiver and declared receiver slot in the selected
+  delegations, and function-value calls collect these bounds too.
+  Explicit type witnesses substitute the callee's parameters before
+  bound collection. Receiver-function values and local extensions retain
+  the actual receiver and declared receiver slot in the selected
   candidate, including when the receiver comes from the implicit tower.
-  A parameter or extension receiver type that carries a `BuilderReceiver`
-  variable takes a bound from the argument or receiver
+  A parameter or extension receiver type that carries a
+  `BuilderReceiver` variable takes a bound from the argument or receiver
   (`extract_postponed_bindings`). Conversely, an open actual type is
   constrained by the expected type (`extract_postponed_from_expected`).
   An invariant type argument contributes equality. An occurrence in a
@@ -318,65 +318,70 @@ return the property's type with receiver arguments substituted.
   position reverses it. Function receiver and value parameter types are
   contravariant, and result types are covariant. A typed callable
   reference therefore constrains its open function signature. When a
-  delegate initializer commits a partial call, its selected
-  `provideDelegate`, `getValue`, and `setValue` conventions contribute
-  their argument bounds and the declared property's getter result
-  constraint to the same system. Inferred extension type arguments
-  contribute lower bounds in place of equalities unless the call writes
-  them. Untyped integer arguments contribute an `IntegerLiteral`
-  type, which survives incorporation and supports each fitting integer
-  type. `put(1); sorted()` leaves the builder open to `sendLong()`. A
-  variable that is equal to a type is that type for the rest of the
-  lambda, whose receivers take it (`record_postponed_bindings`), so
+  delegate initializer is a call or property/local access carrying an
+  open variable, its selected `provideDelegate`, `getValue`, and
+  `setValue` conventions contribute their argument bounds and the
+  declared property's getter result constraint to the same system. An
+  expression such as `this` has no delegate candidate, so the declared
+  getter type must fit through the variable's existing declaration
+  bounds. Inferred extension type arguments contribute lower bounds in
+  place of equalities unless the call writes them. Untyped integer
+  arguments contribute an `IntegerLiteral` type, which survives
+  incorporation and supports each fitting integer type.
+  `put(1); sorted()` leaves the builder open to `sendLong()`. A variable
+  that is equal to a type is that type for the rest of the lambda, whose
+  receivers take it (`record_postponed_bindings`), so
   `drain { sendText(); sendInt() }` calls `sendInt` on a `Sink<String>`
   and reports `K06011` there. An extension whose declared receiver
   contradicts the bounds so far doesn't take the builder either
   (`builder_receiver_fits`), which incorporates the receiver bounds in
-  the connected body constraint component. A solve that doesn't import the body
-  constraints, such as the check of an extension's receiver, still
-  checks the structure around an enclosing builder call's variables: it
-  reads each such variable as an error type, so a `Sink<α>` is no
-  `Holder<T>`, bounded or not, and a `() -> α` is no `Class<T>`, while a
-  bare `α` bounds nothing (`solve_with`). So `Class<T>.kotlin` is no
-  candidate on either receiver, and the name `kotlin` stays a package
-  qualifier there. `record_lambda_return_postponed_bindings` uses the
-  same extraction for callback results. A nullable variable occurrence
-  `α?` contributes the non-null part of the actual type as the bound for
-  `α` (`SPC-0570`, REQ-2412). A bare occurrence retains actual
-  nullability. Body bounds enter the common inference-session storage
-  with their expression identities; the arguments enter
-  `ctx.postponed_consumed_args` for the no-information check.
+  the connected body constraint component. A solve that doesn't import
+  the body constraints, such as the check of an extension's receiver,
+  still checks the structure around an enclosing builder call's
+  variables: it reads each such variable as an error type, so a
+  `Sink<α>` is no `Holder<T>`, bounded or not, and a `() -> α` is no
+  `Class<T>`, while a bare `α` bounds nothing (`solve_with`). So
+  `Class<T>.kotlin` is no candidate on either receiver, and the name
+  `kotlin` stays a package qualifier there.
+  `record_lambda_return_postponed_bindings` uses the same extraction for
+  callback results. A nullable variable occurrence `α?` contributes the
+  non-null part of the actual type as the bound for `α` (`SPC-0570`,
+  REQ-2412). A bare occurrence retains actual nullability. Body bounds
+  enter the common inference-session storage with their expression
+  identities; the arguments enter `ctx.postponed_consumed_args` for the
+  no-information check.
 - In an expected-type context, `record_postponed_from_expected` extracts
   upper bounds from open actual types and lower bounds from open
   expected types. An expression carrying a `BuilderReceiver` variable
   may meet a concrete non-top expected type in generic or non-generic
   call arguments, typed locals, assignments, destructuring components,
   or delegate constructors, marking those constraint-bearing expressions
-  in `ctx.postponed_consumed_args` and deferring statement assignability
-  checks into `ctx.postponed_assignability` so reverse expected-type
-  mismatches report at the inner statement (`K08001`).
+  in `ctx.postponed_consumed_args` and deferring assignability checks
+  into `ctx.postponed_assignability`. Each check retains its owning
+  assignment or selected call, so reverse expected-type mismatches
+  report at the inner use (`K08001`, `K12001`, or `K11003`).
   `record_builder_bounds` records the same way what a plain parameter
-  says about an argument that carries a variable. The bounds of both
-  directions enter the body constraint storage. `resolve_generic_method`
-  imports them through `Problem.recorded` (`REQ-8466`), mapping stable
-  identities to candidate variables and importing the connected
-  component of open variables from other calls. A generic PCLA call
-  contributes its trial's reduced direct constraints when selected. The
-  enclosing completion registers every variable owned by committed body
-  calls, including independent components. Proper independent solutions
-  can be used during body attribution; connected variables remain open.
-  Candidates solve in their own systems. Named calls, properties,
-  callable references, operators, indexed writes, compound assignment,
-  containment and iteration semi-fix an exposed
+  says about a value argument that carries a variable. The bounds of
+  both directions enter the body constraint storage.
+  `resolve_generic_method` imports them through `Problem.recorded`
+  (`REQ-8466`), mapping stable identities to candidate variables and
+  importing the connected component of open variables from other calls.
+  A generic PCLA call contributes its trial's reduced direct constraints
+  when selected. The enclosing completion registers every variable owned
+  by committed body calls, including independent components. Proper
+  independent solutions can be used during body attribution; connected
+  variables remain open. Candidates solve in their own systems. Named
+  calls, properties, callable references, operators, indexed writes,
+  compound assignment, containment and iteration semi-fix an exposed
   builder variable from its connected component when a proper type
   resolves it. The fixed substitution is available to later expression
   reads, including reads of compound lambda value parameters, so later
   calls check against the fixed type. A selected explicit receiver that
-  remains unfixed reports `K10008` (`SPC-1610`). Completion retries without
-  contradictory body upper bounds, retains declared bounds, and replays
-  deferred assignability checks with the completed substitutions. Missing
-  information in a
-  committed call is reported when the containing body is published.
+  remains unfixed reports `K10008` (`SPC-1610`). Completion retries
+  without contradictory body upper bounds, retains declared bounds, and
+  replays deferred assignability checks with the completed
+  substitutions. Missing information in a committed call is reported
+  when the containing body is published.
 - Both source and complete class-path builders (`buildList`, `buildMap`,
   `sequence`) run the same K2 builder inference and diagnostics
   (`K10003`–`K10005`); `resolve_generic_method` skips those diagnostics

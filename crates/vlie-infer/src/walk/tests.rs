@@ -3386,6 +3386,7 @@ fn rejected_pcla_trial_restores_body_state() {
         expr: call,
         actual: unit,
         expected: unit,
+        kind: crate::context::DeferredAssignabilityKind::Assignment,
     };
     ctx.pcla.record(ctx.db, id, bound, call);
     ctx.pcla.complete(&[(id, unit)]);
@@ -8253,4 +8254,25 @@ fn kotlin_result_type_preserves_widened_error_and_projected_captures() {
             "no transient capture may survive fixup: {ty:?}"
         );
     }
+}
+
+#[test]
+fn pcla_synthetic_iterator_joins_body_constraints() {
+    let (mut db, sf) = TestDb::single_kotlin(
+        "class Value { fun length(): Int = 1 }
+         class Cursor { operator fun hasNext(): Boolean = false; operator fun next(): Int = 1 }
+         operator fun <T> T.iterator(): Cursor = Cursor()
+         interface Sink<T> { fun get(): T; fun put(value: T) }
+         fun <T> build(block: Sink<T>.() -> Unit): T = TODO()
+         fun use() { val result = build { for (item in get()) {}; put(Value()) }; result.length() }",
+    );
+    db.seal_workspace();
+    let func = FunctionLoc::of_member(
+        db.db(),
+        sf.file_id(db.db()),
+        vlie_def::ItemLoc::top_level(5),
+        0,
+    );
+    let infer = crate::inference(db.db(), func);
+    assert!(infer.diagnostics.is_empty(), "{:?}", infer.diagnostics);
 }

@@ -305,6 +305,9 @@ K10007 restriction is no longer emitted in supported language versions.
   tests/diagnostics/kotlin/10-type-inference/NoInformationForTypeParameter_postponed-value-usage-003.kt,
   tests/diagnostics/kotlin/10-type-inference/NoInformationForTypeParameter_postponed-value-usage-basic.kt,
   tests/diagnostics/kotlin/10-type-inference/PclaRelatedBuilderVariablesAreClean.kt,
+  tests/diagnostics/kotlin/10-type-inference/PclaNestedCallbackReceiverIsClean.kt,
+  tests/diagnostics/kotlin/10-type-inference/PclaNestedCallbackReceiverReject.kt,
+  tests/diagnostics/kotlin/10-type-inference/PclaNestedCollectionCallbacks.kt,
   tests/diagnostics/kotlin/10-type-inference/PclaExplicitStubReceiver.kt,
   tests/diagnostics/kotlin/10-type-inference/PclaExplicitStubReceiverNearMiss.kt,
   tests/diagnostics/kotlin/10-type-inference/PclaExplicitStubReceiverUnknown.kt]
@@ -316,8 +319,20 @@ MUST report K10008 at the explicit receiver of a selected callable when
 its original inference variable remains unfixed after receiver
 semi-fixation, including a variable exposed through a flexible lower
 bound, a definitely non-null type or an intersection. Delegate
-convention operators are exempt. Passing or returning an open builder
-value instead contributes ordinary constraints.
+convention operators and the synthetic `iterator()` of a Kotlin `for`
+loop are exempt. Written iteration calls and selected prefix and postfix
+updates check the explicit receiver. Passing or returning an open
+builder value instead contributes ordinary constraints. A bare callback
+input with a shallow lower or equal dependency on an enclosing builder
+variable MUST use the proper input type available at the time its body
+is attributed. A matching lower-grounded solution fixes the enclosing
+variable for subsequent body calls. A proper upper-only solution
+supplies the callback's input while permitting later lower bounds on the
+enclosing variable. The partial solve MUST incorporate a nested
+builder's return target containing an enclosing inference variable and
+its accumulated bounds. A sole open dependency supplies a callback input
+as an open variable, so forwarding it through further calls preserves
+the relation.
 
 ## REQ-6059
 

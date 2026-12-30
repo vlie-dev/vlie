@@ -1044,7 +1044,13 @@ fn solve_with<'db>(
     let mut target_irreducible = false;
     if let Some((ret, target)) = p.return_target.filter(|_| !void_target) {
         let ret = to_vars(ret);
-        let pcla = matches!(kotlin_call_mode, Some(KotlinCallMode::PclaPostponedCall));
+        // UntilFirstLambda must meet the return type with the enclosing
+        // builder's open target in the same component as ordinary arguments.
+        // Its prior bounds can already determine a callback's input type.
+        let pcla = matches!(kotlin_call_mode, Some(KotlinCallMode::PclaPostponedCall))
+            || (p.mode == CompletionMode::Kotlin(KotlinCompletionMode::UntilFirstLambda)
+                && p.call.is_some()
+                && super::call::type_contains_any_postponed(ctx, target));
         let target = if pcla {
             super::pcla::translate_type(ctx, &mut sess, target)
         } else {
@@ -1207,7 +1213,11 @@ fn solve_with<'db>(
     } else {
         None
     };
-    let pcla_bounds = if matches!(kotlin_call_mode, Some(KotlinCallMode::PclaPostponedCall)) {
+    let pcla_bounds = if !super::flow::is_java(ctx)
+        && (matches!(kotlin_call_mode, Some(KotlinCallMode::PclaPostponedCall))
+            || (effective_mode == CompletionMode::Kotlin(KotlinCompletionMode::UntilFirstLambda)
+                && sess.postponed_aliases().count() > ids.len()))
+    {
         sess.incorporate(db, policy);
         super::pcla::export_bounds(ctx, &sess)
     } else {

@@ -13,6 +13,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use serde::Serialize;
+use vlie_common::inferred_types::{TypeComparison, TypeRecord, compare_types};
 
 use super::keymap::{KeyMap, ToolCodes};
 use super::parse::{Level, ToolDiagnostic};
@@ -141,6 +142,8 @@ pub(crate) struct Report {
     pub(crate) summary: Summary,
     pub(crate) files: Vec<FileVerdict>,
     pub(crate) lines: Vec<LineVerdict>,
+    /// Per-file structural type comparisons, including unpaired entries.
+    pub(crate) inferred_types: Vec<FileTypeComparison>,
     /// Compiler keys no descriptor names, with how many times each appeared,
     /// so the next counterpart to record is the most frequent one.
     pub(crate) unmapped_keys: BTreeMap<String, usize>,
@@ -277,11 +280,56 @@ pub(crate) fn compare(
         summary,
         files: file_verdicts,
         lines: line_verdicts,
+        inferred_types: Vec::new(),
         unmapped_keys,
         vlie_only,
         failed_runs: Vec::new(),
         invalid_comparisons: Vec::new(),
     }
+}
+
+/// The result of comparing source-attributed types within one file.
+#[derive(Debug, Serialize)]
+pub(crate) struct FileTypeComparison {
+    pub(crate) file: String,
+    pub(crate) differing: usize,
+    #[serde(flatten)]
+    pub(crate) comparison: TypeComparison,
+}
+
+/// Record type counts and exact differences independently of diagnostics.
+/// Even a file with no type records on either side gets a comparison row.
+pub(crate) fn compare_file_types(
+    files: &[String],
+    compiler: &[TypeRecord],
+    vlie: &[TypeRecord],
+) -> Vec<FileTypeComparison> {
+    let by_file = |records: &[TypeRecord]| {
+        let mut grouped: BTreeMap<String, Vec<TypeRecord>> = BTreeMap::new();
+        for record in records {
+            grouped
+                .entry(record.range.file.clone())
+                .or_default()
+                .push(record.clone());
+        }
+        grouped
+    };
+    let compiler = by_file(compiler);
+    let vlie = by_file(vlie);
+    files
+        .iter()
+        .map(|file| {
+            let comparison = compare_types(
+                compiler.get(file).map_or(&[], Vec::as_slice),
+                vlie.get(file).map_or(&[], Vec::as_slice),
+            );
+            FileTypeComparison {
+                file: file.clone(),
+                differing: comparison.differences.len(),
+                comparison,
+            }
+        })
+        .collect()
 }
 
 fn files_with_errors<'a>(diagnostics: &[&'a ToolDiagnostic]) -> BTreeSet<&'a str> {
@@ -438,6 +486,53 @@ fn highest(reported: &[Reported]) -> Level {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn oracle_type_comparison_counts_equal_differing_and_unpaired_ranges() {
+        use vlie_common::inferred_types::{
+            SemanticShape, SemanticType, TypeNullability, TypePosition, TypeRole, TypeSourceRange,
+        };
+        let record = |file: &str, column, name: &str| TypeRecord {
+            range: TypeSourceRange {
+                file: file.into(),
+                start: TypePosition { line: 1, column },
+                end: TypePosition {
+                    line: 1,
+                    column: column + 1,
+                },
+            },
+            role: TypeRole::Expression,
+            ty: SemanticType {
+                shape: SemanticShape::Primitive { name: name.into() },
+                nullability: TypeNullability::NotNull,
+            },
+        };
+        let compiler = [
+            record("A.java", 1, "int"),
+            record("A.java", 2, "long"),
+            record("A.java", 3, "int"),
+        ];
+        let vlie = [
+            record("A.java", 1, "int"),
+            record("A.java", 2, "int"),
+            record("B.java", 1, "int"),
+        ];
+        let report = compare_file_types(&files(&["A.java", "B.java", "C.java"]), &compiler, &vlie);
+        assert_eq!(
+            (
+                report[0].comparison.compared,
+                report[0].comparison.equal,
+                report[0].differing
+            ),
+            (3, 1, 2)
+        );
+        assert_eq!((report[1].comparison.compared, report[1].differing), (1, 1));
+        assert_eq!(report[2].comparison.compared, 0);
+        assert!(report[0].comparison.differences[1].vlie.is_empty());
+        assert!(report[1].comparison.differences[0].compiler.is_empty());
+        let json = serde_json::to_value(&report).unwrap();
+        assert_eq!(json[0]["differing"], 2);
+    }
 
     fn error(file: &str, line: u32, key: &str) -> ToolDiagnostic {
         ToolDiagnostic::new(file.to_string(), line, 1, key.to_string(), Level::Error)

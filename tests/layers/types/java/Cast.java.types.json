@@ -1,0 +1,124 @@
+{
+  "schema": 1,
+  "compilers": {
+    "javac": "27.0.1.1"
+  },
+  "source_hash": "933612c5f07f5b30",
+  "records": [
+    {
+      "range": {
+        "file": "Cast.java",
+        "start": {
+          "line": 3,
+          "column": 40
+        },
+        "end": {
+          "line": 3,
+          "column": 50
+        }
+      },
+      "role": "expression",
+      "type": {
+        "kind": "nominal",
+        "name": "java.lang.String",
+        "nullability": "unknown"
+      }
+    },
+    {
+      "range": {
+        "file": "Cast.java",
+        "start": {
+          "line": 3,
+          "column": 40
+        },
+        "end": {
+          "line": 3,
+          "column": 50
+        }
+      },
+      "role": "expected",
+      "type": {
+        "kind": "nominal",
+        "name": "java.lang.String",
+        "nullability": "unknown"
+      }
+    },
+    {
+      "range": {
+        "file": "Cast.java",
+        "start": {
+          "line": 3,
+          "column": 49
+        },
+        "end": {
+          "line": 3,
+          "column": 50
+        }
+      },
+      "role": "expression",
+      "type": {
+        "kind": "nominal",
+        "name": "java.lang.Object",
+        "nullability": "unknown"
+      }
+    },
+    {
+      "range": {
+        "file": "Cast.java",
+        "start": {
+          "line": 4,
+          "column": 35
+        },
+        "end": {
+          "line": 4,
+          "column": 42
+        }
+      },
+      "role": "expression",
+      "type": {
+        "kind": "primitive",
+        "name": "int",
+        "nullability": "not_null"
+      }
+    },
+    {
+      "range": {
+        "file": "Cast.java",
+        "start": {
+          "line": 4,
+          "column": 35
+        },
+        "end": {
+          "line": 4,
+          "column": 42
+        }
+      },
+      "role": "expected",
+      "type": {
+        "kind": "primitive",
+        "name": "int",
+        "nullability": "not_null"
+      }
+    },
+    {
+      "range": {
+        "file": "Cast.java",
+        "start": {
+          "line": 4,
+          "column": 41
+        },
+        "end": {
+          "line": 4,
+          "column": 42
+        }
+      },
+      "role": "expression",
+      "type": {
+        "kind": "primitive",
+        "name": "long",
+        "nullability": "not_null"
+      }
+    }
+  ],
+  "known_differences": []
+}

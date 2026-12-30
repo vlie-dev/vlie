@@ -238,7 +238,7 @@ pub(super) enum TypeArgFit {
 }
 
 /// The declaration facts used to rank a projected Kotlin candidate.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug)]
 pub(super) struct KotlinArgumentMapping<'db> {
     /// The number of defaulted parameters the call leaves unbound.
     pub(super) omitted_defaults: usize,
@@ -247,7 +247,21 @@ pub(super) struct KotlinArgumentMapping<'db> {
     /// Substituted element type of the declaration's vararg parameter, when
     /// `varargs` is `true`.
     pub(super) vararg_element: Option<Type<'db>>,
+    /// Formals in declaration order before projection, retained only when an
+    /// opt-in lowering consumer needs the actual selected signature.
+    pub(super) declaration_params: Option<Box<[Type<'db>]>>,
 }
+
+// The opt-in record is observational and does not change candidate ranking.
+impl PartialEq for KotlinArgumentMapping<'_> {
+    fn eq(&self, other: &Self) -> bool {
+        self.omitted_defaults == other.omitted_defaults
+            && self.varargs == other.varargs
+            && self.vararg_element == other.vararg_element
+    }
+}
+
+impl Eq for KotlinArgumentMapping<'_> {}
 
 impl<'db> Candidate<'db> {
     /// The candidate `name` is, reached through `site`. `None` when `name`

@@ -445,6 +445,10 @@ pub(crate) struct Invocation<'db> {
     /// The owner of the selected method's own type parameters, when its
     /// parameter types name them.
     pub method_type_params: Option<vlie_salsa::TypeId<'db>>,
+    /// Selected formal types, retained only for an opt-in lowering consumer.
+    pub signature_parameters: Option<Box<[Type<'db>]>>,
+    /// Selected return type before method type argument substitution.
+    pub signature_result: Option<Type<'db>>,
     /// Each argument that applied only by an unchecked conversion (JLS
     /// 5.1.9), with the formal parameter type it met, receiver's type
     /// arguments substituted and the method's own type parameters still
@@ -724,6 +728,14 @@ pub(crate) struct DeferredAssignability<'db> {
     pub(crate) expr: ExprId<'db>,
     pub(crate) actual: Type<'db>,
     pub(crate) expected: Type<'db>,
+    pub(crate) kind: DeferredAssignabilityKind<'db>,
+}
+
+/// The selected use that owns a postponed assignability diagnostic.
+#[derive(Copy, Clone, Debug)]
+pub(crate) enum DeferredAssignabilityKind<'db> {
+    Assignment,
+    Argument(ExprId<'db>),
 }
 
 /// A local identity that must remain stable for an excluded `when` value.
@@ -1119,6 +1131,8 @@ pub(crate) struct InferenceContext<'db> {
     /// Selected Kotlin call or constructor member and optional varargs element
     /// type, recorded only when `record_lowering_facts` is `true`.
     pub(crate) kotlin_invocations: FxHashMap<ExprId<'db>, KotlinInvocationFact<'db>>,
+    /// Signature of a language intrinsic whose typing bypasses overload selection.
+    pub(crate) intrinsic_signatures: FxHashMap<ExprId<'db>, Type<'db>>,
     /// Validated assignment / return / initializer conversions, recorded only
     /// when `record_lowering_facts` is `true` and the conversion succeeds.
     pub(crate) valid_conversions: FxHashMap<ExprId<'db>, ValidConversion<'db>>,
@@ -1140,11 +1154,17 @@ pub(crate) struct InferenceContext<'db> {
 }
 
 /// Selected Kotlin invocation or constructor fact retained for lowering.
-#[derive(Copy, Clone)]
+#[derive(Clone)]
 pub(crate) struct KotlinInvocationFact<'db> {
     pub(crate) member: (vlie_salsa::TypeId<'db>, u32),
     pub(crate) is_constructor: bool,
     pub(crate) vararg_element: Option<Type<'db>>,
+    /// Formals in declaration order when argument mapping did not project them.
+    pub(crate) signature_parameters: Option<Box<[Type<'db>]>>,
+    /// The selected extension receiver type, when there is one.
+    pub(crate) extension_receiver: Option<Type<'db>>,
+    /// Whether the selected Kotlin function is suspending.
+    pub(crate) suspend: bool,
 }
 
 /// Validated value-conversion target recorded at an owning assignment/return
@@ -1559,6 +1579,7 @@ impl<'db> InferenceContext<'db> {
             record_lowering_facts: false,
             call_arg_targets: FxHashMap::default(),
             kotlin_invocations: FxHashMap::default(),
+            intrinsic_signatures: FxHashMap::default(),
             valid_conversions: FxHashMap::default(),
             operator_targets: FxHashMap::default(),
             sam_conversions: FxHashMap::default(),
@@ -1917,12 +1938,21 @@ impl<'db> InferenceContext<'db> {
     }
 
     /// Whether the source of `outer` holds the source of `inner`. The access
-    /// inside a safe call has no syntax of its own and stands where the safe
-    /// call around it does.
+    /// inside a safe call stands where the safe call around it does. Other
+    /// lowered invocations stand at their source origin, such as a loop's
+    /// iterable. An expression with no source origin belongs to no range.
     pub(crate) fn encloses(&self, outer: ExprId<'db>, inner: ExprId<'db>) -> bool {
-        let written =
-            |expr| self.expr_range(self.safe_call_inner.get(&expr).copied().unwrap_or(expr));
-        written(outer).contains_range(written(inner))
+        let written = |expr| {
+            let expr = self.safe_call_inner.get(&expr).copied().unwrap_or(expr);
+            let range = self.expr_range(expr);
+            if range.is_empty() {
+                self.expr_diagnostic_range(expr)
+            } else {
+                range
+            }
+        };
+        let inner = written(inner);
+        !inner.is_empty() && written(outer).contains_range(inner)
     }
 
     /// Where `expr` starts within its declaring body, the position a type
@@ -2642,6 +2672,7 @@ impl<'db> InferenceContext<'db> {
                     method_type_args: &method_type_args,
                     java_invocations: self.in_progress.invocations,
                     kotlin_invocations: self.kotlin_invocations,
+                    intrinsic_signatures: self.intrinsic_signatures,
                     polymorphic_cast_targets: &self.polymorphic_cast_targets,
                     assignment_targets: self.in_progress.assignment_targets,
                     functional_targets: self.functional_targets,

@@ -1,0 +1,198 @@
+{
+  "schema": 1,
+  "compilers": {
+    "kotlinc": "2.5.0"
+  },
+  "source_hash": "7cca82083f53c390",
+  "records": [
+    {
+      "range": {
+        "file": "BooleanLiteral.kt",
+        "start": {
+          "line": 2,
+          "column": 20
+        },
+        "end": {
+          "line": 6,
+          "column": 2
+        }
+      },
+      "role": "expression",
+      "type": {
+        "kind": "bottom",
+        "nullability": "not_null"
+      }
+    },
+    {
+      "range": {
+        "file": "BooleanLiteral.kt",
+        "start": {
+          "line": 3,
+          "column": 9
+        },
+        "end": {
+          "line": 3,
+          "column": 10
+        }
+      },
+      "role": "declaration",
+      "type": {
+        "kind": "nominal",
+        "name": "kotlin.Boolean",
+        "nullability": "not_null"
+      }
+    },
+    {
+      "range": {
+        "file": "BooleanLiteral.kt",
+        "start": {
+          "line": 3,
+          "column": 13
+        },
+        "end": {
+          "line": 3,
+          "column": 17
+        }
+      },
+      "role": "expression",
+      "type": {
+        "kind": "nominal",
+        "name": "kotlin.Boolean",
+        "nullability": "not_null"
+      }
+    },
+    {
+      "range": {
+        "file": "BooleanLiteral.kt",
+        "start": {
+          "line": 4,
+          "column": 9
+        },
+        "end": {
+          "line": 4,
+          "column": 10
+        }
+      },
+      "role": "declaration",
+      "type": {
+        "kind": "nominal",
+        "name": "kotlin.Boolean",
+        "nullability": "not_null"
+      }
+    },
+    {
+      "range": {
+        "file": "BooleanLiteral.kt",
+        "start": {
+          "line": 4,
+          "column": 13
+        },
+        "end": {
+          "line": 4,
+          "column": 18
+        }
+      },
+      "role": "expression",
+      "type": {
+        "kind": "nominal",
+        "name": "kotlin.Boolean",
+        "nullability": "not_null"
+      }
+    },
+    {
+      "range": {
+        "file": "BooleanLiteral.kt",
+        "start": {
+          "line": 5,
+          "column": 5
+        },
+        "end": {
+          "line": 5,
+          "column": 18
+        }
+      },
+      "role": "expression",
+      "type": {
+        "kind": "bottom",
+        "nullability": "not_null"
+      }
+    },
+    {
+      "range": {
+        "file": "BooleanLiteral.kt",
+        "start": {
+          "line": 5,
+          "column": 12
+        },
+        "end": {
+          "line": 5,
+          "column": 13
+        }
+      },
+      "role": "expression",
+      "type": {
+        "kind": "nominal",
+        "name": "kotlin.Boolean",
+        "nullability": "not_null"
+      }
+    },
+    {
+      "range": {
+        "file": "BooleanLiteral.kt",
+        "start": {
+          "line": 5,
+          "column": 12
+        },
+        "end": {
+          "line": 5,
+          "column": 18
+        }
+      },
+      "role": "expression",
+      "type": {
+        "kind": "nominal",
+        "name": "kotlin.Boolean",
+        "nullability": "not_null"
+      }
+    },
+    {
+      "range": {
+        "file": "BooleanLiteral.kt",
+        "start": {
+          "line": 5,
+          "column": 12
+        },
+        "end": {
+          "line": 5,
+          "column": 18
+        }
+      },
+      "role": "expected",
+      "type": {
+        "kind": "nominal",
+        "name": "kotlin.Boolean",
+        "nullability": "not_null"
+      }
+    },
+    {
+      "range": {
+        "file": "BooleanLiteral.kt",
+        "start": {
+          "line": 5,
+          "column": 17
+        },
+        "end": {
+          "line": 5,
+          "column": 18
+        }
+      },
+      "role": "expression",
+      "type": {
+        "kind": "nominal",
+        "name": "kotlin.Boolean",
+        "nullability": "not_null"
+      }
+    }
+  ],
+  "known_differences": []
+}

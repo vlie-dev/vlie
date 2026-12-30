@@ -15,9 +15,11 @@
 //! (REQ-9792).
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::{fs, io::Write};
+use vlie_common::inferred_types::TypeRecord;
 
 use anyhow::{Context, Result, bail};
 use rustc_hash::FxHashMap;
@@ -978,6 +980,8 @@ fn source_requires(text: &str) -> Vec<String> {
 struct JavacOutput {
     /// Its diagnostics, each naming its file by its full path.
     diagnostics: Vec<ToolDiagnostic>,
+    /// Inferred source types attributed by the same compilation.
+    types: Vec<TypeRecord>,
     /// Its diagnostics that name no file.
     unattributed: Vec<String>,
     /// Its `error:` lines when javac exited before compiling, with `CMDERR`,
@@ -1111,7 +1115,21 @@ fn run_javac(
         logged.push_str(&trace);
     }
     fs::write(&log, &logged).with_context(|| format!("writing {}", log.display()))?;
+    let types = if failure.is_none() {
+        let mut args = javac_args(run, setting, platform, &argfile);
+        args.pop(); // The capture helper receives source operands separately.
+        let options: Vec<_> = args.into_iter().map(OsString::from).collect();
+        let files: Vec<_> = run
+            .sources
+            .iter()
+            .map(|path| (path.clone(), path.display().to_string()))
+            .collect();
+        super::type_records::java(javac, &options, &files)?
+    } else {
+        Vec::new()
+    };
     Ok(JavacOutput {
+        types,
         diagnostics: attribute(&text, &run.sources),
         unattributed: unattributed(&text),
         failure,
@@ -1261,8 +1279,10 @@ fn run_vlie(
     project: &Path,
     setting: Setting,
     scratch: &Path,
-) -> Result<Vec<ToolDiagnostic>> {
+) -> Result<(Vec<ToolDiagnostic>, Vec<TypeRecord>)> {
     let mut command = check_command(vlie);
+    let type_output = scratch.join("vlie-types.json");
+    super::type_records::configure_vlie(&mut command, &type_output)?;
     if setting == Setting::All {
         let config = scratch.join("all-lints.vlie.toml");
         fs::write(&config, super::all_lints_toml())?;
@@ -1274,7 +1294,7 @@ fn run_vlie(
         .env("VLIE_NO_DAEMON", "1")
         .output()
         .with_context(|| format!("running {}", vlie.display()))?;
-    Ok(String::from_utf8_lossy(&output.stdout)
+    let diagnostics = String::from_utf8_lossy(&output.stdout)
         .lines()
         .filter_map(parse_vlie_line)
         .map(|mut d| {
@@ -1290,7 +1310,9 @@ fn run_vlie(
             }
             d
         })
-        .collect())
+        .collect();
+    let types = super::type_records::read_vlie(&type_output)?;
+    Ok((diagnostics, types))
 }
 
 /// One project's comparison at one setting.
@@ -1444,6 +1466,7 @@ pub(crate) fn run(
                 bail!("{} names no Java source to compile", project.display());
             }
             let mut compiler = Vec::new();
+            let mut compiler_types = Vec::new();
             let mut unattributed: BTreeMap<String, Vec<String>> = BTreeMap::new();
             let mut failed_runs: BTreeMap<String, Vec<String>> = BTreeMap::new();
             let mut moved_levels: BTreeMap<String, (u32, u32)> = BTreeMap::new();
@@ -1475,6 +1498,7 @@ pub(crate) fn run(
                 )?;
                 compiler.extend(position_less(run, &output));
                 compiler.extend(output.diagnostics);
+                compiler_types.extend(output.types);
                 if !output.unattributed.is_empty() {
                     unattributed.insert(run.name.clone(), output.unattributed);
                 }
@@ -1510,32 +1534,35 @@ pub(crate) fn run(
                     lines.join("; ")
                 );
             }
-            let vlie_diagnostics: Vec<ToolDiagnostic> =
-                run_vlie(vlie, &project, setting, &scratch)?
-                    .into_iter()
-                    .filter_map(|mut d| {
-                        if d.line == 0 {
-                            // A compilation-level diagnostic, printed against
-                            // its module's build descriptor with the module
-                            // it names (REQ-7066). Several modules may share a
-                            // descriptor, as spring-framework's, whose build
-                            // files Gradle names after their projects, all
-                            // fall back to `.vlie/project.json`; only the
-                            // default compilation's needs the descriptor.
-                            let module = match d.module.as_deref() {
-                                Some(module) if module != "default" => module.to_string(),
-                                _ => descriptor_module(&config, &project, &d.file)?,
-                            };
-                            d.file = module_line_file(&module);
-                            return Some(d);
-                        }
-                        files.contains(&d.file).then_some(d)
-                    })
-                    .collect();
+            let (vlie_diagnostics, vlie_types) = run_vlie(vlie, &project, setting, &scratch)?;
+            let vlie_diagnostics: Vec<ToolDiagnostic> = vlie_diagnostics
+                .into_iter()
+                .filter_map(|mut d| {
+                    if d.line == 0 {
+                        // A compilation-level diagnostic, printed against
+                        // its module's build descriptor with the module
+                        // it names (REQ-7066). Several modules may share a
+                        // descriptor, as spring-framework's, whose build
+                        // files Gradle names after their projects, all
+                        // fall back to `.vlie/project.json`; only the
+                        // default compilation's needs the descriptor.
+                        let module = match d.module.as_deref() {
+                            Some(module) if module != "default" => module.to_string(),
+                            _ => descriptor_module(&config, &project, &d.file)?,
+                        };
+                        d.file = module_line_file(&module);
+                        return Some(d);
+                    }
+                    files.contains(&d.file).then_some(d)
+                })
+                .collect();
             let mut versions = BTreeMap::new();
             versions.insert("javac".to_string(), version.to_string());
             let files: Vec<String> = files.into_iter().collect();
-            let report = report::compare(&files, &compiler, &vlie_diagnostics, &key_map, versions);
+            let mut report =
+                report::compare(&files, &compiler, &vlie_diagnostics, &key_map, versions);
+            report.inferred_types =
+                report::compare_file_types(&files, &compiler_types, &vlie_types);
             let split = split_setup(&report);
             let lombok_runs: Vec<String> = runs
                 .iter()
@@ -2487,6 +2514,7 @@ mod tests {
             werror,
         };
         let output = |text: &str| JavacOutput {
+            types: Vec::new(),
             diagnostics: text.lines().filter_map(parse_javac_line).collect(),
             unattributed: unattributed(text),
             failure: None,

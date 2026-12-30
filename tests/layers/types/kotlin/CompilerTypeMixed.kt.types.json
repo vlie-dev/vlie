@@ -1,0 +1,87 @@
+{
+  "schema": 1,
+  "compilers": {
+    "javac": "27.0.1.1",
+    "kotlinc": "2.5.0"
+  },
+  "source_hash": "e4dc50cf10c4c4b7",
+  "records": [
+    {
+      "range": {
+        "file": "JavaPart.java",
+        "start": {
+          "line": 2,
+          "column": 24
+        },
+        "end": {
+          "line": 2,
+          "column": 25
+        }
+      },
+      "role": "expression",
+      "type": {
+        "kind": "primitive",
+        "name": "int",
+        "nullability": "not_null"
+      }
+    },
+    {
+      "range": {
+        "file": "JavaPart.java",
+        "start": {
+          "line": 2,
+          "column": 24
+        },
+        "end": {
+          "line": 2,
+          "column": 25
+        }
+      },
+      "role": "expected",
+      "type": {
+        "kind": "primitive",
+        "name": "int",
+        "nullability": "not_null"
+      }
+    },
+    {
+      "range": {
+        "file": "KotlinPart.kt",
+        "start": {
+          "line": 1,
+          "column": 5
+        },
+        "end": {
+          "line": 1,
+          "column": 8
+        }
+      },
+      "role": "declaration",
+      "type": {
+        "kind": "nominal",
+        "name": "kotlin.Int",
+        "nullability": "not_null"
+      }
+    },
+    {
+      "range": {
+        "file": "KotlinPart.kt",
+        "start": {
+          "line": 1,
+          "column": 13
+        },
+        "end": {
+          "line": 1,
+          "column": 14
+        }
+      },
+      "role": "expression",
+      "type": {
+        "kind": "nominal",
+        "name": "kotlin.Int",
+        "nullability": "not_null"
+      }
+    }
+  ],
+  "known_differences": []
+}

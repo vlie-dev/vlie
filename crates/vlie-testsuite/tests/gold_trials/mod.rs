@@ -47,7 +47,7 @@ impl Tree {
             &root,
             TreeLayout {
                 depth: TreeDepth::Grouped,
-                sidecar_suffixes: &[".gold"],
+                sidecar_suffixes: &[".gold", vlie_common::inferred_types::TYPE_SIDECAR_SUFFIX],
                 cross_language_exceptions,
             },
         )

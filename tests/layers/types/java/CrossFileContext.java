@@ -1,3 +1,4 @@
+//! types: recorded
 // ===== file: lib/Value.kt =====
 package com.example.lib
 

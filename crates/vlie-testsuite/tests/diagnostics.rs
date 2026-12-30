@@ -346,6 +346,10 @@ impl<'a> DiagnosticsFixture<'a> {
             }
         }
 
+        problems.extend(vlie_gold::type_records::check_fixture(
+            fixture, whole, writer,
+        ));
+
         let mut output = writer.source_section();
         output.push_str(&writer.format_diagnostics("Diagnostics", &diags));
         if !compilation.is_empty() {

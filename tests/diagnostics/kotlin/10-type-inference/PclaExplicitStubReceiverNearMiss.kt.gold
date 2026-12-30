@@ -1,7 +1,7 @@
 ## Source
 //! tests: K10008 pcla-fixed-or-non-receiver
 //! expect: none
-//! verdict: kotlinc 2.5.0 accept h=d88a34eebd59bcb4 REDUNDANT_CALL_OF_CONVERSION_METHOD@17:23 RETURN_VALUE_NOT_USED_COERCION@20:15 SENSELESS_COMPARISON@27:17
+//! verdict: kotlinc 2.5.0 accept h=31636cfd9fadfc61 REDUNDANT_CALL_OF_CONVERSION_METHOD@17:23 RETURN_VALUE_NOT_USED_COERCION@20:15 SENSELESS_COMPARISON@27:17
 interface Sink<T> {
     fun get(): T
     fun put(value: T)
@@ -26,6 +26,19 @@ fun openValues() {
         consume(get())
         println("${get()}")
         println(get() === null)
+        put("text")
+    }
+}
+
+operator fun <T> T.iterator(): Iterator<Int> = emptyList<Int>().iterator()
+fun loopUses() {
+    build {
+        for (item in get()) { println(item) }
+        put("text")
+    }
+    build {
+        val value = get()
+        for (item in value) { println(item) }
         put("text")
     }
 }

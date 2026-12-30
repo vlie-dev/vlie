@@ -120,7 +120,7 @@ impl<'db> KotlinCandidate<'db> {
     }
 
     pub(super) fn rank(&self) -> (bool, usize, bool, bool) {
-        self.signature.kotlin_mapping.map_or_else(
+        self.signature.kotlin_mapping.as_ref().map_or_else(
             || {
                 (
                     self.vararg_index.is_some(),

@@ -912,7 +912,13 @@ pub(super) fn post_expr<'db>(
                 if let (InferTy::Resolved(actual), InferTy::Resolved(expected)) =
                     (actual, ctx.table.shallow_resolve(target_ty))
                 {
-                    super::call::record_postponed_from_expected(ctx, value, actual, expected, true);
+                    super::call::record_postponed_from_expected(
+                        ctx,
+                        value,
+                        actual,
+                        expected,
+                        Some(crate::context::DeferredAssignabilityKind::Assignment),
+                    );
                     crate::java_nullability::check_enhanced_type_mismatch(
                         ctx, value, actual, expected,
                     );

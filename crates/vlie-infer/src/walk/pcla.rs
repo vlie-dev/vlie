@@ -10,7 +10,8 @@ use vlie_types::{InferTy, InferVarFlavour, InferVarId, Type, TypeKind};
 use crate::context::{DeferredAssignability, InferenceContext, LambdaReceiver};
 use crate::infer::kotlin::KotlinPolicy;
 use crate::infer::{
-    Bound, BoundSource, CompletionMode, InferenceSession, KotlinCompletionMode, PendingCheckpoint,
+    Bound, BoundKind, BoundSource, CompletionMode, InferenceSession, KotlinCompletionMode,
+    PendingCheckpoint,
 };
 
 /// The common base of the candidate constraint systems in postponed bodies.
@@ -277,7 +278,11 @@ impl<'db> Pcla<'db> {
 
     /// Copy the connected constraint components of variables into a fresh
     /// candidate system. Unrelated builders in the same body stay separate.
-    fn component(&self, db: &'db dyn vlie_salsa::Db, roots: &[InferVarId]) -> InferenceSession<'db> {
+    fn component(
+        &self,
+        db: &'db dyn vlie_salsa::Db,
+        roots: &[InferVarId],
+    ) -> InferenceSession<'db> {
         let mut references: FxHashMap<InferVarId, Vec<InferVarId>> = FxHashMap::default();
         for (id, bound) in self.session.pending_bounds() {
             for other in self.session.vars_in(db, bound.ty) {
@@ -343,12 +348,24 @@ impl<'db> Pcla<'db> {
         !candidate.inconsistent && !candidate.unsettled
     }
 
-    /// Resolve a postponed receiver from the constraints known at the use
-    /// site. K2 semi-fixes only a variable with a proper constraint, not the
-    /// type arguments of an already nominal receiver.
-    fn receiver_type(&self, db: &'db dyn vlie_salsa::Db, id: InferVarId) -> Option<Type<'db>> {
+    /// The proper type available from the body's constraints before this
+    /// nested callback is analyzed, and whether it is grounded by a lower
+    /// or equality bound. A purely upper-constrained variable can type a
+    /// callback input but may still narrow in the enclosing body.
+    pub(super) fn callback_input_type(
+        &self,
+        db: &'db dyn vlie_salsa::Db,
+        id: InferVarId,
+    ) -> Option<(Type<'db>, bool)> {
         self.session.var(id)?;
         let mut candidate = self.component(db, &[id]);
+        candidate.incorporate(db, &KotlinPolicy);
+        let lower = candidate.var(id)?.bounds.all().any(|bound| {
+            matches!(bound.kind, BoundKind::Lower | BoundKind::Equal)
+                && !bound.source.is_from_declared_bound()
+                && candidate.is_ground(db, bound.ty)
+                && !bound.ty.has_error(db)
+        });
         candidate.solve(
             db,
             &KotlinPolicy,
@@ -357,11 +374,15 @@ impl<'db> Pcla<'db> {
         if candidate.inconsistent || candidate.unsettled {
             return None;
         }
-        candidate
-            .var(id)?
-            .instantiation
-            .map(|ty| candidate.substitute(db, ty))
-            .filter(|ty| !ty.has_error(db) && !ty.has_solver_state(db))
+        let ty = candidate.substitute(db, candidate.var(id)?.instantiation?);
+        (!ty.has_error(db) && !ty.has_solver_state(db)).then_some((ty, lower))
+    }
+
+    /// Resolve a postponed receiver from the constraints known at the use
+    /// site. K2 semi-fixes only a variable with a proper constraint, not the
+    /// type arguments of an already nominal receiver.
+    fn receiver_type(&self, db: &'db dyn vlie_salsa::Db, id: InferVarId) -> Option<Type<'db>> {
+        self.callback_input_type(db, id).map(|(ty, _)| ty)
     }
 }
 

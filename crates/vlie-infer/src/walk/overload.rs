@@ -1121,6 +1121,10 @@ fn record_invocation<'db>(
             member: (owner, member_index),
             vararg_element,
             method_type_params,
+            signature_parameters: ctx
+                .record_lowering_facts
+                .then(|| sig.params.clone().into_boxed_slice()),
+            signature_result: ctx.record_lowering_facts.then(|| sig.result.probe()),
             unchecked_args,
             unchecked_bound,
         },

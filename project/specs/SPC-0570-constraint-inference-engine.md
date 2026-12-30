@@ -124,21 +124,20 @@ large solver dependency into the hottest analysis path.
   with explicit type arguments reduce against their substituted
   parameters. Reverse-direction reduction visits function inputs with
   reversed variance and function results with preserved variance.
-  Selected delegate conventions share constraints with the committed
-  delegate initializer. A
-  selected PCLA call exports direct reduced bounds before fixation, so
-  later incorporation
-  derives the consequences again with the enclosing constraints. Integer
-  literal types remain unapproximated in these bounds. At outer
-  completion every committed descendant call contributes its variables
-  and bounds, including components independent of the builder. The
-  partial solve that types a call's next lambda reads the same bounds.
-  An explicit receiver's successful semi-fixation records a proper
-  substitution as well as an equality bound. Expression reads substitute
-  fixed variables and keep other variables open. Trial rollback restores
-  the substitution map together with the pending constraints.
-  Source ranges tell a descendant call from an enclosing one, and the
-  selector of a safe call has the range of that safe call.
+  Selected delegate conventions share constraints with a resolvable
+  delegate initializer carrying open body variables. A selected PCLA
+  call exports direct reduced bounds before fixation, so later
+  incorporation derives the consequences again with the enclosing
+  constraints. Integer literal types remain unapproximated in these
+  bounds. At outer completion every committed descendant call
+  contributes its variables and bounds, including components independent
+  of the builder. The partial solve that types a call's next lambda
+  reads the same bounds. An explicit receiver's successful semi-fixation
+  records a proper substitution as well as an equality bound. Expression
+  reads substitute fixed variables and keep other variables open. Trial
+  rollback restores the substitution map together with the pending
+  constraints. Source ranges tell a descendant call from an enclosing
+  one, and the selector of a safe call has the range of that safe call.
 - An argument or lambda result without a proper target completes as
   `AutoPartial` when none of its own arguments or recorded bounds names
   a variable of another call. A target that is open only through the

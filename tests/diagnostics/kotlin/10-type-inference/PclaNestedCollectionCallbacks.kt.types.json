@@ -1,0 +1,4950 @@
+{
+  "schema": 1,
+  "compilers": {
+    "kotlinc": "2.5.0"
+  },
+  "source_hash": "bd68582cc0d68532",
+  "records": [
+    {
+      "range": {
+        "file": "PclaNestedCollectionCallbacks.kt",
+        "start": {
+          "line": 5,
+          "column": 35
+        },
+        "end": {
+          "line": 11,
+          "column": 2
+        }
+      },
+      "role": "expression",
+      "type": {
+        "kind": "bottom",
+        "nullability": "not_null"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCollectionCallbacks.kt",
+        "start": {
+          "line": 6,
+          "column": 9
+        },
+        "end": {
+          "line": 6,
+          "column": 15
+        }
+      },
+      "role": "declaration",
+      "type": {
+        "kind": "nominal",
+        "name": "kotlin.collections.Map",
+        "arguments": [
+          {
+            "variance": "invariant",
+            "type": {
+              "kind": "nominal",
+              "name": "kotlin.Int",
+              "nullability": "not_null"
+            }
+          },
+          {
+            "variance": "invariant",
+            "type": {
+              "kind": "nominal",
+              "name": "kotlin.String",
+              "nullability": "not_null"
+            }
+          }
+        ],
+        "nullability": "not_null"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCollectionCallbacks.kt",
+        "start": {
+          "line": 6,
+          "column": 18
+        },
+        "end": {
+          "line": 9,
+          "column": 6
+        }
+      },
+      "role": "expression",
+      "type": {
+        "kind": "nominal",
+        "name": "kotlin.collections.Map",
+        "arguments": [
+          {
+            "variance": "invariant",
+            "type": {
+              "kind": "nominal",
+              "name": "kotlin.Int",
+              "nullability": "not_null"
+            }
+          },
+          {
+            "variance": "invariant",
+            "type": {
+              "kind": "nominal",
+              "name": "kotlin.String",
+              "nullability": "not_null"
+            }
+          }
+        ],
+        "nullability": "not_null"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCollectionCallbacks.kt",
+        "start": {
+          "line": 6,
+          "column": 18
+        },
+        "end": {
+          "line": 9,
+          "column": 6
+        }
+      },
+      "role": "type_arguments",
+      "type": {
+        "kind": "tuple",
+        "types": [
+          {
+            "kind": "nominal",
+            "name": "kotlin.Int",
+            "nullability": "not_null"
+          },
+          {
+            "kind": "nominal",
+            "name": "kotlin.String",
+            "nullability": "not_null"
+          }
+        ],
+        "nullability": "unknown"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCollectionCallbacks.kt",
+        "start": {
+          "line": 6,
+          "column": 18
+        },
+        "end": {
+          "line": 9,
+          "column": 6
+        }
+      },
+      "role": "signature",
+      "type": {
+        "kind": "function",
+        "parameters": [
+          {
+            "kind": "function",
+            "parameters": [],
+            "result": {
+              "kind": "nominal",
+              "name": "kotlin.Unit",
+              "nullability": "not_null"
+            },
+            "receiver": {
+              "kind": "nominal",
+              "name": "kotlin.collections.MutableMap",
+              "arguments": [
+                {
+                  "variance": "invariant",
+                  "type": {
+                    "kind": "nominal",
+                    "name": "kotlin.Int",
+                    "nullability": "not_null"
+                  }
+                },
+                {
+                  "variance": "invariant",
+                  "type": {
+                    "kind": "nominal",
+                    "name": "kotlin.String",
+                    "nullability": "not_null"
+                  }
+                }
+              ],
+              "nullability": "not_null"
+            },
+            "suspend": false,
+            "nullability": "not_null"
+          }
+        ],
+        "result": {
+          "kind": "nominal",
+          "name": "kotlin.collections.Map",
+          "arguments": [
+            {
+              "variance": "invariant",
+              "type": {
+                "kind": "nominal",
+                "name": "kotlin.Int",
+                "nullability": "not_null"
+              }
+            },
+            {
+              "variance": "invariant",
+              "type": {
+                "kind": "nominal",
+                "name": "kotlin.String",
+                "nullability": "not_null"
+              }
+            }
+          ],
+          "nullability": "not_null"
+        },
+        "suspend": false,
+        "nullability": "unknown"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCollectionCallbacks.kt",
+        "start": {
+          "line": 6,
+          "column": 27
+        },
+        "end": {
+          "line": 9,
+          "column": 6
+        }
+      },
+      "role": "expression",
+      "type": {
+        "kind": "function",
+        "parameters": [],
+        "result": {
+          "kind": "nominal",
+          "name": "kotlin.Unit",
+          "nullability": "not_null"
+        },
+        "receiver": {
+          "kind": "nominal",
+          "name": "kotlin.collections.MutableMap",
+          "arguments": [
+            {
+              "variance": "invariant",
+              "type": {
+                "kind": "nominal",
+                "name": "kotlin.Int",
+                "nullability": "not_null"
+              }
+            },
+            {
+              "variance": "invariant",
+              "type": {
+                "kind": "nominal",
+                "name": "kotlin.String",
+                "nullability": "not_null"
+              }
+            }
+          ],
+          "nullability": "not_null"
+        },
+        "suspend": false,
+        "nullability": "not_null"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCollectionCallbacks.kt",
+        "start": {
+          "line": 6,
+          "column": 27
+        },
+        "end": {
+          "line": 9,
+          "column": 6
+        }
+      },
+      "role": "expected",
+      "type": {
+        "kind": "function",
+        "parameters": [],
+        "result": {
+          "kind": "nominal",
+          "name": "kotlin.Unit",
+          "nullability": "not_null"
+        },
+        "receiver": {
+          "kind": "nominal",
+          "name": "kotlin.collections.MutableMap",
+          "arguments": [
+            {
+              "variance": "invariant",
+              "type": {
+                "kind": "nominal",
+                "name": "kotlin.Int",
+                "nullability": "not_null"
+              }
+            },
+            {
+              "variance": "invariant",
+              "type": {
+                "kind": "nominal",
+                "name": "kotlin.String",
+                "nullability": "not_null"
+              }
+            }
+          ],
+          "nullability": "not_null"
+        },
+        "suspend": false,
+        "nullability": "not_null"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCollectionCallbacks.kt",
+        "start": {
+          "line": 7,
+          "column": 9
+        },
+        "end": {
+          "line": 8,
+          "column": 23
+        }
+      },
+      "role": "expression",
+      "type": {
+        "kind": "nominal",
+        "name": "kotlin.Unit",
+        "nullability": "not_null"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCollectionCallbacks.kt",
+        "start": {
+          "line": 7,
+          "column": 14
+        },
+        "end": {
+          "line": 7,
+          "column": 19
+        }
+      },
+      "role": "declaration",
+      "type": {
+        "kind": "nominal",
+        "name": "kotlin.collections.MutableMap.MutableEntry",
+        "arguments": [
+          {
+            "variance": "invariant",
+            "type": {
+              "kind": "nominal",
+              "name": "kotlin.Int",
+              "nullability": "not_null"
+            }
+          },
+          {
+            "variance": "invariant",
+            "type": {
+              "kind": "nominal",
+              "name": "kotlin.String",
+              "nullability": "not_null"
+            }
+          }
+        ],
+        "nullability": "not_null"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCollectionCallbacks.kt",
+        "start": {
+          "line": 7,
+          "column": 23
+        },
+        "end": {
+          "line": 7,
+          "column": 27
+        }
+      },
+      "role": "expression",
+      "type": {
+        "kind": "nominal",
+        "name": "kotlin.collections.MutableMap",
+        "arguments": [
+          {
+            "variance": "invariant",
+            "type": {
+              "kind": "nominal",
+              "name": "kotlin.Int",
+              "nullability": "not_null"
+            }
+          },
+          {
+            "variance": "invariant",
+            "type": {
+              "kind": "nominal",
+              "name": "kotlin.String",
+              "nullability": "not_null"
+            }
+          }
+        ],
+        "nullability": "not_null"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCollectionCallbacks.kt",
+        "start": {
+          "line": 7,
+          "column": 29
+        },
+        "end": {
+          "line": 7,
+          "column": 47
+        }
+      },
+      "role": "expression",
+      "type": {
+        "kind": "nominal",
+        "name": "kotlin.String",
+        "nullability": "nullable"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCollectionCallbacks.kt",
+        "start": {
+          "line": 7,
+          "column": 31
+        },
+        "end": {
+          "line": 7,
+          "column": 45
+        }
+      },
+      "role": "expression",
+      "type": {
+        "kind": "nominal",
+        "name": "kotlin.String",
+        "nullability": "nullable"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCollectionCallbacks.kt",
+        "start": {
+          "line": 7,
+          "column": 31
+        },
+        "end": {
+          "line": 7,
+          "column": 45
+        }
+      },
+      "role": "signature",
+      "type": {
+        "kind": "function",
+        "parameters": [
+          {
+            "kind": "nominal",
+            "name": "kotlin.Int",
+            "nullability": "not_null"
+          },
+          {
+            "kind": "nominal",
+            "name": "kotlin.String",
+            "nullability": "not_null"
+          }
+        ],
+        "result": {
+          "kind": "nominal",
+          "name": "kotlin.String",
+          "nullability": "nullable"
+        },
+        "suspend": false,
+        "nullability": "unknown"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCollectionCallbacks.kt",
+        "start": {
+          "line": 7,
+          "column": 35
+        },
+        "end": {
+          "line": 7,
+          "column": 36
+        }
+      },
+      "role": "expression",
+      "type": {
+        "kind": "nominal",
+        "name": "kotlin.Int",
+        "nullability": "not_null"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCollectionCallbacks.kt",
+        "start": {
+          "line": 7,
+          "column": 35
+        },
+        "end": {
+          "line": 7,
+          "column": 36
+        }
+      },
+      "role": "expected",
+      "type": {
+        "kind": "nominal",
+        "name": "kotlin.Int",
+        "nullability": "not_null"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCollectionCallbacks.kt",
+        "start": {
+          "line": 7,
+          "column": 38
+        },
+        "end": {
+          "line": 7,
+          "column": 44
+        }
+      },
+      "role": "expression",
+      "type": {
+        "kind": "nominal",
+        "name": "kotlin.String",
+        "nullability": "not_null"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCollectionCallbacks.kt",
+        "start": {
+          "line": 7,
+          "column": 38
+        },
+        "end": {
+          "line": 7,
+          "column": 44
+        }
+      },
+      "role": "expected",
+      "type": {
+        "kind": "nominal",
+        "name": "kotlin.String",
+        "nullability": "not_null"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCollectionCallbacks.kt",
+        "start": {
+          "line": 8,
+          "column": 9
+        },
+        "end": {
+          "line": 8,
+          "column": 23
+        }
+      },
+      "role": "expression",
+      "type": {
+        "kind": "nominal",
+        "name": "kotlin.String",
+        "nullability": "nullable"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCollectionCallbacks.kt",
+        "start": {
+          "line": 8,
+          "column": 9
+        },
+        "end": {
+          "line": 8,
+          "column": 23
+        }
+      },
+      "role": "signature",
+      "type": {
+        "kind": "function",
+        "parameters": [
+          {
+            "kind": "nominal",
+            "name": "kotlin.Int",
+            "nullability": "not_null"
+          },
+          {
+            "kind": "nominal",
+            "name": "kotlin.String",
+            "nullability": "not_null"
+          }
+        ],
+        "result": {
+          "kind": "nominal",
+          "name": "kotlin.String",
+          "nullability": "nullable"
+        },
+        "suspend": false,
+        "nullability": "unknown"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCollectionCallbacks.kt",
+        "start": {
+          "line": 8,
+          "column": 13
+        },
+        "end": {
+          "line": 8,
+          "column": 14
+        }
+      },
+      "role": "expression",
+      "type": {
+        "kind": "nominal",
+        "name": "kotlin.Int",
+        "nullability": "not_null"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCollectionCallbacks.kt",
+        "start": {
+          "line": 8,
+          "column": 13
+        },
+        "end": {
+          "line": 8,
+          "column": 14
+        }
+      },
+      "role": "expected",
+      "type": {
+        "kind": "nominal",
+        "name": "kotlin.Int",
+        "nullability": "not_null"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCollectionCallbacks.kt",
+        "start": {
+          "line": 8,
+          "column": 16
+        },
+        "end": {
+          "line": 8,
+          "column": 22
+        }
+      },
+      "role": "expression",
+      "type": {
+        "kind": "nominal",
+        "name": "kotlin.String",
+        "nullability": "not_null"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCollectionCallbacks.kt",
+        "start": {
+          "line": 8,
+          "column": 16
+        },
+        "end": {
+          "line": 8,
+          "column": 22
+        }
+      },
+      "role": "expected",
+      "type": {
+        "kind": "nominal",
+        "name": "kotlin.String",
+        "nullability": "not_null"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCollectionCallbacks.kt",
+        "start": {
+          "line": 10,
+          "column": 5
+        },
+        "end": {
+          "line": 10,
+          "column": 18
+        }
+      },
+      "role": "expression",
+      "type": {
+        "kind": "bottom",
+        "nullability": "not_null"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCollectionCallbacks.kt",
+        "start": {
+          "line": 10,
+          "column": 12
+        },
+        "end": {
+          "line": 10,
+          "column": 18
+        }
+      },
+      "role": "expression",
+      "type": {
+        "kind": "nominal",
+        "name": "kotlin.collections.Map",
+        "arguments": [
+          {
+            "variance": "invariant",
+            "type": {
+              "kind": "nominal",
+              "name": "kotlin.Int",
+              "nullability": "not_null"
+            }
+          },
+          {
+            "variance": "invariant",
+            "type": {
+              "kind": "nominal",
+              "name": "kotlin.String",
+              "nullability": "not_null"
+            }
+          }
+        ],
+        "nullability": "not_null"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCollectionCallbacks.kt",
+        "start": {
+          "line": 10,
+          "column": 12
+        },
+        "end": {
+          "line": 10,
+          "column": 18
+        }
+      },
+      "role": "expected",
+      "type": {
+        "kind": "nominal",
+        "name": "kotlin.collections.Map",
+        "arguments": [
+          {
+            "variance": "invariant",
+            "type": {
+              "kind": "nominal",
+              "name": "kotlin.Int",
+              "nullability": "not_null"
+            }
+          },
+          {
+            "variance": "invariant",
+            "type": {
+              "kind": "nominal",
+              "name": "kotlin.String",
+              "nullability": "not_null"
+            }
+          }
+        ],
+        "nullability": "not_null"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCollectionCallbacks.kt",
+        "start": {
+          "line": 12,
+          "column": 42
+        },
+        "end": {
+          "line": 17,
+          "column": 2
+        }
+      },
+      "role": "expression",
+      "type": {
+        "kind": "bottom",
+        "nullability": "not_null"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCollectionCallbacks.kt",
+        "start": {
+          "line": 13,
+          "column": 9
+        },
+        "end": {
+          "line": 13,
+          "column": 15
+        }
+      },
+      "role": "declaration",
+      "type": {
+        "kind": "nominal",
+        "name": "kotlin.collections.Map",
+        "arguments": [
+          {
+            "variance": "invariant",
+            "type": {
+              "kind": "nominal",
+              "name": "kotlin.Int",
+              "nullability": "not_null"
+            }
+          },
+          {
+            "variance": "invariant",
+            "type": {
+              "kind": "nominal",
+              "name": "kotlin.String",
+              "nullability": "not_null"
+            }
+          }
+        ],
+        "nullability": "not_null"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCollectionCallbacks.kt",
+        "start": {
+          "line": 13,
+          "column": 18
+        },
+        "end": {
+          "line": 15,
+          "column": 6
+        }
+      },
+      "role": "expression",
+      "type": {
+        "kind": "nominal",
+        "name": "kotlin.collections.Map",
+        "arguments": [
+          {
+            "variance": "invariant",
+            "type": {
+              "kind": "nominal",
+              "name": "kotlin.Int",
+              "nullability": "not_null"
+            }
+          },
+          {
+            "variance": "invariant",
+            "type": {
+              "kind": "nominal",
+              "name": "kotlin.String",
+              "nullability": "not_null"
+            }
+          }
+        ],
+        "nullability": "not_null"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCollectionCallbacks.kt",
+        "start": {
+          "line": 13,
+          "column": 18
+        },
+        "end": {
+          "line": 15,
+          "column": 6
+        }
+      },
+      "role": "type_arguments",
+      "type": {
+        "kind": "tuple",
+        "types": [
+          {
+            "kind": "nominal",
+            "name": "kotlin.Int",
+            "nullability": "not_null"
+          },
+          {
+            "kind": "nominal",
+            "name": "kotlin.String",
+            "nullability": "not_null"
+          }
+        ],
+        "nullability": "unknown"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCollectionCallbacks.kt",
+        "start": {
+          "line": 13,
+          "column": 18
+        },
+        "end": {
+          "line": 15,
+          "column": 6
+        }
+      },
+      "role": "signature",
+      "type": {
+        "kind": "function",
+        "parameters": [
+          {
+            "kind": "function",
+            "parameters": [],
+            "result": {
+              "kind": "nominal",
+              "name": "kotlin.Unit",
+              "nullability": "not_null"
+            },
+            "receiver": {
+              "kind": "nominal",
+              "name": "kotlin.collections.MutableMap",
+              "arguments": [
+                {
+                  "variance": "invariant",
+                  "type": {
+                    "kind": "nominal",
+                    "name": "kotlin.Int",
+                    "nullability": "not_null"
+                  }
+                },
+                {
+                  "variance": "invariant",
+                  "type": {
+                    "kind": "nominal",
+                    "name": "kotlin.String",
+                    "nullability": "not_null"
+                  }
+                }
+              ],
+              "nullability": "not_null"
+            },
+            "suspend": false,
+            "nullability": "not_null"
+          }
+        ],
+        "result": {
+          "kind": "nominal",
+          "name": "kotlin.collections.Map",
+          "arguments": [
+            {
+              "variance": "invariant",
+              "type": {
+                "kind": "nominal",
+                "name": "kotlin.Int",
+                "nullability": "not_null"
+              }
+            },
+            {
+              "variance": "invariant",
+              "type": {
+                "kind": "nominal",
+                "name": "kotlin.String",
+                "nullability": "not_null"
+              }
+            }
+          ],
+          "nullability": "not_null"
+        },
+        "suspend": false,
+        "nullability": "unknown"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCollectionCallbacks.kt",
+        "start": {
+          "line": 13,
+          "column": 27
+        },
+        "end": {
+          "line": 15,
+          "column": 6
+        }
+      },
+      "role": "expression",
+      "type": {
+        "kind": "function",
+        "parameters": [],
+        "result": {
+          "kind": "nominal",
+          "name": "kotlin.Unit",
+          "nullability": "not_null"
+        },
+        "receiver": {
+          "kind": "nominal",
+          "name": "kotlin.collections.MutableMap",
+          "arguments": [
+            {
+              "variance": "invariant",
+              "type": {
+                "kind": "nominal",
+                "name": "kotlin.Int",
+                "nullability": "not_null"
+              }
+            },
+            {
+              "variance": "invariant",
+              "type": {
+                "kind": "nominal",
+                "name": "kotlin.String",
+                "nullability": "not_null"
+              }
+            }
+          ],
+          "nullability": "not_null"
+        },
+        "suspend": false,
+        "nullability": "not_null"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCollectionCallbacks.kt",
+        "start": {
+          "line": 13,
+          "column": 27
+        },
+        "end": {
+          "line": 15,
+          "column": 6
+        }
+      },
+      "role": "expected",
+      "type": {
+        "kind": "function",
+        "parameters": [],
+        "result": {
+          "kind": "nominal",
+          "name": "kotlin.Unit",
+          "nullability": "not_null"
+        },
+        "receiver": {
+          "kind": "nominal",
+          "name": "kotlin.collections.MutableMap",
+          "arguments": [
+            {
+              "variance": "invariant",
+              "type": {
+                "kind": "nominal",
+                "name": "kotlin.Int",
+                "nullability": "not_null"
+              }
+            },
+            {
+              "variance": "invariant",
+              "type": {
+                "kind": "nominal",
+                "name": "kotlin.String",
+                "nullability": "not_null"
+              }
+            }
+          ],
+          "nullability": "not_null"
+        },
+        "suspend": false,
+        "nullability": "not_null"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCollectionCallbacks.kt",
+        "start": {
+          "line": 14,
+          "column": 9
+        },
+        "end": {
+          "line": 14,
+          "column": 63
+        }
+      },
+      "role": "expression",
+      "type": {
+        "kind": "nominal",
+        "name": "kotlin.Unit",
+        "nullability": "not_null"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCollectionCallbacks.kt",
+        "start": {
+          "line": 14,
+          "column": 9
+        },
+        "end": {
+          "line": 14,
+          "column": 63
+        }
+      },
+      "role": "expression",
+      "type": {
+        "kind": "nominal",
+        "name": "kotlin.collections.Map",
+        "arguments": [
+          {
+            "variance": "invariant",
+            "type": {
+              "kind": "nominal",
+              "name": "kotlin.Int",
+              "nullability": "not_null"
+            }
+          },
+          {
+            "variance": "invariant",
+            "type": {
+              "kind": "nominal",
+              "name": "kotlin.String",
+              "nullability": "not_null"
+            }
+          }
+        ],
+        "nullability": "not_null"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCollectionCallbacks.kt",
+        "start": {
+          "line": 14,
+          "column": 9
+        },
+        "end": {
+          "line": 14,
+          "column": 63
+        }
+      },
+      "role": "type_arguments",
+      "type": {
+        "kind": "tuple",
+        "types": [
+          {
+            "kind": "nominal",
+            "name": "kotlin.Int",
+            "nullability": "not_null"
+          },
+          {
+            "kind": "nominal",
+            "name": "kotlin.String",
+            "nullability": "not_null"
+          },
+          {
+            "kind": "nominal",
+            "name": "kotlin.String",
+            "nullability": "not_null"
+          }
+        ],
+        "nullability": "unknown"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCollectionCallbacks.kt",
+        "start": {
+          "line": 14,
+          "column": 9
+        },
+        "end": {
+          "line": 14,
+          "column": 63
+        }
+      },
+      "role": "signature",
+      "type": {
+        "kind": "function",
+        "parameters": [
+          {
+            "kind": "function",
+            "parameters": [
+              {
+                "kind": "nominal",
+                "name": "kotlin.collections.Map.Entry",
+                "arguments": [
+                  {
+                    "variance": "invariant",
+                    "type": {
+                      "kind": "nominal",
+                      "name": "kotlin.Int",
+                      "nullability": "not_null"
+                    }
+                  },
+                  {
+                    "variance": "invariant",
+                    "type": {
+                      "kind": "nominal",
+                      "name": "kotlin.String",
+                      "nullability": "not_null"
+                    }
+                  }
+                ],
+                "nullability": "not_null"
+              }
+            ],
+            "result": {
+              "kind": "nominal",
+              "name": "kotlin.String",
+              "nullability": "not_null"
+            },
+            "suspend": false,
+            "nullability": "not_null"
+          }
+        ],
+        "result": {
+          "kind": "nominal",
+          "name": "kotlin.collections.Map",
+          "arguments": [
+            {
+              "variance": "invariant",
+              "type": {
+                "kind": "nominal",
+                "name": "kotlin.Int",
+                "nullability": "not_null"
+              }
+            },
+            {
+              "variance": "invariant",
+              "type": {
+                "kind": "nominal",
+                "name": "kotlin.String",
+                "nullability": "not_null"
+              }
+            }
+          ],
+          "nullability": "not_null"
+        },
+        "receiver": {
+          "kind": "nominal",
+          "name": "kotlin.collections.Map",
+          "arguments": [
+            {
+              "variance": "out",
+              "type": {
+                "kind": "nominal",
+                "name": "kotlin.Int",
+                "nullability": "not_null"
+              }
+            },
+            {
+              "variance": "invariant",
+              "type": {
+                "kind": "nominal",
+                "name": "kotlin.String",
+                "nullability": "not_null"
+              }
+            }
+          ],
+          "nullability": "not_null"
+        },
+        "suspend": false,
+        "nullability": "unknown"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCollectionCallbacks.kt",
+        "start": {
+          "line": 14,
+          "column": 19
+        },
+        "end": {
+          "line": 14,
+          "column": 63
+        }
+      },
+      "role": "expression",
+      "type": {
+        "kind": "function",
+        "parameters": [
+          {
+            "kind": "nominal",
+            "name": "kotlin.collections.Map.Entry",
+            "arguments": [
+              {
+                "variance": "invariant",
+                "type": {
+                  "kind": "nominal",
+                  "name": "kotlin.Int",
+                  "nullability": "not_null"
+                }
+              },
+              {
+                "variance": "invariant",
+                "type": {
+                  "kind": "nominal",
+                  "name": "kotlin.String",
+                  "nullability": "not_null"
+                }
+              }
+            ],
+            "nullability": "not_null"
+          }
+        ],
+        "result": {
+          "kind": "nominal",
+          "name": "kotlin.String",
+          "nullability": "not_null"
+        },
+        "suspend": false,
+        "nullability": "not_null"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCollectionCallbacks.kt",
+        "start": {
+          "line": 14,
+          "column": 19
+        },
+        "end": {
+          "line": 14,
+          "column": 63
+        }
+      },
+      "role": "expected",
+      "type": {
+        "kind": "function",
+        "parameters": [
+          {
+            "kind": "nominal",
+            "name": "kotlin.collections.Map.Entry",
+            "arguments": [
+              {
+                "variance": "invariant",
+                "type": {
+                  "kind": "nominal",
+                  "name": "kotlin.Int",
+                  "nullability": "not_null"
+                }
+              },
+              {
+                "variance": "invariant",
+                "type": {
+                  "kind": "nominal",
+                  "name": "kotlin.String",
+                  "nullability": "not_null"
+                }
+              }
+            ],
+            "nullability": "not_null"
+          }
+        ],
+        "result": {
+          "kind": "nominal",
+          "name": "kotlin.String",
+          "nullability": "not_null"
+        },
+        "suspend": false,
+        "nullability": "not_null"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCollectionCallbacks.kt",
+        "start": {
+          "line": 14,
+          "column": 50
+        },
+        "end": {
+          "line": 14,
+          "column": 55
+        }
+      },
+      "role": "expression",
+      "type": {
+        "kind": "nominal",
+        "name": "kotlin.String",
+        "nullability": "not_null"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCollectionCallbacks.kt",
+        "start": {
+          "line": 14,
+          "column": 50
+        },
+        "end": {
+          "line": 14,
+          "column": 61
+        }
+      },
+      "role": "expression",
+      "type": {
+        "kind": "nominal",
+        "name": "kotlin.String",
+        "nullability": "not_null"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCollectionCallbacks.kt",
+        "start": {
+          "line": 14,
+          "column": 50
+        },
+        "end": {
+          "line": 14,
+          "column": 61
+        }
+      },
+      "role": "signature",
+      "type": {
+        "kind": "function",
+        "parameters": [
+          {
+            "kind": "nominal",
+            "name": "kotlin.Any",
+            "nullability": "nullable"
+          }
+        ],
+        "result": {
+          "kind": "nominal",
+          "name": "kotlin.String",
+          "nullability": "not_null"
+        },
+        "suspend": false,
+        "nullability": "unknown"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCollectionCallbacks.kt",
+        "start": {
+          "line": 14,
+          "column": 58
+        },
+        "end": {
+          "line": 14,
+          "column": 61
+        }
+      },
+      "role": "expression",
+      "type": {
+        "kind": "nominal",
+        "name": "kotlin.Int",
+        "nullability": "not_null"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCollectionCallbacks.kt",
+        "start": {
+          "line": 14,
+          "column": 58
+        },
+        "end": {
+          "line": 14,
+          "column": 61
+        }
+      },
+      "role": "expected",
+      "type": {
+        "kind": "nominal",
+        "name": "kotlin.Any",
+        "nullability": "nullable"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCollectionCallbacks.kt",
+        "start": {
+          "line": 16,
+          "column": 5
+        },
+        "end": {
+          "line": 16,
+          "column": 18
+        }
+      },
+      "role": "expression",
+      "type": {
+        "kind": "bottom",
+        "nullability": "not_null"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCollectionCallbacks.kt",
+        "start": {
+          "line": 16,
+          "column": 12
+        },
+        "end": {
+          "line": 16,
+          "column": 18
+        }
+      },
+      "role": "expression",
+      "type": {
+        "kind": "nominal",
+        "name": "kotlin.collections.Map",
+        "arguments": [
+          {
+            "variance": "invariant",
+            "type": {
+              "kind": "nominal",
+              "name": "kotlin.Int",
+              "nullability": "not_null"
+            }
+          },
+          {
+            "variance": "invariant",
+            "type": {
+              "kind": "nominal",
+              "name": "kotlin.String",
+              "nullability": "not_null"
+            }
+          }
+        ],
+        "nullability": "not_null"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCollectionCallbacks.kt",
+        "start": {
+          "line": 16,
+          "column": 12
+        },
+        "end": {
+          "line": 16,
+          "column": 18
+        }
+      },
+      "role": "expected",
+      "type": {
+        "kind": "nominal",
+        "name": "kotlin.collections.Map",
+        "arguments": [
+          {
+            "variance": "invariant",
+            "type": {
+              "kind": "nominal",
+              "name": "kotlin.Int",
+              "nullability": "not_null"
+            }
+          },
+          {
+            "variance": "invariant",
+            "type": {
+              "kind": "nominal",
+              "name": "kotlin.String",
+              "nullability": "not_null"
+            }
+          }
+        ],
+        "nullability": "not_null"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCollectionCallbacks.kt",
+        "start": {
+          "line": 18,
+          "column": 51
+        },
+        "end": {
+          "line": 24,
+          "column": 2
+        }
+      },
+      "role": "expression",
+      "type": {
+        "kind": "bottom",
+        "nullability": "not_null"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCollectionCallbacks.kt",
+        "start": {
+          "line": 19,
+          "column": 9
+        },
+        "end": {
+          "line": 19,
+          "column": 15
+        }
+      },
+      "role": "declaration",
+      "type": {
+        "kind": "nominal",
+        "name": "kotlin.collections.List",
+        "arguments": [
+          {
+            "variance": "invariant",
+            "type": {
+              "kind": "nominal",
+              "name": "kotlin.String",
+              "nullability": "not_null"
+            }
+          }
+        ],
+        "nullability": "not_null"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCollectionCallbacks.kt",
+        "start": {
+          "line": 19,
+          "column": 18
+        },
+        "end": {
+          "line": 22,
+          "column": 6
+        }
+      },
+      "role": "expression",
+      "type": {
+        "kind": "nominal",
+        "name": "kotlin.collections.List",
+        "arguments": [
+          {
+            "variance": "invariant",
+            "type": {
+              "kind": "nominal",
+              "name": "kotlin.String",
+              "nullability": "not_null"
+            }
+          }
+        ],
+        "nullability": "not_null"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCollectionCallbacks.kt",
+        "start": {
+          "line": 19,
+          "column": 18
+        },
+        "end": {
+          "line": 22,
+          "column": 6
+        }
+      },
+      "role": "type_arguments",
+      "type": {
+        "kind": "tuple",
+        "types": [
+          {
+            "kind": "nominal",
+            "name": "kotlin.String",
+            "nullability": "not_null"
+          }
+        ],
+        "nullability": "unknown"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCollectionCallbacks.kt",
+        "start": {
+          "line": 19,
+          "column": 18
+        },
+        "end": {
+          "line": 22,
+          "column": 6
+        }
+      },
+      "role": "signature",
+      "type": {
+        "kind": "function",
+        "parameters": [
+          {
+            "kind": "function",
+            "parameters": [],
+            "result": {
+              "kind": "nominal",
+              "name": "kotlin.Unit",
+              "nullability": "not_null"
+            },
+            "receiver": {
+              "kind": "nominal",
+              "name": "kotlin.collections.MutableList",
+              "arguments": [
+                {
+                  "variance": "invariant",
+                  "type": {
+                    "kind": "nominal",
+                    "name": "kotlin.String",
+                    "nullability": "not_null"
+                  }
+                }
+              ],
+              "nullability": "not_null"
+            },
+            "suspend": false,
+            "nullability": "not_null"
+          }
+        ],
+        "result": {
+          "kind": "nominal",
+          "name": "kotlin.collections.List",
+          "arguments": [
+            {
+              "variance": "invariant",
+              "type": {
+                "kind": "nominal",
+                "name": "kotlin.String",
+                "nullability": "not_null"
+              }
+            }
+          ],
+          "nullability": "not_null"
+        },
+        "suspend": false,
+        "nullability": "unknown"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCollectionCallbacks.kt",
+        "start": {
+          "line": 19,
+          "column": 28
+        },
+        "end": {
+          "line": 22,
+          "column": 6
+        }
+      },
+      "role": "expression",
+      "type": {
+        "kind": "function",
+        "parameters": [],
+        "result": {
+          "kind": "nominal",
+          "name": "kotlin.Unit",
+          "nullability": "not_null"
+        },
+        "receiver": {
+          "kind": "nominal",
+          "name": "kotlin.collections.MutableList",
+          "arguments": [
+            {
+              "variance": "invariant",
+              "type": {
+                "kind": "nominal",
+                "name": "kotlin.String",
+                "nullability": "not_null"
+              }
+            }
+          ],
+          "nullability": "not_null"
+        },
+        "suspend": false,
+        "nullability": "not_null"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCollectionCallbacks.kt",
+        "start": {
+          "line": 19,
+          "column": 28
+        },
+        "end": {
+          "line": 22,
+          "column": 6
+        }
+      },
+      "role": "expected",
+      "type": {
+        "kind": "function",
+        "parameters": [],
+        "result": {
+          "kind": "nominal",
+          "name": "kotlin.Unit",
+          "nullability": "not_null"
+        },
+        "receiver": {
+          "kind": "nominal",
+          "name": "kotlin.collections.MutableList",
+          "arguments": [
+            {
+              "variance": "invariant",
+              "type": {
+                "kind": "nominal",
+                "name": "kotlin.String",
+                "nullability": "not_null"
+              }
+            }
+          ],
+          "nullability": "not_null"
+        },
+        "suspend": false,
+        "nullability": "not_null"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCollectionCallbacks.kt",
+        "start": {
+          "line": 20,
+          "column": 9
+        },
+        "end": {
+          "line": 20,
+          "column": 27
+        }
+      },
+      "role": "expression",
+      "type": {
+        "kind": "nominal",
+        "name": "kotlin.collections.List",
+        "arguments": [
+          {
+            "variance": "invariant",
+            "type": {
+              "kind": "nominal",
+              "name": "kotlin.String",
+              "nullability": "not_null"
+            }
+          }
+        ],
+        "nullability": "not_null"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCollectionCallbacks.kt",
+        "start": {
+          "line": 20,
+          "column": 9
+        },
+        "end": {
+          "line": 20,
+          "column": 27
+        }
+      },
+      "role": "type_arguments",
+      "type": {
+        "kind": "tuple",
+        "types": [
+          {
+            "kind": "nominal",
+            "name": "kotlin.String",
+            "nullability": "not_null"
+          },
+          {
+            "kind": "nominal",
+            "name": "kotlin.String",
+            "nullability": "not_null"
+          }
+        ],
+        "nullability": "unknown"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCollectionCallbacks.kt",
+        "start": {
+          "line": 20,
+          "column": 9
+        },
+        "end": {
+          "line": 20,
+          "column": 27
+        }
+      },
+      "role": "signature",
+      "type": {
+        "kind": "function",
+        "parameters": [
+          {
+            "kind": "function",
+            "parameters": [
+              {
+                "kind": "nominal",
+                "name": "kotlin.String",
+                "nullability": "not_null"
+              }
+            ],
+            "result": {
+              "kind": "nominal",
+              "name": "kotlin.collections.Iterable",
+              "arguments": [
+                {
+                  "variance": "invariant",
+                  "type": {
+                    "kind": "nominal",
+                    "name": "kotlin.String",
+                    "nullability": "not_null"
+                  }
+                }
+              ],
+              "nullability": "not_null"
+            },
+            "suspend": false,
+            "nullability": "not_null"
+          }
+        ],
+        "result": {
+          "kind": "nominal",
+          "name": "kotlin.collections.List",
+          "arguments": [
+            {
+              "variance": "invariant",
+              "type": {
+                "kind": "nominal",
+                "name": "kotlin.String",
+                "nullability": "not_null"
+              }
+            }
+          ],
+          "nullability": "not_null"
+        },
+        "receiver": {
+          "kind": "nominal",
+          "name": "kotlin.collections.Iterable",
+          "arguments": [
+            {
+              "variance": "invariant",
+              "type": {
+                "kind": "nominal",
+                "name": "kotlin.String",
+                "nullability": "not_null"
+              }
+            }
+          ],
+          "nullability": "not_null"
+        },
+        "suspend": false,
+        "nullability": "unknown"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCollectionCallbacks.kt",
+        "start": {
+          "line": 20,
+          "column": 9
+        },
+        "end": {
+          "line": 21,
+          "column": 20
+        }
+      },
+      "role": "expression",
+      "type": {
+        "kind": "nominal",
+        "name": "kotlin.Unit",
+        "nullability": "not_null"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCollectionCallbacks.kt",
+        "start": {
+          "line": 20,
+          "column": 17
+        },
+        "end": {
+          "line": 20,
+          "column": 27
+        }
+      },
+      "role": "expression",
+      "type": {
+        "kind": "function",
+        "parameters": [
+          {
+            "kind": "nominal",
+            "name": "kotlin.String",
+            "nullability": "not_null"
+          }
+        ],
+        "result": {
+          "kind": "nominal",
+          "name": "kotlin.collections.Iterable",
+          "arguments": [
+            {
+              "variance": "invariant",
+              "type": {
+                "kind": "nominal",
+                "name": "kotlin.String",
+                "nullability": "not_null"
+              }
+            }
+          ],
+          "nullability": "not_null"
+        },
+        "suspend": false,
+        "nullability": "not_null"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCollectionCallbacks.kt",
+        "start": {
+          "line": 20,
+          "column": 17
+        },
+        "end": {
+          "line": 20,
+          "column": 27
+        }
+      },
+      "role": "expected",
+      "type": {
+        "kind": "function",
+        "parameters": [
+          {
+            "kind": "nominal",
+            "name": "kotlin.String",
+            "nullability": "not_null"
+          }
+        ],
+        "result": {
+          "kind": "nominal",
+          "name": "kotlin.collections.Iterable",
+          "arguments": [
+            {
+              "variance": "invariant",
+              "type": {
+                "kind": "nominal",
+                "name": "kotlin.String",
+                "nullability": "not_null"
+              }
+            }
+          ],
+          "nullability": "not_null"
+        },
+        "suspend": false,
+        "nullability": "not_null"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCollectionCallbacks.kt",
+        "start": {
+          "line": 20,
+          "column": 19
+        },
+        "end": {
+          "line": 20,
+          "column": 25
+        }
+      },
+      "role": "expression",
+      "type": {
+        "kind": "nominal",
+        "name": "kotlin.collections.List",
+        "arguments": [
+          {
+            "variance": "invariant",
+            "type": {
+              "kind": "nominal",
+              "name": "kotlin.String",
+              "nullability": "not_null"
+            }
+          }
+        ],
+        "nullability": "not_null"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCollectionCallbacks.kt",
+        "start": {
+          "line": 21,
+          "column": 9
+        },
+        "end": {
+          "line": 21,
+          "column": 20
+        }
+      },
+      "role": "expression",
+      "type": {
+        "kind": "nominal",
+        "name": "kotlin.Boolean",
+        "nullability": "not_null"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCollectionCallbacks.kt",
+        "start": {
+          "line": 21,
+          "column": 9
+        },
+        "end": {
+          "line": 21,
+          "column": 20
+        }
+      },
+      "role": "signature",
+      "type": {
+        "kind": "function",
+        "parameters": [
+          {
+            "kind": "nominal",
+            "name": "kotlin.String",
+            "nullability": "not_null"
+          }
+        ],
+        "result": {
+          "kind": "nominal",
+          "name": "kotlin.Boolean",
+          "nullability": "not_null"
+        },
+        "suspend": false,
+        "nullability": "unknown"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCollectionCallbacks.kt",
+        "start": {
+          "line": 21,
+          "column": 13
+        },
+        "end": {
+          "line": 21,
+          "column": 19
+        }
+      },
+      "role": "expression",
+      "type": {
+        "kind": "nominal",
+        "name": "kotlin.String",
+        "nullability": "not_null"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCollectionCallbacks.kt",
+        "start": {
+          "line": 21,
+          "column": 13
+        },
+        "end": {
+          "line": 21,
+          "column": 19
+        }
+      },
+      "role": "expected",
+      "type": {
+        "kind": "nominal",
+        "name": "kotlin.String",
+        "nullability": "not_null"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCollectionCallbacks.kt",
+        "start": {
+          "line": 23,
+          "column": 5
+        },
+        "end": {
+          "line": 23,
+          "column": 18
+        }
+      },
+      "role": "expression",
+      "type": {
+        "kind": "bottom",
+        "nullability": "not_null"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCollectionCallbacks.kt",
+        "start": {
+          "line": 23,
+          "column": 12
+        },
+        "end": {
+          "line": 23,
+          "column": 18
+        }
+      },
+      "role": "expression",
+      "type": {
+        "kind": "nominal",
+        "name": "kotlin.collections.List",
+        "arguments": [
+          {
+            "variance": "invariant",
+            "type": {
+              "kind": "nominal",
+              "name": "kotlin.String",
+              "nullability": "not_null"
+            }
+          }
+        ],
+        "nullability": "not_null"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCollectionCallbacks.kt",
+        "start": {
+          "line": 23,
+          "column": 12
+        },
+        "end": {
+          "line": 23,
+          "column": 18
+        }
+      },
+      "role": "expected",
+      "type": {
+        "kind": "nominal",
+        "name": "kotlin.collections.List",
+        "arguments": [
+          {
+            "variance": "invariant",
+            "type": {
+              "kind": "nominal",
+              "name": "kotlin.String",
+              "nullability": "not_null"
+            }
+          }
+        ],
+        "nullability": "not_null"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCollectionCallbacks.kt",
+        "start": {
+          "line": 25,
+          "column": 50
+        },
+        "end": {
+          "line": 31,
+          "column": 2
+        }
+      },
+      "role": "expression",
+      "type": {
+        "kind": "bottom",
+        "nullability": "not_null"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCollectionCallbacks.kt",
+        "start": {
+          "line": 26,
+          "column": 9
+        },
+        "end": {
+          "line": 26,
+          "column": 15
+        }
+      },
+      "role": "declaration",
+      "type": {
+        "kind": "nominal",
+        "name": "kotlin.collections.List",
+        "arguments": [
+          {
+            "variance": "invariant",
+            "type": {
+              "kind": "bottom",
+              "nullability": "nullable"
+            }
+          }
+        ],
+        "nullability": "not_null"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCollectionCallbacks.kt",
+        "start": {
+          "line": 26,
+          "column": 18
+        },
+        "end": {
+          "line": 29,
+          "column": 6
+        }
+      },
+      "role": "expression",
+      "type": {
+        "kind": "nominal",
+        "name": "kotlin.collections.List",
+        "arguments": [
+          {
+            "variance": "invariant",
+            "type": {
+              "kind": "bottom",
+              "nullability": "nullable"
+            }
+          }
+        ],
+        "nullability": "not_null"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCollectionCallbacks.kt",
+        "start": {
+          "line": 26,
+          "column": 18
+        },
+        "end": {
+          "line": 29,
+          "column": 6
+        }
+      },
+      "role": "type_arguments",
+      "type": {
+        "kind": "tuple",
+        "types": [
+          {
+            "kind": "bottom",
+            "nullability": "nullable"
+          }
+        ],
+        "nullability": "unknown"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCollectionCallbacks.kt",
+        "start": {
+          "line": 26,
+          "column": 18
+        },
+        "end": {
+          "line": 29,
+          "column": 6
+        }
+      },
+      "role": "signature",
+      "type": {
+        "kind": "function",
+        "parameters": [
+          {
+            "kind": "function",
+            "parameters": [],
+            "result": {
+              "kind": "nominal",
+              "name": "kotlin.Unit",
+              "nullability": "not_null"
+            },
+            "receiver": {
+              "kind": "nominal",
+              "name": "kotlin.collections.MutableList",
+              "arguments": [
+                {
+                  "variance": "invariant",
+                  "type": {
+                    "kind": "bottom",
+                    "nullability": "nullable"
+                  }
+                }
+              ],
+              "nullability": "not_null"
+            },
+            "suspend": false,
+            "nullability": "not_null"
+          }
+        ],
+        "result": {
+          "kind": "nominal",
+          "name": "kotlin.collections.List",
+          "arguments": [
+            {
+              "variance": "invariant",
+              "type": {
+                "kind": "bottom",
+                "nullability": "nullable"
+              }
+            }
+          ],
+          "nullability": "not_null"
+        },
+        "suspend": false,
+        "nullability": "unknown"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCollectionCallbacks.kt",
+        "start": {
+          "line": 26,
+          "column": 28
+        },
+        "end": {
+          "line": 29,
+          "column": 6
+        }
+      },
+      "role": "expression",
+      "type": {
+        "kind": "function",
+        "parameters": [],
+        "result": {
+          "kind": "nominal",
+          "name": "kotlin.Unit",
+          "nullability": "not_null"
+        },
+        "receiver": {
+          "kind": "nominal",
+          "name": "kotlin.collections.MutableList",
+          "arguments": [
+            {
+              "variance": "invariant",
+              "type": {
+                "kind": "bottom",
+                "nullability": "nullable"
+              }
+            }
+          ],
+          "nullability": "not_null"
+        },
+        "suspend": false,
+        "nullability": "not_null"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCollectionCallbacks.kt",
+        "start": {
+          "line": 26,
+          "column": 28
+        },
+        "end": {
+          "line": 29,
+          "column": 6
+        }
+      },
+      "role": "expected",
+      "type": {
+        "kind": "function",
+        "parameters": [],
+        "result": {
+          "kind": "nominal",
+          "name": "kotlin.Unit",
+          "nullability": "not_null"
+        },
+        "receiver": {
+          "kind": "nominal",
+          "name": "kotlin.collections.MutableList",
+          "arguments": [
+            {
+              "variance": "invariant",
+              "type": {
+                "kind": "bottom",
+                "nullability": "nullable"
+              }
+            }
+          ],
+          "nullability": "not_null"
+        },
+        "suspend": false,
+        "nullability": "not_null"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCollectionCallbacks.kt",
+        "start": {
+          "line": 27,
+          "column": 9
+        },
+        "end": {
+          "line": 27,
+          "column": 18
+        }
+      },
+      "role": "expression",
+      "type": {
+        "kind": "nominal",
+        "name": "kotlin.Boolean",
+        "nullability": "not_null"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCollectionCallbacks.kt",
+        "start": {
+          "line": 27,
+          "column": 9
+        },
+        "end": {
+          "line": 27,
+          "column": 18
+        }
+      },
+      "role": "signature",
+      "type": {
+        "kind": "function",
+        "parameters": [
+          {
+            "kind": "bottom",
+            "nullability": "nullable"
+          }
+        ],
+        "result": {
+          "kind": "nominal",
+          "name": "kotlin.Boolean",
+          "nullability": "not_null"
+        },
+        "suspend": false,
+        "nullability": "unknown"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCollectionCallbacks.kt",
+        "start": {
+          "line": 27,
+          "column": 9
+        },
+        "end": {
+          "line": 28,
+          "column": 49
+        }
+      },
+      "role": "expression",
+      "type": {
+        "kind": "nominal",
+        "name": "kotlin.Unit",
+        "nullability": "not_null"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCollectionCallbacks.kt",
+        "start": {
+          "line": 27,
+          "column": 13
+        },
+        "end": {
+          "line": 27,
+          "column": 17
+        }
+      },
+      "role": "expression",
+      "type": {
+        "kind": "bottom",
+        "nullability": "nullable"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCollectionCallbacks.kt",
+        "start": {
+          "line": 27,
+          "column": 13
+        },
+        "end": {
+          "line": 27,
+          "column": 17
+        }
+      },
+      "role": "expected",
+      "type": {
+        "kind": "bottom",
+        "nullability": "nullable"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCollectionCallbacks.kt",
+        "start": {
+          "line": 28,
+          "column": 9
+        },
+        "end": {
+          "line": 28,
+          "column": 49
+        }
+      },
+      "role": "expression",
+      "type": {
+        "kind": "nominal",
+        "name": "kotlin.Boolean",
+        "nullability": "not_null"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCollectionCallbacks.kt",
+        "start": {
+          "line": 28,
+          "column": 9
+        },
+        "end": {
+          "line": 28,
+          "column": 49
+        }
+      },
+      "role": "signature",
+      "type": {
+        "kind": "function",
+        "parameters": [
+          {
+            "kind": "nominal",
+            "name": "kotlin.collections.Collection",
+            "arguments": [
+              {
+                "variance": "invariant",
+                "type": {
+                  "kind": "bottom",
+                  "nullability": "nullable"
+                }
+              }
+            ],
+            "nullability": "not_null"
+          }
+        ],
+        "result": {
+          "kind": "nominal",
+          "name": "kotlin.Boolean",
+          "nullability": "not_null"
+        },
+        "suspend": false,
+        "nullability": "unknown"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCollectionCallbacks.kt",
+        "start": {
+          "line": 28,
+          "column": 16
+        },
+        "end": {
+          "line": 28,
+          "column": 48
+        }
+      },
+      "role": "expression",
+      "type": {
+        "kind": "nominal",
+        "name": "kotlin.collections.List",
+        "arguments": [
+          {
+            "variance": "invariant",
+            "type": {
+              "kind": "bottom",
+              "nullability": "nullable"
+            }
+          }
+        ],
+        "nullability": "not_null"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCollectionCallbacks.kt",
+        "start": {
+          "line": 28,
+          "column": 16
+        },
+        "end": {
+          "line": 28,
+          "column": 48
+        }
+      },
+      "role": "type_arguments",
+      "type": {
+        "kind": "tuple",
+        "types": [
+          {
+            "kind": "bottom",
+            "nullability": "nullable"
+          }
+        ],
+        "nullability": "unknown"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCollectionCallbacks.kt",
+        "start": {
+          "line": 28,
+          "column": 16
+        },
+        "end": {
+          "line": 28,
+          "column": 48
+        }
+      },
+      "role": "signature",
+      "type": {
+        "kind": "function",
+        "parameters": [
+          {
+            "kind": "function",
+            "parameters": [],
+            "result": {
+              "kind": "nominal",
+              "name": "kotlin.Unit",
+              "nullability": "not_null"
+            },
+            "receiver": {
+              "kind": "nominal",
+              "name": "kotlin.collections.MutableList",
+              "arguments": [
+                {
+                  "variance": "invariant",
+                  "type": {
+                    "kind": "bottom",
+                    "nullability": "nullable"
+                  }
+                }
+              ],
+              "nullability": "not_null"
+            },
+            "suspend": false,
+            "nullability": "not_null"
+          }
+        ],
+        "result": {
+          "kind": "nominal",
+          "name": "kotlin.collections.List",
+          "arguments": [
+            {
+              "variance": "invariant",
+              "type": {
+                "kind": "bottom",
+                "nullability": "nullable"
+              }
+            }
+          ],
+          "nullability": "not_null"
+        },
+        "suspend": false,
+        "nullability": "unknown"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCollectionCallbacks.kt",
+        "start": {
+          "line": 28,
+          "column": 16
+        },
+        "end": {
+          "line": 28,
+          "column": 48
+        }
+      },
+      "role": "expected",
+      "type": {
+        "kind": "nominal",
+        "name": "kotlin.collections.Collection",
+        "arguments": [
+          {
+            "variance": "invariant",
+            "type": {
+              "kind": "bottom",
+              "nullability": "nullable"
+            }
+          }
+        ],
+        "nullability": "not_null"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCollectionCallbacks.kt",
+        "start": {
+          "line": 28,
+          "column": 26
+        },
+        "end": {
+          "line": 28,
+          "column": 48
+        }
+      },
+      "role": "expression",
+      "type": {
+        "kind": "function",
+        "parameters": [],
+        "result": {
+          "kind": "nominal",
+          "name": "kotlin.Unit",
+          "nullability": "not_null"
+        },
+        "receiver": {
+          "kind": "nominal",
+          "name": "kotlin.collections.MutableList",
+          "arguments": [
+            {
+              "variance": "invariant",
+              "type": {
+                "kind": "bottom",
+                "nullability": "nullable"
+              }
+            }
+          ],
+          "nullability": "not_null"
+        },
+        "suspend": false,
+        "nullability": "not_null"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCollectionCallbacks.kt",
+        "start": {
+          "line": 28,
+          "column": 26
+        },
+        "end": {
+          "line": 28,
+          "column": 48
+        }
+      },
+      "role": "expected",
+      "type": {
+        "kind": "function",
+        "parameters": [],
+        "result": {
+          "kind": "nominal",
+          "name": "kotlin.Unit",
+          "nullability": "not_null"
+        },
+        "receiver": {
+          "kind": "nominal",
+          "name": "kotlin.collections.MutableList",
+          "arguments": [
+            {
+              "variance": "invariant",
+              "type": {
+                "kind": "bottom",
+                "nullability": "nullable"
+              }
+            }
+          ],
+          "nullability": "not_null"
+        },
+        "suspend": false,
+        "nullability": "not_null"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCollectionCallbacks.kt",
+        "start": {
+          "line": 28,
+          "column": 28
+        },
+        "end": {
+          "line": 28,
+          "column": 46
+        }
+      },
+      "role": "expression",
+      "type": {
+        "kind": "nominal",
+        "name": "kotlin.Unit",
+        "nullability": "not_null"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCollectionCallbacks.kt",
+        "start": {
+          "line": 28,
+          "column": 28
+        },
+        "end": {
+          "line": 28,
+          "column": 46
+        }
+      },
+      "role": "expression",
+      "type": {
+        "kind": "nominal",
+        "name": "kotlin.collections.List",
+        "arguments": [
+          {
+            "variance": "invariant",
+            "type": {
+              "kind": "nominal",
+              "name": "kotlin.String",
+              "nullability": "not_null"
+            }
+          }
+        ],
+        "nullability": "not_null"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCollectionCallbacks.kt",
+        "start": {
+          "line": 28,
+          "column": 28
+        },
+        "end": {
+          "line": 28,
+          "column": 46
+        }
+      },
+      "role": "type_arguments",
+      "type": {
+        "kind": "tuple",
+        "types": [
+          {
+            "kind": "bottom",
+            "nullability": "nullable"
+          },
+          {
+            "kind": "nominal",
+            "name": "kotlin.String",
+            "nullability": "not_null"
+          }
+        ],
+        "nullability": "unknown"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCollectionCallbacks.kt",
+        "start": {
+          "line": 28,
+          "column": 28
+        },
+        "end": {
+          "line": 28,
+          "column": 46
+        }
+      },
+      "role": "signature",
+      "type": {
+        "kind": "function",
+        "parameters": [
+          {
+            "kind": "function",
+            "parameters": [
+              {
+                "kind": "bottom",
+                "nullability": "nullable"
+              }
+            ],
+            "result": {
+              "kind": "nominal",
+              "name": "kotlin.collections.Iterable",
+              "arguments": [
+                {
+                  "variance": "invariant",
+                  "type": {
+                    "kind": "nominal",
+                    "name": "kotlin.String",
+                    "nullability": "not_null"
+                  }
+                }
+              ],
+              "nullability": "not_null"
+            },
+            "suspend": false,
+            "nullability": "not_null"
+          }
+        ],
+        "result": {
+          "kind": "nominal",
+          "name": "kotlin.collections.List",
+          "arguments": [
+            {
+              "variance": "invariant",
+              "type": {
+                "kind": "nominal",
+                "name": "kotlin.String",
+                "nullability": "not_null"
+              }
+            }
+          ],
+          "nullability": "not_null"
+        },
+        "receiver": {
+          "kind": "nominal",
+          "name": "kotlin.collections.Iterable",
+          "arguments": [
+            {
+              "variance": "invariant",
+              "type": {
+                "kind": "bottom",
+                "nullability": "nullable"
+              }
+            }
+          ],
+          "nullability": "not_null"
+        },
+        "suspend": false,
+        "nullability": "unknown"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCollectionCallbacks.kt",
+        "start": {
+          "line": 28,
+          "column": 36
+        },
+        "end": {
+          "line": 28,
+          "column": 46
+        }
+      },
+      "role": "expression",
+      "type": {
+        "kind": "function",
+        "parameters": [
+          {
+            "kind": "bottom",
+            "nullability": "nullable"
+          }
+        ],
+        "result": {
+          "kind": "nominal",
+          "name": "kotlin.collections.Iterable",
+          "arguments": [
+            {
+              "variance": "invariant",
+              "type": {
+                "kind": "nominal",
+                "name": "kotlin.String",
+                "nullability": "not_null"
+              }
+            }
+          ],
+          "nullability": "not_null"
+        },
+        "suspend": false,
+        "nullability": "not_null"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCollectionCallbacks.kt",
+        "start": {
+          "line": 28,
+          "column": 36
+        },
+        "end": {
+          "line": 28,
+          "column": 46
+        }
+      },
+      "role": "expected",
+      "type": {
+        "kind": "function",
+        "parameters": [
+          {
+            "kind": "bottom",
+            "nullability": "nullable"
+          }
+        ],
+        "result": {
+          "kind": "nominal",
+          "name": "kotlin.collections.Iterable",
+          "arguments": [
+            {
+              "variance": "invariant",
+              "type": {
+                "kind": "nominal",
+                "name": "kotlin.String",
+                "nullability": "not_null"
+              }
+            }
+          ],
+          "nullability": "not_null"
+        },
+        "suspend": false,
+        "nullability": "not_null"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCollectionCallbacks.kt",
+        "start": {
+          "line": 28,
+          "column": 38
+        },
+        "end": {
+          "line": 28,
+          "column": 44
+        }
+      },
+      "role": "expression",
+      "type": {
+        "kind": "nominal",
+        "name": "kotlin.collections.List",
+        "arguments": [
+          {
+            "variance": "invariant",
+            "type": {
+              "kind": "nominal",
+              "name": "kotlin.String",
+              "nullability": "not_null"
+            }
+          }
+        ],
+        "nullability": "not_null"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCollectionCallbacks.kt",
+        "start": {
+          "line": 30,
+          "column": 5
+        },
+        "end": {
+          "line": 30,
+          "column": 18
+        }
+      },
+      "role": "expression",
+      "type": {
+        "kind": "bottom",
+        "nullability": "not_null"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCollectionCallbacks.kt",
+        "start": {
+          "line": 30,
+          "column": 12
+        },
+        "end": {
+          "line": 30,
+          "column": 18
+        }
+      },
+      "role": "expression",
+      "type": {
+        "kind": "nominal",
+        "name": "kotlin.collections.List",
+        "arguments": [
+          {
+            "variance": "invariant",
+            "type": {
+              "kind": "bottom",
+              "nullability": "nullable"
+            }
+          }
+        ],
+        "nullability": "not_null"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCollectionCallbacks.kt",
+        "start": {
+          "line": 30,
+          "column": 12
+        },
+        "end": {
+          "line": 30,
+          "column": 18
+        }
+      },
+      "role": "expected",
+      "type": {
+        "kind": "nominal",
+        "name": "kotlin.collections.List",
+        "arguments": [
+          {
+            "variance": "invariant",
+            "type": {
+              "kind": "nominal",
+              "name": "kotlin.String",
+              "nullability": "nullable"
+            }
+          }
+        ],
+        "nullability": "not_null"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCollectionCallbacks.kt",
+        "start": {
+          "line": 32,
+          "column": 54
+        },
+        "end": {
+          "line": 38,
+          "column": 2
+        }
+      },
+      "role": "expression",
+      "type": {
+        "kind": "bottom",
+        "nullability": "not_null"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCollectionCallbacks.kt",
+        "start": {
+          "line": 33,
+          "column": 9
+        },
+        "end": {
+          "line": 33,
+          "column": 15
+        }
+      },
+      "role": "declaration",
+      "type": {
+        "kind": "nominal",
+        "name": "kotlin.collections.List",
+        "arguments": [
+          {
+            "variance": "invariant",
+            "type": {
+              "kind": "nominal",
+              "name": "kotlin.String",
+              "nullability": "not_null"
+            }
+          }
+        ],
+        "nullability": "not_null"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCollectionCallbacks.kt",
+        "start": {
+          "line": 33,
+          "column": 18
+        },
+        "end": {
+          "line": 36,
+          "column": 6
+        }
+      },
+      "role": "expression",
+      "type": {
+        "kind": "nominal",
+        "name": "kotlin.collections.List",
+        "arguments": [
+          {
+            "variance": "invariant",
+            "type": {
+              "kind": "nominal",
+              "name": "kotlin.String",
+              "nullability": "not_null"
+            }
+          }
+        ],
+        "nullability": "not_null"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCollectionCallbacks.kt",
+        "start": {
+          "line": 33,
+          "column": 18
+        },
+        "end": {
+          "line": 36,
+          "column": 6
+        }
+      },
+      "role": "type_arguments",
+      "type": {
+        "kind": "tuple",
+        "types": [
+          {
+            "kind": "nominal",
+            "name": "kotlin.String",
+            "nullability": "not_null"
+          }
+        ],
+        "nullability": "unknown"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCollectionCallbacks.kt",
+        "start": {
+          "line": 33,
+          "column": 18
+        },
+        "end": {
+          "line": 36,
+          "column": 6
+        }
+      },
+      "role": "signature",
+      "type": {
+        "kind": "function",
+        "parameters": [
+          {
+            "kind": "function",
+            "parameters": [],
+            "result": {
+              "kind": "nominal",
+              "name": "kotlin.Unit",
+              "nullability": "not_null"
+            },
+            "receiver": {
+              "kind": "nominal",
+              "name": "kotlin.collections.MutableList",
+              "arguments": [
+                {
+                  "variance": "invariant",
+                  "type": {
+                    "kind": "nominal",
+                    "name": "kotlin.String",
+                    "nullability": "not_null"
+                  }
+                }
+              ],
+              "nullability": "not_null"
+            },
+            "suspend": false,
+            "nullability": "not_null"
+          }
+        ],
+        "result": {
+          "kind": "nominal",
+          "name": "kotlin.collections.List",
+          "arguments": [
+            {
+              "variance": "invariant",
+              "type": {
+                "kind": "nominal",
+                "name": "kotlin.String",
+                "nullability": "not_null"
+              }
+            }
+          ],
+          "nullability": "not_null"
+        },
+        "suspend": false,
+        "nullability": "unknown"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCollectionCallbacks.kt",
+        "start": {
+          "line": 33,
+          "column": 28
+        },
+        "end": {
+          "line": 36,
+          "column": 6
+        }
+      },
+      "role": "expression",
+      "type": {
+        "kind": "function",
+        "parameters": [],
+        "result": {
+          "kind": "nominal",
+          "name": "kotlin.Unit",
+          "nullability": "not_null"
+        },
+        "receiver": {
+          "kind": "nominal",
+          "name": "kotlin.collections.MutableList",
+          "arguments": [
+            {
+              "variance": "invariant",
+              "type": {
+                "kind": "nominal",
+                "name": "kotlin.String",
+                "nullability": "not_null"
+              }
+            }
+          ],
+          "nullability": "not_null"
+        },
+        "suspend": false,
+        "nullability": "not_null"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCollectionCallbacks.kt",
+        "start": {
+          "line": 33,
+          "column": 28
+        },
+        "end": {
+          "line": 36,
+          "column": 6
+        }
+      },
+      "role": "expected",
+      "type": {
+        "kind": "function",
+        "parameters": [],
+        "result": {
+          "kind": "nominal",
+          "name": "kotlin.Unit",
+          "nullability": "not_null"
+        },
+        "receiver": {
+          "kind": "nominal",
+          "name": "kotlin.collections.MutableList",
+          "arguments": [
+            {
+              "variance": "invariant",
+              "type": {
+                "kind": "nominal",
+                "name": "kotlin.String",
+                "nullability": "not_null"
+              }
+            }
+          ],
+          "nullability": "not_null"
+        },
+        "suspend": false,
+        "nullability": "not_null"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCollectionCallbacks.kt",
+        "start": {
+          "line": 34,
+          "column": 9
+        },
+        "end": {
+          "line": 34,
+          "column": 31
+        }
+      },
+      "role": "expression",
+      "type": {
+        "kind": "nominal",
+        "name": "kotlin.collections.List",
+        "arguments": [
+          {
+            "variance": "invariant",
+            "type": {
+              "kind": "nominal",
+              "name": "kotlin.String",
+              "nullability": "not_null"
+            }
+          }
+        ],
+        "nullability": "not_null"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCollectionCallbacks.kt",
+        "start": {
+          "line": 34,
+          "column": 9
+        },
+        "end": {
+          "line": 34,
+          "column": 31
+        }
+      },
+      "role": "type_arguments",
+      "type": {
+        "kind": "tuple",
+        "types": [
+          {
+            "kind": "nominal",
+            "name": "kotlin.String",
+            "nullability": "not_null"
+          },
+          {
+            "kind": "nominal",
+            "name": "kotlin.String",
+            "nullability": "not_null"
+          }
+        ],
+        "nullability": "unknown"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCollectionCallbacks.kt",
+        "start": {
+          "line": 34,
+          "column": 9
+        },
+        "end": {
+          "line": 34,
+          "column": 31
+        }
+      },
+      "role": "signature",
+      "type": {
+        "kind": "function",
+        "parameters": [
+          {
+            "kind": "function",
+            "parameters": [
+              {
+                "kind": "nominal",
+                "name": "kotlin.String",
+                "nullability": "not_null"
+              }
+            ],
+            "result": {
+              "kind": "nominal",
+              "name": "kotlin.collections.Iterable",
+              "arguments": [
+                {
+                  "variance": "invariant",
+                  "type": {
+                    "kind": "nominal",
+                    "name": "kotlin.String",
+                    "nullability": "not_null"
+                  }
+                }
+              ],
+              "nullability": "not_null"
+            },
+            "suspend": false,
+            "nullability": "not_null"
+          }
+        ],
+        "result": {
+          "kind": "nominal",
+          "name": "kotlin.collections.List",
+          "arguments": [
+            {
+              "variance": "invariant",
+              "type": {
+                "kind": "nominal",
+                "name": "kotlin.String",
+                "nullability": "not_null"
+              }
+            }
+          ],
+          "nullability": "not_null"
+        },
+        "receiver": {
+          "kind": "nominal",
+          "name": "kotlin.collections.Iterable",
+          "arguments": [
+            {
+              "variance": "invariant",
+              "type": {
+                "kind": "nominal",
+                "name": "kotlin.String",
+                "nullability": "not_null"
+              }
+            }
+          ],
+          "nullability": "not_null"
+        },
+        "suspend": false,
+        "nullability": "unknown"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCollectionCallbacks.kt",
+        "start": {
+          "line": 34,
+          "column": 9
+        },
+        "end": {
+          "line": 35,
+          "column": 20
+        }
+      },
+      "role": "expression",
+      "type": {
+        "kind": "nominal",
+        "name": "kotlin.Unit",
+        "nullability": "not_null"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCollectionCallbacks.kt",
+        "start": {
+          "line": 34,
+          "column": 17
+        },
+        "end": {
+          "line": 34,
+          "column": 31
+        }
+      },
+      "role": "expression",
+      "type": {
+        "kind": "function",
+        "parameters": [
+          {
+            "kind": "nominal",
+            "name": "kotlin.String",
+            "nullability": "not_null"
+          }
+        ],
+        "result": {
+          "kind": "nominal",
+          "name": "kotlin.collections.Iterable",
+          "arguments": [
+            {
+              "variance": "invariant",
+              "type": {
+                "kind": "nominal",
+                "name": "kotlin.String",
+                "nullability": "not_null"
+              }
+            }
+          ],
+          "nullability": "not_null"
+        },
+        "suspend": false,
+        "nullability": "not_null"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCollectionCallbacks.kt",
+        "start": {
+          "line": 34,
+          "column": 17
+        },
+        "end": {
+          "line": 34,
+          "column": 31
+        }
+      },
+      "role": "expected",
+      "type": {
+        "kind": "function",
+        "parameters": [
+          {
+            "kind": "nominal",
+            "name": "kotlin.String",
+            "nullability": "not_null"
+          }
+        ],
+        "result": {
+          "kind": "nominal",
+          "name": "kotlin.collections.Iterable",
+          "arguments": [
+            {
+              "variance": "invariant",
+              "type": {
+                "kind": "nominal",
+                "name": "kotlin.String",
+                "nullability": "not_null"
+              }
+            }
+          ],
+          "nullability": "not_null"
+        },
+        "suspend": false,
+        "nullability": "not_null"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCollectionCallbacks.kt",
+        "start": {
+          "line": 34,
+          "column": 19
+        },
+        "end": {
+          "line": 34,
+          "column": 29
+        }
+      },
+      "role": "expression",
+      "type": {
+        "kind": "nominal",
+        "name": "kotlin.collections.List",
+        "arguments": [
+          {
+            "variance": "invariant",
+            "type": {
+              "kind": "nominal",
+              "name": "kotlin.String",
+              "nullability": "not_null"
+            }
+          }
+        ],
+        "nullability": "not_null"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCollectionCallbacks.kt",
+        "start": {
+          "line": 34,
+          "column": 19
+        },
+        "end": {
+          "line": 34,
+          "column": 29
+        }
+      },
+      "role": "type_arguments",
+      "type": {
+        "kind": "tuple",
+        "types": [
+          {
+            "kind": "nominal",
+            "name": "kotlin.String",
+            "nullability": "not_null"
+          }
+        ],
+        "nullability": "unknown"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCollectionCallbacks.kt",
+        "start": {
+          "line": 34,
+          "column": 19
+        },
+        "end": {
+          "line": 34,
+          "column": 29
+        }
+      },
+      "role": "signature",
+      "type": {
+        "kind": "function",
+        "parameters": [
+          {
+            "kind": "nominal",
+            "name": "kotlin.String",
+            "nullability": "not_null"
+          }
+        ],
+        "result": {
+          "kind": "nominal",
+          "name": "kotlin.collections.List",
+          "arguments": [
+            {
+              "variance": "invariant",
+              "type": {
+                "kind": "nominal",
+                "name": "kotlin.String",
+                "nullability": "not_null"
+              }
+            }
+          ],
+          "nullability": "not_null"
+        },
+        "suspend": false,
+        "nullability": "unknown"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCollectionCallbacks.kt",
+        "start": {
+          "line": 34,
+          "column": 26
+        },
+        "end": {
+          "line": 34,
+          "column": 28
+        }
+      },
+      "role": "expression",
+      "type": {
+        "kind": "nominal",
+        "name": "kotlin.String",
+        "nullability": "not_null"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCollectionCallbacks.kt",
+        "start": {
+          "line": 34,
+          "column": 26
+        },
+        "end": {
+          "line": 34,
+          "column": 28
+        }
+      },
+      "role": "expected",
+      "type": {
+        "kind": "nominal",
+        "name": "kotlin.String",
+        "nullability": "not_null"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCollectionCallbacks.kt",
+        "start": {
+          "line": 35,
+          "column": 9
+        },
+        "end": {
+          "line": 35,
+          "column": 20
+        }
+      },
+      "role": "expression",
+      "type": {
+        "kind": "nominal",
+        "name": "kotlin.Boolean",
+        "nullability": "not_null"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCollectionCallbacks.kt",
+        "start": {
+          "line": 35,
+          "column": 9
+        },
+        "end": {
+          "line": 35,
+          "column": 20
+        }
+      },
+      "role": "signature",
+      "type": {
+        "kind": "function",
+        "parameters": [
+          {
+            "kind": "nominal",
+            "name": "kotlin.String",
+            "nullability": "not_null"
+          }
+        ],
+        "result": {
+          "kind": "nominal",
+          "name": "kotlin.Boolean",
+          "nullability": "not_null"
+        },
+        "suspend": false,
+        "nullability": "unknown"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCollectionCallbacks.kt",
+        "start": {
+          "line": 35,
+          "column": 13
+        },
+        "end": {
+          "line": 35,
+          "column": 19
+        }
+      },
+      "role": "expression",
+      "type": {
+        "kind": "nominal",
+        "name": "kotlin.String",
+        "nullability": "not_null"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCollectionCallbacks.kt",
+        "start": {
+          "line": 35,
+          "column": 13
+        },
+        "end": {
+          "line": 35,
+          "column": 19
+        }
+      },
+      "role": "expected",
+      "type": {
+        "kind": "nominal",
+        "name": "kotlin.String",
+        "nullability": "not_null"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCollectionCallbacks.kt",
+        "start": {
+          "line": 37,
+          "column": 5
+        },
+        "end": {
+          "line": 37,
+          "column": 18
+        }
+      },
+      "role": "expression",
+      "type": {
+        "kind": "bottom",
+        "nullability": "not_null"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCollectionCallbacks.kt",
+        "start": {
+          "line": 37,
+          "column": 12
+        },
+        "end": {
+          "line": 37,
+          "column": 18
+        }
+      },
+      "role": "expression",
+      "type": {
+        "kind": "nominal",
+        "name": "kotlin.collections.List",
+        "arguments": [
+          {
+            "variance": "invariant",
+            "type": {
+              "kind": "nominal",
+              "name": "kotlin.String",
+              "nullability": "not_null"
+            }
+          }
+        ],
+        "nullability": "not_null"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCollectionCallbacks.kt",
+        "start": {
+          "line": 37,
+          "column": 12
+        },
+        "end": {
+          "line": 37,
+          "column": 18
+        }
+      },
+      "role": "expected",
+      "type": {
+        "kind": "nominal",
+        "name": "kotlin.collections.List",
+        "arguments": [
+          {
+            "variance": "invariant",
+            "type": {
+              "kind": "nominal",
+              "name": "kotlin.String",
+              "nullability": "not_null"
+            }
+          }
+        ],
+        "nullability": "not_null"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCollectionCallbacks.kt",
+        "start": {
+          "line": 39,
+          "column": 30
+        },
+        "end": {
+          "line": 39,
+          "column": 34
+        }
+      },
+      "role": "declaration",
+      "type": {
+        "kind": "nominal",
+        "name": "kotlin.Unit",
+        "nullability": "not_null"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCollectionCallbacks.kt",
+        "start": {
+          "line": 40,
+          "column": 49
+        },
+        "end": {
+          "line": 40,
+          "column": 55
+        }
+      },
+      "role": "expression",
+      "type": {
+        "kind": "bottom",
+        "nullability": "not_null"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCollectionCallbacks.kt",
+        "start": {
+          "line": 40,
+          "column": 49
+        },
+        "end": {
+          "line": 40,
+          "column": 55
+        }
+      },
+      "role": "signature",
+      "type": {
+        "kind": "function",
+        "parameters": [],
+        "result": {
+          "kind": "bottom",
+          "nullability": "not_null"
+        },
+        "suspend": false,
+        "nullability": "unknown"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCollectionCallbacks.kt",
+        "start": {
+          "line": 40,
+          "column": 49
+        },
+        "end": {
+          "line": 40,
+          "column": 55
+        }
+      },
+      "role": "expected",
+      "type": {
+        "kind": "type_parameter",
+        "name": "T",
+        "nullability": "unknown"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCollectionCallbacks.kt",
+        "start": {
+          "line": 41,
+          "column": 19
+        },
+        "end": {
+          "line": 41,
+          "column": 29
+        }
+      },
+      "role": "declaration",
+      "type": {
+        "kind": "nominal",
+        "name": "kotlin.Unit",
+        "nullability": "not_null"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCollectionCallbacks.kt",
+        "start": {
+          "line": 41,
+          "column": 40
+        },
+        "end": {
+          "line": 41,
+          "column": 42
+        }
+      },
+      "role": "expression",
+      "type": {
+        "kind": "nominal",
+        "name": "kotlin.Unit",
+        "nullability": "not_null"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCollectionCallbacks.kt",
+        "start": {
+          "line": 42,
+          "column": 5
+        },
+        "end": {
+          "line": 42,
+          "column": 12
+        }
+      },
+      "role": "declaration",
+      "type": {
+        "kind": "nominal",
+        "name": "kotlin.Unit",
+        "nullability": "not_null"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCollectionCallbacks.kt",
+        "start": {
+          "line": 42,
+          "column": 52
+        },
+        "end": {
+          "line": 42,
+          "column": 54
+        }
+      },
+      "role": "expression",
+      "type": {
+        "kind": "nominal",
+        "name": "kotlin.Unit",
+        "nullability": "not_null"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCollectionCallbacks.kt",
+        "start": {
+          "line": 43,
+          "column": 33
+        },
+        "end": {
+          "line": 43,
+          "column": 90
+        }
+      },
+      "role": "expression",
+      "type": {
+        "kind": "nominal",
+        "name": "kotlin.String",
+        "nullability": "not_null"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCollectionCallbacks.kt",
+        "start": {
+          "line": 43,
+          "column": 33
+        },
+        "end": {
+          "line": 43,
+          "column": 90
+        }
+      },
+      "role": "type_arguments",
+      "type": {
+        "kind": "tuple",
+        "types": [
+          {
+            "kind": "nominal",
+            "name": "kotlin.String",
+            "nullability": "not_null"
+          }
+        ],
+        "nullability": "unknown"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCollectionCallbacks.kt",
+        "start": {
+          "line": 43,
+          "column": 33
+        },
+        "end": {
+          "line": 43,
+          "column": 90
+        }
+      },
+      "role": "signature",
+      "type": {
+        "kind": "function",
+        "parameters": [
+          {
+            "kind": "function",
+            "parameters": [
+              {
+                "kind": "nominal",
+                "name": "Action",
+                "arguments": [
+                  {
+                    "variance": "invariant",
+                    "type": {
+                      "kind": "nominal",
+                      "name": "kotlin.String",
+                      "nullability": "not_null"
+                    }
+                  }
+                ],
+                "nullability": "not_null"
+              }
+            ],
+            "result": {
+              "kind": "nominal",
+              "name": "kotlin.Unit",
+              "nullability": "not_null"
+            },
+            "suspend": false,
+            "nullability": "not_null"
+          }
+        ],
+        "result": {
+          "kind": "nominal",
+          "name": "kotlin.String",
+          "nullability": "not_null"
+        },
+        "suspend": false,
+        "nullability": "unknown"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCollectionCallbacks.kt",
+        "start": {
+          "line": 43,
+          "column": 33
+        },
+        "end": {
+          "line": 43,
+          "column": 97
+        }
+      },
+      "role": "expression",
+      "type": {
+        "kind": "nominal",
+        "name": "kotlin.Int",
+        "nullability": "not_null"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCollectionCallbacks.kt",
+        "start": {
+          "line": 43,
+          "column": 33
+        },
+        "end": {
+          "line": 43,
+          "column": 97
+        }
+      },
+      "role": "expected",
+      "type": {
+        "kind": "nominal",
+        "name": "kotlin.Int",
+        "nullability": "not_null"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCollectionCallbacks.kt",
+        "start": {
+          "line": 43,
+          "column": 40
+        },
+        "end": {
+          "line": 43,
+          "column": 90
+        }
+      },
+      "role": "expression",
+      "type": {
+        "kind": "function",
+        "parameters": [
+          {
+            "kind": "nominal",
+            "name": "Action",
+            "arguments": [
+              {
+                "variance": "invariant",
+                "type": {
+                  "kind": "nominal",
+                  "name": "kotlin.String",
+                  "nullability": "not_null"
+                }
+              }
+            ],
+            "nullability": "not_null"
+          }
+        ],
+        "result": {
+          "kind": "nominal",
+          "name": "kotlin.Unit",
+          "nullability": "not_null"
+        },
+        "suspend": false,
+        "nullability": "not_null"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCollectionCallbacks.kt",
+        "start": {
+          "line": 43,
+          "column": 40
+        },
+        "end": {
+          "line": 43,
+          "column": 90
+        }
+      },
+      "role": "expected",
+      "type": {
+        "kind": "function",
+        "parameters": [
+          {
+            "kind": "nominal",
+            "name": "Action",
+            "arguments": [
+              {
+                "variance": "invariant",
+                "type": {
+                  "kind": "nominal",
+                  "name": "kotlin.String",
+                  "nullability": "not_null"
+                }
+              }
+            ],
+            "nullability": "not_null"
+          }
+        ],
+        "result": {
+          "kind": "nominal",
+          "name": "kotlin.Unit",
+          "nullability": "not_null"
+        },
+        "suspend": false,
+        "nullability": "not_null"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCollectionCallbacks.kt",
+        "start": {
+          "line": 43,
+          "column": 42
+        },
+        "end": {
+          "line": 43,
+          "column": 43
+        }
+      },
+      "role": "declaration",
+      "type": {
+        "kind": "nominal",
+        "name": "Action",
+        "arguments": [
+          {
+            "variance": "invariant",
+            "type": {
+              "kind": "nominal",
+              "name": "kotlin.String",
+              "nullability": "not_null"
+            }
+          }
+        ],
+        "nullability": "not_null"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCollectionCallbacks.kt",
+        "start": {
+          "line": 43,
+          "column": 47
+        },
+        "end": {
+          "line": 43,
+          "column": 88
+        }
+      },
+      "role": "expression",
+      "type": {
+        "kind": "nominal",
+        "name": "kotlin.Unit",
+        "nullability": "not_null"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCollectionCallbacks.kt",
+        "start": {
+          "line": 43,
+          "column": 47
+        },
+        "end": {
+          "line": 43,
+          "column": 88
+        }
+      },
+      "role": "signature",
+      "type": {
+        "kind": "function",
+        "parameters": [
+          {
+            "kind": "function",
+            "parameters": [],
+            "result": {
+              "kind": "nominal",
+              "name": "kotlin.Unit",
+              "nullability": "not_null"
+            },
+            "suspend": false,
+            "nullability": "not_null"
+          },
+          {
+            "kind": "function",
+            "parameters": [],
+            "result": {
+              "kind": "nominal",
+              "name": "kotlin.Unit",
+              "nullability": "not_null"
+            },
+            "suspend": false,
+            "nullability": "not_null"
+          }
+        ],
+        "result": {
+          "kind": "nominal",
+          "name": "kotlin.Unit",
+          "nullability": "not_null"
+        },
+        "suspend": false,
+        "nullability": "unknown"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCollectionCallbacks.kt",
+        "start": {
+          "line": 43,
+          "column": 55
+        },
+        "end": {
+          "line": 43,
+          "column": 56
+        }
+      },
+      "role": "expression",
+      "type": {
+        "kind": "nominal",
+        "name": "Action",
+        "arguments": [
+          {
+            "variance": "invariant",
+            "type": {
+              "kind": "nominal",
+              "name": "kotlin.String",
+              "nullability": "not_null"
+            }
+          }
+        ],
+        "nullability": "not_null"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCollectionCallbacks.kt",
+        "start": {
+          "line": 43,
+          "column": 55
+        },
+        "end": {
+          "line": 43,
+          "column": 62
+        }
+      },
+      "role": "expression",
+      "type": {
+        "kind": "nominal",
+        "name": "kotlin.reflect.KFunction0",
+        "arguments": [
+          {
+            "variance": "invariant",
+            "type": {
+              "kind": "nominal",
+              "name": "kotlin.Unit",
+              "nullability": "not_null"
+            }
+          }
+        ],
+        "nullability": "not_null"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCollectionCallbacks.kt",
+        "start": {
+          "line": 43,
+          "column": 55
+        },
+        "end": {
+          "line": 43,
+          "column": 62
+        }
+      },
+      "role": "expected",
+      "type": {
+        "kind": "function",
+        "parameters": [],
+        "result": {
+          "kind": "nominal",
+          "name": "kotlin.Unit",
+          "nullability": "not_null"
+        },
+        "suspend": false,
+        "nullability": "not_null"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCollectionCallbacks.kt",
+        "start": {
+          "line": 43,
+          "column": 64
+        },
+        "end": {
+          "line": 43,
+          "column": 88
+        }
+      },
+      "role": "expression",
+      "type": {
+        "kind": "function",
+        "parameters": [],
+        "result": {
+          "kind": "nominal",
+          "name": "kotlin.Unit",
+          "nullability": "not_null"
+        },
+        "suspend": false,
+        "nullability": "not_null"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCollectionCallbacks.kt",
+        "start": {
+          "line": 43,
+          "column": 64
+        },
+        "end": {
+          "line": 43,
+          "column": 88
+        }
+      },
+      "role": "expected",
+      "type": {
+        "kind": "function",
+        "parameters": [],
+        "result": {
+          "kind": "nominal",
+          "name": "kotlin.Unit",
+          "nullability": "not_null"
+        },
+        "suspend": false,
+        "nullability": "not_null"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCollectionCallbacks.kt",
+        "start": {
+          "line": 43,
+          "column": 66
+        },
+        "end": {
+          "line": 43,
+          "column": 67
+        }
+      },
+      "role": "expression",
+      "type": {
+        "kind": "nominal",
+        "name": "Action",
+        "arguments": [
+          {
+            "variance": "invariant",
+            "type": {
+              "kind": "nominal",
+              "name": "kotlin.String",
+              "nullability": "not_null"
+            }
+          }
+        ],
+        "nullability": "not_null"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCollectionCallbacks.kt",
+        "start": {
+          "line": 43,
+          "column": 66
+        },
+        "end": {
+          "line": 43,
+          "column": 86
+        }
+      },
+      "role": "expression",
+      "type": {
+        "kind": "nominal",
+        "name": "kotlin.Unit",
+        "nullability": "not_null"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCollectionCallbacks.kt",
+        "start": {
+          "line": 43,
+          "column": 66
+        },
+        "end": {
+          "line": 43,
+          "column": 86
+        }
+      },
+      "role": "type_arguments",
+      "type": {
+        "kind": "tuple",
+        "types": [
+          {
+            "kind": "nominal",
+            "name": "kotlin.String",
+            "nullability": "not_null"
+          }
+        ],
+        "nullability": "unknown"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCollectionCallbacks.kt",
+        "start": {
+          "line": 43,
+          "column": 66
+        },
+        "end": {
+          "line": 43,
+          "column": 86
+        }
+      },
+      "role": "signature",
+      "type": {
+        "kind": "function",
+        "parameters": [
+          {
+            "kind": "nominal",
+            "name": "kotlin.String",
+            "nullability": "not_null"
+          }
+        ],
+        "result": {
+          "kind": "nominal",
+          "name": "kotlin.Unit",
+          "nullability": "not_null"
+        },
+        "receiver": {
+          "kind": "nominal",
+          "name": "Action",
+          "arguments": [
+            {
+              "variance": "invariant",
+              "type": {
+                "kind": "nominal",
+                "name": "kotlin.String",
+                "nullability": "not_null"
+              }
+            }
+          ],
+          "nullability": "not_null"
+        },
+        "suspend": false,
+        "nullability": "unknown"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCollectionCallbacks.kt",
+        "start": {
+          "line": 43,
+          "column": 79
+        },
+        "end": {
+          "line": 43,
+          "column": 85
+        }
+      },
+      "role": "expression",
+      "type": {
+        "kind": "nominal",
+        "name": "kotlin.String",
+        "nullability": "not_null"
+      }
+    },
+    {
+      "range": {
+        "file": "PclaNestedCollectionCallbacks.kt",
+        "start": {
+          "line": 43,
+          "column": 79
+        },
+        "end": {
+          "line": 43,
+          "column": 85
+        }
+      },
+      "role": "expected",
+      "type": {
+        "kind": "nominal",
+        "name": "kotlin.String",
+        "nullability": "not_null"
+      }
+    }
+  ],
+  "known_differences": [
+    {
+      "difference": {
+        "range": {
+          "file": "PclaNestedCollectionCallbacks.kt",
+          "start": {
+            "line": 20,
+            "column": 17
+          },
+          "end": {
+            "line": 20,
+            "column": 27
+          }
+        },
+        "role": "expression",
+        "compiler": [
+          {
+            "kind": "function",
+            "parameters": [
+              {
+                "kind": "nominal",
+                "name": "kotlin.String",
+                "nullability": "not_null"
+              }
+            ],
+            "result": {
+              "kind": "nominal",
+              "name": "kotlin.collections.Iterable",
+              "arguments": [
+                {
+                  "variance": "invariant",
+                  "type": {
+                    "kind": "nominal",
+                    "name": "kotlin.String",
+                    "nullability": "not_null"
+                  }
+                }
+              ],
+              "nullability": "not_null"
+            },
+            "suspend": false,
+            "nullability": "not_null"
+          }
+        ],
+        "vlie": [
+          {
+            "kind": "function",
+            "parameters": [
+              {
+                "kind": "nominal",
+                "name": "kotlin.String",
+                "nullability": "not_null"
+              }
+            ],
+            "result": {
+              "kind": "nominal",
+              "name": "kotlin.collections.List",
+              "arguments": [
+                {
+                  "variance": "invariant",
+                  "type": {
+                    "kind": "nominal",
+                    "name": "kotlin.String",
+                    "nullability": "not_null"
+                  }
+                }
+              ],
+              "nullability": "not_null"
+            },
+            "suspend": false,
+            "nullability": "not_null"
+          }
+        ]
+      },
+      "reason": "The selected flatMap callback target returns Iterable<String>; Vlie publishes the narrower inferred lambda-body result List<String> as the callback expression type.",
+      "issue": 3763
+    },
+    {
+      "difference": {
+        "range": {
+          "file": "PclaNestedCollectionCallbacks.kt",
+          "start": {
+            "line": 28,
+            "column": 36
+          },
+          "end": {
+            "line": 28,
+            "column": 46
+          }
+        },
+        "role": "expression",
+        "compiler": [
+          {
+            "kind": "function",
+            "parameters": [
+              {
+                "kind": "bottom",
+                "nullability": "nullable"
+              }
+            ],
+            "result": {
+              "kind": "nominal",
+              "name": "kotlin.collections.Iterable",
+              "arguments": [
+                {
+                  "variance": "invariant",
+                  "type": {
+                    "kind": "nominal",
+                    "name": "kotlin.String",
+                    "nullability": "not_null"
+                  }
+                }
+              ],
+              "nullability": "not_null"
+            },
+            "suspend": false,
+            "nullability": "not_null"
+          }
+        ],
+        "vlie": [
+          {
+            "kind": "function",
+            "parameters": [
+              {
+                "kind": "bottom",
+                "nullability": "nullable"
+              }
+            ],
+            "result": {
+              "kind": "nominal",
+              "name": "kotlin.collections.List",
+              "arguments": [
+                {
+                  "variance": "invariant",
+                  "type": {
+                    "kind": "nominal",
+                    "name": "kotlin.String",
+                    "nullability": "not_null"
+                  }
+                }
+              ],
+              "nullability": "not_null"
+            },
+            "suspend": false,
+            "nullability": "not_null"
+          }
+        ]
+      },
+      "reason": "The selected flatMap callback target returns Iterable<String>; Vlie publishes the narrower inferred lambda-body result List<String> as the callback expression type.",
+      "issue": 3763
+    },
+    {
+      "difference": {
+        "range": {
+          "file": "PclaNestedCollectionCallbacks.kt",
+          "start": {
+            "line": 34,
+            "column": 17
+          },
+          "end": {
+            "line": 34,
+            "column": 31
+          }
+        },
+        "role": "expression",
+        "compiler": [
+          {
+            "kind": "function",
+            "parameters": [
+              {
+                "kind": "nominal",
+                "name": "kotlin.String",
+                "nullability": "not_null"
+              }
+            ],
+            "result": {
+              "kind": "nominal",
+              "name": "kotlin.collections.Iterable",
+              "arguments": [
+                {
+                  "variance": "invariant",
+                  "type": {
+                    "kind": "nominal",
+                    "name": "kotlin.String",
+                    "nullability": "not_null"
+                  }
+                }
+              ],
+              "nullability": "not_null"
+            },
+            "suspend": false,
+            "nullability": "not_null"
+          }
+        ],
+        "vlie": [
+          {
+            "kind": "function",
+            "parameters": [
+              {
+                "kind": "nominal",
+                "name": "kotlin.String",
+                "nullability": "not_null"
+              }
+            ],
+            "result": {
+              "kind": "nominal",
+              "name": "kotlin.collections.List",
+              "arguments": [
+                {
+                  "variance": "invariant",
+                  "type": {
+                    "kind": "nominal",
+                    "name": "kotlin.String",
+                    "nullability": "not_null"
+                  }
+                }
+              ],
+              "nullability": "not_null"
+            },
+            "suspend": false,
+            "nullability": "not_null"
+          }
+        ]
+      },
+      "reason": "The selected flatMap callback target returns Iterable<String>; Vlie publishes the narrower inferred lambda-body result List<String> as the callback expression type.",
+      "issue": 3763
+    }
+  ]
+}

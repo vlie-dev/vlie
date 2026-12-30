@@ -280,6 +280,12 @@ extension called on an incompatible receiver type (`K06011`) (REQ-8498).
   receiver's instance members. For example, `timer`, `fixedRateTimer`
   and `timerTask` callbacks resolve `TimerTask.cancel()` even inside
   another class (`SPC-0550`, `SPC-0560`, REQ-9716).
+- A callback parameter or receiver whose known type is `Any` has the
+  member scope of `Any`. Missing properties report `K06004` on explicit
+  parameters, implicit parameters and written lambda receivers. Smart
+  casts within the callback still give the receiver their narrowed type.
+  A top type supplied as recovery for an unknown expression does not
+  establish that its member is absent. (REQ-5854)
 - API-version availability: Kotlin callable declarations (library and
   source functions, properties, property getters and setters,
   constructors, source enum entries, and typealiases in constructor-call
@@ -1222,12 +1228,17 @@ recovery path, or language gate that the fixture checks (`REQ-3435`).
 | `K06004` | `nested-sam-resolver-result`                                 | `near-miss` | The member type names a nested functional interface and its selected method exposes the nested result class.                                              |
 | `K06004` | `pcla-related-variables-resolve-member`                      | `near-miss` | Related builder type parameters give the receiver a member-bearing type.                                                                                  |
 | `K06004` | `pcla-related-variables-wrong-member`                        | `fires`     | Related builder type parameters resolve the receiver to a type that has no written member.                                                                |
-| `K06004` | `pcla-constructor-inferred-receiver` | `fires` | A constructor argument fixes the receiver to a type that lacks the written member. |
-| `K06004` | `pcla-constructor-resolves-receiver` | `near-miss` | A constructor argument gives the receiver a member-bearing type. |
-| `K06004` | `pcla-body-receiver-fixation` | `near-miss` | Assignment, preceding callback results and operator selection allow subsequent member lookup on the fixed type. |
-| `K06004` | `pcla-unfixed-missing-member` | `fires` | A member missing from an unfixed receiver reports at the selector. |
-| `K06004` | `pcla-value-parameter-inferred-receiver` | `fires` | A callback value parameter gives a receiver that lacks the written member. |
-| `K06004` | `pcla-value-parameter-resolves-receiver` | `near-miss` | A callback value parameter gives the receiver a member-bearing type. |
+| `K06004` | `pcla-constructor-inferred-receiver`                         | `fires`     | A constructor argument fixes the receiver to a type that lacks the written member.                                                                        |
+| `K06004` | `pcla-constructor-resolves-receiver`                         | `near-miss` | A constructor argument gives the receiver a member-bearing type.                                                                                          |
+| `K06004` | `pcla-body-receiver-fixation`                                | `near-miss` | Assignment, preceding callback results and operator selection allow subsequent member lookup on the fixed type.                                           |
+| `K06004` | `pcla-delegate-fixed-member`                                 | fires       | A resolved delegate convention fixes the builder type, which lacks the later member.                                                                      |
+| `K06004` | `pcla-variant-receiver-fixed-member`                         | fires       | A variant extension receiver supplies a bound that fixes the builder result, which lacks the written member.                                              |
+| `K06004` | `pcla-nested-callback-input`                                 | near-miss   | Ground callback inputs and receivers before resolving their members, including SAM callbacks.                                                             |
+| `K06004` | `pcla-nested-callback-input-before-late-bounds`              | fires       | A callback's input type lacks the property before a later bound narrows the enclosing variable.                                                           |
+| `K06004` | `known-callback-top-member`                                  | fires       | A known Any callback parameter or receiver lacks the selected property.                                                                                   |
+| `K06004` | `pcla-unfixed-missing-member`                                | `fires`     | A member missing from an unfixed receiver reports at the selector.                                                                                        |
+| `K06004` | `pcla-value-parameter-inferred-receiver`                     | `fires`     | A callback value parameter gives a receiver that lacks the written member.                                                                                |
+| `K06004` | `pcla-value-parameter-resolves-receiver`                     | `near-miss` | A callback value parameter gives the receiver a member-bearing type.                                                                                      |
 | `K06006` | `classifier-in-parentheses-is-a-qualifier`                   | `near-miss` | The classifier in parentheses is a qualifier access uses a valid classifier qualifier.                                                                    |
 | `K06006` | `nested-class-constructor-calls`                             | `recovery`  | Nested class constructor calls preserves analysis of the other sites.                                                                                     |
 | `K06006` | `nested-class-static-chain`                                  | `near-miss` | The nested class static chain access uses a valid classifier qualifier.                                                                                   |

@@ -1,7 +1,7 @@
 ## Source
 //! tests: K10003 pcla-delegate-conventions
 //! expect: none
-//! verdict: kotlinc 2.5.0 accept h=2bb5136973b9bdf3
+//! verdict: kotlinc 2.5.0 accept h=dd2a5103b7374e73
 import kotlin.reflect.KProperty
 
 interface Source<T> { fun get(): T }
@@ -36,6 +36,32 @@ class Reader<T>(initial: T)
 operator fun Reader<String>.getValue(ref: Any?, property: KProperty<*>): String = "text"
 fun extensionBound(): Int {
     val result = getterBuild { val value by Reader(get()) }
+    return result.length
+}
+
+interface DelegateSource<T> {
+    fun get(): T
+    val held: Getter<T>
+    fun getter(): Getter<T>
+}
+fun <T> fromAccess(block: DelegateSource<T>.() -> Unit): T = TODO()
+fun memberCall(): Int {
+    val result = fromAccess { val value: String by getter() }
+    return result.length
+}
+fun memberProperty(): Int {
+    val result = fromAccess { val value: String by held }
+    return result.length
+}
+fun localAccess(): Int {
+    val result = fromAccess {
+        val delegate = Getter(get())
+        val value: String by delegate
+    }
+    return result.length
+}
+fun explicitProperty(): Int {
+    val result = fromAccess { val value: String by this.held }
     return result.length
 }
 

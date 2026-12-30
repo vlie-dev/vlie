@@ -19,6 +19,7 @@ import javax.tools.JavaFileObject;
 import javax.tools.StandardJavaFileManager;
 import javax.tools.ToolProvider;
 
+import com.sun.source.util.JavacTask;
 import com.sun.tools.javac.api.ClientCodeWrapper;
 import com.sun.tools.javac.code.Kinds.KindName;
 import com.sun.tools.javac.util.JCDiagnostic;
@@ -47,15 +48,23 @@ import com.sun.tools.javac.util.JCDiagnostic;
  * <p>Usage: {@code java --add-exports jdk.compiler/com.sun.tools.javac.util=ALL-UNNAMED
  * --add-exports jdk.compiler/com.sun.tools.javac.code=ALL-UNNAMED
  * --add-exports jdk.compiler/com.sun.tools.javac.api=ALL-UNNAMED
+ * --add-exports jdk.compiler/com.sun.tools.javac.tree=ALL-UNNAMED
  * --add-exports jdk.javadoc/jdk.javadoc.internal.doclint.resources=ALL-UNNAMED
  * JavacVerdict.java [javac options...] -- file...}
+ *
+ * <p>With {@code --vlie-types-only} immediately after the source launcher
+ * file, emit attributed type records from a separate analysis run, without
+ * class generation. A final marker distinguishes successful extraction (even
+ * for a rejected input) from incomplete helper output.
  */
 public final class JavacVerdict {
     public static void main(String[] args) throws Exception {
         List<String> options = new ArrayList<>();
         List<File> files = new ArrayList<>();
+        boolean typesOnly = args.length > 0 && args[0].equals("--vlie-types-only");
         boolean inFiles = false;
-        for (String arg : args) {
+        for (int index = typesOnly ? 1 : 0; index < args.length; index++) {
+            String arg = args[index];
             if (!inFiles && arg.equals("--")) {
                 inFiles = true;
             } else if (inFiles) {
@@ -98,11 +107,28 @@ public final class JavacVerdict {
             try {
                 task = javac.getTask(null, manager, collector, flags, classes.isEmpty() ? null : classes, units);
             } catch (IllegalArgumentException rejected) {
+                if (typesOnly) {
+                    // Invalid compiler arguments leave no attributed source.
+                    System.out.println("VLIE_TYPES_COMPLETE");
+                    return;
+                }
                 // The compiler interface throws for an option value the file
                 // manager rejects, where javac's command line reports it as a
                 // diagnostic and compiles nothing; run that instead.
                 System.out.print(commandLine(options, files));
                 System.out.println(PARSED + "0\t-");
+                return;
+            }
+            if (typesOnly) {
+                try {
+                    JavacTypes.extract((JavacTask) task);
+                } catch (IllegalStateException rejected) {
+                    // Invalid option combinations prevent any attribution.
+                    // Other failures must not become an apparently empty type record.
+                    if (collector.getDiagnostics().stream().noneMatch(d -> d.getSource() == null
+                        && d.getKind() == Diagnostic.Kind.ERROR)) throw rejected;
+                }
+                System.out.println("VLIE_TYPES_COMPLETE");
                 return;
             }
             // No task listener: one makes javac build analyze events, which

@@ -274,6 +274,10 @@ fn infer_with_types<'db>(
     // A body typed again, as a lambda's is once its target is known, keeps
     // only its last selection.
     ctx.in_progress.call_resolutions.remove(expr_id);
+    if ctx.record_lowering_facts {
+        ctx.intrinsic_signatures.remove(&expr_id);
+        ctx.call_arg_targets.remove(&expr_id);
+    }
     settle_receiver(ctx, expr_id, receiver, convention, args, arg_tys);
     let receiver_ty = ctx.access_receiver_ty(expr_id, receiver);
     if is_unknown(ctx.db, &receiver_ty) {
@@ -286,7 +290,8 @@ fn infer_with_types<'db>(
             &receiver_ty,
         );
         if convention == ConventionName::Plus
-            && matches!(receiver_ty, InferTy::Resolved(ty) if is_string(ctx.db, ty))
+            && let InferTy::Resolved(text) = receiver_ty
+            && is_string(ctx.db, text)
         {
             let any_nullable = crate::kotlin_view::top_class(ctx.db, ctx.view)
                 .with_top_nullability(ctx.db, vlie_types::Nullability::Nullable);
@@ -296,6 +301,25 @@ fn infer_with_types<'db>(
                 false,
                 args,
             );
+            if ctx.record_lowering_facts {
+                // String.plus(Any?): String is the intrinsic the argument
+                // finalization above applies; it needs no member search.
+                let signature = Type::new(
+                    ctx.db,
+                    TypeKind::Function {
+                        receiver: None,
+                        params: Box::new([any_nullable]),
+                        ret: text.with_top_nullability(ctx.db, vlie_types::Nullability::NotNull),
+                        suspend: false,
+                    },
+                    vlie_types::Nullability::Unknown,
+                );
+                ctx.intrinsic_signatures.insert(expr_id, signature);
+                ctx.call_arg_targets.insert(
+                    expr_id,
+                    args.iter().map(|&arg| (arg, any_nullable)).collect(),
+                );
+            }
         }
         settle_built_in_operands(ctx, convention, &receiver_ty, args);
         return None;
@@ -526,6 +550,9 @@ pub(super) fn record_increment<'db>(
         };
         match operator_selection::select(ctx, &call, target, &target_ty) {
             Selection::Unique(function) => {
+                if let Some(range) = super::pcla::unfixed_explicit_receiver(ctx, target) {
+                    super::pcla::report_stub_receiver(ctx, range);
+                }
                 let function = function
                     .settle_update_receiver(ctx, &call, target)
                     .unwrap_or(function);

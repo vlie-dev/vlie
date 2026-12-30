@@ -84,6 +84,30 @@ fn run_check_indexes_files_and_reports_syntax_errors() {
     );
 }
 
+#[test]
+fn oracle_types_read_the_loaded_workspace() {
+    use vlie_common::inferred_types::{SemanticShape, TypeRecord, TypeRole};
+    let dir = tempfile::TempDir::new().unwrap();
+    let java = dir.path().join("Types.java");
+    let kotlin = dir.path().join("Types.kt");
+    std::fs::write(&java, "class JavaTypes { long one() { return 1L; } }").unwrap();
+    std::fs::write(&kotlin, "fun one() = 1\n").unwrap();
+    let (loaded, _) = crate::load::load(dir.path(), None, Some(1), None, &mut |_| {}).unwrap();
+    let output = dir.path().join("inferred-types.json");
+    write_oracle_type_records(&loaded.db, &loaded.vfs, &loaded.files_indexed, &output).unwrap();
+    let records: Vec<TypeRecord> = serde_json::from_slice(&std::fs::read(output).unwrap()).unwrap();
+    assert!(
+        records
+            .iter()
+            .any(|record| record.range.file.ends_with("Types.java")
+                && record.role == TypeRole::Expression
+                && matches!(&record.ty.shape, SemanticShape::Primitive { name } if name == "long"))
+    );
+    assert!(records.iter().any(
+        |record| record.range.file.ends_with("Types.kt") && record.role == TypeRole::Expression
+    ));
+}
+
 /// REQ-9897: reporting after a between-wave rebuild reads the current
 /// database's inputs, including the diagnostic baseline.
 #[test]

@@ -611,6 +611,54 @@ Kotlin diagnostics fixtures also record direct kotlinc runs in the same
 header grammar, with the compiler version, outcome, fixture hash and
 source-positioned diagnostics.
 
+Compiler type records use the sibling `<fixture>.types.json`. The
+`types: recorded` header requires the file, and the harness also checks
+any type sidecar already present. The snapshot contains a schema
+version, the pinned compiler versions for the Java and Kotlin sources,
+the fixture-input hash, normalized compiler observations, and any
+tracked exact differences. The type record hash incorporates the
+diagnostic verdict input hash and header line count, so inserting
+metadata that shifts source positions also invalidates the record.
+`vlie_gold::type_records` validates that metadata before comparison; a
+malformed, missing or stale record names the
+`cargo xtask verdict <path>` command. Type comparisons read the
+committed compiler observations, and `UPDATE_EXPECT` does not change
+type records.
+
+`vlie_infer::type_records` visits the file's declared and nested bodies,
+including Java field initializers, using opt-in inference facts. Each
+observation has a logical source file name, one-based UTF-16 start and
+exclusive end, and a role (expression, inferred declaration, inferred
+invocation arguments, substituted signature, or expected type). Source
+maps translate local expression and binding sites into file positions.
+Leading and trailing trivia are removed from Vlie's syntax ranges using
+its lexed token boundaries. The Kotlin compiler recorder trims trailing
+trivia from real block source ranges using its light-tree tokens. HIR
+nodes with no source pointer, synthetic class initialization bodies, and
+statement nodes that do not produce expressions are excluded, as are
+type and package qualifiers. Kotlin singleton object names remain value
+expressions. The record includes the converted `Unit` result of a lambda
+body and the natural reflective type of an unadapted callable reference,
+using the corresponding inference facts. Invocation signatures include
+the retained declaration formals before call-argument projection and
+`String.plus(Any?): String` when inference uses that intrinsic. Java
+reference nullability is unknown because javac's attributed trees do not
+encode the Kotlin distinction. Error types, flexible bounds, use-site
+projections, capture bounds, and intersections are represented
+structurally, rather than read from the type printer. Intersections and
+union alternatives are sorted and deduplicated. Nominal names retain
+their qualification and Kotlin names are used in Kotlin source. The same
+range and role may have several observations. Duplicate observations are
+deduplicated; differing sets or an observation on only one side are
+disagreements.
+
+`vlie_common::inferred_types` compares the union of the observed source
+sites. Each disagreement reports the position and both type sets. A
+tracked difference in the sidecar needs a nonempty reason, issue number
+and the exact disagreement. New or disappeared differences fail the
+fixture. Changing an attributed type without changing diagnostics
+therefore still fails a recorded fixture.
+
 `vlie_gold::compare_with_verdict` (`crates/vlie-gold/src/agreement.rs`)
 compares a recorded verdict with Vlie's diagnostics, each placed in the
 whole fixture, without invoking a compiler. It returns one sentence per

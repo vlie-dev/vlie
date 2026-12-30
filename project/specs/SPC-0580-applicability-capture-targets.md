@@ -743,41 +743,52 @@ Capture conversion is implemented using
   builder receiver or compound lambda value parameter can carry
   `BuilderReceiver` inference variables while its body supplies bounds
   across source and class-path builders (`buildList`, `buildMap`,
-  `sequence`), several builder lambdas in one
-  call (kept open jointly across builder lambdas via
-  `pending_builder_for`), nested builders, and reverse-direction
-  expected-type constraints from typed locals, assignments,
-  destructuring components, callable references, and delegate
-  constructors (`record_postponed_from_expected`). The selected delegate
-  conventions also constrain a committed partial initializer. Local
-  extension calls retain the actual receiver and the formal receiver
-  slot so the same reduction applies to them. Callback results supply lower
-  bounds through the same collection path. Each bound respects the
-  occurrence of the postponed variable in the formal type: for
-  `S <: α?`, the lower bound on `α` is the non-null part of `S`
-  (`SPC-0570`). The candidate's stable-variable aliases translate
-  relations between postponed variables, including variables of other
-  connected calls, into relations between its solver variables. Selected
-  generic PCLA calls contribute direct reduced bounds to the body's
-  constraint storage. Ready independent solutions can type later body
-  expressions. The outer completion incorporates all committed body
+  `sequence`), several builder lambdas in one call (kept open jointly
+  across builder lambdas via `pending_builder_for`), nested builders,
+  and reverse-direction expected-type constraints from typed locals,
+  assignments, destructuring components, callable references, and
+  delegate constructors (`record_postponed_from_expected`). The selected
+  delegate conventions also constrain a resolvable initializer carrying
+  open variables. Local extension calls retain the actual receiver and
+  the formal receiver slot so the same reduction applies to them.
+  Callback results supply lower bounds through the same collection path.
+  Each bound respects the occurrence of the postponed variable in the
+  formal type: for `S <: α?`, the lower bound on `α` is the non-null
+  part of `S` (`SPC-0570`). The candidate's stable-variable aliases
+  translate relations between postponed variables, including variables
+  of other connected calls, into relations between its solver variables.
+  Selected generic PCLA calls contribute direct reduced bounds to the
+  body's constraint storage. Ready independent solutions can type later
+  body expressions. The outer completion incorporates all committed body
   variables, including independent components. Speculative suspension
   checkpoints the pending session's lengths and journals changed
   receiver bindings, substitutions, deferred checks and consuming
   expressions. Rejected trials restore those entries and roll back
   appended bounds. An explicit receiver can be semi-fixed through a
   consistent solve of the connected component when it has a proper
-  constraint. Later expression reads apply that substitution even through
-  a compound value parameter. Callback-target discovery imports enclosing
-  bounds before scheduling inputs. `resolve_generic_method` applies
+  constraint. Later expression reads apply that substitution even
+  through a compound value parameter. Callback-target discovery imports
+  enclosing bounds before scheduling inputs. An expected return target
+  containing an enclosing body variable participates in that same
+  partial solve, so its earlier constraints can determine a nested
+  builder's receiver. A bare callback input can depend on an enclosing
+  body variable through shallow lower or equal bounds. If the completed
+  input matches that body's proper lower-grounded solution, scheduling
+  the selected candidate's callback publishes an equality to the
+  enclosing variable. A proper upper-only solution gives the callback
+  its input type while the enclosing variable remains open to later
+  lower bounds. A sole open enclosing variable can itself supply a bare
+  callback input, allowing the body to forward that value into another
+  invocation. Nominal callback inputs do not require fixation of their
+  type arguments for member lookup. `resolve_generic_method` applies
   `K10003`–`K10005` uniformly to source and complete class-path callees.
   Callback-target discovery (`walk/func.rs::call_candidates` and
   `receiver_call_candidates`) resolves bound members and extensions for
   all concrete Kotlin receiver kinds (including type parameters,
   intersections, arrays, and captures) while skipping unresolved error
   or inference-variable receivers. Function-value candidates preserve
-  their implicit or written receiver-slot pairs for body inference.
-  The final joint solve records nested instantiations.
+  their implicit or written receiver-slot pairs for body inference. The
+  final joint solve records nested instantiations.
 
 ### Block-bodied lambda returns
 

@@ -659,3 +659,25 @@ Vlie against OpenJDK's `test/langtools/tools/javac/diags/examples` tree:
   from the compile classpath (whereas a project's own javac 21 build
   accepts them); `--project` classifies those lines as `setup` rather
   than failing the build.
+
+## Attributed type comparison
+
+File, whole-project and Kotlin test-data runs capture inferred types
+from the same reference compiler releases and compilation options used
+for their verdicts. The javac helper reads attributed trees; the kotlinc
+plugin reads resolved FIR, including attributed expressions from
+rejected source files. The oracle's local `vlie check` requests a
+separate type-record output using the same project model and analyzed
+files. The diagnostic stream and its pairing are independent of type
+comparison.
+
+The shared source-range and semantic type representation is described in
+SPC-0790. Each `inferred_types` report entry names a logical source
+file, the number of distinct range/role positions in the union
+(`compared`), the number that agree (`equal`), and the number that have
+a missing or different type (`differing`). `differences` lists those
+positions and both sets of types, including an empty set on the side
+that lacks an observation. Compiler error status does not exclude an
+attributed type. A failed capture is an error of the comparison; its
+absence does not amount to agreement on an empty set of types. The
+oracle measures no added timing locally; the nightly run owns timing.
