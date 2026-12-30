@@ -774,8 +774,10 @@ and `switch` leaves) propagates its `NestedCall` context via
   (`collect_reachable_return_values` / `collect_reachable_returns`)
   stops at nested `Expr::Lambda` bodies so inner `return` statements do
   not leak into the enclosing lambda. These block-return rules are
-  Java-only; Kotlin lambdas take their result from the block tail
-  expression and labeled `return@` (unlabeled `return` is non-local).
+  Java-only; Kotlin lambda literals take their result from the block
+  tail expression and labeled `return@` (unlabeled `return` is
+  non-local). A written Kotlin local or anonymous function block has no
+  tail result expression.
 - **Bare `return;` and divergence (JLS §15.27.2, §14.21)**: A block
   containing any bare `return;` stays void-compatible (`Unit`) and never
   becomes `Never`, even though `return;` cannot complete normally. A
@@ -803,7 +805,9 @@ and `switch` leaves) propagates its `NestedCall` context via
 
 - **Target framing (Java, JLS §15.12 / §18.5.2.1)**:
 - `Expr::Block` pushes a `None` expected frame for its statements and
-  restores the enclosing frame for its tail (`REQ-2455`).
+  restores the enclosing frame for a value-producing tail. The final
+  statement of a written Kotlin function body also gets `None`
+  (`REQ-2455`).
 - Casts push `None` onto non-poly operands and push the cast type onto
   lambda or method-reference operands (`REQ-2456`, `REQ-2457`).
 - `return` reads its target from the `return_target` stack (carrying the

@@ -38,6 +38,7 @@ MUST report K12001 NullabilityMismatch.
   tests/diagnostics/kotlin/12-nullability/NullForNonNullType_null-literal-for-non-null-local.kt,
   tests/diagnostics/kotlin/12-nullability/NullForNonNullType_null-expression-body-for-non-null-return-type.kt,
   tests/diagnostics/kotlin/12-nullability/NullForNonNullType_binary-type.kt,
+  tests/diagnostics/kotlin/12-nullability/NullForNonNullType_java-overrides-kotlin-generic-nullability.kt,
   tests/diagnostics/kotlin/11-call-application/InapplicableCandidate_java-override-specialized-nullability.kt,
   tests/diagnostics/kotlin/06-resolution/UnresolvedTypeRef_unresolved_type_in_safe_cast.kt]
 
@@ -73,7 +74,6 @@ the type inference MUST report K12003 UnexpectedSafeCall.
   tests/diagnostics/kotlin/06-resolution/TypeAliasBodyTypesKeepArgumentsIsClean.kt,
   tests/diagnostics/kotlin/10-type-inference/IncompatibleInferenceBounds_java-generic-target-fallback-mismatch.kt,
   tests/diagnostics/kotlin/11-call-application/InapplicableCandidate_implicit-receiver-function-value-tower.kt,
-  tests/diagnostics/kotlin/12-nullability/NullableKeysAndCompletedFunctionResults.kt,
   tests/diagnostics/kotlin/12-nullability/UnsafeCall_nullable-type-parameter-to-string-safe-let.kt,
   tests/diagnostics/kotlin/12-nullability/UnsafeCall_nullable-type-parameter-unsafe-member.kt,
   tests/diagnostics/kotlin/12-nullability/UnsafeCall_binary-member.kt,
@@ -84,6 +84,7 @@ the type inference MUST report K12003 UnexpectedSafeCall.
   tests/diagnostics/kotlin/12-nullability/UnsafeCall_java-annotation-family-nullability.kt,
   tests/diagnostics/kotlin/12-nullability/UnsafeCall_java-nullable-bounds.kt,
   tests/diagnostics/kotlin/12-nullability/UnsafeCall_non-null-receiver-extension-call.kt,
+  tests/diagnostics/kotlin/12-nullability/UnsafeCall_nullable-keys-and-completed-function-results.kt,
   tests/diagnostics/kotlin/12-nullability/UnsafeCall_nullable-receiver-extension-call.kt,
   tests/diagnostics/kotlin/12-nullability/UnsafeCall_on-nullable-param.kt,
   tests/diagnostics/kotlin/12-nullability/UnsafeCall_recovery.kt,

@@ -1699,7 +1699,9 @@ arms.
   `java.lang.Object` when unbounded). Class type parameters substitute
   through `extends`/`implements` type arguments along the walk
   (`supertype_edges_of`), falling back to their first declared bound or
-  `java.lang.Object` when free. Class parameters key by canonical
+  `java.lang.Object` when free. Kotlin's definitely non-null type
+  variable (`T & Any`) uses the same erasure key as `T`, including the
+  inherited class substitution. Class parameters key by canonical
   qualified name (`ParamKeys::Resolved`) in normal lookup to prevent
   collapsing same-simple-name nested types, and by written simple name
   (`ParamKeys::Written`) during `file_import_map` static-import

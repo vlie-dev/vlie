@@ -629,7 +629,10 @@ ambiguous (`K06008`).
   and callback-shape filtering. Recovery typing (`typed_candidate`) and
   call-application diagnostics (`recovery_entries`) prefer matching
   type-parameter-arity candidates when any exist and fall back to
-  wrong-count candidates only when none match.
+  wrong-count candidates only when none match. Incompatible actual
+  arguments to a count-matching candidate with resolved witnesses are
+  diagnosed during applicability (`K11003`); invocation inference
+  verifies declared witness bounds separately (`SPC-1620`).
 - **Varargs in overload selection (`walk/kotlin_call/selection.rs`)**: A
   function with a `vararg` parameter competes with the others, each of
   its arguments checked against the element type. Between two equally
