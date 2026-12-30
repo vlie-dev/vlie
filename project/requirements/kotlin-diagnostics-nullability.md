@@ -69,6 +69,7 @@ the type inference MUST report K12003 UnexpectedSafeCall.
   tests/diagnostics/kotlin/06-resolution/TypeAliasBodyTypesKeepArgumentsIsClean.kt,
   tests/diagnostics/kotlin/10-type-inference/IncompatibleInferenceBounds_java-generic-target-fallback-mismatch.kt,
   tests/diagnostics/kotlin/11-call-application/InapplicableCandidate_implicit-receiver-function-value-tower.kt,
+  tests/diagnostics/kotlin/12-nullability/NullableKeysAndCompletedFunctionResults.kt,
   tests/diagnostics/kotlin/12-nullability/UnsafeCall_nullable-type-parameter-to-string-safe-let.kt,
   tests/diagnostics/kotlin/12-nullability/UnsafeCall_nullable-type-parameter-unsafe-member.kt,
   tests/diagnostics/kotlin/12-nullability/UnsafeCall_binary-member.kt,
@@ -244,7 +245,8 @@ marker.
 - revised: 2026-12-29
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/06-resolution/UnresolvedReference_class_literal_java_property_types_as_class.kt,
+  [tests/diagnostics/kotlin/06-resolution/NestedMappingReceivers.kt,
+  tests/diagnostics/kotlin/06-resolution/UnresolvedReference_class_literal_java_property_types_as_class.kt,
   tests/diagnostics/kotlin/10-type-inference/IncompatibleInferenceBounds_platform-generic-fallback-java-generic-rigid-and-target-fallback.kt,
   tests/diagnostics/kotlin/10-type-inference/RecursionInImplicitTypes_declared-return-type-guides-generic-calls.kt,
   tests/diagnostics/kotlin/46-nullness/JavaGenericMemberPlatformReads.kt,

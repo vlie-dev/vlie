@@ -145,7 +145,7 @@ pub(super) struct Comparison {
     /// Every error outside `excluded_paths`.
     pub(super) counted: Vec<DiagnosticRecord>,
     /// Errors the baseline doesn't name, each a failure.
-    pub(super) added: Vec<BaselineEntry>,
+    pub(super) added: Vec<DiagnosticRecord>,
     /// Baseline entries the run no longer reports.
     pub(super) fixed: Vec<BaselineEntry>,
     /// How many diagnostics each `excluded_paths` prefix dropped, in baseline
@@ -172,6 +172,12 @@ pub(super) fn compare(diagnostics: &[DiagnosticRecord], baseline: &Baseline) -> 
         counted.push(d.clone());
     }
 
+    // A baseline cannot distinguish occurrences of one identity. Match them
+    // in a deterministic column/message order even if the CLI reorders them.
+    counted.sort_unstable_by(|a, b| {
+        (&a.file, a.line, &a.code, a.column, &a.message)
+            .cmp(&(&b.file, b.line, &b.code, b.column, &b.message))
+    });
     // Compared as multisets, because one line can carry the same code twice.
     let mut remaining: BTreeMap<BaselineEntry, usize> = BTreeMap::new();
     for entry in &baseline.entries {
@@ -182,10 +188,11 @@ pub(super) fn compare(diagnostics: &[DiagnosticRecord], baseline: &Baseline) -> 
         let entry = BaselineEntry::of(d);
         match remaining.get_mut(&entry) {
             Some(count) if *count > 0 => *count -= 1,
-            _ => added.push(entry),
+            // Keep the unmatched occurrence, including its message and column,
+            // for the run artifact. Baseline subtraction uses only identity.
+            _ => added.push(d.clone()),
         }
     }
-    added.sort();
     let fixed = remaining
         .into_iter()
         .flat_map(|(entry, count)| std::iter::repeat_n(entry, count))
@@ -238,6 +245,8 @@ mod tests {
             line,
             code: code.to_string(),
             severity: "error".to_string(),
+            column: None,
+            message: None,
         }
     }
 
@@ -339,7 +348,11 @@ mod tests {
         let result = compare(&after, &baseline_of(&before));
         assert_eq!(result.counted.len(), 1);
         assert_eq!(
-            result.added,
+            result
+                .added
+                .iter()
+                .map(BaselineEntry::of)
+                .collect::<Vec<_>>(),
             vec![BaselineEntry {
                 file: "B.java".to_string(),
                 line: 7,

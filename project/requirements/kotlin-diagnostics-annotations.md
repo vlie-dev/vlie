@@ -15,6 +15,7 @@ revised: 2026-12-29
 - tests: [crates/vlie-analysis/src/hir/kotlin/optin.rs,
   tests/diagnostics/kotlin/15-annotations/CompilerOptionOptInOtherMarkerStillFires.kt,
   tests/diagnostics/kotlin/15-annotations/CompilerOptionOptInSuppressesUsage.kt,
+  tests/diagnostics/kotlin/15-annotations/DataCopyInGenericCallbacksIsClean.kt,
   tests/diagnostics/kotlin/15-annotations/InheritedPublicMemberFromExperimentalSuperclassIsClean.kt,
   tests/diagnostics/kotlin/15-annotations/OptInUsageError_bare_property.kt,
   tests/diagnostics/kotlin/15-annotations/OptInUsageError_classpath_marker.kt,

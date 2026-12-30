@@ -98,6 +98,7 @@ declaration, the semantic analysis MUST report K06003 EnumEntryAsType.
   tests/diagnostics/kotlin/06-resolution/JavaEnumEntriesIsReadOnly.kt,
   tests/diagnostics/kotlin/06-resolution/JavaEnumEntriesShadowedByFieldIsClean.kt,
   tests/diagnostics/kotlin/06-resolution/NestedClassViaInstance_qualified_nested_class_constructor_calls.kt,
+  tests/diagnostics/kotlin/06-resolution/NestedMappingReceivers.kt,
   tests/diagnostics/kotlin/23-exceptions/ThrowableTypeMismatch_catch_throwable_subtype.kt,
   tests/diagnostics/kotlin/17-smart-casts/UnresolvedReference_safe_cast_selector_write.kt,
   tests/diagnostics/kotlin/17-smart-casts/UnresolvedReference_nested_safe_cast_proves_nothing.kt,
@@ -211,6 +212,8 @@ type inference MUST report K06007 FunctionExpected.
   tests/diagnostics/kotlin/06-resolution/CallableReferenceExtensionReceiverSpecificity.kt,
   tests/diagnostics/kotlin/06-resolution/CallableReferencesInStringParsingAreClean.kt,
   tests/diagnostics/kotlin/06-resolution/ContravariantCallableReferenceConjunctionIsClean.kt,
+  tests/diagnostics/kotlin/06-resolution/FunctionReceiverExtensionAmbiguity.kt,
+  tests/diagnostics/kotlin/06-resolution/FunctionReceiverExtensionOverloads.kt,
   tests/diagnostics/kotlin/06-resolution/JavaEnumSetFixedArityOfIsClean.kt,
   tests/diagnostics/kotlin/06-resolution/JavaGenericSamListPlusReferenceIsClean.kt,
   tests/diagnostics/kotlin/06-resolution/LocalCallableReferenceReceiverSpecificity.kt,
@@ -233,6 +236,7 @@ type inference MUST report K06007 FunctionExpected.
   tests/diagnostics/kotlin/06-resolution/OverloadResolutionAmbiguity_string_contains_char.kt,
   tests/diagnostics/kotlin/06-resolution/OverloadResolutionAmbiguity_string_contains_regex.kt,
   tests/diagnostics/kotlin/06-resolution/OverloadResolutionAmbiguity_string_contains_string.kt,
+  tests/diagnostics/kotlin/06-resolution/OverloadedReferenceAfterSafeCall.kt,
   tests/diagnostics/kotlin/06-resolution/PropertyReferenceReceiversSelectOverloadsAreClean.kt,
   tests/diagnostics/kotlin/06-resolution/RecursiveBinaryBoundOverloadsAreClean.kt,
   tests/diagnostics/kotlin/06-resolution/TrimReferencesOnInferredCollectionReceivers.kt,
@@ -248,13 +252,17 @@ type inference MUST report K06007 FunctionExpected.
   tests/diagnostics/kotlin/11-call-application/GenericCompanionCallOverloadedReferenceIsClean.kt,
   tests/diagnostics/kotlin/11-call-application/InapplicableCandidate_sum-of-callback-inputs.kt,
   tests/layers/types/kotlin/CallTowerLibrarySpecificity.kt,
+  tests/layers/types/kotlin/FunctionReceiverExtensionOverloads.kt,
   tests/layers/types/kotlin/GenericCompanionCallOverloadedReference.kt,
   tests/layers/types/kotlin/CollectionBoundReceiverIntersect.kt]
 
 When two or more Kotlin overload candidates are applicable to a call's
 inferred argument types and Kotlin's specificity rules yield no unique
 most specific candidate, the type inference MUST report K06008
-OverloadResolutionAmbiguity.
+OverloadResolutionAmbiguity. An extension whose resolved receiver does
+not accept the parameterized function signature of the actual receiver
+MUST NOT contribute to ambiguity, including function aliases and
+function-type bounds.
 
 When star imports of a file give a Kotlin classifier name several
 different classes or typealiases and no nearer scope declares it, Vlie
@@ -282,6 +290,7 @@ ExpressionExpectedPackageFound.
   [tests/diagnostics/kotlin/06-resolution/ActualExtensionPropertyOfAnotherReceiverFiresOnce.kt,
   tests/diagnostics/kotlin/06-resolution/ExtensionOnImplicitDispatchReceiverOfOtherReceiverFires.kt,
   tests/diagnostics/kotlin/06-resolution/ExtensionPropertyFromAnotherFileOnOtherReceiverFires.kt,
+  tests/diagnostics/kotlin/06-resolution/GenericReceiverExtensionChains.kt,
   tests/diagnostics/kotlin/06-resolution/InheritedMemberExtensionsOfOtherReceiversFire.kt,
   tests/diagnostics/kotlin/06-resolution/UnresolvedReferenceWrongReceiver_actual_of_another_receiver.kt,
   tests/diagnostics/kotlin/06-resolution/UnresolvedReferenceWrongReceiver_extension_of_another_receiver.kt,

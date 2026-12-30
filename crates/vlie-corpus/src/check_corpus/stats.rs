@@ -124,6 +124,8 @@ mod tests {
             line: 1,
             code: code.to_string(),
             severity: "error".to_string(),
+            column: None,
+            message: None,
         }
     }
 

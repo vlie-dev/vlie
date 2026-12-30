@@ -1421,6 +1421,7 @@ variables.
   tests/diagnostics/java/11-call-application/AmbiguousCall_poly_array_boxing_mref_negative.java,
   tests/diagnostics/java/11-call-application/AmbiguousMethodInvocation.java,
   tests/diagnostics/kotlin/06-resolution/ContravariantCallableReferenceConjunctionIsClean.kt,
+  tests/diagnostics/kotlin/06-resolution/FunctionReceiverExtensionOverloads.kt,
   tests/diagnostics/kotlin/06-resolution/JavaEnumSetFixedArityOfIsClean.kt,
   tests/diagnostics/kotlin/06-resolution/CallableReferencesInStringParsingAreClean.kt,
   tests/diagnostics/kotlin/06-resolution/BinaryRecursiveBoundOverloadsAreClean.kt,
@@ -1430,6 +1431,7 @@ variables.
   tests/diagnostics/kotlin/06-resolution/LocalCallableReferenceReceiverSpecificity.kt,
   tests/diagnostics/kotlin/06-resolution/TrimReferencesOnInferredCollectionReceivers.kt,
   tests/diagnostics/kotlin/11-call-application/GenericCompanionCallOverloadedReferenceIsClean.kt,
+  tests/layers/types/kotlin/FunctionReceiverExtensionOverloads.kt,
   tests/layers/types/kotlin/GenericCompanionCallOverloadedReference.kt,
   tests/layers/types/kotlin/LocalGenericExtensionReferenceResult.kt]
 

@@ -27,6 +27,7 @@ struct RawDiagnostic {
     file: String,
     code: String,
     severity: String,
+    message: Option<String>,
     range: RawRange,
 }
 
@@ -38,6 +39,7 @@ struct RawRange {
 #[derive(Deserialize)]
 struct RawPosition {
     line: u32,
+    character: Option<u32>,
 }
 
 /// The workspace build command and the binary it produces.
@@ -159,6 +161,12 @@ fn run_vlie_check(binary: &Path, dir: &Path, workers: usize) -> Result<CheckRun>
             line: raw.range.start.line + 1,
             code: raw.code,
             severity: raw.severity,
+            column: raw
+                .range
+                .start
+                .character
+                .and_then(|column| column.checked_add(1)),
+            message: raw.message,
         });
     }
     Ok(CheckRun {
@@ -598,7 +606,8 @@ pub(super) fn check_one(
         artifact.fixed_entries = result.fixed;
     }
     artifact.baseline_stale = stale;
-    artifact.added_entries = result.added;
+    artifact.added_entries = result.added.iter().map(BaselineEntry::of).collect();
+    artifact.added_diagnostics = result.added;
 
     Ok(ProjectReport {
         stdout: out,
@@ -678,6 +687,7 @@ fn blank_artifact(
         has_baseline: true,
         baseline: 0,
         added_entries: Vec::new(),
+        added_diagnostics: Vec::new(),
         fixed: 0,
         fixed_entries: Vec::new(),
         environment: prepared.environment.cloned(),

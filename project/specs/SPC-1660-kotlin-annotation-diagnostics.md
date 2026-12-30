@@ -115,6 +115,7 @@ opting in.
 | `K15001` | `nested-classpath-opt-in`          | near-miss | A qualified class literal or propagation opts into a nested binary marker.                                       |
 | `K15001` | `binary-property-and-constructor`  | binary    | A classpath property, field or constructor requires opt-in.                                                      |
 | `K15001` | `warning-level`                    | near-miss | The source marker has warning severity.                                                                          |
+| `K15001` | `data-copy-in-generic-callbacks`   | near-miss | An ordinary data class copy selected inside a generic mapping callback requires no opt-in.                       |
 | `K15001` | `classpath-warning-level`          | near-miss | The binary marker has warning severity.                                                                          |
 | `K15001` | `function-opt-in`                  | near-miss | The enclosing function opts in.                                                                                  |
 | `K15001` | `explicit-receiver-opt-in`         | near-miss | The explicit-receiver caller opts in.                                                                            |

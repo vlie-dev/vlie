@@ -146,6 +146,7 @@ inapplicable.
 | `K46001` | `asserted-value`              | `near-miss`  | A non-null assertion eliminates platform nullability.                                                                                    |
 | `K46001` | `binary-return`               | `binary`     | A JDK platform return value is the result of a non-null expression-bodied function.                                                      |
 | `K46001` | `call-receiver`               | `fires`      | Platform receivers of members and non-null extensions report. Generic inferred platform and nullable extensions accept the receiver.     |
+| `K46001` | `nested-platform-receivers`   | `fires`      | Java platform elements in nested collection callbacks report coercion at their non-null receiver uses.                                   |
 | `K46001` | `disabled`                    | `configured` | The per-code configuration disables K46001 for a coercion that would otherwise report.                                                   |
 | `K46001` | `expression-body`             | `fires`      | A platform result returned from a non-null expression-bodied function reports.                                                           |
 | `K46001` | `field-receiver`              | `fires`      | A platform receiver used to access a field reports.                                                                                      |

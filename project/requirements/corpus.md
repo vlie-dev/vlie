@@ -493,11 +493,14 @@ severity, sync status and cache hit or miss.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-corpus/src/check_corpus/mod.rs]
+- tests: [crates/vlie-corpus/src/check_corpus/check/tests.rs,
+  crates/vlie-corpus/src/check_corpus/mod.rs]
 
 The harness report MUST give, for each project, the raw error count, the
 number of distinct `(file, code)` pairs and the number of distinct
-codes.
+codes. The run artifact MUST preserve each added error's diagnostic
+message and start column when supplied by the CLI. The comparison and
+baseline identity remain `(file, line, code)`, including multiplicity.
 
 ## REQ-7036
 

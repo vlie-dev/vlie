@@ -381,200 +381,202 @@ Every descriptor in theme `13` has severity `Error`.
 
 The conditions of each rule (`REQ-9433`).
 
-| Code     | Condition                                          | Kind      | What the fixture shows                                                                   |
-| -------- | -------------------------------------------------- | --------- | ---------------------------------------------------------------------------------------- |
-| `K13001` | `self-cycle`                                       | fires     | a class that names itself                                                                |
-| `K13001` | `two-types`                                        | fires     | two types that name each other                                                           |
-| `K13001` | `longer-cycle`                                     | fires     | a cycle of three                                                                         |
-| `K13001` | `acyclic-chain`                                    | near-miss | a chain of supertypes                                                                    |
-| `K13001` | `extends-cycle-member`                             | near-miss | a type that inherits from a cycle without being in it                                    |
-| `K13001` | `unresolved-supertype`                             | unknown   | a chain that ends in an unresolved type                                                  |
-| `K13001` | -                                                  | gate      | no language version changes the result                                                   |
-| `K13001` | -                                                  | binary    | a compiled class cannot name the source declaration that would close a cycle             |
-| `K13001` | `recovery`                                         | recovery  | one report, with the later declarations still checked                                    |
-| `K13002` | `class-initialized`                                | fires     | a constructor call in an interface's supertype list                                      |
-| `K13002` | `class-supertype-call`                             | near-miss | a class that calls its superclass constructor                                            |
-| `K13002` | `unresolved-supertype`                             | unknown   | an unresolved type that is initialized                                                   |
-| `K13002` | -                                                  | gate      | no language version changes the result                                                   |
-| `K13002` | -                                                  | binary    | the syntax alone decides; no declaration is read                                         |
-| `K13002` | `recovery`                                         | recovery  | one report, with the later declarations still checked                                    |
-| `K13013` | `written-type`                                     | fires     | a nullable interface                                                                     |
-| `K13013` | `constructor-call`                                 | fires     | a nullable superclass with a constructor call                                            |
-| `K13013` | `nullable-type-argument`                           | near-miss | a nullable type argument                                                                 |
-| `K13013` | `unresolved-supertype`                             | unknown   | a nullable unresolved type                                                               |
-| `K13013` | -                                                  | gate      | no language version changes the result                                                   |
-| `K13013` | -                                                  | binary    | the syntax alone decides; no declaration is read                                         |
-| `K13013` | `recovery`                                         | recovery  | one report, with the later declarations still checked                                    |
-| `K13014` | `object`                                           | fires     | an object                                                                                |
-| `K13014` | `companion-object`                                 | fires     | a companion object named through its class                                               |
-| `K13014` | `object-with-supertype`                            | near-miss | an object that implements an interface                                                   |
-| `K13014` | `unresolved-supertype`                             | unknown   | an unresolved supertype                                                                  |
-| `K13014` | -                                                  | gate      | no language version changes the result                                                   |
-| `K13014` | `binary`                                           | binary    | objects of the standard library                                                          |
-| `K13014` | `recovery`                                         | recovery  | one report, with the later declarations still checked                                    |
-| `K13015` | `type-parameter`                                   | fires     | the type parameter of a class and of an interface                                        |
-| `K13015` | `type-argument`                                    | near-miss | a type parameter as a type argument                                                      |
-| `K13015` | `outer-name-in-nested-class`                       | near-miss | a nested class and a companion object name a type an outer parameter shares              |
-| `K13015` | `unresolved-supertype`                             | unknown   | an unresolved supertype of a generic class                                               |
-| `K13015` | -                                                  | gate      | no language version changes the result                                                   |
-| `K13015` | -                                                  | binary    | a type parameter is declared by the source class itself                                  |
-| `K13015` | `recovery`                                         | recovery  | one report, with the later declarations still checked                                    |
-| `K13016` | `final-class`                                      | fires     | a class that is not `open`                                                               |
-| `K13016` | `enum-class`                                       | fires     | an enum class                                                                            |
-| `K13016` | `annotation-class`                                 | fires     | an annotation class                                                                      |
-| `K13016` | `java-class`                                       | fires     | a `final` Java source class                                                              |
-| `K13016` | `supertype-beside-nested-namesake`                 | fires     | an enum class that shares its name with an interface in the class body                   |
-| `K13016` | `open-java-class`                                  | near-miss | open Java classes                                                                        |
-| `K13016` | `unresolved-supertype`                             | unknown   | an unresolved supertype                                                                  |
-| `K13016` | -                                                  | gate      | no language version changes the result                                                   |
-| `K13016` | `binary`                                           | binary    | final classes, an enum and an annotation from the JDK and the standard library           |
-| `K13016` | `recovery`                                         | recovery  | one report, with the later declarations still checked                                    |
-| `K13017` | `second-class`                                     | fires     | two open classes                                                                         |
-| `K13017` | `final-second-class`                               | fires     | a final second class, reported as final as well                                          |
-| `K13017` | `one-class-and-interfaces`                         | near-miss | one class beside interfaces                                                              |
-| `K13017` | `unresolved-supertype`                             | unknown   | a class beside an unresolved supertype                                                   |
-| `K13017` | -                                                  | gate      | no language version changes the result                                                   |
-| `K13017` | `binary`                                           | binary    | a JDK class as the second class                                                          |
-| `K13017` | `recovery`                                         | recovery  | one report, with the later declarations still checked                                    |
-| `K13018` | `interface-twice`                                  | fires     | an interface listed twice                                                                |
-| `K13018` | `class-twice`                                      | fires     | a class listed twice, which is a second class too                                        |
-| `K13018` | `type-alias`                                       | fires     | an interface and its type alias                                                          |
-| `K13018` | `distinct-interfaces`                              | near-miss | distinct interfaces, one also a type argument                                            |
-| `K13018` | `unresolved-supertype`                             | unknown   | an unresolved name listed twice                                                          |
-| `K13018` | -                                                  | gate      | no language version changes the result                                                   |
-| `K13018` | `binary`                                           | binary    | `Runnable` under both of its names                                                       |
-| `K13018` | `recovery`                                         | recovery  | one report, with the later declarations still checked                                    |
-| `K13003` | `no-such-member`                                   | fires     | an `override` of a name no supertype has                                                 |
-| `K13003` | `other-signature`                                  | fires     | an overload of an inherited name with other parameters, arity or nullability             |
-| `K13003` | `same-erasure`                                     | fires     | parameter types that differ only in a type argument                                      |
-| `K13003` | `package-private-member`                           | fires     | an `override` of a package-private member of another package                             |
-| `K13003` | `beside-outer-namesake`                            | fires     | a member of a nested class beside an outer namesake                                      |
-| `K13003` | `nested-class`                                     | fires     | a member of a nested class named through a qualifier                                     |
-| `K13003` | `no-supertype`                                     | fires     | an `override` in a class with no supertype                                               |
-| `K13003` | `near-miss`                                        | near-miss | overrides of substituted, defaulted and suspend members                                  |
-| `K13003` | `same-package-member`                              | near-miss | near miss: an `override` of a package-private member of the same package                 |
-| `K13003` | `overload-without-override`                        | near-miss | a function without `override` whose name matches an inherited one                        |
-| `K13003` | `any-members`                                      | near-miss | overrides of the members of `Any`                                                        |
-| `K13003` | `jar-supertypes`                                   | near-miss | overrides of JDK and standard library members                                            |
-| `K13003` | `unresolved-supertype`                             | unknown   | an unresolved supertype                                                                  |
-| `K13003` | `raw-java-supertype`                               | unknown   | a signature from a raw Java supertype                                                    |
-| `K13003` | -                                                  | gate      | no language version changes the result                                                   |
-| `K13003` | `binary`                                           | binary    | a member missing from a JDK class                                                        |
-| `K13003` | `binary-package-private`                           | binary    | a package-private method of a JDK class                                                  |
-| `K13003` | `recovery`                                         | recovery  | one report, with the later members still read                                            |
-| `K13004` | `final-member`                                     | fires     | an `override` of a member that is not `open`                                             |
-| `K13004` | `final-property`                                   | fires     | an `override` of a property that is not `open`                                           |
-| `K13004` | `java-final-member`                                | fires     | an `override` of a `final` Java method                                                   |
-| `K13004` | `near-miss`                                        | near-miss | overrides of `open` and interface members                                                |
-| `K13004` | `open-java-member`                                 | near-miss | an `override` of an open Java method                                                     |
-| `K13004` | `unresolved-supertype`                             | unknown   | an unresolved supertype                                                                  |
-| `K13004` | -                                                  | gate      | no language version changes the result                                                   |
-| `K13004` | `binary`                                           | binary    | `Thread.join`, final in its class file                                                   |
-| `K13004` | `recovery`                                         | recovery  | one report, with the later members still read                                            |
-| `K13005` | `abstract-member`                                  | fires     | an inherited abstract member left out                                                    |
-| `K13005` | `same-erasure`                                     | fires     | an implementation whose type arguments differ                                            |
-| `K13005` | `invisible-abstract-member`                        | fires     | an abstract package-private member of another package                                    |
-| `K13005` | `interface-first`                                  | fires     | an abstract member of an interface listed before the class                               |
-| `K13005` | `interface-last`                                   | fires     | an abstract member of an interface listed after the class                                |
-| `K13005` | `nested-class-with-a-member-namesake`              | fires     | a nested supertype that shares a name with a member                                      |
-| `K13005` | `abstract-class-member`                            | fires     | an abstract function of an abstract class                                                |
-| `K13005` | `mapped-java-interface`                            | fires     | a Java interface that a Kotlin type maps to                                              |
-| `K13005` | `near-miss`                                        | near-miss | every abstract member implemented                                                        |
-| `K13005` | `package-private-implemented`                      | near-miss | near miss: a superclass implements the package-private member                            |
-| `K13005` | `default-method`                                   | near-miss | an interface member with a body                                                          |
-| `K13005` | `abstract-class`                                   | near-miss | an abstract class                                                                        |
-| `K13005` | `superclass-implements`                            | near-miss | a superclass that implements the interface member                                        |
-| `K13005` | `delegation`                                       | near-miss | implementation by delegation                                                             |
-| `K13005` | `abstract-delegating-base-subclass`                | near-miss | concrete subclasses of abstract `by`-delegating classes (including `equals(String)`)     |
-| `K13005` | `abstract-delegating-base-extra-abstract`          | fires     | a subclass of an abstract `by`-delegating base missing an unrelated abstract member      |
-| `K13005` | `concrete-delegating-class-missing-abstract`       | fires     | a concrete `by`-delegating class missing an abstract member from another interface       |
-| `K13005` | `abstract-member-suppressed-by-kotlinc-file-name`  | near-miss | `@file:Suppress("abstract_member_not_implemented")` silences `K13005`                    |
-| `K13005` | `abstract-member-suppressed-by-kotlinc-class-name` | fires     | class-scoped `@Suppress("ABSTRACT_MEMBER_NOT_IMPLEMENTED")` with an unsuppressed sibling |
-| `K13005` | `abstract-member-not-suppressed-by-code-or-all`    | fires     | `@Suppress("K13005")` and `@Suppress("all")` leave `K13005` visible                      |
-| `K13005` | `abstract-class-member-implemented`                | near-miss | an implemented abstract member of a superclass                                           |
-| `K13005` | `mapped-supertypes`                                | near-miss | mapped and standard library supertypes                                                   |
-| `K13005` | `jdk-supertypes`                                   | near-miss | abstract JDK and standard library types                                                  |
-| `K13005` | `unresolved-supertype`                             | unknown   | an unresolved supertype                                                                  |
-| `K13005` | `raw-java-supertype`                               | unknown   | an implementation for a raw Java supertype                                               |
-| `K13005` | -                                                  | gate      | no language version changes the result                                                   |
-| `K13005` | `binary`                                           | binary    | a `Comparable` implementation left out                                                   |
-| `K13005` | `recovery`                                         | recovery  | one report, with the later members still read                                            |
-| `K13006` | `class-and-interface`                              | fires     | a superclass and an interface implementation                                             |
-| `K13006` | `conflicting-delegates`                            | fires     | two `by` delegation clauses supplying the same signature without a direct override       |
-| `K13006` | `two-interfaces`                                   | fires     | an abstract and a default member of two interfaces                                       |
-| `K13006` | `two-implementations`                              | fires     | an abstract property beside one implementation                                           |
-| `K13006` | `two-defaults`                                     | fires     | two implemented members of two interfaces                                                |
-| `K13006` | `near-miss`                                        | near-miss | a class that overrides the member of both supertypes                                     |
-| `K13006` | `resolved-by-override`                             | near-miss | an `override` that settles two interfaces                                                |
-| `K13006` | `shared-base`                                      | near-miss | one member reached by two paths                                                          |
-| `K13006` | `unresolved-supertype`                             | unknown   | an unresolved supertype                                                                  |
-| `K13006` | -                                                  | gate      | no language version changes the result                                                   |
-| `K13006` | `binary`                                           | binary    | a source default beside `Runnable.run`                                                   |
-| `K13006` | `recovery`                                         | recovery  | one report, with the later members still read                                            |
-| `K13007` | `return-type`                                      | fires     | a return type that is no subtype                                                         |
-| `K13007` | `any-member`                                       | fires     | the return types of `equals`, `hashCode` and `toString`                                  |
-| `K13007` | `block-body-unit`                                  | fires     | a block body with no declared type, which returns `Unit`                                 |
-| `K13007` | `near-miss`                                        | near-miss | covariant return types                                                                   |
-| `K13007` | `unresolved-supertype`                             | unknown   | an unresolved supertype                                                                  |
-| `K13007` | -                                                  | gate      | no language version changes the result                                                   |
-| `K13007` | `binary`                                           | binary    | `Runnable.run` returning `Int`                                                           |
-| `K13007` | `binary-mapped-arguments`                          | binary    | Java collection returns with fitting and unfitting type arguments                        |
-| `K13007` | `java-generic-method-return`                       | fires     | nullable Kotlin return over a Java generic method returning `T`                          |
-| `K13007` | `recovery`                                         | recovery  | one report, with the later classes still read                                            |
-| `K13008` | `var-narrowed`                                     | fires     | a `var` whose type is narrowed                                                           |
-| `K13008` | `property-type`                                    | fires     | a property type that is no subtype                                                       |
-| `K13008` | `near-miss`                                        | near-miss | a `val` whose type is narrowed                                                           |
-| `K13008` | `unresolved-supertype`                             | unknown   | an unresolved supertype                                                                  |
-| `K13008` | -                                                  | gate      | no language version changes the result                                                   |
-| `K13008` | `binary`                                           | binary    | `Throwable.message` given another type                                                   |
-| `K13008` | `recovery`                                         | recovery  | one report, with the later members still read                                            |
-| `K13009` | `body-property`                                    | fires     | an `override val` in the body over a `var`                                               |
-| `K13009` | `constructor-property`                             | fires     | an `override val` in the primary constructor                                             |
-| `K13009` | `near-miss`                                        | near-miss | an `override var` over a `val`                                                           |
-| `K13009` | `unresolved-supertype`                             | unknown   | an unresolved supertype                                                                  |
-| `K13009` | -                                                  | gate      | no language version changes the result                                                   |
-| `K13009` | -                                                  | binary    | neither the JDK nor the standard library declares a `var` a subclass can override        |
-| `K13009` | `recovery`                                         | recovery  | one report, with the later members still read                                            |
-| `K13010` | `suspend-over-plain`                               | fires     | a `suspend` override of a plain function                                                 |
-| `K13010` | `plain-over-suspend`                               | fires     | a plain override of a `suspend` function                                                 |
-| `K13010` | `near-miss`                                        | near-miss | matching `suspend` modifiers                                                             |
-| `K13010` | `unresolved-supertype`                             | unknown   | an unresolved supertype                                                                  |
-| `K13010` | -                                                  | gate      | no language version changes the result                                                   |
-| `K13010` | `binary`                                           | binary    | a `suspend` override of `Runnable.run`                                                   |
-| `K13010` | `recovery`                                         | recovery  | one report, with the later members still read                                            |
-| `K13011` | `class-member`                                     | fires     | a default restated in a class                                                            |
-| `K13011` | `interface-member`                                 | fires     | a default added to an interface member                                                   |
-| `K13011` | `object-literal`                                   | fires     | a default in an object literal                                                           |
-| `K13011` | `no-override`                                      | near-miss | a default on a function without `override`                                               |
-| `K13011` | `override-without-default`                         | near-miss | an `override` with no default                                                            |
-| `K13011` | `overrides-nothing`                                | near-miss | an `override` that overrides nothing, which `K13003` reports                             |
-| `K13011` | `unresolved-supertype`                             | unknown   | an unresolved supertype                                                                  |
-| `K13011` | -                                                  | gate      | no language version changes the result                                                   |
-| `K13011` | `binary`                                           | binary    | a default on an `override` of `Comparator.compare`                                       |
-| `K13011` | `recovery`                                         | recovery  | one report, with the later members still read                                            |
-| `K13012` | `omitted-default`                                  | fires     | a `super` call that leaves a defaulted argument out                                      |
-| `K13012` | `past-inherited-abstract`                          | fires     | a default behind a superclass that only inherits the member as abstract                  |
-| `K13012` | `trailing-lambda`                                  | fires     | a default left out before a trailing lambda                                              |
-| `K13012` | `named-omitted-default`                            | fires     | a named argument that still leaves a defaulted parameter out                             |
-| `K13012` | `near-miss`                                        | near-miss | a `super` call that passes every argument                                                |
-| `K13012` | `trailing-lambda-fills-last`                       | near-miss | a trailing lambda that fills the last parameter                                          |
-| `K13012` | `named-arguments`                                  | near-miss | every argument passed by name                                                            |
-| `K13012` | `ambiguous-supertype`                              | near-miss | two candidate supertypes, which `K07003` reports                                         |
-| `K13012` | `exact-arity-overload`                             | near-miss | an overload that takes exactly the arguments given                                       |
-| `K13012` | `unresolved-supertype`                             | unknown   | an unresolved supertype                                                                  |
-| `K13012` | -                                                  | gate      | no language version changes the result                                                   |
-| `K13012` | `binary`                                           | binary    | `Random.nextBytes`, chosen among its overloads by argument count                         |
-| `K13012` | `recovery`                                         | recovery  | one report, with the later members still read                                            |
-| `K13019` | `no-delegation`                                    | fires     | a secondary constructor with no delegation call                                          |
-| `K13019` | `super-delegation`                                 | fires     | a `super` delegation                                                                     |
-| `K13019` | `enum-no-delegation`                               | fires     | an enum constructor with no delegation call                                              |
-| `K13019` | `enum-super-delegation`                            | fires     | an enum `super` delegation, reported beside `K24003`                                     |
-| `K13019` | `this-delegation`                                  | near-miss | a `this` delegation                                                                      |
-| `K13019` | `no-primary-constructor`                           | near-miss | a `super` delegation in a class with no primary constructor                              |
-| `K13019` | `unresolved-supertype`                             | unknown   | a `this` delegation under an unresolved superclass                                       |
-| `K13019` | -                                                  | gate      | no language version changes the result                                                   |
-| `K13019` | -                                                  | binary    | the syntax alone decides; no declaration is read                                         |
-| `K13019` | `recovery`                                         | recovery  | one report, with the later declarations still checked                                    |
+| Code     | Condition                                          | Kind      | What the fixture shows                                                                                                             |
+| -------- | -------------------------------------------------- | --------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| `K13001` | `self-cycle`                                       | fires     | a class that names itself                                                                                                          |
+| `K13001` | `two-types`                                        | fires     | two types that name each other                                                                                                     |
+| `K13001` | `longer-cycle`                                     | fires     | a cycle of three                                                                                                                   |
+| `K13001` | `acyclic-chain`                                    | near-miss | a chain of supertypes                                                                                                              |
+| `K13001` | `extends-cycle-member`                             | near-miss | a type that inherits from a cycle without being in it                                                                              |
+| `K13001` | `unresolved-supertype`                             | unknown   | a chain that ends in an unresolved type                                                                                            |
+| `K13001` | -                                                  | gate      | no language version changes the result                                                                                             |
+| `K13001` | -                                                  | binary    | a compiled class cannot name the source declaration that would close a cycle                                                       |
+| `K13001` | `recovery`                                         | recovery  | one report, with the later declarations still checked                                                                              |
+| `K13002` | `class-initialized`                                | fires     | a constructor call in an interface's supertype list                                                                                |
+| `K13002` | `class-supertype-call`                             | near-miss | a class that calls its superclass constructor                                                                                      |
+| `K13002` | `unresolved-supertype`                             | unknown   | an unresolved type that is initialized                                                                                             |
+| `K13002` | -                                                  | gate      | no language version changes the result                                                                                             |
+| `K13002` | -                                                  | binary    | the syntax alone decides; no declaration is read                                                                                   |
+| `K13002` | `recovery`                                         | recovery  | one report, with the later declarations still checked                                                                              |
+| `K13013` | `written-type`                                     | fires     | a nullable interface                                                                                                               |
+| `K13013` | `constructor-call`                                 | fires     | a nullable superclass with a constructor call                                                                                      |
+| `K13013` | `nullable-type-argument`                           | near-miss | a nullable type argument                                                                                                           |
+| `K13013` | `unresolved-supertype`                             | unknown   | a nullable unresolved type                                                                                                         |
+| `K13013` | -                                                  | gate      | no language version changes the result                                                                                             |
+| `K13013` | -                                                  | binary    | the syntax alone decides; no declaration is read                                                                                   |
+| `K13013` | `recovery`                                         | recovery  | one report, with the later declarations still checked                                                                              |
+| `K13014` | `object`                                           | fires     | an object                                                                                                                          |
+| `K13014` | `companion-object`                                 | fires     | a companion object named through its class                                                                                         |
+| `K13014` | `object-with-supertype`                            | near-miss | an object that implements an interface                                                                                             |
+| `K13014` | `unresolved-supertype`                             | unknown   | an unresolved supertype                                                                                                            |
+| `K13014` | -                                                  | gate      | no language version changes the result                                                                                             |
+| `K13014` | `binary`                                           | binary    | objects of the standard library                                                                                                    |
+| `K13014` | `recovery`                                         | recovery  | one report, with the later declarations still checked                                                                              |
+| `K13015` | `type-parameter`                                   | fires     | the type parameter of a class and of an interface                                                                                  |
+| `K13015` | `type-argument`                                    | near-miss | a type parameter as a type argument                                                                                                |
+| `K13015` | `outer-name-in-nested-class`                       | near-miss | a nested class and a companion object name a type an outer parameter shares                                                        |
+| `K13015` | `unresolved-supertype`                             | unknown   | an unresolved supertype of a generic class                                                                                         |
+| `K13015` | -                                                  | gate      | no language version changes the result                                                                                             |
+| `K13015` | -                                                  | binary    | a type parameter is declared by the source class itself                                                                            |
+| `K13015` | `recovery`                                         | recovery  | one report, with the later declarations still checked                                                                              |
+| `K13016` | `final-class`                                      | fires     | a class that is not `open`                                                                                                         |
+| `K13016` | `enum-class`                                       | fires     | an enum class                                                                                                                      |
+| `K13016` | `annotation-class`                                 | fires     | an annotation class                                                                                                                |
+| `K13016` | `java-class`                                       | fires     | a `final` Java source class                                                                                                        |
+| `K13016` | `supertype-beside-nested-namesake`                 | fires     | an enum class that shares its name with an interface in the class body                                                             |
+| `K13016` | `open-java-class`                                  | near-miss | open Java classes                                                                                                                  |
+| `K13016` | `unresolved-supertype`                             | unknown   | an unresolved supertype                                                                                                            |
+| `K13016` | -                                                  | gate      | no language version changes the result                                                                                             |
+| `K13016` | `binary`                                           | binary    | final classes, an enum and an annotation from the JDK and the standard library                                                     |
+| `K13016` | `recovery`                                         | recovery  | one report, with the later declarations still checked                                                                              |
+| `K13017` | `second-class`                                     | fires     | two open classes                                                                                                                   |
+| `K13017` | `final-second-class`                               | fires     | a final second class, reported as final as well                                                                                    |
+| `K13017` | `one-class-and-interfaces`                         | near-miss | one class beside interfaces                                                                                                        |
+| `K13017` | `unresolved-supertype`                             | unknown   | a class beside an unresolved supertype                                                                                             |
+| `K13017` | -                                                  | gate      | no language version changes the result                                                                                             |
+| `K13017` | `binary`                                           | binary    | a JDK class as the second class                                                                                                    |
+| `K13017` | `recovery`                                         | recovery  | one report, with the later declarations still checked                                                                              |
+| `K13018` | `interface-twice`                                  | fires     | an interface listed twice                                                                                                          |
+| `K13018` | `class-twice`                                      | fires     | a class listed twice, which is a second class too                                                                                  |
+| `K13018` | `type-alias`                                       | fires     | an interface and its type alias                                                                                                    |
+| `K13018` | `distinct-interfaces`                              | near-miss | distinct interfaces, one also a type argument                                                                                      |
+| `K13018` | `unresolved-supertype`                             | unknown   | an unresolved name listed twice                                                                                                    |
+| `K13018` | -                                                  | gate      | no language version changes the result                                                                                             |
+| `K13018` | `binary`                                           | binary    | `Runnable` under both of its names                                                                                                 |
+| `K13018` | `recovery`                                         | recovery  | one report, with the later declarations still checked                                                                              |
+| `K13003` | `no-such-member`                                   | fires     | an `override` of a name no supertype has                                                                                           |
+| `K13003` | `other-signature`                                  | fires     | an overload of an inherited name with other parameters, arity or nullability                                                       |
+| `K13003` | `same-erasure`                                     | fires     | parameter types that differ only in a type argument                                                                                |
+| `K13003` | `package-private-member`                           | fires     | an `override` of a package-private member of another package                                                                       |
+| `K13003` | `beside-outer-namesake`                            | fires     | a member of a nested class beside an outer namesake                                                                                |
+| `K13003` | `nested-class`                                     | fires     | a member of a nested class named through a qualifier                                                                               |
+| `K13003` | `no-supertype`                                     | fires     | an `override` in a class with no supertype                                                                                         |
+| `K13003` | `near-miss`                                        | near-miss | overrides of substituted, defaulted and suspend members                                                                            |
+| `K13003` | `same-package-member`                              | near-miss | near miss: an `override` of a package-private member of the same package                                                           |
+| `K13003` | `overload-without-override`                        | near-miss | a function without `override` whose name matches an inherited one                                                                  |
+| `K13003` | `any-members`                                      | near-miss | overrides of the members of `Any`                                                                                                  |
+| `K13003` | `jar-supertypes`                                   | near-miss | overrides of JDK and standard library members                                                                                      |
+| `K13003` | `unresolved-supertype`                             | unknown   | an unresolved supertype                                                                                                            |
+| `K13003` | `raw-java-supertype`                               | unknown   | a signature from a raw Java supertype                                                                                              |
+| `K13003` | -                                                  | gate      | no language version changes the result                                                                                             |
+| `K13003` | `binary`                                           | binary    | a member missing from a JDK class                                                                                                  |
+| `K13003` | `binary-package-private`                           | binary    | a package-private method of a JDK class                                                                                            |
+| `K13003` | `recovery`                                         | recovery  | one report, with the later members still read                                                                                      |
+| `K13004` | `final-member`                                     | fires     | an `override` of a member that is not `open`                                                                                       |
+| `K13004` | `final-property`                                   | fires     | an `override` of a property that is not `open`                                                                                     |
+| `K13004` | `java-final-member`                                | fires     | an `override` of a `final` Java method                                                                                             |
+| `K13004` | `near-miss`                                        | near-miss | overrides of `open` and interface members                                                                                          |
+| `K13004` | `open-java-member`                                 | near-miss | an `override` of an open Java method                                                                                               |
+| `K13004` | `unresolved-supertype`                             | unknown   | an unresolved supertype                                                                                                            |
+| `K13004` | -                                                  | gate      | no language version changes the result                                                                                             |
+| `K13004` | `binary`                                           | binary    | `Thread.join`, final in its class file                                                                                             |
+| `K13004` | `recovery`                                         | recovery  | one report, with the later members still read                                                                                      |
+| `K13005` | `abstract-member`                                  | fires     | an inherited abstract member left out                                                                                              |
+| `K13005` | `same-erasure`                                     | fires     | an implementation whose type arguments differ                                                                                      |
+| `K13005` | `invisible-abstract-member`                        | fires     | an abstract package-private member of another package                                                                              |
+| `K13005` | `interface-first`                                  | fires     | an abstract member of an interface listed before the class                                                                         |
+| `K13005` | `interface-last`                                   | fires     | an abstract member of an interface listed after the class                                                                          |
+| `K13005` | `nested-class-with-a-member-namesake`              | fires     | a nested supertype that shares a name with a member                                                                                |
+| `K13005` | `abstract-class-member`                            | fires     | an abstract function of an abstract class                                                                                          |
+| `K13005` | `mapped-java-interface`                            | fires     | a Java interface that a Kotlin type maps to                                                                                        |
+| `K13005` | `near-miss`                                        | near-miss | every abstract member implemented                                                                                                  |
+| `K13005` | `package-private-implemented`                      | near-miss | near miss: a superclass implements the package-private member                                                                      |
+| `K13005` | `default-method`                                   | near-miss | an interface member with a body                                                                                                    |
+| `K13005` | `abstract-class`                                   | near-miss | an abstract class                                                                                                                  |
+| `K13005` | `superclass-implements`                            | near-miss | a superclass that implements the interface member                                                                                  |
+| `K13005` | `delegation`                                       | near-miss | implementation by delegation                                                                                                       |
+| `K13005` | `abstract-delegating-base-subclass`                | near-miss | concrete subclasses of abstract `by`-delegating classes (including `equals(String)`)                                               |
+| `K13005` | `inherited-delegated-map-and-generic-forwarding`   | near-miss | Concrete subclasses inherit a delegated map with an explicit entries override and interfaces delegated through generic forwarding. |
+| `K13005` | `abstract-delegating-base-extra-abstract`          | fires     | a subclass of an abstract `by`-delegating base missing an unrelated abstract member                                                |
+| `K13005` | `concrete-delegating-class-missing-abstract`       | fires     | a concrete `by`-delegating class missing an abstract member from another interface                                                 |
+| `K13005` | `abstract-member-suppressed-by-kotlinc-file-name`  | near-miss | `@file:Suppress("abstract_member_not_implemented")` silences `K13005`                                                              |
+| `K13005` | `abstract-member-suppressed-by-kotlinc-class-name` | fires     | class-scoped `@Suppress("ABSTRACT_MEMBER_NOT_IMPLEMENTED")` with an unsuppressed sibling                                           |
+| `K13005` | `abstract-member-not-suppressed-by-code-or-all`    | fires     | `@Suppress("K13005")` and `@Suppress("all")` leave `K13005` visible                                                                |
+| `K13005` | `abstract-class-member-implemented`                | near-miss | an implemented abstract member of a superclass                                                                                     |
+| `K13005` | `mapped-supertypes`                                | near-miss | mapped and standard library supertypes                                                                                             |
+| `K13005` | `jdk-supertypes`                                   | near-miss | abstract JDK and standard library types                                                                                            |
+| `K13005` | `unresolved-supertype`                             | unknown   | an unresolved supertype                                                                                                            |
+| `K13005` | `raw-java-supertype`                               | unknown   | an implementation for a raw Java supertype                                                                                         |
+| `K13005` | -                                                  | gate      | no language version changes the result                                                                                             |
+| `K13005` | `binary`                                           | binary    | a `Comparable` implementation left out                                                                                             |
+| `K13005` | `recovery`                                         | recovery  | one report, with the later members still read                                                                                      |
+| `K13006` | `class-and-interface`                              | fires     | a superclass and an interface implementation                                                                                       |
+| `K13006` | `conflicting-delegates`                            | fires     | two `by` delegation clauses supplying the same signature without a direct override                                                 |
+| `K13006` | `two-interfaces`                                   | fires     | an abstract and a default member of two interfaces                                                                                 |
+| `K13006` | `two-implementations`                              | fires     | an abstract property beside one implementation                                                                                     |
+| `K13006` | `two-defaults`                                     | fires     | two implemented members of two interfaces                                                                                          |
+| `K13006` | `near-miss`                                        | near-miss | a class that overrides the member of both supertypes                                                                               |
+| `K13006` | `resolved-by-override`                             | near-miss | an `override` that settles two interfaces                                                                                          |
+| `K13006` | `shared-base`                                      | near-miss | one member reached by two paths                                                                                                    |
+| `K13006` | `java-shared-default-through-abstract-superclass`  | near-miss | Kotlin subclasses of nested Java abstract classes inherit one implementation of the common interface default.                      |
+| `K13006` | `unresolved-supertype`                             | unknown   | an unresolved supertype                                                                                                            |
+| `K13006` | -                                                  | gate      | no language version changes the result                                                                                             |
+| `K13006` | `binary`                                           | binary    | a source default beside `Runnable.run`                                                                                             |
+| `K13006` | `recovery`                                         | recovery  | one report, with the later members still read                                                                                      |
+| `K13007` | `return-type`                                      | fires     | a return type that is no subtype                                                                                                   |
+| `K13007` | `any-member`                                       | fires     | the return types of `equals`, `hashCode` and `toString`                                                                            |
+| `K13007` | `block-body-unit`                                  | fires     | a block body with no declared type, which returns `Unit`                                                                           |
+| `K13007` | `near-miss`                                        | near-miss | covariant return types                                                                                                             |
+| `K13007` | `unresolved-supertype`                             | unknown   | an unresolved supertype                                                                                                            |
+| `K13007` | -                                                  | gate      | no language version changes the result                                                                                             |
+| `K13007` | `binary`                                           | binary    | `Runnable.run` returning `Int`                                                                                                     |
+| `K13007` | `binary-mapped-arguments`                          | binary    | Java collection returns with fitting and unfitting type arguments                                                                  |
+| `K13007` | `java-generic-method-return`                       | fires     | nullable Kotlin return over a Java generic method returning `T`                                                                    |
+| `K13007` | `recovery`                                         | recovery  | one report, with the later classes still read                                                                                      |
+| `K13008` | `var-narrowed`                                     | fires     | a `var` whose type is narrowed                                                                                                     |
+| `K13008` | `property-type`                                    | fires     | a property type that is no subtype                                                                                                 |
+| `K13008` | `near-miss`                                        | near-miss | a `val` whose type is narrowed                                                                                                     |
+| `K13008` | `unresolved-supertype`                             | unknown   | an unresolved supertype                                                                                                            |
+| `K13008` | -                                                  | gate      | no language version changes the result                                                                                             |
+| `K13008` | `binary`                                           | binary    | `Throwable.message` given another type                                                                                             |
+| `K13008` | `recovery`                                         | recovery  | one report, with the later members still read                                                                                      |
+| `K13009` | `body-property`                                    | fires     | an `override val` in the body over a `var`                                                                                         |
+| `K13009` | `constructor-property`                             | fires     | an `override val` in the primary constructor                                                                                       |
+| `K13009` | `near-miss`                                        | near-miss | an `override var` over a `val`                                                                                                     |
+| `K13009` | `unresolved-supertype`                             | unknown   | an unresolved supertype                                                                                                            |
+| `K13009` | -                                                  | gate      | no language version changes the result                                                                                             |
+| `K13009` | -                                                  | binary    | neither the JDK nor the standard library declares a `var` a subclass can override                                                  |
+| `K13009` | `recovery`                                         | recovery  | one report, with the later members still read                                                                                      |
+| `K13010` | `suspend-over-plain`                               | fires     | a `suspend` override of a plain function                                                                                           |
+| `K13010` | `plain-over-suspend`                               | fires     | a plain override of a `suspend` function                                                                                           |
+| `K13010` | `near-miss`                                        | near-miss | matching `suspend` modifiers                                                                                                       |
+| `K13010` | `unresolved-supertype`                             | unknown   | an unresolved supertype                                                                                                            |
+| `K13010` | -                                                  | gate      | no language version changes the result                                                                                             |
+| `K13010` | `binary`                                           | binary    | a `suspend` override of `Runnable.run`                                                                                             |
+| `K13010` | `recovery`                                         | recovery  | one report, with the later members still read                                                                                      |
+| `K13011` | `class-member`                                     | fires     | a default restated in a class                                                                                                      |
+| `K13011` | `interface-member`                                 | fires     | a default added to an interface member                                                                                             |
+| `K13011` | `object-literal`                                   | fires     | a default in an object literal                                                                                                     |
+| `K13011` | `no-override`                                      | near-miss | a default on a function without `override`                                                                                         |
+| `K13011` | `override-without-default`                         | near-miss | an `override` with no default                                                                                                      |
+| `K13011` | `overrides-nothing`                                | near-miss | an `override` that overrides nothing, which `K13003` reports                                                                       |
+| `K13011` | `unresolved-supertype`                             | unknown   | an unresolved supertype                                                                                                            |
+| `K13011` | -                                                  | gate      | no language version changes the result                                                                                             |
+| `K13011` | `binary`                                           | binary    | a default on an `override` of `Comparator.compare`                                                                                 |
+| `K13011` | `recovery`                                         | recovery  | one report, with the later members still read                                                                                      |
+| `K13012` | `omitted-default`                                  | fires     | a `super` call that leaves a defaulted argument out                                                                                |
+| `K13012` | `past-inherited-abstract`                          | fires     | a default behind a superclass that only inherits the member as abstract                                                            |
+| `K13012` | `trailing-lambda`                                  | fires     | a default left out before a trailing lambda                                                                                        |
+| `K13012` | `named-omitted-default`                            | fires     | a named argument that still leaves a defaulted parameter out                                                                       |
+| `K13012` | `near-miss`                                        | near-miss | a `super` call that passes every argument                                                                                          |
+| `K13012` | `trailing-lambda-fills-last`                       | near-miss | a trailing lambda that fills the last parameter                                                                                    |
+| `K13012` | `named-arguments`                                  | near-miss | every argument passed by name                                                                                                      |
+| `K13012` | `ambiguous-supertype`                              | near-miss | two candidate supertypes, which `K07003` reports                                                                                   |
+| `K13012` | `exact-arity-overload`                             | near-miss | an overload that takes exactly the arguments given                                                                                 |
+| `K13012` | `unresolved-supertype`                             | unknown   | an unresolved supertype                                                                                                            |
+| `K13012` | -                                                  | gate      | no language version changes the result                                                                                             |
+| `K13012` | `binary`                                           | binary    | `Random.nextBytes`, chosen among its overloads by argument count                                                                   |
+| `K13012` | `recovery`                                         | recovery  | one report, with the later members still read                                                                                      |
+| `K13019` | `no-delegation`                                    | fires     | a secondary constructor with no delegation call                                                                                    |
+| `K13019` | `super-delegation`                                 | fires     | a `super` delegation                                                                                                               |
+| `K13019` | `enum-no-delegation`                               | fires     | an enum constructor with no delegation call                                                                                        |
+| `K13019` | `enum-super-delegation`                            | fires     | an enum `super` delegation, reported beside `K24003`                                                                               |
+| `K13019` | `this-delegation`                                  | near-miss | a `this` delegation                                                                                                                |
+| `K13019` | `no-primary-constructor`                           | near-miss | a `super` delegation in a class with no primary constructor                                                                        |
+| `K13019` | `unresolved-supertype`                             | unknown   | a `this` delegation under an unresolved superclass                                                                                 |
+| `K13019` | -                                                  | gate      | no language version changes the result                                                                                             |
+| `K13019` | -                                                  | binary    | the syntax alone decides; no declaration is read                                                                                   |
+| `K13019` | `recovery`                                         | recovery  | one report, with the later declarations still checked                                                                              |
 
 ## Failure paths
 

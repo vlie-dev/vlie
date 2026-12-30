@@ -482,11 +482,12 @@ The callback and mapped-member paths use the same Kotlin argument
 mapping as selection and inference. Extension receiver bound resolution
 (`walk/receiver_bounds.rs::receiver_bound_classes`) exhaustively
 traverses all reachable upper-bound classes of type-parameter,
-intersection, captured, aliased, flexible, and Java-projected
+intersection, captured, aliased, flexible, function, and Java-projected
 array/primitive/unit receivers using visited-type and visited-variable
-cycle guards without a depth cutoff, returning `ReceiverBounds::Open`
-for `Nothing`, function types, inference variables, integer literals, or
-unmapped primitives/arrays, with any class bounds retained. All pending
+cycle guards without a depth cutoff. Function types expose their
+parameterized `FunctionN` or `SuspendFunctionN` class.
+`ReceiverBounds::Open` covers `Nothing`, inference variables, integer
+literals, or unmapped types, with any class bounds retained. All pending
 bounds are visited before choosing `Open`; an unresolved bound takes
 precedence regardless of traversal order. `ReceiverBounds::Unresolved`
 means the receiver or a reachable bound is `Error` or names an
@@ -494,44 +495,46 @@ unresolved type parameter owner. Declared extension applicability
 (`walk/call.rs::takes_receiver`, also used by
 `walk/bare_call.rs::fits_receiver`) checks both receiver class
 membership and receiver type arguments against the resolved upper-bound
-classes, leaving `Open` and `Unresolved` receivers unrestricted for
-recovery. Non-extension methods of class-file and synthetic class
-declarations are classified as non-extension library functions rather
-than callable values, so inherited bytecode members such as
-`Object.toString` or `Any.toString` do not shadow outer extensions such
-as `Any?.toString` during receiver-qualified extension lookup. On a
-nullable Kotlin receiver outside a safe call (`?.`), ordinary member
-functions and member properties require a non-null dispatch receiver and
-are skipped during applicable lookup so applicable nullable-receiver
-extensions (matching both receiver nullability and call arguments) are
-selected and recorded first; only when no applicable nullable-receiver
-extension answers the call does selection report `K12004`/`K12008` and
-fall back to unsafe-member recovery. Source member extensions, including
-those in local classes, resolve their receiver through the same
-candidate signature builder as other declared extensions, using the
-member's declaration scope and own type parameters. For a generic
-extension (`walk/delegate.rs::solve_receiver`), a declared receiver type
-that names none of the extension's type parameters is checked by
-subtyping, as for a non-generic extension, because the solver bounds
-type variables only. So `fun <R> Box<Boolean>.map()` takes no
-`Box<String>`. Member lookup is incomplete when the receiver bounds are
-`Unresolved` or any retained class has an incomplete hierarchy. The
-hierarchy check reads `DirectSupertypes.complete` for the class and its
-ancestors (SPC-0600), including written source and bytecode edges and
-modeled Kotlin builtins. Scope selection on an incomplete written or
-implicit value receiver is inconclusive. A bare recovery extension call
-with an incomplete enclosing implicit receiver also leaves the tower
-inconclusive. Argument application and overload ambiguity diagnostics
-cannot be decided by the recovered extension candidates in these cases.
-Extension-function values and local extension functions
-(`walk/extension.rs::receiver_accepts`) reuse `receiver_bound_classes`
-as a class-only prefilter against the receiver's erased nullable
-classifier, leaving `Open` and `Unresolved` receivers unrestricted. For
-library extensions, the ambiguity check can group mapped declarations
-with equal parameter lists, vararg status, and default counts when each
-is at least as specific as the other. Receiver specificity compares the
-declared extension receiver types, using the receiver classifier when
-its declared type is unresolved.
+classes, including expanded aliases and function signatures, leaving
+`Open` and `Unresolved` receivers unrestricted for recovery. Local
+extension and receiver-function-value applicability uses the same class
+projection and the resolved receiver arguments. Non-extension methods of
+class-file and synthetic class declarations are classified as
+non-extension library functions rather than callable values, so
+inherited bytecode members such as `Object.toString` or `Any.toString`
+do not shadow outer extensions such as `Any?.toString` during
+receiver-qualified extension lookup. On a nullable Kotlin receiver
+outside a safe call (`?.`), ordinary member functions and member
+properties require a non-null dispatch receiver and are skipped during
+applicable lookup so applicable nullable-receiver extensions (matching
+both receiver nullability and call arguments) are selected and recorded
+first; only when no applicable nullable-receiver extension answers the
+call does selection report `K12004`/`K12008` and fall back to
+unsafe-member recovery. Source member extensions, including those in
+local classes, resolve their receiver through the same candidate
+signature builder as other declared extensions, using the member's
+declaration scope and own type parameters. For a generic extension
+(`walk/delegate.rs::solve_receiver`), a declared receiver type that
+names none of the extension's type parameters is checked by subtyping,
+as for a non-generic extension, because the solver bounds type variables
+only. So `fun <R> Box<Boolean>.map()` takes no `Box<String>`. Member
+lookup is incomplete when the receiver bounds are `Unresolved` or any
+retained class has an incomplete hierarchy. The hierarchy check reads
+`DirectSupertypes.complete` for the class and its ancestors (SPC-0600),
+including written source and bytecode edges and modeled Kotlin builtins.
+Scope selection on an incomplete written or implicit value receiver is
+inconclusive. A bare recovery extension call with an incomplete
+enclosing implicit receiver also leaves the tower inconclusive. Argument
+application and overload ambiguity diagnostics cannot be decided by the
+recovered extension candidates in these cases. Extension-function values
+and local extension functions (`walk/extension.rs::receiver_accepts`)
+reuse `receiver_bound_classes` as a class-only prefilter against the
+receiver's erased nullable classifier, leaving `Open` and `Unresolved`
+receivers unrestricted. For library extensions, the ambiguity check can
+group mapped declarations with equal parameter lists, vararg status, and
+default counts when each is at least as specific as the other. Receiver
+specificity compares the declared extension receiver types, using the
+receiver classifier when its declared type is unresolved.
 
 Kotlin specificity compares parameter types by subtyping. Between
 unrelated number types an `Int` parameter beats any other integer and a

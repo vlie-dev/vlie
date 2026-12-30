@@ -105,7 +105,14 @@ pub(super) fn receiver_accepts<'db>(
     receiver: Type<'db>,
     value: Type<'db>,
 ) -> bool {
-    let TypeKind::Applied { base, .. } = receiver.kind(ctx.db) else {
+    let mut nominal = receiver;
+    while let TypeKind::Alias { expansion, .. } = nominal.kind(ctx.db) {
+        nominal = *expansion;
+    }
+    if let Some(class) = crate::subtype_checker::function_class(ctx.db, ctx.view, nominal) {
+        nominal = class;
+    }
+    let TypeKind::Applied { base, .. } = nominal.kind(ctx.db) else {
         return true;
     };
     if base.is(ctx.db, vlie_salsa::WellKnownType::KotlinAny)

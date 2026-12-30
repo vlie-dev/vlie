@@ -2288,8 +2288,9 @@ pub(super) fn hidden_extensions_in_scope<'db>(
 /// Specification ("Type system -> Type parameters / Upper bounds" and
 /// "Overload resolution -> Call with an explicit receiver"), a type-parameter
 /// or intersection receiver is checked against its resolved upper-bound
-/// classes and receiver type arguments; an unknown, bottom, function, or
-/// unresolved-bound receiver fits every extension for recovery.
+/// classes and receiver type arguments; function types expose their
+/// parameterized function classes. Unknown, bottom, or unresolved-bound
+/// receivers fit every extension for recovery.
 ///
 /// A call without a receiver can invoke every source candidate, as an
 /// implicit receiver may supply an extension's.
@@ -2370,11 +2371,12 @@ fn takes_receiver_arguments<'db>(
     let Some(formal) = extension.params.first() else {
         return true;
     };
-    if !matches!(
-        formal.kind(ctx.db),
-        TypeKind::Applied { args, outer, .. } if !args.is_empty() || outer.is_some()
-    ) || formal.has_error(ctx.db)
-    {
+    let needs_arguments = match formal.kind(ctx.db) {
+        TypeKind::Applied { args, outer, .. } => !args.is_empty() || outer.is_some(),
+        TypeKind::Alias { .. } | TypeKind::Function { .. } => true,
+        _ => false,
+    };
+    if !needs_arguments || formal.has_error(ctx.db) {
         return true;
     }
     // The call itself reports a receiver that can be null.

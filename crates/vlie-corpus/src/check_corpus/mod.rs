@@ -122,14 +122,18 @@ fn engine_jobs(cores: usize, concurrent_projects: usize) -> usize {
     (cores / concurrent_projects.max(1)).max(1)
 }
 
-/// One diagnostic from `vlie check --format json`, with only the fields the
-/// comparison needs. `line` is 1-based.
+/// One error from `vlie check --format json`. Locations are 1-based; the
+/// message and column are retained for diagnosis when the CLI supplies them.
 #[derive(Debug, Clone, Serialize, Deserialize)]
-struct DiagnosticRecord {
+pub(crate) struct DiagnosticRecord {
     file: String,
     line: u32,
     code: String,
     severity: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    column: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    message: Option<String>,
 }
 
 /// One project's report, buffered so concurrent projects do not interleave.
