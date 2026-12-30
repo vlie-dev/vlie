@@ -28,6 +28,9 @@ pub enum CaptureSite {
     /// The capture of the invocation's receiver, which every parameter type
     /// the receiver substitutes shares (JLS 15.12.2.2).
     Receiver,
+    /// The capture of a Kotlin extension receiver, keyed by its call in the
+    /// body to keep it identical during callback preview and final selection.
+    ExtensionReceiver(u32),
     /// The capture of the argument at this index (JLS 15.12.2.2, 18.5.1).
     Argument(u16),
     /// The capture of the return type of the method reference that is the

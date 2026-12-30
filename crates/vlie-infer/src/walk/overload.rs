@@ -4631,12 +4631,14 @@ pub(super) fn maybe_emit_platform_coercion<'db>(
             return;
         }
         let label = ctx.type_printer().display_type(t);
-        ctx.in_progress
-            .diagnostics
-            .push(vlie_common::Diagnostic::with_args(
-                vlie_common::DiagnosticKind::KPlatformTypeCoercion,
-                range,
-                [smol_str::SmolStr::new(&label)],
-            ));
+        let diagnostic = vlie_common::Diagnostic::with_args(
+            vlie_common::DiagnosticKind::KPlatformTypeCoercion,
+            range,
+            [smol_str::SmolStr::new(&label)],
+        );
+        // Multiple component calls share one source receiver occurrence.
+        if !ctx.in_progress.diagnostics.contains(&diagnostic) {
+            ctx.in_progress.diagnostics.push(diagnostic);
+        }
     }
 }

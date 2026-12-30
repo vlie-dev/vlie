@@ -435,24 +435,118 @@ pub fn declared(ty: &KotlinType) -> TypeRef {
     }
 }
 
-/// The type arguments the Kotlin metadata of `stub` gives the supertype its
-/// class file names `base`, `count` of them.
+/// The Kotlin metadata type of the supertype its class file names `base`.
 pub(super) fn declared_supertype<'a>(
     stub: &'a vlie_stubs::ClassStub,
     base: &str,
-    count: usize,
-) -> Option<&'a [KotlinTypeProjection]> {
+) -> Option<&'a KotlinType> {
     let platform = vlie_common::TargetPlatform::default();
-    stub.kotlin_info
-        .as_ref()?
-        .supertypes
-        .iter()
-        .find(|ty| {
-            matches!(&ty.classifier, KotlinClassifier::Class(name)
+    stub.kotlin_info.as_ref()?.supertypes.iter().find(|ty| {
+        matches!(&ty.classifier, KotlinClassifier::Class(name)
                 if name == base || super::jvm_mapped_name(name, platform) == base)
-        })
-        .map(|ty| ty.arguments.as_slice())
-        .filter(|arguments| arguments.len() == count)
+    })
+}
+
+/// The Kotlin-view signature of a supertype with its erased type arguments
+/// restored from metadata. Returns `None` when the JVM signature already
+/// names every argument. Keep the written JVM type where it has a shape of
+/// its own, including its class names, variance bounds, and array rank.
+pub(super) fn restore_erased_supertype(
+    stub: &vlie_stubs::ClassStub,
+    written: &vlie_stubs::TypeRef,
+) -> Option<vlie_stubs::TypeRef> {
+    let (vlie_stubs::TypeRef::Single(base) | vlie_stubs::TypeRef::Generic { base, .. }) = written
+    else {
+        return None;
+    };
+    restore_erased_type(written, declared_supertype(stub, base)?)
+}
+
+fn restore_erased_argument(
+    written: &vlie_stubs::TypeArg,
+    metadata: &KotlinTypeProjection,
+) -> Option<vlie_stubs::TypeArg> {
+    use vlie_stubs::TypeArg;
+    let KotlinTypeProjection::Type { ty, .. } = metadata else {
+        return None;
+    };
+    match written {
+        TypeArg::Type(reference) => restore_erased_type(reference, ty).map(TypeArg::Type),
+        TypeArg::Wildcard { bound: Some(bound) } => {
+            restore_erased_type(bound, ty).map(|bound| TypeArg::Wildcard { bound: Some(bound) })
+        }
+        TypeArg::SuperWildcard { bound } => {
+            restore_erased_type(bound, ty).map(|bound| TypeArg::SuperWildcard { bound })
+        }
+        TypeArg::Wildcard { bound: None } if !ty.is_raw => {
+            Some(vlie_stubs::kotlin_metadata_stub_type_argument(metadata))
+        }
+        TypeArg::Wildcard { bound: None } => None,
+    }
+}
+
+fn restore_erased_type(
+    written: &vlie_stubs::TypeRef,
+    metadata: &KotlinType,
+) -> Option<vlie_stubs::TypeRef> {
+    use vlie_stubs::{TypeArg, TypeRef};
+    // Kotlin metadata also represents raw Java types. Their missing
+    // arguments are intentional and must stay raw in both views.
+    if metadata.is_raw {
+        return None;
+    }
+    if let TypeRef::Array { inner, dims } = written {
+        let mut element = metadata;
+        for _ in 0..*dims {
+            if element.class_name() != Some("kotlin.Array") {
+                return None;
+            }
+            let [KotlinTypeProjection::Type { ty, .. }] = element.arguments.as_slice() else {
+                return None;
+            };
+            element = ty;
+        }
+        return restore_erased_type(inner, element).map(|inner| TypeRef::array(inner, *dims));
+    }
+    let (base, jvm_args, jvm_outer): (_, &[TypeArg], _) = match written {
+        TypeRef::Single(base) => (base, &[], None),
+        TypeRef::Generic { base, args, outer } => (base, args, outer.as_deref()),
+        _ => return None,
+    };
+    let recovered_args = if jvm_args.is_empty() && !metadata.arguments.is_empty() {
+        Some(
+            metadata
+                .arguments
+                .iter()
+                .map(vlie_stubs::kotlin_metadata_stub_type_argument)
+                .collect(),
+        )
+    } else if jvm_args.len() == metadata.arguments.len() {
+        let mut recovered = None;
+        for (index, (arg, metadata)) in jvm_args.iter().zip(&metadata.arguments).enumerate() {
+            if let Some(arg) = restore_erased_argument(arg, metadata) {
+                recovered.get_or_insert_with(|| jvm_args.to_vec())[index] = arg;
+            }
+        }
+        recovered
+    } else {
+        None
+    };
+    let recovered_outer = metadata.outer.as_deref().and_then(|outer| match jvm_outer {
+        Some(written) => restore_erased_type(written, outer),
+        None => {
+            let reference = TypeRef::simple(outer.class_name()?);
+            restore_erased_type(&reference, outer)
+        }
+    });
+    if recovered_args.is_none() && recovered_outer.is_none() {
+        return None;
+    }
+    Some(TypeRef::inner(
+        base.clone(),
+        recovered_args.unwrap_or_else(|| jvm_args.to_vec()),
+        recovered_outer.or_else(|| jvm_outer.cloned()),
+    ))
 }
 
 /// `argument`, read from a class file's signature, with the nullness and
@@ -467,22 +561,38 @@ pub(super) fn state_nullness<'db>(
     let KotlinTypeProjection::Type { ty, .. } = written else {
         return argument;
     };
+    state_type_nullness(db, argument, ty)
+}
+
+fn state_type_nullness<'db>(
+    db: &'db dyn Db,
+    argument: SupertypeTypeArg<'db>,
+    ty: &KotlinType,
+) -> SupertypeTypeArg<'db> {
     let stated = match argument {
         SupertypeTypeArg::Extends(bound) => {
-            return SupertypeTypeArg::Extends(Arc::new(state_nullness(
+            return SupertypeTypeArg::Extends(Arc::new(state_type_nullness(
                 db,
                 Arc::unwrap_or_clone(bound),
-                written,
+                ty,
             )));
         }
         SupertypeTypeArg::Super(bound) => {
-            return SupertypeTypeArg::Super(Arc::new(state_nullness(
+            return SupertypeTypeArg::Super(Arc::new(state_type_nullness(
                 db,
                 Arc::unwrap_or_clone(bound),
-                written,
+                ty,
             )));
         }
         SupertypeTypeArg::Concrete(class, arguments, enclosing) => {
+            let enclosing = match (enclosing, ty.outer.as_deref()) {
+                (Some(enclosing), Some(written)) => Some(Arc::new(state_type_nullness(
+                    db,
+                    Arc::unwrap_or_clone(enclosing),
+                    written,
+                ))),
+                (enclosing, _) => enclosing,
+            };
             if ty.is_function_type()
                 && let Some(function) = supertype_function_arg(db, &arguments, ty)
             {
@@ -586,6 +696,155 @@ mod tests {
     use vlie_salsa::{DeclOrigin, FqName, TestDb, TypeId};
 
     use super::*;
+    #[test]
+    fn nested_supertype_arguments_restore_recursively_but_raw_java_types_remain_raw() {
+        use vlie_stubs::{TypeArg, TypeRef};
+        let invariant = |ty| KotlinTypeProjection::Type {
+            variance: KotlinVariance::Invariant,
+            ty,
+        };
+        let mut list = KotlinType::class("kotlin.collections.List");
+        list.arguments
+            .push(invariant(KotlinType::class("kotlin.Nothing")));
+        let mut map = KotlinType::class("kotlin.collections.Map");
+        map.arguments = vec![
+            invariant(KotlinType::class("kotlin.String")),
+            invariant(list.clone()),
+        ];
+        let mut array = KotlinType::class("kotlin.Array");
+        array.arguments.push(invariant(map));
+        let raw_jvm_list = TypeRef::simple("java.util.List");
+        let jvm_string = TypeArg::Type(TypeRef::simple("java.lang.String"));
+        let jvm_map = TypeRef::generic(
+            "java.util.Map",
+            vec![
+                jvm_string.clone(),
+                TypeArg::Wildcard {
+                    bound: Some(raw_jvm_list.clone()),
+                },
+            ],
+        );
+        let recovered_list = TypeRef::generic(
+            "java.util.List",
+            vec![TypeArg::Type(TypeRef::simple("kotlin.Nothing"))],
+        );
+        let recovered = TypeRef::generic(
+            "java.util.Map",
+            vec![
+                jvm_string,
+                TypeArg::Wildcard {
+                    bound: Some(recovered_list.clone()),
+                },
+            ],
+        );
+        assert_eq!(
+            restore_erased_type(&TypeRef::array(jvm_map, 1), &array),
+            Some(TypeRef::array(recovered, 1)),
+        );
+        assert_eq!(restore_erased_type(&recovered_list, &list), None);
+        list.is_raw = true;
+        assert_eq!(restore_erased_type(&raw_jvm_list, &list), None);
+        assert_eq!(
+            restore_erased_argument(
+                &TypeArg::Wildcard { bound: None },
+                &KotlinTypeProjection::Star
+            ),
+            None,
+        );
+        let mut outer = KotlinType::class("p.Outer");
+        outer
+            .arguments
+            .push(invariant(KotlinType::class("kotlin.Nothing")));
+        let mut middle = KotlinType::class("p.Outer$Middle");
+        middle.outer = Some(Box::new(outer));
+        let mut inner = KotlinType::class("p.Outer$Middle$Inner");
+        inner.outer = Some(Box::new(middle));
+        let outer = TypeRef::generic(
+            "p.Outer",
+            vec![TypeArg::Type(TypeRef::simple("kotlin.Nothing"))],
+        );
+        let middle = TypeRef::inner("p.Outer$Middle", vec![], Some(outer));
+        let expected = TypeRef::inner("p.Outer$Middle$Inner", vec![], Some(middle));
+        assert_eq!(
+            restore_erased_type(&TypeRef::simple("p.Outer$Middle$Inner"), &inner),
+            Some(expected.clone()),
+        );
+        assert_eq!(vlie_stubs::kotlin_metadata_stub_type_ref(&inner), expected);
+    }
+
+    #[test]
+    fn compiler_nested_supertype_arguments_differ_by_language_view() {
+        let fixture = include_str!(
+            "../../../../tests/diagnostics/kotlin/11-call-application/JupyterErasedSupertype_Use.kt"
+        );
+        let (_, classfile) = fixture
+            .split_once("// ===== file: classfiles/binary/Bad.class =====\n")
+            .expect("the compiler-produced nested erasure class");
+        let hex: String = classfile
+            .split("// ===== file:")
+            .next()
+            .expect("hexadecimal class file")
+            .split_whitespace()
+            .collect();
+        let (pairs, remainder) = hex.as_bytes().as_chunks::<2>();
+        assert!(
+            remainder.is_empty(),
+            "the fixture contains complete hexadecimal bytes"
+        );
+        let bytes: Vec<u8> = pairs
+            .iter()
+            .map(|pair| {
+                u8::from_str_radix(std::str::from_utf8(pair).expect("hexadecimal"), 16)
+                    .expect("byte")
+            })
+            .collect();
+        let stub = vlie_stubs::parse_class_from_bytes(&bytes).expect("compiler class file");
+        let mut fixture = TestDb::new();
+        fixture.add_kotlin("package binary; open class NestedResult<T>");
+        fixture.add_java("package java.util; public interface List<T> {}");
+        fixture.seal_workspace();
+        let db = fixture.db();
+        let superclass = crate::resolve_type_id(db, "binary", "NestedResult").expect("superclass");
+        let decl = Arc::new(TypeDecl::bytecode(
+            Arc::new(stub),
+            DeclOrigin::Bytecode,
+            vlie_stubs::ClassLocation {
+                jar_index: 0,
+                class_path: "binary/Bad.class".into(),
+            },
+        ));
+        let kotlin = decl.supertype_type_args(db, superclass);
+        let [
+            SupertypeTypeArg::Stated {
+                ty,
+                nullable: false,
+            },
+        ] = kotlin.as_ref()
+        else {
+            panic!("a declared nested list: {kotlin:?}");
+        };
+        let SupertypeTypeArg::Concrete(_, args, _) = ty.as_ref() else {
+            panic!("a concrete list: {ty:?}");
+        };
+        let [
+            SupertypeTypeArg::Stated {
+                ty,
+                nullable: false,
+            },
+        ] = args.as_ref()
+        else {
+            panic!("the erased Nothing argument must be restored: {args:?}");
+        };
+        assert!(
+            matches!(ty.as_ref(), SupertypeTypeArg::Concrete(base, _, _) if base.fqn_ref(db) == &FqName::from_segments("kotlin", &["Nothing"]))
+        );
+        let java = decl.with_jvm_view().supertype_type_args(db, superclass);
+        let [SupertypeTypeArg::Stated { ty, .. }] = java.as_ref() else {
+            panic!("the JVM nested list: {java:?}");
+        };
+        assert!(matches!(ty.as_ref(), SupertypeTypeArg::Concrete(_, args, _) if args.is_empty()));
+    }
+
     #[test]
     fn lowered_suspend_metadata_recovers_result_and_omits_continuation() {
         let invariant = |ty| KotlinTypeProjection::Type {

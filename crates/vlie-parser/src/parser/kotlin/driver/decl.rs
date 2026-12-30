@@ -49,6 +49,12 @@ pub(super) enum KtDeclTask {
     AnnotationAfterSegment(Box<AnnotationState>),
     /// Finish one annotation of an `@...`, after its arguments.
     AnnotationEntryFinish(Box<AnnotationState>),
+    AnnotationArgumentsFinish {
+        state: Box<AnnotationState>,
+        at: At,
+        cp: Box<Checkpoint>,
+        errors: u32,
+    },
     /// Parse a `KT_MODIFIER_LIST` into `last_modifiers`.
     Modifiers,
     /// Loop over the rest of a `KT_MODIFIER_LIST`.
@@ -205,6 +211,20 @@ impl KtDriver<'_, '_> {
             KtDeclTask::Annotation(kind) => self.step_annotation(kind),
             KtDeclTask::AnnotationAfterSegment(state) => self.step_annotation_after_segment(state),
             KtDeclTask::AnnotationEntryFinish(state) => self.step_annotation_entry_finish(state),
+            KtDeclTask::AnnotationArgumentsFinish {
+                state,
+                at,
+                cp,
+                errors,
+            } => {
+                self.p.finish_type_annotation_arguments(
+                    at,
+                    *cp,
+                    errors,
+                    self.last_value_args_complete,
+                );
+                self.step_annotation_entry_finish(state);
+            }
             KtDeclTask::Modifiers => {
                 self.last_modifiers = ConsumedModifiers::default();
                 if declarations::is_modifier_start(self.p) {
@@ -446,18 +466,34 @@ impl KtDriver<'_, '_> {
             self.push_annotation_segment(state);
             return;
         }
+        let type_annotation = state.kind != AnnotationKind::Declaration;
         let has_args = self.p.at(SyntaxKind::L_PAREN)
             && (state.kind == AnnotationKind::Declaration
-                || !types::looks_like_function_type(self.p, 0));
+                || !matches!(self.p.nth(1), SyntaxKind::KT_VAL_KW | SyntaxKind::KT_VAR_KW));
         if !has_args {
             self.step_annotation_entry_finish(state);
             return;
         }
+        let finish =
+            if type_annotation && self.p.previous_token_text_end() < self.p.current_token_start() {
+                let Some((at, cp, errors)) = self.p.begin_type_annotation_arguments() else {
+                    self.step_annotation_entry_finish(state);
+                    return;
+                };
+                KtDeclTask::AnnotationArgumentsFinish {
+                    state,
+                    at,
+                    cp: Box::new(cp),
+                    errors,
+                }
+            } else {
+                KtDeclTask::AnnotationEntryFinish(state)
+            };
         let saved = self.p.context_error_code;
         self.p
             .context_error_code
             .get_or_insert(DiagnosticKind::KUnexpectedInAnnotationArgument);
-        self.push_decl(KtDeclTask::AnnotationEntryFinish(state));
+        self.push_decl(finish);
         self.tasks.push(KtTask::RestoreCtx(saved));
         self.tasks.push(KtTask::ValueArgList);
     }

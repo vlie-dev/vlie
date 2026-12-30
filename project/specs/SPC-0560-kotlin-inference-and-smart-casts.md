@@ -2,7 +2,7 @@
 id: SPC-0560
 artifact: spec
 status: live
-revised: 2026-12-29
+revised: 2026-12-30
 states:
   [
     REQ-2250,
@@ -223,33 +223,35 @@ return the property's type with receiver arguments substituted.
   substitution of a written type argument keeps its nullability. Java
   SAM constructor parameters retain the Java signature's flexibility. In
   both cases an unsolved SAM return type argument is refined from the
-  inferred body type via `refine_sam_return_type_arg`. A lambda passed
-  to a generic class constructor takes its SAM target from the
-  constructor's partially instantiated candidate, including class type
-  arguments fixed by the expected constructed type or other call
-  arguments (SPC-0550). `target_descriptor` applies the target
-  declaration's Kotlin fun-interface or Java SAM eligibility rule
-  (SPC-0550): a Kotlin lambda converts to a Kotlin `fun interface`, to a
-  Java single-abstract-method interface (`Runnable`, `Comparator`,
-  before language version 2.2 also a `sealed` one), and through Kotlin's
-  function-type classes (`kotlin.jvm.functions.Function1` in a Java
-  signature), and to no Kotlin interface declared without `fun`
-  (`REQ-2058`), whether declared in source or read from a class file
-  (`kotlin.Comparable`, `kotlin.collections.Iterable`), and to no
-  complete Java interface with zero or multiple abstract methods
-  (`java.io.Serializable`, `CharSequence`). Against such an interface, a
-  Kotlin lambda with no parameters or with every parameter type written
-  stays in Case A and records `TypeKind::Function`, its result type
-  taken from its body. An implicitly typed one,
-  `{ value -> value.length }`, takes Case C: the initializer check
-  reports `K08001` at the lambda and leaves the lambda's variable
-  unbound (`deferred_lambda_meets_no_interface`), so `K10006` reports
-  the parameter, as kotlinc reports both. A Java lambda keeps Java's
-  rule and converts to a Kotlin interface declared without `fun`. The
-  Kotlin initializer check (`K08001`, `SPC-1590`) uses the same rule, so
-  `val p: Plain = { }` and `val p: Plain = task::act` for a Kotlin
-  `interface Plain` are type mismatches. A call overload whose parameter
-  at a lambda argument is such an interface is not potentially
+  inferred body type via `refine_sam_return_type_arg`. A contextual JDK
+  SAM constructor whose lambda reports a return nullability violation
+  retains the contextual interface type, so the same violation does not
+  also become an initializer mismatch. A lambda passed to a generic
+  class constructor takes its SAM target from the constructor's
+  partially instantiated candidate, including class type arguments fixed
+  by the expected constructed type or other call arguments (SPC-0550).
+  `target_descriptor` applies the target declaration's Kotlin
+  fun-interface or Java SAM eligibility rule (SPC-0550): a Kotlin lambda
+  converts to a Kotlin `fun interface`, to a Java single-abstract-method
+  interface (`Runnable`, `Comparator`, before language version 2.2 also
+  a `sealed` one), and through Kotlin's function-type classes
+  (`kotlin.jvm.functions.Function1` in a Java signature), and to no
+  Kotlin interface declared without `fun` (`REQ-2058`), whether declared
+  in source or read from a class file (`kotlin.Comparable`,
+  `kotlin.collections.Iterable`), and to no complete Java interface with
+  zero or multiple abstract methods (`java.io.Serializable`,
+  `CharSequence`). Against such an interface, a Kotlin lambda with no
+  parameters or with every parameter type written stays in Case A and
+  records `TypeKind::Function`, its result type taken from its body. An
+  implicitly typed one, `{ value -> value.length }`, takes Case C: the
+  initializer check reports `K08001` at the lambda and leaves the
+  lambda's variable unbound (`deferred_lambda_meets_no_interface`), so
+  `K10006` reports the parameter, as kotlinc reports both. A Java lambda
+  keeps Java's rule and converts to a Kotlin interface declared without
+  `fun`. The Kotlin initializer check (`K08001`, `SPC-1590`) uses the
+  same rule, so `val p: Plain = { }` and `val p: Plain = task::act` for
+  a Kotlin `interface Plain` are type mismatches. A call overload whose
+  parameter at a lambda argument is such an interface is not potentially
   applicable (`walk/func.rs` `potentially_applicable`,
   `walk/overload.rs` `is_never_functional`, `SPC-0550`). When the
   compilation's Kotlin options configure `sam-with-receiver`
@@ -258,9 +260,18 @@ return the property's type with receiver arguments substituted.
   `org.gradle.api.HasImplicitReceiver`), `walk/functional.rs` moves the
   first parameter of an annotated functional interface (or one
   inheriting from an annotated interface) into `FunctionType::receiver`
-  so SAM lambdas bind that argument as their implicit receiver. Kotlin
-  `FunctionN` / `KFunctionN` applied values also participate in SAM
-  conversion and arity matching
+  so SAM lambdas bind that argument as their implicit receiver. The
+  configured annotation is read from the interface's source or class
+  file, including the JVM's runtime-visible and runtime-invisible class
+  annotations. A Kotlin fun interface whose abstract method is an
+  extension supplies its declared receiver and suspend shape through
+  `FunctionType`, with the interface's generic type arguments
+  substituted in both the receiver and its value parameters. The same
+  descriptor supplies direct SAM conversion, the function type of a SAM
+  constructor, and common callback input selection across overloads.
+  Java readers keep the JVM parameter representation of an extension or
+  suspension. Kotlin `FunctionN` / `KFunctionN` applied values also
+  participate in SAM conversion and arity matching
   (`subtype_checker::function_value_signature`,
   `walk/solve.rs::lift_function_arg`), and `extract_function_type`
   expands function type aliases. In Kotlin views, supertype type
@@ -343,6 +354,16 @@ return the property's type with receiver arguments substituted.
   non-null intersections, so any unsolved `BuilderReceiver` variable
   becomes `TypeKind::Error` and never escapes into `InferenceResult`
   (`REQ-8467`, `REQ-2401`).
+- Context parameter patterns are lexical bindings separate from the
+  positional parameters. Body and local function entry resolves their
+  declared types before inferring defaults and body expressions. Named
+  context values supply their types to ordinary receiver selection and
+  overload resolution. An anonymous function value's structural function
+  type includes its context parameter types in declaration order before
+  its ordinary parameter types. Expected callback inputs use the same
+  order, so only the ordinary parameter suffix supplies types for its
+  positional patterns. A named local function retains its positional
+  declaration signature for call argument mapping (`REQ-6102`).
 - **Lambda inference cases (`walk/func.rs`, `walk/entry.rs`)**:
 - **Case A**: Every parameter type is explicit in source (including
   zero-parameter lambdas and lambdas written without a parameter list);
@@ -511,12 +532,16 @@ return the property's type with receiver arguments substituted.
   `BodyScopes::lambda_scopes` (`SPC-0610`), so the lookup never costs
   the statements between them (`REQ-8530`). A receiver lambda can supply
   the dispatch receiver of an extension property with either an explicit
-  or an implicit extension receiver. A local declaration that a bare
-  call can invoke comes before every literal's receiver. Instance-only
-  field and property lookup (`FieldScope::InstanceOnly`, used for Kotlin
-  instance and implicit receivers) excludes enum constants alongside
-  Java `static` fields, while `FieldScope::Any` keeps them for Java
-  member access and Kotlin type-qualified static access.
+  or an implicit extension receiver. A generated DataFrame schema type
+  propagates through the same generic callback substitution, so a lambda
+  with an instantiated columns scope or row receiver reads the schema's
+  typed column or scalar properties (`SPC-0540`). A local declaration
+  that a bare call can invoke comes before every literal's receiver.
+  Instance-only field and property lookup (`FieldScope::InstanceOnly`,
+  used for Kotlin instance and implicit receivers) excludes enum
+  constants alongside Java `static` fields, while `FieldScope::Any`
+  keeps them for Java member access and Kotlin type-qualified static
+  access.
 - **Scope functions (`walk/func.rs`, `walk/call.rs`, `REQ-8484`)**:
   Value-parameter scope functions (`let`, `also`, and user-defined
   equivalents such as `fun <T, R> T.myLet(block: (T) -> R): R`) solve
@@ -946,14 +971,20 @@ in JVM bytecode while preserving the `suspend` flag and
   lambdas therefore align with their formal types across signature
   resolution and overload disagreement detection (including the recovery
   fallback), and concrete plain-argument types narrow potentially
-  applicable candidates before callbacks are scheduled (`SPC-0550`).
-  Spread arguments (`*arr`) unwrap to their array element type when
-  paired against an element-typed `vararg` placeholder during partial
-  solving. For Kotlin calls whose callee exposes no parameter metadata
-  and supplies fewer arguments than declared parameters with a trailing
-  lambda, `align_expected_to_args` aligns the trailing lambda to the
-  **last** parameter before partial solving, disagreement comparison,
-  and postponed-variable detection so omitted leading parameters with
+  applicable candidates before callbacks are scheduled (`SPC-0550`). The
+  receiver-member priority check also uses those known plain arguments
+  before choosing a callback target, for both implicit and explicit
+  receivers. A member whose arguments cannot fit leaves the applicable
+  extension available to supply the trailing lambda's receiver and
+  parameter types (`REQ-7341`). When no applicable candidate exists, the
+  member remains available for call recovery. Spread arguments (`*arr`)
+  unwrap to their array element type when paired against an
+  element-typed `vararg` placeholder during partial solving. For Kotlin
+  calls whose callee exposes no parameter metadata and supplies fewer
+  arguments than declared parameters with a trailing lambda,
+  `align_expected_to_args` aligns the trailing lambda to the **last**
+  parameter before partial solving, disagreement comparison, and
+  postponed-variable detection so omitted leading parameters with
   defaults (as in `runBlocking { 42 }`) do not misalign the lambda
   against parameter 0 (`REQ-2265`). Source `ParamItem` declarations also
   record explicit defaults.

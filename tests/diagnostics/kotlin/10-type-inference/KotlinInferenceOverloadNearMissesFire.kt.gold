@@ -1,5 +1,5 @@
 ## Source
-//! verdict: kotlinc 2.5.0 reject h=b122260043832c73 CANNOT_INFER_PARAMETER_TYPE@10:5 CANNOT_INFER_PARAMETER_TYPE@11:19 CANNOT_INFER_PARAMETER_TYPE@12:14 INVISIBLE_REFERENCE@18:5 UNSAFE_CALL@22:10 UNRESOLVED_REFERENCE_WRONG_RECEIVER@28:7
+//! verdict: kotlinc 2.5.0 reject h=60725edb29015fdf CANNOT_INFER_PARAMETER_TYPE@10:5 CANNOT_INFER_PARAMETER_TYPE@11:19 CANNOT_INFER_PARAMETER_TYPE@12:14 INVISIBLE_REFERENCE@18:5 UNSAFE_CALL@22:10 UNRESOLVED_REFERENCE_WRONG_RECEIVER@28:7
 // Near-miss regressions for Kotlin inference, receiver applicability,
 // nullable constraints, constructor visibility, and branch arguments.
 
@@ -8,7 +8,7 @@ fun <T> box(): Box<T> = Box()
 fun <T> identity(value: T): T = value
 
 fun unconstrainedBranchFires(flag: Boolean) {
-    identity(
+    identity( //~ K10003
         if (flag) box() //~ K10003
         else box(), //~ K10003
     )
@@ -30,7 +30,8 @@ fun wrongExtensionReceiverTypeArgFires(h: Holder<String>) {
 }
 
 ## Diagnostics
-  (count: 5)
+  (count: 6)
+K10003    KNoInformationForTypeParameter       Cannot infer a type for type parameter 'T'. Specify it explicitly with a type argument.  10:5..13:6    "identity( //~ K10003\n        if (flag) box() //~ K10003\n        else box(), //~ K10003\n    )"
 K10003    KNoInformationForTypeParameter       Cannot infer a type for type parameter 'T'. Specify it explicitly with a type argument.  11:19..11:24  "box()"
 K10003    KNoInformationForTypeParameter       Cannot infer a type for type parameter 'T'. Specify it explicitly with a type argument.  12:14..12:19  "box()"
 K04002    KInvisibleReference                  Cannot access 'Secret()': it is private in 'Secret'. Widen its visibility, or move the access into scope.  18:5..18:11   "Secret"

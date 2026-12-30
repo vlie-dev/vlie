@@ -153,12 +153,17 @@ JVM nested class `Outer$Companion` it compiles to.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs]
+- tests: [crates/vlie-def/src/decl_provider/kotlin_types.rs,
+  tests/diagnostics/kotlin/11-call-application/JupyterErasedSupertype_Use.kt,
+  tests/diagnostics/java/08-type-compatibility/JupyterErasedSupertype_JavaUse.java,
+  crates/vlie-testsuite/tests/layers.rs]
 
 For every type in a supertype closure, whether top-level, nested, or
 local, resolving that type's `extends` and `implements` clauses MUST
 bind the clauses' type-variable references to the arguments the subtype
-supplied.
+supplied. The Kotlin declaration view MUST recover arguments erased from
+the JVM signature at any depth using the decoded Kotlin metadata. The
+Java declaration view MUST retain the JVM signature.
 
 ## REQ-3012
 

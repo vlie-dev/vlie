@@ -2,7 +2,7 @@
 id: SPC-0600
 artifact: spec
 status: live
-revised: 2026-12-29
+revised: 2026-12-30
 states:
   [
     REQ-5723,
@@ -557,12 +557,16 @@ pub struct FileImportMap<'db> {
   friend of, and binding them for recovery), or classpath top-level
   members via `classpath_package_members` (from single-file facades and
   multi-file parts, skipping `@Metadata(k = 4)` multi-file facade
-  dispatchers) when no source one matches. Named-import existence is
-  independent of Kotlin API availability; a name that has only hidden or
-  future callable declarations imports without an unresolved-import
-  diagnostic, and its use sites leave the unavailable declarations out.
-  A common source set therefore can't import a declaration only a source
-  set refining it declares; (3) nested types, members of an
+  dispatchers) when no source one matches. A decoded facade contributes
+  its metadata-declared functions and properties. Generated JVM
+  overloads, property accessors and bridges are not separate Kotlin
+  declarations. Structural candidates remain available for recovery when
+  metadata cannot be decoded. Named-import existence is independent of
+  Kotlin API availability; a name that has only hidden or future
+  callable declarations imports without an unresolved-import diagnostic,
+  and its use sites leave the unavailable declarations out. A common
+  source set therefore can't import a declaration only a source set
+  refining it declares; (3) nested types, members of an
   `object`/`companion object`, enum entries, or static members of a Java
   class (all eligible overloads). An object and a Java class, from
   source or a class file, also give the members they inherit, through
@@ -742,13 +746,15 @@ cross-file lookup backbone, with module and compilation ranking in
   (`TypeDecl::members_named_in`) resolves functions and properties by
   their metadata names and excludes JVM-only property getters, setters,
   and backing fields (`PropertyPart`), `$default` bridges
-  (`DefaultBridge`), and JVM-only names of renamed functions
-  (`@JvmName`, value-class mangling, internal `$module` suffixes).
-  Because those JVM-only artifacts are absent from the Kotlin-visible
-  member set, they neither answer calls, `super` accesses, callable
-  references, or imports nor shadow Kotlin extensions of the same name.
-  Java callers continue to read the class file's JVM members via
-  `members_by_name`.
+  (`DefaultBridge`), JVM-only names of renamed functions (`@JvmName`,
+  value-class mangling, internal `$module` suffixes), and instance
+  methods absent from decoded Kotlin class metadata. Legacy
+  interface-default forwarding methods leave the inherited Kotlin
+  declaration visible with its receiver-lambda signature. Because those
+  JVM-only artifacts are absent from the Kotlin-visible member set, they
+  neither answer calls, `super` accesses, callable references, or
+  imports nor shadow Kotlin extensions of the same name. Java callers
+  continue to read the class file's JVM members via `members_by_name`.
 - A Java getter and the setter paired with it (`getX`/`isX` and `setX`)
   are synthesized into a Kotlin property during member lookup, through a
   receiver and by a bare name (`walk/java_property.rs`, `REQ-9917`,
@@ -760,20 +766,24 @@ cross-file lookup backbone, with module and compilation ranking in
   extension property and a field the code can't access come after it. A
   method of the same name does not shadow a synthetic property or
   extension property read through an implicit receiver. Record component
-  accessors and methods exposed as properties by a mapped Kotlin class,
-  including overrides of the corresponding Java accessors, count as
-  value declarations for a read (`SPC-0530`). Ordinary member, local,
-  and captured functions leave value lookup open (`REQ-9716`). Only a
-  value or type of the name hides a package qualifier. A Java `static`
-  field is not a member of an instance receiver, so it does not shadow a
-  synthetic property or extension property read, written, or invoked
-  through an instance; it remains reachable through a static type
-  qualifier or, by bare name inside a Kotlin subclass of the Java class,
-  after synthetic and extension properties. A getter the code can access
-  comes before a hidden one that gives the same name. Across nested
-  implicit receivers, bare-name lookup searches accessible members,
-  accessible Java getters, and extensions at each tower level before
-  falling back to any inaccessible member or hidden getter, so an
+  accessors, Java annotation element methods, and methods exposed as
+  properties by a mapped Kotlin class, including overrides of the
+  corresponding Java accessors, count as value declarations for a read
+  (`SPC-0530`). Ordinary member, local, and captured functions leave
+  value lookup open (`REQ-9716`). Only a value or type of the name hides
+  a package qualifier. A Java `static` field is not a member of an
+  instance receiver, so it does not shadow a synthetic property or
+  extension property read, written, or invoked through an instance; it
+  remains reachable through a static type qualifier or, by bare name
+  inside a Kotlin subclass of the Java class, after synthetic and
+  extension properties. A getter the code can access comes before a
+  hidden one that gives the same name. Across nested implicit receivers,
+  bare-name lookup searches accessible members, accessible Java getters,
+  and extensions at each tower level. A receiver before the first
+  lexical value, including the owning receiver of a direct JVM accessor,
+  checks for a declared property before a synthetic Java getter. This
+  preserves the mapped Kotlin property's type and nullability. The
+  lookup falls back to an inaccessible member or hidden getter, so an
   inaccessible inner-receiver member or getter never shadows an
   accessible property, getter, or extension on an outer receiver or in
   lexical scope; the nearest inaccessible candidate stays bound when
@@ -997,7 +1007,14 @@ Primary entry points in `crates/vlie-resolve/src/resolve/mod.rs`:
   lexical-block lookup walks the captured bodies, using the class
   declaration position and retaining each binding's declaring body.
   Enclosing class levels include declared and inherited nested
-  classifiers alongside callable members.
+  classifiers alongside callable members. For resolved JVM member
+  closure shapes, mapped class names share their JVM erasure key. An
+  override written with a Kotlin mapped parameter type therefore shadows
+  the inherited Java signature. The superclass constructor arguments of
+  a Kotlin object literal add an inherited classifier scope, after
+  applicable lexical bindings and before enclosing class and import
+  levels. The scope exposes accessible superclass classifiers but
+  supplies no implicit instance receiver.
 - `resolve_matching_value_in_body` walks the value namespace with a
   caller-supplied predicate, applying it at each scope level before
   deciding whether that level has a candidate. Kotlin `when` shorthand
@@ -1028,6 +1045,10 @@ Primary entry points in `crates/vlie-resolve/src/resolve/mod.rs`:
   with an extension receiver. `resolve_extension_property_in_body`
   supplies lexical and imported declarations. Nullable dispatch
   receivers are used for recovery when no safe declaration answers.
+  Kotlin DataFrame schema properties are resolved by inference from the
+  typed receiver's schema argument at the extension-property stage. The
+  synthetic member's owner and index identify the selected column
+  (`SPC-0540`, `SPC-0700`).
 - `resolve_extension_property_in_written_scopes(db, site, name, facts, accepts)`
   — the extension properties of the name in the scopes the file writes
   or declares, without the default imports, as

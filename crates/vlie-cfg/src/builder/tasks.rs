@@ -334,6 +334,7 @@ impl<'a, 'db> CfgBuilder<'a, 'db> {
             called_in_place: flow.called_in_place,
             nonlocal_loop_jumps: flow.nonlocal_loop_jumps,
             nothing_calls: flow.nothing_calls,
+            value_callees: flow.value_callees,
             source: flow.source,
             call_labels: flow.call_labels,
             literals: flow.enter_literal(lambda),

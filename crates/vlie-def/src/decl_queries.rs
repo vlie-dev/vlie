@@ -487,6 +487,7 @@ pub fn declaring_language<'db>(
         DeclOrigin::Source(file)
         | DeclOrigin::Anonymous { file, .. }
         | DeclOrigin::Local { file, .. } => db.lookup_file(file).map(|sf| sf.language(db)),
+        DeclOrigin::Schema { .. } => Some(vlie_salsa::Language::Kotlin),
         DeclOrigin::Bytecode => {
             let decl = type_decl_in(db, key, tid);
             match decl.kind(db) {
@@ -703,6 +704,18 @@ pub fn auxiliary_class_file(db: &dyn Db, type_id: TypeId<'_>) -> Option<FileId> 
 #[salsa::tracked(returns(clone))]
 pub fn type_decl<'db>(db: &'db dyn Db, type_id: TypeId<'db>) -> Arc<TypeDecl> {
     let origin = type_id.origin(db);
+
+    if let DeclOrigin::Schema {
+        ref location,
+        ref columns,
+    } = origin
+    {
+        return Arc::new(TypeDecl::schema(
+            type_id.fqn(db),
+            location.clone(),
+            Arc::clone(columns),
+        ));
+    }
 
     // A Kotlin builtin type no library declares has the declaration Vlie
     // models, so its subtype chain resolves without a standard library.

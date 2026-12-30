@@ -150,6 +150,41 @@ fn read_jar_class(jar_name: &str, entry_path: &str) -> ClassStub {
     parse_class_from_bytes(&bytes).expect("parse class stub")
 }
 
+/// Both relocated descriptors are viable, but neither establishes which
+/// package the metadata's parameter came from. A same-name JVM sibling
+/// whose parameter has an incompatible shape is not a recovery candidate.
+#[test]
+fn ambiguous_relocation_keeps_only_matching_candidates() {
+    let mut stub = ClassStub::new("test.S".into());
+    stub.members = vec![
+        method_stub("f", "(Lfirst/Foo;)V", vec![TypeRef::simple("first.Foo")]),
+        method_stub("f", "(Lsecond/Foo;)V", vec![TypeRef::simple("second.Foo")]),
+        method_stub("f", "(I)V", vec![TypeRef::simple("int")]),
+        method_stub("f", "(J)V", vec![TypeRef::simple("long")]),
+    ];
+    enrich_members(
+        &mut stub,
+        &[
+            kt_fn("f", "f", "(Lorig/Foo;)V", 1),
+            kt_fn("f", "f", "(J)V", 1),
+        ],
+        &[],
+        false,
+        &[],
+    );
+    assert_eq!(stub.ambiguous_kotlin_function_members, vec![0, 1]);
+    assert_eq!(stub.members.len(), 4);
+    assert!(
+        stub.members[..3]
+            .iter()
+            .all(|member| member.kotlin_info.is_none())
+    );
+    assert!(matches!(
+        stub.members[3].kotlin_info,
+        Some(KotlinMemberInfo::Function(_))
+    ));
+}
+
 /// Replacement relocation (`orig/pkg` -> `shaded/pkg`) on `fun <T : Int> f(t: T, x: Foo)`
 /// compiles to `(ILshaded/pkg/Foo;)V` with unrelocated metadata `(ILorig/pkg/Foo;)V`.
 #[test]

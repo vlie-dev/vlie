@@ -1,11 +1,11 @@
-//! verdict: kotlinc 2.5.0 reject h=f7d43b63cf590dcb CANNOT_INFER_PARAMETER_TYPE@16:5
+//! verdict: kotlinc 2.5.0 reject h=4d97053e2f7cfe35 CANNOT_INFER_PARAMETER_TYPE@16:5
 //! tests: K10006 ordinary-lambda-receiver-binding
-//! expect: none
-// Regression for the lambda-receiver-binding change (BuilderInferenceError
-// prerequisites): a bare call inside an ordinary, non-builder lambda (no
-// expected receiver at all) must keep resolving through normal lexical scope
-// - the new lambda-receiver lookup must fall through cleanly when no
-// receiver was ever bound for that lambda's scope.
+
+// A bare call inside an ordinary, non-builder lambda without an expected
+// receiver must resolve through normal lexical scope. Lambda receiver
+// lookup falls through when no receiver was bound for the lambda.
+// The independent inference error comes from the unused type parameter
+// of withPlain, for which the call supplies no constraints.
 fun helper(): Int = 1
 
 fun <T> withPlain(action: () -> Unit) {
@@ -13,7 +13,7 @@ fun <T> withPlain(action: () -> Unit) {
 }
 
 fun use() {
-    withPlain {
+    withPlain { //~ K10003
         // No receiver at all: `helper()` must resolve through ordinary
         // scope-based resolution (a top-level function), unaffected by the
         // new implicit-receiver lookup finding nothing here.

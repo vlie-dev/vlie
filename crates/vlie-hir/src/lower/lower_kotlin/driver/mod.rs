@@ -84,6 +84,7 @@ pub(super) struct KtFunState<'db> {
     pub(super) param_nodes: Vec<SyntaxNode>,
     pub(super) param_index: usize,
     pub(super) params: Vec<PatId<'db>>,
+    pub(super) context_params: Box<[(PatId<'db>, TypeRef)]>,
     pub(super) param_types: Box<[Option<TypeRef>]>,
     pub(super) has_expression_body: bool,
     pub(super) is_expr_position: bool,

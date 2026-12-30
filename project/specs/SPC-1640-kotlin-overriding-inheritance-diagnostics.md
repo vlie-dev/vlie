@@ -82,8 +82,11 @@ table, with Kotlin qualifiers already substituted through the owner
   platform nullability. A compiled Kotlin class's supertypes are those
   its metadata names, not the JVM interfaces its class file lists, and
   its member names and modality come from the metadata. Private and
-  static members are left out. `equals`, `hashCode` and `toString` of
-  `Any` are always present, returning `Boolean`, `Int` and `String`.
+  static members are left out. Mapped Kotlin supertypes contribute the
+  Java declarations exposed by the supertype member policy (SPC-0530),
+  with their Java owner relationships so inherited defaults retain their
+  override order. `equals`, `hashCode` and `toString` of `Any` are
+  always present, returning `Boolean`, `Int` and `String`.
 - **Delegated members.** A class that delegates an interface with `by`
   implements each of the interface's members, own and inherited, but not
   those it declares itself, final ones and Java `default` methods, which
@@ -101,17 +104,23 @@ table, with Kotlin qualifiers already substituted through the owner
   unimplemented.
 - **Signatures.** Two members have one signature when they agree on
   name, kind (function or property), extension receiver, context and
-  value parameter types, `vararg`, and the count and upper bounds of
-  their type parameters. The other member's type parameters are renamed
-  to the first's, preserving each occurrence's nullability so a Java
-  member's platform type variable stays flexible. Kotlin types also
-  agree on nullability; a Java or platform type accepts either. Types
-  that differ in nullability, a classifier or an argument's classifier
-  make two signatures, also when their JVM erasures agree. `<S> set(S)`
-  and `<S : Any> set(S)` so are two functions. Upper bounds are read
-  from source or from the class file's metadata, take the type arguments
-  that the class gives the supertype, and match in any order. Modeled
-  Kotlin builtin classifiers and their arguments are known for signature
+  value parameter types, and the count and upper bounds of their type
+  parameters. A variable-arity marker does not distinguish an override
+  from its array-parameter declaration. Where one member is fixed-arity,
+  compare the other's vararg as its array type, using JVM component
+  erasure to distinguish primitive and reference arrays. The other
+  member's type parameters are renamed to the first's, preserving each
+  occurrence's nullability so a Java member's platform type variable
+  stays flexible. Kotlin types also agree on nullability; a Java or
+  platform type accepts either. A predefined definitely non-null Java
+  signature component remains distinct from a Kotlin type variable whose
+  bounds admit null, including nested generic arguments. Types that
+  differ in nullability, a classifier or an argument's classifier make
+  two signatures, also when their JVM erasures agree. `<S> set(S)` and
+  `<S : Any> set(S)` so are two functions. Upper bounds are read from
+  source or from the class file's metadata, take the type arguments that
+  the class gives the supertype, and match in any order. Modeled Kotlin
+  builtin classifiers and their arguments are known for signature
   comparisons even without a standard library in the reader's classpath.
 - **Uncertainty.** A comparison is uncertain when a type does not
   resolve, as under a raw Java supertype, or when two types differ in a
@@ -476,6 +485,10 @@ The conditions of each rule (`REQ-9433`).
 | `K13003` | `binary`                                           | binary    | a member missing from a JDK class                                                                                                  |
 | `K13003` | `binary-package-private`                           | binary    | a package-private method of a JDK class                                                                                            |
 | `K13003` | `recovery`                                         | recovery  | one report, with the later members still read                                                                                      |
+| `K13003` | `nullable-compute`                                 | fires     | An unconstrained map value parameter does not match the non-null computeIfPresent callback signature.                              |
+| `K13003` | `nullable-merge`                                   | fires     | An unconstrained map value parameter does not match the non-null merge signature.                                                  |
+| `K13003` | `readonly-remove`                                  | fires     | A read-only collection does not declare the mutable removeIf override.                                                             |
+| `K13003` | `mapped-jvm-super-signatures`                      | fires     | A dropped, renamed or mutable-only JVM signature is absent from the mapped supertype scope.                                        |
 | `K13004` | `final-member`                                     | fires     | an `override` of a member that is not `open`                                                                                       |
 | `K13004` | `final-property`                                   | fires     | an `override` of a property that is not `open`                                                                                     |
 | `K13004` | `java-final-member`                                | fires     | an `override` of a `final` Java method                                                                                             |

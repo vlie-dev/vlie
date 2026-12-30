@@ -129,6 +129,14 @@ impl<'db> BodySites<'db> {
         for range in self.kotlin.local_declaration_blocks.values_mut() {
             *range -= base;
         }
+        for range in self
+            .kotlin
+            .anonymous_supertype_arguments
+            .iter_mut()
+            .flatten()
+        {
+            *range -= base;
+        }
         for site in self.kotlin.local_classes.iter_mut().flatten() {
             site.declared -= base;
             site.block -= base;
@@ -484,9 +492,6 @@ pub struct KotlinSites<'db> {
     /// parameter an `it` in a member of the class can name. A class with no
     /// such lambda around it isn't listed.
     pub(crate) class_lambdas: FxHashMap<vlie_salsa::InnerClass, ParameterlessLambda<'db>>,
-    /// The simple names that name a `context(...)` parameter of a function
-    /// or property around them, which the body resolver doesn't surface.
-    pub(crate) context_parameter_names: FxHashSet<ExprId<'db>>,
     /// The names of the dotted chain a simple name heads, the name itself
     /// first, each with its range, `a.b.c` for `a`.
     pub(crate) dotted_names: FxHashMap<ExprId<'db>, Box<[(SmolStr, TextRange)]>>,
@@ -495,6 +500,7 @@ pub struct KotlinSites<'db> {
     /// Where each local class the body declares stands and is in scope, in
     /// `Body::local_classes` order; `None` for one whose syntax is gone.
     pub(crate) local_classes: Box<[Option<LocalClassScope>]>,
+    pub(crate) anonymous_supertype_arguments: Box<[Option<TextRange>]>,
 }
 
 impl<'db> KotlinSites<'db> {
@@ -533,9 +539,9 @@ impl<'db> KotlinSites<'db> {
         self.qualifier_names.contains(id)
     }
 
-    /// Whether the simple name denotes a context parameter.
-    pub fn is_context_parameter_name(&self, id: &ExprId<'db>) -> bool {
-        self.context_parameter_names.contains(id)
+    /// The superclass argument lists of Kotlin object literals, in body order.
+    pub fn anonymous_supertype_arguments(&self) -> &[Option<TextRange>] {
+        &self.anonymous_supertype_arguments
     }
 
     /// Local class scopes in the body's local class index order.

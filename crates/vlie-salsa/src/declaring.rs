@@ -177,6 +177,13 @@ impl DeclOrigin {
                 class_origin: Box::new(class_origin.in_declaring_file(db)),
                 member_index,
             },
+            DeclOrigin::Schema {
+                mut location,
+                columns,
+            } => {
+                location.file = declaring_file(db, location.file);
+                DeclOrigin::Schema { location, columns }
+            }
             origin @ (DeclOrigin::Bytecode
             | DeclOrigin::BytecodeMethodTypeParams { .. }
             | DeclOrigin::Error) => origin,

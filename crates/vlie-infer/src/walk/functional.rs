@@ -32,12 +32,15 @@ const INVALID_METHOD_REFERENCE_KINDS: [vlie_common::DiagnosticKind; 4] = [
 
 /// The function type of a functional interface (JLS 9.9): its one abstract
 /// method's parameter, return and thrown types, with the interface's type
-/// arguments substituted. When Kotlin's `sam-with-receiver` plugin applies to
-/// the interface, the first parameter becomes [`Self::receiver`].
+/// arguments substituted. A Kotlin extension method supplies its declared
+/// receiver and suspend shape; when Kotlin's `sam-with-receiver` plugin
+/// applies to a Java interface, the first parameter becomes [`Self::receiver`].
 pub(crate) struct FunctionType<'db> {
     pub receiver: Option<Type<'db>>,
     pub params: Vec<Type<'db>>,
     pub ret: Type<'db>,
+    /// Whether Kotlin's abstract method is suspending.
+    pub suspend: bool,
     /// The method's `throws` clause, which a lambda or method reference must
     /// fit (JLS 11.2.3, 15.13.2) and which bounds a `throws` inference
     /// variable it mentions (JLS 18.2.5).
@@ -189,7 +192,7 @@ fn descriptor_for_rule<'db>(
                 Descriptor::NotFunctional(NotFunctional::SeveralAbstracts)
             }
             Some(FunctionalShape::Functional { method, merged }) => {
-                let Some(first) = member_function_type(ctx, ty, *base, method) else {
+                let Some(first) = member_function_type(ctx, ty, *base, method, rule) else {
                     return Descriptor::Unknown;
                 };
                 let descriptor = if merged.is_empty() {
@@ -197,7 +200,7 @@ fn descriptor_for_rule<'db>(
                 } else {
                     let Some(others) = merged
                         .iter()
-                        .map(|&m| member_function_type(ctx, ty, *base, m))
+                        .map(|&m| member_function_type(ctx, ty, *base, m, rule))
                         .collect::<Option<Vec<_>>>()
                     else {
                         return Descriptor::Unknown;
@@ -341,6 +344,7 @@ fn member_function_type<'db>(
     ty: Type<'db>,
     base: TypeId<'db>,
     (owner, member_index): (TypeId<'db>, u32),
+    rule: SamRule,
 ) -> Option<FunctionType<'db>> {
     let owner_ty = if owner == base {
         ty
@@ -379,10 +383,18 @@ fn member_function_type<'db>(
     )?;
     let substitute = |t: Type<'db>| substitute_type_params(ctx, owner, t, &cls_solved);
     Some(FunctionType {
-        receiver: None,
+        receiver: declared
+            .extended
+            .filter(|_| rule.is_kotlin())
+            .map(substitute),
         generic: declared.is_generic(),
         params: declared.params.into_iter().map(substitute).collect(),
         ret: substitute(declared.result.read(ctx)),
+        suspend: rule.is_kotlin()
+            && ctx
+                .type_decl(owner)
+                .member(ctx.db, member_index)
+                .is_some_and(|member| member.modifiers.contains(vlie_def::Modifiers::SUSPEND)),
         thrown: declared.thrown.into_iter().map(substitute).collect(),
     })
 }
@@ -401,6 +413,13 @@ fn sam_with_receiver_applies<'db>(ctx: &InferenceContext<'db>, base: TypeId<'db>
     while let Some(&class) = visited.get(next) {
         next += 1;
         let decl = ctx.type_decl(class);
+        if decl
+            .class_file_annotations(ctx.db)
+            .iter()
+            .any(|annotation| configured.contains(annotation))
+        {
+            return true;
+        }
         let scope_imports = match class.origin(ctx.db) {
             DeclOrigin::Source(file) => ctx
                 .db

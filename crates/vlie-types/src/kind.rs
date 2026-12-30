@@ -516,6 +516,7 @@ impl<'db> Type<'db> {
                 let own = match site {
                     CaptureSite::Expression(_) => TypeFlags::NONE,
                     CaptureSite::Receiver
+                    | CaptureSite::ExtensionReceiver(_)
                     | CaptureSite::Argument(_)
                     | CaptureSite::MethodReference(_)
                     | CaptureSite::JoinedArgument(_)

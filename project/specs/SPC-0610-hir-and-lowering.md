@@ -2,7 +2,7 @@
 id: SPC-0610
 artifact: spec
 status: live
-revised: 2026-12-29
+revised: 2026-12-30
 states:
   [
     REQ-2600,
@@ -871,8 +871,9 @@ uses the entry's original index, including skipped underscore entries.
   function bindings in `BodyScopes` so value lookup skips them while
   call lookup retains them. A local or anonymous function keeps its
   written return type in `return_type` and its receiver type, its type
-  parameters with their `where` bounds, its parameters' default values
-  and its `vararg` parameter in `Lambda::signature` (`REQ-6885`).
+  parameters with their `where` bounds, context parameters with their
+  written types, its parameters' default values and its `vararg`
+  parameter in `Lambda::signature` (`REQ-6885`).
   `BodySourceMap::implicit_return_funs` holds each local `fun` and `fun`
   expression with an expression body and no declared return type, with
   the end of its parameter list, or `None` when it has no parameter
@@ -934,6 +935,13 @@ uses the entry's original index, including skipped underscore entries.
   default value lowers in the scope of the parameters before it and
   itself, into `Body::param_defaults`, or
   `FunctionSignature::param_defaults` for a local or anonymous function.
+  Named Kotlin context parameters lower to lexical bindings paired with
+  their written types in `Body::context_params`, including those a
+  property accessor inherits from its declaration. Local and anonymous
+  functions retain the same representation in their own signature.
+  Context parameters are independent of positional parameters and their
+  defaults. An anonymous `_` context parameter keeps its type without a
+  name. Legacy unnamed context receivers declare no parameter binding.
   `lower_kotlin_default` also lowers a caller-supplied parameter list in
   the enclosing function's scope, exposing the last default as the
   resulting body's root for prospective refactoring analysis. The
@@ -1092,17 +1100,22 @@ recognized operator ends the spine and lowers as an ordinary operand, to
   (owned diagnostic ranges, offsets, names, type references, and the
   scope of each local class) on demand from the lowered body and CST, so
   `vlie-infer` holds zero `full_cst` dependencies and does not compete
-  for `full_cst` LRU capacity. `KotlinSites::qualifier_names` marks both
-  simple names and selections written as a dot receiver, call callee, or
-  callable-reference operand. Intermediate classifiers in a qualified
-  chain retain their qualifier role while a classifier used as a value
-  is checked for a companion object (`K06009`, `SPC-1570`).
-  `KotlinSites::implicit_it` links each name `it`, and each call
-  `it(..)`, `x.it(..)` or `x?.it(..)`, to the innermost lambda around it
-  that is written without a parameter list (`ParameterlessLambda::Own`),
-  and `KotlinSites::parameterless_lambda_around` gives the next one
-  around such a lambda, a step counted as `scope_steps`. A link that
-  leaves the body of a local or anonymous class's member is
+  for `full_cst` LRU capacity.
+  `KotlinSites::anonymous_supertype_arguments` records the ranges of
+  superclass argument lists of object literals, indexed by
+  `Body::anonymous_classes`, whose expressions see inherited classifiers
+  without introducing an implicit instance receiver.
+  `KotlinSites::qualifier_names` marks both simple names and selections
+  written as a dot receiver, call callee, or callable-reference operand.
+  Intermediate classifiers in a qualified chain retain their qualifier
+  role while a classifier used as a value is checked for a companion
+  object (`K06009`, `SPC-1570`). `KotlinSites::implicit_it` links each
+  name `it`, and each call `it(..)`, `x.it(..)` or `x?.it(..)`, to the
+  innermost lambda around it that is written without a parameter list
+  (`ParameterlessLambda::Own`), and
+  `KotlinSites::parameterless_lambda_around` gives the next one around
+  such a lambda, a step counted as `scope_steps`. A link that leaves the
+  body of a local or anonymous class's member is
   `ParameterlessLambda::Enclosing`, and `KotlinSites::class_lambda` of
   the declaring body links each class it declares to the innermost such
   lambda around the class, where the member's link goes on. Whether a

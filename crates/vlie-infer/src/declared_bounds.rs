@@ -183,9 +183,10 @@ fn declaring_file(origin: &DeclOrigin) -> Option<vlie_salsa::FileId> {
         | DeclOrigin::Local { file, .. }
         | DeclOrigin::Anonymous { file, .. } => Some(*file),
         DeclOrigin::InnerMethodTypeParams { class_origin, .. } => declaring_file(class_origin),
-        DeclOrigin::Bytecode | DeclOrigin::BytecodeMethodTypeParams { .. } | DeclOrigin::Error => {
-            None
-        }
+        DeclOrigin::Bytecode
+        | DeclOrigin::BytecodeMethodTypeParams { .. }
+        | DeclOrigin::Schema { .. }
+        | DeclOrigin::Error => None,
     }
 }
 

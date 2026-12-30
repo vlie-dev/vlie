@@ -393,6 +393,36 @@ impl<'db> InferencePolicy<'db> for KotlinPolicy {
     fn check_solved_bounds(&self, db: &'db dyn Db, sess: &mut InferenceSession<'db>) {
         bounds_check::check_solved_bounds(db, sess);
     }
+
+    fn incorporate_fixation(
+        &self,
+        db: &'db dyn Db,
+        sess: &mut InferenceSession<'db>,
+        id: InferVarId,
+        bound: Bound<'db>,
+    ) {
+        // K2's NewConstraintSystemImpl.fixVariable incorporates an initial
+        // equality before substituting the fixed type. In particular,
+        // fixing T to Box<String> must reduce an existing Box<U> <: T.
+        // Ground bounds already participate in choosing the instantiation;
+        // retain the equality here when it can inform another open variable.
+        if !sess.inconsistent
+            && !bound.ty.has_error(db)
+            && sess.is_ground(db, bound.ty)
+            && sess.var(id).is_some_and(|var| {
+                var.capture.is_none()
+                    && var.bounds.all().any(|b| {
+                        sess.vars_in(db, b.ty).into_iter().any(|other| {
+                            other != id
+                                && sess.var(other).is_some_and(|v| v.instantiation.is_none())
+                        })
+                    })
+            })
+        {
+            sess.push_bound(id, bound);
+            sess.incorporate(db, self);
+        }
+    }
 }
 
 /// Approximate any [`TypeKind::Captured`] types before a completed Kotlin
@@ -403,6 +433,16 @@ pub(crate) fn approximate_exit_captures<'db>(
     ty: Type<'db>,
 ) -> Type<'db> {
     capture::approximate_captures(db, view, ty, true)
+}
+
+/// Approximate anonymous object types in an externally visible inferred
+/// declaration type.
+pub(crate) fn approximate_declaration_type<'db>(
+    db: &'db dyn Db,
+    view: vlie_def::ClassViewKey<'db>,
+    ty: Type<'db>,
+) -> Type<'db> {
+    capture::approximate_declaration(db, view, ty)
 }
 
 /// Whether `resolve_kotlin` settled `var` from upper bounds rather than lower

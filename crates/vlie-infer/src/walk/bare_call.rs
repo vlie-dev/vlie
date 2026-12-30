@@ -15,10 +15,10 @@ use vlie_types::{InferTy, Type, TypeKind};
 
 use crate::context::InferenceContext;
 
-use super::call::{ReceiverCall, SelectionLookup};
+use super::call::ReceiverCall;
 use super::candidate::{Candidate, Site};
 use super::kotlin_call::KotlinSelection;
-use super::kotlin_call::{ArityFallback, by_priority, has_low_priority, type_receiver_call};
+use super::kotlin_call::{ArityFallback, by_priority, has_low_priority};
 use super::narrow_places::CalledOn;
 use super::receivers::{Reached, ScopedReceiver};
 
@@ -192,13 +192,13 @@ pub(super) fn on_receivers<'db>(
     fallback: ArityFallback,
 ) -> Option<InferTy<'db>> {
     for receiver in receivers {
-        for class in super::receivers::member_classes(ctx, receiver.ty) {
-            let Some(lookup) = SelectionLookup::at_site(ctx, call, class) else {
-                continue;
-            };
-            if let Some(result) = type_receiver_call(ctx, &lookup, fallback) {
-                return Some(super::call::finish_receiver_call(ctx, call, class, result));
-            }
+        let classes = super::receivers::member_classes(ctx, receiver.ty);
+        if let Some((site, result)) =
+            super::call::kotlin_call_on_classes(ctx, call, classes.iter().copied(), fallback)
+        {
+            return Some(super::call::finish_receiver_call(ctx, call, site, result));
+        }
+        for class in classes {
             if let Some(result) = super::invoke::member_property_call(
                 ctx,
                 call,
@@ -493,6 +493,14 @@ pub(super) fn invoke_candidates<'db>(
         .unwrap_or_default()
 }
 
+/// A property's call candidates at its own level and at the later level of
+/// a top-level extension `invoke`.
+#[derive(Default)]
+pub(super) struct PropertyCandidates<'db> {
+    pub(super) own: Vec<Candidate<'db>>,
+    pub(super) deferred: Vec<Candidate<'db>>,
+}
+
 /// The ways the call `expr` with `args` can call the value of the property
 /// `name` that the implicit receiver `receiver` has as a `class`.
 pub(super) fn property_candidates<'db>(
@@ -502,23 +510,53 @@ pub(super) fn property_candidates<'db>(
     class: Type<'db>,
     name: &str,
     args: &[ExprId<'db>],
-) -> Vec<Candidate<'db>> {
+    known_arg_tys: &[Option<Type<'db>>],
+) -> PropertyCandidates<'db> {
     let scope = super::resolve::FieldScope::InstanceOnly;
     if super::resolve::kotlin_property_hidden(ctx, class, name, scope) {
-        return Vec::new();
+        return PropertyCandidates::default();
     }
     let Some((property, value)) = super::receivers::member_property(ctx, class, name, scope) else {
-        return Vec::new();
+        return PropertyCandidates::default();
     };
     let on = CalledOn::Implicit(receiver.id);
     let value = super::resolve::member_callee_type(ctx, expr, on, value);
     if !matches!(value.kind(ctx.db), TypeKind::Function { .. }) {
-        return invoke_candidates(ctx, expr, value, args);
+        let members = invoke_candidates(ctx, expr, value, args);
+        if !members.is_empty() {
+            return PropertyCandidates {
+                own: members,
+                ..Default::default()
+            };
+        }
+        let extensions = super::func::extension_callback_candidates(
+            ctx,
+            expr,
+            value,
+            ConventionName::Invoke.as_str(),
+            args,
+            known_arg_tys,
+        );
+        return if super::invoke::scoped_extension_so_far(ctx, expr, value, known_arg_tys) {
+            PropertyCandidates {
+                own: extensions,
+                ..Default::default()
+            }
+        } else {
+            PropertyCandidates {
+                deferred: extensions,
+                ..Default::default()
+            }
+        };
     }
-    function_value_forms(ctx, expr, &property, value)
+    let own = function_value_forms(ctx, expr, &property, value)
         .into_iter()
         .filter_map(|form| map_candidate_for_shape(ctx, expr, args, form))
-        .collect()
+        .collect();
+    PropertyCandidates {
+        own,
+        ..Default::default()
+    }
 }
 
 /// The shapes in which a bare call can invoke the value `name` of the function

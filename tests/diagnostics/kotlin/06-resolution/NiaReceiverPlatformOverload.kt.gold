@@ -1,0 +1,44 @@
+## Source
+//! verdict: kotlinc 2.5.0 accept h=10bbc40dbb32a890
+//! at: K46001@26:15 K46001@27:44 K46001@32:40 K46001@32:55 K46001@33:40 K46001@33:55
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+// ===== file: library/Api.java =====
+package library;
+public interface Api {
+    interface Item {}
+    interface Provider<T> { T get(); }
+    interface Convertible<T> { Provider<T> asProvider(); }
+    String platform(Object value);
+    default Provider<Item> platform(Provider<Item> value) { return value; }
+    default Provider<Item> platform(Convertible<Item> value) { return value.asProvider(); }
+    interface Catalog { java.util.Optional<Provider<Item>> findLibrary(String name); }
+    interface Transformer<R,T> { R transform(T value); }
+    interface TaskProvider<T> { <R> Provider<R> flatMap(Transformer<? extends Provider<? extends R>, ? super T> f); }
+}
+// ===== file: Use.kt =====
+import library.Api
+abstract class Delegate: Api {
+    override fun platform(value: Any): String = ""
+}
+abstract class Scope: Delegate()
+fun Scope.dependencies(catalog: Api.Catalog) {
+    val bom = catalog.findLibrary("bom").get()
+    val selected: Api.Provider<Api.Item> = platform(bom)
+    val fallback: String = platform(1)
+}
+class Task(val output: Api.Provider<String>, val legend: Api.Provider<String>)
+fun graph(task: Api.TaskProvider<Task>) {
+    val output: Api.Provider<String> = task.flatMap { it.output }
+    val legend: Api.Provider<String> = task.flatMap { it.legend }
+}
+
+## Diagnostics
+  (count: 6)
+K46001    KPlatformTypeCoercion                Java platform type 'Optional<Provider<Item!>!>!' is coerced to a non-null type here. Add an explicit type or a null check to make the nullability intent explicit.  26:15..26:47  "catalog.findLibrary("bom").get()"
+K46001    KPlatformTypeCoercion                Java platform type 'Provider<Item!>!' is coerced to a non-null type here. Add an explicit type or a null check to make the nullability intent explicit.  27:44..27:57  "platform(bom)"
+K46001    KPlatformTypeCoercion                Java platform type 'Provider<String!>!' is coerced to a non-null type here. Add an explicit type or a null check to make the nullability intent explicit.  32:40..32:66  "task.flatMap { it.output }"
+K46001    KPlatformTypeCoercion                Java platform type 'Task!' is coerced to a non-null type here. Add an explicit type or a null check to make the nullability intent explicit.  32:55..32:64  "it.output"
+K46001    KPlatformTypeCoercion                Java platform type 'Provider<String!>!' is coerced to a non-null type here. Add an explicit type or a null check to make the nullability intent explicit.  33:40..33:66  "task.flatMap { it.legend }"
+K46001    KPlatformTypeCoercion                Java platform type 'Task!' is coerced to a non-null type here. Add an explicit type or a null check to make the nullability intent explicit.  33:55..33:64  "it.legend"

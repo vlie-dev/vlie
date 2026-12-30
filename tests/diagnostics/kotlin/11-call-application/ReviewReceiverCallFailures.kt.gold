@@ -1,0 +1,35 @@
+## Source
+//! verdict: kotlinc 2.5.0 reject h=36679fef820da096 CANNOT_INFER_PARAMETER_TYPE@9:10 CANNOT_INFER_PARAMETER_TYPE@12:5 TOO_MANY_ARGUMENTS@19:86 TOO_MANY_ARGUMENTS@21:46 TOO_MANY_ARGUMENTS@23:32 NO_VALUE_FOR_PARAMETER@24:33
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+interface Path<T>
+fun <T> Path<*>.traverse(): Path<T> = TODO()
+fun <T> make(): T = TODO()
+fun discard(root: Path<*>) {
+    root.traverse() //~ K10003
+}
+fun discardGeneric() {
+    make() //~ K10003
+}
+fun typed(root: Path<*>): Path<String> = root.traverse()
+fun <R> awaitTrigger(trigger: () -> R, callback: (triggered: () -> Unit) -> Unit): R {
+    callback { }
+    return trigger()
+}
+fun <R> invalidTriggered(trigger: () -> R): R = awaitTrigger(trigger) { done -> done(1) } //~ K11002
+fun captured() {
+    listOf({ 1 }, { 2 }).forEach { it.invoke(1) } //~ K11002
+}
+fun ordinary(f: () -> Int) { f(1) } //~ K11002
+fun missing(f: (Int) -> Unit) { f() } //~ K11002
+fun valid(f: () -> Int) { f(); f.invoke() }
+
+## Diagnostics
+  (count: 6)
+K10003    KNoInformationForTypeParameter       Cannot infer a type for type parameter 'T'. Specify it explicitly with a type argument.  9:5..9:20     "root.traverse()"
+K10003    KNoInformationForTypeParameter       Cannot infer a type for type parameter 'T'. Specify it explicitly with a type argument.  12:5..12:11   "make()"
+K11002    KInvalidArgumentCount                'done' expects 0 arguments, but 1 was supplied. Add or remove arguments to match 'done'.  19:81..19:88  "done(1)"
+K11002    KInvalidArgumentCount                'invoke' expects 0 arguments, but 1 was supplied. Add or remove arguments to match 'invoke'.  21:36..21:48  "it.invoke(1)"
+K11002    KInvalidArgumentCount                'f' expects 0 arguments, but 1 was supplied. Add or remove arguments to match 'f'.  23:30..23:34  "f(1)"
+K11002    KInvalidArgumentCount                'f' expects 1 argument, but 0 were supplied. Add or remove arguments to match 'f'.  24:33..24:36  "f()"

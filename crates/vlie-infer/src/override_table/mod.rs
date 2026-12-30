@@ -314,8 +314,9 @@ fn build_table<'db>(db: &'db dyn Db, key: TableKey<'db>) -> Arc<OverrideTable<'d
     // The classes each supertype inherits from, which its members override.
     let mut ancestors: FxHashMap<TypeId<'db>, FxHashSet<TypeId<'db>>> = FxHashMap::default();
     let mut java_superclass = false;
+    let mut projected = FxHashSet::default();
     for &ty in supertypes.iter() {
-        let TypeKind::Applied { base, .. } = ty.kind(db) else {
+        let TypeKind::Applied { base, args, .. } = ty.kind(db) else {
             complete = false;
             continue;
         };
@@ -331,19 +332,49 @@ fn build_table<'db>(db: &'db dyn Db, key: TableKey<'db>) -> Arc<OverrideTable<'d
         complete &= read.complete;
         java_superclass |= read.java && !read.interface;
         let above = ancestors.entry(base).or_default();
-        above.extend(
-            crate::supertypes::parameterized_supertypes(db, view, ty)
-                .iter()
-                .filter_map(|sup| match sup.kind(db) {
-                    TypeKind::Applied { base, .. } => Some(*base),
-                    _ => None,
-                }),
-        );
+        for sup in crate::supertypes::parameterized_supertypes(db, view, ty).iter() {
+            if let TypeKind::Applied { base, .. } = sup.kind(db) {
+                above.insert(*base);
+                above.extend(crate::kotlin_view::mapped_java_member_class(
+                    db, view, *base,
+                ));
+            }
+        }
+        let java = crate::kotlin_view::mapped_java_member_class(db, view, base);
+        above.extend(java);
         let outside = base.fqn_ref(db).package != class.fqn_ref(db).package;
         inherited.extend(read.members.iter().cloned().map(|mut member| {
             member.inaccessible = member.package_private && outside;
             member
         }));
+        if let Some(java) = java.filter(|java| !read_by_kotlin.contains(java)) {
+            let java_type = applied(db, java, args.clone());
+            let java_ancestors = ancestors.entry(java).or_default();
+            java_ancestors.extend(
+                crate::supertypes::parameterized_supertypes(db, view, java_type)
+                    .iter()
+                    .filter_map(|ty| class_of(db, *ty))
+                    .filter(|&owner| {
+                        vlie_def::declaring_language(db, view, owner) == Some(Language::Java)
+                    }),
+            );
+            let read = supertype_members(db, SupertypeKey::new(db, view, java_type));
+            complete &= read.complete;
+            inherited.extend(
+                read.members
+                    .iter()
+                    .filter(|member| {
+                        crate::kotlin_view::mapped_java_super_member(
+                            db,
+                            view,
+                            base,
+                            java,
+                            member.index,
+                        ) && projected.insert((member.owner, member.index))
+                    })
+                    .cloned(),
+            );
+        }
     }
     inherited.extend(any_members(db, view, class));
 

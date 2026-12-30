@@ -1972,7 +1972,7 @@ and J08001 on `java.util.List<String> names = b.names()`.
 
 - class: functional
 - status: approved
-- revised: 2026-12-29
+- revised: 2026-12-30
 - verification: behavioural
 - tests:
   [tests/diagnostics/kotlin/04-visibility-and-access/InvisibleReference_invisible_java_field_without_getter.kt,
@@ -1986,6 +1986,10 @@ and J08001 on `java.util.List<String> names = b.names()`.
   tests/diagnostics/kotlin/06-resolution/UnresolvedReference_inherited_java_getter_by_bare_name.kt,
   tests/diagnostics/kotlin/06-resolution/UnresolvedReference_classpath_method_with_parameters_is_no_property.kt,
   tests/diagnostics/kotlin/06-resolution/UnresolvedReference_backtick_escaped_call_resolves_real_member.kt,
+  tests/diagnostics/kotlin/06-resolution/TypedReceiverConformanceJavaRecord.kt,
+  tests/diagnostics/kotlin/06-resolution/TypedReceiverConformanceJavaMappedMembers.kt,
+  tests/diagnostics/kotlin/06-resolution/TypedReceiverConformanceInvalidRecord.kt,
+  tests/diagnostics/kotlin/06-resolution/TypedReceiverConformanceBinaryRecord.kt,
   tests/diagnostics/kotlin/06-resolution/JavaSubclassInheritedKotlinGetterSyntheticProperty.kt]
 
 In a Kotlin file, a property read `r.name` through an instance receiver,
@@ -2008,7 +2012,10 @@ own, and a non-`void` return type as a getter, so a type-qualified
 overrides a member of a mapped type whose Kotlin type declares it as a
 function, such as `ArrayList.isEmpty()` overriding
 `Collection.isEmpty()`, MUST NOT be exposed as a property, while a
-Kotlin override of a Java getter preserves the property.
+Kotlin override of a Java getter preserves the property. A Java record
+component and a Java annotation element MUST be exposed as a read-only
+property of the accessor's own name, including through class-file
+declarations.
 
 kotlinc exposes Java getters as synthetic properties, so without this
 rule go-to-definition, hover, find references, and rename miss every
@@ -2645,7 +2652,7 @@ regardless of how the plugin queries the binary.
 
 - class: functional
 - status: approved
-- revised: 2026-12-24
+- revised: 2026-12-30
 - verification: behavioural
 - tests: [crates/vlie-service/src/rename/tests.rs,
   crates/vlie-service/src/references.rs,
@@ -2654,6 +2661,7 @@ regardless of how the plugin queries the binary.
   tests/diagnostics/kotlin/04-visibility-and-access/InvisibleSetter_class_file_setter.kt,
   tests/diagnostics/kotlin/04-visibility-and-access/InvisibleSetter_of_java_property.kt,
   tests/diagnostics/kotlin/06-resolution/OverloadResolutionAmbiguity_java_property_among_accessor_overloads.kt,
+  tests/diagnostics/kotlin/06-resolution/TypedReceiverConformanceInvalidRecord.kt,
   tests/diagnostics/kotlin/06-resolution/UnresolvedReference_java_property_over_private_field.kt,
   tests/diagnostics/kotlin/06-resolution/UnresolvedReference_java_property_pairs_with_open_nullness.kt,
   tests/diagnostics/kotlin/21-definite-assignment-and-finality/ValReassignment_java_property_without_setter.kt,

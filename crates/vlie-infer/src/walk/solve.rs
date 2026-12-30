@@ -1261,7 +1261,7 @@ fn solve_with<'db>(
             })
         }));
         if let Some(evidence) = &kotlin_evidence {
-            informed[j] &= evidence.contains(id);
+            informed[j] = evidence.contains(id);
         }
         // What a builder lambda's body recorded is exactly the information a
         // postponed argument could not give yet, so it lifts the blindness.
@@ -1382,6 +1382,42 @@ fn kotlin_joint_evidence<'db>(
         .chain(joined.iter().flat_map(|(_, vars)| vars.iter().copied()))
         .collect();
     let mut informed = rustc_hash::FxHashSet::default();
+    // An enclosing call can give a nested argument a proper upper bound
+    // through its own declared constraint. A direct lower or equality
+    // relation to a nested variable makes the nontrivial upper bound an
+    // expected-type contribution for that variable. A plain Any? bound,
+    // an unrelated variable, or a contravariant argument supplies none.
+    let nested: rustc_hash::FxHashSet<_> = joined
+        .iter()
+        .flat_map(|(_, vars)| vars.iter().copied())
+        .collect();
+    for &id in roots {
+        let Some(var) = session.var(id) else {
+            continue;
+        };
+        let bounded = var.bounds.upper.iter().any(|bound| {
+            bound.source == BoundSource::DeclaredBound
+                && session.is_ground(db, bound.ty)
+                && !bound.ty.has_error(db)
+                && !(bound.ty.is_bare(db, vlie_salsa::WellKnownType::KotlinAny)
+                    && bound.ty.nullability(db) == vlie_types::Nullability::Nullable)
+        });
+        if bounded
+            && var
+                .bounds
+                .lower
+                .iter()
+                .chain(&var.bounds.equal)
+                .any(|bound| {
+                    bound.source != BoundSource::DeclaredBound
+                        && session
+                            .var_of(db, bound.ty)
+                            .is_some_and(|other| nested.contains(&other))
+                })
+        {
+            informed.insert(id);
+        }
+    }
     loop {
         let before = informed.len();
         for &id in &variables {
@@ -2901,15 +2937,12 @@ fn as_function_type<'db>(
     arg: Type<'db>,
 ) -> Type<'db> {
     let db = ctx.db;
-    let (arg_has_receiver, arg_params_len, suspend) = match arg.kind(db) {
+    let (arg_has_receiver, arg_params_len) = match arg.kind(db) {
         TypeKind::Function {
-            receiver,
-            params,
-            suspend,
-            ..
-        } => (receiver.is_some(), params.len(), *suspend),
+            receiver, params, ..
+        } => (receiver.is_some(), params.len()),
         _ => match crate::subtype_checker::function_value_signature(db, arg, false) {
-            Some((params, _, suspend)) => (false, params.len(), suspend),
+            Some((params, _, _)) => (false, params.len()),
             None => return param,
         },
     };
@@ -2926,7 +2959,7 @@ fn as_function_type<'db>(
                     receiver: sam.receiver,
                     params: sam.params.into_boxed_slice(),
                     ret: sam.ret,
-                    suspend,
+                    suspend: sam.suspend,
                 },
                 param.nullability(db),
             )

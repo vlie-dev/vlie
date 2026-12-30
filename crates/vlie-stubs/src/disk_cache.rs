@@ -138,7 +138,8 @@ use crate::jdk_modules::ModuleDescriptor;
 //     a stub decoded at 82 still names as annotations.
 // 84: a value class's instance method that bridges to its static `-impl` is
 //     the Kotlin function's one member.
-pub(crate) const CACHE_FORMAT_VERSION: u32 = 84;
+// 85: retain structural candidates of ambiguous Kotlin function reconciliation.
+pub(crate) const CACHE_FORMAT_VERSION: u32 = 85;
 
 /// The value format of the archive class indexes in `decl_index`. The
 /// index's schema and stub format versions are part of each index key, so
@@ -493,15 +494,21 @@ mod tests {
 
     #[test]
     fn wire_snapshot() {
-        use crate::class_stub::{KotlinClassInfo, MemberStub, TypeRef};
+        use crate::class_stub::{KotlinClassInfo, MemberKind, MemberStub, TypeRef};
         let mut stub = ClassStub::new("pkg.LongClassName".into());
         stub.superclass = Some(TypeRef::Single("java.lang.Object".into()));
         stub.interfaces
             .push(TypeRef::Single("java.lang.Runnable".into()));
         stub.members.push(MemberStub {
             name: "run".into(),
+            kind: MemberKind::Method {
+                is_static: false,
+                is_default: false,
+                is_vararg: false,
+            },
             ..Default::default()
         });
+        stub.ambiguous_kotlin_function_members.push(0);
         stub.kotlin_info = Some(KotlinClassInfo {
             module_name: Some("fixture".into()),
             is_data: true,
@@ -518,7 +525,7 @@ mod tests {
                 DECL_INDEX_FORMAT_VERSION,
                 xxhash_rust::xxh3::xxh3_64(&bytes)
             ),
-            (84, 58, 15_271_243_012_232_652_587)
+            (85, 58, 16_294_048_370_166_181_000)
         );
     }
 

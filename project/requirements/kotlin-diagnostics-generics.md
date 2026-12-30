@@ -291,10 +291,11 @@ name shadows the outer parameter and does not trigger this diagnostic.
 
 - class: functional
 - status: approved
-- revised: 2026-12-23
+- revised: 2026-12-30
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/09-generics-and-type-arguments/TypeParameterNotAValue_class-type-parameter-used-in-method-body.kt,
+  [tests/diagnostics/kotlin/06-resolution/TypedReceiverConformanceReifiedClassReference.kt,
+  tests/diagnostics/kotlin/09-generics-and-type-arguments/TypeParameterNotAValue_class-type-parameter-used-in-method-body.kt,
   tests/diagnostics/kotlin/09-generics-and-type-arguments/TypeParameterNotAValue_recovery.kt,
   tests/diagnostics/kotlin/09-generics-and-type-arguments/TypeParameterNotAValue_reified-class-literal.kt,
   tests/diagnostics/kotlin/09-generics-and-type-arguments/TypeParameterNotAValue_type-parameter-used-as-argument.kt,

@@ -358,34 +358,35 @@ fn add_fragment_property(members: &mut Vec<MemberStub>, prop: crate::kotlin_mode
 /// A Kotlin type as a JVM-shaped stub [`TypeRef`]: classes keep their
 /// Kotlin names and arguments, `out T` reads as `? extends T`, `in T` as
 /// `? super T`, `*` as `?`, and a type parameter as its type variable.
-pub(crate) fn erased_type_ref(ty: &KotlinType) -> TypeRef {
+pub fn erased_type_ref(ty: &KotlinType) -> TypeRef {
     match &ty.classifier {
         KotlinClassifier::TypeParameter { name, .. } => TypeRef::TypeVariable(name.clone()),
         KotlinClassifier::Unresolved => TypeRef::simple("kotlin.Any"),
         KotlinClassifier::Class(name) | KotlinClassifier::TypeAlias(name) => {
-            let args: Vec<TypeArg> = ty
-                .arguments
-                .iter()
-                .map(|a| match a {
-                    KotlinTypeProjection::Star => TypeArg::Wildcard { bound: None },
-                    KotlinTypeProjection::Type { variance, ty } => match variance {
-                        KotlinVariance::Invariant => TypeArg::Type(erased_type_ref(ty)),
-                        KotlinVariance::Out => TypeArg::Wildcard {
-                            bound: Some(erased_type_ref(ty)),
-                        },
-                        KotlinVariance::In => TypeArg::SuperWildcard {
-                            bound: erased_type_ref(ty),
-                        },
-                    },
-                })
-                .collect();
+            let args = ty.arguments.iter().map(erased_type_argument).collect();
             let outer = ty
                 .outer
                 .as_deref()
-                .filter(|o| !o.arguments.is_empty())
-                .map(erased_type_ref);
+                .map(erased_type_ref)
+                .filter(|outer| matches!(outer, TypeRef::Generic { .. }));
             TypeRef::inner(name.clone(), args, outer)
         }
+    }
+}
+
+/// A Kotlin type projection as its JVM-shaped stub argument.
+pub fn erased_type_argument(argument: &KotlinTypeProjection) -> TypeArg {
+    match argument {
+        KotlinTypeProjection::Star => TypeArg::Wildcard { bound: None },
+        KotlinTypeProjection::Type { variance, ty } => match variance {
+            KotlinVariance::Invariant => TypeArg::Type(erased_type_ref(ty)),
+            KotlinVariance::Out => TypeArg::Wildcard {
+                bound: Some(erased_type_ref(ty)),
+            },
+            KotlinVariance::In => TypeArg::SuperWildcard {
+                bound: erased_type_ref(ty),
+            },
+        },
     }
 }
 

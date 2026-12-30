@@ -51,7 +51,8 @@ enum MappingMode {
 }
 
 /// Effective Kotlin value parameters for `name`, including default flags
-/// inherited from overridden source or bytecode methods, plus whether the
+/// inherited from overridden source or bytecode methods and parameter names
+/// inherited from mapped Kotlin builtins, plus whether the
 /// candidate's `vararg` formal type stores the element type (`true`) or an
 /// array type (`false`).
 pub(in crate::walk) fn effective_kotlin_parameters<'db>(
@@ -80,10 +81,10 @@ pub(in crate::walk) fn effective_kotlin_parameters<'db>(
                 is_vararg: candidate.varargs && i + 1 == candidate.params.len(),
             })
             .collect();
-        merge_inherited_defaults(ctx, owner, member_index, &mut params);
+        merge_inherited_parameters(ctx, owner, member_index, &mut params);
         return params
             .iter()
-            .any(|p| p.has_default)
+            .any(|p| p.has_default || !p.name.is_empty())
             .then_some((params, false));
     } else {
         return None;
@@ -94,14 +95,16 @@ pub(in crate::walk) fn effective_kotlin_parameters<'db>(
     } = *name
         && params.iter().any(|p| !p.has_default)
     {
-        merge_inherited_defaults(ctx, owner, member_index, &mut params);
+        merge_inherited_parameters(ctx, owner, member_index, &mut params);
     }
     Some((params, vararg_is_element))
 }
 
-/// Merge default-value flags from any overridden supertype method (source or
-/// bytecode) into `params` so overriding methods preserve inherited defaults.
-fn merge_inherited_defaults<'db>(
+/// Merge default-value flags from overridden supertype methods. A Java
+/// override of a mapped Kotlin builtin member also takes that member's Kotlin
+/// parameter names, as `ArrayList.add` takes `index` and `element` from
+/// `MutableList.add`. Other Java methods still have no Kotlin parameter names.
+fn merge_inherited_parameters<'db>(
     ctx: &InferenceContext<'db>,
     owner: TypeId<'db>,
     member_index: u32,
@@ -140,11 +143,18 @@ fn merge_inherited_defaults<'db>(
         .collect();
     let site = crate::walk::resolve::identity_class_type(ctx, owner);
     let supers = crate::supertypes::parameterized_supertypes(ctx.db, ctx.view, site);
+    let java = crate::walk::call::owner_is_java(ctx, owner);
+    let platform = ctx.view.target_platform(ctx.db);
 
     for &super_ty in supers.iter() {
         ctx.db.unwind_if_revision_cancelled();
         let TypeKind::Applied { base, .. } = super_ty.kind(ctx.db) else {
             continue;
+        };
+        let fqn = base.fqn_ref(ctx.db);
+        let mapped_builtin = java && vlie_def::is_kotlin_builtin(fqn) && {
+            let dotted = fqn.display();
+            vlie_def::jvm_mapped_name(&dotted, platform) != dotted
         };
         for anc_index in crate::walk::call::declared_methods_named(ctx, *base, method_name.as_str())
         {
@@ -157,7 +167,9 @@ fn merge_inherited_defaults<'db>(
             else {
                 continue;
             };
-            if anc_params.len() != params.len() || !anc_params.iter().any(|p| p.has_default) {
+            if anc_params.len() != params.len()
+                || (!mapped_builtin && !anc_params.iter().any(|p| p.has_default))
+            {
                 continue;
             }
             let receiver = Receiver {
@@ -190,6 +202,9 @@ fn merge_inherited_defaults<'db>(
             if same_override {
                 for (param, anc_param) in params.iter_mut().zip(&anc_params) {
                     param.has_default |= anc_param.has_default;
+                    if mapped_builtin && param.name.is_empty() {
+                        param.name = anc_param.name.clone();
+                    }
                 }
                 if params.iter().all(|p| p.has_default) {
                     return;

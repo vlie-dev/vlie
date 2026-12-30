@@ -9,8 +9,8 @@ use vlie_salsa::{Db, TypeId};
 use vlie_types::{Type, TypeArg, TypeKind};
 
 use super::{
-    ApproxDirection, MAX_APPROX_DEPTH, Step, combine_nullability, is_active_placeholder,
-    kotlin_any_nullable, nothing_with_nullability,
+    ApproxDirection, ApproximationTargets, MAX_APPROX_DEPTH, Step, combine_nullability,
+    is_active_placeholder, kotlin_any_nullable, nothing_with_nullability,
 };
 
 #[expect(
@@ -23,6 +23,7 @@ pub(super) fn eval_type<'db>(
     ty: Type<'db>,
     dir: ApproxDirection,
     capture_depth: usize,
+    targets: ApproximationTargets,
     active_self: &mut Vec<(TypeId<'db>, u16)>,
     values: &mut Vec<(Type<'db>, bool)>,
     stack: &mut Vec<Step<'db>>,
@@ -89,6 +90,36 @@ pub(super) fn eval_type<'db>(
                             dir,
                             capture_depth: capture_depth + 1,
                         });
+                    }
+                }
+            }
+        }
+        TypeKind::Applied { base, .. }
+            if targets == ApproximationTargets::Declaration
+                && matches!(
+                    base.origin_ref(db),
+                    vlie_salsa::DeclOrigin::Anonymous { .. }
+                ) =>
+        {
+            match dir {
+                ApproxDirection::ToSubtype => {
+                    values.push((nothing_with_nullability(db, ty.nullability(db)), true));
+                }
+                ApproxDirection::ToSupertype => {
+                    if let Some(bound) =
+                        crate::supertypes::anonymous_declaration_supertype(db, view, *base)
+                    {
+                        stack.push(Step::FinishAnonymous {
+                            nullability: ty.nullability(db),
+                            dir,
+                        });
+                        stack.push(Step::Eval {
+                            ty: bound,
+                            dir,
+                            capture_depth,
+                        });
+                    } else {
+                        values.push((ty, false));
                     }
                 }
             }

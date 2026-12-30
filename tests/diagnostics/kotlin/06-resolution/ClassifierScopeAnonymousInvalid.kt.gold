@@ -1,0 +1,21 @@
+## Source
+//! verdict: kotlinc 2.5.0 reject h=1e4aa267b5c5ac58 UNRESOLVED_REFERENCE@12:37 UNRESOLVED_REFERENCE@13:45 UNRESOLVED_REFERENCE@14:17
+//! tests: K06004 unavailable-anonymous-classifier
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+abstract class Rule(val info: About) {
+    class About(val maintainer: String)
+}
+interface Interface {
+    class Unavailable(val value: String)
+}
+fun missing(): Rule = object : Rule(Missing("m")) {} //~ K06004
+fun interfaceMember(): Rule = object : Rule(Unavailable("m")), Interface {} //~ K06004
+fun outside() = About("m") //~ K06004
+
+## Diagnostics
+  (count: 3)
+K06004    KUnresolvedReference                 Unresolved reference 'Missing'. No callable, member, or name with this identifier is visible here. Check the spelling, add an import, or define it.  12:37..12:49  "Missing("m")"
+K06004    KUnresolvedReference                 Unresolved reference 'Unavailable'. No callable, member, or name with this identifier is visible here. Check the spelling, add an import, or define it.  13:45..13:61  "Unavailable("m")"
+K06004    KUnresolvedReference                 Unresolved reference 'About'. No callable, member, or name with this identifier is visible here. Check the spelling, add an import, or define it.  14:17..14:27  "About("m")"

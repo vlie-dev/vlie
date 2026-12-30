@@ -387,6 +387,9 @@ pub(crate) fn plugin_declaration(db: &dyn Db, source: SourceFile, symbol: &DefKi
         | DefKind::Constructor(m) => (m.owner, Some(m.index)),
         _ => return false,
     };
+    if matches!(owner.origin_ref(db), DeclOrigin::Schema { .. }) {
+        return true;
+    }
     if source.language(db) != Language::Java {
         let tree = vlie_def::extensions::source_declarations(db, source);
         let Some(class) = vlie_def::class_item_for_fqn(tree, &owner.fqn(db)) else {

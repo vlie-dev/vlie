@@ -1467,14 +1467,17 @@ same file.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-workspace/tests/extensions.rs,
+- tests: [crates/vlie-service/src/completion/top_level_tests.rs,
+  crates/vlie-workspace/tests/extensions.rs,
   crates/vlie-service/src/navigation.rs]
 
 Go to definition on a use of a member added by a plugin MUST navigate to
 the source declaration the plugin names as its cause: the field or
 record component for a member derived from a single field (such as a
 getter or a builder setter), and the class for a member derived from the
-whole class (such as a constructor or `builder()`).
+whole class (such as a constructor or `builder()`). A column property
+derived from an expression leads to the source column name or the
+expression that produces it.
 
 A generated member has no source text of its own, and the declaration
 that caused it is the place a developer edits to change it.

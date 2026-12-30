@@ -1,4 +1,6 @@
 ## Source
+//! verdict: kotlinc 2.5.0 reject h=9ed43bf6252090cf NULL_FOR_NONNULL_TYPE@77:22 NULL_FOR_NONNULL_TYPE@78:34 INITIALIZER_TYPE_MISMATCH@82:29 INITIALIZER_TYPE_MISMATCH@83:30 NULL_FOR_NONNULL_TYPE@88:28 NULL_FOR_NONNULL_TYPE@90:27 ARGUMENT_TYPE_MISMATCH@96:22 NULL_FOR_NONNULL_TYPE@97:22 NON_VARARG_SPREAD@104:28 NULL_FOR_NONNULL_TYPE@119:16
+//! tests: K12002 java-override-vararg-element
 //! tests: K11003 java-override-specialized-nullability
 // ===== file: k/Contracts.kt =====
 package k
@@ -16,6 +18,10 @@ interface NullableVarargs {
     fun values(vararg xs: String?)
     fun strictValues(vararg xs: String)
 }
+interface PrimitiveVarargs {
+    fun choose(vararg xs: Int): String
+    fun choose(vararg xs: Int?): Boolean
+}
 // ===== file: j/StringList.java =====
 package j;
 public class StringList extends java.util.ArrayList<String> {
@@ -31,6 +37,17 @@ public class Box implements k.NullableContract, k.AliasContract, k.NullableVarar
     public void values(String... xs) {}
     public void strictValues(String... xs) {}
 }
+// ===== file: j/FixedBox.java =====
+package j;
+public class FixedBox implements k.NullableVarargs {
+    public void values(String[] xs) {}
+    public void strictValues(String[] xs) {}
+}
+// ===== file: j/PrimitiveBox.java =====
+package j;
+public abstract class PrimitiveBox implements k.PrimitiveVarargs {
+    public String choose(int... xs) { return ""; }
+}
 // ===== file: j/StringMap.java =====
 package j;
 public class StringMap extends java.util.HashMap<String, String> {
@@ -41,8 +58,11 @@ public class StringMap extends java.util.HashMap<String, String> {
 }
 // ===== file: Use.kt =====
 import j.Box
+import j.FixedBox
+import j.PrimitiveBox
 import j.StringList
 import j.StringMap
+import k.NullableVarargs
 import java.util.ArrayList
 import java.util.HashMap
 
@@ -55,13 +75,39 @@ class SpecializedBox : Box() {
         super.put(null)
         super.accept(null)
         super.values(null)
-        strictValues(null) //~ K11003
+        strictValues(null) //~ K12002 java-override-vararg-element
+        super.strictValues("ok", null) //~ K12002 java-override-vararg-element
+        super.values("ok", null)
     }
     fun reads() {
         val first: String = get() //~ K12001
         val second: String = alias() //~ K12001
     }
 }
+
+fun directVarargs(box: Box, contract: NullableVarargs) {
+    box.strictValues("ok", null) //~ K12002 java-override-vararg-element
+    box.values("ok", null)
+    contract.strictValues(null) //~ K12002 java-override-vararg-element
+    contract.values(null)
+}
+
+fun fixedArray(box: FixedBox) {
+    box.strictValues(arrayOf("ok"))
+    box.strictValues("ok") //~ K11003
+    box.strictValues(null) //~ K12002 java-override-vararg-element
+    box.values(arrayOf("ok", null))
+}
+
+class DerivedFixedBox : FixedBox() {
+    fun writes() {
+        super.strictValues(arrayOf("ok"))
+        super.strictValues(*arrayOf("ok")) //~ K11008
+    }
+}
+
+fun primitive(p: PrimitiveBox): String? = p.choose(1)
+fun boxed(p: PrimitiveBox): Boolean = p.choose(null)
 
 fun mapped(list: ArrayList<String>, map: HashMap<String, MutableList<Int>>, specialized: StringMap) {
     val a: String = list.get(0)
@@ -78,9 +124,15 @@ class NullableList : ArrayList<String?>() {
 }
 
 ## Diagnostics
-  (count: 5)
-K11003    KInapplicableCandidate               None of the candidates for 'strictValues' is applicable to the given arguments. Adjust the argument types, or call a matching overload.  57:9..57:27   "strictValues(null)"
-K12001    KNullabilityMismatch                 Null cannot be a value of the non-null type 'String'. Declare the type as nullable ('String?'), or handle null with '?:' or '!!'.  60:29..60:34  "get()"
-K12001    KNullabilityMismatch                 Null cannot be a value of the non-null type 'String'. Declare the type as nullable ('String?'), or handle null with '?:' or '!!'.  61:30..61:37  "alias()"
-K46001    KPlatformTypeCoercion                Java platform type 'String!' is coerced to a non-null type here. Add an explicit type or a null check to make the nullability intent explicit.  69:25..69:65  "specialized.computeIfAbsent("a") { "v" }"
-K12002    KNullForNonNullType                  Null cannot be a value of the non-null type 'String'. Make the type nullable ('String?'), or provide a non-null value.  73:16..73:20  "null"
+  (count: 11)
+K12002    KNullForNonNullType                  Null cannot be a value of the non-null type 'String'. Make the type nullable ('String?'), or provide a non-null value.  77:22..77:26  "null"
+K12002    KNullForNonNullType                  Null cannot be a value of the non-null type 'String'. Make the type nullable ('String?'), or provide a non-null value.  78:34..78:38  "null"
+K12001    KNullabilityMismatch                 Null cannot be a value of the non-null type 'String'. Declare the type as nullable ('String?'), or handle null with '?:' or '!!'.  82:29..82:34  "get()"
+K12001    KNullabilityMismatch                 Null cannot be a value of the non-null type 'String'. Declare the type as nullable ('String?'), or handle null with '?:' or '!!'.  83:30..83:37  "alias()"
+K12002    KNullForNonNullType                  Null cannot be a value of the non-null type 'String'. Make the type nullable ('String?'), or provide a non-null value.  88:28..88:32  "null"
+K12002    KNullForNonNullType                  Null cannot be a value of the non-null type 'String'. Make the type nullable ('String?'), or provide a non-null value.  90:27..90:31  "null"
+K11003    KInapplicableCandidate               None of the candidates for 'strictValues' is applicable to the given arguments. Adjust the argument types, or call a matching overload.  96:5..96:27   "box.strictValues("ok")"
+K12002    KNullForNonNullType                  Null cannot be a value of the non-null type 'Array<String>'. Make the type nullable ('Array<String>?'), or provide a non-null value.  97:22..97:26  "null"
+K11008    KNonVarargSpread                     The spread operator '*' can only be applied in a vararg position. Remove '*', or call a vararg function.  104:28..104:42  "*arrayOf("ok")"
+K46001    KPlatformTypeCoercion                Java platform type 'String!' is coerced to a non-null type here. Add an explicit type or a null check to make the nullability intent explicit.  115:25..115:65  "specialized.computeIfAbsent("a") { "v" }"
+K12002    KNullForNonNullType                  Null cannot be a value of the non-null type 'String'. Make the type nullable ('String?'), or provide a non-null value.  119:16..119:20  "null"

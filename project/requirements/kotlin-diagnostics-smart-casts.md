@@ -94,8 +94,8 @@ DelegatedPropertySmartcastImpossible.
 - status: approved
 - revised: 2026-12-29
 - verification: behavioural
-- tests:
-  [tests/diagnostics/kotlin/17-smart-casts/KotlinBinaryDefaultAndVarargSmartcastDemand.kt,
+- tests: [tests/diagnostics/kotlin/06-resolution/KspReceiverLexical.kt,
+  tests/diagnostics/kotlin/17-smart-casts/KotlinBinaryDefaultAndVarargSmartcastDemand.kt,
   tests/diagnostics/kotlin/17-smart-casts/MutablePropertySmartcastImpossible_implicit_invoke.kt,
   tests/diagnostics/kotlin/17-smart-casts/OpenDelegatedPropertyReadIntoItsLoopVariableIsClean.kt,
   tests/diagnostics/kotlin/17-smart-casts/OpenNullablePropertyToStringIsClean.kt,
@@ -213,12 +213,13 @@ call otherwise satisfies the function type.
 
 - class: functional
 - status: approved
-- revised: 2026-12-29
+- revised: 2026-12-30
 - verification: behavioural
 - tests:
   [tests/diagnostics/kotlin/17-smart-casts/CrossModulePropertySmartcastImpossible_binary_val.kt,
   tests/diagnostics/kotlin/17-smart-casts/CrossModulePropertySmartcastImpossible_inherited_this_qualified.kt,
   tests/diagnostics/kotlin/17-smart-casts/CrossModulePropertySmartcastImpossible_plain_java_field.kt,
+  tests/diagnostics/kotlin/17-smart-casts/JasyncReceiverStartup.kt,
   tests/diagnostics/kotlin/17-smart-casts/MutablePropertySmartcastImpossible_implicit_invoke.kt,
   tests/diagnostics/kotlin/17-smart-casts/MutablePropertySmartcastImpossible_non_null_type_test.kt,
   tests/diagnostics/kotlin/17-smart-casts/UnstableArgumentNeedsSmartcast.kt,

@@ -565,6 +565,8 @@ pub(crate) struct InProgressResult<'db> {
     pub contextual_integer_types: FxHashMap<ExprId<'db>, Type<'db>>,
     /// Selected dispatch receiver types of Kotlin instance member accesses.
     pub dispatch_receiver_types: FxHashMap<ExprId<'db>, Type<'db>>,
+    /// Navigation facts of schemas declared by a call in this body.
+    pub schema_sources: FxHashMap<ExprId<'db>, vlie_hir::SchemaSources<'db>>,
     /// Call expression → resolved definition.
     pub call_resolutions: ArenaMap<ExprId<'db>, Option<(vlie_salsa::TypeId<'db>, u32)>>,
     /// Calls without a uniquely selected overload, for navigation.
@@ -645,6 +647,7 @@ impl<'db> InProgressResult<'db> {
             expr_tys: ArenaMap::default(),
             contextual_integer_types: FxHashMap::default(),
             dispatch_receiver_types: FxHashMap::default(),
+            schema_sources: FxHashMap::default(),
             call_resolutions: ArenaMap::default(),
             call_candidates: FxHashMap::default(),
             dispatch_receivers: FxHashMap::default(),
@@ -2117,6 +2120,18 @@ impl<'db> InferenceContext<'db> {
         Option<crate::lowering_facts::BodyLoweringFacts<'db>>,
     ) {
         let db = self.db;
+        let view = self.view;
+        let kotlin = self.file_import_map.language.is_kotlin();
+        // A callback may use its enclosing invocation's capture throughout
+        // attribution. Project that capture only when publishing the body's
+        // types, after the call and its callback have been checked together.
+        let published_type = |ty: Type<'db>| {
+            if kotlin && ty.has_transient_capture(db) {
+                crate::infer::kotlin::approximate_exit_captures(db, view, ty)
+            } else {
+                ty
+            }
+        };
         let mut missing_nested: Vec<_> = std::mem::take(&mut self.kotlin_nested_no_information)
             .into_iter()
             .collect();
@@ -2192,7 +2207,7 @@ impl<'db> InferenceContext<'db> {
                 InferTy::Resolved(captured) => captured,
                 _ => ty,
             };
-            let ty = ground(db, ty, "an expression type");
+            let ty = ground(db, published_type(ty), "an expression type");
             let slot = id.into_raw().into_u32() as usize;
             if slot >= expr_types.len() {
                 expr_types.resize(slot + 1, None);
@@ -2207,7 +2222,7 @@ impl<'db> InferenceContext<'db> {
                     let ty = self.table.resolve_completely(value, None, db);
                     let ty = ground(
                         db,
-                        substitute_solved_infer_vars(db, ty, &solved_postponed),
+                        published_type(substitute_solved_infer_vars(db, ty, &solved_postponed)),
                         "an assignment value",
                     );
                     self.record_capture_value(expr, Some(ty));
@@ -2355,7 +2370,7 @@ impl<'db> InferenceContext<'db> {
                 .map(|(&b, infer_ty)| {
                     let ty = self.table.resolve_completely(infer_ty.clone(), None, db);
                     let ty = substitute_solved_infer_vars(db, ty, &solved_postponed);
-                    (b, ground(db, ty, "a binding type"))
+                    (b, ground(db, published_type(ty), "a binding type"))
                 })
                 .collect(),
         );
@@ -2478,7 +2493,11 @@ impl<'db> InferenceContext<'db> {
             .lambda_receiver_scopes
             .iter()
             .filter_map(|(scope, literal)| {
-                let ty = substitute_solved_infer_vars(db, literal.ty, &solved_postponed);
+                let ty = published_type(substitute_solved_infer_vars(
+                    db,
+                    literal.ty,
+                    &solved_postponed,
+                ));
                 if ty.has_solver_state(db) {
                     return None;
                 }
@@ -2562,7 +2581,8 @@ impl<'db> InferenceContext<'db> {
                         .copied()
                         .flatten()
                         .is_some_and(|ty| matches!(ty.kind(db), TypeKind::Function { .. }));
-                    let ty = substitute_solved_infer_vars(db, ty, &solved_postponed);
+                    let ty =
+                        published_type(substitute_solved_infer_vars(db, ty, &solved_postponed));
                     (!function).then(|| (lambda, ground(db, ty, "an implicit lambda parameter")))
                 })
                 .collect(),
@@ -2633,6 +2653,9 @@ impl<'db> InferenceContext<'db> {
         };
 
         let extras = InferenceExtras {
+            schema_sources: SparseMap::from_entries(
+                self.in_progress.schema_sources.into_iter().collect(),
+            ),
             contextual_integer_types: SparseMap::from_entries(
                 self.in_progress
                     .contextual_integer_types

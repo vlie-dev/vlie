@@ -2757,6 +2757,54 @@ fn parameter_type<'db>(
     }
 }
 
+/// A context anonymous function is a function value. Its written context
+/// parameters precede its ordinary parameters in the structural function
+/// type, just as a written context function type does. Named local functions
+/// keep their declaration's positional call signature.
+fn anonymous_context_params<'a, 'db>(
+    ctx: &'a InferenceContext<'db>,
+    lambda: ExprId<'db>,
+) -> &'a [(vlie_hir::PatId<'db>, TypeRef)] {
+    if ctx
+        .bwsm
+        .source_map
+        .expr_source(lambda)
+        .and_then(|ptr| ptr.as_ref())
+        .is_some_and(|ptr| ptr.kind() == vlie_common::SyntaxKind::KT_ANONYMOUS_FUN_EXPR)
+        && let Expr::Lambda {
+            signature: Some(signature),
+            ..
+        } = &ctx.bwsm.body.exprs[lambda]
+    {
+        &signature.context_params
+    } else {
+        &[]
+    }
+}
+
+fn value_function_params<'db>(
+    ctx: &InferenceContext<'db>,
+    lambda: ExprId<'db>,
+    params: Vec<Type<'db>>,
+) -> Box<[Type<'db>]> {
+    let context = anonymous_context_params(ctx, lambda);
+    if context.is_empty() {
+        return params.into_boxed_slice();
+    }
+    context
+        .iter()
+        .map(|(pat, written)| {
+            if let vlie_hir::Pat::Bind { binding, .. } = ctx.bwsm.body.pats[*pat]
+                && let Some(InferTy::Resolved(ty)) = ctx.binding_types.get(&binding)
+            {
+                return *ty;
+            }
+            super::resolve::resolve_type_ref_in_body_scope(ctx, written, ctx.expr_position(lambda))
+        })
+        .chain(params)
+        .collect()
+}
+
 /// The function type a Kotlin local function's own signature gives, for the
 /// calls its body makes to it. `None` when an expression body leaves the
 /// result to be inferred, which such a call can't take part in.
@@ -2796,7 +2844,7 @@ pub(super) fn declared_function_type<'db>(
         ctx.db,
         TypeKind::Function {
             receiver: written_receiver(ctx, lambda),
-            params: params.into_boxed_slice(),
+            params: value_function_params(ctx, lambda, params),
             ret,
             suspend: false,
         },
@@ -2812,6 +2860,20 @@ pub(super) fn lambda_label<'db>(
     match &ctx.bwsm.body.exprs[lambda] {
         Expr::Lambda { label, .. } => *label,
         _ => None,
+    }
+}
+
+/// Bind the context parameters written by a local or anonymous function
+/// before any default expressions or its body are inferred.
+fn bind_lambda_context_params<'db>(ctx: &mut InferenceContext<'db>, lambda: ExprId<'db>) {
+    let hir = ctx.bwsm.clone();
+    if let Expr::Lambda {
+        signature: Some(signature),
+        ..
+    } = &hir.body.exprs[lambda]
+    {
+        let at = ctx.expr_position(lambda);
+        super::entry::bind_context_params(ctx, &signature.context_params, at);
     }
 }
 
@@ -3077,6 +3139,7 @@ fn infer_lambda_body<'db>(
     lambda: ExprId<'db>,
     body: ExprId<'db>,
 ) -> InferTy<'db> {
+    bind_lambda_context_params(ctx, lambda);
     ctx.lambda_depth += 1;
     let target = ctx.return_target();
     let in_place = ctx.in_place_lambdas.get(&lambda).copied();
@@ -3396,6 +3459,8 @@ pub(super) fn schedule_lambda<'db>(
     return_type: Option<&vlie_def::TypeRef>,
     body: ExprId<'db>,
 ) {
+    bind_lambda_context_params(ctx, expr_id);
+    let context_count = anonymous_context_params(ctx, expr_id).len();
     // `param_types.len() == params.len()` guards against `param_types`
     // having fewer entries than `params` (a lambda with implicit-typed
     // parameters `c -> ...`) — `Iterator::all` is vacuously true on a
@@ -3443,13 +3508,14 @@ pub(super) fn schedule_lambda<'db>(
         .or_else(|| sam_fn.as_ref().and_then(|f| f.receiver));
     let expected_recv = written_recv.or(expected_recv);
     let suspend = literal
-        && expected_fn
+        && (expected_fn
             .as_ref()
-            .is_some_and(|(_, _, _, suspend)| *suspend);
+            .is_some_and(|(_, _, _, suspend)| *suspend)
+            || sam_fn.as_ref().is_some_and(|sam| sam.suspend));
     let sam_taken = sam_fn.as_ref().map(|f| f.params.as_slice());
     let taken = expected_fn
         .as_ref()
-        .map(|(_, params, _, _)| params.as_slice())
+        .and_then(|(_, params, _, _)| params.get(context_count..))
         .or(sam_taken);
 
     // The expected return type this lambda argument was pushed with, if any
@@ -3554,8 +3620,9 @@ pub(super) fn schedule_lambda<'db>(
 
     // Case B: param types from the expected context.
     if let Some((_, mut expected_params, expected_ret, suspend)) = expected_fn
-        && expected_params.len() == params.len()
+        && expected_params.len() == context_count + params.len()
     {
+        expected_params.drain(..context_count);
         let at = ctx.expr_position(expr_id);
         for (idx, pty) in expected_params.iter_mut().enumerate() {
             if let Some(Some(tr)) = param_types.get(idx)
@@ -3606,11 +3673,13 @@ pub(super) fn schedule_lambda<'db>(
         return;
     } else if let Some(&InferTy::Resolved(expected_ty)) = ctx.current_expected()
         && let Some(sam) = function_type(expected_ty, ctx)
+        && context_count == 0
         && sam.params.len() == params.len()
     {
         let mut sam_params = sam.params;
         let sam_ret = sam.ret;
         let expected_recv = expected_recv.or(sam.receiver);
+        let suspend = literal && sam.suspend;
         let at = ctx.expr_position(expr_id);
         for (idx, pty) in sam_params.iter_mut().enumerate() {
             if let Some(Some(tr)) = param_types.get(idx)
@@ -3636,7 +3705,7 @@ pub(super) fn schedule_lambda<'db>(
                 receiver: expected_recv,
                 params: sam_params,
                 ret: sam_ret,
-                suspend: false,
+                suspend,
             }
         } else {
             if ctx.record_lowering_facts && !super::flow::is_java(ctx) {
@@ -3780,7 +3849,7 @@ pub(super) fn post_lambda<'db>(
                 ctx.db,
                 TypeKind::Function {
                     receiver,
-                    params: params.into_boxed_slice(),
+                    params: value_function_params(ctx, expr_id, params),
                     ret: ret_ty,
                     suspend,
                 },
@@ -3804,7 +3873,7 @@ pub(super) fn post_lambda<'db>(
                 ctx.db,
                 TypeKind::Function {
                     receiver,
-                    params: params.into_boxed_slice(),
+                    params: value_function_params(ctx, expr_id, params),
                     ret: ret_ty,
                     suspend,
                 },
@@ -4151,6 +4220,7 @@ pub(super) fn infer_lambda_deferred<'db>(ctx: &mut InferenceContext<'db>, expr_i
     };
 
     let is_java = super::flow::is_java(ctx);
+    let context_count = anonymous_context_params(ctx, expr_id).len();
     let fn_target = resolved.and_then(|ty| match ty {
         InferTy::Resolved(t) => match t.kind(ctx.db) {
             TypeKind::Function {
@@ -4158,9 +4228,13 @@ pub(super) fn infer_lambda_deferred<'db>(ctx: &mut InferenceContext<'db>, expr_i
                 params: target_params,
                 ret,
                 suspend,
-            } if target_params.len() == params.len() => {
-                Some((*receiver, target_params.to_vec(), *ret, *suspend, None))
-            }
+            } if target_params.len() == context_count + params.len() => Some((
+                *receiver,
+                target_params[context_count..].to_vec(),
+                *ret,
+                *suspend,
+                None,
+            )),
             // In Kotlin, branch/elvis unification does not perform SAM
             // conversion against an arbitrary interface (only a real
             // `FunctionN` class acts as a function type, with matching arity).
@@ -4173,9 +4247,9 @@ pub(super) fn infer_lambda_deferred<'db>(ctx: &mut InferenceContext<'db>, expr_i
             }
             _ if is_function_n(ctx, t) => {
                 let (sam_params, sam_ret) = extract_sam_signature(t, ctx)?;
-                (sam_params.len() == params.len()).then_some((
+                (sam_params.len() == context_count + params.len()).then_some((
                     None,
-                    sam_params,
+                    sam_params.into_iter().skip(context_count).collect(),
                     sam_ret,
                     false,
                     Some(t),
@@ -4240,7 +4314,7 @@ pub(super) fn infer_lambda_deferred<'db>(ctx: &mut InferenceContext<'db>, expr_i
                 ctx.db,
                 TypeKind::Function {
                     receiver: effective_recv,
-                    params: fn_params.into_boxed_slice(),
+                    params: value_function_params(ctx, expr_id, fn_params),
                     ret: ret_ty,
                     suspend,
                 },
@@ -4480,6 +4554,16 @@ pub(super) fn call_candidates<'db>(
     args: &[ExprId<'db>],
     known_arg_tys: &[Option<Type<'db>>],
 ) -> CallCandidates<'db> {
+    if let Some(candidates) = super::call::delegated_constructor_candidates(ctx, expr_id) {
+        return CallCandidates::Functions(
+            candidates
+                .into_iter()
+                .filter_map(|candidate| map_kotlin_candidate(ctx, expr_id, args, candidate))
+                .filter(|candidate| candidate.takes_arity(args.len()))
+                .collect(),
+        );
+    }
+
     // A Kotlin literal is an object of its default type: `1.let { .. }`.
     // In Kotlin, type parameters, intersections (`T & Any`, smart casts),
     // arrays, captures, primitives, and `Nothing?` are also valid receivers
@@ -4590,19 +4674,26 @@ pub(super) fn call_candidates<'db>(
     // scope declares.
     let mut hidden = Vec::new();
     let mut low_priority = None;
+    let mut deferred_invokes = None;
+    let mut member_recovery = None;
     for literal in super::bare_call::literal_receivers_by_shape(ctx, expr_id, method_name, args) {
-        for class in super::receivers::member_classes(ctx, literal.ty) {
-            let (members, inaccessible) = members_by_access(ctx, expr_id, class, method_name, args);
-            match shape_priority(ctx, &members, args) {
-                Some(Priority::Ordinary) => return CallCandidates::Functions(members),
-                Some(Priority::Low) => {
-                    low_priority.get_or_insert(members);
+        let (members, inaccessible) =
+            members_by_access(ctx, expr_id, literal.ty, method_name, args);
+        match shape_priority(ctx, &members, args, known_arg_tys) {
+            Some(Priority::Ordinary) => return CallCandidates::Functions(members),
+            Some(Priority::Low) => {
+                low_priority.get_or_insert(members);
+            }
+            None => {
+                if shape_priority(ctx, &members, args, &[]).is_some() {
+                    member_recovery.get_or_insert(members);
                 }
-                None => {}
             }
-            if hidden.is_empty() {
-                hidden = inaccessible;
-            }
+        }
+        if hidden.is_empty() {
+            hidden = inaccessible;
+        }
+        for class in super::receivers::member_classes(ctx, literal.ty) {
             let value = super::bare_call::property_candidates(
                 ctx,
                 expr_id,
@@ -4610,23 +4701,30 @@ pub(super) fn call_candidates<'db>(
                 class,
                 method_name,
                 args,
+                known_arg_tys,
             );
-            if value
-                .iter()
-                .any(|candidate| potentially_applicable(ctx, candidate, args))
-            {
-                return CallCandidates::Functions(value);
+            if shape_priority(ctx, &value.own, args, known_arg_tys).is_some() {
+                return CallCandidates::Functions(value.own);
+            }
+            if !value.deferred.is_empty() {
+                deferred_invokes.get_or_insert(value.deferred);
             }
         }
     }
     let scoped =
         super::bare_call::candidates_by_shape(ctx, expr_id, method_name, args, known_arg_tys);
     if let Some(members) = low_priority {
-        let ordinary = scoped
-            .filter(|candidates| shape_priority(ctx, candidates, args) == Some(Priority::Ordinary));
+        let ordinary = scoped.filter(|candidates| {
+            shape_priority(ctx, candidates, args, known_arg_tys) == Some(Priority::Ordinary)
+        });
         return CallCandidates::Functions(ordinary.unwrap_or(members));
     }
     if let Some(candidates) = scoped {
+        if shape_priority(ctx, &candidates, args, known_arg_tys).is_none()
+            && let Some(members) = member_recovery
+        {
+            return CallCandidates::Functions(members);
+        }
         return CallCandidates::Functions(candidates);
     }
     if let Some(class) =
@@ -4654,6 +4752,12 @@ pub(super) fn call_candidates<'db>(
             args,
         ));
     }
+    if let Some(candidates) = deferred_invokes {
+        return CallCandidates::Extensions(candidates);
+    }
+    if let Some(members) = member_recovery {
+        return CallCandidates::Functions(members);
+    }
     CallCandidates::Inaccessible(hidden)
 }
 
@@ -4670,7 +4774,7 @@ fn receiver_call_candidates<'db>(
 ) -> CallCandidates<'db> {
     let (members, inaccessible) = members_by_access(ctx, expr_id, recv, method_name, args);
     let applies = |candidate: &Candidate<'db>| potentially_applicable(ctx, candidate, args);
-    let priority = shape_priority(ctx, &members, args);
+    let priority = shape_priority(ctx, &members, args, known_arg_tys);
     if priority == Some(Priority::Ordinary) {
         return CallCandidates::Functions(members);
     }
@@ -4684,9 +4788,13 @@ fn receiver_call_candidates<'db>(
     if !super::flow::is_java(ctx) && (has_callback || recovers) {
         let extensions =
             extension_callback_candidates(ctx, expr_id, recv, method_name, args, known_arg_tys);
+        let extension_priority = shape_priority(ctx, &extensions, args, known_arg_tys);
         let answers = match priority {
-            Some(_) => shape_priority(ctx, &extensions, args) == Some(Priority::Ordinary),
-            None => !extensions.is_empty(),
+            Some(_) => extension_priority == Some(Priority::Ordinary),
+            None => {
+                extension_priority.is_some()
+                    || shape_priority(ctx, &members, args, &[]).is_none() && !extensions.is_empty()
+            }
         };
         if answers {
             return if has_callback {
@@ -4697,7 +4805,7 @@ fn receiver_call_candidates<'db>(
                 CallCandidates::Functions(Vec::new())
             };
         }
-        if priority.is_some() {
+        if shape_priority(ctx, &members, args, &[]).is_some() {
             return CallCandidates::Functions(members);
         }
         let mut java_applicable: Vec<Candidate<'db>> = Vec::new();
@@ -4735,16 +4843,20 @@ enum Priority {
     Low,
 }
 
-/// The priority of those `candidates` that take the shape of `args`, `None`
-/// when none does.
+/// The priority of those `candidates` that take the shape of `args` and its
+/// already-typed plain arguments, `None` when none does.
 fn shape_priority<'db>(
     ctx: &InferenceContext<'db>,
     candidates: &[Candidate<'db>],
     args: &[ExprId<'db>],
+    known_arg_tys: &[Option<Type<'db>>],
 ) -> Option<Priority> {
     let mut low = None;
+    let has_known = known_arg_tys.iter().any(Option::is_some);
     for candidate in candidates {
-        if potentially_applicable(ctx, candidate, args) {
+        if potentially_applicable(ctx, candidate, args)
+            && (!has_known || candidate_fits_known_args(ctx, candidate, args, known_arg_tys))
+        {
             if !super::kotlin_call::has_low_priority(ctx, &candidate.name) {
                 return Some(Priority::Ordinary);
             }
@@ -4845,7 +4957,7 @@ pub(super) fn candidate_by_shape<'db>(
 /// applicable to `args` (and accept already-typed plain arguments in
 /// `known_arg_tys` when any scope does), so an inapplicable explicitly
 /// imported extension does not hide a star- or default-imported one.
-fn extension_callback_candidates<'db>(
+pub(super) fn extension_callback_candidates<'db>(
     ctx: &InferenceContext<'db>,
     expr_id: ExprId<'db>,
     receiver: Type<'db>,
@@ -4918,7 +5030,7 @@ fn extension_expected_from_overloads<'db>(
                 } => (*receiver, params.to_vec(), *suspend),
                 _ => {
                     let sam = function_type(*ty, ctx)?;
-                    (sam.receiver, sam.params, false)
+                    (sam.receiver, sam.params, sam.suspend)
                 }
             };
             (!receiver
@@ -5138,14 +5250,14 @@ pub(super) fn sam_constructor_parameter<'db>(
         }
         _ => super::call::substitute_type_params(ctx, class, declared, written),
     };
-    let (params, ret) = extract_sam_signature(target, ctx)?;
+    let function = function_type(target, ctx)?;
     Some(Type::new(
         ctx.db,
         TypeKind::Function {
-            receiver: None,
-            params: params.into_boxed_slice(),
-            ret,
-            suspend: false,
+            receiver: function.receiver,
+            params: function.params.into_boxed_slice(),
+            ret: function.ret,
+            suspend: function.suspend,
         },
         Nullability::NotNull,
     ))
@@ -5201,22 +5313,26 @@ pub(super) fn receiver_member_candidates<'db>(
     args: &[ExprId<'db>],
 ) -> Vec<Candidate<'db>> {
     let classes = super::receivers::member_classes(ctx, receiver);
-    super::kotlin_call::members_of_classes(ctx, &classes, method_name)
-        .into_iter()
-        .filter(|(class, member)| match member.candidate.name {
-            ResolvedName::Member {
-                owner,
-                member_index,
-            } if !matches!(class.kind(ctx.db), TypeKind::Applied { base, .. } if *base == owner) => {
-                ctx.type_decl(owner)
-                    .member(ctx.db, member_index)
-                    .is_some_and(|m| vlie_resolve::is_inherited(ctx.db, owner, &m))
-            }
-            _ => true,
-        })
-        .filter_map(|(_, member)| map_kotlin_candidate(ctx, expr_id, args, member.candidate))
-        .filter(|c| c.takes_arity(args.len()))
-        .collect()
+    super::kotlin_call::members_of_classes(
+        ctx,
+        &classes,
+        method_name,
+        super::kotlin_call::is_super_call(ctx, expr_id),
+    )
+    .into_iter()
+    .filter(|(class, member)| match member.candidate.name {
+        ResolvedName::Member {
+            owner,
+            member_index,
+        } if !matches!(class.kind(ctx.db), TypeKind::Applied { base, .. } if *base == owner) => ctx
+            .type_decl(owner)
+            .member(ctx.db, member_index)
+            .is_some_and(|m| vlie_resolve::is_inherited(ctx.db, owner, &m)),
+        _ => true,
+    })
+    .filter_map(|(_, member)| map_kotlin_candidate(ctx, expr_id, args, member.candidate))
+    .filter(|c| c.takes_arity(args.len()))
+    .collect()
 }
 
 /// Filters `candidates` to those potentially applicable to `args`, then
@@ -5280,9 +5396,32 @@ pub(super) fn candidate_fits_known_args<'db>(
             let (Some(param), Some(known)) = (*param, *known) else {
                 return true;
             };
-            if param.has_error(ctx.db) || param.has_type_param(ctx.db) || known.has_error(ctx.db) {
+            if param.has_error(ctx.db) || known.has_error(ctx.db) {
                 return true;
             }
+            // Even before solving its type arguments, a generic parameter can
+            // have a fixed class or function shape. A value of Sequence cannot
+            // supply the function-valued seed of generateSequence, regardless
+            // of T. Reject that ordinary overload before it outranks the
+            // low-priority overload accepting a seed value.
+            let param = if param.has_type_param(ctx.db) {
+                if super::flow::is_java(ctx)
+                    || !matches!(
+                        param.kind(ctx.db),
+                        TypeKind::Applied { .. } | TypeKind::Function { .. }
+                    )
+                    || !crate::supertypes::comparison_hierarchy_resolved(ctx.db, ctx.view, known)
+                {
+                    return true;
+                }
+                let erased = super::overload::erasure(ctx, param);
+                if !matches!(erased.kind(ctx.db), TypeKind::Applied { .. }) {
+                    return true;
+                }
+                erased
+            } else {
+                param
+            };
             let actual = match super::integer_literal::given_type(ctx, arg) {
                 InferTy::Resolved(constant)
                     if matches!(constant.kind(ctx.db), TypeKind::IntegerLiteral(_)) =>
@@ -5371,17 +5510,21 @@ fn expected_from_overloads<'db>(
         if recv.is_some_and(|r| r.has_error(ctx.db)) {
             return false;
         }
+        let context_count = anonymous_context_params(ctx, a).len();
         match &ctx.bwsm.body.exprs[a] {
             Expr::Lambda {
                 param_types,
                 params: written,
                 ..
-            } if !written.is_empty() => params.iter().enumerate().all(|(idx, lp)| {
-                param_types
-                    .get(idx)
-                    .is_some_and(|w| w.as_ref().is_some_and(|t| !t.is_var()))
-                    || !lp.has_error(ctx.db)
-            }),
+            } if !written.is_empty() || context_count > 0 => {
+                params.iter().enumerate().all(|(idx, lp)| {
+                    idx < context_count
+                        || param_types
+                            .get(idx.saturating_sub(context_count))
+                            .is_some_and(|w| w.as_ref().is_some_and(|t| !t.is_var()))
+                        || !lp.has_error(ctx.db)
+                })
+            }
             _ => !params.iter().any(|lp| lp.has_error(ctx.db)),
         }
     };
@@ -5598,6 +5741,7 @@ pub(super) fn literal_meets_function_type<'db>(
     count: usize,
     param: Type<'db>,
 ) -> Option<bool> {
+    let count = count + anonymous_context_params(ctx, literal).len();
     let (receiver, taken) = match param.kind(ctx.db) {
         TypeKind::Function {
             receiver, params, ..

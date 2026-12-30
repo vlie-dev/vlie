@@ -69,6 +69,12 @@ local class is listed at its name. A Kotlin companion object declared
 without a name has its `object` keyword as its declared name, and a
 position target on that keyword or on `companion` selects it.
 
+A Kotlin DataFrame schema property leads to the column-name expression
+in the schema-producing call, using its generated declaration's source
+anchor. When no individual column source is recorded, it leads to the
+producing expression. The generated declaration carries no JVM moniker
+or item-tree AST ID.
+
 ### LSP surface and availability
 
 | Feature               | LSP method(s)                                                                                     | Registration level | Backing service entry point(s)                                      |

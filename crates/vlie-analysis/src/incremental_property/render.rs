@@ -87,6 +87,15 @@ pub(super) fn render_origin(db: &dyn Db, origin: &vlie_salsa::DeclOrigin) -> Str
              inner={inner:?}, anon={anon_index})",
             file_path(db, *file)
         ),
+        DeclOrigin::Schema { location, columns } => format!(
+            "Schema({}, top_level={:?}, nesting={:?}, owner={:?}, inner={:?}, call={}, {columns:?})",
+            file_path(db, location.file),
+            location.top_level,
+            location.nesting,
+            location.owner,
+            location.inner,
+            location.call,
+        ),
         other => format!("{other:?}"),
     }
 }

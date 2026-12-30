@@ -108,16 +108,23 @@ pub(crate) fn skip_annotations(p: &Parser, offset: usize) -> usize {
     skip_annotations_with(p, offset, |_, _| true)
 }
 
-/// Like [`skip_annotations`], before a type: a `(...)` that starts a function
-/// type is the type's, and not an annotation's arguments.
-pub(crate) fn skip_type_annotations(p: &Parser, offset: usize) -> usize {
-    skip_annotations_with(p, offset, |p, at| !types::looks_like_function_type(p, at))
+/// Like [`skip_annotations`], before a type. Parentheses adjoining an
+/// annotation name belong to its arguments. A trivia-separated parenthesis
+/// needs the type parser's speculative argument parse, so no offset is known.
+pub(crate) fn skip_type_annotations(p: &Parser, offset: usize) -> Option<usize> {
+    let mut ambiguous = false;
+    let after = skip_annotations_with(p, offset, |p, at| {
+        let adjoining = p.nth_token_end(at - 1) == p.nth_token_start(at);
+        ambiguous |= !adjoining;
+        adjoining
+    });
+    (!ambiguous).then_some(after)
 }
 
 fn skip_annotations_with(
     p: &Parser,
     mut offset: usize,
-    are_args: impl Fn(&Parser, usize) -> bool,
+    mut are_args: impl FnMut(&Parser, usize) -> bool,
 ) -> usize {
     while p.nth(offset) == SyntaxKind::AT {
         offset += 1;
@@ -278,12 +285,11 @@ pub(crate) enum AnnotationKind {
     /// A declaration's or an expression's: `@Name(...)`, `@target:Name(...)` or
     /// `@[A B(...)]`. Each annotation it names is a `KT_ANNOTATION_ENTRY`.
     Declaration,
-    /// A type argument's, whose names are entries as in a declaration's. A
-    /// `(...)` that starts a function type is the type's.
+    /// A type argument's unambiguous annotation, whose names are entries as
+    /// in a declaration's.
     Projection,
-    /// A type's, whose names stay bare tokens of its `KT_ANNOTATION`. A `(...)`
-    /// that starts a function type is the type's, and not the annotation's
-    /// arguments: `@Foo () -> Unit`.
+    /// A type's, whose names stay bare tokens of its `KT_ANNOTATION`.
+    /// Trivia-separated parentheses can require speculative argument parsing.
     Type,
 }
 

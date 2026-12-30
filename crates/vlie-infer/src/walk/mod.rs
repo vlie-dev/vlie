@@ -16,6 +16,8 @@ mod class_ref;
 mod contract_returns;
 mod contracts;
 mod convention;
+mod dataframe;
+pub use dataframe::dataframe_enabled;
 mod delegate;
 mod deprecation;
 mod drive;

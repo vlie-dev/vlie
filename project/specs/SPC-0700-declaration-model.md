@@ -52,7 +52,14 @@ rather than inspecting raw source trees or `.class` files directly
 - **Origins (`DeclOrigin`):** `vlie-salsa::DeclOrigin` distinguishes
   `Source(FileId)`, `Bytecode` (keyed by binary name alone across
   compilations), `Anonymous`, `Local`, `MethodTypeParams`,
-  `BytecodeMethodTypeParams`, `InnerMethodTypeParams`, and `Error`.
+  `BytecodeMethodTypeParams`, `InnerMethodTypeParams`, `Schema`, and
+  `Error`. The `Schema` origin describes a Kotlin compiler-plugin schema
+  produced at a source expression. The body location, producing call's
+  occurrence index in the body's expression arena, and ordered column
+  names identify its declaration. Its element types are arguments of the
+  applied schema type. The declaration is derived from expression
+  analysis and lives outside `ItemTree`. A source shift does not change
+  this identity; a change to the column names produces a new schema.
 - **Declaring file (`declaring_file`):** A file of a Kotlin
   multiplatform source set has one view (`FileId`) in the source set
   that owns it and one in each compilation that refines that set.
@@ -86,7 +93,16 @@ rather than inspecting raw source trees or `.class` files directly
   provider's contents, never the member cache (`SPC-0720`). Implemented
   providers are `SourceTypeDecl`, `BytecodeTypeDecl`,
   `SourceFacadeDecl`, `KotlinBuiltinDecl`, `MethodTypeParamsDecl`,
-  `BytecodeMethodTypeParamsDecl`, and `ErrorDecl`.
+  `BytecodeMethodTypeParamsDecl`, `SchemaDecl`, and `ErrorDecl`. A
+  schema declaration represents a nominal interface with one type
+  parameter per ordered column. Column index `i` has property member
+  indices `2 * i` for the scalar row view and `2 * i + 1` for the column
+  view (`DataColumn<T>`). Both slots share the same column element type
+  parameter. The producing body's inference result records each column's
+  name expression or originating schema member. Navigation follows this
+  provenance and reads the current original expression range from the
+  body source map. `SchemaDecl` has no item-tree `SourceLocation`
+  because item-tree declaration IDs skip bodies.
   `TypeDecl::bytecode_method_class_type_params` exposes a bytecode
   method's declaring class identity and type parameters from the method
   owner's exact archive copy, so its generic bounds resolve against that
@@ -384,11 +400,11 @@ transactions; `SPC-0175`):
 ### Closed `TypeDeclKind`, structural per-class backdating, and facade index
 
 - **Closed `TypeDecl` / `TypeDeclKind`:** Declarations dispatch through
-  the value type `TypeDecl` wrapping the closed 7-variant
+  the value type `TypeDecl` wrapping the closed 8-variant
   `enum TypeDeclKind` (`Source`, `Bytecode`, `KotlinBuiltin`, `Facade`,
-  `Error`, `MethodTypeParams`, `BytecodeMethodTypeParams`) rather than
-  `Arc<dyn DeclProvider>` trait objects, enabling structural `PartialEq`
-  comparison.
+  `Schema`, `Error`, `MethodTypeParams`, `BytecodeMethodTypeParams`)
+  rather than `Arc<dyn DeclProvider>` trait objects, enabling structural
+  `PartialEq` comparison.
 - **Per-class backdating:** `SourceTypeDecl` stores its own
   `Arc<ClassItem>`, enclosing class FQN/kind metadata, and
   `file_header(db, file)` (package + imports only) instead of the whole

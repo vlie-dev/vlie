@@ -58,7 +58,7 @@ pub(crate) fn takes_declared_type(p: &mut Parser) -> bool {
 fn at_type_start(p: &Parser) -> bool {
     matches!(
         p.current(),
-        SyntaxKind::IDENT | SyntaxKind::L_PAREN | SyntaxKind::AT
+        SyntaxKind::IDENT | SyntaxKind::L_PAREN | SyntaxKind::AT | SyntaxKind::QUESTION
     )
 }
 

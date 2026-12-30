@@ -1,0 +1,60 @@
+## Source
+//! verdict: kotlinc 2.5.0 accept h=01f3506b85064543
+//! at: K46001@53:30 K46001@53:30
+//! tests: K06004 binary-dollar-class-alias
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+// Compiled with javac --release 8 -g:none from:
+// package binary;
+// public interface Builder<T> {
+//     void append(T element);
+//     T result();
+// }
+// package binary;
+// public class Factory$ {
+//     public static final Factory$ MODULE$ = new Factory$();
+//     public <T> Builder<T> newBuilder() { return null; }
+// }
+// package binary;
+// public interface Factory<T> {}
+// ===== file: classfiles/binary/Builder.class =====
+cafebabe00000034000d07000201000e62696e6172792f4275696c646572
+0700040100106a6176612f6c616e672f4f626a656374010006617070656e
+64010015284c6a6176612f6c616e672f4f626a6563743b29560100095369
+676e61747572650100062854543b2956010006726573756c740100142829
+4c6a6176612f6c616e672f4f626a6563743b010005282954543b0100283c
+543a4c6a6176612f6c616e672f4f626a6563743b3e4c6a6176612f6c616e
+672f4f626a6563743b060100010003000000000002040100050006000100
+0700000002000804010009000a0001000700000002000b00010007000000
+02000c
+// ===== file: classfiles/binary/Factory$.class =====
+cafebabe0000003400140a000200030700040c000500060100106a617661
+2f6c616e672f4f626a6563740100063c696e69743e010003282956070008
+01000f62696e6172792f466163746f7279240a00070003090007000b0c00
+0c000d0100074d4f44554c45240100114c62696e6172792f466163746f72
+79243b010004436f646501000a6e65774275696c64657201001228294c62
+696e6172792f4275696c6465723b0100095369676e617475726501002d3c
+543a4c6a6176612f6c616e672f4f626a6563743b3e28294c62696e617279
+2f4275696c6465723c54543b3e3b0100083c636c696e69743e0021000700
+02000000010019000c000d000000030001000500060001000e0000001100
+010001000000052ab70001b1000000000001000f00100002000e0000000e
+000100010000000201b00000000000110000000200120008001300060001
+000e00000017000200000000000bbb000759b70009b3000ab10000000000
+00
+// ===== file: classfiles/binary/Factory.class =====
+cafebabe00000034000707000201000e62696e6172792f466163746f7279
+0700040100106a6176612f6c616e672f4f626a6563740100095369676e61
+747572650100283c543a4c6a6176612f6c616e672f4f626a6563743b3e4c
+6a6176612f6c616e672f4f626a6563743b06010001000300000000000000
+010005000000020006
+// ===== file: Use.kt =====
+import binary.`Factory$`.`MODULE$` as Factory
+import binary.Factory as Factory
+fun <T> build(item: T): T? = Factory.newBuilder<T>().apply { append(item) }.result()
+fun <T> classifier(value: Factory<T>): Factory<T> = value
+
+## Diagnostics
+  (count: 2)
+K46001    KPlatformTypeCoercion                Java platform type 'Factory$!' is coerced to a non-null type here. Add an explicit type or a null check to make the nullability intent explicit.  53:30..53:53  "Factory.newBuilder<T>()"
+K46001    KPlatformTypeCoercion                Java platform type 'Builder<T!>!' is coerced to a non-null type here. Add an explicit type or a null check to make the nullability intent explicit.  53:30..53:85  "Factory.newBuilder<T>().apply { append(item) }.result()"

@@ -5,6 +5,10 @@
 //!
 //! | Invariant | Category (REQ-9420) | Requirement | Test |
 //! | :-- | :-- | :-- | :-- |
+//! | A proper outer fixation constrains variables inside nested result bounds. | pure data structure or algorithm | REQ-2409 | `infer::kotlin::tests::kotlin_fixation_constrains_other_nested_variables` |
+//! | Schema properties retain inherited receiver arguments and scalar or column types. | pure data structure or algorithm | REQ-8491 | `schema_properties::tests::generated_schema_property_types_follow_inherited_receiver_arguments` |
+//! | Configured schema operations construct ordered columns and group key and source schemas. | pure data structure or algorithm | REQ-8491 | `tests/dataframe_refinement.rs::dataframe_refinement_constructs_and_groups_columns` |
+//! | A source shift preserves schema identity and backdates cross-file readers. | incremental recomputation | REQ-8538 | `tests/dataframe_refinement.rs::dataframe_schema_identity_backdates_cross_file_reader` |
 //! | Occurrence checks see inference variables in every compound type position. | pure data structure or algorithm | — | `infer::substitution::tests::compound_mentions_checks_every_position` |
 //! | Fixed inference variables are substituted in every compound type position while preserving occurrence nullability. | pure data structure or algorithm | — | `infer::substitution::tests::compound_substitution_replaces_fixed_variables` |
 //! | A selected inference variable is replaced throughout compound types. | pure data structure or algorithm | — | `infer::substitution::tests::compound_replace_var_rewrites_all_occurrences` |
@@ -90,6 +94,7 @@ mod platform_reading;
 mod qualified_anonymous;
 mod refinements;
 mod resolution_facts;
+mod schema_properties;
 mod subtype_checker;
 mod subtypes;
 mod super_members;
@@ -137,6 +142,7 @@ pub use qualified_anonymous::{
     resolve_callee_in_body, resolve_name_in_body, resolve_name_in_body_any,
 };
 pub use refinements::type_excludes_null;
+pub use schema_properties::schema_properties;
 pub use subtype_checker::is_kotlin_function_type;
 pub use subtype_checker::{SubtypeChecker, is_functional_interface, undeclared_jvm_interfaces};
 pub use subtypes::{
@@ -149,6 +155,7 @@ pub use supertypes::{
     resolve_body_class_member_type, supertypes_resolved,
 };
 pub use type_printer::{TypePart, TypePrinter};
+pub use walk::dataframe_enabled;
 pub use walk::{
     ExtensionKind, ExtensionOverload, ImplicitReceivers, callables_applicable_to_call,
     extension_overloads, extensions_accepting, implicit_receivers_at,
@@ -315,7 +322,10 @@ fn implicit_return<'db>(db: &'db dyn Db, func: FunctionLoc<'db>) -> ImplicitRetu
         };
     };
     let inference = completed_lexical_ancestor(db, func);
-    let tail = inference.expr_types.get(body_expr);
+    let tail = inference
+        .expr_types
+        .get(body_expr)
+        .map(|ty| inferred_declaration_type(db, func, ty));
     // A property's value has a type of its own unless it forwards another. A
     // read of the property inside it is an error until that type is known, so
     // a type with an error inside may depend on any read: `val x = { x }` has
@@ -352,6 +362,40 @@ fn implicit_return<'db>(db: &'db dyn Db, func: FunctionLoc<'db>) -> ImplicitRetu
         source,
         acyclic,
     }
+}
+
+/// A public inferred declaration type exposes the single declared
+/// supertype of an anonymous object, while local and private non-inline
+/// declarations preserve the anonymous object type itself.
+fn inferred_declaration_type<'db>(
+    db: &'db dyn Db,
+    func: FunctionLoc<'db>,
+    ty: vlie_types::Type<'db>,
+) -> vlie_types::Type<'db> {
+    let Some(file) = db.lookup_file(func.file(db)) else {
+        return ty;
+    };
+    if !file.language(db).is_kotlin() || func.inner_step(db).is_some() {
+        return ty;
+    }
+    let tree = vlie_def::queries::item_tree(db, file);
+    let declaration = func
+        .property_item(db, tree)
+        .map(|p| (p.visibility, p.modifiers))
+        .or_else(|| {
+            func.function_item(db, tree)
+                .map(|f| (f.visibility, f.modifiers))
+        });
+    let Some((visibility, modifiers)) = declaration else {
+        return ty;
+    };
+    if visibility == vlie_def::Visibility::Private
+        && !modifiers.contains(vlie_def::Modifiers::INLINE)
+    {
+        return ty;
+    }
+    let view = vlie_def::ClassViewKey::of_file(db, func.file(db));
+    infer::kotlin::approximate_declaration_type(db, view, ty)
 }
 
 fn is_property_body<'db>(db: &'db dyn Db, func: FunctionLoc<'db>) -> bool {
@@ -641,7 +685,14 @@ pub(crate) fn as_viewed<'db>(
     } else {
         ty
     };
-    platform_reading::canonicalize_type_in_view(db, view, ty)
+    if file.language(db).is_kotlin() {
+        // A Kotlin declaration can name a Java class explicitly, and an
+        // inferred Kotlin type preserves that choice (Object(), for example).
+        // Java signature projection belongs at the Java declaration boundary.
+        platform_reading::canonicalize_identities_in_view(db, view, ty)
+    } else {
+        platform_reading::canonicalize_type_in_view(db, view, ty)
+    }
 }
 
 /// The two stages of Kotlin capture inference. The first stage provides
@@ -677,6 +728,56 @@ pub fn inference<'db>(db: &'db dyn Db, func: FunctionLoc<'db>) -> Arc<InferenceR
     } else {
         types
     }
+}
+
+/// Navigation entry point for a generated column in the current body source map.
+/// The originating schema is checked against current inference before its
+/// anchor is used, so an obsolete identity cannot name a different column.
+/// Like other external inference readers, this reads the completed result
+/// through [`inference`].
+pub fn schema_source_location<'db>(
+    db: &'db dyn Db,
+    mut member: vlie_hir::MemberId<'db>,
+) -> Option<(vlie_salsa::FileId, rowan::TextRange)> {
+    use vlie_hir::{ItemLoc, SchemaColumnSource};
+
+    let mut visited = rustc_hash::FxHashSet::default();
+    while visited.insert(member) {
+        let vlie_salsa::DeclOrigin::Schema { location, columns } = member.owner.origin_ref(db)
+        else {
+            return None;
+        };
+        let column = (member.index / 2) as usize;
+        columns.get(column)?;
+        let function = FunctionLoc::new(
+            db,
+            location.file,
+            location.top_level.map(|top_level| ItemLoc {
+                top_level,
+                nesting: location.nesting.clone(),
+            }),
+            location.owner,
+            (!location.inner.is_empty()).then(|| location.inner.clone()),
+        );
+        let call = la_arena::Idx::from_raw(la_arena::RawIdx::from_u32(location.call));
+        let inferred = inference(db, function);
+        let sources = inferred.schema_sources(call)?;
+        if sources.schema != member.owner {
+            return None;
+        }
+        match *sources.columns.get(column)? {
+            SchemaColumnSource::Expression(expr) => {
+                let body = vlie_hir::function_body(db, function);
+                return Some((
+                    location.file,
+                    body.source_map
+                        .expr_range_at(expr, vlie_hir::body_base_offset(db, function)),
+                ));
+            }
+            SchemaColumnSource::Column(original) => member = original,
+        }
+    }
+    None
 }
 
 /// Run type inference for `func` and retain opt-in [`BodyLoweringFacts`] in

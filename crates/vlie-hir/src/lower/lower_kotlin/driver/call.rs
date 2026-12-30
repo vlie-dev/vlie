@@ -19,8 +19,8 @@ use crate::lower::lower_kotlin::expr::{
 };
 use crate::lower::lower_kotlin::kind::{is_kt_type, kt_type_after_colon, kt_type_ref};
 use crate::lower::lower_kotlin::{
-    function_signature, lower_param_types, members, param_default_node, param_list_end,
-    significant_range, states_return_type,
+    function_signature, lower_context_params, lower_param_types, members, param_default_node,
+    param_list_end, significant_range, states_return_type,
 };
 use crate::lower::{
     child_node, kt_value_arg_expr, kt_value_arg_name, node_ident_range, node_ident_text, ptr_of,
@@ -424,6 +424,7 @@ impl<'db> KtLowerDriver<'_, 'db> {
         let return_type = kt_type_after_colon(&node);
         self.ctx.push_scope(crate::scopes::ScopeKind::Lambda);
         let outer_defaults = self.ctx.param_defaults.len();
+        let context_params = lower_context_params(self.ctx, &node);
         let param_nodes: Vec<SyntaxNode> = child_node(&node, SyntaxKind::KT_PARAM_LIST)
             .and_then(KtParamList::cast)
             .map(|pl| pl.params().map(|p| p.syntax().clone()).collect())
@@ -440,6 +441,7 @@ impl<'db> KtLowerDriver<'_, 'db> {
             param_nodes,
             param_index: 0,
             params: Vec::new(),
+            context_params,
             param_types,
             has_expression_body,
             is_expr_position,
@@ -462,7 +464,12 @@ impl<'db> KtLowerDriver<'_, 'db> {
             }
         }
         let param_defaults = self.ctx.param_defaults.split_off(state.outer_defaults);
-        state.signature = function_signature(&state.node, &state.params, param_defaults);
+        state.signature = function_signature(
+            &state.node,
+            &state.params,
+            std::mem::take(&mut state.context_params),
+            param_defaults,
+        );
         self.enter_fun_body(state);
     }
 

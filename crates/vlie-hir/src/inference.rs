@@ -7,8 +7,8 @@ use vlie_common::Diagnostic;
 use vlie_types::{Type, TypeKind};
 
 use crate::{
-    BindingId, DefId, ExprId, Facts, FunctionLoc, InnerClass, NarrowTarget, Narrowing, PatId,
-    ScopeIdx, SparseKey, SparseMap, SparseSet,
+    BindingId, DefId, ExprId, Facts, FunctionLoc, InnerClass, MemberId, NarrowTarget, Narrowing,
+    PatId, ScopeIdx, SparseKey, SparseMap, SparseSet,
 };
 
 /// Exact-fit dense table of inferred expression types (`4` bytes per slot).
@@ -120,11 +120,32 @@ pub struct NonLocalLoopJump<'db> {
     pub kind: LoopJump,
 }
 
+/// A generated schema column's original declaration. The first interpreter
+/// records the name expression; a derived schema refers to its source member.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub enum SchemaColumnSource<'db> {
+    /// The name expression in the producing body's arena.
+    Expression(ExprId<'db>),
+    /// The original column of an existing schema.
+    Column(MemberId<'db>),
+}
+
+/// The navigation facts of one compiler-plugin-produced schema.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SchemaSources<'db> {
+    /// The schema declared at the call's occurrence.
+    pub schema: vlie_salsa::TypeId<'db>,
+    /// The original source of each ordered column.
+    pub columns: Box<[SchemaColumnSource<'db>]>,
+}
+
 /// Rare side tables boxed behind `Option<Box<InferenceExtras<'db>>>` so bodies
 /// without method references, constructors, type refs, anonymous classes, or
 /// record patterns pay 8 bytes inline and zero heap allocations (ADR-0774).
 #[derive(Clone, PartialEq)]
 pub struct InferenceExtras<'db> {
+    /// Source expressions and originating columns of generated schemas.
+    pub schema_sources: SparseMap<ExprId<'db>, SchemaSources<'db>>,
     /// A Kotlin untyped integer constant's concrete contextual type, when
     /// it differs from the constant's default standalone type.
     pub contextual_integer_types: SparseMap<ExprId<'db>, Type<'db>>,
@@ -323,7 +344,8 @@ pub enum CompoundAssignOperator {
 impl<'db> InferenceExtras<'db> {
     /// Returns `true` when there are no rare tables or capture candidates.
     pub fn is_empty(&self) -> bool {
-        self.contextual_integer_types.is_empty()
+        self.schema_sources.is_empty()
+            && self.contextual_integer_types.is_empty()
             && self.dispatch_receiver_types.is_empty()
             && self.method_type_args.is_empty()
             && self.call_candidates.is_empty()
@@ -433,6 +455,11 @@ impl<'db> InferenceResult<'db> {
     #[inline]
     pub fn has_extras(&self) -> bool {
         self.extras.is_some()
+    }
+
+    /// Column navigation facts for the schema declared by `call`.
+    pub fn schema_sources(&self, call: ExprId<'db>) -> Option<&SchemaSources<'db>> {
+        self.extras.as_ref()?.schema_sources.get(call)
     }
 
     /// The concrete integer type the context gives an untyped Kotlin

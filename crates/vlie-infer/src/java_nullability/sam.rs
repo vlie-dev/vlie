@@ -26,7 +26,24 @@ pub(crate) fn infer_sam_constructor_call<'db>(
     type_args: &[TypeRef],
     args: &[ExprId<'db>],
 ) -> InferTy<'db> {
-    let sam_class = if !type_args.is_empty() {
+    let expected_class = if type_args.is_empty() {
+        ctx.current_expected()
+            .cloned()
+            .and_then(|ty| match ctx.table.shallow_resolve(ty) {
+                InferTy::Resolved(t) => Some(t),
+                _ => None,
+            })
+            .filter(|ty| {
+                matches!(
+                    ty.kind(ctx.db),
+                    TypeKind::Applied { base, args, .. } if *base == tid && !args.is_empty()
+                )
+            })
+            .map(|ty| InferTy::Resolved(ty.with_top_nullability(ctx.db, Nullability::NotNull)))
+    } else {
+        None
+    };
+    let mut sam_class = if !type_args.is_empty() {
         let witnesses =
             crate::walk::explicit_type_arg_types(ctx, type_args, ctx.expr_position(expr_id));
         InferTy::Resolved(Type::new(
@@ -41,35 +58,34 @@ pub(crate) fn infer_sam_constructor_call<'db>(
             },
             Nullability::NotNull,
         ))
-    } else if let Some(expected_ty) =
-        ctx.current_expected()
-            .cloned()
-            .and_then(|ty| match ctx.table.shallow_resolve(ty) {
-                InferTy::Resolved(t) => Some(t),
-                _ => None,
-            })
-        && let TypeKind::Applied { base, args, outer } = expected_ty.kind(ctx.db)
-        && *base == tid
-        && !args.is_empty()
-    {
-        InferTy::Resolved(Type::new(
-            ctx.db,
-            TypeKind::Applied {
-                base: tid,
-                args: args.clone(),
-                outer: *outer,
-            },
-            Nullability::NotNull,
-        ))
-    } else {
+    } else if matches!(
+        class,
+        InferTy::Resolved(class)
+            if matches!(class.kind(ctx.db), TypeKind::Applied { base, args, .. }
+                if *base == tid && !args.is_empty())
+    ) {
+        // A result already solved from the argument takes precedence over
+        // a contextual type to which the function may not be convertible.
         class
+    } else {
+        expected_class.clone().unwrap_or(class)
     };
     let sam_type_args = if type_args.is_empty() {
         SamTypeArgs::Inferred
     } else {
         SamTypeArgs::Explicit
     };
-    check_sam_constructor_flexibility(ctx, tid, &sam_class, args, sam_type_args);
+    // A SAM constructor lambda is still checked against the result nullability
+    // promised by its written or contextual type, even if recovery inferred
+    // a different result from the lambda itself.
+    let nullability_target = expected_class.as_ref().unwrap_or(&sam_class);
+    if check_sam_constructor_flexibility(ctx, tid, nullability_target, args, sam_type_args)
+        && let Some(expected) = expected_class
+    {
+        // The contextual SAM's return violation has its own diagnostic.
+        // Recover with the contextual instantiation for that constructor.
+        sam_class = expected;
+    }
     if ctx.record_lowering_facts
         && let [arg] = args
         && let InferTy::Resolved(sam_ty) = sam_class
@@ -113,38 +129,41 @@ fn check_sam_constructor_flexibility<'db>(
     constructed: &InferTy<'db>,
     args: &[ExprId<'db>],
     type_args: SamTypeArgs,
-) {
+) -> bool {
     let db = ctx.db;
     if ctx.file_import_map.language == vlie_common::Language::Java {
-        return;
+        return false;
     }
     if !crate::walk::owner_is_java(ctx, class) {
-        return;
+        return false;
     }
     if class.fqn_ref(db).package.as_str() != "java.util.function" {
-        return;
+        return false;
     }
     let versions = vlie_salsa::resolve_target_versions(db, ctx.file);
     if type_args == SamTypeArgs::Explicit && versions.kotlin >= KotlinVersion::V2_1 {
-        return;
+        return false;
     }
     let [lambda_expr] = args else {
-        return;
+        return false;
     };
     let Expr::Lambda { body, .. } = ctx.bwsm.body.exprs[*lambda_expr] else {
-        return;
+        return false;
     };
     let InferTy::Resolved(target) = ctx.table.shallow_resolve(constructed.clone()) else {
-        return;
+        return false;
     };
     let Some((_, expected_ret)) = crate::walk::extract_sam_signature(target, ctx) else {
-        return;
+        return false;
     };
     if expected_ret.has_error(db)
         || crate::kotlin_view::is_unit(db, ctx.view, expected_ret)
-        || expected_ret.nullability(db) == Nullability::Nullable
+        || crate::kotlin_view::holds_null(db, ctx.view, expected_ret)
     {
-        return;
+        // A Kotlin type variable can admit null through its declared bounds
+        // without a written `?`. A SAM whose result is such a variable does
+        // not promise a definitely non-null result.
+        return false;
     }
     // These interfaces annotate no result, so kotlinc reads it as `T!` and
     // takes the declared type of a read under an unstable smart cast.
@@ -155,9 +174,8 @@ fn check_sam_constructor_flexibility<'db>(
     let prohibit = versions.kotlin_feature_enabled(
         "ProhibitReturningIncorrectNullabilityValuesFromSamConstructorLambdaOfJdkInterfaces",
     );
-    if !prohibit && !ctx.check_enabled(DiagnosticKind::KTypeMismatchWhenFlexibilityChanges) {
-        return;
-    }
+    let report = prohibit || ctx.check_enabled(DiagnosticKind::KTypeMismatchWhenFlexibilityChanges);
+    let mut mismatch = false;
     for ret_expr in returned {
         crate::walk::settle_for_target(ctx, ret_expr, platform_ret);
         let InferTy::Resolved(actual) = ctx.table.shallow_resolve(ctx.expr_ty(ret_expr)) else {
@@ -166,7 +184,11 @@ fn check_sam_constructor_flexibility<'db>(
         if actual.has_error(db) {
             continue;
         }
-        let mut checker = SubtypeChecker::new(db, ctx.view).with_sam_rule(ctx.sam_rule());
+        // An unannotated Java result may be used at its non-null platform
+        // bound in the lambda, unlike an explicitly nullable Kotlin value.
+        let mut checker = SubtypeChecker::new(db, ctx.view)
+            .with_sam_rule(ctx.sam_rule())
+            .with_flexible_platform();
         if checker.is_subtype(actual, expected_ret) {
             continue;
         }
@@ -175,6 +197,10 @@ fn check_sam_constructor_flexibility<'db>(
         let actual_nn = crate::kotlin_view::non_null(db, ctx.view, actual);
         let mut nn_checker = SubtypeChecker::new(db, ctx.view).with_sam_rule(ctx.sam_rule());
         if !nn_checker.is_subtype(actual_nn, expected_ret) {
+            continue;
+        }
+        mismatch = true;
+        if !report {
             continue;
         }
         let range = ctx.expr_diagnostic_range(ret_expr);
@@ -198,6 +224,7 @@ fn check_sam_constructor_flexibility<'db>(
             [SmolStr::new(&actual_str), SmolStr::new(&expected_str)],
         ));
     }
+    mismatch
 }
 
 /// Collect tail and labeled `return` value expressions of a lambda body

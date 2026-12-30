@@ -728,6 +728,8 @@ The edit sequence covers:
   warnings and advisories owe `configured` and `suppressed`. The
   descriptor supplies the counterpart and base level. A dash in the
   Condition cell records an inapplicable kind and requires a reason. The
+  dash may be a code span (`-`), or an unquoted dash widened by Markdown
+  table formatting. Other code spans are literal condition names. The
   runner reports missing kinds, unknown kinds, and missing reasons by
   code. Named `near-miss`, `unknown`, and `configured` conditions
   require an explicit `//! tests:` header in a fixture. Tables without

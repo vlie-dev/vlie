@@ -286,6 +286,18 @@ pub(crate) trait InferencePolicy<'db> {
     /// resolved declared bounds (`REQ-6055`).
     fn check_solved_bounds(&self, _db: &'db dyn Db, _sess: &mut InferenceSession<'db>) {}
 
+    /// Incorporate a variable's selected instantiation before recording it.
+    /// K2 treats the fixation as an equality, which can constrain the
+    /// remaining variables inside that variable's own bounds.
+    fn incorporate_fixation(
+        &self,
+        _db: &'db dyn Db,
+        _sess: &mut InferenceSession<'db>,
+        _id: InferVarId,
+        _bound: Bound<'db>,
+    ) {
+    }
+
     /// Simultaneous JLS 18.4 fresh-variable projections for an upper-bound-only
     /// mutually-dependent cycle (such as `<T extends Lite<T, U>, U extends
     /// Builder<T, U>>`), computed before any member's instantiation is
@@ -1133,6 +1145,12 @@ impl<'db> InferenceSession<'db> {
                     .collect()
             })
             .unwrap_or_default();
+        let fixation_source = if fixed_informed {
+            BoundSource::Incorporated
+        } else {
+            BoundSource::DeclaredBound
+        };
+        policy.incorporate_fixation(db, self, id, Bound::equal(ty, fixation_source));
         if let Some(v) = self.var_mut(id) {
             v.instantiation = Some(ty);
         }

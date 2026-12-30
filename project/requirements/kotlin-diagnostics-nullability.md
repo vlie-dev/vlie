@@ -30,7 +30,7 @@ MUST report K12001 NullabilityMismatch.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-30
 - verification: behavioural
 - tests:
   [tests/diagnostics/kotlin/12-nullability/NullForNonNullType_recovery.kt,
@@ -38,11 +38,14 @@ MUST report K12001 NullabilityMismatch.
   tests/diagnostics/kotlin/12-nullability/NullForNonNullType_null-literal-for-non-null-local.kt,
   tests/diagnostics/kotlin/12-nullability/NullForNonNullType_null-expression-body-for-non-null-return-type.kt,
   tests/diagnostics/kotlin/12-nullability/NullForNonNullType_binary-type.kt,
+  tests/diagnostics/kotlin/11-call-application/InapplicableCandidate_java-override-specialized-nullability.kt,
   tests/diagnostics/kotlin/06-resolution/UnresolvedTypeRef_unresolved_type_in_safe_cast.kt]
 
 When a null literal is the initializer, returned value, or expression
 body for a Kotlin declared type that is non-null, the type inference
-MUST report K12002 NullForNonNullType.
+MUST report K12002 NullForNonNullType. The same code MUST report at a
+null argument with a concrete non-null expected parameter type of the
+single mapped recovery candidate, including the element of a vararg.
 
 ## REQ-6153
 
@@ -64,8 +67,9 @@ the type inference MUST report K12003 UnexpectedSafeCall.
 - status: approved
 - revised: 2026-12-29
 - verification: behavioural
-- tests:
-  [tests/diagnostics/kotlin/06-resolution/NullableAliasLocalUseIsFlagged.kt,
+- tests: [tests/diagnostics/kotlin/06-resolution/KspReceiverLexical.kt,
+  tests/diagnostics/kotlin/06-resolution/LeakCanaryReceiverNested.kt,
+  tests/diagnostics/kotlin/06-resolution/NullableAliasLocalUseIsFlagged.kt,
   tests/diagnostics/kotlin/06-resolution/TypeAliasBodyTypesKeepArgumentsIsClean.kt,
   tests/diagnostics/kotlin/10-type-inference/IncompatibleInferenceBounds_java-generic-target-fallback-mismatch.kt,
   tests/diagnostics/kotlin/11-call-application/InapplicableCandidate_implicit-receiver-function-value-tower.kt,
@@ -169,35 +173,40 @@ nullable receiver.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-30
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/12-nullability/IteratorOnNullable_param.kt,
+  [tests/diagnostics/kotlin/06-resolution/TypedReceiverConformanceNullableCalls.kt,
+  tests/diagnostics/kotlin/12-nullability/IteratorOnNullable_param.kt,
   tests/diagnostics/kotlin/12-nullability/IteratorOnNullable_recovery.kt,
   tests/diagnostics/kotlin/12-nullability/IteratorOnNullable_var.kt,
   tests/diagnostics/kotlin/12-nullability/IteratorOnNullable_with-label.kt,
   tests/diagnostics/kotlin/12-nullability/UnsafeCall_unknown-receiver.kt]
 
 When a Kotlin for loop iterates a local or parameter whose flow-narrowed
-type is nullable, the type inference MUST report K12009
-IteratorOnNullable.
+type is nullable and no applicable iterator extension accepts the
+receiver, type inference MUST report K12009 IteratorOnNullable.
 
 ## REQ-6160
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-30
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/12-nullability/ComponentFunctionOnNullable_param.kt,
+  [tests/diagnostics/kotlin/06-resolution/TypedReceiverConformanceNullableCalls.kt,
+  tests/diagnostics/kotlin/12-nullability/ComponentFunctionOnNullable_param.kt,
   tests/diagnostics/kotlin/12-nullability/ComponentFunctionOnNullable_recovery.kt,
   tests/diagnostics/kotlin/12-nullability/ComponentFunctionOnNullable_triple.kt,
   tests/diagnostics/kotlin/12-nullability/ComponentFunctionOnNullable_var.kt,
+  tests/diagnostics/kotlin/12-nullability/TypedReceiverConformanceInvalidComponents.kt,
   tests/diagnostics/kotlin/12-nullability/UnsafeCall_unknown-receiver.kt]
 
 When a Kotlin destructuring declaration destructures a local or
-parameter whose flow-narrowed type is nullable, the type inference MUST
-report K12010 ComponentFunctionOnNullable once for the declaration.
+parameter whose flow-narrowed type is nullable, and at least one
+component requires a non-null receiver, type inference MUST report
+K12010 ComponentFunctionOnNullable once for the declaration. An
+applicable nullable-receiver extension satisfies its component.
 
 ## REQ-6161
 

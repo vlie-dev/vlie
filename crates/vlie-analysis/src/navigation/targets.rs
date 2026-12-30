@@ -101,6 +101,25 @@ pub fn def_location(db: &dyn Db, kind: &DefKind<'_>) -> Option<vlie_def::SourceL
 /// The source declaration of `kind`, or `None` for a library declaration.
 pub fn def_target(db: &dyn Db, kind: &DefKind<'_>) -> Option<NavTarget> {
     match kind {
+        DefKind::Property(member)
+            if matches!(
+                member.owner.origin(db),
+                vlie_salsa::DeclOrigin::Schema { .. }
+            ) =>
+        {
+            let (file, range) = vlie_infer::schema_source_location(db, *member)?;
+            let source = db.lookup_file(file)?;
+            let root = vlie_parser::queries::full_cst(db, source).cst();
+            if range.is_empty() || range.end() > root.text_range().end() {
+                return None;
+            }
+            let range = vlie_parser::positioning::significant_range(&root, range);
+            Some(NavTarget {
+                file,
+                full_range: range,
+                focus_range: range,
+            })
+        }
         // A class declared in a body has no item: its declaration, or an
         // anonymous class's `new` expression, is read from the body.
         DefKind::Type(tid)

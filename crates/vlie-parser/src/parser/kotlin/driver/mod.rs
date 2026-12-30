@@ -40,6 +40,7 @@ struct KtDriver<'a, 't> {
     pub(super) last_modifiers: ConsumedModifiers,
     pub(super) last_decl_matched: bool,
     pub(super) last_had_content: bool,
+    pub(super) last_value_args_complete: bool,
 }
 
 impl<'a, 't> KtDriver<'a, 't> {
@@ -52,6 +53,7 @@ impl<'a, 't> KtDriver<'a, 't> {
             last_modifiers: ConsumedModifiers::default(),
             last_decl_matched: false,
             last_had_content: false,
+            last_value_args_complete: false,
         }
     }
 

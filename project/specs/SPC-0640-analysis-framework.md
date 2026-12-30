@@ -52,6 +52,14 @@ time that folding checks into builders would remove, or if a required
 user customization must alter model building beyond structured plugin
 hooks.
 
+The built-in Kotlin DataFrame compiler-plugin model uses an inference
+hook after call selection. The configured plugin and the resolved
+operation's declared refinement contract determine the hook's
+applicability. Its typed inputs produce an owned schema declaration and
+an applied result type; the ordinary inference and receiver algorithms
+consume those types. The declaration-stage extension hooks take raw
+declarations as specified in `SPC-0330`.
+
 The framework defines the platform vocabulary, the three analysis tiers
 (syntax, semantic, and HIR), the non-recursive HIR traversal primitive,
 diagnostic aggregation (`all_diagnostics`), and the shared

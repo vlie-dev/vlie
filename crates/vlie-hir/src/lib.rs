@@ -79,7 +79,7 @@ pub use function_loc::{Annotated, BodyOwner, FunctionLoc, InnerClass, InnerMembe
 pub use inference::{
     CapturedIt, ClassImplicitParams, CompoundAssignOperator, ExprTypeMap, ImplicitParam,
     ImplicitReturnRead, InferenceExtras, InferenceResult, LambdaReceiverEntry, LoopJump,
-    NonLocalLoopJump, SolvedTypeArgs, TypeName, TypeRefSource,
+    NonLocalLoopJump, SchemaColumnSource, SchemaSources, SolvedTypeArgs, TypeName, TypeRefSource,
 };
 pub use narrowing::{Facts, NarrowRoot, NarrowTarget, Narrowing, PropertyReceiver, WhenCase};
 pub use pat::Pat;
@@ -148,6 +148,9 @@ pub struct Body<'db> {
     pub bindings: Arena<Binding<'db>>,
     pub labels: Arena<Label>,
     pub params: Box<[PatId<'db>]>,
+    /// Typed Kotlin context parameters, supplied by context rather than
+    /// the positional argument list.
+    pub context_params: Box<[(PatId<'db>, TypeRef)]>,
     /// The default value of each Kotlin parameter of `params` that has one,
     /// in order. It is evaluated before `body_expr`, in a call that omits the
     /// argument, and sees the parameters.

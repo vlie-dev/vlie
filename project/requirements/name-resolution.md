@@ -239,6 +239,7 @@ member of `C` named `member` into scope.
   tests/diagnostics/kotlin/03-imports-and-packages/UnresolvedImport_function_of_a_module_without_an_edge.kt,
   tests/diagnostics/kotlin/03-imports-and-packages/UnresolvedImport_platform_only_function.kt,
   tests/diagnostics/kotlin/03-imports-and-packages/UnresolvedImport_star_extension_of_another_file.kt,
+  tests/diagnostics/kotlin/06-resolution/SparkOverloadedBinaryReceivers.kt,
   tests/diagnostics/kotlin/06-resolution/UnresolvedReferenceWrongReceiver_common_extension_used_from_refining_source_set.kt,
   tests/diagnostics/kotlin/06-resolution/UnresolvedReferenceWrongReceiver_extension_of_another_file_in_the_package.kt,
   tests/diagnostics/kotlin/06-resolution/UnresolvedReferenceWrongReceiver_extension_over_private_function_of_another_file.kt,
@@ -259,7 +260,10 @@ arguments. A callable declaration MUST be available at the file's Kotlin
 API version to participate in lookup. Named-import existence MUST be
 independent of API availability. A declaration hidden by a Kotlin
 deprecation or an API-version requirement MUST be excluded before
-overload selection.
+overload selection. For a facade with decoded Kotlin metadata, only
+metadata-declared functions and properties MUST enter the package
+overload set. Generated JVM overloads and accessors do not declare
+additional Kotlin callables.
 
 ## REQ-2516
 
@@ -716,6 +720,8 @@ line 253 needs (JLS 8.4.8, 4.5.2).
   tests/diagnostics/kotlin/11-call-application/InapplicableCandidate_package-qualified-binary-functions-are.kt,
   tests/diagnostics/kotlin/11-call-application/InapplicableCandidate_package-qualified-shadowed-by-implicit-receiver.kt,
   tests/diagnostics/kotlin/11-call-application/InvalidArgumentCount_package-qualified-binary-alias-constructor.kt,
+  tests/diagnostics/kotlin/11-call-application/MuJingLaterReceivers.kt,
+  tests/diagnostics/kotlin/11-call-application/MuJingLazyReceiver_Source.kt,
   tests/diagnostics/kotlin/11-call-application/InapplicableCandidate_local-receiver-function-values.kt,
   tests/diagnostics/kotlin/11-call-application/InapplicableCandidate_member-receiver-function-property.kt,
   tests/diagnostics/kotlin/11-call-application/InapplicableCandidate_member-receiver-function-property-errors.kt,

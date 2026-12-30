@@ -456,7 +456,8 @@ region it changes.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-service/src/rename/tests.rs]
+- tests: [crates/vlie-service/src/completion/top_level_tests.rs,
+  crates/vlie-service/src/rename/tests.rs]
 
 When the symbol at the cursor is a JDK or library symbol with no source
 to edit, rename MUST fail with `NotRenamable`.

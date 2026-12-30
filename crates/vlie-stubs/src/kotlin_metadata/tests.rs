@@ -235,13 +235,17 @@ fn ambiguous_arity_claims_nothing() {
         .push(method("f", "(I)V", vec![TypeRef::simple("int")]));
     stub.members
         .push(method("f", "(J)V", vec![TypeRef::simple("long")]));
+    stub.members.push(method("f", "()V", vec![]));
+    stub.members
+        .push(method("forwarder", "(I)V", vec![TypeRef::simple("int")]));
     enrich_members(
         &mut stub,
         &[function("f", KotlinVisibility::Internal, None, 1)],
         &[],
         true,
     );
-    assert_eq!(stub.members.len(), 2);
+    assert_eq!(stub.members.len(), 4);
+    assert_eq!(stub.ambiguous_kotlin_function_members, vec![0, 1]);
     assert!(stub.members[0].kotlin_info.is_none());
     assert!(stub.members[1].kotlin_info.is_none());
 }

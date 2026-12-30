@@ -27,6 +27,51 @@ pub(super) fn member_property_call<'db>(
     receiver: Type<'db>,
     on: super::narrow_places::CalledOn<'db>,
 ) -> Option<InferTy<'db>> {
+    member_property_call_matching(ctx, call, receiver, on, &|ctx, value| {
+        matches!(on, super::narrow_places::CalledOn::Written)
+            || !has_deferred_invoke(ctx, call, value)
+    })
+}
+
+/// A member property's top-level extension invoke is selected after the
+/// ordinary callable levels, just as a lexical value's extension invoke is.
+pub(super) fn deferred_member_property_call<'db>(
+    ctx: &mut InferenceContext<'db>,
+    call: &ReceiverCall<'_, 'db>,
+) -> Option<InferTy<'db>> {
+    for receiver in super::receivers::lexical_receivers(ctx, call.expr_id) {
+        for class in super::receivers::member_classes(ctx, receiver.ty) {
+            if let Some(result) = member_property_call_matching(
+                ctx,
+                call,
+                class,
+                super::narrow_places::CalledOn::Implicit(receiver.id),
+                &|ctx, value| has_deferred_invoke(ctx, call, value),
+            ) {
+                return Some(result);
+            }
+        }
+    }
+    None
+}
+
+fn has_deferred_invoke<'db>(
+    ctx: &InferenceContext<'db>,
+    call: &ReceiverCall<'_, 'db>,
+    value: Type<'db>,
+) -> bool {
+    !invokes_itself(ctx, call, value)
+        && !invoked_by_scoped_extension(ctx, call, value)
+        && invoked_by_extension(ctx, call, value)
+}
+
+fn member_property_call_matching<'db>(
+    ctx: &mut InferenceContext<'db>,
+    call: &ReceiverCall<'_, 'db>,
+    receiver: Type<'db>,
+    on: super::narrow_places::CalledOn<'db>,
+    accepts: &dyn Fn(&InferenceContext<'db>, Type<'db>) -> bool,
+) -> Option<InferTy<'db>> {
     let field_scope =
         if super::receivers::call_class_qualifier(ctx, call.expr_id, receiver).is_some() {
             super::resolve::FieldScope::StaticOnly
@@ -64,9 +109,14 @@ pub(super) fn member_property_call<'db>(
                     (owner, member_index),
                     ty,
                 );
-                invoke_member_callee(ctx, call, cast)
+                if accepts(ctx, cast.ty) {
+                    invoke_member_callee(ctx, call, cast)
+                } else {
+                    None
+                }
             }
-            _ => value_call(ctx, call, ty),
+            _ if accepts(ctx, ty) => value_call(ctx, call, ty),
+            _ => None,
         };
         Some((property, result?))
     });
@@ -80,20 +130,12 @@ pub(super) fn member_property_call<'db>(
     if super::receivers::call_class_qualifier(ctx, call.expr_id, receiver).is_some() {
         return None;
     }
-    java_property_call(ctx, call, receiver)
-}
-
-/// The type of `call` as a call of the value of the property a Java getter
-/// gives `receiver`: `r.callback(1)` calls what `getCallback()` returns.
-/// `None` when no getter the call can access gives the name, or its value
-/// doesn't take the arguments.
-pub(super) fn java_property_call<'db>(
-    ctx: &mut InferenceContext<'db>,
-    call: &ReceiverCall<'_, 'db>,
-    receiver: Type<'db>,
-) -> Option<InferTy<'db>> {
     let property = accessible_property(ctx, call, receiver)?;
-    property_value_call(ctx, call, &property)
+    if accepts(ctx, property.ty(ctx)) {
+        property_value_call(ctx, call, &property)
+    } else {
+        None
+    }
 }
 
 /// The property the callee of `call` names that a Java getter the call can
@@ -694,18 +736,18 @@ pub(super) fn member_value_before<'db>(
         .find_map(|holder| own_property(ctx, name, holder, applies))
 }
 
-/// Whether an implicit receiver at `expr` has a property `name` of a
-/// function type with a receiver.
-pub(super) fn has_receiver_function_property<'db>(
+/// Receiver-function properties across the unsuccessful implicit-receiver
+/// tower, in resolution order. K2 reduces the failed `invoke` declarations
+/// after every level has been visited.
+pub(super) fn refused_receiver_function_properties<'db>(
     ctx: &InferenceContext<'db>,
     expr: vlie_hir::ExprId<'db>,
     name: &str,
-) -> bool {
+) -> Vec<(ResolvedName<'db>, Type<'db>)> {
     super::receivers::implicit_receivers(ctx, expr)
         .into_iter()
-        .any(|holder| {
-            own_property(ctx, name, holder, &|ty| is_receiver_function(ctx, ty)).is_some()
-        })
+        .filter_map(|holder| own_property(ctx, name, holder, &|ty| is_receiver_function(ctx, ty)))
+        .collect()
 }
 
 /// Whether `ty` is a function type with a receiver.
@@ -974,18 +1016,26 @@ pub(super) fn extension_value_call<'db>(
             actual,
             super::call::ReceiverAccess::Call,
         );
-        let kind = match miss {
-            super::call::ReceiverMiss::Unresolved => super::call::ReceiverMiss::WrongReceiver,
-            other => other,
+        let kind = match &miss {
+            super::call::ReceiverMiss::Unresolved => {
+                vlie_common::DiagnosticKind::KUnresolvedReferenceWrongReceiver
+            }
+            other => other.diagnostic(),
         };
         ctx.in_progress
             .diagnostics
             .push(vlie_common::Diagnostic::with_args(
-                kind.diagnostic(),
+                kind,
                 ctx.expr_diagnostic_range(call.expr_id),
                 [smol_str::SmolStr::new(call.method_name)],
             ));
-        return Some(ctx.error_ty());
+        return Some(miss.recovered_result(ctx, call).unwrap_or_else(|| {
+            if matches!(miss, super::call::ReceiverMiss::Unresolved) {
+                InferTy::Resolved(*ret)
+            } else {
+                ctx.error_ty()
+            }
+        }));
     };
     let applicable = selection.applicable_candidate();
     if applicable.is_none() {
@@ -1046,6 +1096,7 @@ fn refused_implicit_it_call<'db>(
     } = ty.kind(ctx.db)
     {
         report_nullable_function(ctx, call, ty);
+        diagnose_function_value_arity(ctx, call, ty);
         settle_function_value_args(ctx, call.expr_id, call.args, *receiver, params);
         return InferTy::Resolved(*ret);
     }
@@ -1186,6 +1237,43 @@ pub(super) fn function_invocations<'db>(
         invocations.push(invoke(params.to_vec()));
     }
     invocations
+}
+
+/// Diagnose a function value's rejected arity once applicable callable and
+/// extension candidates have been exhausted. Its receiver may be supplied by
+/// the written arguments or an implicit receiver, as for successful calls.
+pub(super) fn diagnose_function_value_arity<'db>(
+    ctx: &mut InferenceContext<'db>,
+    call: &ReceiverCall<'_, 'db>,
+    value: Type<'db>,
+) -> bool {
+    if ctx.in_progress.reported_calls.contains(&call.expr_id) {
+        return false;
+    }
+    let invocations = function_invocations(ctx, call.expr_id, value);
+    if invocations.is_empty()
+        || invocations
+            .iter()
+            .any(|candidate| candidate.takes_arity(call.args.len()))
+    {
+        return false;
+    }
+    let selection = KotlinSelection::of_candidates(
+        ctx,
+        invocations,
+        call.expr_id,
+        call.arg_tys,
+        call.args,
+        &[],
+    );
+    super::kotlin_call::diagnose_kt_call_application(
+        ctx,
+        call.expr_id,
+        call.method_name,
+        &selection,
+        call.args,
+        call.arg_tys,
+    )
 }
 
 /// The type of calling a value of type `value` with the arguments of `call`.

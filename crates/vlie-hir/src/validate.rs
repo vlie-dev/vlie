@@ -84,6 +84,9 @@ pub fn validate_body<'db>(body: &Body<'db>) -> Vec<String> {
     for (i, &pat_id) in body.params.iter().enumerate() {
         check_pat!(pat_id, format!("params[{i}]"));
     }
+    for (i, &(pat_id, _)) in body.context_params.iter().enumerate() {
+        check_pat!(pat_id, format!("context_params[{i}]"));
+    }
     for (i, &value) in body.annotation_values.iter().enumerate() {
         check_expr!(value, format!("annotation_values[{i}]"));
     }
@@ -342,6 +345,9 @@ pub fn validate_body<'db>(body: &Body<'db>) -> Vec<String> {
                     check_label!(*l, ctx);
                 }
                 if let Some(sig) = signature {
+                    for &(pat_id, _) in &sig.context_params {
+                        check_pat!(pat_id, ctx);
+                    }
                     for &(pat_id, default) in sig.param_defaults.iter() {
                         check_pat!(pat_id, ctx);
                         check_expr!(default, ctx);

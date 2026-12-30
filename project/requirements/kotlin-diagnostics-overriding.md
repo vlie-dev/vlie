@@ -73,11 +73,12 @@ K13002 KSupertypeInitializedInInterface.
 
 - class: functional
 - status: approved
-- revised: 2026-12-29
+- revised: 2026-12-30
 - verification: behavioural
 - tests: [crates/vlie-analysis/tests/member_signatures.rs,
   tests/diagnostics/kotlin/13-overriding-and-inheritance/AbstractMemberNotImplemented_binary.kt,
   tests/diagnostics/kotlin/13-overriding-and-inheritance/AbstractMemberNotImplemented_mapped_supertypes.kt,
+  tests/diagnostics/kotlin/13-overriding-and-inheritance/MappedJvmSuperScope.kt,
   tests/diagnostics/kotlin/13-overriding-and-inheritance/NothingToOverride_beside_outer_namesake.kt,
   tests/diagnostics/kotlin/13-overriding-and-inheritance/NothingToOverride_binary.kt,
   tests/diagnostics/kotlin/13-overriding-and-inheritance/NothingToOverride_binary_package_private.kt,
@@ -91,6 +92,7 @@ K13002 KSupertypeInitializedInInterface.
   tests/diagnostics/kotlin/13-overriding-and-inheritance/NothingToOverride_same_erasure.kt,
   tests/diagnostics/kotlin/13-overriding-and-inheritance/NothingToOverride_same_package_member.kt,
   tests/diagnostics/kotlin/13-overriding-and-inheritance/NothingToOverride_unresolved_supertype.kt,
+  tests/diagnostics/kotlin/13-overriding-and-inheritance/RdReceiverMappedDefaults.kt,
   tests/diagnostics/kotlin/13-overriding-and-inheritance/SupertypeHeaderSkipsNestedNamesake.kt,
   tests/diagnostics/kotlin/13-overriding-and-inheritance/TypeParameterBoundsOfOverridden.kt,
   tests/diagnostics/kotlin/13-overriding-and-inheritance/VarOverriddenByVal_constructor_property.kt]
@@ -126,6 +128,7 @@ OverridingFinalMember.
 - revised: 2026-12-29
 - verification: behavioural
 - tests: [crates/vlie-analysis/tests/member_signatures.rs,
+  tests/diagnostics/kotlin/11-call-application/InapplicableCandidate_java-override-specialized-nullability.kt,
   tests/diagnostics/kotlin/13-overriding-and-inheritance/AbstractDelegatingBaseExtraAbstractIsFlagged.kt,
   tests/diagnostics/kotlin/13-overriding-and-inheritance/AbstractDelegatingBaseSubclassIsClean.kt,
   tests/diagnostics/kotlin/13-overriding-and-inheritance/AbstractMemberNotImplemented_abstract_class_member.kt,

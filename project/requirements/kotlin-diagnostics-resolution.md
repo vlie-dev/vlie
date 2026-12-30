@@ -18,6 +18,8 @@ revised: 2026-12-29
   tests/diagnostics/kotlin/06-resolution/AnnotatedTypeRef_plain_parameter.kt,
   tests/diagnostics/kotlin/06-resolution/AnnotatedUnresolvedType.kt,
   tests/diagnostics/kotlin/06-resolution/AnonymousObjectClassifierScope.kt,
+  tests/diagnostics/kotlin/06-resolution/ClassifierScopeAnonymous.kt,
+  tests/diagnostics/kotlin/06-resolution/ClassifierScopeAnonymousInvalid.kt,
   tests/diagnostics/kotlin/06-resolution/HeaderOnlyNestedNameIsUnresolved.kt,
   tests/diagnostics/kotlin/06-resolution/MemberAliasExpansionScope.kt,
   tests/diagnostics/kotlin/13-overriding-and-inheritance/HeaderScopeKeepsBodyNames.kt,
@@ -43,9 +45,11 @@ the semantic analysis MUST report K06001 UnresolvedTypeRef. A class's
 own nested classifiers are not in scope in its header. A modeled member
 typealias with a failed expansion cannot be recovered merely by finding
 its declaration name. An anonymous object body sees the classifiers it
-declares or inherits, with its header outside that scope. With
-context-sensitive resolution enabled, a bare name an `is` check or `is`
-condition tests is in scope when the tested value's type nests it.
+declares or inherits. Its superclass constructor argument expressions
+see inherited classifiers, while written supertype names retain the
+outer header scope. With context-sensitive resolution enabled, a bare
+name an `is` check or `is` condition tests is in scope when the tested
+value's type nests it.
 
 ## REQ-5852
 
@@ -77,11 +81,14 @@ declaration, the semantic analysis MUST report K06003 EnumEntryAsType.
 
 - class: functional
 - status: approved
-- revised: 2026-12-29
+- revised: 2026-12-30
 - verification: behavioural
-- tests: [crates/vlie-def/src/decl_provider/kotlin_api.rs,
+- tests: [crates/vlie-def/src/decl_provider.rs,
+  crates/vlie-def/src/decl_provider/kotlin_api.rs,
   crates/vlie-def/src/type_aliases/tests.rs,
   crates/vlie-resolve/src/resolve/tests.rs,
+  tests/diagnostics/kotlin/06-resolution/AnvilReceiverLegacyDefaultForwarders.kt,
+  tests/diagnostics/kotlin/06-resolution/AnvilReceiverMiscControls.kt,
   tests/diagnostics/kotlin/06-resolution/ApiVersionBinaryCallablesUnavailable.kt,
   tests/diagnostics/kotlin/06-resolution/ApiVersionCompetingOverloads.kt,
   tests/diagnostics/kotlin/06-resolution/ApiVersionCompetingOverloadsAvailable.kt,
@@ -103,6 +110,9 @@ declaration, the semantic analysis MUST report K06003 EnumEntryAsType.
   tests/diagnostics/kotlin/06-resolution/JavaEnumEntriesIsClean.kt,
   tests/diagnostics/kotlin/06-resolution/JavaEnumEntriesIsReadOnly.kt,
   tests/diagnostics/kotlin/06-resolution/JavaEnumEntriesShadowedByFieldIsClean.kt,
+  tests/diagnostics/kotlin/06-resolution/KspReceiverLexical.kt,
+  tests/diagnostics/kotlin/06-resolution/LeakCanaryReceiverCallbacks.kt,
+  tests/diagnostics/kotlin/06-resolution/LeakCanaryReceiverNested.kt,
   tests/diagnostics/kotlin/06-resolution/NestedClassViaInstance_qualified_nested_class_constructor_calls.kt,
   tests/diagnostics/kotlin/06-resolution/NestedMappingReceivers.kt,
   tests/diagnostics/kotlin/23-exceptions/ThrowableTypeMismatch_catch_throwable_subtype.kt,
@@ -112,8 +122,10 @@ declaration, the semantic analysis MUST report K06003 EnumEntryAsType.
   tests/diagnostics/kotlin/17-smart-casts/BareGenericAliasCastsAreClean.kt,
   tests/diagnostics/kotlin/10-type-inference/NoInformationForTypeParameter_postponed-atom-object-argument-missing-member.kt,
   tests/diagnostics/kotlin/10-type-inference/StoredExtensionReferenceIsClean.kt,
+  tests/diagnostics/kotlin/13-overriding-and-inheritance/MappedJvmSuperScope.kt,
   tests/diagnostics/kotlin/10-type-inference/CannotInferParameterType_postponed-atom-receiver-missing-member.kt,
   tests/diagnostics/kotlin/06-resolution/UnresolvedTypeRef_type_alias_expression_identity.kt,
+  tests/diagnostics/kotlin/10-type-inference/AnvilReceiverSequenceSeed.kt,
   tests/diagnostics/kotlin/10-type-inference/CallableReferenceCalledOnAReceiver.kt,
   tests/diagnostics/kotlin/10-type-inference/CallableReferenceHasItsReflectionMembersIsClean.kt,
   tests/diagnostics/kotlin/06-resolution/UnresolvedTypeRef_type_alias_declaration_identity.kt,
@@ -228,6 +240,8 @@ type inference MUST report K06007 FunctionExpected.
   tests/diagnostics/kotlin/06-resolution/FunctionReceiverExtensionOverloads.kt,
   tests/diagnostics/kotlin/06-resolution/JavaEnumSetFixedArityOfIsClean.kt,
   tests/diagnostics/kotlin/06-resolution/JavaGenericSamListPlusReferenceIsClean.kt,
+  tests/diagnostics/kotlin/06-resolution/JvmPrimitiveOverloadSpecificity.kt,
+  tests/diagnostics/kotlin/06-resolution/LeakCanaryReceiverCallbacks.kt,
   tests/diagnostics/kotlin/06-resolution/LocalCallableReferenceReceiverSpecificity.kt,
   tests/diagnostics/kotlin/06-resolution/LowPriorityFunctionBesideConstructorIsClean.kt,
   tests/diagnostics/kotlin/06-resolution/LowPriorityMemberYieldsToFartherFunctionIsClean.kt,
@@ -329,6 +343,7 @@ ExpressionExpectedPackageFound.
   tests/diagnostics/kotlin/06-resolution/UnresolvedReferenceWrongReceiver_receiver_type_argument.kt,
   tests/diagnostics/kotlin/06-resolution/UnresolvedReferenceWrongReceiver_wrong_receiver_extension.kt,
   tests/diagnostics/kotlin/06-resolution/UnresolvedReference_default_import_of_another_receiver.kt,
+  tests/diagnostics/kotlin/06-resolution/WrongReceiverCandidateResult.kt,
   tests/diagnostics/kotlin/06-resolution/WrongReceiverThroughSafePropertyAccess.kt,
   tests/diagnostics/kotlin/10-type-inference/BuilderReceiverFixesTypeVariable.kt,
   tests/diagnostics/kotlin/11-call-application/StarProjectedReceiverBoundedByTypeParameterIsClean.kt,
@@ -403,7 +418,7 @@ ConventionCallAmbiguity.
 
 - class: functional
 - status: approved
-- revised: 2026-12-29
+- revised: 2026-12-30
 - verification: behavioural
 - tests:
   [tests/diagnostics/kotlin/06-resolution/ContextSensitiveResolutionAmbiguity_binary_imported_leaf_identity.kt,
@@ -418,6 +433,7 @@ ConventionCallAmbiguity.
   tests/diagnostics/kotlin/06-resolution/ContextSensitiveResolutionAmbiguity_sealed_when_callable_names.kt,
   tests/diagnostics/kotlin/06-resolution/ContextSensitiveResolutionAmbiguity_sealed_when_imported_same_leaf.kt,
   tests/diagnostics/kotlin/06-resolution/ContextSensitiveResolutionAmbiguity_sealed_when_top_level_value_ambiguity.kt,
+  tests/diagnostics/kotlin/06-resolution/TypedReceiverConformanceEnumImports.kt,
   tests/diagnostics/kotlin/06-resolution/ContextSensitiveResolutionAmbiguity_sealed_when_transitive_ambiguity.kt]
 
 When `ContextSensitiveResolutionUsingExpectedType` is enabled and a bare

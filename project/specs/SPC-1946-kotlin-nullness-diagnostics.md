@@ -2,7 +2,7 @@
 id: SPC-1946
 artifact: spec
 status: live
-revised: 2026-12-29
+revised: 2026-12-30
 states: [REQ-6192]
 ---
 
@@ -10,11 +10,11 @@ states: [REQ-6192]
 
 ## Status
 
-| Field             | Value                                                                                                                                                                                                                                                                                                                                                                                                 |
-| ----------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Theme             | `46` (`nullness`), `ThemeKind::Advisory` (`Category::Nullness`)                                                                                                                                                                                                                                                                                                                                       |
-| Implemented codes | `K46001` `KPlatformTypeCoercion` is a Vlie-only warning. The theme directory contains 23 fixtures, of which 15 report it. Gold fixtures in themes 03, 06, 08, 10, 11 and 12 also report it (three, sixteen, one, seven, nine and eight respectively), including calls of Java synthetic properties through implicit receivers and `InvalidArgumentCount_java-interface-constructor.kt` (two reports). |
-| Emitting crates   | `vlie-infer` (`walk/call.rs`, `walk/expr.rs`, `walk/flow.rs`, `walk/entry.rs`, `walk/overload.rs`)                                                                                                                                                                                                                                                                                                    |
+| Field             | Value                                                                                                                                                                                                                                                                                                                                           |
+| ----------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Theme             | `46` (`nullness`), `ThemeKind::Advisory` (`Category::Nullness`)                                                                                                                                                                                                                                                                                 |
+| Implemented codes | `K46001` `KPlatformTypeCoercion` is a Vlie-only warning. The theme directory contains 23 fixtures, of which 15 report it. Gold fixtures in themes 03, 06, 08, 10, 11, 12 and 21 also report it, including calls of Java synthetic properties through implicit receivers and `InvalidArgumentCount_java-interface-constructor.kt` (two reports). |
+| Emitting crates   | `vlie-infer` (`walk/call.rs`, `walk/expr.rs`, `walk/flow.rs`, `walk/entry.rs`, `walk/overload.rs`)                                                                                                                                                                                                                                              |
 
 ## Scope
 
@@ -84,11 +84,13 @@ off silences no compiler-parity diagnostic.
    including a generic extension such as `to` instantiated with a
    flexible type argument. A `for` loop reports platform coercion at the
    iterable's `iterator()` dispatch. The synthetic `hasNext()` and
-   `next()` steps do not repeat the report. A plain indexed write
-   (`l[0] = 1`) calls `set` on the platform receiver and fires once;
-   compound indexed writes (`l[0] += 1`) and indexed increments
-   (`l[0]++`) already report on the `get` read and complete their `set`
-   write-back without repeating the report (`walk/operator_call.rs`).
+   `next()` steps do not repeat the report. Destructuring component
+   calls that coerce the same receiver occurrence report the coercion
+   once. A plain indexed write (`l[0] = 1`) calls `set` on the platform
+   receiver and fires once; compound indexed writes (`l[0] += 1`) and
+   indexed increments (`l[0]++`) already report on the `get` read and
+   complete their `set` write-back without repeating the report
+   (`walk/operator_call.rs`).
 2. **Field or property-access receiver**: a receiver with
    `Nullability::Unknown` on `Expr::FieldAccess` (`walk/expr.rs` via
    `overload::maybe_emit_platform_coercion`).

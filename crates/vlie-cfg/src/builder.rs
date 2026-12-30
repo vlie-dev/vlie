@@ -83,6 +83,8 @@ pub(crate) struct KotlinInputs<'db> {
     /// branch, each with whether the subject's domain is finite.
     pub(crate) missing_cases: Vec<(ExprId<'db>, bool)>,
     pub(crate) nothing_calls: FxHashSet<ExprId<'db>>,
+    /// Call expressions whose selected callee is a value binding in this body.
+    pub(crate) value_callees: FxHashMap<ExprId<'db>, BindingId<'db>>,
 }
 
 /// The graph of a Kotlin body: [`cfg`]'s lowering, with a dead edge
@@ -115,6 +117,7 @@ pub(crate) fn kotlin_cfg<'db>(
         called_in_place,
         nonlocal_loop_jumps,
         nothing_calls: &inputs.nothing_calls,
+        value_callees: &inputs.value_callees,
         source,
         call_labels: &call_labels,
         literals: Vec::new(),
@@ -283,6 +286,8 @@ struct KotlinFlow<'a, 'db> {
     nonlocal_loop_jumps: &'a dyn Fn(ExprId<'db>) -> Vec<vlie_hir::NonLocalLoopJump<'db>>,
     /// Calls whose inferred return type is non-null Nothing.
     nothing_calls: &'a FxHashSet<ExprId<'db>>,
+    /// Selected local values read implicitly by call expressions.
+    value_callees: &'a FxHashMap<ExprId<'db>, BindingId<'db>>,
     source: &'a BodyWithSourceMap<'db>,
     /// The function each unlabeled lambda is an argument of
     /// ([`Body::call_argument_labels`]). Its name shadows an equal `label@`
@@ -450,6 +455,20 @@ impl<'a, 'db> CfgBuilder<'a, 'db> {
         let mut params = Vec::new();
         for &pat in self.params.iter() {
             collect_pat_bindings(self.body, pat, &mut |b| params.push(b));
+        }
+        let context_params = if let Some(lambda) = self.enclosing_lambda {
+            match &self.body.exprs[lambda] {
+                Expr::Lambda {
+                    signature: Some(signature),
+                    ..
+                } => &*signature.context_params,
+                _ => &[],
+            }
+        } else {
+            &self.body.context_params
+        };
+        for (pat, _) in context_params {
+            collect_pat_bindings(self.body, *pat, &mut |b| params.push(b));
         }
         // An accessor's `field` holds a value whenever the accessor runs.
         params.extend(self.body.backing_field.filter(|_| !self.lambda_body));

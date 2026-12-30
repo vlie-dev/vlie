@@ -305,27 +305,57 @@ fn lookup_enclosing_simple_inner<'db>(
         }
         // 4. Superclass chain's accessible declared classifiers (nearest
         //    superclass first; interfaces pass no classifiers on in Kotlin).
-        let super_site = AccessSite {
-            from: file,
-            enclosing,
-            in_subclass: true,
-            include_inaccessible,
-        };
-        let mut seen = FxHashSet::default();
-        seen.insert(class);
-        let mut at = class;
-        while let Some(superclass) = supertypes_in(db, view, at).superclass
-            && seen.insert(superclass)
-        {
-            if let Some(found) =
-                declared_classifier_visible(db, view, super_site, superclass, name, Some(class))
-            {
-                return found;
-            }
-            at = superclass;
+        if let Some(found) = inherited_classifier(db, view, own_site, class, name) {
+            return found;
         }
     }
     ClassifierLookup::Unresolved
+}
+
+/// The accessible classifier the given class inherits along its superclass
+/// chain. Kotlin class scopes and an object's superclass constructor
+/// arguments use this same inheritance lookup.
+pub fn lookup_kotlin_inherited_classifier<'db>(
+    db: &'db dyn Db,
+    scope: ClassifierScope<'_, 'db>,
+    class: TypeId<'db>,
+    name: &str,
+) -> Option<ClassifierLookup<'db>> {
+    let view = ClassViewKey::of_file(db, scope.file);
+    let site = AccessSite {
+        from: scope.file,
+        enclosing: scope.enclosing,
+        in_subclass: true,
+        include_inaccessible: false,
+    };
+    inherited_classifier(db, view, site, class, name)
+}
+
+fn inherited_classifier<'db>(
+    db: &'db dyn Db,
+    view: ClassViewKey<'db>,
+    site: AccessSite<'_, 'db>,
+    class: TypeId<'db>,
+    name: &str,
+) -> Option<ClassifierLookup<'db>> {
+    let site = AccessSite {
+        in_subclass: true,
+        ..site
+    };
+    let mut seen = FxHashSet::default();
+    seen.insert(class);
+    let mut at = class;
+    while let Some(superclass) = supertypes_in(db, view, at).superclass
+        && seen.insert(superclass)
+    {
+        if let Some(found) =
+            declared_classifier_visible(db, view, site, superclass, name, Some(class))
+        {
+            return Some(found);
+        }
+        at = superclass;
+    }
+    None
 }
 
 fn lookup_simple<'db>(

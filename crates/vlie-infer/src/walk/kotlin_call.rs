@@ -56,6 +56,12 @@ pub(super) struct ReceiverMember<'db> {
     pub(super) outer: Option<Type<'db>>,
 }
 
+/// Whether the call selects a member through a supertype scope.
+pub(super) fn is_super_call<'db>(ctx: &InferenceContext<'db>, expr: vlie_hir::ExprId<'db>) -> bool {
+    matches!(&ctx.bwsm.body.exprs[expr], vlie_hir::Expr::Call { receiver: Some(receiver), .. }
+        if matches!(ctx.bwsm.body.exprs[*receiver], vlie_hir::Expr::Super { .. }))
+}
+
 /// The methods named `method_name` a Kotlin call through the class `tid`
 /// with the arguments `receiver_args` chooses among: the ones `tid`
 /// declares, then those of each supertype in `supers`, the receiver's
@@ -83,7 +89,7 @@ pub(super) fn receiver_members<'db>(
         written,
         supers: supers.into(),
     };
-    inherited_members(ctx, &[root], method_name)
+    inherited_members(ctx, &[root], method_name, false)
         .into_iter()
         .map(|(_, member)| member)
         .collect()
@@ -98,6 +104,7 @@ pub(super) fn members_of_classes<'db>(
     ctx: &InferenceContext<'db>,
     classes: &[Type<'db>],
     method_name: &str,
+    super_access: bool,
 ) -> Vec<(Type<'db>, ReceiverMember<'db>)> {
     let roots: Vec<MemberRoot<'_, 'db>> = classes
         .iter()
@@ -114,7 +121,7 @@ pub(super) fn members_of_classes<'db>(
             _ => None,
         })
         .collect();
-    inherited_members(ctx, &roots, method_name)
+    inherited_members(ctx, &roots, method_name, super_access)
         .into_iter()
         .filter_map(|(root, member)| Some((roots[root].written?, member)))
         .collect()
@@ -136,6 +143,7 @@ fn inherited_members<'db>(
     ctx: &InferenceContext<'db>,
     roots: &[MemberRoot<'_, 'db>],
     method_name: &str,
+    super_access: bool,
 ) -> Vec<(usize, ReceiverMember<'db>)> {
     let applied = |base: TypeId<'db>, args: &[TypeArg<'db>]| {
         Type::new(
@@ -166,6 +174,9 @@ fn inherited_members<'db>(
     let is = |ty: Type<'db>, class| matches!(ty.kind(ctx.db), TypeKind::Applied { base, .. } if base.is(ctx.db, class));
     let mut classes: Vec<_> = super::call::overriders_first(ctx, &types, &|class| {
         super::call::declares_method_named(ctx, class, method_name)
+            || (super_access
+                && crate::kotlin_view::mapped_java_member_class(ctx.db, ctx.view, class)
+                    .is_some_and(|java| super::call::declares_method_named(ctx, java, method_name)))
     })
     .into_iter()
     .map(|ty| {
@@ -205,7 +216,13 @@ fn inherited_members<'db>(
         let (class, outer) = (*class, *outer);
         let written = roots[root].written;
         let whole = applied(roots[root].tid, roots[root].args);
-        for part in vlie_def::source_facade_parts(ctx.db, class) {
+        let mapped = super_access
+            .then(|| crate::kotlin_view::mapped_java_member_class(ctx.db, ctx.view, class))
+            .flatten();
+        for part in vlie_def::source_facade_parts(ctx.db, class)
+            .into_iter()
+            .chain(mapped)
+        {
             let receiver = Receiver {
                 ty: applied(part, args),
                 whole,
@@ -216,7 +233,17 @@ fn inherited_members<'db>(
                     owner: part,
                     member_index,
                 };
-                if super::call::is_extension_function(ctx, &name)
+                if Some(part) == mapped
+                    && !crate::kotlin_view::mapped_java_super_member(
+                        ctx.db,
+                        ctx.view,
+                        class,
+                        part,
+                        member_index,
+                    )
+                    || super::call::is_extension_function(ctx, &name)
+                    || (roots[root].tid != part
+                        && super::resolve::jvm_only_object_member(ctx, part, member_index))
                     || met.iter().any(|(_, _, _, m)| m.candidate.name == name)
                     || super::call::replaced_by_delegation(
                         ctx,
@@ -353,7 +380,7 @@ impl<'db> ConvertedParameters<'db> {
                             receiver: sam_fn.receiver,
                             params: sam_fn.params.into_boxed_slice(),
                             ret: sam_fn.ret,
-                            suspend: false,
+                            suspend: sam_fn.suspend,
                         },
                         Nullability::NotNull,
                     )
@@ -377,13 +404,126 @@ pub(super) fn same_override_parameters<'db>(
     (a, a_params): (&Candidate<'db>, &[Type<'db>]),
     (b, b_params): (&Candidate<'db>, &[Type<'db>]),
 ) -> bool {
-    a.varargs == b.varargs
-        && a_params.len() == b_params.len()
-        && a_params
+    if a_params.len() != b_params.len() {
+        return false;
+    }
+    let same = |a_params: &[Type<'db>], b_params: &[Type<'db>]| {
+        a_params
             .iter()
             .zip(b_params)
             .enumerate()
             .all(|(index, (&ap, &bp))| is_same_parameter(ctx, index, (&a.name, ap), (&b.name, bp)))
+    };
+    if !a.varargs && !b.varargs {
+        return same(a_params, b_params);
+    }
+    let a_params = override_parameter_erasures(ctx, a, a_params);
+    let b_params = override_parameter_erasures(ctx, b, b_params);
+    same(&a_params, &b_params)
+}
+
+/// The JVM signature of a variable-arity declaration has an array parameter
+/// regardless of its vararg flag. A Kotlin source candidate carries its
+/// element type, while Java and class-file candidates carry the array.
+fn override_parameter_erasures<'db>(
+    ctx: &InferenceContext<'db>,
+    candidate: &Candidate<'db>,
+    erased: &[Type<'db>],
+) -> Vec<Type<'db>> {
+    let source = (!matches!(
+        candidate.name,
+        ResolvedName::Local(_) | ResolvedName::Captured { .. }
+    ))
+    .then(|| mapping::kt_candidate_params(ctx, &candidate.name))
+    .flatten();
+    let source_vararg = |index: usize| {
+        source
+            .as_ref()
+            .and_then(|params| params.get(index))
+            .is_some_and(|p| p.is_vararg)
+    };
+    let written = super::call::called_member(ctx, &candidate.name).and_then(|(owner, index)| {
+        crate::member_parameters::declared_signature(ctx.db, ctx.view, owner, index)
+    });
+    let declared = source
+        .as_ref()
+        .filter(|params| params.iter().any(|p| p.is_vararg))
+        .and_then(|_| Candidate::of(ctx, &candidate.name, Site::Declared));
+    erased
+        .iter()
+        .enumerate()
+        .map(|(index, &erased)| {
+            let Some(&param) = candidate.params.get(index) else {
+                return erased;
+            };
+            let raw = written
+                .as_ref()
+                .and_then(|signature| signature.params.get(index));
+            if source_vararg(index) {
+                let primitive = declared
+                    .as_ref()
+                    .and_then(|candidate| candidate.params.get(index))
+                    .and_then(|&element| crate::kotlin_view::primitive_of(ctx.db, element));
+                let element = erased_array_component(ctx, param, raw, primitive);
+                Type::new(ctx.db, TypeKind::Array(element), Nullability::NotNull)
+            } else {
+                erased_override_array(ctx, param, raw).unwrap_or(erased)
+            }
+        })
+        .collect()
+}
+
+/// Preserve array component erasure and primitive storage. Kotlin maps both
+/// a JVM primitive and its wrapper to the same classifier, but their array
+/// descriptors differ (for example `int[]` and `Integer[]`).
+fn erased_override_array<'db>(
+    ctx: &InferenceContext<'db>,
+    array: Type<'db>,
+    raw: Option<&vlie_def::TypeRef>,
+) -> Option<Type<'db>> {
+    let element = crate::kotlin_view::array_element(ctx.db, ctx.view, array)?;
+    let raw_element = match raw.map(vlie_def::TypeRef::unannotated) {
+        Some(vlie_def::TypeRef::Array { element, .. }) => Some(element.as_ref()),
+        _ => None,
+    };
+    let primitive = match raw_element.map(vlie_def::TypeRef::unannotated) {
+        Some(vlie_def::TypeRef::Primitive(p)) => {
+            crate::kotlin_view::primitive_of(ctx.db, crate::context::primitive_type(ctx.db, *p))
+        }
+        Some(_) => None,
+        None => match array.kind(ctx.db) {
+            TypeKind::Applied { base, .. } => vlie_types::PrimitiveType::ALL
+                .into_iter()
+                .find(|p| p.kotlin_array_class_name() == base.fqn_ref(ctx.db).display()),
+            _ => match element.kind(ctx.db) {
+                TypeKind::Primitive(p) => Some(*p),
+                _ => None,
+            },
+        },
+    };
+    let element = erased_array_component(ctx, element, raw_element, primitive);
+    Some(Type::new(
+        ctx.db,
+        TypeKind::Array(element),
+        Nullability::NotNull,
+    ))
+}
+
+fn erased_array_component<'db>(
+    ctx: &InferenceContext<'db>,
+    element: Type<'db>,
+    raw: Option<&vlie_def::TypeRef>,
+    primitive: Option<vlie_types::PrimitiveType>,
+) -> Type<'db> {
+    if let Some(primitive) = primitive {
+        return Type::new(ctx.db, TypeKind::Primitive(primitive), Nullability::NotNull);
+    }
+    let element = match element.kind(ctx.db) {
+        TypeKind::Primitive(p) => ctx.value_type(*p),
+        _ => element,
+    };
+    erased_override_array(ctx, element, raw)
+        .unwrap_or_else(|| super::overload::erasure(ctx, element))
 }
 
 /// Whether a Kotlin member overrides an inherited Java method. Re-read the
@@ -578,7 +718,12 @@ pub(super) fn type_receiver_call_among<'db>(
             supers: lookup.supers.iter().copied().collect(),
         })
         .collect();
-    let mut members = inherited_members(ctx, &roots, call.method_name);
+    let mut members = inherited_members(
+        ctx,
+        &roots,
+        call.method_name,
+        is_super_call(ctx, call.expr_id),
+    );
     members.retain(|(root, member)| {
         !lookups[*root].through_class_name
             || !matches!(

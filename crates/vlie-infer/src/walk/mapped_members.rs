@@ -71,10 +71,7 @@ fn java_class_showing<'db>(
     vlie_def::shown_java_members(&fqn.package, simple)
         .iter()
         .find(|member| shows(member))?;
-    let platform = ctx.view.target_platform(ctx.db);
-    let kotlin = format!("{}.{simple}", fqn.package);
-    let (package, java) = vlie_def::jvm_mapped_name(&kotlin, platform).rsplit_once('.')?;
-    let java = vlie_def::resolve_type_id_in_view(ctx.db, ctx.view, package, java)?;
+    let java = crate::kotlin_view::mapped_java_member_class(ctx.db, ctx.view, *base)?;
     Some(Type::new(
         ctx.db,
         TypeKind::Applied {

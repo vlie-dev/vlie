@@ -10,9 +10,14 @@ revised: 2026-12-30
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-30
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs]
+- tests:
+  [tests/diagnostics/kotlin/06-resolution/TypedContextParameterBindings.kt,
+  tests/diagnostics/kotlin/06-resolution/AdditionalTypedReceiverInferredAnonymousReturn.kt,
+  tests/diagnostics/kotlin/06-resolution/AdditionalTypedReceiverAnonymousExposureInvalid.kt,
+  tests/diagnostics/kotlin/06-resolution/AdditionalTypedReceiverAnonymousExposure.kt,
+  crates/vlie-testsuite/tests/layers.rs]
 
 Type inference MUST assign a `Type` to every expression in a function
 body and resolve every call, field access, and method reference to its
@@ -160,7 +165,7 @@ the anonymous class, not the top-level enclosing class.
 
 - class: functional
 - status: approved
-- revised: 2026-12-29
+- revised: 2026-12-30
 - verification: behavioural
 - tests: [crates/vlie-infer/src/refinements/tests.rs,
   tests/diagnostics/kotlin/17-smart-casts/BareGenericAliasCastsAreClean.kt,
@@ -168,6 +173,7 @@ the anonymous class, not the top-level enclosing class.
   tests/diagnostics/kotlin/17-smart-casts/UnresolvedReference_implicit_receiver_outside_type_check.kt,
   tests/diagnostics/kotlin/17-smart-casts/UnresolvedReference_check_on_inner_label_only.kt,
   tests/diagnostics/kotlin/17-smart-casts/UnresolvedReference_cast_on_one_path_only.kt,
+  tests/diagnostics/kotlin/17-smart-casts/DslReceiverConformanceSmartCast.kt,
   tests/diagnostics/kotlin/17-smart-casts/BareGenericAliasCastsKeepTypeArguments.kt]
 
 When a condition is an `is` check against type `T`, inference MUST
@@ -462,9 +468,14 @@ alias or as a type parameter's bound.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-30
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs]
+- tests:
+  [tests/diagnostics/kotlin/21-definite-assignment-and-finality/DslReceiverConformanceBinarySam.kt,
+  tests/diagnostics/kotlin/06-resolution/NiaReceiverPlatformOverload.kt,
+  tests/diagnostics/kotlin/06-resolution/DslReceiverConformanceBinarySamProperty.kt,
+  tests/diagnostics/kotlin/06-resolution/DslReceiverConformanceBinaryProperties.kt,
+  crates/vlie-testsuite/tests/layers.rs]
 
 When a lambda's expected type is a function type with receiver `T`,
 inference MUST type the lambda body with `T` as the implicit `this`, so
@@ -522,6 +533,7 @@ the erased `Object` return, so `runBlocking { 42 }` types as `Int`.
 - verification: behavioural
 - tests:
   [tests/diagnostics/kotlin/10-type-inference/CannotInferParameterType_classpath-suspend-lambda-receivers-are.kt,
+  tests/diagnostics/kotlin/11-call-application/MuJingSamReceiver_Binary.kt,
   crates/vlie-testsuite/tests/layers.rs]
 
 A suspend function type recognized from its JVM encoding MUST surface as
@@ -536,6 +548,7 @@ a function type marked `suspend`, the same representation a source
 - verification: behavioural
 - tests:
   [tests/diagnostics/kotlin/11-call-application/InapplicableCandidate_trailing-lambda-after-arguments.kt,
+  tests/diagnostics/kotlin/11-call-application/MuJingLaterReceivers.kt,
   crates/vlie-testsuite/tests/layers.rs]
 
 A Kotlin trailing lambda MUST bind to the callee's last parameter with
@@ -578,9 +591,13 @@ scope-based resolution.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-30
 - verification: behavioural
 - tests: [crates/vlie-testsuite/tests/layers.rs,
+  tests/diagnostics/kotlin/06-resolution/DslReceiverConformanceBinaryProperties.kt,
+  tests/diagnostics/kotlin/06-resolution/DslReceiverConformanceBinarySamProperty.kt,
+  tests/diagnostics/kotlin/06-resolution/DslReceiverConformanceInvokePriority.kt,
+  tests/diagnostics/kotlin/06-resolution/NiaReceiverPlatformOverload.kt,
   crates/vlie-testsuite/tests/it/projects.rs]
 
 Call inference MUST push each argument's parameter type from the call
@@ -936,9 +953,11 @@ arguments in their original lexical order.
 
 - class: functional
 - status: approved
-- revised: 2026-12-28
+- revised: 2026-12-30
 - verification: behavioural
 - tests: [crates/vlie-testsuite/tests/layers.rs,
+  tests/diagnostics/kotlin/06-resolution/DslReceiverConformanceBinaryProperties.kt,
+  tests/diagnostics/kotlin/06-resolution/DslReceiverConformanceBinarySamProperty.kt,
   crates/vlie-infer/src/walk/tests.rs,
   crates/vlie-infer/tests/java_callback_captures.rs,
   tests/layers/types/java/CallbackProjection_generic_method_reference.java,
@@ -1041,10 +1060,13 @@ compiler's code nor its structure.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs]
+- tests: [crates/vlie-infer/src/infer/kotlin/tests.rs,
+  tests/diagnostics/kotlin/10-type-inference/KandyOrdinaryReceiversScales.kt,
+  crates/vlie-testsuite/tests/layers.rs]
 
 A nested generic invocation's inference variables MUST be solved
-together with the enclosing call's, as JLS 18.5.2 requires.
+together with the enclosing call's, as required by JLS 18.5.2 and K2's
+joint constraint system.
 
 ## REQ-2410
 
@@ -2272,8 +2294,12 @@ Java overload resolution MUST treat a `T...` parameter as variadic and a
 - revised: 2026-12-23
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/08-type-compatibility/TypeMismatch_implicit-it-sam.kt,
+  [tests/diagnostics/java/11-call-application/MuJingSamReceiver_Java.java,
+  tests/diagnostics/kotlin/08-type-compatibility/TypeMismatch_implicit-it-sam.kt,
   tests/diagnostics/kotlin/10-type-inference/CannotInferParameterType_sam-constructor-lambdas-take-the-interfaces-parameters.kt,
+  tests/diagnostics/kotlin/11-call-application/MuJingSamReceiver_Binary.kt,
+  tests/diagnostics/kotlin/11-call-application/MuJingSamReceiver_Source.kt,
+  tests/diagnostics/kotlin/11-call-application/SparkReceiverSamWrappers.kt,
   tests/layers/types/kotlin/SamConversion.kt,
   tests/layers/types/java/LambdaToKotlinInterfaceWithoutFun.java,
   tests/layers/types/kotlin/ImplicitIt.kt]

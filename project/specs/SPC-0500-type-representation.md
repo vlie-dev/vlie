@@ -2,7 +2,7 @@
 id: SPC-0500
 artifact: spec
 status: live
-revised: 2026-12-29
+revised: 2026-12-30
 states:
   [
     REQ-2000,
@@ -75,7 +75,8 @@ flowchart LR
   so declaration providers can produce identities without depending on
   the full type model. `DeclOrigin` distinguishes `Source(FileId)`,
   `Bytecode`, `Anonymous`, `Local`, `MethodTypeParams`,
-  `BytecodeMethodTypeParams`, `InnerMethodTypeParams`, and `Error`.
+  `BytecodeMethodTypeParams`, `InnerMethodTypeParams`, `Schema`, and
+  `Error`.
 - **`vlie-types`**: Owns `Type<'db>`, `TypeKind<'db>`, `CaptureSite`,
   `InferVarId`, `InferVarFlavour`, `Nullability`, `TypeArg<'db>`,
   `PrimitiveType`, `InferTy<'db>`, `InferenceVarId`, `mapping`
@@ -300,7 +301,8 @@ captures, `crates/vlie-types/src/kind/capture.rs`:
   conversion (`*`, `out`, `in`) during inference (`SPC-0580`).
   `CaptureSite` differentiates expression-level captures
   (`Expression(u32)`, retained in `InferenceResult`) from
-  invocation-local captures (`Receiver`, `Argument(u16)`,
+  invocation-local captures (`Receiver`, `ExtensionReceiver(u32)` keyed
+  by a Kotlin call's expression index, `Argument(u16)`,
   `JoinedArgument(u32)` allocated sequentially per joined nested-call
   argument within a joint inference session, `MethodReference(u16)`, and
   `Resolution(InferVarId)`). For F-bounded type parameters

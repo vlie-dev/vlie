@@ -87,10 +87,12 @@ ImplicitNothingType.
 
 - class: functional
 - status: approved
-- revised: 2026-12-29
+- revised: 2026-12-30
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/10-type-inference/NoInformationForTypeParameter_invoked-value-parameter-branches.kt,
+  [tests/diagnostics/kotlin/10-type-inference/CannotInferParameterType_ordinary-lambda-receiver-binding.kt,
+  tests/diagnostics/kotlin/10-type-inference/KotlinInferenceOverloadNearMissesFire.kt,
+  tests/diagnostics/kotlin/10-type-inference/NoInformationForTypeParameter_invoked-value-parameter-branches.kt,
   tests/diagnostics/kotlin/10-type-inference/NoInformationForTypeParameter_invoked-value-parameter.kt,
   tests/diagnostics/kotlin/10-type-inference/NoInformationForTypeParameter_invoked-value-unconstrained.kt,
   tests/diagnostics/kotlin/10-type-inference/NoInformationForTypeParameter_lambda-decides-the-receiver-of-another.kt,
@@ -127,11 +129,15 @@ ImplicitNothingType.
   tests/diagnostics/kotlin/10-type-inference/PclaBuildeeSupertypeInPropertiesIsClean.kt,
   tests/diagnostics/kotlin/10-type-inference/PclaClasspathEmptyBuilderFires.kt,
   tests/diagnostics/kotlin/10-type-inference/PclaClasspathMultiLambdaAndNestedBuildersIsClean.kt,
+  tests/diagnostics/kotlin/10-type-inference/RdDelegatedCollectionConstructors.kt,
+  tests/diagnostics/kotlin/10-type-inference/RdGeneratedSerializerRegistry.kt,
   tests/diagnostics/kotlin/10-type-inference/UnknownArgumentReportsNoMissingInformation.kt,
   tests/diagnostics/kotlin/10-type-inference/UnknownFunctionValueReportsNoMissingInformation.kt,
+  tests/diagnostics/kotlin/11-call-application/ReviewReceiverCallFailures.kt,
   crates/vlie-infer/src/infer/kotlin/tests.rs,
   crates/vlie-infer/src/infer/kotlin/completion.rs,
   tests/diagnostics/kotlin/10-type-inference/InferredTypeViolatesBounds_nullable-any-bound-informed-by-argument.kt,
+  tests/diagnostics/kotlin/10-type-inference/LeakCanaryReceiverConstructors.kt,
   tests/diagnostics/kotlin/10-type-inference/InferredTypeViolatesBounds_bounded-type-parameter-receiver-infers.kt,
   tests/diagnostics/kotlin/10-type-inference/InferredTypeViolatesBounds_bound-rewritten-from-informed-variable.kt,
   tests/diagnostics/kotlin/10-type-inference/InferredTypeViolatesBounds_binary-bound.kt,
@@ -152,18 +158,22 @@ from its arguments or from body-driven builder solving, the type
 inference MUST report K10003 NoInformationForTypeParameter. A relation
 between two otherwise uninformed variables of joined Kotlin calls MUST
 leave both variables eligible for this diagnostic after joint
-completion.
+completion. A nontrivial enclosing declared upper bound passed to a
+nested argument through a lower or equality constraint MUST inform the
+linked variables. An otherwise unconstrained or contravariant relation
+MUST NOT supply that information.
 
 ## REQ-6054
 
 - class: functional
 - status: approved
-- revised: 2026-12-29
+- revised: 2026-12-30
 - verification: behavioural
 - tests: [crates/vlie-infer/src/infer/forks.rs,
   crates/vlie-infer/src/infer/kotlin/tests.rs,
   crates/vlie-infer/src/infer/kotlin/readiness.rs,
   tests/diagnostics/kotlin/10-type-inference/NoInformationForTypeParameter_unknown-argument.kt,
+  tests/diagnostics/kotlin/11-call-application/CompilerExtensionReceiversRegistration.kt,
   tests/diagnostics/kotlin/11-call-application/LambdaResultBoundByGenericClassIsClean.kt,
   tests/diagnostics/kotlin/10-type-inference/InferredTypeViolatesBounds_binary-bound.kt,
   tests/diagnostics/kotlin/10-type-inference/KotlinCaptureStarSiblingAndOnlyInputTypesFires.kt,
@@ -186,6 +196,8 @@ completion.
   tests/diagnostics/kotlin/10-type-inference/IncompatibleInferenceBounds_chained-bounds-contradiction.kt,
   tests/diagnostics/kotlin/10-type-inference/IncompatibleInferenceBounds_chained-bounds-consistent.kt,
   tests/diagnostics/kotlin/10-type-inference/ConsistentBoundsAcrossMappedCalls.kt,
+  tests/diagnostics/kotlin/10-type-inference/ForkhandlesReceiverInferenceBounds.kt,
+  tests/diagnostics/kotlin/10-type-inference/ForkhandlesReceiverInferenceOverloadedInfix.kt,
   crates/vlie-infer/src/walk/tests.rs]
 
 When the bounds on a Kotlin inference variable for a call with only

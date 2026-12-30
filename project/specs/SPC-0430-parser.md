@@ -634,8 +634,15 @@ Entry point `kotlin::declarations::parse_source_file(p)` under
   `KT_NULLABLE_TYPE` and emits `K12012`), function types with an
   optional receiver and context list (`A.(B) -> C`,
   `suspend (T).(A) -> B`, `A?.() -> B`, `context(C) () -> D`),
-  parenthesized types, and definitely-non-null types (`T & Any`,
-  `REQ-8092`), `in`/`out` variance and `*` star projections
+  parenthesized types and type annotations. In a type annotation, the
+  parser attempts a value-argument list after the annotation name. If
+  the list cannot be parsed or an arrow follows, it rolls back to parse
+  the parenthesized type, provided whitespace or a comment separates the
+  opening parenthesis from the annotation. This applies to nullable and
+  non-nullable types and to type projections. An argument list that
+  parses successfully remains part of the annotation even when a
+  nullable marker follows. Types also include definitely-non-null types
+  (`T & Any`, `REQ-8092`), `in`/`out` variance and `*` star projections
   (`REQ-8093`), whose variance comes before the annotations of the type.
   When a type argument or parameter is followed by another recognizable
   element without a comma, the parser reports a missing `>` (`K01008`)

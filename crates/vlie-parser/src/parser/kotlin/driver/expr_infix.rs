@@ -326,12 +326,13 @@ impl KtDriver<'_, '_> {
         if saved_ctx != Some(DiagnosticKind::KUnexpectedInAnnotationArgument) {
             self.p.context_error_code = Some(DiagnosticKind::KUnexpectedInCallArguments);
         }
-        self.p.kt_expect(SyntaxKind::L_PAREN);
+        let complete = self.p.kt_expect(SyntaxKind::L_PAREN);
         self.next_value_arg(Box::new(ValueArgListState {
             m,
             saved_ctx,
             saved_no_trailing,
             in_argument_place: true,
+            complete,
         }));
     }
 
@@ -389,6 +390,7 @@ impl KtDriver<'_, '_> {
             |p| expressions::is_expr_start(p.current()),
         );
         state.in_argument_place = after == AfterElement::Comma;
+        state.complete &= after != AfterElement::Element;
         if after == AfterElement::End {
             self.finish_value_arg_list(*state);
         } else {
@@ -403,8 +405,10 @@ impl KtDriver<'_, '_> {
             absent.complete(self.p, SyntaxKind::ERROR);
             argument.complete(self.p, SyntaxKind::KT_VALUE_ARG);
         }
-        self.p
+        let closed = self
+            .p
             .kt_expect_in(SyntaxKind::R_PAREN, DiagnosticKind::KExpectedRParen);
+        self.last_value_args_complete = state.complete && closed;
         self.p.leave_disabled_newlines(state.saved_no_trailing);
         state.m.complete(self.p, SyntaxKind::KT_VALUE_ARG_LIST);
         self.p.context_error_code = state.saved_ctx;

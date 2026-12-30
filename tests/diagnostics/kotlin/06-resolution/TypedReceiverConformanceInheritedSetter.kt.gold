@@ -1,0 +1,33 @@
+## Source
+//! verdict: kotlinc 2.5.0 accept h=efe623a1e36ed1d0
+//! at: K46001@23:20 K46001@23:20 K46001@25:39 K46001@25:39
+//! tests: K11002 inherited-provider-setter-valid
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+// ===== file: library/Api.java =====
+package library;
+public final class Api {
+    public interface Provider<T> {}
+    public interface Property<T> {
+        void set(T value);
+        void set(Provider<? extends T> value);
+    }
+    public interface DirectoryProperty extends Property<String> {}
+    public interface Task { DirectoryProperty getDir(); }
+    public interface Action<T> { void execute(T target); }
+    public static void register(Action<Task> action) {}
+}
+// ===== file: Use.kt =====
+import library.Api
+fun configure(provider: Api.Provider<String>) {
+    Api.register { it.dir.set(provider) }
+}
+fun configureValue() { Api.register { it.dir.set("directory") } }
+
+## Diagnostics
+  (count: 4)
+K46001    KPlatformTypeCoercion                Java platform type 'Task!' is coerced to a non-null type here. Add an explicit type or a null check to make the nullability intent explicit.  23:20..23:26  "it.dir"
+K46001    KPlatformTypeCoercion                Java platform type 'DirectoryProperty!' is coerced to a non-null type here. Add an explicit type or a null check to make the nullability intent explicit.  23:20..23:40  "it.dir.set(provider)"
+K46001    KPlatformTypeCoercion                Java platform type 'Task!' is coerced to a non-null type here. Add an explicit type or a null check to make the nullability intent explicit.  25:39..25:45  "it.dir"
+K46001    KPlatformTypeCoercion                Java platform type 'DirectoryProperty!' is coerced to a non-null type here. Add an explicit type or a null check to make the nullability intent explicit.  25:39..25:62  "it.dir.set("directory")"

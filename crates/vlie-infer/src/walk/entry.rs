@@ -678,12 +678,26 @@ pub(super) fn maybe_emit_return_platform_coercion<'db>(
         ));
 }
 
+/// Establish the types of lexical context parameter bindings.
+pub(super) fn bind_context_params<'db>(
+    ctx: &mut InferenceContext<'db>,
+    params: &[(vlie_hir::PatId<'db>, vlie_def::TypeRef)],
+    at: Option<rowan::TextSize>,
+) {
+    for (pat, written) in params {
+        let ty = super::resolve::resolve_type_ref_in_body_scope(ctx, written, at);
+        infer_pat(ctx, *pat, InferTy::Resolved(ty));
+    }
+}
+
 /// Walk the entire function body, filling `ctx.in_progress` with inferred types.
 pub(crate) fn walk_body<'db>(ctx: &mut InferenceContext<'db>) {
     let property = super::property::property_under_inference(ctx);
     let accessor = property
         .as_ref()
         .is_some_and(|property| super::property::bind_accessor_params(ctx, property));
+    let hir = ctx.bwsm.clone();
+    bind_context_params(ctx, &hir.body.context_params, None);
     // Initialize param types from the function signature in the item tree.
     let (params, sig_param_types) = if accessor {
         (Vec::new(), Vec::new())

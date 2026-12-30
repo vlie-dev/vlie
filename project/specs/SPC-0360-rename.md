@@ -161,14 +161,15 @@ flowchart LR
   described below.
 - Rejects library declarations, members and nested types synthesized by
   Java plugins, Kotlin synthetic methods, properties and companion
-  types, and declarations (including locals) in generated source with
-  `NotRenamable` (`REQ-1450`). Source is generated as
-  `vlie_salsa::is_generated` decides (`SPC-0150`): under a synced root
-  marked `generated`, or under `target/generated-sources/`,
-  `target/generated-test-sources/`, `build/generated/` or
-  `build/generated-src/` below the workspace root, with or without a
-  synced model. Bootstrap records the synced roots marked `generated` as
-  canonical logical paths in `ModuleAssignments.generated_roots`.
+  types, generated DataFrame schema properties, and declarations
+  (including locals) in generated source with `NotRenamable`
+  (`REQ-1450`). Source is generated as `vlie_salsa::is_generated`
+  decides (`SPC-0150`): under a synced root marked `generated`, or under
+  `target/generated-sources/`, `target/generated-test-sources/`,
+  `build/generated/` or `build/generated-src/` below the workspace root,
+  with or without a synced model. Bootstrap records the synced roots
+  marked `generated` as canonical logical paths in
+  `ModuleAssignments.generated_roots`.
 - Rejects reserved methods (`reserved_method`, `REQ-1454`): `static`
   Java `main` methods, top-level Kotlin file-facade `main` functions,
   and any `toString` method.

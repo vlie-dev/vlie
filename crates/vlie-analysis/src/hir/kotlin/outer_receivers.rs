@@ -79,9 +79,7 @@ fn check_outer_names<'db>(
             } => method_name,
             _ => continue,
         };
-        if sites.kotlin().is_context_parameter_name(&expr)
-            || sites.kotlin().implicit_it(&expr).is_some()
-        {
+        if sites.kotlin().implicit_it(&expr).is_some() {
             continue;
         }
         let Some(range) = name_range(cx, &body, expr, name, vlie_hir::body_base_offset(db, func))

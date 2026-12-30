@@ -384,7 +384,14 @@ Each `Context` gathers candidates from the database:
    class shares a `@DslMarker` annotation with a nearer lambda receiver
    is hidden, as are the members of an enclosing class that shares one.
    A nullable receiver offers no member, since a bare name can't reach
-   one. A local hides a property or field of its name.
+   one. A local hides a property or field of its name. A configured
+   Kotlin DataFrame compiler plugin supplies schema properties for each
+   typed receiver. Their completion details give the substituted element
+   or column type, and accepting a property requires no import. An
+   ordinary member or a nearer local hides a generated property of the
+   same name. The same candidates are available after a non-null
+   explicit value receiver or a safe-call qualifier. A nullable receiver
+   does not offer a generated column after an ordinary dot.
 3. Members of enclosing classes (innermost first, `-5` per nesting
    level).
 4. All `Type` candidates (including `enclosing_member_types` in both
@@ -491,11 +498,12 @@ takes none. A Java file is offered none.
   prefix matches go on.
 - **Applicability**: `vlie_infer::extensions_accepting` solves each
   declared receiver against the receiver type, with type parameters,
-  bounds, type arguments and nullability, as a call does. A receiver
-  that can be null, after `?.` as after `.`, takes only an extension
-  whose receiver admits `null`: a nullable type or a type parameter
-  whose bounds allow it (`REQ-1352`). Members of the receiver's class
-  are offered either way.
+  bounds, type arguments and nullability, as a call does. The selector
+  after `?.` sees the receiver's non-null type, so applicable extensions
+  taking non-null and nullable receivers are offered. After an ordinary
+  dot, a nullable receiver takes only an extension whose receiver admits
+  `null`: a nullable type or a type parameter whose bounds allow it
+  (`REQ-1352`). Members of the receiver's class are offered either way.
 - **Names and imports**: an extension of the file's package, of a named
   or star import or of an implicit package needs no import, and an
   import alias is offered under the alias. Any other carries the import

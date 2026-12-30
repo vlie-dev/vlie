@@ -1,0 +1,121 @@
+## Source
+//! verdict: kotlinc 2.4.21 accept h=5761265eb7084406
+//! language-version: 2.0
+//! api-version: 2.0
+//! tests: K06004 binary-and-bounded-receiver-members
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+// Compiled with javac --release 8 -g:none from:
+// package binary;
+// public interface Builder<T> extends Growing<T> {
+//     T result();
+// }
+// package binary;
+// public class ConcreteRow extends MutableRow {}
+// package binary;
+// public class Factory {
+//     public static <T> Builder<T> newBuilder() { return null; }
+//     public static String[] strings() { return new String[0]; }
+// }
+// package binary;
+// public interface Growing<T> {
+//     Growing<T> $plus$eq(T element);
+// }
+// package binary;
+// public class MutableRow implements Row {
+//     public void setInt(int index, int value) {}
+//     public void update(int index, Object value) {}
+// }
+// package binary;
+// public interface Row {
+//     void setInt(int index, int value);
+//     void update(int index, Object value);
+// }
+// ===== file: classfiles/binary/Builder.class =====
+cafebabe00000034000c07000201000e62696e6172792f4275696c646572
+0700040100106a6176612f6c616e672f4f626a65637407000601000e6269
+6e6172792f47726f77696e67010006726573756c7401001428294c6a6176
+612f6c616e672f4f626a6563743b0100095369676e617475726501000528
+2954543b01003d3c543a4c6a6176612f6c616e672f4f626a6563743b3e4c
+6a6176612f6c616e672f4f626a6563743b4c62696e6172792f47726f7769
+6e673c54543b3e3b06010001000300010005000000010401000700080001
+000900000002000a0001000900000002000b
+// ===== file: classfiles/binary/ConcreteRow.class =====
+cafebabe00000034000a0a000200030700040c0005000601001162696e61
+72792f4d757461626c65526f770100063c696e69743e0100032829560700
+0801001262696e6172792f436f6e6372657465526f77010004436f646500
+210007000200000000000100010005000600010009000000110001000100
+0000052ab70001b1000000000000
+// ===== file: classfiles/binary/Factory.class =====
+cafebabe0000003400120a000200030700040c000500060100106a617661
+2f6c616e672f4f626a6563740100063c696e69743e010003282956070008
+0100106a6176612f6c616e672f537472696e6707000a01000e62696e6172
+792f466163746f7279010004436f646501000a6e65774275696c64657201
+001228294c62696e6172792f4275696c6465723b0100095369676e617475
+726501002d3c543a4c6a6176612f6c616e672f4f626a6563743b3e28294c
+62696e6172792f4275696c6465723c54543b3e3b010007737472696e6773
+01001528295b4c6a6176612f6c616e672f537472696e673b002100090002
+0000000000030001000500060001000b0000001100010001000000052ab7
+0001b1000000000009000c000d0002000b0000000e000100000000000201
+b000000000000e00000002000f0009001000110001000b00000011000100
+000000000503bd0007b0000000000000
+// ===== file: classfiles/binary/Growing.class =====
+cafebabe00000034000a07000201000e62696e6172792f47726f77696e67
+0700040100106a6176612f6c616e672f4f626a65637401000824706c7573
+246571010024284c6a6176612f6c616e672f4f626a6563743b294c62696e
+6172792f47726f77696e673b0100095369676e617475726501001a285454
+3b294c62696e6172792f47726f77696e673c54543b3e3b0100283c543a4c
+6a6176612f6c616e672f4f626a6563743b3e4c6a6176612f6c616e672f4f
+626a6563743b060100010003000000000001040100050006000100070000
+0002000800010007000000020009
+// ===== file: classfiles/binary/MutableRow.class =====
+cafebabe0000003400100a000200030700040c000500060100106a617661
+2f6c616e672f4f626a6563740100063c696e69743e010003282956070008
+01001162696e6172792f4d757461626c65526f7707000a01000a62696e61
+72792f526f77010004436f6465010006736574496e740100052849492956
+01000675706461746501001628494c6a6176612f6c616e672f4f626a6563
+743b295600210007000200010009000000030001000500060001000b0000
+001100010001000000052ab70001b1000000000001000c000d0001000b00
+00000d0000000300000001b1000000000001000e000f0001000b0000000d
+0000000300000001b1000000000000
+// ===== file: classfiles/binary/Row.class =====
+cafebabe00000034000907000201000a62696e6172792f526f7707000401
+00106a6176612f6c616e672f4f626a656374010006736574496e74010005
+284949295601000675706461746501001628494c6a6176612f6c616e672f
+4f626a6563743b2956060100010003000000000002040100050006000004
+010007000800000000
+// ===== file: Use.kt =====
+package probe
+import binary.ConcreteRow
+import binary.Factory
+
+fun row(number: Int, name: String): ConcreteRow = ConcreteRow().apply {
+    setInt(0, number)
+    update(1, name)
+}
+
+fun <T> build(elements: List<T>): T? = Factory.newBuilder<T>().apply { //~ K46001
+    for (element in elements) `$plus$eq`(element)
+}.result()
+
+fun arraySize(): Int = Factory.strings().run { size }
+fun arrayElement(): String? = Factory.strings().run { get(0) }
+fun explicitArray(): String? = Factory.strings().get(0) //~ K46001
+fun explicitRow(row: ConcreteRow) { row.setInt(0, 1) }
+
+interface General {
+    fun choose(value: Any): Int
+}
+interface Specific {
+    fun choose(value: String): String
+}
+fun <T> chooseImplicit(receiver: T): String where T : General, T : Specific =
+    with(receiver) { choose("x") }
+fun <T> chooseExplicit(receiver: T): String where T : General, T : Specific =
+    receiver.choose("x")
+
+## Diagnostics
+  (count: 2)
+K46001    KPlatformTypeCoercion                Java platform type 'Builder<T!>!' is coerced to a non-null type here. Add an explicit type or a null check to make the nullability intent explicit.  97:40..99:11  "Factory.newBuilder<T>().apply { //~ K46001\n    for (element in elements) `$plus$eq`(element)\n}.result()"
+K46001    KPlatformTypeCoercion                Java platform type 'Array<String!>!' is coerced to a non-null type here. Add an explicit type or a null check to make the nullability intent explicit.  103:32..103:56  "Factory.strings().get(0)"

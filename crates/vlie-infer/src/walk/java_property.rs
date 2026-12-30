@@ -28,6 +28,10 @@ pub(crate) struct JavaProperty<'db> {
     /// The class type the accessors are members of: the receiver's own, or
     /// its Java class for a mapped type that shows the getter.
     receiver: Type<'db>,
+    /// The property name used to reach the selected getter.
+    name: SmolStr,
+    /// Whether a record or annotation declares this property by its own name.
+    direct: bool,
     /// The selected getter.
     getter: Accessor<'db>,
 }
@@ -48,7 +52,17 @@ impl<'db> Accessor<'db> {
     /// The type it returns, not recorded as read by the body.
     fn result(&self, ctx: &InferenceContext<'db>) -> Type<'db> {
         let ty = self.candidate.result.probe();
-        crate::context::substitute_enclosing(ctx.db, self.outer, ty)
+        self.project_result(ctx, ty)
+    }
+
+    fn project_result(&self, ctx: &InferenceContext<'db>, ty: Type<'db>) -> Type<'db> {
+        let ty = crate::context::substitute_enclosing(ctx.db, self.outer, ty);
+        if ctx.type_decl(self.member.0).kind(ctx.db) == vlie_def::DeclKind::AnnotationDecl
+            && super::call::owner_is_java(ctx, self.member.0)
+        {
+            return super::class_ref::java_annotation_value(ctx, ty);
+        }
+        ty
     }
 }
 
@@ -92,14 +106,34 @@ pub(super) fn find<'db>(
             {
                 let (owner, index) = getter.member;
                 if !super::resolve::kotlin_member_denied(ctx, owner, index) {
-                    return Some(JavaProperty { receiver, getter });
+                    return Some(property_for_getter(ctx, receiver, name, getter));
                 }
                 hidden.get_or_insert(getter);
             }
             hidden
                 .filter(|_| getters == Getters::Any)
-                .map(|getter| JavaProperty { receiver, getter })
+                .map(|getter| property_for_getter(ctx, receiver, name, getter))
         })
+}
+
+fn property_for_getter<'db>(
+    ctx: &InferenceContext<'db>,
+    receiver: Type<'db>,
+    name: &str,
+    getter: Accessor<'db>,
+) -> JavaProperty<'db> {
+    let (owner, index) = getter.member;
+    let direct = getter.candidate.method_name == name
+        && ctx
+            .type_decl(owner)
+            .member(ctx.db, index)
+            .is_some_and(|member| is_direct_read_accessor(ctx, owner, &member));
+    JavaProperty {
+        receiver,
+        name: name.into(),
+        direct,
+        getter,
+    }
 }
 
 /// The type of the read of `property` at `expr`, which resolves to a call of
@@ -134,9 +168,7 @@ impl<'db> JavaProperty<'db> {
 
     /// The property's name.
     pub(super) fn name(&self) -> SmolStr {
-        let getter = &self.getter.candidate.method_name;
-        vlie_def::jvm_names::kotlin_property_of_java_getter(getter)
-            .map_or_else(|| getter.clone(), SmolStr::from)
+        self.name.clone()
     }
 
     /// The property's type, for a lookup that may not choose the property.
@@ -181,7 +213,7 @@ impl<'db> JavaProperty<'db> {
             .insert(expr, self.receiver);
         super::resolve::check_member_visible(ctx, owner, index, expr);
         let ty = self.getter.candidate.result.read(ctx);
-        crate::context::substitute_enclosing(ctx.db, self.getter.outer, ty)
+        self.getter.project_result(ctx, ty)
     }
 
     /// The setter a write to the property at `expr` calls: `setName` for
@@ -195,6 +227,9 @@ impl<'db> JavaProperty<'db> {
         ctx: &InferenceContext<'db>,
         expr: ExprId<'db>,
     ) -> Option<(TypeId<'db>, u32)> {
+        if self.direct {
+            return None;
+        }
         let name = vlie_def::jvm_names::setter_of_java_getter(&self.getter.candidate.method_name)?;
         setter_for(ctx, expr, self.receiver, &self.getter, &name).or_else(|| {
             // A wildcard argument is captured in the parameter and
@@ -396,7 +431,11 @@ pub(super) fn is_direct_read_accessor<'db>(
         return false;
     }
     let decl = ctx.type_decl(owner);
-    // A Java record cannot declare any instance fields besides its components.
+    // Java annotations declare their element methods as read-only Kotlin
+    // properties. A record's instance fields identify its components.
+    if decl.kind(ctx.db) == DeclKind::AnnotationDecl {
+        return true;
+    }
     if decl.kind(ctx.db) == DeclKind::Record
         && decl
             .members_named_in(ctx.db, vlie_common::Language::Java, &member.name)
@@ -500,8 +539,9 @@ fn getter_names<'db>(ctx: &InferenceContext<'db>, receiver: Type<'db>, name: &st
                     .is_some_and(|rest| rest.eq_ignore_ascii_case(name));
             if similar
                 && has_accessor_shape(ctx, owner, member, 0)
-                && vlie_def::jvm_names::kotlin_property_of_java_getter(getter).as_deref()
+                && (vlie_def::jvm_names::kotlin_property_of_java_getter(getter).as_deref()
                     == Some(name)
+                    || getter == name && is_direct_read_accessor(ctx, owner, member))
                 && !getters.iter().any(|g| g == getter)
             {
                 getters.push(getter.into());

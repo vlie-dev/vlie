@@ -62,6 +62,8 @@ pub(crate) struct LoweringCtx<'db> {
     /// Java expression statements' expressions lowered so far. See
     /// `Body::statement_exprs`.
     pub(crate) statement_exprs: Vec<ExprId<'db>>,
+    /// See `Body::context_params`.
+    pub(crate) context_params: Box<[(PatId<'db>, TypeRef)]>,
     /// See `Body::param_defaults`.
     pub(crate) param_defaults: Vec<(PatId<'db>, ExprId<'db>)>,
     /// See `Body::annotation_values`.
@@ -136,6 +138,7 @@ impl<'db> LoweringCtx<'db> {
             for_update_exprs: Vec::new(),
             loop_condition_tests: Vec::new(),
             statement_exprs: Vec::new(),
+            context_params: Box::default(),
             param_defaults: Vec::new(),
             annotation_values: Vec::new(),
             properties: Vec::new(),
@@ -327,6 +330,7 @@ impl<'db> LoweringCtx<'db> {
                 bindings: self.bindings,
                 labels: self.labels,
                 params,
+                context_params: self.context_params,
                 param_defaults: self.param_defaults.into_boxed_slice(),
                 annotation_values: self.annotation_values.into_boxed_slice(),
                 properties: properties.into_boxed_slice(),

@@ -132,15 +132,25 @@ impl<'db> Comparer<'db> {
             || member.receivers.len() != other.receivers.len()
             || member.parameters.len() != other.parameters.len()
             || member.type_parameters.len() != other.type_parameters.len()
-            || member
-                .parameters
-                .iter()
-                .zip(&other.parameters)
-                .any(|(a, b)| a.vararg != b.vararg)
         {
             return SignatureMatch::Different;
         }
         let java = member.is_java || other.is_java;
+        // A variable-arity marker is not part of a JVM method's
+        // signature. Its table type describes the element, so compare
+        // its array shape with the fixed parameter.
+        if member.parameters.iter().zip(&other.parameters).any(|(a, b)| {
+            if a.vararg == b.vararg {
+                return false;
+            }
+            let (vararg, fixed) = if a.vararg { (a, b) } else { (b, a) };
+            matches!(
+                (vararg.erasure.as_deref(), fixed.erasure.as_deref().and_then(|e| e.strip_suffix("[]"))),
+                (Some(element), Some(component)) if element != component
+            )
+        }) {
+            return SignatureMatch::Different;
+        }
         let pairs = member
             .receivers
             .iter()
@@ -151,7 +161,12 @@ impl<'db> Comparer<'db> {
                     .parameters
                     .iter()
                     .zip(&other.parameters)
-                    .map(|(a, b)| (a.ty, b.ty)),
+                    .map(|(a, b)| {
+                        (
+                            self.parameter_for_signature(a, b),
+                            self.parameter_for_signature(b, a),
+                        )
+                    }),
             );
         // `Column<S>` is no `Column<EntityID<S>>`: the type variables of the
         // class and of the member stand for one type each.
@@ -178,6 +193,37 @@ impl<'db> Comparer<'db> {
         result
     }
 
+    /// The full type of a vararg parameter when compared with a fixed one.
+    /// The declared element erasure distinguishes a Java primitive array
+    /// from a reference array of wrappers after Kotlin maps both elements
+    /// to the same classifier.
+    fn parameter_for_signature(
+        &self,
+        parameter: &TableParameter<'db>,
+        other: &TableParameter<'db>,
+    ) -> Option<Type<'db>> {
+        let element = parameter.ty?;
+        if !parameter.vararg || other.vararg {
+            return Some(element);
+        }
+        let db = self.db;
+        if let Some(primitive) = crate::kotlin_view::primitive_of(db, element)
+            && parameter.erasure.as_deref() != Some(format!("{primitive:?}").as_str())
+        {
+            let base = vlie_def::kotlin_builtin_type_id_in_view(db, self.view, "Array")?;
+            return Some(Type::new(
+                db,
+                TypeKind::Applied {
+                    base,
+                    args: Box::new([TypeArg::Covariant(element)]),
+                    outer: None,
+                },
+                Nullability::NotNull,
+            ));
+        }
+        Some(crate::kotlin_view::vararg_parameter(db, self.view, element))
+    }
+
     fn parameter_types(
         &self,
         checker: &mut SubtypeChecker<'db>,
@@ -191,6 +237,9 @@ impl<'db> Comparer<'db> {
         }
         let platform = |ty: Type<'db>| ty.nullability(db) == Nullability::Unknown;
         if java || platform(a) || platform(b) {
+            if self.definite_nullness_differs(a, b) {
+                return SignatureMatch::Different;
+            }
             let (a, b) = (
                 a.with_nullability_stripped(db),
                 b.with_nullability_stripped(db),
@@ -207,6 +256,34 @@ impl<'db> Comparer<'db> {
             SignatureMatch::Different
         } else {
             SignatureMatch::Unknown
+        }
+    }
+
+    /// JVM signature enhancement can require a definitely non-null variable,
+    /// also nested inside an argument of a Java function interface. Platform
+    /// nullability comparison preserves that distinction even for a projected
+    /// contravariant argument: an unconstrained `V` can still hold null.
+    fn definite_nullness_differs(&self, a: Type<'db>, b: Type<'db>) -> bool {
+        let db = self.db;
+        match (a.kind(db), b.kind(db)) {
+            (TypeKind::TypeParam { .. }, TypeKind::Intersection(parts))
+            | (TypeKind::Intersection(parts), TypeKind::TypeParam { .. }) => {
+                let ordinary = if matches!(a.kind(db), TypeKind::TypeParam { .. }) {
+                    a
+                } else {
+                    b
+                };
+                matches!(parts.as_ref(), [variable, any] if any.is_bare(db, vlie_salsa::WellKnownType::KotlinAny)
+                    && (self.distinct(ordinary, *variable)
+                        || crate::kotlin_view::holds_null(db, self.view, ordinary)))
+            }
+            (TypeKind::Applied { args: a, .. }, TypeKind::Applied { args: b, .. }) => {
+                a.len() == b.len() && a.iter().zip(b).any(|(a, b)| {
+                    matches!((a.inner(), b.inner()), (Some(a), Some(b)) if self.definite_nullness_differs(a, b))
+                })
+            }
+            (TypeKind::Array(a), TypeKind::Array(b)) => self.definite_nullness_differs(*a, *b),
+            _ => false,
         }
     }
 
@@ -302,10 +379,15 @@ impl<'db> Comparer<'db> {
     /// same JVM erasures, which tells a Java `Integer` from a Kotlin `Int`
     /// when neither overrides the other.
     pub(super) fn same_erasures(a: &TableMember<'db>, b: &TableMember<'db>) -> bool {
-        a.parameters
-            .iter()
-            .zip(&b.parameters)
-            .all(|(a, b)| a.erasure == b.erasure)
+        a.parameters.iter().zip(&b.parameters).all(|(a, b)| {
+            if a.vararg == b.vararg {
+                a.erasure == b.erasure
+            } else {
+                let (vararg, fixed) = if a.vararg { (a, b) } else { (b, a) };
+                fixed.erasure.as_deref().and_then(|e| e.strip_suffix("[]"))
+                    == vararg.erasure.as_deref()
+            }
+        })
     }
 
     /// Whether `member`'s return or property type is a subtype of the one

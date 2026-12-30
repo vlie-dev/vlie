@@ -329,6 +329,8 @@ impl ForEachOp {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FunctionSignature<'db> {
     pub receiver_type: Option<TypeRef>,
+    /// Typed context parameters, separate from positional parameters.
+    pub context_params: Box<[(PatId<'db>, TypeRef)]>,
     /// With the bounds of its `where` clause.
     pub type_params: Box<[vlie_def::TypeParam]>,
     /// The default value of each parameter that has one, in order. A call

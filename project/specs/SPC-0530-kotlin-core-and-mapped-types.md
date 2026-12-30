@@ -2,7 +2,7 @@
 id: SPC-0530
 artifact: spec
 status: live
-revised: 2026-12-29
+revised: 2026-12-30
 states:
   [
     REQ-2150,
@@ -332,6 +332,34 @@ call shape accounts for omitted default arguments in Kotlin extensions
 (SPC-0550). A getter among the Java members reads as a property,
 `error.localizedMessage`.
 
+Kotlin override and direct-supertype scopes also project eligible
+non-static public and protected methods declared by the mapped Java
+class. They keep their Java declaration identities and ancestor
+relations, so `Collection`'s `spliterator` overrides `Iterable`'s
+declaration. Following kotlinc's `JvmMappedScope`, the projection
+excludes dropped JVM signatures, signatures Kotlin already declares or
+renames, and signatures with incompatible collection mutability.
+Non-mutating additions enter the read-only scope and the mutable scope
+inherits them. Ordinary Kotlin calls continue to use their own member
+visibility policy, including the deprecated `sort` extension. Predefined
+JVM nullability enhancement retains the `V & Any` requirement in mapped
+`Map.computeIfPresent` and `Map.merge` override signatures, including
+occurrences in a `BiFunction` argument.
+
+A Kotlin source declaration that names `java.lang.Object`, including a
+value inferred from its constructor, retains that classifier when read
+from Kotlin. Such values expose its Java instance methods, including
+`wait` and `notifyAll`. A JVM signature that names `java.lang.Object`
+projects to `kotlin.Any` when read from Kotlin.
+
+A Java record's component accessor and a Java annotation's element
+method are read-only Kotlin properties with the accessor's own name. The
+ordinary field or extension lookup rules apply to the property. An
+accessible record accessor takes precedence over its private backing
+field. Source and class-file declarations use the same lookup.
+Annotation values are non-null, and a class-valued annotation element is
+read as `KClass` (including elements of class-valued arrays).
+
 A concrete Java implementation of a mapped property accessor remains a
 value-read candidate even when its override replaces the mapped
 ancestor's method in member lookup.
@@ -346,11 +374,14 @@ Kotlin declarations, including the mapped Kotlin supertypes found via
 `kotlin_side`. The override table identifies matching inherited member
 signatures with the type arguments the overriding owner supplies to each
 supertype. Enhancement expands aliases and reads a vararg element as an
-element of its non-null array. A plain Kotlin type variable keeps the
-nullability of its replacement, so `ArrayList<String>.add` rejects null
-while `ArrayList<String?>.add` accepts it. A Java subclass that
-specializes a supertype with an unannotated Java reference type retains
-that platform argument. Explicit Java non-null qualifiers use `T & Any`.
+element of its non-null array. A fixed-array Java override inherits the
+element qualifier through both flexible reference-array projections and
+applies a rigid outer nullability qualifier to both bounds. A plain
+Kotlin type variable keeps the nullability of its replacement, so
+`ArrayList<String>.add` rejects null while `ArrayList<String?>.add`
+accepts it. A Java subclass that specializes a supertype with an
+unannotated Java reference type retains that platform argument. Explicit
+Java non-null qualifiers use `T & Any`.
 
 Enhancement merges inherited qualifiers at each signature position
 before applying them. A non-null qualifier prevails over a nullable one
