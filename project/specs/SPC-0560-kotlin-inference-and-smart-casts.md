@@ -1198,17 +1198,20 @@ pub(crate) enum Narrowing<'db> {
 - Equality also gives each Kotlin operand the type of the other
   (`walk::equal_type_facts`) on the equal outcome of `===`, `==`, their
   negations and a `when` condition, whose subject is the left operand.
-  `===` always does. `==` does when the `equals` of the left operand
-  accepts no value of another class: its type, or a bound or component
-  of it, is `String`, an enum or a final class whose `equals` is that of
-  `Any`; a function of that name with other parameters or a receiver
-  replaces none. A data, value or `expect` class, a number, `Char`,
-  `Boolean`, an open class and a class that inherits another `equals`
-  don't count. For a compiler before 2.4.0 a left operand of a type
-  parameter's type always counts (SPC-0180). Two operands that are both
-  marked nullable, a right operand that is a literal and an unresolved
-  operand give no type, and a write to the left operand's place in the
-  right operand ends its fact (`REQ-2251`).
+  The redundancy check treats the operands' type parameters as rigid, so
+  distinct parameterizations of a generic type contribute their
+  respective types to the intersection. `===` always does. `==` does
+  when the `equals` of the left operand accepts no value of another
+  class: its type, or a bound or component of it, is `String`, an enum
+  or a final class whose `equals` is that of `Any`; a function of that
+  name with other parameters or a receiver replaces none. A data, value
+  or `expect` class, a number, `Char`, `Boolean`, an open class and a
+  class that inherits another `equals` don't count. For a compiler
+  before 2.4.0 a left operand of a type parameter's type always counts
+  (SPC-0180). Two operands that are both marked nullable, a right
+  operand that is a literal and an unresolved operand give no type, and
+  a write to the left operand's place in the right operand ends its fact
+  (`REQ-2251`).
 - `non_null_facts` transfers a proven non-null Kotlin expression result
   to the place it reads and through its safe calls and safe casts. Only
   a safe cast applied directly to a place, including a safe-call

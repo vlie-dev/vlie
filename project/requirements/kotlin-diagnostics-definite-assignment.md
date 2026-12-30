@@ -93,6 +93,7 @@ the cycle rule in REQ-6051 MUST be excluded from K21001.
   tests/diagnostics/kotlin/21-definite-assignment-and-finality/ValReassignment_overloaded_binary_class.kt,
   tests/diagnostics/kotlin/21-definite-assignment-and-finality/ValReassignment_parameter_reassigned.kt,
   tests/diagnostics/kotlin/21-definite-assignment-and-finality/ValReassignment_val_local_reassigned.kt,
+  tests/diagnostics/kotlin/17-smart-casts/IntersectionPropertyWrite.kt,
   tests/diagnostics/kotlin/29-unused-and-redundant-code-warnings/AssignedValueIsNeverRead_assignment_operator.kt,
   tests/diagnostics/kotlin/21-definite-assignment-and-finality/DslReceiverConformanceAssignment.kt,
   tests/diagnostics/kotlin/21-definite-assignment-and-finality/DslReceiverConformanceBinarySam.kt]
