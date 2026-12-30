@@ -234,6 +234,15 @@ jobs:
       - name: Install Gradle
         if: contains(matrix.tools, 'gradle')
         run: mise install gradle
+      # Populate one read-only store of what every Gradle start derives anew
+      # (unpacked native libraries and compiled init-script classes). Each test
+      # copies it into its own writable GRADLE_USER_HOME.
+      - name: Prepare the Gradle test store
+        if: contains(matrix.tools, 'gradle')
+        run: |
+          store="$RUNNER_TEMP/gradle-test-store"
+          xtask gradle-test-store "$store"
+          echo "VLIE_TEST_GRADLE_STORE=$store" >> "$GITHUB_ENV"
       # In the repository, rustup downloads the Rust `rust-toolchain.toml` pins
       # when a tool of it starts, and tests that start one at the same time
       # break each other's download.
@@ -304,20 +313,43 @@ jobs:
           path: ~/.cache/bazel-repo-cache
           key: bazel-sync-tests-v1-${{ hashFiles('crates/vlie-project/tests/bazel_sync.rs', 'crates/vlie-project/tests/bazel_kotlin_sync.rs', 'crates/vlie-project/tests/fixtures/bazel-android/**', 'crates/vlie-workspace/tests/bazel_bootstrap.rs', 'mise.toml') }}
           restore-keys: bazel-sync-tests-v1-
+      - name: Restore the Android Bazel disk cache
+        if: contains(matrix.tools, 'android')
+        id: bazel-android-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/bazel-android-disk-cache
+          key: bazel-android-disk-cache-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('crates/vlie-project/tests/fixtures/bazel-android/**', 'mise.toml') }}
       # Android's SDK and toolchain repositories are expensive to resolve on
       # a cold runner, and rules_android compiles its build tools from source.
       # Do both before the test deadline, in the workspace the integration test
       # will use for its actual aspect build and aquery. The libraries need the
-      # same tools as the application, without its packaging.
+      # same tools as the application, without its packaging. The disk cache
+      # keeps those compiled tool outputs between runs so an unchanged fixture
+      # compiles no Android rules on a cache hit.
       - name: Prepare the Android Bazel fixture dependencies
         if: contains(matrix.tools, 'android')
         run: |
           fixture="$RUNNER_TEMP/bazel-android-fixture"
+          disk_cache="$HOME/.cache/bazel-android-disk-cache"
+          mkdir -p "$disk_cache"
           cp -R crates/vlie-project/tests/fixtures/bazel-android "$fixture"
           cd "$fixture"
           bazel fetch --repository_cache="$VLIE_TEST_BAZEL_REPO_CACHE" //...
-          bazel build --repository_cache="$VLIE_TEST_BAZEL_REPO_CACHE" -- //... -//:app
-          echo "VLIE_TEST_BAZEL_ANDROID_WORKSPACE=$fixture" >> "$GITHUB_ENV"
+          bazel build \
+            --repository_cache="$VLIE_TEST_BAZEL_REPO_CACHE" \
+            --disk_cache="$disk_cache" \
+            -- //... -//:app
+          {
+            echo "VLIE_TEST_BAZEL_ANDROID_WORKSPACE=$fixture"
+            echo "VLIE_TEST_BAZEL_DISK_CACHE=$disk_cache"
+          } >> "$GITHUB_ENV"
+      - name: Save the Android Bazel disk cache
+        if: contains(matrix.tools, 'android') && github.ref == 'refs/heads/main' && steps.bazel-android-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/bazel-android-disk-cache
+          key: ${{ steps.bazel-android-cache.outputs.cache-primary-key }}
       # The `ci` profile runs every test, so one failure doesn't hide the rest
       # (AGENTS.md, the gate).
       - name: Test the crate

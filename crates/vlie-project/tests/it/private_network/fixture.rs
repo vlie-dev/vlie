@@ -190,11 +190,14 @@ impl Network {
         };
         self.gradle_homes.fetch_add(1, Ordering::Relaxed);
         let home = self.gradle_user_home();
+        vlie_test_support::seed_gradle_user_home(&home).expect("seed Gradle user home");
         fs::create_dir_all(&home).expect("fixture");
         fs::write(
             home.join("gradle.properties"),
             format!(
                 "org.gradle.daemon=false\n\
+                 org.gradle.workers.max=1\n\
+                 org.gradle.jvmargs=-Xmx512m -XX:TieredStopAtLevel=1\n\
                  systemProp.https.proxyHost=127.0.0.1\nsystemProp.https.proxyPort={}\n\
                  systemProp.https.proxyUser=proxy-user\nsystemProp.https.proxyPassword={proxy}\n\
                  repoUser=repo-user\nrepoPassword={repository}\n{trust}",

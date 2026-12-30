@@ -213,12 +213,7 @@ pub(super) fn invoke_gradle(
     // leave a daemon running after the temporary project is removed. Each
     // short-lived JVM runs one small build, so stop at the first JIT tier.
     #[cfg(test)]
-    cmd.env("GRADLE_USER_HOME", options.project_dir.join(".gradle-home"))
-        .args([
-            "--no-daemon",
-            "--max-workers=1",
-            "-Dorg.gradle.jvmargs=-Xmx512m -XX:TieredStopAtLevel=1",
-        ]);
+    configure_test_gradle_command(&mut cmd, &options.project_dir);
 
     if options.verbose {
         options.report_info(&format!(
@@ -232,6 +227,23 @@ pub(super) fn invoke_gradle(
         Some(kit) => kit.answering(options, run),
         None => run(),
     }
+}
+
+/// Isolate a test's Gradle process in its own writable `GRADLE_USER_HOME`
+/// seeded from `VLIE_TEST_GRADLE_STORE` (when set), without seeing the user's
+/// home or read-only dependency cache, and bounded to one worker and a 512 MiB
+/// first-tier JIT JVM.
+#[cfg(test)]
+pub(super) fn configure_test_gradle_command(cmd: &mut Command, project_dir: &Path) {
+    let home = project_dir.join(".gradle-home");
+    vlie_test_support::seed_gradle_user_home(&home).expect("seed test Gradle user home from store");
+    cmd.env("GRADLE_USER_HOME", home)
+        .env_remove("GRADLE_RO_DEP_CACHE")
+        .args([
+            "--no-daemon",
+            "--max-workers=1",
+            "-Dorg.gradle.jvmargs=-Xmx512m -XX:TieredStopAtLevel=1",
+        ]);
 }
 
 /// The arguments of `cmd` with the values of the build properties of
