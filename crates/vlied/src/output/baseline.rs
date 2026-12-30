@@ -82,7 +82,7 @@ mod tests {
 
         // Input in reverse order: report_order puts d_early before d_late, so
         // count=1 consumes d_early and leaves d_late + d_other.
-        let mut first_run = vec![d_other.clone(), d_late.clone(), d_early.clone()];
+        let mut first_run = vec![d_other, d_late.clone(), d_early.clone()];
         suppress_baseline(&mut first_run, &baseline).unwrap();
         assert_eq!(first_run.len(), 2);
         assert_eq!(first_run[0].path, PathBuf::from("src/A.java"));

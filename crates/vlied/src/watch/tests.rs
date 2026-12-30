@@ -171,11 +171,8 @@ fn watch_warns_of_a_missing_archive_and_stops_when_output_fails() {
     );
 }
 
-/// REQ-8661: classpath warnings discovered before `.vlie.toml` is parsed
-/// are delivered immediately, so a configuration error never drops them in
-/// `run_check_scoped`, `run_check_watch`, or `Session::open`.
-
-/// content updates into the Salsa database.
+/// Verify that watcher change events propagate content updates into the Salsa
+/// database.
 #[test]
 fn change_propagation_mock_watcher_to_salsa() {
     use vlie_vfs::{ChangeEvent, RawFileEvent};

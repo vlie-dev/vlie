@@ -349,11 +349,8 @@ fn waves_run_in_cost_order_and_report_in_caller_order() {
     }
 }
 
-/// ADR-0437: a common source set two targets compile is analyzed once per
-/// target, so a class only the `jvmMain` classpath has is unresolved for
-/// `jsMain` alone, and `vlie check` reports it once, labelled `jsMain`.
-
-/// are dropped. Join the writer after dropping them.
+/// Trigger a pending Salsa cancellation until all snapshots are dropped.
+/// Join the writer after dropping them.
 fn cancel_pending_write(db: &VlieDatabase) -> std::thread::JoinHandle<()> {
     use salsa::Database;
 

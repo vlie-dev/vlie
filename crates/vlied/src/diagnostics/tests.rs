@@ -560,8 +560,22 @@ fn stale_model_diagnostic_respects_anchors_and_min_severity() {
     std::fs::write(&pom, "<project/>").expect("write pom");
 
     assert!(stale_model_diagnostic(dir.path(), &[], None).is_none());
-    assert!(stale_model_diagnostic(dir.path(), &[pom.clone()], Some(Severity::Error)).is_none());
-    assert!(stale_model_diagnostic(dir.path(), &[pom.clone()], Some(Severity::Warning)).is_none());
+    assert!(
+        stale_model_diagnostic(
+            dir.path(),
+            std::slice::from_ref(&pom),
+            Some(Severity::Error)
+        )
+        .is_none()
+    );
+    assert!(
+        stale_model_diagnostic(
+            dir.path(),
+            std::slice::from_ref(&pom),
+            Some(Severity::Warning)
+        )
+        .is_none()
+    );
 
     let diag = stale_model_diagnostic(dir.path(), &[pom], Some(Severity::Information))
         .expect("stale model diagnostic");
