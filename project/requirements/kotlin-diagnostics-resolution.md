@@ -121,6 +121,8 @@ declaration, the semantic analysis MUST report K06003 EnumEntryAsType.
   tests/diagnostics/kotlin/17-smart-casts/UnresolvedReference_nested_safe_cast_proves_nothing.kt,
   tests/diagnostics/kotlin/17-smart-casts/BareGenericAliasCastsAreClean.kt,
   tests/diagnostics/kotlin/10-type-inference/NoInformationForTypeParameter_postponed-atom-object-argument-missing-member.kt,
+  tests/diagnostics/kotlin/10-type-inference/PclaRelatedBuilderVariablesAreClean.kt,
+  tests/diagnostics/kotlin/10-type-inference/PclaRelatedBuilderVariablesRejectWrongMember.kt,
   tests/diagnostics/kotlin/10-type-inference/StoredExtensionReferenceIsClean.kt,
   tests/diagnostics/kotlin/13-overriding-and-inheritance/MappedJvmSuperScope.kt,
   tests/diagnostics/kotlin/10-type-inference/CannotInferParameterType_postponed-atom-receiver-missing-member.kt,

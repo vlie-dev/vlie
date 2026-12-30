@@ -15,10 +15,9 @@ use vlie_resolve::FileImportMap;
 use vlie_salsa::{Db, FileId, TypeId};
 use vlie_types::{InferTy, InferVarId, Nullability, PrimitiveType, Type, TypeArg, TypeKind};
 
-use crate::infer::{Bound, BoundKind};
+use crate::infer::Bound;
 pub(crate) use crate::platform_reading::canonicalize_type_in_view;
 use crate::refinements::TypeRefinementMap;
-use crate::subtype_checker::SubtypeChecker;
 use crate::table::InferenceTable;
 use crate::walk::{ImplicitIt, substitute_solved_infer_vars};
 
@@ -2174,38 +2173,7 @@ impl<'db> InferenceContext<'db> {
         }
         let mut expr_types: Vec<Option<Type<'db>>> = vec![None; self.bwsm.body.exprs.len()];
 
-        // A deferred lambda's own body (`infer_lambda_deferred`, Phase 2 of
-        // the walk) can solve a return-position `Postponed` variable *after*
-        // the call whose return type embedded it was already recorded —
-        // Phase 1 finishes the whole function body, including that
-        // recording, before Phase 2 (which runs inside `walk_body`, before
-        // `fixup` is ever called) revisits any deferred lambda. A
-        // recorded equality decides an id, and the common supertype of its
-        // lower bounds does otherwise.
-        let solved_postponed: FxHashMap<InferVarId, Type<'db>> = self
-            .postponed_bindings
-            .iter()
-            .filter_map(|(&id, bounds)| {
-                let of = |kind| {
-                    let of_kind = bounds.iter().filter(move |known| known.bound.kind == kind);
-                    of_kind.map(|known| known.bound.ty)
-                };
-                if let Some(ty) = of(BoundKind::Equal).next() {
-                    return Some((id, ty));
-                }
-                let mut lower = of(BoundKind::Lower);
-                let Some(first) = lower.next() else {
-                    let upper: Vec<Type<'db>> = of(BoundKind::Upper).collect();
-                    return (!upper.is_empty()).then(|| {
-                        let glb = crate::infer::kotlin::resolve_upper_glb(db, self.view, &upper);
-                        (id, glb)
-                    });
-                };
-                let mut checker = SubtypeChecker::new(db, self.view);
-                let solved = lower.fold(first, |acc, ty| checker.common_supertype(acc, ty));
-                Some((id, solved))
-            })
-            .collect();
+        let solved_postponed = crate::walk::complete_body_variables(&self);
 
         // Resolve all InferTy → Type.
         // Pass None as expected: literals default to Int/Double; expected-type

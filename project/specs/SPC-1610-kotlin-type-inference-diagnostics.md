@@ -409,7 +409,10 @@ set, and anonymous object arguments when the ordinary constraint system
 can solve the call. Vlie applies the same constraint solver and reports
 `K10003` through `K10006` for actual inference failures (REQ-6057,
 REQ-6058, REQ-6059). Codes `K10007`, `K10008`, and `K10009` remain
-reserved for compatibility.
+reserved for compatibility. `BUILDER_INFERENCE_STUB_RECEIVER` denotes
+K2's explicit-receiver diagnostic, on the receiver expression that
+cannot be fixed for lookup. Passing or returning an open builder value
+is not an emission condition for `K10008`.
 
 ### Conditions
 

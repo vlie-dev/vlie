@@ -44,7 +44,7 @@ pub(super) struct Problem<'db> {
     pub return_target: Option<(Type<'db>, Type<'db>)>,
     /// Further bounds on particular variables: what a Kotlin builder lambda's
     /// body recorded against its receiver (PCLA), each in its direction.
-    pub recorded: Vec<(u16, Bound<'db>)>,
+    pub recorded: Vec<(InferVarId, Bound<'db>)>,
     /// Variables fixed by an explicit type argument (§15.12.2.1), which then
     /// only have to satisfy their declared bounds.
     pub exact: Vec<(u16, Type<'db>)>,
@@ -89,7 +89,7 @@ pub(crate) struct NestedCall<'db> {
     /// 18.5.2.2).
     pub exact: Vec<(u16, Type<'db>)>,
     /// Bounds gathered from attributed Kotlin builder lambdas.
-    pub recorded: Vec<(u16, Bound<'db>)>,
+    pub recorded: Vec<(InferVarId, Bound<'db>)>,
     /// The nested call's implicitly typed lambdas and inexact method
     /// references not attributed yet, each with its pair in `pairs`: their
     /// input variables are resolved in the enclosing invocation's context,
@@ -969,20 +969,7 @@ fn solve_with<'db>(
         );
     }
 
-    // PCLA: what a builder lambda's body did to its receiver bounds the
-    // variable in the direction it was recorded in: from below or equal by a
-    // call on the receiver, and from above by an expected type. A recorded
-    // type that is itself unresolved says nothing.
-    for &(i, bound) in &p.recorded {
-        let t = bound.ty;
-        if matches!(t.kind(db), TypeKind::Error) || super::call::type_contains_any_postponed(ctx, t)
-        {
-            continue;
-        }
-        if let Some(id) = ids.get(usize::from(i)) {
-            sess.push_bound(*id, bound);
-        }
-    }
+    add_recorded_bounds(ctx, &mut sess, &ids, &p.recorded);
     // JLS §18.5.2.1 / javac `Infer.instantiateMethod`: incorporate argument
     // and declared-bound constraints before deciding whether to incorporate
     // exact check-phase instantiations and the return target. If unchecked
@@ -1358,6 +1345,117 @@ fn solve_with<'db>(
         unchecked_conversion: sess.unchecked_conversion(),
         nested_unchecked,
     }
+}
+
+/// Import body constraints into a candidate's own variable namespace.
+/// A relation between two postponed variables of the same builder must
+/// become a relation between the corresponding solver variables.
+fn add_recorded_bounds<'db>(
+    ctx: &InferenceContext<'db>,
+    session: &mut InferenceSession<'db>,
+    ids: &[InferVarId],
+    recorded: &[(InferVarId, Bound<'db>)],
+) {
+    let db = ctx.db;
+    for &(external_id, bound) in recorded {
+        let owner = super::call::postponed_var_call(external_id);
+        let index = super::call::postponed_var_index(external_id);
+        let Some(&id) = ids.get(index) else {
+            continue;
+        };
+        let unmapped = std::cell::Cell::new(false);
+        let ty = super::call::replace_infer_vars(db, bound.ty, &|other, occurrence| {
+            if super::call::postponed_var_call(other) != owner
+                || !matches!(occurrence.kind(db), TypeKind::InferVar { flavour: InferVarFlavour::BuilderReceiver, .. })
+            {
+                unmapped.set(true);
+                return occurrence;
+            }
+            let Some(&local) = ids.get(super::call::postponed_var_index(other)) else {
+                unmapped.set(true);
+                return occurrence;
+            };
+            session.var_type(db, local).with_top_nullability(db, occurrence.nullability(db))
+        });
+        if matches!(ty.kind(db), TypeKind::Error) || unmapped.get() {
+            continue;
+        }
+        session.push_bound(id, Bound { ty, ..bound });
+    }
+}
+
+/// Resolves any postponed variables that survive body attribution. The
+/// completed invocation's own instantiation has priority: a deferred
+/// callback can still supply a constraint after that invocation was typed.
+pub(crate) fn complete_body_variables<'db>(
+    ctx: &InferenceContext<'db>,
+) -> rustc_hash::FxHashMap<InferVarId, Type<'db>> {
+    let db = ctx.db;
+    let mut solved = rustc_hash::FxHashMap::default();
+    let mut pending = rustc_hash::FxHashMap::<_, Vec<_>>::default();
+    for (&id, bounds) in &ctx.postponed_bindings {
+        let owner = super::call::postponed_var_call(id);
+        pending.entry(owner).or_default().extend(bounds.iter().map(|known| (id, known.bound)));
+    }
+    for &call in pending.keys() {
+        let Some((_, types)) = ctx.in_progress.method_type_args.get(&call) else {
+            continue;
+        };
+        for (index, &ty) in types.iter().enumerate() {
+            let Ok(index) = u8::try_from(index) else {
+                continue;
+            };
+            if !ty.has_solver_state(db) && !ty.has_error(db) {
+                let id = InferVarId::new(super::call::mint_postponed_var_id(call, u16::from(index)));
+                solved.insert(id, ty);
+            }
+        }
+    }
+    let java = super::flow::is_java(ctx);
+    let policy: &dyn InferencePolicy<'db> = if java { &JavaPolicy } else { &KotlinPolicy };
+    let mode = if java {
+        CompletionMode::Full
+    } else {
+        CompletionMode::Kotlin(KotlinCompletionMode::PclaPostponedCall)
+    };
+    for (owner, mut bounds) in pending {
+        bounds.sort_by_key(|(id, _)| id.0);
+        if bounds.iter().all(|(id, _)| solved.contains_key(id)) {
+            continue;
+        }
+        let count = bounds.iter().map(|(id, _)| super::call::postponed_var_index(*id) + 1).max().unwrap_or(0);
+        let mut session = InferenceSession::new(ctx.view);
+        session.nullable_occurrences = !java;
+        let ids: Vec<_> = (0..count).map(|_| session.new_var(InferVarFlavour::Invocation)).collect();
+        add_recorded_bounds(ctx, &mut session, &ids, &bounds);
+        for (index, &id) in ids.iter().enumerate() {
+            let external = InferVarId::new(super::call::mint_postponed_var_id(owner, index as u16));
+            if let Some(&ty) = solved.get(&external) {
+                session.push_bound(id, Bound::equal(ty, BoundSource::Explicit));
+            }
+        }
+        session.incorporate(db, policy);
+        let informed: Vec<_> = ids.iter().map(|&id| {
+            session.var(id).is_some_and(|var| !var.bounds.is_empty())
+        }).collect();
+        session.solve(db, policy, mode);
+        if session.unsettled || session.inconsistent {
+            continue;
+        }
+        for (index, id) in ids.into_iter().enumerate() {
+            if !informed[index] {
+                continue;
+            }
+            let external = InferVarId::new(super::call::mint_postponed_var_id(owner, index as u16));
+            if let Some(ty) = session.var(id).and_then(|var| var.instantiation) {
+                let ty = session.substitute(db, ty);
+                if !ty.has_solver_state(db) && !ty.has_error(db) {
+                    solved.entry(external).or_insert(ty);
+                }
+            }
+        }
+    }
+    solved
 }
 
 /// The variables a solve gave each nested invocation it joined, by the
@@ -1964,14 +2062,7 @@ fn join_call<'db>(
         }
     }
     let to_vars = |t: Type<'db>| super::call::substitute_type_params(ctx, call.owner, t, &var_tys);
-    for &(index, bound) in &call.recorded {
-        if let Some(id) = ids.get(usize::from(index))
-            && !bound.ty.has_error(db)
-            && !super::call::type_contains_any_postponed(ctx, bound.ty)
-        {
-            sess.push_bound(*id, Bound { source, ..bound });
-        }
-    }
+    add_recorded_bounds(ctx, sess, &ids, &call.recorded);
     let mut own_deferred: Vec<InferVarId> = Vec::new();
     for &(k, _) in &call.pending {
         if let Some((param, _)) = call.pairs.get(k) {

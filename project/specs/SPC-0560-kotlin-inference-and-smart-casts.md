@@ -280,8 +280,8 @@ return the property's type with receiver arguments substituted.
 - **Builder inference / PCLA (`walk/func.rs`, `walk/call.rs`)**:
 - Builder inference represents postponed builder receiver variables
   directly in the type system (`TypeKind::InferVar` with
-  `InferVarFlavour::BuilderReceiver`, `REQ-9311`) rather than
-  maintaining out-of-band builder bookkeeping alongside it, and a lambda
+  `InferVarFlavour::BuilderReceiver`, `REQ-9311`). The inference context
+  collects their body bounds using these variable identities. A lambda
   literal's `vlie_hir::Expr::Lambda` carries no receiver because the
   expected function type is known only during inference after HIR
   lowering.
@@ -338,8 +338,11 @@ return the property's type with receiver arguments substituted.
   `record_builder_bounds` records the same way what a plain parameter
   says about an argument that carries a variable. The bounds of both
   directions meet in one list: `resolve_generic_method` feeds them as
-  `Problem.recorded` into `KotlinPolicy` (`REQ-8466`), and solves once
-  more without the upper bounds when they contradict the others.
+  `Problem.recorded` into `KotlinPolicy` (`REQ-8466`). Relations between
+  postponed variables of that call are imported with both identities
+  intact, so an upper or lower bound on one can inform the other.
+  Completion solves once more without the upper bounds when they
+  contradict the others.
 - Both source and complete class-path builders (`buildList`, `buildMap`,
   `sequence`) run the same K2 builder inference and diagnostics
   (`K10003`–`K10005`); `resolve_generic_method` skips those diagnostics
@@ -349,7 +352,9 @@ return the property's type with receiver arguments substituted.
   `KotlinCallMode::PclaPostponedCall` only when their arguments or
   target carry an enclosing call's postponed variable
   (`type_contains_outer_postponed`).
-- `InferenceContext::fixup` runs `substitute_solved_infer_vars`
+- `InferenceContext::fixup` takes the completed invocation's
+  substitution and solves outstanding deferred callback bounds through
+  the inference engine. It runs `substitute_solved_infer_vars`
   unconditionally throughout compound types, including definitely
   non-null intersections, so any unsolved `BuilderReceiver` variable
   becomes `TypeKind::Error` and never escapes into `InferenceResult`
