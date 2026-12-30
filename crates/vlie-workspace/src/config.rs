@@ -141,16 +141,41 @@ fn canonical_folder(path: &Path) -> PathBuf {
     }
 }
 
-/// Whether `a` and `b` hold the same settings, read from the same folder. The
-/// path each was loaded by may name that folder differently: through a
-/// symbolic link, or on Windows with and without the verbatim prefix.
+/// `config` with the canonical path of its folder. The path it was loaded by
+/// may name that folder differently: through a symbolic link, or on Windows
+/// with and without the verbatim prefix.
+fn canonical_settings(config: &Config) -> Config {
+    Config {
+        folder: config.folder.as_deref().map(canonical_folder),
+        ..config.clone()
+    }
+}
+
+/// Whether `a` and `b` hold the same settings, read from the same folder by
+/// whatever paths.
 pub fn same_settings(a: &Config, b: &Config) -> bool {
-    let folder = |config: &Config| config.folder.as_deref().map(canonical_folder);
-    let b_as_a = Config {
-        folder: a.folder.clone(),
-        ..b.clone()
-    };
-    *a == b_as_a && (a.folder == b.folder || folder(a) == folder(b))
+    canonical_settings(a) == canonical_settings(b)
+}
+
+/// The settings a configuration gives one project. Two are equal when an
+/// analysis under one serves the other: the settings and the folder they were
+/// read from are the same, and so is what the path-scoped ones apply to. That
+/// depends on the path the project was named by where the configuration lies
+/// above a symbolic link.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ProjectSettings {
+    config: Config,
+    path_lints: PathLints,
+}
+
+impl ProjectSettings {
+    /// The settings `config` gives the project `project_dir` names.
+    pub fn new(config: &Config, project_dir: &Path) -> Self {
+        Self {
+            config: canonical_settings(config),
+            path_lints: path_lints(config, project_dir),
+        }
+    }
 }
 
 /// The path-scoped settings of `config`'s `[lint]` table, with the folder

@@ -37,23 +37,27 @@ pub(crate) fn run(
     workspace: QueryWorkspace,
     options: Options<'_>,
 ) -> i32 {
-    let root = resolve_dir(workspace.root);
-    if !root.is_dir() {
-        return report_failure(format_args!("{} is not a directory", root.display()));
+    let named = resolve_dir(workspace.root);
+    if !named.is_dir() {
+        return report_failure(format_args!("{} is not a directory", named.display()));
     }
-    let root = match root.canonicalize() {
-        Ok(root) => root,
+    // The search for a configuration goes upward from the path the caller
+    // names the root by, so that path keeps its links.
+    let (named, root) = match std::path::absolute(&named)
+        .and_then(|named| named.canonicalize().map(|root| (named, root)))
+    {
+        Ok(paths) => paths,
         Err(error) => return report_failure(error),
     };
     if let Err(error) = ensure_model_current(
-        &root,
+        &named,
         workspace.no_sync,
         SyncReporting::for_cli(options.quiet, options.format, options.stderr_terminal),
         None,
     ) {
         return report_sync_failure(&error);
     }
-    let session = match Session::open(&root, options.config, None, |warning| {
+    let session = match Session::open(&named, options.config, None, |warning| {
         report(format_args!("warning: {warning}"));
     }) {
         Ok(session) => session,
@@ -142,5 +146,36 @@ mod tests {
             },
         );
         assert_eq!(code, 2);
+    }
+
+    /// The configuration above a linked workspace applies to a
+    /// rename too, so a malformed one refuses it.
+    #[cfg(unix)]
+    #[test]
+    fn run_reads_the_configuration_above_a_linked_root() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("root");
+        let links = dir.path().join("links");
+        std::fs::create_dir(&root).unwrap();
+        std::fs::create_dir(&links).unwrap();
+        std::fs::write(root.join("A.java"), "class A {}\n").unwrap();
+        let link = links.join("link");
+        std::os::unix::fs::symlink(&root, &link).unwrap();
+        let rename = || {
+            let workspace = QueryWorkspace {
+                root: link.clone(),
+                no_sync: true,
+            };
+            let options = Options {
+                config: None,
+                quiet: true,
+                format: OutputFormat::Text,
+                stderr_terminal: false,
+            };
+            run("A.java::A", "B", false, false, workspace, options)
+        };
+        assert_eq!(rename(), 0);
+        std::fs::write(links.join(".vlie.toml"), "not toml").unwrap();
+        assert_eq!(rename(), 2);
     }
 }

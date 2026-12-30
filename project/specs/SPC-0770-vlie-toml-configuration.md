@@ -2,7 +2,7 @@
 id: SPC-0770
 artifact: spec
 status: live
-revised: 2026-12-29
+revised: 2026-12-30
 states:
   [
     REQ-1130,
@@ -121,7 +121,11 @@ Configuration loading follows a strict two-layer split (`REQ-3310`):
 
 1. **Salsa-free parsing (`crates/vlie-project/src/config.rs`)**:
    `find_config_file` walks upward from a starting directory to the
-   filesystem root and returns the nearest `.vlie.toml` (`REQ-3300`). If
+   filesystem root and returns the nearest `.vlie.toml` (`REQ-3300`).
+   `vlie check`, `vlie rename` and the navigation queries start at the
+   workspace as the caller names it, so a file above a symbolic link to
+   the workspace applies. `vlie mcp` and `vlie doctor` start at the
+   canonical path of the workspace. If
    no ancestor file exists, it selects the user `config.toml` if present
    (`REQ-8853`). Files are selected as a whole; their settings are never
    merged. `load_from` parses that file into a plain `Config` struct, or

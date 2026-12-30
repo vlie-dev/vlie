@@ -140,11 +140,14 @@ impl crate::WorkspaceSession {
         use crate::QueryError;
         use crate::workspace_session::editor::{Restarts, snapshot_result};
         if let Some(editor) = &self.editor {
+            // The search for a configuration goes upward from the path the
+            // caller names the root by.
+            let config_dir = root;
             let root = vlie_vfs::Vfs::canonical_path(root);
             let stop = self.cancellation.clone().unwrap_or_default();
             let settings = match config {
                 Some(path) => vlie_project::load(path)?,
-                None => vlie_project::load_from(&root)?,
+                None => vlie_project::load_from(config_dir)?,
             };
             let mut restarts = Restarts::default();
             let result = loop {
@@ -153,7 +156,7 @@ impl crate::WorkspaceSession {
                     let refresh = editor
                         .call(root.clone(), &stop, |state| state.prepare_command_refresh())?
                         .read();
-                    let request_root = root.clone();
+                    let request_root = config_dir.to_path_buf();
                     let config = settings.clone();
                     let mut snapshot = editor.call(root.clone(), &stop, move |state| {
                         state.apply_command_refresh(refresh)?;
@@ -198,7 +201,7 @@ impl crate::WorkspaceSession {
                     // editor continues to own the retained workspace.
                     let mut temporary = crate::WorkspaceSession::default();
                     temporary.set_cancellation(Some(stop));
-                    let mut answer = temporary.inspect_disk(&root, config, request, warning)?;
+                    let mut answer = temporary.inspect_disk(config_dir, config, request, warning)?;
                     answer.disk_sources = disk_sources;
                     return Ok(answer);
                 }

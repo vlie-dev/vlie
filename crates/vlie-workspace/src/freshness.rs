@@ -144,12 +144,14 @@ pub struct BootstrapSettings {
 #[derive(Clone, PartialEq, Eq)]
 struct ConfigInput {
     path: PathBuf,
-    settings: Option<vlie_project::Config>,
+    settings: Option<crate::ProjectSettings>,
 }
 
 impl BootstrapSettings {
-    /// Capture all bootstrap settings from disk.
+    /// Capture all bootstrap settings from disk for the folder `root` names,
+    /// which need not be its canonical path.
     pub fn read(root: &Path, config: Option<&Path>) -> Self {
+        let named = root;
         let config = config
             .map(Path::to_path_buf)
             .or_else(|| vlie_project::config::find_config_file(root));
@@ -174,7 +176,7 @@ impl BootstrapSettings {
                 let settings = vlie_project::load(&path).ok().map(|mut config| {
                     config.daemon_ignored = false;
                     config.starlark.unknown_keys.clear();
-                    config
+                    crate::ProjectSettings::new(&config, named)
                 });
                 ConfigInput {
                     path: Vfs::canonical_path(&path),
@@ -260,6 +262,61 @@ mod tests {
         assert!(!fingerprint.is_current(), "the configuration changed");
     }
 
+    /// REQ-6222: a command session stays warm between calls that name its
+    /// folder, or that folder's configuration, by different paths.
+    #[test]
+    fn bootstrap_settings_agree_across_the_paths_of_one_folder() {
+        let directory = tempfile::tempdir().unwrap();
+        let root = directory.path().join("root");
+        std::fs::create_dir(&root).unwrap();
+        let text = "[lint]\nexclude = [\"gen/**\"]\n";
+        std::fs::write(root.join(".vlie.toml"), text).unwrap();
+        #[cfg(unix)]
+        let named = {
+            let link = directory.path().join("link");
+            std::os::unix::fs::symlink(&root, &link).unwrap();
+            link
+        };
+        #[cfg(not(unix))]
+        let named = root.clone();
+        let canonical = root.canonicalize().unwrap();
+        assert_ne!(named, canonical);
+
+        let settings = BootstrapSettings::read(&canonical, None);
+        assert!(settings == BootstrapSettings::read(&named, None));
+        for folder in [&named, &canonical] {
+            let config = folder.join(".vlie.toml");
+            assert!(settings == BootstrapSettings::read(&canonical, Some(&config)));
+            assert!(settings == BootstrapSettings::read(&named, Some(&config)));
+        }
+
+        // The same text in another folder has globs of that folder.
+        let other = directory.path().join(".vlie.toml");
+        std::fs::write(&other, text).unwrap();
+        assert!(settings != BootstrapSettings::read(&canonical, Some(&other)));
+    }
+
+    /// REQ-6222: a configuration above two links to one folder can give each
+    /// of them path-scoped settings of its own.
+    #[cfg(unix)]
+    #[test]
+    fn bootstrap_settings_tell_links_apart_that_path_globs_do() {
+        let directory = tempfile::tempdir().unwrap();
+        let root = directory.path().join("root");
+        let links = directory.path().join("links");
+        std::fs::create_dir(&root).unwrap();
+        std::fs::create_dir(&links).unwrap();
+        let (first, second) = (links.join("first"), links.join("second"));
+        std::os::unix::fs::symlink(&root, &first).unwrap();
+        std::os::unix::fs::symlink(&root, &second).unwrap();
+        let agree = |text: &str| {
+            std::fs::write(links.join(".vlie.toml"), text).unwrap();
+            BootstrapSettings::read(&first, None) == BootstrapSettings::read(&second, None)
+        };
+        assert!(agree("[analysis]\njobs = 2\n"));
+        assert!(!agree("[lint]\nexclude = [\"first/gen/**\"]\n"));
+    }
+
     /// REQ-6222: a configuration above a symbolic link belongs to the folder
     /// opened through the link, and so does the folder the link leads to.
     #[cfg(unix)]
@@ -321,7 +378,10 @@ mod tests {
         assert_eq!(saved.extension_lock, Ok(ContentHash::of_bytes(lock_bytes)));
         assert_eq!(
             saved.config.as_ref().unwrap().settings,
-            Some(vlie_project::load(&config).unwrap())
+            Some(crate::ProjectSettings::new(
+                &vlie_project::load(&config).unwrap(),
+                root
+            ))
         );
         std::fs::write(&config, "[analysis]\njobs = 2\n[daemon]\nenabled = false\n").unwrap();
         assert!(saved == BootstrapSettings::read(root, Some(&config)));

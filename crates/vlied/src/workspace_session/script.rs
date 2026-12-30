@@ -289,7 +289,7 @@ pub fn run_script_with_editor(
         } = run_on(&settings, limits, call, &mut || {
             let snapshot = editor_snapshot(
                 editor,
-                &settings.project_root,
+                root,
                 &config,
                 (source, isolation),
                 call.cancelled,
@@ -489,31 +489,33 @@ impl EditorRead {
 }
 
 /// The editor's state once it reflects what is on disk, tried again while the
-/// editor changes it.
+/// editor changes it. `folder` is the root as the call names it, which
+/// `config` was loaded by.
 fn editor_snapshot(
     editor: &SessionEndpoint,
-    root: &Path,
+    folder: &Path,
     config: &Arc<vlie_project::Config>,
     (source, isolation): (TextSource, Isolation),
     cancelled: &AtomicBool,
 ) -> Result<CommandSnapshot, OpenError> {
+    let root = Vfs::canonical_path(folder);
     loop {
         let snapshot = vlie_script::cancellable(cancelled, |stop| {
             snapshot_result(Some(stop), |_| {
                 // Neither turn refreshes or copies a workspace the script
                 // can't read.
                 let refresh = editor
-                    .call(root.to_path_buf(), stop, |state| {
+                    .call(root.clone(), stop, |state| {
                         state.require_single_folder()?;
                         Ok::<_, SessionError>(state.prepare_command_refresh())
                     })??
                     .read();
                 // The turn runs on the editor's thread, so it owns its inputs.
-                let (turn_root, config) = (root.to_path_buf(), Arc::clone(config));
-                editor.call(root.to_path_buf(), stop, move |state| {
+                let (folder, config) = (folder.to_path_buf(), Arc::clone(config));
+                editor.call(root.clone(), stop, move |state| {
                     state.require_single_folder()?;
                     state.apply_command_refresh(refresh)?;
-                    let report = state.validate_command_config(&turn_root, &config)?;
+                    let report = state.validate_command_config(&folder, &config)?;
                     let mut snapshot = state.command_snapshot(source, None, isolation)?;
                     crate::record_extension_report(report, &mut snapshot.warnings, &mut |_| {});
                     Ok::<_, SessionError>(snapshot)

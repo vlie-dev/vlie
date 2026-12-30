@@ -636,7 +636,11 @@ editor buffers. The configurations are the same when their settings are
 equal and come from the same folder, whatever path names it: an editor
 may open the root through a symbolic link, and on Windows it names the
 root without the verbatim prefix of the canonical path. The same holds
-between `--config` and the configuration of the root (`REQ-6222`).
+between `--config` and the configuration of the root (`REQ-6222`). Where
+the configuration lies above two links to one root and its path globs
+tell them apart, an editor on one link doesn't serve a command on the
+other. A command searches for the configuration upward from the root as
+its caller names it, on a disk session too.
 `vlie check --fix` always analyzes and modifies saved
 disk files on a disk session, reports `text_source=disk` provenance for
 unsaved editor buffers under the workspace root, and restores any
@@ -696,7 +700,9 @@ reports the path and exits `2`, and a later call rediscovers the
 incomplete layout to pick up restored access. Changes to the project
 model, source-root location, captured compilation record, configuration
 path or applied workspace settings, trust, classpath content
-fingerprints, or extension lock invalidate the bootstrap. Ignored
+fingerprints, or extension lock invalidate the bootstrap. Calls that
+name the root or its configuration by different paths share the warm
+session when the settings apply to the same files (`SPC-0150`). Ignored
 workspace daemon table edits leave the bootstrap warm, and each check
 reports the current warning. Classpath fingerprints include directories
 of classes, archives (even replacements with equal size and modification

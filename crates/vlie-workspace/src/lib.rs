@@ -30,6 +30,8 @@
 //! | A lint listing names the setting that decides each code's state | configuration, project-model or command-line parsing | REQ-6227 | `lint_listing::tests::a_listing_names_the_deciding_setting` |
 //! | Parsed `[lint.rules]` parameters flow into `DiagnosticsConfig` and are readable through `vlie_salsa` | configuration, project-model or command-line parsing | REQ-1285 | `config::tests::diagnostics_config_copies_rule_params` |
 //! | Settings of one configuration file are the same by whatever path they were loaded, and those of two folders are not | configuration, project-model or command-line parsing | REQ-6222 | `config::tests::settings_are_the_same_by_folder_and_not_by_its_spelling` |
+//! | Bootstrap settings agree across the paths of one folder and of its configuration | configuration, project-model or command-line parsing | REQ-6222 | `freshness::tests::bootstrap_settings_agree_across_the_paths_of_one_folder` |
+//! | Bootstrap settings differ between two links to one folder that a configuration above them tells apart | configuration, project-model or command-line parsing | REQ-6222 | `freshness::tests::bootstrap_settings_tell_links_apart_that_path_globs_do` |
 //! | A bootstrap fingerprint stays current for a folder named by another path than the canonical one | configuration, project-model or command-line parsing | REQ-6222 | `freshness::tests::a_fingerprint_taken_through_another_path_of_the_root_is_current` |
 //! | A bootstrap fingerprint sees a configuration above its folder's link and a link that leads elsewhere | configuration, project-model or command-line parsing | REQ-6222 | `freshness::tests::a_fingerprint_follows_the_link_its_folder_was_named_by` |
 //! | A compilation reads source path classes through its own source path alone, in entry order | configuration, project-model or command-line parsing | REQ-9509 | `tests/source_paths.rs::a_compilation_reads_the_classes_of_its_own_source_path_in_entry_order` |
@@ -88,7 +90,8 @@ pub use changes::{
     ChangeSummary, PendingChanges, apply_disk_changes, apply_validated_changes, apply_watch_changes,
 };
 pub use config::{
-    apply_language_versions, apply_refactor_options, diagnostics_config, path_lints, same_settings,
+    ProjectSettings, apply_language_versions, apply_refactor_options, diagnostics_config,
+    path_lints, same_settings,
 };
 pub use delta::{
     DeltaMethod, DetailedWorktreeDelta, UnchangedFileStats, WorktreeDelta, worktree_delta,

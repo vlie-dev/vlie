@@ -376,7 +376,7 @@ duplicate import resolution or cyclic optional features.
   crates/vlied/src/daemon/path_stream.rs,
   crates/vlied/src/output/path_translation.rs,
   crates/vlied/src/workspace_session/script/tests.rs,
-  tests/it/daemon/mcp.rs,
+  crates/vlied/src/workspace_session/tests.rs, tests/it/daemon/mcp.rs,
   tests/it/daemon_e2e.rs]
 
 Vlie MUST ship a thin client executable (`vlie`) and a multiplexed
