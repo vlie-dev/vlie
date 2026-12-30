@@ -219,16 +219,13 @@ impl<'db> Pcla<'db> {
     /// All variables owned by calls committed inside this invocation. Source
     /// ranges distinguish nested calls from an enclosing or sibling builder.
     fn body_variables(&self, ctx: &InferenceContext<'db>, call: ExprId<'db>) -> Vec<InferVarId> {
-        let range = ctx.expr_range(call);
         self.session
             .vars()
             .iter()
             .filter_map(|var| {
                 let owner = super::call::postponed_var_call(var.id);
-                (owner != call
-                    && self.committed(owner)
-                    && range.contains_range(ctx.expr_range(owner)))
-                .then_some(var.id)
+                (owner != call && self.committed(owner) && ctx.encloses(call, owner))
+                    .then_some(var.id)
             })
             .collect()
     }

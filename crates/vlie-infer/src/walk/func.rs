@@ -6347,6 +6347,7 @@ fn generic_param_types<'db>(
                 let id = InferVarId::new(mint_postponed_var_id(expr_id, i));
                 ctx.pcla.bounds(id).map(move |bound| (id, bound))
             })
+            .chain(ctx.pcla.body_bounds(ctx, expr_id))
             .collect(),
         exact: exact.clone(),
         mode: crate::infer::CompletionMode::Kotlin(

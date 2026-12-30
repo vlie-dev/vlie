@@ -151,7 +151,7 @@ pub(crate) fn check_enhanced_dispatch_receiver<'db>(
     // 1. Receiver nullability mismatch (`K12014` or `K12016`).
     // Safe calls (`?.`) handle receiver nullability, so only skip nullability
     // checks for safe calls (mutability is still checked below).
-    if !ctx.safe_call_inner.contains(&access_expr)
+    if !ctx.safe_call_inner.contains_key(&access_expr)
         && actual.nullability(db) != Nullability::Nullable
         && enhanced.nullability(db) == Nullability::Nullable
         && !selected_target_accepts_nullable_receiver(ctx, access_expr, enhanced, target)

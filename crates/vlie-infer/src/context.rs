@@ -879,12 +879,13 @@ pub(crate) struct InferenceContext<'db> {
     /// Implicit Kotlin call-site label (`run`, `let`, `with`, ...) for each
     /// call-argument lambda literal that carries no explicit `label@`.
     pub(crate) implicit_lambda_labels: FxHashMap<ExprId<'db>, smol_str::SmolStr>,
-    /// The set of `Call`/`FieldAccess` expressions that are the inner `call`
-    /// of a `SafeCall` (`receiver?.member`). Inside a safe call the receiver is
-    /// non-null when the member runs, but the inner call node still holds the
-    /// original nullable receiver, so the unsafe-call check (K12004) must skip
-    /// these. Precomputed once from the body.
-    pub(crate) safe_call_inner: FxHashSet<ExprId<'db>>,
+    /// The `Call`/`FieldAccess` expressions that are the inner `call` of a
+    /// `SafeCall` (`receiver?.member`), each with that `SafeCall`. Inside a
+    /// safe call the receiver is non-null when the member runs, but the inner
+    /// call node still holds the original nullable receiver, so the
+    /// unsafe-call check (K12004) must skip these. Precomputed once from the
+    /// body.
+    pub(crate) safe_call_inner: FxHashMap<ExprId<'db>, ExprId<'db>>,
     /// The set of expressions that are the *receiver* of a `Call`
     /// (`recv.m()` → `recv`). Precomputed once from the body.
     ///
@@ -1315,8 +1316,8 @@ impl<'db> InferenceContext<'db> {
             .body
             .exprs
             .iter()
-            .filter_map(|(_, e)| match e {
-                vlie_hir::Expr::SafeCall { call, .. } => Some(*call),
+            .filter_map(|(id, e)| match e {
+                vlie_hir::Expr::SafeCall { call, .. } => Some((*call, id)),
                 _ => None,
             })
             .collect();
@@ -1746,7 +1747,7 @@ impl<'db> InferenceContext<'db> {
     ) -> InferTy<'db> {
         match self.receiver_ty(receiver) {
             InferTy::Resolved(ty)
-                if self.safe_call_inner.contains(&access)
+                if self.safe_call_inner.contains_key(&access)
                     && matches!(
                         ty.nullability(self.db),
                         Nullability::Nullable | Nullability::Unknown
@@ -1887,6 +1888,15 @@ impl<'db> InferenceContext<'db> {
     /// synthetic expression must use [`Self::expr_diagnostic_range`] instead.
     pub(crate) fn expr_range(&self, expr: ExprId<'db>) -> rowan::TextRange {
         self.bwsm.source_map.expr_range_in_body(expr)
+    }
+
+    /// Whether the source of `outer` holds the source of `inner`. The access
+    /// inside a safe call has no syntax of its own and stands where the safe
+    /// call around it does.
+    pub(crate) fn encloses(&self, outer: ExprId<'db>, inner: ExprId<'db>) -> bool {
+        let written =
+            |expr| self.expr_range(self.safe_call_inner.get(&expr).copied().unwrap_or(expr));
+        written(outer).contains_range(written(inner))
     }
 
     /// Where `expr` starts within its declaring body, the position a type

@@ -3245,7 +3245,7 @@ fn infer_call_at<'db>(
     // nullable-receiver extension first, falling back to unsafe member
     // recovery (with K12004/K12008) only when none applies.
     let unsafe_nullable_receiver = kotlin_caller
-        && !ctx.safe_call_inner.contains(&expr_id)
+        && !ctx.safe_call_inner.contains_key(&expr_id)
         && matches!(
             &receiver_ty,
             Some(InferTy::Resolved(t))
@@ -7846,7 +7846,7 @@ fn type_contains_outer_postponed<'db>(
             flavour: InferVarFlavour::BuilderReceiver,
         } => {
             let owner = postponed_var_call(*id);
-            owner != call && !ctx.expr_range(call).contains_range(ctx.expr_range(owner))
+            owner != call && !ctx.encloses(call, owner)
         }
         TypeKind::Applied { args, outer, .. } => {
             args.iter()

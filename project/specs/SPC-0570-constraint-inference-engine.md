@@ -123,7 +123,14 @@ large solver dependency into the hottest analysis path.
   derives the consequences again with the enclosing constraints. Integer
   literal types remain unapproximated in these bounds. At outer
   completion every committed descendant call contributes its variables
-  and bounds, including components independent of the builder.
+  and bounds, including components independent of the builder. The
+  partial solve that types a call's next lambda reads the same bounds.
+  Source ranges tell a descendant call from an enclosing one, and the
+  selector of a safe call has the range of that safe call.
+- An argument or lambda result without a proper target completes as
+  `AutoPartial` when none of its own arguments or recorded bounds names
+  a variable of another call. A target that is open only through the
+  enclosing call's variables leaves it to that call's joint solve.
 - At body publication, `complete_body_variables` reads instantiations of
   completed invocations and the informed body variables resolved by
   their candidates. Deferred no-information checks use these same

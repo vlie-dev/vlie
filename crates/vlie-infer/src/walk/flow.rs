@@ -2830,7 +2830,7 @@ pub(super) fn check_unsafe_call<'db>(
     // this guard a nullable iterable would be flagged once per synthetic call. Only
     // user-written accesses are flagged; the desugared iterator/component cases are
     // deferred to their own dedicated checks.
-    if ctx.safe_call_inner.contains(&access_expr)
+    if ctx.safe_call_inner.contains_key(&access_expr)
         || ctx.expr_range(access_expr).is_empty()
         || !known_unsafe_call_receiver(ctx, receiver, recv_ty)
     {
@@ -2854,7 +2854,7 @@ pub(super) fn report_unsafe_call<'db>(
     receiver: ExprId<'db>,
     recv_ty: &InferTy<'db>,
 ) {
-    if ctx.safe_call_inner.contains(&access_expr)
+    if ctx.safe_call_inner.contains_key(&access_expr)
         || ctx.expr_range(access_expr).is_empty()
         || !known_unsafe_call_receiver(ctx, receiver, recv_ty)
     {

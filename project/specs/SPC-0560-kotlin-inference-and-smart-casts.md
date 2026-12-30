@@ -1423,6 +1423,9 @@ pub(crate) enum Narrowing<'db> {
   join with their entry. Assertions and throw contracts in these regions
   cannot establish a fact on a skipped path, while a possible write
   still invalidates earlier facts.
+- The type expected of a safe call or chain applies to its last selector
+  alone. The receiver and the selectors before it have no expected type,
+  as the receiver of an ordinary member call has none.
 - The selector of a safe call `x?.f(a)`, its arguments and its lambdas
   see the place `x` names as non-null (`drive::sched_safe_chain`,
   `drive::assume_expr_non_null`), so `x?.let { x.length }` is clean, and
