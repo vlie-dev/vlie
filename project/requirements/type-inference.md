@@ -17,6 +17,7 @@ revised: 2026-12-30
   tests/diagnostics/kotlin/06-resolution/AdditionalTypedReceiverInferredAnonymousReturn.kt,
   tests/diagnostics/kotlin/06-resolution/AdditionalTypedReceiverAnonymousExposureInvalid.kt,
   tests/diagnostics/kotlin/06-resolution/AdditionalTypedReceiverAnonymousExposure.kt,
+  tests/diagnostics/kotlin/17-smart-casts/IntersectionPropertyWrite.kt,
   crates/vlie-testsuite/tests/layers.rs]
 
 Type inference MUST assign a `Type` to every expression in a function
@@ -207,6 +208,7 @@ MUST supply type arguments for sibling subtypes when it determines them.
   tests/diagnostics/kotlin/17-smart-casts/EqualityWithNothingAfterAssignment.kt,
   tests/diagnostics/kotlin/17-smart-casts/EqualityWithNothingIsNullComparison.kt,
   tests/diagnostics/kotlin/17-smart-casts/EqualityWithTemplateBeforeLanguageVersion25.kt,
+  tests/diagnostics/kotlin/17-smart-casts/ExplicitTypeArgumentsAfterIdentityComparison.kt,
   tests/diagnostics/kotlin/17-smart-casts/InapplicableCandidate_capture_without_smart_cast.kt,
   tests/diagnostics/kotlin/17-smart-casts/InapplicableCandidate_object_initializer_write.kt,
   tests/diagnostics/kotlin/17-smart-casts/InapplicableCandidate_stable_capture_in_object_member.kt,

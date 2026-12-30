@@ -1640,16 +1640,28 @@ fn is_kotlin_property<'db>(
     owner: TypeId<'db>,
     member_index: u32,
 ) -> bool {
+    kotlin_property_mutability(ctx, owner, member_index).is_some()
+}
+
+/// Whether a Kotlin property is a `var`, if the member is a property.
+fn kotlin_property_mutability<'db>(
+    ctx: &InferenceContext<'db>,
+    owner: TypeId<'db>,
+    member_index: u32,
+) -> Option<bool> {
     use vlie_def::{MemberDeclKind, MemberItem};
     if let Some(members) = vlie_hir::local_or_anon_members(ctx.db, owner) {
-        return matches!(
-            members.get(member_index as usize),
-            Some(MemberItem::Property(_))
-        );
+        return match members.get(member_index as usize) {
+            Some(MemberItem::Property(property)) => Some(property.is_var),
+            _ => None,
+        };
     }
     ctx.type_decl(owner)
         .member(ctx.db, member_index)
-        .is_some_and(|m| matches!(m.kind, MemberDeclKind::Property { .. }))
+        .and_then(|member| match member.kind {
+            MemberDeclKind::Property { is_var, .. } => Some(is_var),
+            _ => None,
+        })
 }
 
 /// Whether every field or property `name` that a receiver of type `receiver`
@@ -4939,8 +4951,8 @@ pub(super) fn select_field_for_use<'db>(
 
 /// Select a field or property across all member classes of `receiver_t` (a
 /// single class, a multi-bound type parameter, or a Kotlin intersection):
-/// returns the accessible match with the most specific read type across
-/// the bounds, falling back to an inaccessible match only when necessary.
+/// prefers accessible mutable properties, then the most specific read type
+/// across the bounds, falling back to an inaccessible match when necessary.
 pub(super) fn select_field_on_receiver<'db>(
     ctx: &InferenceContext<'db>,
     receiver_t: Type<'db>,
@@ -4979,9 +4991,17 @@ pub(super) fn select_field_on_receiver_for_use<'db>(
         if super::flow::is_java(ctx) {
             return Some(field);
         }
-        // A property shared by unrelated bounds has the more specific
-        // covariant read type, as if their signatures were intersected.
+        // A var supplies both accessors even when a competing val has a
+        // more specific read type. Otherwise prefer the covariant read type.
         if selected.as_ref().is_none_or(|prior| {
+            let mutable = |field: &SelectedField<'db>| {
+                kotlin_property_mutability(ctx, field.owner, field.member_index)
+            };
+            if let (Some(a), Some(b)) = (mutable(&field), mutable(prior))
+                && a != b
+            {
+                return a;
+            }
             let mut checker = crate::SubtypeChecker::new(ctx.db, ctx.view);
             field.ty != prior.ty
                 && checker.is_subtype(field.ty, prior.ty)

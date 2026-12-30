@@ -896,9 +896,11 @@ source function of another file is no candidate.
   inaccessible Java field (source or bytecode) never hides an accessible
   inherited Kotlin property of the same name, while a declared Java
   instance field still hides an inherited Java field of its name. For
-  accessible properties on Kotlin intersection bounds with compatible
-  read types, the more specific read type is selected. When no
-  accessible member property exists across any site, an inaccessible
+  accessible properties on Kotlin intersection bounds, a `var` takes
+  precedence over a `val`, supplying both accessors and the mutable
+  property's type. Between properties of the same mutability with
+  compatible read types, the more specific read type is selected. When
+  no accessible member property exists across any site, an inaccessible
   field or property yields to the property of a getter the code can
   access, then to an extension property. When neither exists, the access
   resolves to the inaccessible member, and one declared in source is
