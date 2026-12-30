@@ -286,3 +286,90 @@ fn android_unit_test_packaging_prerequisite_does_not_compile_broken_main_sources
     );
     assert!(warnings.is_empty(), "{warnings:?}");
 }
+
+/// Sibling of Android `vlieGenerate` prerequisite filtering: `vliePrepareClasspath`
+/// must not schedule a Kotlin library producer that transitively depends on a
+/// compile task, or broken main sources fail the model run.
+#[test]
+fn prepare_classpath_skips_kotlin_library_producer_that_compiles_sources() {
+    if lacks("gradle on PATH", which::which("gradle").is_ok()) {
+        return;
+    }
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().canonicalize().unwrap();
+    std::fs::create_dir_all(root.join("sdk/platforms/android-36")).unwrap();
+    std::fs::write(root.join("sdk/platforms/android-36/android.jar"), "").unwrap();
+    std::fs::create_dir_all(root.join("src/main/java/example")).unwrap();
+    std::fs::write(
+        root.join("src/main/java/example/App.java"),
+        "package example;\npublic class App { int broken = \"wrong\"; }\n",
+    )
+    .unwrap();
+    std::fs::create_dir_all(root.join("src/test/kotlin/example")).unwrap();
+    std::fs::write(
+        root.join("src/test/kotlin/example/AppTest.kt"),
+        "package example\nclass AppTest\n",
+    )
+    .unwrap();
+    std::fs::write(
+        root.join("settings.gradle"),
+        "rootProject.name = 'android-prepare-classpath'\n",
+    )
+    .unwrap();
+    std::fs::write(
+        root.join("build.gradle"),
+        r#"
+        def javaMain = new Expando(name: 'main', java: new Expando(srcDirs: [file('src/main/java')]))
+        extensions.add('android', new Expando(
+            sourceSets: [javaMain],
+            compileSdk: 36,
+            sdkDirectory: file('sdk'),
+            bootClasspath: [],
+        ))
+        def compileMain = tasks.register('compileDebugJavaWithJavac', JavaCompile) {
+            source = fileTree('src/main/java')
+            classpath = files()
+            destinationDirectory = layout.buildDirectory.dir('intermediates/javac/debug/classes')
+        }
+        def bundleMain = tasks.register('bundleLibCompileToJarDebug') {
+            dependsOn compileMain
+            def out = layout.buildDirectory.file('intermediates/compile_library_classes_jar/debug/classes.jar')
+            outputs.file(out)
+            doLast {
+                out.get().asFile.parentFile.mkdirs()
+                out.get().asFile.text = ''
+            }
+        }
+        def prepLib = tasks.register('prepareExternalLib') {
+            def out = layout.buildDirectory.file('prepared/ext.jar')
+            outputs.file(out)
+            doLast {
+                out.get().asFile.parentFile.mkdirs()
+                out.get().asFile.text = ''
+            }
+        }
+        def testKotlin = tasks.register('compileTestKotlin') {
+            ext.libraries = files(bundleMain, prepLib)
+        }
+        def testSet = new Expando(name: 'test', dependsOn: [], kotlin: new Expando(srcDirs: [file('src/test/kotlin')]))
+        extensions.add('kotlin', new Expando(
+            sourceSets: [testSet],
+            targets: [new Expando(platformType: 'androidJvm', compilations: [
+                new Expando(defaultSourceSet: testSet, compileTaskProvider: testKotlin, allKotlinSourceSets: [testSet])
+            ])],
+        ))
+        "#,
+    )
+    .unwrap();
+    let (config, warnings) = sync_with_warnings(&root);
+    assert!(
+        root.join("build/prepared/ext.jar").is_file(),
+        "non-compiling library producer must still run during vliePrepareClasspath"
+    );
+    assert!(
+        config.is_complete(),
+        "vliePrepareClasspath must not compile broken main sources: {:?} (warnings: {warnings:?})",
+        config.failed_builds
+    );
+    assert!(warnings.is_empty(), "{warnings:?}");
+}
