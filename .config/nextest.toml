@@ -14,19 +14,40 @@ slow-timeout = { period = "60s", terminate-after = 5 }
 default-filter = "not binary(diagnostics) and not binary(layers)"
 
 # Bound concurrent JVM tool runs so queued tests wait outside their timeout.
+# Four matches the 4-core CI runners: each Gradle test caps itself to one
+# worker and a 512 MiB heap, so four run concurrently without starving the
+# runner, whereas two left half the machine idle behind ~24 minutes of Gradle
+# tests. If a test times out at four, fix what it contends for instead of
+# lowering this limit.
 [test-groups]
-real-jvm = { max-threads = 2 }
-
-[[profile.default.overrides]]
-filter = "(package(vlie-project) and test(/^sync::gradle::/)) or (package(vlie-oracle) and binary(kotlin_testdata))"
-test-group = "real-jvm"
+real-jvm = { max-threads = 4 }
 
 # Bazel's build and action-query processes use the runner's CPUs and memory
-# internally. Reserve the test slots for the real builds so they do not
-# compete with each other or the Gradle JVMs during their deadlines.
+# internally. Reserve the test slots for the real builds and start them first
+# so they run immediately without waiting to drain parallel slots.
 [[profile.default.overrides]]
-filter = "(binary(bazel_sync) and test(/^real_.*bazel_sync/)) or (binary(bazel_bootstrap) and test(syncs_and_bootstraps_real_bazel_workspace))"
+filter = "(binary(bazel_sync) and test(/^real_.*bazel_sync/)) or (binary(bazel_kotlin_sync) and test(kotlin_jvm_sync_imports_pure_and_mixed_targets)) or (binary(bazel_bootstrap) and test(syncs_and_bootstraps_real_bazel_workspace))"
 threads-required = "num-test-threads"
+priority = 90
+
+# Start the multi-sync private-network Gradle test right after Bazel so its
+# ~68 s runtime never forms a tail at the end of the run, and keep it inside
+# the `real-jvm` concurrency bound.
+[[profile.default.overrides]]
+filter = "package(vlie-project) and binary(it) and test(private_network::gradle_reports_why_a_private_repository_download_failed)"
+test-group = "real-jvm"
+priority = 80
+
+[[profile.default.overrides]]
+filter = "package(vlie-project) and binary(it) and test(/^private_network::/)"
+priority = 80
+
+# Start the real Gradle and Kotlin test-data JVM tests ahead of the fast
+# millisecond unit tests so all four `real-jvm` slots stay busy from the start.
+[[profile.default.overrides]]
+filter = "(package(vlie-project) and (test(/^sync::gradle::/) or test(sync::jdk_sync_tests::a_gradle_sync_behind_shims_captures_a_processors_warning))) or (package(vlie-oracle) and binary(kotlin_testdata))"
+test-group = "real-jvm"
+priority = 50
 
 # CI's Test job runs this profile. It inherits the limits above and runs every
 # test past a failure so one failure never hides the rest.

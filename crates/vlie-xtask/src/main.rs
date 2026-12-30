@@ -26,6 +26,7 @@ mod codegen;
 mod contribution;
 mod editor_protocol;
 mod editor_test;
+mod gradle_store;
 mod guide;
 mod license_headers;
 mod maven_repository;
@@ -71,6 +72,8 @@ enum Command {
     CheckPython(check_python::CheckPythonArgs),
     /// Check the Zed extension against the grammar pins and the server version.
     CheckZed(check_zed::CheckZedArgs),
+    /// Prepare a read-only Gradle store of derived caches for `vlie-project` tests.
+    GradleTestStore(gradle_store::GradleTestStoreArgs),
     /// Run the verified shell blocks of the user guide on a Maven and a Gradle
     /// project.
     GuideTest(guide::GuideTestArgs),
@@ -154,6 +157,10 @@ fn main() -> Result<ExitCode> {
         Command::EditorTest(args) => editor_test::run(args),
         Command::CheckPython(args) => check_python::run(&args),
         Command::CheckZed(args) => check_zed::run(args),
+        Command::GradleTestStore(args) => {
+            gradle_store::run(&workspace::workspace_root()?, &args)?;
+            Ok(ExitCode::SUCCESS)
+        }
         Command::GuideTest(args) => {
             guide::run(args)?;
             Ok(ExitCode::SUCCESS)
