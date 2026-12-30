@@ -883,7 +883,7 @@ hikaricp and jackson-databind loaded with theirs.
 Every pass meets its budget at every percentile for the five projects in
 the table; their slowest body takes 297 µs in liveness (pmd), against
 500 µs. The table contains no measurements for `hamkrest`, `ktlint`, or
-`strikt`.
+`retrofit`.
 
 The median is a fraction of a microsecond, near the timer's resolution,
 so the spread of the run-to-run minimum is large for the low percentiles

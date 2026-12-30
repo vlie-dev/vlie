@@ -4604,6 +4604,7 @@ dependencies = [
  "vlie-salsa",
  "vlie-service",
  "vlie-stubs",
+ "vlie-vfs",
  "vlie-workspace",
  "vlied",
  "walkdir",

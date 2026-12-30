@@ -2,7 +2,7 @@
 id: SPC-0830
 artifact: spec
 status: live
-revised: 2026-12-29
+revised: 2026-12-30
 states:
   [
     REQ-2043,
@@ -66,10 +66,10 @@ states:
 
 ## Status
 
-| Field                   | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
-| ----------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Implementation state    | **Partially implemented**                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
-| Owning crates / modules | `crates/vlie-common/src/{counters,phase_spans,stage_spans,alloc_stats,depth}.rs`, `crates/vlie-analysis/src/{counters,driver}.rs`, `crates/vlie-salsa/src/lib.rs`, `crates/vlied/src/{main,lib,bench,logging}.rs`, `tools/pgo.sh`, `crates/vlie-bench/src/bench/`, `crates/vlie-xtask/src/{main,check_jobs}.rs`, `crates/vlie-xtask/src/release/pgo_train.rs`, `crates/vlie-xtask/src/release/pgo_train/`, `crates/vlie-corpus/src/rusage.rs`, `crates/vlie-testsuite/tests/{counts,disabled_checks,body_scaling}.rs`, `crates/vlie-parser/src/positioning.rs`, `crates/vlie-cfg/src/{bitset,counters}.rs`, `crates/vlie-hir/src/scope_index.rs`, `crates/vlie-lsp/src/logging.rs`, `Cargo.toml`, `crates/vlie-xtask/src/release/first_use.rs`, `crates/vlie-xtask/src/release/server.rs`, `.github/workflows/{ci,release,first-use,release-verify}.yml` |
+| Field                   | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Implementation state    | **Partially implemented**                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| Owning crates / modules | `crates/vlie-common/src/{counters,phase_spans,stage_spans,alloc_stats,depth}.rs`, `crates/vlie-analysis/src/{counters,driver}.rs`, `crates/vlie-salsa/src/lib.rs`, `crates/vlied/src/{main,lib,bench,logging}.rs`, `tools/pgo.sh`, `crates/vlie-bench/src/bench/`, `crates/vlie-xtask/src/{main,check_jobs}.rs`, `crates/vlie-xtask/src/release/pgo_train.rs`, `crates/vlie-xtask/src/release/pgo_train/`, `crates/vlie-corpus/src/rusage.rs`, `crates/vlie-testsuite/tests/{counts,disabled_checks,body_scaling}.rs`, `crates/vlie-parser/src/positioning.rs`, `crates/vlie-cfg/src/{bitset,counters}.rs`, `crates/vlie-hir/src/scope_index.rs`, `crates/vlie-lsp/src/logging.rs`, `Cargo.toml`, `crates/vlie-xtask/src/release/first_use.rs`, `crates/vlie-xtask/src/release/server.rs`, `.github/workflows/{ci,release,first-use,release-verify,lsp-budgets,kotlin-probes,nightly}.yml` |
 
 ## Scope
 
@@ -79,10 +79,12 @@ harnesses, build profiles, and measurement reporting rules. CI checks
 deterministic work counts and the two memory budgets on a fixed
 reference workspace. Nightly CI gates LSP request latency, formatting a
 corpus file of up to 1,000 lines, the 5,000-edit soak, first-use
-diagnostic latency, and in-process keystroke reparse latency. Release
-acceptance also gates first-use diagnostic latency. Other benchmarks
-measure wall-clock latency and resident memory locally. No benchmark
-runs on a pull request or in the merge queue.
+diagnostic latency, and in-process keystroke reparse latency, and runs
+`bench check` and `bench edit` on the Kotlin and mixed probe projects,
+retaining their JSON records. Release acceptance also gates first-use
+diagnostic latency. Other benchmarks measure wall-clock latency and
+resident memory locally. No benchmark runs on a pull request or in the
+merge queue.
 
 Cross-server Java LSP benchmarking (`cargo xtask bench servers`) is
 delegated to `SPC-0831`. LSP request latency budgets and protocol-level
@@ -751,7 +753,14 @@ from the shared corpus catalog in `vlie_corpus::projects` (SPC-0820):
 | `pmd`              | Mixed: heavy tail / parallel scaling stress              |
 | `hamkrest`         | Kotlin: small generic matcher and higher-order functions |
 | `ktlint`           | Kotlin: large, lambda-heavy rule traversal               |
-| `strikt`           | Mixed: generic assertion DSL and Java interop            |
+| `retrofit`         | Mixed: generic HTTP client, lambdas, and Java interop    |
+
+The three Kotlin-bearing probes span project size, generic density, and
+lambda density: `hamkrest` is a small pure-Kotlin library with dense
+generic matchers and higher-order combinators, `ktlint` is a large
+pure-Kotlin codebase with rule implementations and lambda-heavy AST
+traversal, and `retrofit` is a mixed Java/Kotlin HTTP client exercising
+generic call adapters, lambdas, and cross-language interop.
 
 ```mermaid
 flowchart LR
@@ -816,16 +825,18 @@ flowchart LR
   `target/bench/<revision>-daemon.json`, and reports failure if any warm
   minimum is no faster than its cold comparison (`REQ-0774`).
 - **`bench edit`:** Measures editor open and edit paths (`REQ-3913`).
-  Walks outward from the median-size `.java` or `.kt` file until it
-  finds a method or function block body to edit. Runs
-  `vlie check --file` in fresh processes (`--runs`, default `3`;
-  `--cold` clears stub cache per run) for `open:total`, `open:fixed`,
-  and `open:analysis`. Then loads the project once in-process via
-  `vlied::Session`, warms all diagnostics, and measures a one-line body
-  edit (`body:file`, `body:project`) and a method or function rename
-  (`signature:file`, `signature:project`) plus per-phase rerun counters
-  split between the single-file and whole-project refreshes
-  (`<edit>:file:rerun:<phase>:<counter>` and
+  Discovers workspace source files via
+  `vlie_workspace::discover_workspace` (without loading the classpath or
+  starting archive prefetch) and walks outward from the median-size
+  `.java` or `.kt` file until it finds a method or function block body
+  to edit. Runs `vlie check --file` in fresh processes (`--runs`,
+  default `3`; `--cold` clears stub cache per run) for `open:total`,
+  `open:fixed`, and `open:analysis`. Then loads the project once
+  in-process via `vlied::Session`, warms all diagnostics, and measures a
+  one-line body edit (`body:file`, `body:project`) and a method or
+  function rename (`signature:file`, `signature:project`) plus per-phase
+  rerun counters split between the single-file and whole-project
+  refreshes (`<edit>:file:rerun:<phase>:<counter>` and
   `<edit>:project:rerun:<phase>:<counter>`). The report compares
   `body:file` with the 50 ms budget (`REQ-7112`); `--all-diagnostics`
   enables every configurable diagnostic, in generated files too, before
@@ -1140,6 +1151,19 @@ public answer in the fixed mixed workspace at five seconds or more
 runner class, and load averages. With `--profile-search`, the server
 also logs the per-request candidate, archive, resolution and
 result-delivery phase times and counts.
+
+### Nightly Kotlin probe benchmarks
+
+`.github/workflows/kotlin-probes.yml` runs nightly (called from
+`.github/workflows/nightly.yml`) and on manual dispatch, never on a pull
+request or in the merge queue. A build job compiles `vlie`, `vlied`,
+`vlie-bench`, and `vlie-corpus` once in the `release` profile on
+`ubuntu-24.04`. A matrix job over `hamkrest` (Kotlin), `ktlint`
+(Kotlin), and `retrofit` (mixed) prepares each pinned corpus project and
+runs `vlie-bench bench check --project <name> --runs 3` and
+`vlie-bench bench edit --project <name> --runs 3`, uploading the
+resulting `target/bench/` JSON records (each naming the project's
+language) as workflow artifacts.
 
 ### Build profiles and release builds
 

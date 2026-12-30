@@ -111,34 +111,28 @@ pub(crate) fn run(args: EditArgs) -> Result<()> {
     let mut projects = Vec::new();
     let mut edited_files = Vec::new();
     for project in &selected {
-        let Some(file) = representative_file(&project.dir) else {
+        let Some((edited_file, record)) = measure_project(
+            project,
+            |file| {
+                eprintln!(
+                    "editing {} ({} runs, {})...",
+                    project.name,
+                    args.runs,
+                    file.strip_prefix(&project.dir).unwrap_or(file).display()
+                );
+                open_figures(&binary, project, file, &args)
+            },
+            |file| edit_figures(project, file, &args),
+        )?
+        else {
             eprintln!(
                 "skipping {} — no Java or Kotlin source with a block body",
                 project.name
             );
             continue;
         };
-        eprintln!(
-            "editing {} ({} runs, {})...",
-            project.name,
-            args.runs,
-            file.strip_prefix(&project.dir).unwrap_or(&file).display()
-        );
-        let mut figures = open_figures(&binary, project, &file, &args)?;
-        figures.extend(edit_figures(project, &file, &args)?);
-        edited_files.push((
-            project.name.clone(),
-            file.strip_prefix(&project.dir)
-                .unwrap_or(&file)
-                .display()
-                .to_string(),
-        ));
-        projects.push(ProjectRecord {
-            language: project.language,
-            invalid_reason: None,
-            name: project.name.clone(),
-            figures,
-        });
+        edited_files.push((project.name.clone(), edited_file));
+        projects.push(record);
     }
     if projects.is_empty() {
         bail!("no project had a file to edit");
@@ -207,22 +201,48 @@ fn over_budget(record: &Record, edited: &[(String, String)]) -> Vec<String> {
         .collect()
 }
 
-/// The Java or Kotlin file of median size with a block body to edit, ties broken by
-/// path, so two runs edit the same file. Median rather than first, because
-/// sort order tends to select a tiny `package-info.java` that understates the
-/// work an edit causes.
+/// Select one project's representative file via workspace source discovery,
+/// measure fresh-process opens before loading the in-process analysis session,
+/// and return the edited relative path alongside its [`ProjectRecord`].
+fn measure_project(
+    project: &Selected,
+    measure_open: impl FnOnce(&Path) -> Result<Vec<Figure>>,
+    measure_edit: impl FnOnce(&Path) -> Result<Vec<Figure>>,
+) -> Result<Option<(String, ProjectRecord)>> {
+    let Some(file) = representative_file(&project.dir) else {
+        return Ok(None);
+    };
+    let mut figures = measure_open(&file)?;
+    figures.extend(measure_edit(&file)?);
+    let relative = file
+        .strip_prefix(&project.dir)
+        .unwrap_or(&file)
+        .display()
+        .to_string();
+    Ok(Some((
+        relative,
+        ProjectRecord {
+            language: project.language,
+            invalid_reason: None,
+            name: project.name.clone(),
+            figures,
+        },
+    )))
+}
+
+/// The Java or Kotlin file of median size in the workspace's discovered source
+/// files with a block body to edit, ties broken by path, so two runs edit the
+/// same file. Uses [`vlie_workspace::discover_workspace`] without opening an
+/// analysis session, so classpath prefetch and stub-cache writes cannot overlap
+/// with the timed fresh-process open runs (REQ-7061).
 fn representative_file(project: &Path) -> Option<std::path::PathBuf> {
-    let mut sources: Vec<(u64, std::path::PathBuf)> = walkdir::WalkDir::new(project)
-        .into_iter()
-        .filter_map(|entry| entry.ok())
-        .filter(|entry| entry.file_type().is_file())
-        .filter(|entry| {
-            entry
-                .path()
-                .extension()
-                .is_some_and(|e| e == "java" || e == "kt")
-        })
-        .filter_map(|entry| Some((entry.metadata().ok()?.len(), entry.into_path())))
+    let vfs = vlie_vfs::Vfs::new();
+    let root = vlie_vfs::Vfs::canonical_path(project);
+    let discovered = vlie_workspace::discover_workspace(&root, &vfs.disk_reader());
+    let mut sources: Vec<(u64, std::path::PathBuf)> = discovered
+        .source_files()
+        .filter(|path| path.extension().is_some_and(|e| e == "java" || e == "kt"))
+        .filter_map(|path| Some((std::fs::metadata(path).ok()?.len(), path.to_path_buf())))
         .collect();
     sources.sort();
     // Walk outward from the median until a file has a method body to edit.
@@ -367,7 +387,7 @@ fn edit_figures(project: &Selected, file: &Path, args: &EditArgs) -> Result<Vec<
     if args.all_diagnostics {
         session.enable_all_diagnostics();
     }
-    let canonical = file.canonicalize().unwrap_or_else(|_| file.to_path_buf());
+    let canonical = vlie_vfs::Vfs::canonical_path(file);
     let edited = session
         .files()
         .iter()
@@ -535,190 +555,4 @@ fn report(record: &Record, all_diagnostics: bool) {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    const SOURCE: &str = "class A {\n    int f() {\n        return 1;\n    }\n}\n";
-
-    #[test]
-    fn kotlin_probe_selects_and_edits_a_block_function() {
-        let project = tempfile::tempdir().unwrap();
-        let file = project.path().join("A.kt");
-        let source = "fun expression() = 1\nfun `a name`() { return }\n";
-        std::fs::write(&file, source).unwrap();
-        assert_eq!(representative_file(project.path()), Some(file.clone()));
-        assert_eq!(
-            edit(&file, source, EditKind::Body).unwrap(),
-            "fun expression() = 1\nfun `a name`() { val vlieBenchEdit = 0; return }\n"
-        );
-        assert!(
-            edit(&file, source, EditKind::Signature)
-                .unwrap()
-                .contains("`a nameVlieBench`()")
-        );
-    }
-
-    #[test]
-    fn a_body_edit_adds_a_statement_inside_the_first_body() {
-        let edited = edit(Path::new("A.java"), SOURCE, EditKind::Body).unwrap();
-        assert_eq!(
-            edited,
-            "class A {\n    int f() { int vlieBenchEdit = 0;\n        return 1;\n    }\n}\n"
-        );
-    }
-
-    #[test]
-    fn a_signature_edit_renames_the_first_method() {
-        let edited = edit(Path::new("A.java"), SOURCE, EditKind::Signature).unwrap();
-        assert!(edited.contains("int fVlieBench()"), "{edited}");
-    }
-
-    #[test]
-    fn a_file_without_a_body_has_no_edit() {
-        assert_eq!(
-            edit(
-                Path::new("I.java"),
-                "interface I { void f(); }\n",
-                EditKind::Body
-            ),
-            None
-        );
-    }
-
-    #[test]
-    fn a_figure_within_the_budget_passes_and_one_over_fails() {
-        assert!(within_budget(0.049));
-        assert!(within_budget(EDIT_BUDGET));
-        assert!(!within_budget(0.051));
-    }
-
-    #[test]
-    fn check_names_each_project_over_the_budget() {
-        let project = |name: &str, seconds: f64| ProjectRecord {
-            language: None,
-            invalid_reason: None,
-            name: name.to_string(),
-            figures: vec![Figure::new("body:file", Unit::Seconds, vec![seconds])],
-        };
-        let record = Record {
-            kind: "edit".to_string(),
-            label: "t".to_string(),
-            conditions: Conditions::current("debug", None, false),
-            projects: vec![project("fast", 0.010), project("slow", 0.080)],
-        };
-        let edited = vec![
-            ("fast".to_string(), "A.java".to_string()),
-            ("slow".to_string(), "B.java".to_string()),
-        ];
-        assert_eq!(
-            over_budget(&record, &edited),
-            vec!["slow (B.java): body:file 80.0 ms, budget 50 ms".to_string()]
-        );
-    }
-
-    #[test]
-    fn the_default_label_names_the_diagnostic_mode() {
-        assert_eq!(default_label("warm", false), "edit-warm");
-        assert_eq!(default_label("warm", true), "edit-warm-all-diagnostics");
-    }
-
-    #[test]
-    fn all_diagnostics_enables_an_off_by_default_kind() {
-        let tmp = tempfile::TempDir::new().unwrap();
-        let src = tmp.path().join("src/main/java");
-        std::fs::create_dir_all(&src).unwrap();
-        std::fs::write(src.join("A.java"), SOURCE).unwrap();
-        let kind = vlie_common::DiagnosticKind::ALL
-            .iter()
-            .copied()
-            .find(|k| k.configurable() && !k.enabled_by_default() && k.javac_lint().is_none())
-            .expect("an off-by-default kind");
-        let mut session = vlied::Session::open(tmp.path(), None, Some(1), |_| {}).unwrap();
-        let file = session.files()[0];
-        let on =
-            |session: &vlied::Session| vlie_salsa::check_enabled(session.database(), file, kind);
-        assert!(!on(&session), "{}", kind.code());
-        session.enable_all_diagnostics();
-        assert!(on(&session), "{}", kind.code());
-    }
-
-    #[test]
-    fn parse_open_reads_total_and_analysis() {
-        let stderr = "Cold run 2.000s = workspace 0.5s + classpath 0.5s + shared warmup 0.1s + prefetch 0.1s + analysis 0.800s.";
-        let (total, analysis) = parse_open(stderr).unwrap();
-        assert_eq!(total, Duration::from_secs(2));
-        assert_eq!(analysis, Duration::from_millis(800));
-    }
-
-    #[test]
-    fn session_open_reports_missing_archive_warnings_to_bench_edit() {
-        let tmp = tempfile::TempDir::new().unwrap();
-        let src = tmp.path().join("src/main/java");
-        std::fs::create_dir_all(&src).unwrap();
-        std::fs::write(src.join("A.java"), SOURCE).unwrap();
-        let missing = tmp.path().join("libs/missing-1.0.jar");
-        let model = serde_json::json!({
-            "version": 2,
-            "modules": [{
-                "id": ":app",
-                "path": ".",
-                "source_roots": [{
-                    "path": src.to_string_lossy(),
-                    "kind": "source",
-                    "language": "java",
-                    "generated": false
-                }],
-                "dependencies": [{
-                    "id": "g:missing:1.0",
-                    "group": "g",
-                    "artifact": "missing",
-                    "version": "1.0",
-                    "path": missing.to_string_lossy(),
-                    "scope": "compile"
-                }]
-            }]
-        });
-        std::fs::create_dir_all(tmp.path().join(".vlie")).unwrap();
-        std::fs::write(tmp.path().join(".vlie/project.json"), model.to_string()).unwrap();
-
-        let mut warnings = Vec::new();
-        let _session = vlied::Session::open(tmp.path(), None, Some(1), |warning| {
-            warnings.push(format!("warning: {warning}"));
-        })
-        .unwrap();
-        assert_eq!(
-            warnings,
-            vec![format!("warning: JAR not found: {}", missing.display())]
-        );
-    }
-
-    #[test]
-    fn rerun_figures_separate_file_and_project_scopes() {
-        let count = WorkCount {
-            phase: vlie_common::counters::AnalysisPhase::Inference,
-            name: "bodies_inferred",
-            value: 3,
-        };
-        let file = rerun_figures("body", "file", &[count]);
-        let project = rerun_figures("body", "project", &[count]);
-        assert_eq!(file[0].name, "body:file:rerun:inference:bodies_inferred");
-        assert_eq!(
-            project[0].name,
-            "body:project:rerun:inference:bodies_inferred"
-        );
-    }
-
-    #[test]
-    fn run_rejects_zero_runs() {
-        let args = EditArgs {
-            project: None,
-            runs: 0,
-            cold: false,
-            jobs: None,
-            all_diagnostics: false,
-            check: false,
-            label: None,
-        };
-        assert!(run(args).unwrap_err().to_string().contains("--runs"));
-    }
-}
+mod tests;

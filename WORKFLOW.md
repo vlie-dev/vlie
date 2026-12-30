@@ -101,14 +101,15 @@ and you can start by hand:
 | `first-use.yml`      | First-use diagnostic latency and clean installation |
 | `grammars.yml`       | The grammars and editing rules                      |
 | `guide.yml`          | The user guide's links and verified commands        |
+| `kotlin-probes.yml`  | `bench check` and `bench edit` on Kotlin probes     |
 | `lsp-budgets.yml`    | Language server and reparse latency, editing memory |
 | `oracle.yml`         | Agreement with the compilers' own diagnostic tests  |
 | `platforms.yml`      | Local IPC, the daemon, and end-to-end scenarios     |
 
 A job that runs `vlie` takes it from `binaries.yml` instead of building
 it. The workflows that need it build it themselves when started by hand
-(`standalone`). The corpora, the oracle, the latency budgets, and the
-platform tests still build their own.
+(`standalone`). The corpora, the oracle, the latency budgets, the Kotlin
+probes, and the platform tests still build their own.
 
 Benchmarks and release builds run only at night, never on a pull request
 or in the merge queue: they take a release build, and a slow runner
