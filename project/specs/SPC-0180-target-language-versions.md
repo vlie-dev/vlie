@@ -2,7 +2,7 @@
 id: SPC-0180
 artifact: spec
 status: live
-revised: 2026-12-29
+revised: 2026-12-30
 states:
   [
     REQ-1170,
@@ -11,6 +11,8 @@ states:
     REQ-1173,
     REQ-1174,
     REQ-1175,
+    REQ-1176,
+    REQ-1177,
     REQ-6252,
     REQ-7220,
     REQ-7221,
@@ -24,10 +26,10 @@ states:
 
 ## Status
 
-| Field                | Value                                                                                                                                                                                                                                                                                                                                                                                |
-| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Implementation state | Live                                                                                                                                                                                                                                                                                                                                                                                 |
-| Owning crates        | `vlie-common` (`version.rs`, `kotlin_features.rs`), `vlie-salsa` (`inputs.rs`, `lib.rs`), `vlie-workspace` (`bootstrap/model.rs`, `bootstrap/synced.rs`, `config.rs`), `vlie-parser` (`analysis/{java,kotlin}/version_gates.rs`, `analysis/java/{var,modifier}.rs`, `analysis/kotlin/syntax_shape.rs`), `vlie-analysis` (`hir/java/version_gates.rs`, `module_graph/diagnostics.rs`) |
+| Field                | Value                                                                                                                                                                                                                                                                                                                                                                                                      |
+| -------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Implementation state | Live                                                                                                                                                                                                                                                                                                                                                                                                       |
+| Owning crates        | `vlie-common` (`version.rs`, `kotlin_features.rs`, `kotlinc_changes.rs`), `vlie-salsa` (`inputs.rs`, `lib.rs`), `vlie-workspace` (`bootstrap/model.rs`, `bootstrap/synced.rs`, `config.rs`), `vlie-parser` (`analysis/{java,kotlin}/version_gates.rs`, `analysis/java/{var,modifier}.rs`, `analysis/kotlin/syntax_shape.rs`), `vlie-analysis` (`hir/java/version_gates.rs`, `module_graph/diagnostics.rs`) |
 
 ## Scope
 
@@ -71,12 +73,13 @@ on: class files, `@Metadata` annotations and `.kotlin_module` files
 
 ### `TargetVersions`
 
-`JavaVersion`, `KotlinVersion`, `KotlinFeatures`, and `TargetVersions`
-live in `vlie-common` so `vlie-project`, `vlie-salsa`, `vlie-workspace`,
-`vlie-parser`, and `vlie-analysis` share them without a crate dependency
-cycle. `vlie_common::TargetVersions` carries seven per-file fields
-(defaulting to Java 27, Kotlin 2.5, preview off, compiler JDK 27, and no
-Kotlin language-feature overrides):
+`JavaVersion`, `KotlinVersion`, `KotlinCompilerVersion`,
+`KotlinFeatures`, and `TargetVersions` live in `vlie-common` so
+`vlie-project`, `vlie-salsa`, `vlie-workspace`, `vlie-parser`, and
+`vlie-analysis` share them without a crate dependency cycle.
+`vlie_common::TargetVersions` carries eight per-file fields (defaulting
+to Java 27, Kotlin 2.5, preview off, compiler JDK 27, no Kotlin
+language-feature overrides, and an unknown Kotlin compiler):
 
 - `java: JavaVersion` — target Java language level (`--release` else
   `-source`).
@@ -139,6 +142,12 @@ Kotlin language-feature overrides):
   the feature is explicitly enabled or on by default from a version at
   most `kotlin` and not explicitly disabled, driving `LevelRule::Gated`
   diagnostic levels via `vlie_salsa::diagnostic_level` (`SPC-0230`).
+- `kotlin_compiler: Option<KotlinCompilerVersion>` — the version of the
+  kotlinc that builds the file, with its patch number and whether it is
+  a pre-release, or `None` where the build doesn't state it. It says
+  which compiler runs, while `kotlin` says which language version that
+  compiler applies, and it isn't raised to the oldest supported version
+  (REQ-1176).
 
 ## Behaviour
 
@@ -314,6 +323,52 @@ registered in `crates/vlie-common/src/diagnostics/kind.rs`:
   (`=only-syntax`, `=name-mismatch`, or `=complete`) or
   `-XXLanguage:+NameBasedDestructuring` enables the feature. The short
   form `val (name = a) = ...` has no stable version and stays ungated.
+
+### Changes between Kotlin compiler releases
+
+Two kotlinc releases can disagree on one source at one language version,
+because a release also changes what no language version turns on.
+`KotlincChange` (`crates/vlie-common/src/kotlinc_changes.rs`) lists each
+such change that a diagnostic depends on, with the release it starts at
+(`KotlincChange::since`). A check asks
+`TargetVersions::kotlinc_has(change)`, and reports what only the change
+makes an error or a warning when that is `true` (REQ-1177):
+
+- A known compiler has the change when its version is at least the
+  change's. A pre-release comes before the release it leads to.
+- An unknown compiler counts as the newest one that accepts the language
+  version (`KotlinVersion::refused_from`), so it has every change except
+  one that starts at the release that refuses the language version.
+  Release 2.5.0 refuses language versions 2.0 and 2.1.
+
+`vlie_salsa::resolve_target_versions` takes the compiler version from
+the Kotlin options of the file's compilation
+(`KotlincOptions::compiler_version`), which bootstrap fills from the
+module's `kotlin_version` (SPC-0160). `.vlie.toml` states a language
+version alone, and a project without a synced model has an unknown
+compiler.
+
+| Since  | Change                             | What it reports                                                                                                                 |
+| ------ | ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| 2.0.10 | `UpdateNeedsSetter`                | `K04003` for a compound assignment, `++` and `--`; `=` at every release                                                         |
+| 2.0.20 | `DestructuringInWhenSubject`       | `K22005` for a destructured subject; for another variable at every release                                                      |
+| 2.0.20 | `RedundantProjectionInAnyType`     | `K09018` in a type of an expression, receiver, bound or getter; in a declaration's type at every release                        |
+| 2.0.20 | `SamConstructorResult`             | `K12017`                                                                                                                        |
+| 2.1.20 | `WhenOverCompoundType`             | `K22006` for a `when` statement over an intersection or a captured type, and over a type parameter from language version 2.1 on |
+| 2.1.20 | `InlineValueConflict`              | `K02010` for `inline value`, below language version 2.5                                                                         |
+| 2.1.20 | `SuperCallInheritedDefault`        | `K13012` for a default that the called override inherits; for its own at every release                                          |
+| 2.2.0  | `RepeatedSuspendInType`            | `K02001`                                                                                                                        |
+| 2.2.0  | `ReturnInInlinedDefault`           | `K19003` for a `return` in a lambda argument inside a parameter's default value                                                 |
+| 2.2.0  | `CalledLocalIsRead`                | `K21001` for a local that is called; for another read at every release                                                          |
+| 2.2.0  | `WhenSubjectAssignedInCondition`   | The end of a later condition's smart cast once a condition of the `when` assigned the subject, as in `K12004` (SPC-0560)        |
+| 2.2.0  | `JakartaAnnotations`               | Every report of a `jakarta.annotation` annotation                                                                               |
+| 2.2.0  | `JavaNullabilityOfReturnedValue`   | `K12013` for the value of a `return` statement or a lambda                                                                      |
+| 2.2.0  | `ExplicitNullableJavaTypeArgument` | `K12016`                                                                                                                        |
+| 2.3.0  | `RedundantNullable`                | `K12012`                                                                                                                        |
+| 2.3.0  | `ContextSensitiveAmbiguity`        | `K06016`                                                                                                                        |
+| 2.3.20 | `JavaMutabilityAnnotations`        | Every report of `@Unmodifiable` and `@UnmodifiableView`                                                                         |
+| 2.4.0  | `TypeParameterEquality`            | Errors that need the smart cast by `==` on a left operand of a type parameter's type (SPC-0560)                                 |
+| 2.5.0  | `NoSamConversionToSealedJava`      | `K08001` and `K11003` for a lambda where a `sealed` Java interface is expected                                                  |
 
 ### Version conditions on other checks
 

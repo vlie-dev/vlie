@@ -1,0 +1,13 @@
+## Source
+//! language-version: 2.1
+//! kotlin-compiler: 2.2.0
+//! tests: K21001 called
+//! verdict: kotlinc 2.2.0 reject h=ca79300f083a723f UNINITIALIZED_VARIABLE@7:12
+fun called(): Int {
+    val block: () -> Int
+    return block() //~ K21001 called
+}
+
+## Diagnostics
+  (count: 1)
+K21001    KUninitializedVariable               Variable 'block' is read before it is assigned. Assign it on every path before this use.  7:12..7:19    "block()"

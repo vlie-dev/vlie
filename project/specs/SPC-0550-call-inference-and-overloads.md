@@ -1173,16 +1173,16 @@ compatibility (JLS §15.12.2.1):
   functional interface conversion requires a `fun interface`
   declaration. Java SAM conversion in Kotlin accepts a Java interface
   with one effective abstract method without a `fun` modifier, except a
-  `sealed` one from language version 2.2 on. The target's declaration
-  determines eligibility even when its abstract method is inherited from
-  an interface in another language. Both rules share abstract-method
-  classification with assignability and overload checks and use the same
-  signature substitution to extract the function type (REQ-2058).
-  Primitive, boxed, and primitive-array overrides of Java methods use
-  the canonical parameter representations and Kotlin override rules
-  (SPC-0510). Kotlin function-type classes retain their function-type
-  treatment and interfaces of unknown origin remain eligible for
-  structural inspection.
+  `sealed` one for a compiler from 2.5.0 on (SPC-0180). The target's
+  declaration determines eligibility even when its abstract method is
+  inherited from an interface in another language. Both rules share
+  abstract-method classification with assignability and overload checks
+  and use the same signature substitution to extract the function type
+  (REQ-2058). Primitive, boxed, and primitive-array overrides of Java
+  methods use the canonical parameter representations and Kotlin
+  override rules (SPC-0510). Kotlin function-type classes retain their
+  function-type treatment and interfaces of unknown origin remain
+  eligible for structural inspection.
 - **Unreadable-SAM tolerance and non-emptying fallback**: In
   `shape_matches`, when `extract_sam_signature` returns `None`, only
   types known to be non-functional (`is_never_functional`: in Java,

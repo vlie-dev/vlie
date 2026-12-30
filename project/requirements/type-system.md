@@ -1,7 +1,7 @@
 ---
 artifact: requirements
 topic: type-system
-revised: 2026-12-27
+revised: 2026-12-30
 ---
 
 # Type System requirements
@@ -282,7 +282,7 @@ analyzer MUST report `TypeMismatch`.
 
 - class: functional
 - status: approved
-- revised: 2026-12-29
+- revised: 2026-12-30
 - verification: behavioural
 - tests: [crates/vlie-infer/src/subtype_checker/tests.rs,
   tests/diagnostics/java/08-type-compatibility/NotAFunctionalInterface_kotlin_interface_without_fun_negative.java,
@@ -298,6 +298,7 @@ analyzer MUST report `TypeMismatch`.
   tests/diagnostics/kotlin/08-type-compatibility/TypeMismatch_lambda-to-interface-without-fun.kt,
   tests/diagnostics/kotlin/08-type-compatibility/TypeMismatch_lambda-to-sealed-java-interface-language-21.kt,
   tests/diagnostics/kotlin/08-type-compatibility/TypeMismatch_lambda-to-sealed-java-interface.kt,
+  tests/diagnostics/kotlin/08-type-compatibility/TypeMismatch_lambda_to_sealed_java_interface_before_compiler_2_5.kt,
   tests/diagnostics/kotlin/08-type-compatibility/TypeMismatch_legal-sam-conversion.kt,
   tests/diagnostics/java/11-call-application/JavaLambdaToKotlinFunction1.java,
   tests/diagnostics/java/08-type-compatibility/TypeMismatch_cross_view_sam_substituted_signatures.java]
@@ -306,7 +307,7 @@ SAM conversion MUST accept any interface, Java `interface` or Kotlin
 `fun interface`, that has exactly one abstract method and that Java does
 not declare `sealed`. A Kotlin lambda or callable reference MUST NOT
 convert to a Kotlin interface declared without `fun`, and MUST convert
-to a `sealed` Java interface only before language version 2.2. A Java
+to a `sealed` Java interface only for a compiler before 2.5.0. A Java
 lambda or method reference MUST convert to any such interface, a Kotlin
 one declared without `fun` included.
 

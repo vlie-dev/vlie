@@ -6,6 +6,7 @@
 //! the language the converted code is written in.
 
 use smol_str::SmolStr;
+use vlie_common::{KotlincChange, TargetVersions};
 use vlie_salsa::TypeId;
 
 /// The rule that decides which interfaces a lambda or method reference
@@ -22,19 +23,19 @@ pub enum SamRule {
     /// a `fun` one (`FirJavaFacade`), and a Kotlin interface declared without
     /// `fun` takes no lambda (`LambdaToKotlinInterfaceWithoutFunIsFlagged`).
     Kotlin,
-    /// Kotlin's from language version 2.2 on, which leaves out a `sealed`
-    /// Java interface, as Java does.
-    Kotlin2_2,
+    /// Kotlin's from [`KotlincChange::NoSamConversionToSealedJava`] on, which
+    /// leaves out a `sealed` Java interface, as Java does.
+    KotlinUnsealed,
 }
 
 impl SamRule {
-    /// The rule of code written in `language`: Kotlin's at `kotlin` for a
-    /// Kotlin source or script, Java's otherwise.
-    pub fn of(language: vlie_salsa::Language, kotlin: vlie_common::KotlinVersion) -> Self {
+    /// The rule of code written in `language`: Kotlin's, as the compiler of
+    /// `versions` applies it, for a Kotlin source or script, Java's otherwise.
+    pub fn of(language: vlie_salsa::Language, versions: &TargetVersions) -> Self {
         match language {
             vlie_salsa::Language::Kotlin | vlie_salsa::Language::KotlinScript => {
-                if kotlin >= vlie_common::KotlinVersion::V2_2 {
-                    Self::Kotlin2_2
+                if versions.kotlinc_has(KotlincChange::NoSamConversionToSealedJava) {
+                    Self::KotlinUnsealed
                 } else {
                     Self::Kotlin
                 }
@@ -45,7 +46,7 @@ impl SamRule {
 
     /// Whether this is the rule of Kotlin code.
     pub fn is_kotlin(self) -> bool {
-        matches!(self, Self::Kotlin | Self::Kotlin2_2)
+        matches!(self, Self::Kotlin | Self::KotlinUnsealed)
     }
 
     /// Whether the interface `base` is one a lambda of this rule's language
@@ -58,16 +59,18 @@ impl SamRule {
     ) -> bool {
         match self {
             Self::Java => !is_sealed_in_java(db, view, base),
-            Self::Kotlin | Self::Kotlin2_2 => match vlie_def::declaring_language(db, view, base) {
-                Some(vlie_salsa::Language::Kotlin | vlie_salsa::Language::KotlinScript) => {
-                    admits_kotlin_fun_interface(db, view, base)
-                        || is_kotlin_function_class(db, base)
+            Self::Kotlin | Self::KotlinUnsealed => {
+                match vlie_def::declaring_language(db, view, base) {
+                    Some(vlie_salsa::Language::Kotlin | vlie_salsa::Language::KotlinScript) => {
+                        admits_kotlin_fun_interface(db, view, base)
+                            || is_kotlin_function_class(db, base)
+                    }
+                    _ => {
+                        admits_java_sam(db, view, base)
+                            && (self == Self::Kotlin || !is_sealed_in_java(db, view, base))
+                    }
                 }
-                _ => {
-                    admits_java_sam(db, view, base)
-                        && (self == Self::Kotlin || !is_sealed_in_java(db, view, base))
-                }
-            },
+            }
         }
     }
 }
@@ -528,7 +531,7 @@ fn abstract_signatures<'db>(
 /// every class implements it already, as `Comparator` redeclares
 /// `equals(Object)`. `equals(String)` is no such method. An `equals` whose
 /// parameter type can't be read is taken to be one.
-fn redeclares_object_method<'db>(
+pub(crate) fn redeclares_object_method<'db>(
     db: &'db dyn vlie_salsa::Db,
     view: vlie_def::ClassViewKey<'db>,
     owner: TypeId<'db>,

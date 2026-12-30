@@ -203,6 +203,7 @@ fn same_capture_environment_treats_none_and_empty_extras_as_equal() {
         capture_in_place_closures: SparseSet::empty(),
         has_capture_candidates: false,
         ruled_out: SparseMap::from_entries(vec![(e1, vec![excluded.clone()].into_boxed_slice())]),
+        captured_subjects: SparseSet::from_keys(vec![e0]),
         operator_resolutions: Box::new([]),
         update_setters: SparseMap::empty(),
         java_property_calls: SparseSet::empty(),
@@ -230,6 +231,8 @@ fn same_capture_environment_treats_none_and_empty_extras_as_equal() {
         Some(receiver)
     );
     assert_eq!(with_non_capture_extra.ruled_out(e1), &[excluded]);
+    assert!(with_non_capture_extra.is_captured_subject(e0));
+    assert!(!with_non_capture_extra.is_captured_subject(e1));
     assert!(plain.same_capture_environment(&with_non_capture_extra));
     assert!(with_non_capture_extra.same_capture_environment(&plain));
 }

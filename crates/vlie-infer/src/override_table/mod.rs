@@ -200,7 +200,21 @@ pub struct OverrideTable<'db> {
     pub slots: Vec<MemberSlot>,
 }
 
-impl<'db> OverrideTable<'db> {}
+impl<'db> OverrideTable<'db> {
+    /// Whether another member of the table overrides `member`, so that a call
+    /// on the class never binds to it.
+    pub fn is_overridden(&self, member: &TableMember<'db>) -> bool {
+        self.inherited
+            .iter()
+            .position(|inherited| std::ptr::eq(inherited, member))
+            .is_some_and(|position| {
+                !self
+                    .slots
+                    .iter()
+                    .any(|slot| !slot.declared && slot.members.contains(&position))
+            })
+    }
+}
 
 #[salsa::interned(debug)]
 struct TableKey<'db> {

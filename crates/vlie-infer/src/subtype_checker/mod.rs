@@ -24,6 +24,7 @@ pub(crate) mod primitives;
 #[cfg(test)]
 mod tests;
 
+pub(crate) use self::functional::redeclares_object_method;
 pub(crate) use self::functional::{
     FunctionalShape, SamArity, functional_shape, is_kotlin_function_class, sam_arity,
 };

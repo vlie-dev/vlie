@@ -6504,7 +6504,7 @@ fn resolve_generic_method<'db>(
             );
         }
         return Some(InferTy::Resolved(substitute_kotlin_result_type(
-            ctx, tp_owner, ret_ty, &solved, &sol,
+            ctx, expr_id, tp_owner, ret_ty, &solved, &sol,
         )));
     }
 
@@ -6678,7 +6678,7 @@ fn resolve_generic_method<'db>(
         );
     }
     Some(InferTy::Resolved(substitute_kotlin_result_type(
-        ctx, tp_owner, ret_ty, &solved, &sol,
+        ctx, expr_id, tp_owner, ret_ty, &solved, &sol,
     )))
 }
 
@@ -6688,9 +6688,11 @@ fn resolve_generic_method<'db>(
 /// `sol.inputs[i]` retains a transient capture does this substitute the
 /// capture first, then approximates any exit captures on the resulting return
 /// type so `MutableList<CAP(*)>` becomes `MutableList<out Any?>` rather than
-/// leaking transient captures past the fixup boundary.
+/// leaking transient captures past the fixup boundary. The type with its
+/// captures is kept for `expr_id` in [`InferenceContext::captured_results`].
 fn substitute_kotlin_result_type<'db>(
-    ctx: &InferenceContext<'db>,
+    ctx: &mut InferenceContext<'db>,
+    expr_id: ExprId<'db>,
     tp_owner: vlie_salsa::TypeId<'db>,
     ret_ty: Type<'db>,
     solved: &[Type<'db>],
@@ -6717,8 +6719,10 @@ fn substitute_kotlin_result_type<'db>(
         .collect();
     let raw = substitute_type_params(ctx, tp_owner, ret_ty, &args);
     if has_capture || raw.has_transient_capture(ctx.db) {
+        ctx.captured_results.insert(expr_id, raw);
         crate::infer::kotlin::approximate_exit_captures(ctx.db, ctx.view, raw)
     } else {
+        ctx.captured_results.remove(&expr_id);
         raw
     }
 }

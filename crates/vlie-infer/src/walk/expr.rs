@@ -1086,7 +1086,12 @@ pub(super) fn post_expr<'db>(
                 // declared return type. Skipped inside lambdas, matching
                 // the K12002 null-return check `eval_one` makes.
                 if ctx.lambda_depth == 0 {
-                    super::entry::maybe_emit_return_platform_coercion(ctx, v, &inferred);
+                    super::entry::maybe_emit_return_platform_coercion(
+                        ctx,
+                        v,
+                        &inferred,
+                        super::entry::ReturnForm::Statement,
+                    );
                 }
                 // A Java `return` value is in an assignment context whose
                 // target is the method's declared return type (JLS 14.17).

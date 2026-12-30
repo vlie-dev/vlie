@@ -2,7 +2,7 @@
 id: SPC-1700
 artifact: spec
 status: live
-revised: 2026-12-29
+revised: 2026-12-30
 states:
   [
     REQ-6501,
@@ -144,6 +144,8 @@ category and `Counterpart::Kotlinc` in
   them inside `KT_CLASS_DECL`, `KT_OBJECT_DECL`, and `KT_OBJECT_LITERAL`
   bodies and inside the default value of a parameter (`KT_PARAM`).
   (REQ-6503)
+- **Compiler release**: a compiler before 2.2.0 accepts a `return` in a
+  lambda argument inside a parameter's default value (SPC-0180).
 - **Stage and range**: syntax analysis; anchored on the `KT_JUMP_EXPR`
   node.
 - **Message template**:
@@ -384,6 +386,7 @@ category and `Counterpart::Kotlinc` in
 | `K19003` | -                                            | gate       | No language level allows a `return` outside a function                    |
 | `K19003` | -                                            | binary     | The rule reads no declaration                                             |
 | `K19003` | `later-errors`                               | recovery   | The declarations after the `return` are still checked                     |
+| `K19003` | `return-in-default`                          | fires      | A `return` that a parameter's default value makes itself                  |
 | `K19004` | `break`                                      | fires      | A `break` to a label nothing defines                                      |
 | `K19004` | `continue`                                   | fires      | A `continue` to a label nothing defines                                   |
 | `K19004` | `label-in-other-function`                    | fires      | The label is on a loop inside another function                            |

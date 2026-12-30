@@ -1,0 +1,29 @@
+## Source
+//! language-version: 2.1
+//! kotlin-compiler: 2.1.21
+//! tests: K46001 platform-type
+//! verdict: kotlinc 2.1.21 accept h=6145c88918bac823
+// ===== file: a/Box.java =====
+package a;
+
+public class Box {
+    public static <T> T id(T value) { return value; }
+}
+
+// ===== file: usage.kt =====
+import a.Box
+
+fun take(value: String) {}
+
+fun initializer() {
+    val value: String = Box.id<String?>(null) //~ K46001 platform-type
+}
+fun argument() = take(Box.id<String?>(null))
+fun receiver(): Int = Box.id<String?>(null).length //~ K46001 platform-type
+fun result(): String = Box.id<String?>(null) //~ K46001 platform-type
+
+## Diagnostics
+  (count: 3)
+K46001    KPlatformTypeCoercion                Java platform type 'String!' is coerced to a non-null type here. Add an explicit type or a null check to make the nullability intent explicit.  18:25..18:46  "Box.id<String?>(null)"
+K46001    KPlatformTypeCoercion                Java platform type 'String!' is coerced to a non-null type here. Add an explicit type or a null check to make the nullability intent explicit.  21:23..21:51  "Box.id<String?>(null).length"
+K46001    KPlatformTypeCoercion                Java platform type 'String!' is coerced to a non-null type here. Add an explicit type or a null check to make the nullability intent explicit.  22:24..22:45  "Box.id<String?>(null)"

@@ -555,3 +555,83 @@ fn android_main_uses_the_debug_kotlin_task_and_its_generated_outputs() {
             .any(|a| Path::new(&a.path) == resources)
     );
 }
+
+/// A module records the version of the compiler that builds it: the one its
+/// build sets, else its Kotlin plugin's, and none where neither is stated.
+#[test]
+fn each_module_records_its_kotlin_compiler_version() {
+    if lacks("gradle on PATH", which::which("gradle").is_ok()) {
+        return;
+    }
+    let tmp = tempfile::TempDir::new().unwrap();
+    let root = tmp.path().canonicalize().unwrap();
+    std::fs::write(
+        root.join("settings.gradle"),
+        "rootProject.name = 'compilers'\n\
+         include ':plugin', ':replaced', ':compiler', ':failing', ':unreadable', ':unstated'",
+    )
+    .unwrap();
+    // A plugin that fails to say its version.
+    let failing = r#"apply plugin: new GroovyClassLoader(getClass().classLoader).parseClass('''
+package org.jetbrains.kotlin.gradle.plugin
+class Applied implements org.gradle.api.Plugin<org.gradle.api.Project> {
+    void apply(org.gradle.api.Project project) {}
+}
+class KotlinPluginWrapperKt {
+    static getKotlinPluginVersion(project) { throw new IllegalStateException('no version') }
+}
+''')
+"#;
+    for (module, versions) in [
+        ("plugin", "kotlinPluginVersion:'2.4.20',"),
+        (
+            "replaced",
+            "kotlinPluginVersion:'2.4.20', compilerVersion:provider { '2.3.21' },",
+        ),
+        ("compiler", "compilerVersion:provider { '2.3.21' },"),
+        ("failing", "compilerVersion:provider { '2.3.21' },"),
+        (
+            "unreadable",
+            "kotlinPluginVersion:'2.4.20', \
+             compilerVersion:provider { throw new IllegalStateException('no compiler') },",
+        ),
+        ("unstated", ""),
+    ] {
+        std::fs::create_dir_all(root.join(module).join("src/main/kotlin")).unwrap();
+        std::fs::write(
+            root.join(module).join("build.gradle"),
+            format!(
+                "{}def main = new Expando(name:'main', dependsOn:[],\n\
+                 kotlin:new Expando(srcDirs:[file('src/main/kotlin')]))\n\
+                 extensions.add('kotlin', new Expando({versions}\n\
+                 targets:[new Expando(platformType:'jvm',\n\
+                 compilations:[new Expando(defaultSourceSet:main)])], sourceSets:[main]))\n",
+                if module == "failing" { failing } else { "" }
+            ),
+        )
+        .unwrap();
+    }
+    let mut options = SyncOptions::new(root.clone());
+    options.offline = true;
+    let model = sync_gradle(&root, &options).unwrap();
+    let version = |id: &str| {
+        let module = model
+            .modules
+            .iter()
+            .find(|m| m.path.as_deref() == Some(id))
+            .unwrap();
+        let compiler = module.compiler.as_ref();
+        compiler.and_then(|compiler| compiler.kotlin_version.as_deref())
+    };
+    assert_eq!(version("plugin"), Some("2.4.20"));
+    assert_eq!(version("replaced"), Some("2.3.21"));
+    assert_eq!(version("compiler"), Some("2.3.21"));
+    // The compiler that a build names doesn't depend on its plugin's version,
+    // nor does the plugin's version stand for one that can't be read.
+    assert_eq!(version("failing"), Some("2.3.21"));
+    assert_eq!(version("unreadable"), None);
+    let report = &model.failed_builds[0].error;
+    assert!(report.contains("no version"), "{report}");
+    assert!(report.contains("no compiler"), "{report}");
+    assert_eq!(version("unstated"), None);
+}

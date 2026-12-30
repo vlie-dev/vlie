@@ -726,14 +726,24 @@ component requires a null case or a positive nullable type test. An
 unguarded self-type or supertype test covers a resolved non-null
 component, and equality with a singleton object covers its own type.
 `Nothing` has no non-null values to cover. Boolean values, enum entries
-and non-sealed descendants form finite coverage domains. Sealed
-intermediates expand through the Kotlin source named subtype index,
-Kotlin binary sealed-subclass metadata, or Java resolved permits. Kotlin
-reads Java permits independently of the reader's Java release. A
-concrete Java sealed class contributes its own case alongside its
-subclasses, including when it is a sealed intermediate. A complete
-sealed intermediate with no subclasses contributes no cases. Incomplete
-permit lists do not establish a closed hierarchy. No condition covers an
+and non-sealed descendants form finite coverage domains. `Origin` tells
+which of them a statement has to cover. The subject's own class counts
+for every compiler, and an intersection that comes down to one class,
+since its other parts are supertypes of it, is that class. The parts of
+another intersection count, as the bound of a captured type does, for a
+compiler from 2.1.20 on, and a type parameter's bounds for such a
+compiler from language version 2.1 on (SPC-0180). The recorded type of a
+subject whose value has a captured type is its bound, and
+`InferenceResult::is_captured_subject` says so (SPC-0560). A subject
+that the `when` declares has the type of its declaration. A value of the
+type `Nothing?` in a condition covers `null`. Sealed intermediates
+expand through the Kotlin source named subtype index, Kotlin binary
+sealed-subclass metadata, or Java resolved permits. Kotlin reads Java
+permits independently of the reader's Java release. A concrete Java
+sealed class contributes its own case alongside its subclasses,
+including when it is a sealed intermediate. A complete sealed
+intermediate with no subclasses contributes no cases. Incomplete permit
+lists do not establish a closed hierarchy. No condition covers an
 `expect` type, as for kotlinc; a sealed or enum one still counts as
 finite. Coverage reads canonical singleton and enum references and
 positive and negated type tests, including alternatives. A negated type

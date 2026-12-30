@@ -26,7 +26,7 @@ states:
 | Theme             | `17` (`smart-casts`, compiler rule)                                                             |
 | Implemented codes | `7` (`K17001`–`K17007`; severity: `7` errors, `0` warnings)                                     |
 | Counterparts      | `7` mapped, `0` unmapped in `kind.rs`                                                           |
-| Gold fixtures     | `203` in `tests/diagnostics/kotlin/17-smart-casts`, the theme's flow-typing fixtures among them |
+| Gold fixtures     | `215` in `tests/diagnostics/kotlin/17-smart-casts`, the theme's flow-typing fixtures among them |
 | Emitting crate    | `vlie-infer` (`crates/vlie-infer/src/walk/resolve.rs`, `flow.rs` and `unstable_smartcast.rs`)   |
 
 ## Scope

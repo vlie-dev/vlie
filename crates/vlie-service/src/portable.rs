@@ -164,6 +164,7 @@ impl Portable {
 
     fn kotlinc(&self, options: &KotlincOptions) -> KotlincOptions {
         let KotlincOptions {
+            compiler_version,
             language_version,
             api_version,
             jvm_target,
@@ -186,6 +187,7 @@ impl Portable {
             raw_args,
         } = options;
         KotlincOptions {
+            compiler_version: *compiler_version,
             language_version: *language_version,
             api_version: *api_version,
             jvm_target: jvm_target.clone(),

@@ -3,6 +3,8 @@
 
 //! Invalid `super` calls and constructor delegation.
 
+use vlie_common::KotlincChange;
+
 use super::*;
 
 // ── K13012 KSuperCallWithDefaultParameters ──────────────────
@@ -27,6 +29,9 @@ struct SuperCallTarget {
 /// then limits what the call leaves out.
 /// `None` when a member could be hidden, a signature takes exactly that
 /// many, or arity can't pick one.
+///
+/// A default an overridden function declares counts where the compiler has
+/// [`KotlincChange::SuperCallInheritedDefault`].
 fn super_call_target(
     cx: &SemanticContext<'_>,
     start: TypeId<'_>,
@@ -39,6 +44,9 @@ fn super_call_target(
     if !table.complete {
         return None;
     }
+    let inherits_defaults =
+        vlie_salsa::resolve_target_versions(cx.db(), cx.file().file_id(cx.db()))
+            .kotlinc_has(KotlincChange::SuperCallInheritedDefault);
     let mut by_arity: Vec<SuperCallTarget> = Vec::new();
     for member in members_of(&table).filter(|m| !m.property && m.name.as_str() == name) {
         let arity = member.parameters.len();
@@ -57,7 +65,7 @@ fn super_call_target(
         });
         let target = &mut by_arity[at];
         for (position, parameter) in target.default_positions.iter_mut().zip(&member.parameters) {
-            *position |= parameter.default;
+            *position |= parameter.default && (inherits_defaults || !table.is_overridden(member));
         }
         target.any_concrete |= !member.is_abstract;
     }

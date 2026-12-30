@@ -15,7 +15,7 @@ states: [REQ-6601, REQ-6602, REQ-6603]
 | Theme             | `21` (`definite-assignment-and-finality`, compiler rule)                                                                                     |
 | Implemented codes | `3` (`K21001`–`K21003`; severity: `3` errors, `0` warnings)                                                                                  |
 | Counterparts      | `3` mapped (`Counterpart::Kotlinc`) in `kind.rs`                                                                                             |
-| Gold fixtures     | `104` (`K21001`: 33, `K21002`: 36, both: 9, `K21003`: 10, other codes only: 7, clean: 28)                                                    |
+| Gold fixtures     | `109` (`K21001`: 27, `K21002`: 28, both: 9, `K21003`: 10, other codes only: 7, clean: 28)                                                    |
 | Emitting crates   | `vlie-cfg` (`src/kotlin_flow.rs`), `vlie-parser` (`analysis/kotlin/syntax_shape.rs`), `vlie-infer` (`walk/expr.rs`, `walk/setter_access.rs`) |
 
 ## Scope
@@ -143,6 +143,8 @@ lint category, and `Counterpart::Kotlinc` in
   initializer is the declaration's own error. A forward read such as
   `val a = c` before `val c = "p" + c` still reports K21001 at the read
   in `a`.
+- **Compiler release**: a call of the local's value is a read for a
+  compiler from 2.2.0 on (SPC-0180).
 - **Stage and range**: flow analysis
   (`crates/vlie-cfg/src/kotlin_flow.rs`); anchored on the read
   expression.
@@ -313,6 +315,8 @@ lint category, and `Counterpart::Kotlinc` in
 | `K21001` | `default-call-selected-factory`                            | near-miss | A parameter default calls a selected factory that shares the parameter name.                                                          |
 | `K21001` | `definite-assignment-function-value-call`                  | fires     | A call selects an unassigned local callable value or a later callable parameter.                                                      |
 | `K21001` | `definite-assignment-written-receiver-function-value-call` | fires     | A call with a written receiver selects an unassigned local extension function value.                                                  |
+| `K21001` | `read`                                                     | fires     | A compiler before 2.2.0 reports an unassigned local that is read and not called.                                                      |
+| `K21001` | `called`                                                   | fires     | A compiler from 2.2.0 on reports an unassigned local that is called.                                                                  |
 | `K21002` | `val-local-reassigned`                                     | fires     | A `val` with a value is assigned again.                                                                                               |
 | `K21002` | `parameter-reassigned`                                     | fires     | A parameter is assigned.                                                                                                              |
 | `K21002` | `parameter-assigned-in-condition`                          | fires     | An assignment in a condition writes a parameter.                                                                                      |

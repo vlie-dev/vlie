@@ -233,8 +233,8 @@ return the property's type with receiver arguments substituted.
   `target_descriptor` applies the target declaration's Kotlin
   fun-interface or Java SAM eligibility rule (SPC-0550): a Kotlin lambda
   converts to a Kotlin `fun interface`, to a Java single-abstract-method
-  interface (`Runnable`, `Comparator`, before language version 2.2 also
-  a `sealed` one), and through Kotlin's function-type classes
+  interface (`Runnable`, `Comparator`, for a compiler before 2.5.0 also
+  a `sealed` one, SPC-0180), and through Kotlin's function-type classes
   (`kotlin.jvm.functions.Function1` in a Java signature), and to no
   Kotlin interface declared without `fun` (`REQ-2058`), whether declared
   in source or read from a class file (`kotlin.Comparable`,
@@ -1133,6 +1133,46 @@ pub(crate) enum Narrowing<'db> {
   nullability of a safe-call result. Writes in the right operand
   invalidate facts about the left operand's affected places (`REQ-2251`,
   `REQ-2252`).
+- A published type approximates a captured one to its bound.
+  `walk::captured_type` tells for each `when` subject, or the
+  initializer of one that the `when` declares, whether its value has a
+  captured type (`InferenceExtras::captured_subjects`). A member read or
+  called on a value captures the projections of the receiver and of its
+  enclosing types, an index captures those of an `Array`, a `vararg` and
+  a Java array being an `Array<out E>`, and a call whose own type
+  argument solves to a captured type keeps it. The captured type goes on
+  through a chain of members, safe calls and called function values. A
+  local, a branch, `!!`, `?:` and an argument of a type that takes more
+  than the captured one approximate it, and the argument of a parameter
+  declared `out` isn't captured (REQ-1177).
+- A comparison with a Kotlin value of the type `Nothing?`, on either
+  side, or as the subject or a condition of a `when`, is one with `null`
+  (`null_comparison_subject`). It gives the facts that the literal
+  gives, unless the right operand assigns the left one's place
+  (`REQ-2251`).
+- The conditions of a `when` test the value that its subject had when
+  the `when` began (`walk::when_facts`). A condition or a guard that
+  assigns the subject's place, or a place that a fact about the subject
+  names, ends what that condition, the other conditions of its entry and
+  every later entry tell of the place, where they match and where they
+  fail. A condition's own value keeps the facts that a later assignment
+  doesn't reach, and an assignment in an entry's body reaches no other
+  entry. For a compiler before 2.2.0 a condition after the assignment
+  still tells of the subject's own place (SPC-0180) (`REQ-2251`).
+- Equality also gives each Kotlin operand the type of the other
+  (`walk::equal_type_facts`) on the equal outcome of `===`, `==`, their
+  negations and a `when` condition, whose subject is the left operand.
+  `===` always does. `==` does when the `equals` of the left operand
+  accepts no value of another class: its type, or a bound or component
+  of it, is `String`, an enum or a final class whose `equals` is that of
+  `Any`; a function of that name with other parameters or a receiver
+  replaces none. A data, value or `expect` class, a number, `Char`,
+  `Boolean`, an open class and a class that inherits another `equals`
+  don't count. For a compiler before 2.4.0 a left operand of a type
+  parameter's type always counts (SPC-0180). Two operands that are both
+  marked nullable, a right operand that is a literal and an unresolved
+  operand give no type, and a write to the left operand's place in the
+  right operand ends its fact (`REQ-2251`).
 - `non_null_facts` transfers a proven non-null Kotlin expression result
   to the place it reads and through its safe calls and safe casts. Only
   a safe cast applied directly to a place, including a safe-call

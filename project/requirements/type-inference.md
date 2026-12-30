@@ -191,17 +191,25 @@ arguments that the operand cannot determine.
 
 - class: functional
 - status: approved
-- revised: 2026-12-29
+- revised: 2026-12-30
 - verification: behavioural
-- tests: [crates/vlie-infer/tests/refinements.rs,
+- tests: [crates/vlie-infer/src/refinements/tests.rs,
+  crates/vlie-infer/tests/refinements.rs,
   tests/diagnostics/kotlin/17-smart-casts/BareGenericAliasCastsAreClean.kt,
   tests/diagnostics/kotlin/17-smart-casts/BareGenericAliasCastsKeepTypeArguments.kt,
+  tests/diagnostics/kotlin/17-smart-casts/EqualityOfTypeParameter_before_compiler_2_4.kt,
+  tests/diagnostics/kotlin/17-smart-casts/EqualityOfTypeParameter_left_operand.kt,
   tests/diagnostics/kotlin/17-smart-casts/EqualityWithMayBeNullValueBeforeLanguageVersion25IsClean.kt,
   tests/diagnostics/kotlin/17-smart-casts/EqualityWithMayBeNullValueFromLanguageVersion25.kt,
+  tests/diagnostics/kotlin/17-smart-casts/EqualityWithNothingAfterAssignment.kt,
+  tests/diagnostics/kotlin/17-smart-casts/EqualityWithNothingIsNullComparison.kt,
   tests/diagnostics/kotlin/17-smart-casts/EqualityWithTemplateBeforeLanguageVersion25.kt,
   tests/diagnostics/kotlin/17-smart-casts/InapplicableCandidate_capture_without_smart_cast.kt,
   tests/diagnostics/kotlin/17-smart-casts/InapplicableCandidate_stable_capture_in_object_member.kt,
   tests/diagnostics/kotlin/17-smart-casts/MutablePropertySmartcastImpossible_stable_path.kt,
+  tests/diagnostics/kotlin/17-smart-casts/SmartCastByEquality.kt,
+  tests/diagnostics/kotlin/17-smart-casts/SmartCastByEquality_java_overload.kt,
+  tests/diagnostics/kotlin/17-smart-casts/SmartCastByEquality_replaced_equals.kt,
   tests/diagnostics/kotlin/17-smart-casts/StoredConditionAndSafeCallValNarrowsIsClean.kt,
   tests/diagnostics/kotlin/17-smart-casts/StoredConditionValNearMiss.kt,
   tests/diagnostics/kotlin/17-smart-casts/UnresolvedReference_cast_of_stable_member.kt,
@@ -237,7 +245,8 @@ arguments that the operand cannot determine.
   tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_smart_cast_flow.kt,
   tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_when_branch.kt,
   tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_when_branches_in_order.kt,
-  crates/vlie-infer/src/refinements/tests.rs]
+  tests/diagnostics/kotlin/17-smart-casts/WhenSubjectAssignedInCondition.kt,
+  tests/diagnostics/kotlin/17-smart-casts/WhenSubjectAssignedInCondition_before_compiler_2_2.kt]
 
 When a binding is tested with `!= null` or `== null`, or asserted with
 `!!`, inference MUST narrow it to non-null in the branch or continuation
@@ -253,9 +262,10 @@ names, as a non-null value of the receiver itself does. Only a safe cast
 applied directly to a place, including the place a safe-call selector
 reads, MUST refine that place's type, retaining the non-null original
 type and the non-null cast target type. An outer cast of a cast result
-proves only that the inner result is non-null. A smart cast established
-inside a lambda MUST stay local to its body, even when a contract
-guarantees that the lambda runs.
+proves only that the inner result is non-null. Kotlin equality that
+accepts no value of another class MUST narrow each stable operand to the
+type of the other. A smart cast established inside a lambda MUST stay
+local to its body, even when a contract guarantees that the lambda runs.
 
 ## REQ-2252
 

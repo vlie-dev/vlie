@@ -640,6 +640,16 @@ pub(super) fn maybe_emit_null_return<'db>(
     super::flow::report_null_for_non_null(ctx, value, expected);
 }
 
+/// How a Kotlin function gives its result.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum ReturnForm {
+    /// `return value`, which a compiler checks against Java's nullability
+    /// annotations from `KotlincChange::JavaNullabilityOfReturnedValue` on.
+    Statement,
+    /// `= value`, which every compiler checks.
+    ExpressionBody,
+}
+
 /// Emit `K46001` `KPlatformTypeCoercion` when `value`'s inferred type is a
 /// Java platform type (`Unknown` nullability) returned where the Kotlin
 /// function declares a non-null return type — the return-position
@@ -648,6 +658,7 @@ pub(super) fn maybe_emit_return_platform_coercion<'db>(
     ctx: &mut InferenceContext<'db>,
     value: vlie_hir::ExprId<'db>,
     value_ty: &InferTy<'db>,
+    form: ReturnForm,
 ) {
     let Some(expected) = kotlin_declared_return_ty(ctx) else {
         return;
@@ -655,7 +666,11 @@ pub(super) fn maybe_emit_return_platform_coercion<'db>(
     let InferTy::Resolved(actual) = value_ty else {
         return;
     };
-    crate::java_nullability::check_enhanced_type_mismatch(ctx, value, *actual, expected);
+    if form == ReturnForm::ExpressionBody
+        || ctx.kotlinc_has(vlie_common::KotlincChange::JavaNullabilityOfReturnedValue)
+    {
+        crate::java_nullability::check_enhanced_type_mismatch(ctx, value, *actual, expected);
+    }
     if expected.nullability(ctx.db) != Nullability::NotNull {
         return;
     }
@@ -799,7 +814,7 @@ pub(crate) fn walk_body<'db>(ctx: &mut InferenceContext<'db>) {
         }
         // K46001: `fun g(): T = platformValue` — a platform-typed expression
         // body against a non-null declared return type.
-        maybe_emit_return_platform_coercion(ctx, body_expr, &inferred);
+        maybe_emit_return_platform_coercion(ctx, body_expr, &inferred, ReturnForm::ExpressionBody);
         if let Some(field_ty) = field_ty {
             super::flow::check_java_assignment(
                 ctx,

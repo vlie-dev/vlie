@@ -8,6 +8,7 @@ import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStreamReader;
 import java.io.PrintStream;
+import java.lang.reflect.InvocationTargetException;
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 import org.jetbrains.kotlin.cli.jvm.K2JVMCompiler;
@@ -21,8 +22,25 @@ import org.jetbrains.kotlin.config.JvmTarget;
  * for the newest bytecode target that this JDK and the compiler both know.
  */
 public class KotlinVerdict {
-    public static void main(String[] args) throws IOException {
+    /**
+     * Makes a kotlinc start on a JDK made after it. The compiler refuses a Java
+     * version it doesn't know, though it reads that JDK's classes. A compiler
+     * without the method asked here has no such limit.
+     */
+    private static void stateKnownJavaVersion() throws ReflectiveOperationException {
+        try {
+            Class.forName("com.intellij.util.lang.JavaVersion").getMethod("current").invoke(null);
+        } catch (ClassNotFoundException | NoSuchMethodException unlimited) {
+            return;
+        } catch (InvocationTargetException unknown) {
+            System.setProperty("java.version", "24");
+            System.setProperty("java.runtime.version", "24");
+        }
+    }
+
+    public static void main(String[] args) throws IOException, ReflectiveOperationException {
         System.setProperty("kotlin.environment.keepalive", "true");
+        stateKnownJavaVersion();
         var answers = new PrintStream(new FileOutputStream(FileDescriptor.out), true, StandardCharsets.UTF_8);
         System.setOut(System.err);
         var target = Runtime.version().feature();

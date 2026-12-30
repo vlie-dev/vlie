@@ -956,7 +956,7 @@ pub(super) fn built_in_sign<'db>(ctx: &InferenceContext<'db>, ty: InferTy<'db>) 
 
 /// The primitive that the number, `Char` or `Boolean` type `ty` stands for,
 /// as a Kotlin class, a Java type or a literal.
-fn number<'db>(db: &'db dyn vlie_salsa::Db, ty: &InferTy<'db>) -> Option<PrimitiveType> {
+pub(super) fn number<'db>(db: &'db dyn vlie_salsa::Db, ty: &InferTy<'db>) -> Option<PrimitiveType> {
     super::flow::unboxed_primitive_infer(db, ty).or_else(|| match ty {
         InferTy::Resolved(ty) => crate::kotlin_view::primitive_of_kotlin_class(db, *ty),
         _ => None,

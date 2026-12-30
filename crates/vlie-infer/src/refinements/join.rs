@@ -68,7 +68,9 @@ fn is_top<'db>(db: &'db dyn Db, ty: Type<'db>) -> bool {
     ty.is_bare(db, WellKnownType::KotlinAny) || ty.is_bare(db, WellKnownType::JavaLangObject)
 }
 
-fn checker_for<'db>(
+/// A checker for `types` as one body has them, where each type variable is a
+/// type of its own: no other type is a subtype of a plain `T`.
+pub fn checker_for<'db>(
     db: &'db dyn Db,
     view: ClassViewKey<'db>,
     types: impl IntoIterator<Item = Type<'db>>,

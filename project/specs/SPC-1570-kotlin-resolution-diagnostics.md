@@ -832,6 +832,7 @@ extension called on an incompatible receiver type (`K06011`) (REQ-8498).
   enum companion extension) is unambiguous. Multiple matching sealed
   objects also conflict. The check applies to single-segment conditions
   only. (REQ-5866)
+- Compiler release: reported for a compiler from 2.3.0 on (SPC-0180).
 - The sealed-object lookup follows the contract in `REQ-8525`, which
   includes the transitive subtype closure. The reference kotlinc
   resolves the name using the expected type as a qualifier, which can

@@ -287,13 +287,21 @@ warnings (which `-nowarn` silences along with every other
 settings (`-Xjsr305`), explicit JSpecify mode
 (`-Xjspecify-annotations`), ordered per-annotation/per-package
 nullability overrides (`-Xnullability-annotations`), friend paths,
-language features and plugin options. `java_nullability_settings_of`
-computes each file's effective `JavaNullabilitySettings` from its
-compilation's `KotlincOptions` and target `KotlinVersion`. Java plugin
-entries retain the plugin name and arguments. These records are data
-only. Build diagnostics distinguish `BuildKotlinc` from `BuildJavac`. A
-tracked lookup returns each file’s effective options so a change to an
-unrelated classpath can leave its target versions unchanged.
+language features and plugin options. It also keeps the version of the
+compiler that the build runs (`compiler_version`), which no argument
+states, or none where the build doesn't give it.
+`resolve_target_versions` puts it into `TargetVersions::kotlin_compiler`
+(SPC-0180). `java_nullability_settings_of` computes each file's
+effective `JavaNullabilitySettings` from its compilation's
+`KotlincOptions` and `TargetVersions`: the language version gives the
+default modes, and the compiler version decides whether the
+`jakarta.annotation` annotations (`KotlincChange::JakartaAnnotations`)
+and the mutability annotations
+(`KotlincChange::JavaMutabilityAnnotations`) count. Java plugin entries
+retain the plugin name and arguments. These records are data only. Build
+diagnostics distinguish `BuildKotlinc` from `BuildJavac`. A tracked
+lookup returns each file’s effective options so a change to an unrelated
+classpath can leave its target versions unchanged.
 
 ### Analysis tracing
 

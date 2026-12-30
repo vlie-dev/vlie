@@ -57,6 +57,9 @@ pub enum JavaAnnotationKind {
     Mutability,
 }
 
+/// The package of Jakarta's annotations, with its trailing dot.
+const JAKARTA_PACKAGE: &str = "jakarta.annotation.";
+
 /// Per-compilation Java nullability annotation report settings computed from
 /// Kotlin language version and compiler arguments (`-Xjsr305`,
 /// `-Xjspecify-annotations`, `-Xnullability-annotations`).
@@ -77,6 +80,12 @@ pub struct JavaNullabilitySettings {
     /// Per-annotation or per-package overrides
     /// (`-Xnullability-annotations=@<fqn-or-pkg>:{ignore|warn|strict}`).
     pub nullability_annotations: BTreeMap<SmolStr, JavaAnnotationReportLevel>,
+    /// Whether the compiler reads collection-mutability annotations at all
+    /// ([`KotlincChange::JavaMutabilityAnnotations`](crate::KotlincChange::JavaMutabilityAnnotations)).
+    pub mutability_annotations: bool,
+    /// Whether the compiler reads `jakarta.annotation`
+    /// ([`KotlincChange::JakartaAnnotations`](crate::KotlincChange::JakartaAnnotations)).
+    pub jakarta_annotations: bool,
 }
 
 impl Default for JavaNullabilitySettings {
@@ -95,6 +104,8 @@ impl JavaNullabilitySettings {
             jsr305_user_defined: BTreeMap::new(),
             jspecify: None,
             nullability_annotations: BTreeMap::new(),
+            mutability_annotations: true,
+            jakarta_annotations: true,
         }
     }
 
@@ -131,6 +142,12 @@ impl JavaNullabilitySettings {
         kind: JavaAnnotationKind,
         under_migration: Option<JavaAnnotationReportLevel>,
     ) -> JavaAnnotationReportLevel {
+        if (kind == JavaAnnotationKind::Mutability && !self.mutability_annotations)
+            || (fqn.starts_with(JAKARTA_PACKAGE) && !self.jakarta_annotations)
+        {
+            return JavaAnnotationReportLevel::Ignore;
+        }
+
         // 1. Explicit `-Xnullability-annotations` (exact FQN or longest enclosing package).
         if let Some(level) = self.match_nullability_override(fqn) {
             return level;
@@ -258,7 +275,7 @@ fn default_direct_report_level(
     fqn: &str,
     language_version: KotlinVersion,
 ) -> JavaAnnotationReportLevel {
-    if fqn.starts_with("jakarta.annotation.") {
+    if fqn.starts_with(JAKARTA_PACKAGE) {
         return if language_version >= KotlinVersion::V2_1 {
             JavaAnnotationReportLevel::Strict
         } else {
@@ -286,6 +303,35 @@ fn default_direct_report_level(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn annotations_the_compiler_does_not_read_are_ignored() {
+        let mut settings = JavaNullabilitySettings::for_version(KotlinVersion::V2_1);
+        let level = |settings: &JavaNullabilitySettings, fqn, kind| {
+            settings.report_level_for(fqn, kind, None)
+        };
+        let jakarta = "jakarta.annotation.Nullable";
+        let unmodifiable = "org.jetbrains.annotations.Unmodifiable";
+        let direct = JavaAnnotationKind::DirectNullability;
+        let ignored = JavaAnnotationReportLevel::Ignore;
+        assert_ne!(level(&settings, jakarta, direct), ignored);
+        assert_ne!(
+            level(&settings, unmodifiable, JavaAnnotationKind::Mutability),
+            ignored
+        );
+
+        settings.jakarta_annotations = false;
+        settings.mutability_annotations = false;
+        assert_eq!(level(&settings, jakarta, direct), ignored);
+        assert_eq!(
+            level(&settings, unmodifiable, JavaAnnotationKind::Mutability),
+            ignored
+        );
+        assert_ne!(
+            level(&settings, "javax.annotation.Nullable", direct),
+            ignored
+        );
+    }
 
     #[test]
     fn jspecify_defaults_warn_before_2_1_and_strict_from_2_1() {
