@@ -6114,6 +6114,7 @@ fn resolve_generic_method<'db>(
     // What the call's diagnosis, when it ran first, found of its selection.
     applicability: super::overload::Applicability,
 ) -> Option<InferTy<'db>> {
+    ctx.postponed_branch_results.remove(&expr_id);
     let own = candidate.type_params.as_ref()?;
     let tp_owner = own.owner;
     let param_types: Vec<Type<'db>> = candidate.params.clone();
@@ -6349,6 +6350,11 @@ fn resolve_generic_method<'db>(
         let is_postponed = !builders.is_empty()
             || !return_position_lambda_args_for(ctx, i, tp_owner, &param_types, args).is_empty();
         if is_postponed {
+            if ctx.kotlin_branch_results.contains(&expr_id)
+                && ret_ty.mentions_type_param(ctx.db, tp_owner, i)
+            {
+                ctx.postponed_branch_results.insert(expr_id);
+            }
             let id = InferVarId::new(mint_postponed_var_id(expr_id, i));
             recorded_bounds.extend(ctx.pcla.bounds(id).map(|bound| (id, bound)));
         }

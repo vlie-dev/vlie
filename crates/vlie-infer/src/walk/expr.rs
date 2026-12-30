@@ -1510,6 +1510,11 @@ pub(super) fn post_expr<'db>(
             let lhs_nonnull = strip_nullable_infer(ctx, lhs);
             let ty = lub_infer(ctx, lhs_nonnull, rhs);
             super::branch_join::inform_calls(ctx, [*lhs_e, *fallback], &ty);
+            if !super::flow::is_java(ctx) && super::flow::is_never(ctx, &ty) {
+                // Completion can establish a bottom result even when a
+                // postponed left operand couldn't close its bypass earlier.
+                ctx.refinements.end_normal_flow();
+            }
             ctx.in_progress.record_expr(expr_id, ty);
             super::unstable_smartcast::carry_to(ctx, expr_id, [*lhs_e, *fallback], true);
         }

@@ -344,35 +344,39 @@ local's name through the body's scope index (`BodyScopes::local_named`,
 `cfg_with_flow` and `kotlin_cfg` (`crates/vlie-cfg/src/builder.rs`)
 materialize basic blocks from the `TypedFlow` view of the attributed
 graph. Its successors determine switch default bypasses, dead normal
-exits and lambda invocation, continuation and repeat edges (`REQ-8581`).
-The compound-assignment predicate supplies the selected operation
-semantics. The public `cfg` entry point for raw synthetic HIR constructs
-the same structural graph with `FlowSkeleton::of_raw_body`. The ordinary
-body query supplies its memoized skeleton. `body_flow_graph` is the
-tracked third-stage query. It caches the materialized blocks in
-`Arc<Cfg>` for Java and Kotlin diagnostics and HIR checks through
-`HirContext::cfg`. `body_cfg` constructs the structural graph of the
-supplied body and uses its supplied inference result to specialize the
-edges. For Java it evaluates the supplied body's constants, while the
-ordinary body query reads the cached constant evaluator. The `FlowBody`
-preparation API continues to support independent pass timing. The
-builder takes `BodyScopes` because raw HIR lowers local reads and writes
-as `Expr::Path` rather than `Expr::LocalRef`. Kotlin variable paths skip
-local function bindings using the body's source map, so a same-named
-property does not become a write to the function binding. Although
-`crates/vlie-cfg/Cargo.toml` depends on `vlie-infer` for
-`flow_diagnostics` and exhaustiveness, module discipline keeps
-`builder.rs` free of `InferenceResult`, passing the typed edge view and
-operation inputs explicitly. Structural jump targets and return routes
-are owned by `FlowSkeleton` and its `FlowTransfer` instructions.
-`lower_control` reads those shared instructions to dispatch branches,
-loops, matches, callables, cleanup regions and abrupt transfers.
-Physical block ports correspond to structural points for region entry,
-exit, branch outcomes, match alternatives and cleanup routes. Typed
-successors select the edges between these ports.
-`FlowTransfer::finally_clauses` provides the crossed cleanup regions for
-each jump, including `yield`. Ordinary expression evaluation adds the
-dataflow operations.
+exits, null-only Elvis bypasses and lambda invocation, continuation and
+repeat edges (`REQ-8581`). An Elvis whose non-null bypass is closed
+materializes only its fallback as a reachable successor, retaining a
+dead continuation for recovery and assignment analysis. A postponed left
+operand closes the bypass upon completion if the whole expression has
+non-null `Nothing`. The compound-assignment predicate supplies the
+selected operation semantics. The public `cfg` entry point for raw
+synthetic HIR constructs the same structural graph with
+`FlowSkeleton::of_raw_body`. The ordinary body query supplies its
+memoized skeleton. `body_flow_graph` is the tracked third-stage query.
+It caches the materialized blocks in `Arc<Cfg>` for Java and Kotlin
+diagnostics and HIR checks through `HirContext::cfg`. `body_cfg`
+constructs the structural graph of the supplied body and uses its
+supplied inference result to specialize the edges. For Java it evaluates
+the supplied body's constants, while the ordinary body query reads the
+cached constant evaluator. The `FlowBody` preparation API continues to
+support independent pass timing. The builder takes `BodyScopes` because
+raw HIR lowers local reads and writes as `Expr::Path` rather than
+`Expr::LocalRef`. Kotlin variable paths skip local function bindings
+using the body's source map, so a same-named property does not become a
+write to the function binding. Although `crates/vlie-cfg/Cargo.toml`
+depends on `vlie-infer` for `flow_diagnostics` and exhaustiveness,
+module discipline keeps `builder.rs` free of `InferenceResult`, passing
+the typed edge view and operation inputs explicitly. Structural jump
+targets and return routes are owned by `FlowSkeleton` and its
+`FlowTransfer` instructions. `lower_control` reads those shared
+instructions to dispatch branches, loops, matches, callables, cleanup
+regions and abrupt transfers. Physical block ports correspond to
+structural points for region entry, exit, branch outcomes, match
+alternatives and cleanup routes. Typed successors select the edges
+between these ports. `FlowTransfer::finally_clauses` provides the
+crossed cleanup regions for each jump, including `yield`. Ordinary
+expression evaluation adds the dataflow operations.
 
 `CfgBuilder` drives materialization with one heap-backed LIFO worklist
 (`REQ-2903`, `REQ-9889`). Tasks carry arena IDs, operands to visit, and

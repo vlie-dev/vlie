@@ -1527,7 +1527,11 @@ pub(crate) enum Narrowing<'db> {
   proves the left operand non-null on the opposite Boolean outcome,
   including when it is a safe call. An Elvis in an already dead context
   also joins both paths, including fallback writes, even when the
-  fallback returns or has type non-null `Nothing`.
+  fallback returns or has type non-null `Nothing`. A null-only left
+  operand closes the non-null bypass. When the left operand's return
+  type depends on a postponed callback, its bypass remains possible
+  during branch attribution. Completing the Elvis with non-null
+  `Nothing` ends its normal exit in that case as well.
 - A lambda or anonymous function that runs in place joins its normal
   exits with its entry for value facts. The graph records the lexical
   creation point separately from the invocation at the owning call. The

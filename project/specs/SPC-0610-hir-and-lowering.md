@@ -1087,17 +1087,17 @@ inline, enforced by `def_id_and_inference_result_sizes_stay_compact` in
   and expression, `capture_in_place_closures`, `has_capture_candidates`,
   `operator_resolutions`, `update_setters`, `java_property_calls`,
   `ruled_out`, `when_coverage`, `java_exhaustive_switches`,
-  `dead_normal_exits`, `lambda_invocations`, `lambda_outcomes`,
-  `nonlocal_loop_jumps`, `lambda_receivers`, `discarded_lambda_values`,
-  `converted_lambda_params`, `class_facts`, `class_aliases`,
-  `class_implicit_params`, `smart_casts`, `value_callees`,
-  `implicit_return_calls`, the sparse map from a Kotlin expression to
-  the function or property body that supplies its implicit type, and
-  `implicit_returns_read`, the Kotlin function and property bodies whose
-  omitted types the walk reads, stored as a `Box<[FunctionLoc<'db>]>`
-  deduplicated and sorted by interned id) live behind
-  `extras: Option<Box<InferenceExtras<'db>>>`, stored as `None` whenever
-  every table is empty and there are no capture candidates
+  `dead_normal_exits`, `null_only_elvis_operands`, `lambda_invocations`,
+  `lambda_outcomes`, `nonlocal_loop_jumps`, `lambda_receivers`,
+  `discarded_lambda_values`, `converted_lambda_params`, `class_facts`,
+  `class_aliases`, `class_implicit_params`, `smart_casts`,
+  `value_callees`, `implicit_return_calls`, the sparse map from a Kotlin
+  expression to the function or property body that supplies its implicit
+  type, and `implicit_returns_read`, the Kotlin function and property
+  bodies whose omitted types the walk reads, stored as a
+  `Box<[FunctionLoc<'db>]>` deduplicated and sorted by interned id) live
+  behind `extras: Option<Box<InferenceExtras<'db>>>`, stored as `None`
+  whenever every table is empty and there are no capture candidates
   (`InferenceExtras::is_empty`, checked by `InferenceResult::new`), so a
   body that reads one implicit return type keeps the allocation alive on
   that table alone.

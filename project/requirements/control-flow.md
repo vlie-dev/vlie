@@ -402,6 +402,7 @@ graph with a single entry and a single exit.
   crates/vlie-hir/src/flow/tests.rs,
   tests/layers/flow/java/StagedJumps.java,
   tests/diagnostics/java/21-definite-assignment-and-finality/YieldRunsFinallyIsClean.java,
+  tests/diagnostics/kotlin/20-reachability-and-returns/NoReturnInFunctionWithBlockBody_elvis_null_only.kt,
   crates/vlie-testsuite/tests/reachability_agreement/mod.rs,
   crates/vlie-testsuite/tests/layers.rs]
 
