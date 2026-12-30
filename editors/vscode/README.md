@@ -5,7 +5,7 @@ through installing it and opening a project.
 
 The Visual Studio Code extension for
 [Vlie](https://github.com/vlie-dev/vlie), a language server that
-formats, lints, analyzes, navigates and refactors Java and Kotlin®
+formats, lints, analyzes, navigates and refactors Java® and Kotlin®
 without running a JVM. The [user guide](https://vlie.dev) shows how to
 [get started](https://vlie.dev/getting-started). The extension starts
 `vlie lsp` and connects the editor to it. Platform packages bundle both
@@ -109,6 +109,7 @@ executables inside.
 
 Licensed under the [Apache License, Version 2.0](LICENSE).
 
-Vlie is an independent project, not affiliated with, sponsored by or
-endorsed by the owners of the Java and Kotlin trademarks, and the names
-only say which languages it supports.
+Java is a registered trademark of Oracle and/or its affiliates. Kotlin
+is a registered trademark of the Kotlin Foundation. Vlie is an
+independent project and is not affiliated with, sponsored by, or
+endorsed by either organization.
