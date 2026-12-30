@@ -1113,7 +1113,7 @@ def vlieCompilesNothing = { task ->
             continue
         }
         def next = children.next()
-        if (next instanceof AbstractCompile) return false
+        if (next instanceof AbstractCompile || vlieIsJavaOrKotlinCompile(next)) return false
         if (seen.add(next)) {
             work << next.taskDependencies.getDependencies(next).iterator()
         }
@@ -1320,7 +1320,7 @@ allprojects {
                         }
                         try {
                             compileTask.taskDependencies.getDependencies(null).each { dep ->
-                                if (!(dep instanceof AbstractCompile)) {
+                                if (vlieCompilesNothing(dep)) {
                                     noteGeneratorOwner(dep, ownerSet)
                                     tasks << dep
                                 }
@@ -2051,8 +2051,7 @@ allprojects {
                     tasks.each { producer ->
                         inspect {
                             if (producer != compile && producer.outputs.hasOutput &&
-                                    !(producer instanceof AbstractCompile) &&
-                                    !vlieIsJavaOrKotlinCompile(producer)) {
+                                    vlieCompilesNothing(producer)) {
                                 producers << producer
                             }
                         }

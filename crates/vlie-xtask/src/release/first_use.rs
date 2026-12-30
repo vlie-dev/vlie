@@ -166,6 +166,33 @@ fn uri(path: &Path) -> Result<String> {
         .map_err(|()| anyhow::anyhow!("invalid file path: {}", path.display()))
 }
 
+fn incomplete_reason(project: &Path, report: &Value) -> Option<String> {
+    let from_model = fs::read_to_string(project.join(".vlie/project.json"))
+        .ok()
+        .and_then(|text| serde_json::from_str::<Value>(&text).ok())
+        .and_then(|model| {
+            let items = model["failed_builds"].as_array()?;
+            let lines: Vec<String> = items
+                .iter()
+                .filter_map(|entry| {
+                    let path = entry["path"].as_str()?;
+                    let error = entry["error"].as_str()?.trim();
+                    (!error.is_empty()).then(|| format!("{path}: {error}"))
+                })
+                .collect();
+            (!lines.is_empty()).then(|| lines.join("\n"))
+        });
+    from_model.or_else(|| {
+        ["server_warning", "server_error"].into_iter().find_map(|k| {
+            report[k]
+                .as_str()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(str::to_owned)
+        })
+    })
+}
+
 fn send(server: &mut JsonRpcServer, message: Value) -> Result<()> {
     let Value::Object(fields) = message else {
         bail!("expected a JSON-RPC object");
@@ -254,6 +281,9 @@ fn session(
             Some("window/logMessage" | "window/showMessage") if params["type"] == 1 => {
                 report["server_error"] = params["message"].clone();
             }
+            Some("window/logMessage" | "window/showMessage") if params["type"] == 2 => {
+                report["server_warning"] = params["message"].clone();
+            }
             Some("$/progress")
                 if params["value"]["kind"] == "begin"
                     && params["value"]["title"] == format!("Syncing {}", project.display()) =>
@@ -264,7 +294,13 @@ fn session(
             }
             Some("vlie/syncStatus") if params["folderUri"] == root => {
                 report["sync_end_s"] = json!(elapsed);
-                ensure!(params["status"] == "succeeded", "sync failed: {params}");
+                if params["status"] != "succeeded" {
+                    if let Some(reason) = incomplete_reason(project, report) {
+                        report["sync_reason"] = json!(reason);
+                        bail!("sync failed: {params} ({reason})");
+                    }
+                    bail!("sync failed: {params}");
+                }
                 ensure!(
                     project.join(".vlie/project.json").is_file(),
                     "sync did not create its project model"

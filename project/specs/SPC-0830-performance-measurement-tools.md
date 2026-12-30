@@ -1335,7 +1335,9 @@ start of installation, including installation completion, trust
 completion, sync acceptance, start and completion, first syntax
 diagnostic and first correct semantic diagnostic. The JSON report
 records each run separately with the version, machine load and any
-error. Syntax must arrive before sync ends in each trial. The cached
-trial must reach the correct semantic diagnostic within 60 seconds.
-Nightly and release acceptance upload the JSON report and fail on
-violations.
+error. When a sync ends incomplete or failed, the report and error
+message include the reason from `.vlie/project.json` `failed_builds` or
+the server's warning or error message. Syntax must arrive before sync
+ends in each trial. The cached trial must reach the correct semantic
+diagnostic within 60 seconds. Nightly and release acceptance upload the
+JSON report and fail on violations.
