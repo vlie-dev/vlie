@@ -469,8 +469,9 @@ shows both.
    descriptor's `counterpart` in
    `crates/vlie-common/src/diagnostics/kind.rs`, so record a missing
    pairing there; the report's `unmapped_keys` lists the keys no
-   descriptor names yet. Read compiler source only to understand
-   behavior: Vlie never copies `javac` or `kotlinc` code.
+   descriptor names yet. Read public open-source compiler source only to
+   understand behavior: Vlie never copies, ports, or translates `javac`
+   or `kotlinc` code (see [CLEAN_ROOM.md](CLEAN_ROOM.md)).
 3. Write a regression test that fails without the fix, for the stated
    reason. A redesign lands with a test that failed before the rewrite,
    plus a passing regression suite and corpus check.

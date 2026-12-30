@@ -2,16 +2,17 @@
 id: index
 artifact: index
 status: live
-revised: 2026-12-19
+revised: 2026-12-30
 ---
 
 # Vlie project record
 
 What Vlie is obliged to do and how its implemented subsystems behave.
 Code lives under `crates/`, `editors/`, and `grammars/`, repository
-guidelines live at the root (`AGENTS.md`, `CODING_GUIDELINES.md`,
-`TESTING_GUIDELINES.md`, `WORKFLOW.md`), and all open design decisions,
-unimplemented diagnostic catalogs, and live defects are tracked as
+guidelines live at the root (`AGENTS.md`, `AI_POLICY.md`,
+`CLEAN_ROOM.md`, `CODING_GUIDELINES.md`, `TESTING_GUIDELINES.md`,
+`WORKFLOW.md`), and all open design decisions, unimplemented diagnostic
+catalogs, and live defects are tracked as
 [GitHub issues](https://github.com/vlie-dev/vlie/issues).
 
 Specifications describe only the currently implemented system;

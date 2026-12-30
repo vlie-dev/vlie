@@ -119,6 +119,7 @@ see the [project record](project/README.md).
 - **Help and issues:** report bugs or ask questions on
   [GitHub Issues](https://github.com/vlie-dev/vlie/issues).
 - **Contributing:** see [CONTRIBUTING.md](CONTRIBUTING.md),
+  [CLEAN_ROOM.md](CLEAN_ROOM.md), [AI_POLICY.md](AI_POLICY.md),
   [WORKFLOW.md](WORKFLOW.md), and
   [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md). Authors are listed in
   [CONTRIBUTORS.md](CONTRIBUTORS.md).

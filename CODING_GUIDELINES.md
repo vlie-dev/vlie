@@ -33,8 +33,8 @@ taken by value that the function never consumes
 (`redundant_clone`, `cloned_instead_of_copied`,
 `inefficient_to_string`), and non-idiomatic control flow or statement
 endings (`manual_let_else`, `semicolon_if_nothing_returned`). Review
-catches a break of the other rules, as `WORKFLOW.md` describes under
-"Reviewing a change".
+catches a break of the other rules, as [WORKFLOW.md](WORKFLOW.md#review)
+describes under "Review".
 
 Generic Rust advice assumes code where a panic is a bug, a lock guards
 plain data and global state is a mistake. In Vlie a Salsa query unwinds
@@ -536,7 +536,8 @@ codegen emits its own headers, so regenerate the output with
 Keep third-party source, corpus inputs, and byte-sensitive fixtures
 under their existing license and attribution arrangements. Retain the
 accompanying license files and notices when redistributing third-party
-material.
+material, and follow [CLEAN_ROOM.md](CLEAN_ROOM.md) for source
+provenance.
 
 ## Dependencies and toolchain
 
@@ -612,15 +613,15 @@ crates.io. Vlie publishes none, so these rules don't apply here:
 
 ## Verification
 
-The gate table in `AGENTS.md` lists the verbs, and they run in two
-places. Before each commit, run `mise run gate`, which checks
-formatting, Clippy, rustdoc, the build, workflow lint, Markdown lint and
-prettier and the generated files, and then the tests of the crates or
-gold themes the change touches. A change to analysis also runs
-`cargo nextest run -p vlie-testsuite`, whose counts, coverage and
-requirement tests cross crates. A failing local check blocks the commit:
-fix the change and run the check again, because a failure that lands
-blocks everyone after it.
+The verification table in [WORKFLOW.md](WORKFLOW.md) lists the tiers,
+and `mise.toml` defines the local gate tasks. Before each commit, run
+`mise run gate`, which checks formatting, Clippy, rustdoc, the build,
+workflow lint, Markdown lint and prettier and the generated files, and
+then the tests of the crates or gold themes the change touches. A change
+to analysis also runs `cargo nextest run -p vlie-testsuite`, whose
+counts, coverage and requirement tests cross crates. A failing local
+check blocks the commit: fix the change and run the check again, because
+a failure that lands blocks everyone after it.
 
 CI runs the full test verb, that is the whole nextest suite, the
 doctests and the whole gold suite, on every push to a pull request, and

@@ -2,7 +2,7 @@
 id: constitution
 artifact: constitution
 status: live
-revised: 2026-12-25
+revised: 2026-12-30
 ---
 
 # Agent instructions
@@ -65,7 +65,9 @@ worktrees you created after their branch lands.
 ## Contributions
 
 Write signing, DCO, and issue trailers according to
-[WORKFLOW.md](WORKFLOW.md). The human contributor owns the DCO
-certification and signs off using their approved Git identity. Keep
-commit bodies brief and reserve extensive test output for the PR. Keep
-issue, PR, and commit wording focused on the project and its change.
+[WORKFLOW.md](WORKFLOW.md), and follow the
+[clean-room policy](CLEAN_ROOM.md) and [AI usage policy](AI_POLICY.md).
+The human contributor owns the DCO certification and signs off using
+their approved Git identity. Keep commit bodies brief and reserve
+extensive test output for the PR. Keep issue, PR, and commit wording
+focused on the project and its change.
