@@ -78,6 +78,19 @@ impl RebuildCeiling {
     }
 }
 
+/// Simulate the retained interned data of a large check to cross the real
+/// rebuild ceiling with only a few waves of small sources.
+#[cfg(test)]
+pub(crate) fn seed_rebuild_pressure(db: &VlieDatabase) {
+    for i in 0..=RebuildCeiling::CHECK.structs {
+        vlie_salsa::TypeId::new(
+            db,
+            vlie_salsa::DeclOrigin::Bytecode,
+            vlie_salsa::FqName::from_segments("rebuild_test", &[&format!("C{i}")]),
+        );
+    }
+}
+
 /// How a batch check splits its files into waves, and what it needs to give
 /// memory back between them.
 pub(crate) struct Waves<'a> {
