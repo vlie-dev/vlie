@@ -261,63 +261,6 @@ impl<'db> KotlinArgumentMapping<'db> {
     }
 }
 
-#[cfg(test)]
-mod argument_mapping_tests {
-    use super::*;
-
-    #[test]
-    fn kotlin_argument_mapping_equality_keeps_declaration_facts() {
-        let db = vlie_salsa::TestDb::default();
-        let db = db.db();
-        let ty = Type::new_unit(db);
-        let mapping = KotlinArgumentMapping {
-            omitted_defaults: 1,
-            varargs: true,
-            vararg_element: Some(ty),
-            declaration_params: None,
-        };
-        let recorded = KotlinArgumentMapping {
-            declaration_params: Some(Box::new([ty])),
-            ..mapping.clone()
-        };
-        assert_ne!(mapping, recorded);
-        assert_eq!(mapping.projection_key(), recorded.projection_key());
-
-        let different_declaration = KotlinArgumentMapping {
-            declaration_params: Some(Box::new([Type::new_error(db)])),
-            ..recorded.clone()
-        };
-        assert_ne!(recorded, different_declaration);
-        assert_eq!(
-            recorded.projection_key(),
-            different_declaration.projection_key()
-        );
-
-        let different_defaults = KotlinArgumentMapping {
-            omitted_defaults: 2,
-            ..recorded.clone()
-        };
-        assert_ne!(
-            recorded.projection_key(),
-            different_defaults.projection_key()
-        );
-        let different_element = KotlinArgumentMapping {
-            vararg_element: Some(Type::new_never(db, Nullability::NotNull)),
-            ..recorded.clone()
-        };
-        assert_ne!(
-            recorded.projection_key(),
-            different_element.projection_key()
-        );
-        let different_vararg = KotlinArgumentMapping {
-            varargs: false,
-            vararg_element: None,
-            ..mapping
-        };
-        assert_ne!(recorded.projection_key(), different_vararg.projection_key());
-    }
-}
-
 impl<'db> Candidate<'db> {
     /// The candidate `name` is, reached through `site`. `None` when `name`
     /// isn't a method, a constructor or a top-level function, or its
@@ -1523,4 +1466,61 @@ fn throws_type_params(signature: &DeclaredSignature) -> Vec<u16> {
         .filter(|(_, (name, _))| named.contains(&name.as_str()))
         .map(|(i, _)| i as u16)
         .collect()
+}
+
+#[cfg(test)]
+mod argument_mapping_tests {
+    use super::*;
+
+    #[test]
+    fn kotlin_argument_mapping_equality_keeps_declaration_facts() {
+        let db = vlie_salsa::TestDb::default();
+        let db = db.db();
+        let ty = Type::new_unit(db);
+        let mapping = KotlinArgumentMapping {
+            omitted_defaults: 1,
+            varargs: true,
+            vararg_element: Some(ty),
+            declaration_params: None,
+        };
+        let recorded = KotlinArgumentMapping {
+            declaration_params: Some(Box::new([ty])),
+            ..mapping.clone()
+        };
+        assert_ne!(mapping, recorded);
+        assert_eq!(mapping.projection_key(), recorded.projection_key());
+
+        let different_declaration = KotlinArgumentMapping {
+            declaration_params: Some(Box::new([Type::new_error(db)])),
+            ..recorded.clone()
+        };
+        assert_ne!(recorded, different_declaration);
+        assert_eq!(
+            recorded.projection_key(),
+            different_declaration.projection_key()
+        );
+
+        let different_defaults = KotlinArgumentMapping {
+            omitted_defaults: 2,
+            ..recorded.clone()
+        };
+        assert_ne!(
+            recorded.projection_key(),
+            different_defaults.projection_key()
+        );
+        let different_element = KotlinArgumentMapping {
+            vararg_element: Some(Type::new_never(db, Nullability::NotNull)),
+            ..recorded.clone()
+        };
+        assert_ne!(
+            recorded.projection_key(),
+            different_element.projection_key()
+        );
+        let different_vararg = KotlinArgumentMapping {
+            varargs: false,
+            vararg_element: None,
+            ..mapping
+        };
+        assert_ne!(recorded.projection_key(), different_vararg.projection_key());
+    }
 }
