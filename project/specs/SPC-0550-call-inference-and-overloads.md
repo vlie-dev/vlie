@@ -177,16 +177,20 @@ smart casts and Kotlin-specific language features live in `SPC-0560`.
   `KotlinSelection`. Callable references and ordinary calls share
   `signature_types_at_least_as_specific` for signature-type comparison,
   including the declared extension receivers and the other candidate's
-  generic bounds (REQ-2443). Both use the same receiver lookup for
-  source, class-file, local and captured declarations. The reference's
-  function type retains the qualifier's receiver type for unbound
-  references. A complete candidate collection with no callable reports
-  `K06004` at the referenced name; incomplete and speculative
-  collections do not report absence. A receiver must be a resolved
-  applied type (or an array with a resolved applied class view) with
-  fully resolved supertypes before qualified member collection is
-  complete. The unqualified receiver tower requires every implicit
-  receiver to be a resolved applied type with fully resolved supertypes.
+  generic bounds (REQ-2443). Callable-reference target matching holds
+  the enclosing declaration's type parameters rigid for receiver, input,
+  result, and reflective-type checks, including final argument retyping.
+  The referenced generic declaration's own variables remain available to
+  its solver. Both use the same receiver lookup for source, class-file,
+  local and captured declarations. The reference's function type retains
+  the qualifier's receiver type for unbound references. A complete
+  candidate collection with no callable reports `K06004` at the
+  referenced name; incomplete and speculative collections do not report
+  absence. A receiver must be a resolved applied type (or an array with
+  a resolved applied class view) with fully resolved supertypes before
+  qualified member collection is complete. The unqualified receiver
+  tower requires every implicit receiver to be a resolved applied type
+  with fully resolved supertypes.
 - **`walk/func.rs`**: Implements method reference typing
   (`infer_method_ref_combine`, `ReferenceSite`, `exact_method`,
   `exact_constructor`), SAM extraction (`extract_sam_signature`), and

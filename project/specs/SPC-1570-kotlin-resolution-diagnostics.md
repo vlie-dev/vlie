@@ -508,15 +508,18 @@ extension called on an incompatible receiver type (`K06011`) (REQ-8498).
   For callable references, it compares declared extension receivers,
   including local and captured extensions, alongside the function
   parameters, using the same Kotlin signature constraints as ordinary
-  calls. A more specific receiver can select a unique declaration even
-  when the reference function types have identical parameters
-  (`SPC-0560`). A generic Java `BiFunction` parameter with lower-bounded
-  inputs can select the applicable `List<String>::plus` overload when
-  its input types are lists (REQ-5858). Incomparable receivers remain
-  ambiguous even when only one of the declarations is generic. For
-  ordinary calls, if no unique winner emerges, selection tries
-  non-generic declarations and then the SAM conversion preference and
-  declared parameter types (SPC-0550). Between mutually specific
+  calls. Callable-reference applicability holds the enclosing
+  declaration's type parameters rigid, so a concrete argument cannot
+  satisfy an unrelated enclosing type variable simply by satisfying its
+  bound (SPC-0550). A more specific receiver can select a unique
+  declaration even when the reference function types have identical
+  parameters (`SPC-0560`). A generic Java `BiFunction` parameter with
+  lower-bounded inputs can select the applicable `List<String>::plus`
+  overload when its input types are lists (REQ-5858). Incomparable
+  receivers remain ambiguous even when only one of the declarations is
+  generic. For ordinary calls, if no unique winner emerges, selection
+  tries non-generic declarations and then the SAM conversion preference
+  and declared parameter types (SPC-0550). Between mutually specific
   signatures, non-generic declarations take precedence over generic
   declarations, followed by fixed arity over variable arity and fewer
   omitted defaults. Generic signatures compare through the constraint
@@ -1179,6 +1182,7 @@ recovery path, or language gate that the fixture checks (`REQ-3435`).
 | `K06008` | `explicit-java-generic-callback`                             | `near-miss` | The explicit java generic callback call selects a unique best candidate.                                                              |
 | `K06008` | `function-over-sam`                                          | `near-miss` | The function over sam call selects a unique best candidate.                                                                           |
 | `K06008` | `function-typed-overload-is-more-specific`                   | `near-miss` | The function typed overload is more specific call selects a unique best candidate.                                                    |
+| `K06008` | `generic-companion-call-overloaded-reference`                | `near-miss` | Overloaded callable references in generic callbacks select by their rigid enclosing type parameters.                                  |
 | `K06008` | `generic-java-sam-list-plus-reference`                       | `binary`    | A generic class-file `BiFunction` signature guides selection of `List<String>::plus` with list receiver and argument types.           |
 | `K06008` | `implicit-receiver-extension-order`                          | `near-miss` | The implicit receiver extension order call selects a unique best candidate.                                                           |
 | `K06008` | `java-property-among-accessor-overloads`                     | `near-miss` | The java property among accessor overloads call selects a unique best candidate.                                                      |

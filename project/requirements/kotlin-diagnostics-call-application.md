@@ -30,6 +30,7 @@ RecursionInInline at the call.
 - tests:
   [tests/diagnostics/kotlin/03-imports-and-packages/CannotBeImported_java_static_excludes_instance.kt,
   tests/diagnostics/kotlin/10-type-inference/CannotInferParameterType_trailing-lambda-after-arguments-infers-return-type.kt,
+  tests/diagnostics/kotlin/11-call-application/GenericCompanionCallOverloadedReferenceIsClean.kt,
   tests/diagnostics/kotlin/11-call-application/ImplicitReceiverFunctionValueErrors.kt,
   tests/diagnostics/kotlin/11-call-application/InapplicableCandidate_factory-function-takes-leading-vararg.kt,
   tests/diagnostics/kotlin/11-call-application/InapplicableCandidate_factory-function-takes-trailing-lambda.kt,

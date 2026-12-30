@@ -1429,6 +1429,8 @@ variables.
   tests/diagnostics/kotlin/06-resolution/CallableReferenceExtensionReceiverSpecificity.kt,
   tests/diagnostics/kotlin/06-resolution/LocalCallableReferenceReceiverSpecificity.kt,
   tests/diagnostics/kotlin/06-resolution/TrimReferencesOnInferredCollectionReceivers.kt,
+  tests/diagnostics/kotlin/11-call-application/GenericCompanionCallOverloadedReferenceIsClean.kt,
+  tests/layers/types/kotlin/GenericCompanionCallOverloadedReference.kt,
   tests/layers/types/kotlin/LocalGenericExtensionReferenceResult.kt]
 
 Candidate selection, the ambiguity diagnostics J11006 and K06008, the

@@ -139,7 +139,7 @@ fn match_base_reflection<'db>(
     if let Some(exp_ret) = expected.ret
         && is_concrete_type(ctx, exp_ret)
         && !ret.has_error(db)
-        && !SubtypeChecker::new(db, ctx.view).is_assignable(ret, exp_ret)
+        && !target_checker(ctx).is_assignable(ret, exp_ret)
     {
         return None;
     }
@@ -164,7 +164,7 @@ fn align_receiver<'a, 'db>(
         if is_concrete_type(ctx, first)
             && !recv_ty.has_error(db)
             && candidate.extension_receiver.is_none()
-            && !SubtypeChecker::new(db, ctx.view).is_subtype(first, recv_ty)
+            && !target_checker(ctx).is_subtype(first, recv_ty)
         {
             return None;
         }
@@ -245,7 +245,7 @@ fn match_aligned<'db>(
             .collect();
         ret = super::super::call::substitute_type_params(ctx, own.owner, ret, &solved);
     } else {
-        let mut checker = SubtypeChecker::new(db, ctx.view);
+        let mut checker = target_checker(ctx);
         if let Some((ext_recv, actual_recv)) = receiver_pair
             && !ext_recv.has_error(db)
             && !checker.is_subtype(actual_recv, ext_recv)
@@ -266,7 +266,7 @@ fn match_aligned<'db>(
         && is_concrete_type(ctx, exp_ret)
         && !ret.has_error(db)
     {
-        let mut checker = SubtypeChecker::new(db, ctx.view);
+        let mut checker = target_checker(ctx);
         if !checker.is_assignable(ret, exp_ret) {
             if crate::kotlin_view::is_unit(db, ctx.view, exp_ret) && !expected.kind.is_reflection()
             {
@@ -334,7 +334,7 @@ fn reflection_type_fits<'db>(
         && is_concrete_type(ctx, *exp_v)
         && !ret.has_error(db)
     {
-        let mut checker = SubtypeChecker::new(db, ctx.view);
+        let mut checker = target_checker(ctx);
         if !checker.is_subtype(ret, *exp_v) || !checker.is_subtype(*exp_v, ret) {
             return false;
         }
@@ -345,7 +345,7 @@ fn reflection_type_fits<'db>(
     let Some(reflected) = reflected_class_for(ctx, candidate, params, ret, suspend) else {
         return true;
     };
-    SubtypeChecker::new(db, ctx.view).is_assignable(reflected, target_ty)
+    target_checker(ctx).is_assignable(reflected, target_ty)
 }
 
 pub(super) fn reflected_class_for<'db>(
@@ -606,6 +606,17 @@ pub(super) fn result_type_for<'db>(
         .unwrap_or(fn_ty),
         Some(TargetKind::Function | TargetKind::CallbackInputs) => fn_ty,
     }
+}
+
+/// Check a reference against its target with enclosing declaration variables
+/// fixed, as required by Kotlin callable reference applicability. Only the
+/// referenced declaration's own inference variables can be instantiated.
+pub(super) fn target_checker<'db>(ctx: &InferenceContext<'db>) -> SubtypeChecker<'db> {
+    SubtypeChecker::with_rigid(
+        ctx.db,
+        ctx.view,
+        std::sync::Arc::clone(super::super::resolve::rigid_type_param_owners(ctx)),
+    )
 }
 
 pub(super) fn is_concrete_type<'db>(ctx: &InferenceContext<'db>, ty: Type<'db>) -> bool {

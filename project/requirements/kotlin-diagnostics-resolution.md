@@ -245,8 +245,10 @@ type inference MUST report K06007 FunctionExpected.
   tests/diagnostics/kotlin/06-resolution/UnresolvedReferenceWrongReceiver_library_extension_regex_split.kt,
   tests/diagnostics/kotlin/06-resolution/UnresolvedTypeRef_bounded_receiver_recovery_and_mismatch.kt,
   tests/diagnostics/kotlin/06-resolution/UnresolvedTypeRef_call_tower_review_cascade.kt,
+  tests/diagnostics/kotlin/11-call-application/GenericCompanionCallOverloadedReferenceIsClean.kt,
   tests/diagnostics/kotlin/11-call-application/InapplicableCandidate_sum-of-callback-inputs.kt,
   tests/layers/types/kotlin/CallTowerLibrarySpecificity.kt,
+  tests/layers/types/kotlin/GenericCompanionCallOverloadedReference.kt,
   tests/layers/types/kotlin/CollectionBoundReceiverIntersect.kt]
 
 When two or more Kotlin overload candidates are applicable to a call's

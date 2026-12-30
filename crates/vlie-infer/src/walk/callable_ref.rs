@@ -24,7 +24,6 @@ use vlie_resolve::{Namespace, ResolvedName};
 use vlie_salsa::{DeclOrigin, TypeId};
 use vlie_types::{InferTy, Nullability, Type, TypeKind};
 
-use crate::SubtypeChecker;
 use crate::context::{CallableRefMeta, Expected, InferenceContext};
 
 use self::candidates::{
@@ -33,7 +32,7 @@ use self::candidates::{
 use self::declarations::ConstructorFailure;
 use self::matching::{
     MatchedCandidate, SelectionOutcome, is_concrete_type, match_candidate, result_type_for,
-    select_matched, standalone_params,
+    select_matched, standalone_params, target_checker,
 };
 use self::target::{
     ExpectedCallable, TargetKind, current_expected_callable, expected_callable_of, peel_alias,
@@ -205,7 +204,7 @@ pub(super) fn finalize_callable_ref_args<'db>(
             current,
             InferTy::Resolved(t)
                 if !t.has_error(ctx.db)
-                    && SubtypeChecker::new(ctx.db, ctx.view).is_assignable(t, formal)
+                    && target_checker(ctx).is_assignable(t, formal)
         );
         let needs_retype = !fits_formal
             || expected.kind.is_reflection()
