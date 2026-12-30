@@ -25,8 +25,8 @@ use vlie_workspace::write::{FileReplacement, WriteBatch, WriteError, WriteOption
 use crate::{
     CheckError, CheckOutcome, CheckReporting, CheckRequest, CheckScope, CheckTimings, Loaded,
     PrefetchPolicy, RebuildCeiling, Sources, Waves, WorkspaceSession, analyze_beside_prefetch,
-    check_snapshot, checks_since, collect_with_timings_sweeping, fmt as fmt_cli, relativize,
-    workspace_session,
+    check_snapshot, checks_since, collect_with_timings_sweeping, fmt as fmt_cli,
+    installed_diagnostics_config, relativize, workspace_session,
 };
 
 /// Options controlling `vlie check --fix`.
@@ -270,7 +270,6 @@ impl WorkspaceSession {
             working_set,
             files_indexed,
             delta_attached,
-            config,
             jobs,
             jobs_source,
             store,
@@ -284,9 +283,8 @@ impl WorkspaceSession {
             ..
         } = loaded;
         pending_persist.join();
-        let (was_delta_attached, config, jobs, jobs_source, memo_budget, diet_trees, jar_stats) = (
+        let (was_delta_attached, jobs, jobs_source, memo_budget, diet_trees, jar_stats) = (
             *delta_attached,
-            *config,
             *jobs,
             *jobs_source,
             *memo_budget,
@@ -304,7 +302,7 @@ impl WorkspaceSession {
                 vfs,
                 project_dir,
                 files_indexed,
-                config,
+                installed_diagnostics_config(db),
                 working_set,
                 other,
             ),
@@ -381,7 +379,7 @@ impl WorkspaceSession {
                             vlie_salsa::AvailabilityLevel::FullSemantic,
                         );
                         let origin = vlie_salsa::source_origin(db, file_id);
-                        let config = config.for_file(db, file_id);
+                        let config = installed_diagnostics_config(db).for_file(db, file_id);
                         let diagnostics = report
                             .diagnostics
                             .iter()
@@ -423,7 +421,6 @@ impl WorkspaceSession {
                         vfs,
                         project_root,
                         &analyzed,
-                        config,
                         jobs,
                         &waves,
                     )
@@ -441,7 +438,6 @@ impl WorkspaceSession {
             }
         };
 
-        loaded.config = db.diagnostics_config().unwrap_or(config);
         let (fixpoint, collected, analyzing) = fix_run;
 
         if cancellation
@@ -545,7 +541,7 @@ impl WorkspaceSession {
                 warnings: warnings.clone(),
                 skipped_extensions: skipped_extensions.clone(),
                 scope_report,
-                baseline: config.baseline(db),
+                baseline: installed_diagnostics_config(db).baseline(db),
             },
             fixed_count: fixpoint.fixed_count,
             files_changed: fixpoint.changed_files.len(),
@@ -572,6 +568,81 @@ mod tests {
 
     use super::*;
     use crate::Measure;
+
+    /// A check with fixes keeps its baseline and restores its overlays even
+    /// when the final diagnostic collection rebuilds the database.
+    #[test]
+    fn dry_run_reports_and_restores_overlays_after_rebuild() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let root = tmp.path();
+        let original = "import p.Unused;\nclass C0 {}\n";
+        std::fs::write(root.join("C0.java"), original).unwrap();
+        std::fs::create_dir(root.join("p")).unwrap();
+        std::fs::write(
+            root.join("p/Unused.java"),
+            "package p; public class Unused {}",
+        )
+        .unwrap();
+        for i in 1..Waves::CHECK_SIZE.get() {
+            std::fs::write(root.join(format!("C{i}.kt")), format!("class C{i}")).unwrap();
+        }
+
+        let mut session = WorkspaceSession::retained();
+        let baseline = Arc::new(vlie_salsa::Baseline::new(root, root));
+        session.set_baseline_override(Some(baseline.clone()));
+        let prepared = session
+            .prepare(root, None, Some(2), None, Sources::Project, &mut |_| {})
+            .unwrap();
+        let loaded = prepared.loaded;
+        loaded.store = None;
+        let file = loaded.vfs.lookup(&root.join("C0.java")).unwrap();
+        for i in 0..=u32::try_from(RebuildCeiling::CHECK.structs).unwrap() {
+            vlie_salsa::ScopeId::new(&loaded.db, file, vec![i].into_boxed_slice());
+        }
+
+        let dry = session
+            .check_fix(
+                CheckRequest {
+                    project_dir: root,
+                    config_path: None,
+                    jobs_flag: Some(2),
+                    scope: CheckScope::WorkingSet,
+                    min_severity: None,
+                    reporting: CheckReporting {
+                        strict: false,
+                        measure: Measure::default(),
+                        format: OutputFormat::Compact,
+                    },
+                },
+                CheckFixOptions {
+                    dry_run: true,
+                    include: &["C0.java".into()],
+                    exclude: &[],
+                    allow_dirty: false,
+                },
+                |_| {},
+            )
+            .unwrap();
+        assert!(dry.check.timings.warm);
+        assert_eq!(dry.check.file_timings.len(), Waves::CHECK_SIZE.get() + 1);
+        assert_eq!(dry.check.baseline, Some(baseline));
+        assert_eq!(dry.fixed_count, 1);
+        assert!(dry.diff.contains("-import p.Unused;"));
+        let loaded = session.loaded().unwrap();
+        let source = loaded.db.lookup_file(file).unwrap();
+        assert_eq!(source.content(&loaded.db).as_ref(), original);
+        assert_eq!(source.content_hash(&loaded.db), ContentHash::of(original));
+        assert_eq!(
+            std::fs::read_to_string(root.join("C0.java")).unwrap(),
+            original,
+        );
+        assert!(
+            loaded.files_indexed.iter().filter(|&&id| id != file).all(|&id| {
+                loaded.db.lookup_file(id).unwrap().persisted(&loaded.db).is_some()
+            }),
+            "the final check must have carried the unchanged item trees across a rebuild"
+        );
+    }
 
     /// A retained `WorkspaceSession` restores all in-memory overlays and
     /// content hashes on `--dry-run` and on write failure (refusal without

@@ -121,12 +121,13 @@ impl WorkspaceSession {
         let turns = staging_mode(call.script).is_some().then(|| {
             // A turn's first write would cancel the store's writer.
             loaded.pending_persist.join();
+            let config = crate::installed_diagnostics_config(&loaded.db);
             Arc::new(SessionTurns {
                 settings: settings.clone(),
                 db: Mutex::new(std::mem::replace(&mut loaded.db, VlieDatabase::new())),
                 vfs: Arc::clone(&vfs),
                 layout: Arc::clone(&layout),
-                config: loaded.config,
+                config,
                 created: CreatedFiles::default(),
             })
         });
@@ -143,14 +144,16 @@ impl WorkspaceSession {
             editor,
         }) = run_on(&settings, limits, call, &mut || {
             started = Instant::now();
+            let db = match &turns {
+                Some(turns) => turns.db.lock().clone(),
+                None => loaded.db.clone(),
+            };
+            let config = crate::installed_diagnostics_config(&db);
             Ok::<_, Infallible>(Revision {
-                db: match &turns {
-                    Some(turns) => turns.db.lock().clone(),
-                    None => loaded.db.clone(),
-                },
+                db,
                 vfs: Arc::clone(&vfs),
                 layout: Arc::clone(&layout),
-                config: loaded.config,
+                config,
                 editor_snapshot: None,
                 turns: turns.clone().map(|turns| turns as Arc<dyn StagedTurns>),
             })

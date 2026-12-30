@@ -250,7 +250,7 @@ impl WorkspaceSession {
                 &loaded.vfs,
                 request.project_dir,
                 &loaded.files_indexed,
-                loaded.config,
+                crate::installed_diagnostics_config(&loaded.db),
                 &changes,
                 &changed,
             ))

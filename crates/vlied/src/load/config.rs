@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use vlie_common::Severity;
-use vlie_salsa::{DiagnosticsConfig, VlieDatabase};
+use vlie_salsa::VlieDatabase;
 
 use crate::CheckError;
 
@@ -60,7 +60,6 @@ pub(crate) fn record_model_warning(
 
 /// Configuration and extension discovery results from loading a workspace.
 pub(crate) struct CheckConfiguration {
-    pub(crate) diagnostics: DiagnosticsConfig,
     pub(crate) analysis: AnalysisSettings,
     pub(crate) starlark: vlie_project::StarlarkSection,
     pub(crate) skipped_extensions: Vec<PathBuf>,
@@ -145,11 +144,11 @@ pub(crate) fn load_effective_baseline(
 /// Loads `.vlie.toml` — from `config_path` if given (`--config`), otherwise
 /// searching upward from `project_dir`; fully permissive if none is found —
 /// overrides `db`'s [`vlie_salsa::LanguageVersions`] default from its
-/// `[project]` table, and builds the [`DiagnosticsConfig`] `vlie check`
-/// resolves every diagnostic's severity against, with `min_severity` as its
-/// floor.
+/// `[project]` table, and builds the [`vlie_salsa::DiagnosticsConfig`]
+/// `vlie check` resolves every diagnostic's severity against, with
+/// `min_severity` as its floor.
 ///
-/// The configuration is stored in `db` too, before any query runs, so each
+/// The configuration is stored in `db` before any query runs, so each
 /// stage can skip a check it turns off (REQ-3915).
 ///
 /// `db` must already be bootstrapped ([`vlie_workspace::bootstrap_workspace`])
@@ -214,7 +213,6 @@ pub(crate) fn load_diagnostics_config(
         vlie_workspace::diagnostics_config(db, &config, project_dir, min_severity, baseline);
     db.set_diagnostics_config(diagnostics);
     Ok(CheckConfiguration {
-        diagnostics,
         analysis,
         starlark: config.starlark,
         skipped_extensions,

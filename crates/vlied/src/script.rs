@@ -301,12 +301,13 @@ impl ScriptWorkspace {
         })??;
         apply_buffers(&mut loaded, buffers);
         let limits = limits_of(&loaded.starlark);
+        let config = crate::installed_diagnostics_config(&loaded.db);
         let live = LiveWorkspace::new(
             Revision {
                 db: loaded.db,
                 vfs: Arc::new(loaded.vfs),
                 layout: Arc::new(loaded.layout.clone()),
-                config: loaded.config,
+                config,
                 editor_snapshot: None,
                 turns: None,
             },
@@ -355,8 +356,8 @@ impl ScriptWorkspace {
             loaded.starlark.script_heap_mb,
             loaded.starlark.script_deadline_seconds,
         );
-        let live =
-            LiveWorkspace::read_only(loaded.db, loaded.vfs, loaded.layout.clone(), loaded.config);
+        let config = crate::installed_diagnostics_config(&loaded.db);
+        let live = LiveWorkspace::read_only(loaded.db, loaded.vfs, loaded.layout.clone(), config);
         Ok(ScriptWorkspace {
             live,
             limits,

@@ -113,7 +113,7 @@ fn run_check_reports_with_rebuilt_inputs() {
 
     let baseline = Arc::new(vlie_salsa::Baseline::new(root, root));
     let db = &mut loaded.db;
-    loaded.config.set_baseline(db).to(Some(baseline.clone()));
+    db.diagnostics_config().unwrap().set_baseline(db).to(Some(baseline.clone()));
     // Install the inputs that an ordinary check need not populate, too.
     db.set_project_config(ProjectConfig::new(
         db,

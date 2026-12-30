@@ -15,6 +15,8 @@
 //! | CLI and LSP agree on source codes and configured severity across views. | configuration, project-model or command-line parsing | REQ-3200 | `diagnostics::tests::cli_lsp_source_reporting_parity` |
 //! | One missing JDK reports once across modules and compilations. | configuration, project-model or command-line parsing | REQ-7514 | `diagnostics::tests::check_reports_one_missing_jdk_for_all_module_compilations` |
 //! | CLI collection and class-file diagnostics skip inference for capped files. | property over generated input | REQ-8742 | `waves::tests::capped_file_collection_never_forces_inference` |
+//! | Batch reporting preserves all singleton inputs across a database rebuild. | property over generated input | REQ-9897 | `check::tests::run_check_reports_with_rebuilt_inputs` |
+//! | Dry-run fix reporting preserves the baseline and restores overlays across a rebuild. | incremental recomputation | REQ-9897 | `check_fix::tests::dry_run_reports_and_restores_overlays_after_rebuild` |
 //! | SARIF watch framing preserves the document and its text provenance. | a pure data structure or algorithm | REQ-9501 | `output::tests::watch_sarif_framing_preserves_provenance` |
 //! | GitLab watch framing preserves the array and its text provenance. | a pure data structure or algorithm | REQ-9501 | `output::tests::watch_gitlab_framing_preserves_provenance` |
 //! | Strict checks report invalid Java and Kotlin HIR arenas with their file and body. | an error path that no source file can reach | REQ-8408 | `strict::tests::strict_check_reports_injected_arena_violation_in_each_language` |
@@ -365,8 +367,8 @@ pub(crate) use check::{
 pub(crate) use diagnostics::{Reporter, compilation_reports_with_class_files, render_merged_files};
 pub(crate) use load::{
     BaselineLoad, LoadConfigError, LoadOptions, LoadTimings, Loaded, PrefetchPolicy, Sources,
-    analyze_beside_prefetch, is_interruption, load, load_effective_baseline,
-    load_ref_overlay_until, load_until, load_with_baseline, load_with_sharing,
+    analyze_beside_prefetch, installed_diagnostics_config, is_interruption, load,
+    load_effective_baseline, load_ref_overlay_until, load_until, load_with_baseline, load_with_sharing,
     record_extension_report, size_memos, sweep_wave,
 };
 pub(crate) use waves::{

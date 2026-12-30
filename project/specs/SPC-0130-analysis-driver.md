@@ -2,7 +2,7 @@
 id: SPC-0130
 artifact: spec
 status: live
-revised: 2026-12-26
+revised: 2026-12-30
 states:
   [
     REQ-1075,
@@ -296,8 +296,10 @@ between forcing and collection:
   `UnitReport::elapsed` within that wave. After every wave the check
   sweeps the database and purges free allocator pages. A database
   rebuild between waves reuses the indexed declarations and repeats
-  shared warm-up outside file timings (SPC-0120). A check sharing an
-  editor's revision drops each wave snapshot before requesting a sweep
+  shared warm-up outside file timings (SPC-0120). Each wave obtains
+  its input handles from the active database and releases them before
+  the callback that can replace it. A check sharing an editor's revision
+  drops each wave snapshot before requesting a sweep
   from the workspace actor. While other snapshots remain active it waits
   off the writer. An intervening input change restarts the check on the
   new revision. A check with temporary disk or severity inputs uses its

@@ -36,6 +36,13 @@ pub(crate) fn sources(db: &VlieDatabase, ids: &[FileId]) -> Vec<vlie_salsa::Sour
     ids.iter().filter_map(|&id| db.lookup_file(id)).collect()
 }
 
+/// The configuration installed by workspace loading, resolved from the
+/// database that the caller is about to read.
+pub(crate) fn installed_diagnostics_config(db: &VlieDatabase) -> DiagnosticsConfig {
+    db.diagnostics_config()
+        .expect("invariant: load installs the diagnostic configuration")
+}
+
 #[cfg(test)]
 thread_local! {
     static TEST_WORKSPACE_CACHE: tempfile::TempDir = tempfile::tempdir().expect("workspace test cache");
@@ -101,7 +108,6 @@ pub(crate) struct Loaded {
     pub(crate) generated_roots_rel: Vec<PathBuf>,
     /// True until the initial post-attach item-tree persistence has run.
     pub(crate) delta_attached: bool,
-    pub(crate) config: DiagnosticsConfig,
     pub(crate) jobs: vlie_analysis::Jobs,
     pub(crate) jobs_source: vlie_analysis::JobsSource,
     /// The workspace store the item trees came from, and go back to.
@@ -479,7 +485,6 @@ fn finish_load(
         .collect();
 
     let CheckConfiguration {
-        diagnostics: config,
         analysis: analysis_settings,
         starlark,
         skipped_extensions,
@@ -560,7 +565,6 @@ fn finish_load(
             files_indexed: report.files_indexed,
             generated_roots_rel,
             delta_attached,
-            config,
             jobs,
             jobs_source,
             store,

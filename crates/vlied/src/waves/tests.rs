@@ -43,7 +43,7 @@ fn in_wave_test_process(name: &str) -> bool {
     }
     let status = std::process::Command::new(std::env::current_exe().unwrap())
         .arg("--exact")
-        .arg(format!("tests::{name}"))
+        .arg(format!("waves::tests::{name}"))
         .env("VLIE_WAVE_TEST", "1")
         .env("VLIE_STORE", "0")
         .status()
@@ -128,7 +128,6 @@ fn a_check_rebuilt_between_waves_reports_what_an_unrebuilt_one_does() {
             project_root,
             working_set,
             mut files_indexed,
-            config,
             jobs,
             memo_budget,
             diet_trees,
@@ -154,7 +153,6 @@ fn a_check_rebuilt_between_waves_reports_what_an_unrebuilt_one_does() {
             &vfs,
             &project_root,
             &files_indexed,
-            config,
             jobs,
             &waves,
         )
@@ -259,7 +257,6 @@ fn waves_run_in_cost_order_and_report_in_caller_order() {
             project_root,
             working_set,
             files_indexed,
-            config,
             jobs,
             memo_budget,
             diet_trees,
@@ -283,7 +280,6 @@ fn waves_run_in_cost_order_and_report_in_caller_order() {
             &vfs,
             &project_root,
             &files_indexed,
-            config,
             jobs,
             &waves,
         )
@@ -386,7 +382,6 @@ fn capped_file_collection_never_forces_inference() {
     loaded.db = loaded
         .db
         .rebuild_into(VlieDatabase::with_logs(logs.clone()));
-    loaded.config = loaded.db.diagnostics_config().unwrap();
     let files = loaded.files_indexed.clone();
     let waves = Waves {
         formats: vlie_project::FormatConfigs::default(),
@@ -407,7 +402,6 @@ fn capped_file_collection_never_forces_inference() {
         &loaded.vfs,
         &loaded.project_root,
         &files,
-        loaded.config,
         loaded.jobs,
         &waves,
     )
@@ -434,7 +428,6 @@ fn a_canceled_check_batch_is_an_error_not_a_clean_run() {
         project_root,
         working_set,
         files_indexed: files,
-        config,
         jobs,
         memo_budget,
         diet_trees,
@@ -455,7 +448,7 @@ fn a_canceled_check_batch_is_an_error_not_a_clean_run() {
         working_set: &working_set,
     };
     let result =
-        collect_with_timings_sweeping(&mut db, &vfs, &project_root, &files, config, jobs, &waves);
+        collect_with_timings_sweeping(&mut db, &vfs, &project_root, &files, jobs, &waves);
     drop(db);
     writer.join().unwrap();
     assert!(matches!(result, Err(vlie_analysis::DriverError::Cancelled)));

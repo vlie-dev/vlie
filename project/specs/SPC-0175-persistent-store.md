@@ -2,7 +2,7 @@
 id: SPC-0175
 artifact: spec
 status: live
-revised: 2026-12-28
+revised: 2026-12-30
 states:
   [
     REQ-1162,
@@ -325,8 +325,8 @@ eviction.
   when the reload is incomplete, a shared `MemoryReader` supplies the
   remaining serialized item trees under their content keys through the
   same `Persisted` input. It serves only `ItemTreeIndex`. The batch has
-  fixed file contents, so `rebuild_into` can copy these handles on every
-  rebuild without extracting declarations again.
+  fixed file contents, so `rebuild_into` copies the persisted input data
+  into each fresh source input without extracting declarations again.
 
 ### Format versioning and multi-build sharing
 
