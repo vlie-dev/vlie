@@ -13,6 +13,8 @@ use serde_json::{Value, json};
 use crate::support::repo_root;
 
 const TESTS: &str = ".github/workflows/build-and-test.yml";
+const BINARIES: &str = ".github/workflows/binaries.yml";
+const UPLOAD: &str = ".github/actions/upload-files";
 
 fn read(path: &str) -> Result<String> {
     fs::read_to_string(repo_root()?.join(path)).with_context(|| path.to_owned())
@@ -46,10 +48,8 @@ fn running<'a>(job: &'a Value, part: &str) -> Result<&'a Value> {
 #[test]
 fn each_crate_and_gold_topic_has_a_job_of_the_plan() -> Result<()> {
     let jobs = jobs(TESTS)?;
-    let plan = text(running(&jobs["prepare"], "test-jobs")?, "run");
-    assert!(plan.contains(r#"if [ "$FULL" != true ]; then arguments+=(--base "$BASE"); fi"#));
-    // A pipe would hide a plan that failed.
-    assert!(!plan.contains(" | "), "{plan}");
+    let plan = text(running(&jobs["prepare"], "test-jobs/outputs")?, "run");
+    assert!(plan.contains(r#"/outputs" >> "$GITHUB_OUTPUT""#), "{plan}");
 
     let test = &jobs["test"];
     assert_eq!(test["name"], "${{ matrix.crate }}");
@@ -58,8 +58,11 @@ fn each_crate_and_gold_topic_has_a_job_of_the_plan() -> Result<()> {
         "${{ fromJSON(needs.prepare.outputs.crates) }}"
     );
     let run = text(running(test, "nextest run")?, "run");
-    assert!(run.contains(r#"-E "package(=$CRATE)""#), "{run}");
-    assert!(!run.contains("--partition"), "{run}");
+    assert!(run.contains(r#"/nextest-$CRATE.tar.zst""#), "{run}");
+    // The archive holds the crate's tests, and the job runs all of them.
+    for part in ["--partition", "--filterset", "-E "] {
+        assert!(!run.contains(part), "{run}");
+    }
 
     let gold = &jobs["gold"];
     assert_eq!(gold["name"], "Gold ${{ matrix.topic }}");
@@ -68,9 +71,9 @@ fn each_crate_and_gold_topic_has_a_job_of_the_plan() -> Result<()> {
         "${{ fromJSON(needs.prepare.outputs.topics) }}"
     );
     let run = text(running(gold, "/diagnostics\"\n")?, "run");
-    assert!(run.contains("/gold/$TOPIC.txt"), "{run}");
+    assert!(run.contains("/test-jobs/gold/$TOPIC.txt"), "{run}");
     let run = text(running(&jobs["layers"], "/layers\"\n")?, "run");
-    assert!(run.contains("/gold/layers.txt"), "{run}");
+    assert!(!run.contains("VLIE_GOLD_ONLY"), "{run}");
 
     for (name, empty) in [("test", "crates"), ("gold", "topics")] {
         assert_eq!(jobs[name]["strategy"]["fail-fast"], false, "{name}");
@@ -80,6 +83,63 @@ fn each_crate_and_gold_topic_has_a_job_of_the_plan() -> Result<()> {
         assert!(condition.contains(&guard), "{name}: {condition}");
         assert_eq!(jobs[name]["timeout-minutes"], 60, "{name}");
     }
+    Ok(())
+}
+
+/// The list that gives a crate its job also gives it an archive, and a job
+/// downloads that one only.
+#[test]
+fn each_crate_job_downloads_the_archive_of_its_crate() -> Result<()> {
+    let build = &jobs(BINARIES)?["debug"];
+    let all = steps(build)?;
+    let position = |found: &dyn Fn(&Value) -> bool| all.iter().position(found);
+    let built = position(&|step| text(step, "run").contains("cargo nextest list"));
+    let plan = running(build, "test-jobs \"${arguments[@]}\"")?;
+    let run = text(plan, "run");
+    assert!(run.contains(r#"--archives "$RUNNER_TEMP/archives""#), "{run}");
+    assert!(run.contains(r#"if [ "$FULL" != true ]; then arguments+=(--base "$BASE"); fi"#));
+    // A pipe would hide a plan that failed.
+    assert!(!run.contains(" | "), "{run}");
+    assert_eq!(plan["env"]["FULL"], "${{ inputs.full }}");
+    let planned = position(&|step| step == plan);
+    let uploaded = position(&|step| text(step, "uses") == format!("./{UPLOAD}"));
+    assert!(built < planned && planned < uploaded && built.is_some());
+    let upload = &all[uploaded.context("the upload")?];
+    assert_eq!(upload["with"]["directory"], "${{ runner.temp }}/archives");
+    // The builds of a run are one: whoever starts them names the same tests.
+    let full = "${{ needs.changes.outputs.full == 'true' }}";
+    let ci = jobs(".github/workflows/ci.yml")?;
+    for name in ["binaries", "build-and-test"] {
+        assert_eq!(ci[name]["with"]["full"], full, "{name}");
+    }
+
+    let tests = jobs(TESTS)?;
+    assert_eq!(tests["binaries"]["with"]["full"], "${{ inputs.full }}");
+    let archives: Vec<_> = tests
+        .as_object()
+        .context("the jobs")?
+        .iter()
+        .flat_map(|(job, value)| {
+            let steps = value["steps"].as_array().into_iter().flatten();
+            steps.map(move |step| (job.as_str(), text(&step["with"], "name")))
+        })
+        .filter(|(_, artifact)| artifact.starts_with("nextest"))
+        .collect();
+    assert_eq!(archives, [("test", "nextest-${{ matrix.crate }}")]);
+    Ok(())
+}
+
+/// The action installs exactly what its lock file names, and no script of a
+/// package runs.
+#[test]
+fn the_archive_upload_installs_locked_packages() -> Result<()> {
+    let action: Value = oneyaml::from_str(&read(&format!("{UPLOAD}/action.yml"))?)?;
+    let install = running(&action["runs"], "npm")?;
+    assert!(text(install, "run").starts_with("npm ci --ignore-scripts"));
+    let lock: Value = serde_json::from_str(&read(&format!("{UPLOAD}/package-lock.json"))?)?;
+    let package: Value = serde_json::from_str(&read(&format!("{UPLOAD}/package.json"))?)?;
+    let locked = &lock["packages"][""]["dependencies"];
+    assert_eq!(*locked, package["dependencies"]);
     Ok(())
 }
 

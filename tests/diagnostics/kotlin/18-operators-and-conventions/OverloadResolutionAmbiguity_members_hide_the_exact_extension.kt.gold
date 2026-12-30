@@ -52,13 +52,13 @@ fun ambiguous(a: V, b: IJ, e: E, k: K) {
 
 ## Diagnostics
   (count: 10)
-K06008    KOverloadResolutionAmbiguity         Overload resolution ambiguity between candidates for 'plus'. Add an explicit type or cast to select one overload.  40:7..40:8    "+"
-K06008    KOverloadResolutionAmbiguity         Overload resolution ambiguity between candidates for 'rangeTo'. Add an explicit type or cast to select one overload.  41:6..41:8    ".."
-K06008    KOverloadResolutionAmbiguity         Overload resolution ambiguity between candidates for 'contains'. Add an explicit type or cast to select one overload.  42:7..42:9    "in"
-K06008    KOverloadResolutionAmbiguity         Overload resolution ambiguity between candidates for 'compareTo'. Add an explicit type or cast to select one overload.  43:7..43:8    "<"
-K06008    KOverloadResolutionAmbiguity         Overload resolution ambiguity between candidates for 'get'. Add an explicit type or cast to select one overload.  44:5..44:9    "a[b]"
-K06008    KOverloadResolutionAmbiguity         Overload resolution ambiguity between candidates for 'get'. Add an explicit type or cast to select one overload.  45:5..45:12   "a[b, 1]"
-K06008    KOverloadResolutionAmbiguity         Overload resolution ambiguity between candidates for 'set'. Add an explicit type or cast to select one overload.  46:5..46:9    "a[b]"
-K06008    KOverloadResolutionAmbiguity         Overload resolution ambiguity between candidates for 'minusAssign'. Add an explicit type or cast to select one overload.  47:7..47:9    "-="
-K06008    KOverloadResolutionAmbiguity         Overload resolution ambiguity between candidates for 'times'. Add an explicit type or cast to select one overload.  48:7..48:8    "*"
-K06008    KOverloadResolutionAmbiguity         Overload resolution ambiguity between candidates for 'unaryMinus'. Add an explicit type or cast to select one overload.  49:5..49:7    "-k"
+K06008    KOverloadResolutionAmbiguity         'plus' is ambiguous: more than one candidate fits equally well. Qualify or import the name, or add an explicit type or cast, to select one.  40:7..40:8    "+"
+K06008    KOverloadResolutionAmbiguity         'rangeTo' is ambiguous: more than one candidate fits equally well. Qualify or import the name, or add an explicit type or cast, to select one.  41:6..41:8    ".."
+K06008    KOverloadResolutionAmbiguity         'contains' is ambiguous: more than one candidate fits equally well. Qualify or import the name, or add an explicit type or cast, to select one.  42:7..42:9    "in"
+K06008    KOverloadResolutionAmbiguity         'compareTo' is ambiguous: more than one candidate fits equally well. Qualify or import the name, or add an explicit type or cast, to select one.  43:7..43:8    "<"
+K06008    KOverloadResolutionAmbiguity         'get' is ambiguous: more than one candidate fits equally well. Qualify or import the name, or add an explicit type or cast, to select one.  44:5..44:9    "a[b]"
+K06008    KOverloadResolutionAmbiguity         'get' is ambiguous: more than one candidate fits equally well. Qualify or import the name, or add an explicit type or cast, to select one.  45:5..45:12   "a[b, 1]"
+K06008    KOverloadResolutionAmbiguity         'set' is ambiguous: more than one candidate fits equally well. Qualify or import the name, or add an explicit type or cast, to select one.  46:5..46:9    "a[b]"
+K06008    KOverloadResolutionAmbiguity         'minusAssign' is ambiguous: more than one candidate fits equally well. Qualify or import the name, or add an explicit type or cast, to select one.  47:7..47:9    "-="
+K06008    KOverloadResolutionAmbiguity         'times' is ambiguous: more than one candidate fits equally well. Qualify or import the name, or add an explicit type or cast, to select one.  48:7..48:8    "*"
+K06008    KOverloadResolutionAmbiguity         'unaryMinus' is ambiguous: more than one candidate fits equally well. Qualify or import the name, or add an explicit type or cast, to select one.  49:5..49:7    "-k"

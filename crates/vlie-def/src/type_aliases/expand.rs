@@ -29,6 +29,9 @@ use super::{TypeAliasLoc, class_and_enclosing, expanded_alias_decl, type_alias_d
 pub(super) struct TrackedExpansion<'db> {
     pub(super) body: Arc<ExpandedAliasType<'db>>,
     pub(super) chain_depth: u16,
+    /// Whether the alias is on a cycle itself, and doesn't only name an alias
+    /// that is.
+    pub(super) on_cycle: bool,
 }
 
 /// The resolved expansion of the source or member typealias `loc` in its
@@ -49,6 +52,7 @@ pub(super) fn source_alias_expansion<'db>(
         return TrackedExpansion {
             body: Arc::new(ExpandedAliasType::Error(AliasError::Unresolved)),
             chain_depth: 0,
+            on_cycle: false,
         };
     };
     let enclosing = match loc {
@@ -72,11 +76,13 @@ pub(super) fn source_alias_expansion<'db>(
         return TrackedExpansion {
             body: Arc::new(ExpandedAliasType::Error(AliasError::LimitExceeded)),
             chain_depth: MAX_ALIAS_EXPANSION_DEPTH as u16 + 1,
+            on_cycle: false,
         };
     }
     TrackedExpansion {
         body,
         chain_depth: max_chain_depth,
+        on_cycle: false,
     }
 }
 
@@ -89,6 +95,7 @@ fn recursive_alias_expansion<'db>(
     TrackedExpansion {
         body: Arc::new(ExpandedAliasType::Error(AliasError::Recursive)),
         chain_depth: 0,
+        on_cycle: true,
     }
 }
 

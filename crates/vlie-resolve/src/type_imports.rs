@@ -277,15 +277,7 @@ fn class_named_in_file_bounded<'db>(
             type_params: &[],
             header: None,
         };
-        let lookup = match vlie_def::lookup_kotlin_classifier(db, scope, qualifier, name) {
-            vlie_def::ClassifierLookup::Unresolved => {
-                vlie_def::lookup_kotlin_classifier_including_inaccessible(
-                    db, scope, qualifier, name,
-                )
-            }
-            other => other,
-        };
-        return match lookup {
+        return match vlie_def::resolve_kotlin_classifier(db, scope, qualifier, name) {
             vlie_def::ClassifierLookup::Class { type_id, .. } => Some(type_id),
             vlie_def::ClassifierLookup::Alias(loc) => {
                 resolved_alias_loc_class(db, imports, loc, type_args, depth + 1)

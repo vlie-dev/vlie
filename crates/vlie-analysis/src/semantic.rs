@@ -353,6 +353,33 @@ impl<'db> SemanticContext<'db> {
         node: &SyntaxNode,
         type_ref: &TypeRef,
     ) -> Option<vlie_def::TypeAliasLoc<'db>> {
+        self.in_declaration_scope(node, type_ref, |scope| {
+            vlie_def::type_alias_in_declaration_scope(self.db, scope, type_ref)
+        })
+    }
+
+    /// What the name of the Kotlin type `type_ref`, written at `node`, denotes:
+    /// a class, a typealias, more than one of them, or nothing. `None` when it
+    /// names a type parameter or is no named type.
+    pub fn classifier_at(
+        &self,
+        node: &SyntaxNode,
+        type_ref: &TypeRef,
+    ) -> Option<vlie_def::ClassifierLookup<'db>> {
+        self.in_declaration_scope(node, type_ref, |scope| {
+            vlie_def::classifier_in_declaration_scope(self.db, scope, type_ref)
+        })
+    }
+
+    /// `lookup` in the declaration scope of `node`: its file, the classes
+    /// around it, and the class whose header holds it. `None` when `type_ref`
+    /// names a Kotlin type parameter.
+    fn in_declaration_scope<T>(
+        &self,
+        node: &SyntaxNode,
+        type_ref: &TypeRef,
+        lookup: impl FnOnce(vlie_def::TypeScope<'_, 'db>) -> Option<T>,
+    ) -> Option<T> {
         if self.language.is_kotlin() && kotlin_type_parameter_at(node, type_ref) {
             return None;
         }
@@ -363,15 +390,11 @@ impl<'db> SemanticContext<'db> {
             .unwrap_or_default();
         let path = enclosing_class_path(self.db, imports.file, node);
         let header = header_class_id(self.db, &imports, node, &path);
-        vlie_def::type_alias_in_declaration_scope(
-            self.db,
-            vlie_def::TypeScope {
-                file: imports.file,
-                enclosing: &enclosing,
-                header,
-            },
-            type_ref,
-        )
+        lookup(vlie_def::TypeScope {
+            file: imports.file,
+            enclosing: &enclosing,
+            header,
+        })
     }
 
     /// Resolve a type name **as written at `node`'s position**, honouring the

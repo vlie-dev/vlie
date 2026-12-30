@@ -23,8 +23,8 @@ default branch for the following locations.
 | Ecosystem      | Locations                                                            |
 | -------------- | -------------------------------------------------------------------- |
 | Cargo          | Repository root and `fuzz/`                                          |
-| npm            | `editors/sublime/`, `editors/vim/coc-vlie/`, and `editors/vscode/`   |
-| GitHub Actions | Repository root, which selects the workflows in `.github/workflows/` |
+| npm            | `.github/actions/upload-files/`, `editors/sublime/`, `editors/vim/coc-vlie/`, and `editors/vscode/` |
+| GitHub Actions | Repository root, which selects the workflows in `.github/workflows/`, and `.github/actions/upload-files/` |
 
 The schedule is Monday at 09:00 UTC for all three ecosystems. Each
 ecosystem has one group for minor and patch version updates. Security

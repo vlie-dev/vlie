@@ -783,7 +783,7 @@ fixture names its upstream source and copies none of it.
 
 - class: non-functional
 - status: approved
-- revised: 2026-12-20
+- revised: 2026-12-30
 - verification: static
 - tests: [crates/vlie-gold/src/worker.rs,
   crates/vlie-testsuite/tests/layers.rs,
@@ -791,8 +791,8 @@ fixture names its upstream source and copies none of it.
 
 CI's test job MUST enforce a per-test time limit so that any test
 exceeding the limit fails and is reported by name. The same limit MUST
-apply independently to each Java reachability agreement trial in the
-gold job.
+apply independently to each trial of the gold jobs. The trial of a Java
+diagnostics fixture includes its reachability agreement check.
 
 Without per-test timeouts, slow or hung tests silently inflate job
 runtime without identifying the offending test.
@@ -1065,6 +1065,7 @@ written for that path.
 - revised: 2026-12-19
 - verification: behavioural
 - tests: [crates/vlie-testsuite/tests/it/main.rs,
+  crates/vlie-xtask/src/verify/archives.rs,
   crates/vlie-xtask/tests/it/test_jobs_workflow.rs]
 
 CI MUST run the workspace `nextest` suite and the diagnostics gold suite

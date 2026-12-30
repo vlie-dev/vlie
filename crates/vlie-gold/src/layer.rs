@@ -331,25 +331,47 @@ pub fn trial_name(fixture: &Path) -> String {
         .replace(std::path::MAIN_SEPARATOR, "/")
 }
 
-/// Keeps the trials of the fixtures listed in the file `VLIE_GOLD_ONLY` names,
-/// one [`trial_name`] on each line. Without the variable every trial stays.
-/// `cargo xtask verify --fast` sets it.
-///
-/// # Panics
-///
-/// Panics when the file can't be read, because a run would otherwise pass
-/// with nothing tested.
-pub fn retain_listed(trials: &mut Vec<Trial>) {
-    let Some(list) = std::env::var_os("VLIE_GOLD_ONLY") else {
-        return;
-    };
-    let text = std::fs::read_to_string(&list)
-        .unwrap_or_else(|e| panic!("cannot read VLIE_GOLD_ONLY {list:?}: {e}"));
-    let listed: std::collections::BTreeSet<&str> = text.lines().collect();
-    trials.retain(|trial| {
-        let name = trial.name();
-        listed.contains(name.rsplit_once("::").map_or(name, |(_, path)| path))
-    });
+/// The fixtures a run of the diagnostics and pipeline trees is limited to, by
+/// their [`trial_name`]s, or all of them. The layer trees always run whole.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Selection(Option<BTreeSet<String>>);
+
+impl Selection {
+    /// Every fixture.
+    pub fn all() -> Self {
+        Self(None)
+    }
+
+    /// The fixtures listed in the file `VLIE_GOLD_ONLY` names, one
+    /// [`trial_name`] on each line, or every fixture without the variable.
+    /// `cargo xtask verify --fast` and each gold job of CI set it.
+    ///
+    /// # Panics
+    ///
+    /// Panics when the file can't be read, because a run would otherwise pass
+    /// with nothing tested.
+    pub fn from_env() -> Self {
+        let Some(list) = std::env::var_os("VLIE_GOLD_ONLY") else {
+            return Self::all();
+        };
+        let text = std::fs::read_to_string(&list)
+            .unwrap_or_else(|e| panic!("cannot read VLIE_GOLD_ONLY {list:?}: {e}"));
+        text.lines().map(str::to_owned).collect()
+    }
+
+    /// Whether the fixture named `trial_name` runs.
+    pub fn holds(&self, trial_name: &str) -> bool {
+        self.0
+            .as_ref()
+            .is_none_or(|listed| listed.contains(trial_name))
+    }
+}
+
+/// The fixtures of the names given, and no other.
+impl FromIterator<String> for Selection {
+    fn from_iter<I: IntoIterator<Item = String>>(names: I) -> Self {
+        Self(Some(names.into_iter().collect()))
+    }
 }
 
 /// Appends `suffix` to `fixture`'s file name: `Foo.java` and `.gold` give
@@ -475,36 +497,54 @@ pub fn assert_sidecar(path: &Path, actual: &str) {
 }
 
 /// Run `check_gold` (`expect_test`'s sidecar comparison) and combine any
-/// unwind with `problems` reported by the fixture's own checks.
+/// unwind with `problems` reported by the fixture's own checks, as
+/// [`finish_check`] does.
+pub fn finish_gold_check(
+    problems: Vec<String>,
+    check_gold: impl FnOnce(),
+) -> Result<(), Failed> {
+    finish_check(problems, || {
+        check_gold();
+        Ok(())
+    })
+}
+
+/// Run the last `check` of a fixture and report its failure together with the
+/// `problems` the checks before it found.
 ///
 /// On a snapshot mismatch `expect_test` prints the diff itself and unwinds
 /// with `Box::new(())` via `resume_unwind`. When `problems` is empty, any
 /// unwind is re-raised unchanged; when `problems` is non-empty, a gold
 /// mismatch appends one summary line whereas an unexpected panic preserves its
 /// own payload message so real panics are never mislabeled as gold diffs.
-pub fn finish_gold_check(
+pub fn finish_check(
     mut problems: Vec<String>,
-    check_gold: impl FnOnce(),
+    check: impl FnOnce() -> Result<(), Failed>,
 ) -> Result<(), Failed> {
-    // AssertUnwindSafe: `check_gold` only compares the rendered string against
-    // the sidecar path; no captured mutable state is read after an unwind.
-    let gold = std::panic::catch_unwind(std::panic::AssertUnwindSafe(check_gold));
-    match gold {
-        Ok(()) if problems.is_empty() => Ok(()),
-        Ok(()) => Err(Failed::from(problems.join("\n"))),
-        Err(unwind) if problems.is_empty() => std::panic::resume_unwind(unwind),
-        Err(unwind) => {
-            if is_expect_test_mismatch(&*unwind) {
-                problems.push("the gold file differs as well; its diff is printed above".into());
-            } else {
-                problems.push(format!(
-                    "gold check panicked: {}",
-                    panic_payload_message(&*unwind)
-                ));
+    // AssertUnwindSafe: whatever `check` captures is dropped with it, so
+    // nothing reads it after an unwind.
+    match std::panic::catch_unwind(std::panic::AssertUnwindSafe(check)) {
+        Ok(outcome) if problems.is_empty() => return outcome,
+        Ok(outcome) => {
+            if let Err(failed) = outcome {
+                problems.push(
+                    failed
+                        .message()
+                        .unwrap_or("a check failed without a message")
+                        .to_owned(),
+                );
             }
-            Err(Failed::from(problems.join("\n")))
         }
+        Err(unwind) if problems.is_empty() => std::panic::resume_unwind(unwind),
+        Err(unwind) if is_expect_test_mismatch(&*unwind) => {
+            problems.push("the gold file differs as well; its diff is printed above".into());
+        }
+        Err(unwind) => problems.push(format!(
+            "the check panicked: {}",
+            panic_payload_message(&*unwind)
+        )),
     }
+    Err(Failed::from(problems.join("\n")))
 }
 
 /// Whether `unwind` is `expect_test`'s silent snapshot-mismatch token
@@ -596,7 +636,7 @@ mod tests {
         let msg = err.message().unwrap_or_default();
         assert!(msg.contains("stale verdict"), "{msg}");
         assert!(
-            msg.contains("gold check panicked: failed to write sidecar: permission denied"),
+            msg.contains("the check panicked: failed to write sidecar: permission denied"),
             "{msg}"
         );
         assert!(
@@ -610,8 +650,41 @@ mod tests {
         .expect_err("non-string panic must fail");
         let non_string_msg = non_string.message().unwrap_or_default();
         assert!(
-            non_string_msg.contains("gold check panicked: unexpected non-string panic payload"),
+            non_string_msg.contains("the check panicked: unexpected non-string panic payload"),
             "{non_string_msg}"
+        );
+    }
+
+    #[test]
+    fn finish_check_reports_earlier_problems_beside_a_failure_a_panic_and_a_mismatch() {
+        let earlier = || vec!["the judgements disagree".to_owned()];
+        let message = |outcome: Result<(), Failed>| {
+            let failed = outcome.expect_err("an earlier problem must fail the fixture");
+            failed.message().unwrap_or_default().to_owned()
+        };
+        assert_eq!(
+            message(finish_check(earlier(), || Ok(()))),
+            "the judgements disagree"
+        );
+        assert_eq!(
+            message(finish_check(earlier(), || Err("J01001@1:1".into()))),
+            "the judgements disagree\nJ01001@1:1"
+        );
+        assert_eq!(
+            message(finish_check(earlier(), || panic!("no type"))),
+            "the judgements disagree\nthe check panicked: no type"
+        );
+        // The check of a gold inside it raises a mismatch it has alone.
+        assert_eq!(
+            message(finish_check(earlier(), || finish_gold_check(
+                Vec::new(),
+                simulate_mismatch
+            ))),
+            "the judgements disagree\nthe gold file differs as well; its diff is printed above"
+        );
+        assert_eq!(
+            message(finish_check(Vec::new(), || Err("J01001@1:1".into()))),
+            "J01001@1:1"
         );
     }
 

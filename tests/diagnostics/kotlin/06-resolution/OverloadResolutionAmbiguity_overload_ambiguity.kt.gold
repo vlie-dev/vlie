@@ -15,4 +15,4 @@ fun call(c: C) {
 
 ## Diagnostics
   (count: 1)
-K06008    KOverloadResolutionAmbiguity         Overload resolution ambiguity between candidates for 'p'. Add an explicit type or cast to select one overload.  11:5..11:9    "p(c)"
+K06008    KOverloadResolutionAmbiguity         'p' is ambiguous: more than one candidate fits equally well. Qualify or import the name, or add an explicit type or cast, to select one.  11:5..11:9    "p(c)"

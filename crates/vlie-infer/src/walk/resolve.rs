@@ -491,15 +491,20 @@ pub(super) fn infer_path<'db>(
                     && enclosing_supertypes_fully_resolved(ctx)
                     // Resolve-then-flag: see the matching Java guard above.
                     && !report_bare_name_inaccessible(ctx, scope, name, expr_id)
-                    && let Some(kind) = unresolved_read(ctx, expr_id, scope, name)
                 {
-                    ctx.in_progress
-                        .diagnostics
-                        .push(vlie_common::Diagnostic::with_args(
-                            kind,
-                            ctx.expr_diagnostic_range(expr_id),
-                            [name.clone()],
-                        ));
+                    let range = ctx.expr_diagnostic_range(expr_id);
+                    let report = if denotes_several_classifiers(
+                        ctx,
+                        name,
+                        ctx.expr_position(expr_id),
+                    ) {
+                        ctx.fim().ambiguous_classifier(name, range)
+                    } else {
+                        unresolved_read(ctx, expr_id, scope, name).map(|kind| {
+                            vlie_common::Diagnostic::with_args(kind, range, [name.clone()])
+                        })
+                    };
+                    ctx.in_progress.diagnostics.extend(report);
                 }
             }
         }
@@ -538,7 +543,7 @@ pub(super) fn infer_path<'db>(
     // perturb "cannot find symbol".
     if matches!(resolved, ResolvedName::Error)
         && segments.len() == 1
-        && let Some(tid) = resolve_name_as_type_id(ctx, name, ctx.expr_position(expr_id))
+        && let Some(tid) = resolve_read_name_as_type_id(ctx, name, ctx.expr_position(expr_id))
     {
         // J04006 / K04004: `resolve_type_ref_to_id` (unlike `resolve_name_in_body`)
         // never filters by visibility — it is the general TypeRef resolver, shared
@@ -956,7 +961,42 @@ fn name_resolves_as_type<'db>(
     name: &str,
     at: Option<rowan::TextSize>,
 ) -> bool {
-    resolve_name_as_type_id(ctx, name, at).is_some()
+    resolve_read_name_as_type_id(ctx, name, at).is_some()
+}
+
+/// [`resolve_name_as_type_id`] for a name that is read as a value or stands
+/// before a dot. Where a Kotlin name denotes several classifiers of one scope,
+/// it reads the only one that has a value.
+fn resolve_read_name_as_type_id<'db>(
+    ctx: &InferenceContext<'db>,
+    name: &str,
+    at: Option<rowan::TextSize>,
+) -> Option<TypeId<'db>> {
+    resolve_name_as_type_id(ctx, name, at).or_else(|| {
+        denotes_several_classifiers(ctx, name, at)
+            .then(|| vlie_def::value_of_ambiguous_classifier(ctx.db, ctx.fim().file, name))
+            .flatten()
+    })
+}
+
+/// Whether the Kotlin name `name`, written at `at`, denotes several classes or
+/// typealiases of one scope, none of which hides the others.
+fn denotes_several_classifiers<'db>(
+    ctx: &InferenceContext<'db>,
+    name: &str,
+    at: Option<rowan::TextSize>,
+) -> bool {
+    !super::flow::is_java(ctx)
+        && body_scope_type_name(ctx, name, at).is_none()
+        && vlie_def::classifier_in_declaration_scope(
+            ctx.db,
+            vlie_def::TypeScope {
+                file: ctx.fim().file,
+                enclosing: &[],
+                header: None,
+            },
+            &vlie_def::TypeRef::named([], vlie_def::Name::new(name)),
+        ) == Some(vlie_def::ClassifierLookup::Ambiguous)
 }
 
 /// Whether the enclosing type's whole supertype chain resolves. A bare value
@@ -5614,7 +5654,7 @@ pub(super) fn names_a_value_or_type<'db>(
     if candidates
         .iter()
         .any(|name| !super::callable_ref::is_extension(ctx, name))
-        || resolve_name_as_type_id(ctx, head, ctx.expr_position(expr_id)).is_some()
+        || resolve_read_name_as_type_id(ctx, head, ctx.expr_position(expr_id)).is_some()
     {
         return true;
     }
@@ -6384,7 +6424,7 @@ pub(super) fn resolve_context_operand<'db>(
         &|candidate| is_read_candidate(ctx, candidate),
     );
     if !ordinary.is_empty()
-        || resolve_name_as_type_id(ctx, name, ctx.expr_position(expr_id)).is_some()
+        || resolve_read_name_as_type_id(ctx, name, ctx.expr_position(expr_id)).is_some()
     {
         return None;
     }
@@ -6566,7 +6606,7 @@ pub(super) fn resolve_when_shorthand<'db>(
     // A visible Kotlin classifier that denotes a value can compete too.
     if !leaves.is_empty()
         && ordinary_candidates.is_empty()
-        && let Some(tid) = resolve_name_as_type_id(ctx, name.as_str(), ctx.expr_position(expr_id))
+        && let Some(tid) = resolve_read_name_as_type_id(ctx, &name, ctx.expr_position(expr_id))
             .map(|tid| vlie_def::canonical_in_view(ctx.db, ctx.view, tid))
         && inaccessible_type_visibility(ctx, tid).is_none()
         && matches!(
@@ -6745,8 +6785,8 @@ enum KtQualifier {
     /// The name (or a longer prefix) is a valid package/type qualifier — not an
     /// unresolved reference.
     Resolved,
-    /// The name stands alone (not a dotted-access receiver) — apply the
-    /// bare-name guards to decide whether it is unresolved.
+    /// The name stands alone (not a dotted-access receiver) or denotes several
+    /// classifiers — apply the bare-name guards to decide what to report.
     NotQualifier,
     /// A leading qualifier segment resolves to neither a package nor a type — a
     /// genuinely unresolved reference at that segment.
@@ -6784,6 +6824,9 @@ fn kotlin_classify_qualifier<'db>(
                 || name_resolves_as_type(ctx, seg, Some(range.start()))
             {
                 return KtQualifier::Resolved;
+            }
+            if denotes_several_classifiers(ctx, seg, Some(range.start())) {
+                return KtQualifier::NotQualifier;
             }
         } else if let Some(tid) =
             vlie_resolve::package_class(ctx.db, ctx.fim().file, &pkg, seg.as_str())

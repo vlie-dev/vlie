@@ -211,7 +211,7 @@ fun <H : MessageHandler> probeAmbiguous(
 
 ## Diagnostics
   (count: 4)
-K06008    KOverloadResolutionAmbiguity         Overload resolution ambiguity between candidates for 'transform'. Add an explicit type or cast to select one overload.  201:5..201:23  "dsl.transform(sam)"
-K06008    KOverloadResolutionAmbiguity         Overload resolution ambiguity between candidates for 'transform'. Add an explicit type or cast to select one overload.  203:9..203:23  "transform(sam)"
-K06008    KOverloadResolutionAmbiguity         Overload resolution ambiguity between candidates for 'handle'. Add an explicit type or cast to select one overload.  205:5..205:21  "dsl.handle(spec)"
-K06008    KOverloadResolutionAmbiguity         Overload resolution ambiguity between candidates for 'handle'. Add an explicit type or cast to select one overload.  207:9..207:21  "handle(spec)"
+K06008    KOverloadResolutionAmbiguity         'transform' is ambiguous: more than one candidate fits equally well. Qualify or import the name, or add an explicit type or cast, to select one.  201:5..201:23  "dsl.transform(sam)"
+K06008    KOverloadResolutionAmbiguity         'transform' is ambiguous: more than one candidate fits equally well. Qualify or import the name, or add an explicit type or cast, to select one.  203:9..203:23  "transform(sam)"
+K06008    KOverloadResolutionAmbiguity         'handle' is ambiguous: more than one candidate fits equally well. Qualify or import the name, or add an explicit type or cast, to select one.  205:5..205:21  "dsl.handle(spec)"
+K06008    KOverloadResolutionAmbiguity         'handle' is ambiguous: more than one candidate fits equally well. Qualify or import the name, or add an explicit type or cast, to select one.  207:9..207:21  "handle(spec)"

@@ -31,14 +31,14 @@ use vlie_salsa::{Db, SourceFile};
 
 use crate::builder::KotlinInputs;
 use crate::when_coverage::WhenCoverage;
-use crate::{Cfg, DefiniteAssignmentResult, LivenessResult, UnreachableResult};
+use crate::{Cfg, DefiniteAssignmentResult, LivenessResult, SwitchCoverage, UnreachableResult};
 
 /// The inputs of a Java graph beyond the body.
 pub(crate) struct JavaInputs<'a, 'db> {
     pub(crate) fim: Arc<FileImportMap<'db>>,
     pub(crate) scopes: Cow<'a, BodyScopes<'db>>,
     pub(crate) constants: Arc<BodyConstants<'db>>,
-    pub(crate) expected_exhaustive: FxHashSet<ExprId<'db>>,
+    pub(crate) switches: SwitchCoverage<'db>,
 }
 
 impl<'a, 'db> JavaInputs<'a, 'db> {
@@ -51,13 +51,8 @@ impl<'a, 'db> JavaInputs<'a, 'db> {
         infer: &InferenceResult<'db>,
     ) -> Self {
         let fim = vlie_resolve::file_import_map(db, sf);
-        let expected_exhaustive = crate::exhaustiveness::expected_exhaustive_switches(
-            db,
-            vlie_def::ClassViewKey::of_file(db, func.file(db)),
-            &bwsm.body,
-            infer,
-        );
-        let is_enhanced = |switch| expected_exhaustive.contains(&switch);
+        let switches = SwitchCoverage::of_body(db, func, bwsm, infer);
+        let is_enhanced = |switch| switches.expected_exhaustive.contains(&switch);
         let facts = vlie_resolve::SwitchFacts::new(func, &is_enhanced);
         let constants = vlie_resolve::constant::body_constants_with(db, func, bwsm, &facts);
         let scopes = vlie_resolve::completion::scopes_in_force(db, &fim, func, bwsm, &is_enhanced);
@@ -65,18 +60,13 @@ impl<'a, 'db> JavaInputs<'a, 'db> {
             fim,
             scopes,
             constants,
-            expected_exhaustive,
+            switches,
         }
     }
 
     /// The graph of `body` from these inputs.
     pub(crate) fn graph(&self, body: &vlie_hir::Body<'db>) -> Cfg<'db> {
-        crate::cfg(
-            body,
-            &self.scopes,
-            &self.constants,
-            &self.expected_exhaustive,
-        )
+        crate::cfg(body, &self.scopes, &self.constants, &self.switches)
     }
 
     fn into_owned(self) -> JavaInputs<'db, 'db> {
@@ -84,7 +74,7 @@ impl<'a, 'db> JavaInputs<'a, 'db> {
             fim: self.fim,
             scopes: Cow::Owned(self.scopes.into_owned()),
             constants: self.constants,
-            expected_exhaustive: self.expected_exhaustive,
+            switches: self.switches,
         }
     }
 }

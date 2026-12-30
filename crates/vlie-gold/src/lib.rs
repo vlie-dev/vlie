@@ -38,6 +38,7 @@
 //! | :-- | :-- | :-- | :-- |
 //! | Each recorded error needs a Vlie error of its own codes on its line. | a pure data structure or algorithm | REQ-9424 | `agreement::tests::each_recorded_error_of_a_shared_key_is_checked_on_its_own` |
 //! | A missed or extra error line disagrees. | a pure data structure or algorithm | REQ-9424 | `agreement::tests::a_rejected_fixture_fails_on_a_missed_or_extra_error_line` |
+//! | Rejected options leave Vlie's errors in the files uncompared, and no others. | a pure data structure or algorithm | REQ-9424 | `agreement::tests::rejected_options_say_nothing_of_the_files` |
 //! | A withheld key is recorded with its requirement, and another still fails. | a pure data structure or algorithm | REQ-5351 | `agreement::tests::a_withheld_key_is_recorded_and_another_still_fails` |
 //! | Reachability is withheld in a body with a recovery node, and in no other. | a pure data structure or algorithm | REQ-5351 | `withheld::tests::reachability_is_withheld_only_in_the_body_with_a_recovery_node` |
 //! | An error that follows from a missing operand is withheld, and one at a whole construct isn't. | a pure data structure or algorithm | REQ-5351 | `withheld::tests::an_error_at_a_construct_without_its_operand_is_withheld` |

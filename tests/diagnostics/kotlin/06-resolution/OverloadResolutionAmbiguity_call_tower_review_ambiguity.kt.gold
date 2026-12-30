@@ -28,7 +28,7 @@ fun ambiguous(host: Host, both: AB) {
 
 ## Diagnostics
   (count: 4)
-K06008    KOverloadResolutionAmbiguity         Overload resolution ambiguity between candidates for 'choose'. Add an explicit type or cast to select one overload.  20:5..20:22   "host.choose(both)"
-K06008    KOverloadResolutionAmbiguity         Overload resolution ambiguity between candidates for 'Build'. Add an explicit type or cast to select one overload.  21:5..21:16   "Build(both)"
-K06008    KOverloadResolutionAmbiguity         Overload resolution ambiguity between candidates for 'local'. Add an explicit type or cast to select one overload.  24:5..24:16   "local(both)"
-K06008    KOverloadResolutionAmbiguity         Overload resolution ambiguity between candidates for 'ext'. Add an explicit type or cast to select one overload.  25:18..25:27  "ext(both)"
+K06008    KOverloadResolutionAmbiguity         'choose' is ambiguous: more than one candidate fits equally well. Qualify or import the name, or add an explicit type or cast, to select one.  20:5..20:22   "host.choose(both)"
+K06008    KOverloadResolutionAmbiguity         'Build' is ambiguous: more than one candidate fits equally well. Qualify or import the name, or add an explicit type or cast, to select one.  21:5..21:16   "Build(both)"
+K06008    KOverloadResolutionAmbiguity         'local' is ambiguous: more than one candidate fits equally well. Qualify or import the name, or add an explicit type or cast, to select one.  24:5..24:16   "local(both)"
+K06008    KOverloadResolutionAmbiguity         'ext' is ambiguous: more than one candidate fits equally well. Qualify or import the name, or add an explicit type or cast, to select one.  25:18..25:27  "ext(both)"

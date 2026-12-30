@@ -46,4 +46,4 @@ val ambiguous = option("--m").render { text: String -> text } //~ K06008 equally
 
 ## Diagnostics
   (count: 1)
-K06008    KOverloadResolutionAmbiguity         Overload resolution ambiguity between candidates for 'render'. Add an explicit type or cast to select one overload.  44:17..44:62  "option("--m").render { text: String -> text }"
+K06008    KOverloadResolutionAmbiguity         'render' is ambiguous: more than one candidate fits equally well. Qualify or import the name, or add an explicit type or cast, to select one.  44:17..44:62  "option("--m").render { text: String -> text }"

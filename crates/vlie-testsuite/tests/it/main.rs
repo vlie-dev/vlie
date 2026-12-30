@@ -14,11 +14,11 @@ mod crate_layering;
 mod crate_testing_docs;
 mod fixpoint_queries_never_evict;
 mod gold_sidecars;
+#[path = "../gold_trials/mod.rs"]
+mod gold_trials;
+mod gold_trials_checks;
 mod markdown;
 mod projects;
-#[path = "../reachability_agreement/mod.rs"]
-mod reachability_agreement;
-mod reachability_agreement_checks;
 mod requirements;
 mod semantic_tier_reads_no_inference;
 mod template_arguments;

@@ -6,6 +6,6 @@ class Counter {
     operator fun plusAssign(n: Int): Int = n //~ K18002 assignment-result
 }
 
-fun count(m: Missing) { //~ K06001 unresolved-type
+fun count(m: Missing) { //~ K06001 unresolved-type-in-param-and-return
     m += 1
 }

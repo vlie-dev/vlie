@@ -129,7 +129,7 @@ Every descriptor in this theme has severity `Error` and carries
 | `K06005` | `KResolutionToClassifier`              | Error | `kotlinc["RESOLUTION_TO_CLASSIFIER"]`                                                                                                                    | —                 | Registered (unemitted) |
 | `K06006` | `KNestedClassViaInstance`              | Error | `kotlinc["NESTED_CLASS_ACCESSED_VIA_INSTANCE_REFERENCE", "UNRESOLVED_REFERENCE"]`                                                                        | Inference         | Emitted                |
 | `K06007` | `KFunctionExpected`                    | Error | `kotlinc["FUNCTION_EXPECTED", "UNRESOLVED_REFERENCE", "NONE_APPLICABLE"]`                                                                                | Inference         | Emitted                |
-| `K06008` | `KOverloadResolutionAmbiguity`         | Error | `kotlinc["OVERLOAD_RESOLUTION_AMBIGUITY", "ASSIGN_OPERATOR_AMBIGUITY"]`                                                                                  | Inference         | Emitted                |
+| `K06008` | `KOverloadResolutionAmbiguity`         | Error | `kotlinc["OVERLOAD_RESOLUTION_AMBIGUITY", "ASSIGN_OPERATOR_AMBIGUITY", "NONE_APPLICABLE"]`                                                               | Inference         | Emitted                |
 | `K06009` | `KNoCompanionObject`                   | Error | `kotlinc["NO_COMPANION_OBJECT"]`                                                                                                                         | Inference         | Emitted                |
 | `K06010` | `KExpressionExpectedPackageFound`      | Error | `kotlinc["EXPRESSION_EXPECTED_PACKAGE_FOUND"]`                                                                                                           | Semantic analysis | Emitted                |
 | `K06011` | `KUnresolvedReferenceWrongReceiver`    | Error | `kotlinc["UNRESOLVED_REFERENCE_WRONG_RECEIVER"]`                                                                                                         | Inference         | Emitted                |
@@ -173,13 +173,14 @@ extension called on an incompatible receiver type (`K06011`) (REQ-8498).
   declaration name or an outer namesake. A nearer local declaration
   still shadows the member alias. A name that a file's alias declares
   isn't reported where the alias is used, because an unresolved name in
-  what the alias stands for is reported there. Nor is a declared
-  `typealias`, of any file or library, whose expansion resolved cleanly
-  or hit the expansion limit (`AliasError::LimitExceeded`) rather than
-  being unresolved or recursive. A declaration's header is outside its
-  body, so its own nested classifiers don't count there. A `typealias`
-  gives no access to the classes nested in the type it names, so
-  `Alias.Nested` is reported at its last name. (REQ-5851)
+  what the alias stands for is reported there. Nor is any use of a
+  declared `typealias`, of any file or library, whatever it expands to,
+  except a name that closes an alias cycle: in the type of an alias on
+  the cycle, or in a class header. A name that several classifiers share
+  is `K06008`. A declaration's header is outside its body, so its own
+  nested classifiers don't count there. A `typealias` gives no access to
+  the classes nested in the type it names, so `Alias.Nested` is reported
+  at its last name. (REQ-5851)
 - With `ContextSensitiveResolutionUsingExpectedType` enabled, a bare
   name without type arguments after `is` may also name a classifier
   nested in the tested value's type. `UnresolvedTestedType` reports such
@@ -561,12 +562,24 @@ extension called on an incompatible receiver type (`K06011`) (REQ-8498).
   reference types have the same qualifier parameter. A standalone
   callable reference has its reflective class, which remains its type
   through inferred locals and properties used as call receivers.
+- Classifiers: a name that several star imports of the file give
+  different classes or typealiases, where no nearer scope has it. In a
+  type or an annotation the report stands at the first segment, and a
+  qualified name is ambiguous only when several of the classes have the
+  rest of it. As a value or before a dot it stands at the name, unless
+  exactly one of the classifiers is an object or has a companion object,
+  which the name then reads. A call finds no constructor and reports
+  `K06004` when no function has the name. Explicit imports that conflict
+  report `K03005` alone (`SPC-0600`). (REQ-5858)
 - Message:
-  `"Overload resolution ambiguity between candidates for '{0}'. Add an explicit type or cast to select one overload."`
+  `"'{0}' is ambiguous: more than one candidate fits equally well. Qualify or import the name, or add an explicit type or cast, to select one."`
 - Emission: inference
-  (`crates/vlie-infer/src/walk/kotlin_call/diagnostics.rs` and
-  `crates/vlie-infer/src/walk/callable_ref.rs`); FIR
-  `OVERLOAD_RESOLUTION_AMBIGUITY`.
+  (`crates/vlie-infer/src/walk/kotlin_call/diagnostics.rs`,
+  `crates/vlie-infer/src/walk/callable_ref.rs`, and `walk/resolve.rs`
+  for a classifier read as a value), and semantic analysis
+  (`KotlinAmbiguousClassifierCheck` in `semantic/kotlin/resolution.rs`)
+  for a type or an annotation; FIR `OVERLOAD_RESOLUTION_AMBIGUITY`, or
+  `NONE_APPLICABLE` where no classifier of the name has a value.
 
 ### K06009 NoCompanionObject
 
@@ -845,10 +858,14 @@ recovery path, or language gate that the fixture checks (`REQ-3435`).
 | `K06001` | `type-alias-argument-and-nullability-are-kept`               | `near-miss` | The type alias argument and nullability are kept type position resolves to a valid classifier or type parameter.                      |
 | `K06001` | `type-alias-declaration-identity`                            | `near-miss` | The type alias declaration identity type position resolves to a valid classifier or type parameter.                                   |
 | `K06001` | `type-alias-expression-identity`                             | `near-miss` | The type alias expression identity type position resolves to a valid classifier or type parameter.                                    |
+| `K06001` | `failed-alias-in-use`                                        | `near-miss` | A use of a declared typealias whose own type does not resolve is not reported again.                                                  |
 | `K06001` | `typealias-recovery-resolves-nothing`                        | `recovery`  | Typealias recovery resolves nothing preserves analysis of the other sites.                                                            |
 | `K06001` | `unresolved-in-bound-and-receiver`                           | `fires`     | No type declaration resolves for the unresolved in bound and receiver type position.                                                  |
 | `K06001` | `unresolved-nullable-and-qualified`                          | `fires`     | No type declaration resolves for the unresolved nullable and qualified type position.                                                 |
 | `K06001` | `unresolved-supertype`                                       | `fires`     | No type declaration resolves for the unresolved supertype type position.                                                              |
+| `K06001` | `nested-only-supertype`                                      | `fires`     | A supertype names an interface that only the body of its own class declares.                                                          |
+| `K06001` | `nested-only-bound`                                          | `fires`     | A type-parameter bound names an interface that only the body of its own class declares.                                               |
+| `K06001` | `superclass-companion-class`                                 | `fires`     | A subclass names a class that the companion object of its superclass declares.                                                        |
 | `K06001` | `unresolved-type-alias-target`                               | `fires`     | No type declaration resolves for the unresolved type alias target type position.                                                      |
 | `K06001` | `unresolved-type-argument`                                   | `fires`     | No type declaration resolves for the unresolved type argument type position.                                                          |
 | `K06001` | `unresolved-type-in-cast-and-pattern`                        | `fires`     | No type declaration resolves for the unresolved type in cast and pattern type position.                                               |
@@ -865,6 +882,7 @@ recovery path, or language gate that the fixture checks (`REQ-3435`).
 | `K06002` | `return-label-mismatch-on-receiver-call`                     | `fires`     | The requested return label is outside its lexical scope in the return label mismatch on receiver call case.                           |
 | `K06002` | `return-label-targets`                                       | `recovery`  | Return label targets preserves analysis of the other sites.                                                                           |
 | `K06002` | `unresolved-return-label`                                    | `fires`     | The requested return label is outside its lexical scope in the unresolved return label case.                                          |
+| `K06002` | `undeclared-label`                                           | `fires`     | A label that nothing declares reports here, not as a label that marks no function (`K19006`).                                         |
 | `K06002` | -                                                            | `gate`      | The rule has no language-level or feature check.                                                                                      |
 | `K06002` | -                                                            | `unknown`   | The existence of a lexical label is the rule itself; no type or declaration resolution is required.                                   |
 | `K06002` | -                                                            | `binary`    | A return label is a lexical binding inside the current source body.                                                                   |
@@ -926,10 +944,15 @@ recovery path, or language gate that the fixture checks (`REQ-3435`).
 | `K06004` | `companion-nested-class`                                     | `fires`     | The companion nested class lookup has no binding in the applicable value or receiver scope.                                           |
 | `K06004` | `entry-without-companion`                                    | `fires`     | The entry without companion lookup has no binding in the applicable value or receiver scope.                                          |
 | `K06004` | `static-field-without-companion`                             | `fires`     | The static field without companion lookup has no binding in the applicable value or receiver scope.                                   |
+| `K06004` | `bare-entry`                                                 | `fires`     | An extension function of an enum class names an entry without its class.                                                              |
+| `K06004` | `entry-on-an-instance`                                       | `fires`     | An enum entry is read through a value of the enum class.                                                                              |
 | `K06004` | `unresolved-member`                                          | `fires`     | The unresolved member lookup has no binding in the applicable value or receiver scope.                                                |
 | `K06004` | `cast-on-one-path-only`                                      | `fires`     | The cast on one path only lookup has no binding in the applicable value or receiver scope.                                            |
 | `K06004` | `disjunction-proves-nothing`                                 | `fires`     | The disjunction proves nothing lookup has no binding in the applicable value or receiver scope.                                       |
 | `K06004` | `safe-cast-proves-nothing`                                   | `fires`     | The safe cast proves nothing lookup has no binding in the applicable value or receiver scope.                                         |
+| `K06004` | `nested-safe-cast-proves-nothing`                            | `fires`     | A non-null result of a safe cast on another safe cast doesn't prove the outer type for the value.                                     |
+| `K06004` | `safe-cast-null-guard-escaped`                               | `fires`     | A null check of a safe-cast member proves nothing where its result can still be null.                                                 |
+| `K06004` | `safe-cast-selector-write`                                   | `fires`     | A write in the safe-call selector ends what its non-null result proves about the variable.                                            |
 | `K06004` | `excluded-subclass-member`                                   | `fires`     | The excluded subclass member lookup has no binding in the applicable value or receiver scope.                                         |
 | `K06004` | `nullable-bool-when-false-failed`                            | `fires`     | The nullable bool when false failed lookup has no binding in the applicable value or receiver scope.                                  |
 | `K06004` | `nullable-bool-when-true-failed`                             | `fires`     | The nullable bool when true failed lookup has no binding in the applicable value or receiver scope.                                   |
@@ -970,6 +993,8 @@ recovery path, or language gate that the fixture checks (`REQ-3435`).
 | `K06004` | `enum-implicit-superclass-near-miss`                         | `fires`     | The enum implicit superclass near miss lookup has no binding in the applicable value or receiver scope.                               |
 | `K06004` | `enum-implicit-superclass-with-interfaces`                   | `near-miss` | The enum implicit superclass with interfaces lookup resolves in its applicable lexical or receiver scope.                             |
 | `K06004` | `enum-lambda-receiver-does-not-expose-entries`               | `near-miss` | The enum lambda receiver does not expose entries lookup resolves in its applicable lexical or receiver scope.                         |
+| `K06004` | `java-enum-entries`                                          | `near-miss` | `entries` of a source or JDK Java enum resolves.                                                                                      |
+| `K06004` | `java-enum-entries-shadowed`                                 | `near-miss` | A static field `entries` of a Java enum resolves in place of the synthetic property.                                                  |
 | `K06004` | `every-body-is-analyzed`                                     | `recovery`  | Every body is analyzed preserves analysis of the other sites.                                                                         |
 | `K06004` | `explicit-import-beats-own-package-top-level`                | `near-miss` | The explicit import beats own package top level lookup resolves in its applicable lexical or receiver scope.                          |
 | `K06004` | `explicit-java-generic-overload-keeps-receiver`              | `fires`     | The explicit java generic overload keeps receiver lookup has no binding in the applicable value or receiver scope.                    |
@@ -982,6 +1007,7 @@ recovery path, or language gate that the fixture checks (`REQ-3435`).
 | `K06004` | `implicit-it-of-the-innermost-lambda`                        | `near-miss` | The implicit it of the innermost lambda lookup resolves in its applicable lexical or receiver scope.                                  |
 | `K06004` | `implicit-it-ref`                                            | `near-miss` | The implicit it ref lookup resolves in its applicable lexical or receiver scope.                                                      |
 | `K06004` | `implicit-it-without-a-parameter`                            | `fires`     | The implicit it without a parameter lookup has no binding in the applicable value or receiver scope.                                  |
+| `K06004` | `declared-parameter-leaves-no-it`                            | `fires`     | A lambda that names its parameter has no `it` to call on a receiver, as in `sink.it()`.                                               |
 | `K06004` | `implicit-it-without-a-target`                               | `fires`     | The implicit it without a target lookup has no binding in the applicable value or receiver scope.                                     |
 | `K06004` | `implicit-it-without-a-target-is-the-outer-one`              | `near-miss` | The implicit it without a target is the outer one lookup resolves in its applicable lexical or receiver scope.                        |
 | `K06004` | `implicit-string-repeat`                                     | `near-miss` | The implicit string repeat lookup resolves in its applicable lexical or receiver scope.                                               |
@@ -1003,6 +1029,7 @@ recovery path, or language gate that the fixture checks (`REQ-3435`).
 | `K06004` | `library-functions-under-jvm-names`                          | `binary`    | Library functions under jvm names reads a declaration from the class path.                                                            |
 | `K06004` | `library-type-alias-member-use`                              | `binary`    | Library type alias member use reads a declaration from the class path.                                                                |
 | `K06004` | `library-type-alias-unknown-member`                          | `binary`    | Library type alias unknown member reads a declaration from the class path.                                                            |
+| `K06004` | `classpath-function-contract`                                | `binary`    | A `returns` contract read from the metadata of a class file gives the caller's value the implied type.                                |
 | `K06004` | `local-class-constructors`                                   | `near-miss` | The local class constructors lookup resolves in its applicable lexical or receiver scope.                                             |
 | `K06004` | `local-class-scope-is-its-block`                             | `fires`     | The local class scope is its block lookup has no binding in the applicable value or receiver scope.                                   |
 | `K06004` | `local-declarations-before-members`                          | `near-miss` | The local declarations before members lookup resolves in its applicable lexical or receiver scope.                                    |
@@ -1037,6 +1064,15 @@ recovery path, or language gate that the fixture checks (`REQ-3435`).
 | `K06004` | `type-alias-member-use`                                      | `near-miss` | The type alias member use lookup resolves in its applicable lexical or receiver scope.                                                |
 | `K06004` | `type-parameter-beside-function-of-its-name-is-no-value`     | `near-miss` | The type parameter beside function of its name is no value lookup resolves in its applicable lexical or receiver scope.               |
 | `K06004` | `companion-and-package-qualified-calls`                      | `near-miss` | The companion and package qualified calls lookup resolves in its applicable lexical or receiver scope.                                |
+| `K06004` | `cast-statement`                                             | `near-miss` | A completed cast of a parameter gives the code after it the members of the target type.                                               |
+| `K06004` | `cast-of-stable-member`                                      | `near-miss` | A completed cast of a stable member property, bare or through `this`, gives its later reads the target type.                          |
+| `K06004` | `safe-cast-null-guard`                                       | `near-miss` | A null check of a safe-cast member that returns gives the value the target type after it.                                             |
+| `K06004` | `safe-cast-null-origins`                                     | `near-miss` | A null check through a safe cast proves a nullable value non-null and of the target type.                                             |
+| `K06004` | `safe-cast-non-null-proofs`                                  | `near-miss` | An equality, `!!`, `requireNotNull`, `checkNotNull` or `when` proves a safe cast, and a nested one its inner type.                    |
+| `K06004` | `safe-cast-elvis-write`                                      | `near-miss` | A write in the selector before `?: return` keeps the target type that the safe cast proves.                                           |
+| `K06004` | `source-function-contract`                                   | `near-miss` | A `returns` contract of a source function gives the caller's value the implied type.                                                  |
+| `K06004` | `generic-getter-contract`                                    | `near-miss` | A getter contract of a generic extension property gives the receiver the implied type with its arguments.                             |
+| `K06004` | `multiplatform-getter-contract`                              | `near-miss` | A getter contract in a common module applies to a read in the platform module.                                                        |
 | `K06004` | `unresolved-bare-name`                                       | `fires`     | The unresolved bare name lookup has no binding in the applicable value or receiver scope.                                             |
 | `K06004` | `unresolved-callee-bare`                                     | `fires`     | The unresolved callee bare lookup has no binding in the applicable value or receiver scope.                                           |
 | `K06004` | `unresolved-callee-in-expression`                            | `fires`     | The unresolved callee in expression lookup has no binding in the applicable value or receiver scope.                                  |
@@ -1046,6 +1082,7 @@ recovery path, or language gate that the fixture checks (`REQ-3435`).
 | `K06004` | `unresolved-local-outside-its-declaring-scope`               | `fires`     | The unresolved local outside its declaring scope lookup has no binding in the applicable value or receiver scope.                     |
 | `K06004` | `unresolved-member-access`                                   | `fires`     | The unresolved member access lookup has no binding in the applicable value or receiver scope.                                         |
 | `K06004` | `unresolved-member-call`                                     | `fires`     | The unresolved member call lookup has no binding in the applicable value or receiver scope.                                           |
+| `K06004` | `open-argument-from-other-branch`                            | `fires`     | A type argument one branch leaves open comes from the others, so a missing member of it is reported.                                  |
 | `K06004` | `unresolved-member-of-class-name`                            | `fires`     | The unresolved member of class name lookup has no binding in the applicable value or receiver scope.                                  |
 | `K06004` | `unresolved-member-of-interface-name`                        | `fires`     | The unresolved member of interface name lookup has no binding in the applicable value or receiver scope.                              |
 | `K06004` | `unresolved-name-in-member-delegate`                         | `fires`     | The unresolved name in member delegate lookup has no binding in the applicable value or receiver scope.                               |
@@ -1098,6 +1135,7 @@ recovery path, or language gate that the fixture checks (`REQ-3435`).
 | `K06007` | `non-invokable-value-does-not-hide-function`                 | `near-miss` | The non invokable value does not hide function call finds an invokable value or applicable function.                                  |
 | `K06007` | `parenthesized-invoke`                                       | `near-miss` | The parenthesized invoke call finds an invokable value or applicable function.                                                        |
 | `K06007` | `property-that-cant-be-invoked`                              | `fires`     | The property that cant be invoked call finds a value with no applicable invoke function.                                              |
+| `K06007` | `value-callee`                                               | `fires`     | A smart cast to a callable type doesn't reach the same property of another receiver.                                                  |
 | `K06007` | `uncallable-local-hides-no-function`                         | `near-miss` | The uncallable local hides no function call finds an invokable value or applicable function.                                          |
 | `K06007` | `values-whose-invoke-takes-no-lambda-hide-no-function`       | `fires`     | The values whose invoke takes no lambda hide no function call finds a value with no applicable invoke function.                       |
 | `K06007` | `values-with-no-invoke-hide-no-function`                     | `fires`     | The values with no invoke hide no function call finds a value with no applicable invoke function.                                     |
@@ -1125,6 +1163,7 @@ recovery path, or language gate that the fixture checks (`REQ-3435`).
 | `K06008` | `call-tower-review-ambiguity`                                | `fires`     | The call tower review ambiguity call has equally applicable candidates with no unique winner.                                         |
 | `K06008` | `call-tower-review`                                          | `near-miss` | The call tower review call selects a unique best candidate.                                                                           |
 | `K06008` | `callable-reference-ambiguity`                               | `fires`     | The callable reference ambiguity call has equally applicable candidates with no unique winner.                                        |
+| `K06008` | `incomparable-callable-reference-receivers`                  | `fires`     | A callable reference names extensions whose receiver types are no subtypes of each other.                                             |
 | `K06008` | `collection-bound-receiver-ambiguity`                        | `binary`    | Collection bound receiver ambiguity reads a declaration from the class path.                                                          |
 | `K06008` | `collection-bound-receiver-intersect`                        | `near-miss` | The collection bound receiver intersect call selects a unique best candidate.                                                         |
 | `K06008` | `constructor-beside-defaulted-factory`                       | `near-miss` | The constructor beside defaulted factory call selects a unique best candidate.                                                        |
@@ -1135,6 +1174,7 @@ recovery path, or language gate that the fixture checks (`REQ-3435`).
 | `K06008` | `function-typed-overload-is-more-specific`                   | `near-miss` | The function typed overload is more specific call selects a unique best candidate.                                                    |
 | `K06008` | `implicit-receiver-extension-order`                          | `near-miss` | The implicit receiver extension order call selects a unique best candidate.                                                           |
 | `K06008` | `java-property-among-accessor-overloads`                     | `near-miss` | The java property among accessor overloads call selects a unique best candidate.                                                      |
+| `K06008` | `java-enum-entries-read-only-compound-assign`                | `near-miss` | `entries` of a Java enum can't be written, so `*=` on it only calls `timesAssign`.                                                    |
 | `K06008` | `library-extension-receiver-overloads`                       | `binary`    | Library extension receiver overloads are reads a declaration from the class path.                                                     |
 | `K06008` | `overload-ambiguity`                                         | `fires`     | The overload ambiguity call has equally applicable candidates with no unique winner.                                                  |
 | `K06008` | `overload-ambiguity-members`                                 | `fires`     | The overload ambiguity members call has equally applicable candidates with no unique winner.                                          |
@@ -1154,6 +1194,12 @@ recovery path, or language gate that the fixture checks (`REQ-3435`).
 | `K06008` | `top-level-overload-chosen-by-argument`                      | `near-miss` | The top level overload chosen by argument call selects a unique best candidate.                                                       |
 | `K06008` | `vararg-and-fixed-generic-overload-arities`                  | `near-miss` | The vararg and fixed generic overload arities call selects a unique best candidate.                                                   |
 | `K06008` | `vararg-overload-genuine-ambiguity`                          | `fires`     | The vararg overload genuine ambiguity call has equally applicable candidates with no unique winner.                                   |
+| `K06008` | `star-imported-type`                                         | `fires`     | Two star imports declare the name that a type or an annotation uses.                                                                  |
+| `K06008` | `star-imported-object`                                       | `fires`     | Two star imports declare the object or class that a value, a qualifier or a `::` reference names.                                     |
+| `K06008` | `star-imported-operand`                                      | `fires`     | An ambiguous object is an operand, a loop range or an assignment's receiver, and reports once.                                        |
+| `K06008` | `star-imported-tested-type`                                  | `fires`     | The type of a tested value does not decide an ambiguous name after `is`.                                                              |
+| `K06008` | `star-imported-binary`                                       | `binary`    | A library class competes with another library's or the source's own.                                                                  |
+| `K06008` | `star-import-tiers`                                          | `near-miss` | A nearer scope, a renaming import, visibility, the nested class or the only value decides the name.                                   |
 | `K06008` | `unknown-receiver`                                           | `unknown`   | The receiver cannot resolve; only the underlying missing name or type is reported.                                                    |
 | `K06008` | `recovery-across-calls`                                      | `recovery`  | Ambiguous member, constructor, local, and receiver-extension calls each report once.                                                  |
 | `K06008` | -                                                            | `gate`      | The rule has no language-level or feature check.                                                                                      |

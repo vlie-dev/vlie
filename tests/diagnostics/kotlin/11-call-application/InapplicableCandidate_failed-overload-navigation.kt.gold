@@ -15,4 +15,4 @@ fun g(z: Z, x: X) {
 ## Diagnostics
   (count: 2)
 K11003    KInapplicableCandidate               None of the candidates for 'f' is applicable to the given arguments. Adjust the argument types, or call a matching overload.  9:5..9:9      "f(z)"
-K06008    KOverloadResolutionAmbiguity         Overload resolution ambiguity between candidates for 'f'. Add an explicit type or cast to select one overload.  10:5..10:12   "f(null)"
+K06008    KOverloadResolutionAmbiguity         'f' is ambiguous: more than one candidate fits equally well. Qualify or import the name, or add an explicit type or cast, to select one.  10:5..10:12   "f(null)"

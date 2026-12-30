@@ -546,9 +546,10 @@ diagnostics! {
     /// A failed lookup of an invokable value can also use the unresolved or
     /// no-applicable-candidate key.
     KFunctionExpected = "K06007" => kotlinc["FUNCTION_EXPECTED", "UNRESOLVED_REFERENCE", "NONE_APPLICABLE"], "Expression '{0}' of type '{1}' cannot be invoked as a function — no 'invoke()' operator is found. Remove the call parentheses, or provide an 'invoke' operator.";
-    /// A call has two or more equally-applicable candidates with no single
-    /// most-specific one.
-    KOverloadResolutionAmbiguity = "K06008" => kotlinc["OVERLOAD_RESOLUTION_AMBIGUITY", "ASSIGN_OPERATOR_AMBIGUITY"], "Overload resolution ambiguity between candidates for '{0}'. Add an explicit type or cast to select one overload.";
+    /// A name has two or more candidates that fit equally well: the overloads
+    /// of a call with no single most-specific one, or the classifiers that
+    /// several star imports bring in under one name.
+    KOverloadResolutionAmbiguity = "K06008" => kotlinc["OVERLOAD_RESOLUTION_AMBIGUITY", "ASSIGN_OPERATOR_AMBIGUITY", "NONE_APPLICABLE"], "'{0}' is ambiguous: more than one candidate fits equally well. Qualify or import the name, or add an explicit type or cast, to select one.";
     /// A class without a companion object is used as a value (`A.member`).
     KNoCompanionObject = "K06009" => kotlinc["NO_COMPANION_OBJECT"], "Classifier '{0}' does not have a companion object, so it cannot be used as an expression. Add a 'companion object', or use an instance.";
     /// A bare package name appears in expression (value) position.
@@ -2437,41 +2438,41 @@ diagnostics! {
     TooManyPatchedModules = "J33004" => javac["too.many.patched.modules"], "This module's compilation holds files patched into several modules, {0}, and without a module source path javac compiles one module. Compile each patched module apart, or use a module source path.";
     NoJavaLang = "J33003" => javac["no.java.lang"], "The boot class path of this module names no entry, so javac finds no package 'java.lang'. Give it the platform's classes, or drop the boot class path option.";
     /// The compilation's source level is the oldest javac still accepts.
-    ObsoleteSourceLevel = "J33005" => javac["option.obsolete.source"], "Source level {0} is obsolete, and a future javac will refuse it. Compile at a newer level.", level = Warning, lint = "options";
+    ObsoleteSourceLevel = "J33005" => javac["option.obsolete.source"], "Source level {0} is obsolete, and a future javac will refuse it. Compile at a newer level.", level = Warning, lint = "options", stage = Options;
     /// The compilation's target level is the oldest javac still accepts.
-    ObsoleteTargetLevel = "J33006" => javac["option.obsolete.target"], "Target level {0} is obsolete, and a future javac will refuse it. Compile for a newer release.", level = Warning, lint = "options";
+    ObsoleteTargetLevel = "J33006" => javac["option.obsolete.target"], "Target level {0} is obsolete, and a future javac will refuse it. Compile for a newer release.", level = Warning, lint = "options", stage = Options;
     /// javac's note after an obsolete level on how to silence it.
-    ObsoleteLevelSuppression = "J33007" => javac["option.obsolete.suppression"], "This module compiles at an obsolete level. Turn off the 'options' lint to silence the warnings about it.", level = Warning, lint = "options";
+    ObsoleteLevelSuppression = "J33007" => javac["option.obsolete.suppression"], "This module compiles at an obsolete level. Turn off the 'options' lint to silence the warnings about it.", level = Warning, lint = "options", stage = Options;
     /// `-source 8` or older without `--release` compiles against the running
     /// JDK's classes, not those of the level.
-    SourceLevelWithoutBootClassPath = "J33008" => javac["source.no.bootclasspath"], "Source level {0} without '--release' compiles against this JDK's classes, not those of Java {0}, so the code may call an API the older release lacks. Use '--release {0}'.", level = Warning, lint = "options";
+    SourceLevelWithoutBootClassPath = "J33008" => javac["source.no.bootclasspath"], "Source level {0} without '--release' compiles against this JDK's classes, not those of Java {0}, so the code may call an API the older release lacks. Use '--release {0}'.", level = Warning, lint = "options", stage = Options;
     /// `-source 9` or later, below javac's own level, without `--release` or
     /// `--system` compiles against the running JDK's modules, not those of
     /// the level.
-    SourceLevelWithoutSystemModules = "J33009" => javac["source.no.system.modules.path"], "Source level {0} without '--release' compiles against this JDK's modules, not those of Java {0}, so the code may call an API the older release lacks. Use '--release {0}'.", level = Warning, lint = "options";
+    SourceLevelWithoutSystemModules = "J33009" => javac["source.no.system.modules.path"], "Source level {0} without '--release' compiles against this JDK's modules, not those of Java {0}, so the code may call an API the older release lacks. Use '--release {0}'.", level = Warning, lint = "options", stage = Options;
     /// An option's value javac's file manager rejects, such as a module
     /// source path pattern with a misplaced `*` (ADR-0590).
-    IllegalArgumentForOption = "J33010" => javac["illegal.argument.for.option"], "The compiler option '{0}' has a value javac rejects: {1}. javac compiles nothing until the value is fixed.";
+    IllegalArgumentForOption = "J33010" => javac["illegal.argument.for.option"], "The compiler option '{0}' has a value javac rejects: {1}. javac compiles nothing until the value is fixed.", stage = Options;
     /// `-m` names modules to compile without a class output directory.
-    OutputDirRequiredWithModule = "J33064" => javac["output.dir.must.be.specified.with.dash.m.option", "no.output.dir"], "The compiler option '-m' needs a class output directory. Pass '-d' with an output directory, or drop '-m'.";
+    OutputDirRequiredWithModule = "J33064" => javac["output.dir.must.be.specified.with.dash.m.option", "no.output.dir"], "The compiler option '-m' needs a class output directory. Pass '-d' with an output directory, or drop '-m'.", stage = Options;
     /// `-m` names modules to compile, and no module source path holds them.
-    ModuleSourcePathRequiredWithModule = "J33011" => javac["modulesourcepath.must.be.specified.with.dash.m.option"], "The compiler option '-m' needs '--module-source-path', which this module's compilation doesn't pass. Pass the module source path, or drop '-m'.";
+    ModuleSourcePathRequiredWithModule = "J33011" => javac["modulesourcepath.must.be.specified.with.dash.m.option"], "The compiler option '-m' needs '--module-source-path', which this module's compilation doesn't pass. Pass the module source path, or drop '-m'.", stage = Options;
     /// `-m` names a module the module source path has no directory for.
-    ModuleNotFoundInModuleSourcePath = "J33012" => javac["module.not.found.in.module.source.path"], "The compiler option '-m' names module '{0}', which no directory of the module source path holds. Add the module's directory, or correct the name.";
+    ModuleNotFoundInModuleSourcePath = "J33012" => javac["module.not.found.in.module.source.path"], "The compiler option '-m' names module '{0}', which no directory of the module source path holds. Add the module's directory, or correct the name.", stage = Options;
     /// A source level older than javac's oldest.
-    OptionRemovedSource = "J33013" => javac["option.removed.source"], "Source level {0} is no longer supported; this compilation's javac compiles source level {1} or newer. Compile at a newer level.";
+    OptionRemovedSource = "J33013" => javac["option.removed.source"], "Source level {0} is no longer supported; this compilation's javac compiles source level {1} or newer. Compile at a newer level.", stage = Options;
     /// A target level older than javac's oldest.
-    OptionRemovedTarget = "J33014" => javac["option.removed.target"], "Target level {0} is no longer supported; this compilation's javac compiles for target {1} or newer. Compile for a newer release.";
+    OptionRemovedTarget = "J33014" => javac["option.removed.target"], "Target level {0} is no longer supported; this compilation's javac compiles for target {1} or newer. Compile for a newer release.", stage = Options;
     /// Both an annotation processor path and a processor module path.
-    ProcessorPathWithProcessorModulePath = "J33015" => javac["processorpath.no.processormodulepath"], "This module's compilation passes both '-processorpath' and '--processor-module-path'. Pass one of them.";
+    ProcessorPathWithProcessorModulePath = "J33015" => javac["processorpath.no.processormodulepath"], "This module's compilation passes both '-processorpath' and '--processor-module-path'. Pass one of them.", stage = Options;
     /// `--add-opens` has no effect at compile time.
-    AddOpensIgnored = "J33016" => javac["addopens.ignored"], "The compiler option '--add-opens' has no effect at compile time. Drop it from the compiler's options.", level = Warning, lint = "options";
+    AddOpensIgnored = "J33016" => javac["addopens.ignored"], "The compiler option '--add-opens' has no effect at compile time. Drop it from the compiler's options.", level = Warning, lint = "options", stage = Options;
     /// `--add-modules` or `--limit-modules` names something that isn't a
     /// module name.
-    BadModuleNameForOption = "J33017" => javac["bad.name.for.option"], "The compiler option '{0}' names '{1}', which isn't a valid module name. Correct the name.";
+    BadModuleNameForOption = "J33017" => javac["bad.name.for.option"], "The compiler option '{0}' names '{1}', which isn't a valid module name. Correct the name.", stage = Options;
     /// `--add-exports` or `--add-reads` names something that isn't a module
     /// or package name, which javac ignores.
-    BadNameForOptionIgnored = "J33018" => javac["bad.name.for.option"], "The compiler option '{0}' names '{1}', which isn't a valid name, so javac ignores the entry. Correct the name.", level = Warning, lint = "always";
+    BadNameForOptionIgnored = "J33018" => javac["bad.name.for.option"], "The compiler option '{0}' names '{1}', which isn't a valid name, so javac ignores the entry. Correct the name.", level = Warning, lint = "always", stage = Options;
     /// `--add-exports` from a system module with `--release`.
     AddExportsWithRelease = "J33019" => javac["add.exports.with.release"], "'--add-exports' from system module '{0}' isn't allowed with '--release'. Compile with '-source' and '-target', or drop the option.";
     /// `--add-reads` for a system module with `--release`.
@@ -2562,7 +2563,7 @@ diagnostics! {
     PathElementNotFound = "J33055" => javac["path.element.not.found"], "The path element '{0}' doesn't exist, so javac skips it. Correct the path, or drop it from the option.", level = Warning, lint = "path", default = off;
     UnknownEnumConstantReason = "J33056" => javac["unknown.enum.constant.reason"], "An annotation in the class file '{0}' names the enum constant '{1}.{2}', and the class path holds no class file for '{1}', so the value is dropped. Add the library that declares '{1}' to the class path.", level = Warning, lint = "always";
     UnknownEnumConstant = "J33057" => javac["unknown.enum.constant"], "An annotation in the class file '{0}' names the enum constant '{1}.{2}', which the class path doesn't declare, so the value is dropped. Add the library that declares '{1}', or the version of it that has '{2}', to the class path.", level = Warning, lint = "always";
-    SourceTargetConflict = "J33054" => javac["source.target.conflict"], "Target release {1} is too old for source level {0}, so javac compiles nothing. Compile for release {0} or newer, or use '--release {1}' to compile code that runs on Java {1}.";
+    SourceTargetConflict = "J33054" => javac["source.target.conflict"], "Target release {1} is too old for source level {0}, so javac compiles nothing. Compile for release {0} or newer, or use '--release {1}' to compile code that runs on Java {1}.", stage = Options;
     /// A bundled processor plugin failed on a class, by a Starlark error, a
     /// passed budget or an invalid member, so the class has none of its
     /// members (ADR-0686, REQ-1448).

@@ -494,11 +494,21 @@ impl<'a, 'db> CfgBuilder<'a, 'db> {
         self.current = match state.join {
             MatchJoin::Yield(join) => {
                 let yielded = self.switch_join_stack.pop().is_some_and(|(_, used)| used);
-                let mut has_pred = yielded;
+                // javac's `Flow.AssignAnalyzer` takes the path out of the last
+                // group as dead when the groups miss a selector value. The
+                // code after the switch stays reachable along it.
+                if self.uncovered_groups.contains(&state.outer)
+                    && let Some(end) = state.conts.last_mut()
+                    && let Some(block) = *end
+                {
+                    let vacuous = self.vacuous_edge(join);
+                    self.set_goto(block, vacuous);
+                    *end = None;
+                }
                 for &block in state.conts.iter().flatten() {
                     self.set_goto(block, join);
-                    has_pred = true;
                 }
+                self.switch_joins.push((state.scrutinee_end, join));
                 // A loop's exit block stands in `conts` even when nothing
                 // reaches it, so the result expressions are read off the arms.
                 let gives_result = yielded
@@ -511,7 +521,9 @@ impl<'a, 'db> CfgBuilder<'a, 'db> {
                 if !gives_result {
                     self.switch_no_result.push(state.outer);
                 }
-                has_pred.then_some(join)
+                // The switch is an expression, so what follows it is reached
+                // whenever it is, also when no arm gives a value.
+                Some(join)
             }
             MatchJoin::Break(target) => {
                 self.switch_break_stack.pop();

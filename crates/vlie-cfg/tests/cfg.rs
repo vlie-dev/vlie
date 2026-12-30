@@ -1028,6 +1028,102 @@ fn def_assign_reads_dead_code_from_the_vacuous_state() {
     );
 }
 
+/// Whether a method of the statements `body`, between the declaration of `x`
+/// and a read of it, completes normally, and how many reads in it come before
+/// an assignment. Every switch expression must be exhaustive, as in the graph
+/// the flow diagnostics build.
+fn switch_expression_flow(body: &str) -> (bool, usize) {
+    let source = format!("class C {{ void f(int v) {{ int x; {body} x++; }} }}");
+    with_java(&source, ".f", |bwsm| {
+        let expected_exhaustive = bwsm
+            .body
+            .exprs
+            .iter()
+            .filter(|(_, expr)| {
+                matches!(
+                    expr,
+                    vlie_hir::Expr::Match {
+                        is_expression: true,
+                        ..
+                    }
+                )
+            })
+            .map(|(id, _)| id)
+            .collect();
+        let switches = SwitchCoverage {
+            expected_exhaustive,
+            ..Default::default()
+        };
+        let graph = cfg(&bwsm.body, &bwsm.scopes, &Default::default(), &switches);
+        (
+            graph.completes_normally(),
+            definite_assignment(&graph).errors.len(),
+        )
+    })
+}
+
+#[test]
+fn a_switch_expression_without_a_result_leaves_the_code_after_it_reachable() {
+    // javac takes the code after each of these as reachable and `x` as
+    // definitely assigned in it.
+    for body in [
+        "int r = switch (v) { };",
+        "int r = switch (v) { default -> throw new Error(); };",
+        "int r = switch (v) { default -> { while (true) { } } };",
+        "int r = switch (v) { default -> { int q = switch (v) { }; yield q; } };",
+        "int r = switch (switch (v) { }) { default -> throw new Error(); };",
+        "g(switch (v) { }, 1);",
+        "try { int r = switch (v) { }; } finally { v++; }",
+    ] {
+        assert_eq!(switch_expression_flow(body), (true, 0), "{body}");
+    }
+}
+
+#[test]
+fn a_switch_expression_with_a_result_is_left_through_its_arms_alone() {
+    // `x` is unassigned on the arm that gives the value, so no vacuous edge
+    // stands beside it.
+    assert_eq!(
+        switch_expression_flow("int r = switch (v) { case 1 -> throw new Error(); default -> 1; };"),
+        (true, 1)
+    );
+    // A switch in dead code starts no reachable path.
+    assert_eq!(
+        switch_expression_flow("while (true) { } int r = switch (v) { };"),
+        (false, 0)
+    );
+}
+
+#[test]
+fn the_last_group_of_a_partial_switch_expression_leaves_no_state() {
+    // javac 27 reads `x` as assigned, and as unassigned, after a switch of
+    // groups that miss a value, unless a `yield` leaves it with another state.
+    let errors = |body: &str| {
+        let source = format!(
+            "class C {{ enum E {{ A, B }} void f(int v, E e, boolean b) {{ final int x; {body} }} }}"
+        );
+        let mut codes = java_flow_codes(&source, "f");
+        codes.retain(|code| ["J21001", "J21002", "J21003"].contains(code));
+        codes
+    };
+    for (body, expected) in [
+        ("int r = switch (v) { case 1: }; v = x;", &[][..]),
+        ("int r = switch (v) { default: }; v = x;", &["J21001"]),
+        ("int r = switch (v) { case 1 -> { } }; v = x;", &["J21001"]),
+        ("int r = switch (v) { case 1: yield 1; case 2: }; v = x;", &["J21001"]),
+        ("int r = switch (v) { case 1: x = 1; yield 1; case 2: }; v = x;", &[]),
+        ("int r = switch (v) { case 1: x = 1; }; x = 2;", &[]),
+        ("int r = switch (v) { default: x = 1; }; x = 2;", &["J21002"]),
+        ("int r = switch (e) { case A: case B: }; v = x;", &["J21001"]),
+        ("int r = switch (e) { case B: }; v = x;", &[]),
+        ("while (b) { int r = switch (v) { case 1: x = 1; }; }", &[]),
+        ("while (b) { int r = switch (v) { default: x = 1; }; }", &["J21003"]),
+        ("Runnable r = () -> { int y; int q = switch (v) { case 1: }; y++; };", &[]),
+    ] {
+        assert_eq!(errors(body), expected, "{body}");
+    }
+}
+
 #[test]
 fn def_assign_reads_a_lambda_in_dead_code() {
     let codes = java_flow_codes(

@@ -16,4 +16,4 @@ fun ambiguous(b: Both): Int = pick(b)
 
 ## Diagnostics
   (count: 1)
-K06008    KOverloadResolutionAmbiguity         Overload resolution ambiguity between candidates for 'pick'. Add an explicit type or cast to select one overload.  13:31..13:38  "pick(b)"
+K06008    KOverloadResolutionAmbiguity         'pick' is ambiguous: more than one candidate fits equally well. Qualify or import the name, or add an explicit type or cast, to select one.  13:31..13:38  "pick(b)"

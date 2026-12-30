@@ -29,7 +29,9 @@
 //! | `McpClient` reader surfaces read errors and non-JSON lines | error path that no source file can reach | — | `mcp::tests::reader_surfaces_read_errors_and_non_json_lines` |
 //! | `McpClient::receive` panics with the framing or read error reason | error path that no source file can reach | — | `mcp::tests::receive_panics_with_reason_on_non_json_and_unreadable_stdout` |
 //! | All `tests/projects/` directories are discovered and match `project.gold` | pure data structure or algorithm | REQ-8943 | `tests/it/projects.rs::all_projects_match_gold` |
-//! | Reachability agreement fails on a malformed fixture header | error path that no source file can reach | — | `tests/it/reachability_agreement_checks.rs::reachability_agreement_fails_on_malformed_fixture_header` |
+//! | Each Java diagnostics fixture is checked once for the agreement of the two judgements of reachability, whatever edits run | pure data structure or algorithm | REQ-4950 | `tests/it/gold_trials_checks.rs::each_java_fixture_is_checked_for_agreement_once_whatever_edits_run` |
+//! | A run of some fixtures checks the agreement for its own Java fixtures | pure data structure or algorithm | REQ-4950 | `tests/it/gold_trials_checks.rs::a_selection_checks_its_own_java_fixtures_for_agreement` |
+//! | A fixture with a malformed header fails instead of leaving its checks out | error path that no source file can reach | — | `tests/it/gold_trials_checks.rs::a_malformed_fixture_header_leaves_nothing_to_check` |
 //! | Typed condition tables report missing owed kinds, unknown kinds and missing exemption reasons | pure data structure or algorithm | REQ-3435 | `tests/it/coverage.rs::typed_conditions_require_owed_kinds_and_reasons` |
 //! | Header-required conditions need header targets while legacy tables keep condition coverage | pure data structure or algorithm | REQ-3435 | `tests/it/coverage.rs::header_conditions_require_header_targets_and_legacy_tables_remain_valid` |
 //! | A complete typed condition table accepts explicit exemptions and fixture targets | pure data structure or algorithm | REQ-3435 | `tests/it/coverage.rs::complete_typed_list_accepts_named_and_exempt_conditions` |

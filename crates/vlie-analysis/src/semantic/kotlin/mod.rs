@@ -34,6 +34,7 @@ pub(super) fn checks() -> &'static [Box<dyn SemanticCheck>] {
             Box::new(construction::KotlinCyclicConstructorDelegationCheck),
             Box::new(construction::KotlinInstanceAccessBeforeSuperCallCheck),
             Box::new(resolution::KotlinUnresolvedTypeRefCheck),
+            Box::new(resolution::KotlinAmbiguousClassifierCheck),
             Box::new(resolution::KotlinExpressionExpectedPackageCheck),
             Box::new(resolution_labels::KotlinUnresolvedLabelCheck),
             Box::new(generics::KotlinGenericsArityCheck),

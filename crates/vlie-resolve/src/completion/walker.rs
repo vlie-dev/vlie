@@ -78,6 +78,8 @@ pub(super) struct Walker<'a, 'db> {
     pub(super) broken: FxHashSet<ExprId<'db>>,
     /// The loops a reachable `continue` continues.
     continued: FxHashSet<ExprId<'db>>,
+    /// Whether a `yield` leaves the switch expression whose arm is walked.
+    yielded: bool,
     pub(super) unreachable: Vec<StmtId<'db>>,
     pub(super) reachable: Vec<StmtId<'db>>,
     /// Whether a switch statement is enhanced by its selector's inferred type
@@ -120,6 +122,7 @@ impl<'a, 'db> Walker<'a, 'db> {
             targets: Vec::new(),
             broken: FxHashSet::default(),
             continued: FxHashSet::default(),
+            yielded: false,
             unreachable: Vec::new(),
             reachable: Vec::new(),
             is_enhanced: &|_| false,
@@ -145,7 +148,11 @@ impl<'a, 'db> Walker<'a, 'db> {
         #[cfg(test)]
         tests::STATEMENTS_WALKED.set(tests::STATEMENTS_WALKED.get() + 1);
         self.reachable.push(stmt);
-        self.jumps_out_of_switch_expressions(HirNode::Stmt(stmt));
+        // A `yield` starts a path of its own to the point after its switch
+        // expression, so one in dead code makes the rest of the statement
+        // reachable to javac (`Flow.AliveAnalyzer.visitSwitchExpression`).
+        let given = self.enter_switch_expressions(HirNode::Stmt(stmt));
+        let entered = entered.or(Liveness::from(given));
         match &self.bwsm.body.stmts[stmt] {
             // A local variable declaration completes normally whatever its
             // initializer does.
@@ -214,14 +221,15 @@ impl<'a, 'db> Walker<'a, 'db> {
         self.abrupt_finallies.extend(dead.abrupt_finallies);
     }
 
-    /// Records the `break`s and `continue`s that leave a switch expression
-    /// among the expressions `stmt` evaluates itself for the statements
-    /// enclosing `stmt` that they name. No legal jump leaves a switch
-    /// expression, but javac still lets an erroneous one leave its target
-    /// when it analyzes flow past the error, so a loop such a `break` names
-    /// can complete normally and the statement after it stays reachable
+    /// Walks the arms of the switch expressions among the expressions `stmt`
+    /// evaluates itself, and answers whether one of them gets a value from an
+    /// arm. Records the `break`s and `continue`s that leave such a switch for
+    /// the statements enclosing `stmt` that they name. No legal jump leaves a
+    /// switch expression, but javac still lets an erroneous one leave its
+    /// target when it analyzes flow past the error, so a loop such a `break`
+    /// names can complete normally and the statement after it stays reachable
     /// (REQ-5352).
-    fn jumps_out_of_switch_expressions(&mut self, stmt: HirNode<'db>) {
+    fn enter_switch_expressions(&mut self, stmt: HirNode<'db>) -> bool {
         let body = &self.bwsm.body;
         let mut switches = Vec::new();
         let mut work = Vec::new();
@@ -247,6 +255,7 @@ impl<'a, 'db> Walker<'a, 'db> {
                 _ => each_child(body, node, |child| work.push(child)),
             }
         }
+        let mut given = false;
         for switch in switches {
             let Expr::Match { arms, .. } = &body.exprs[switch] else {
                 continue;
@@ -256,7 +265,11 @@ impl<'a, 'db> Walker<'a, 'db> {
                 arm_walk.is_enhanced = self.is_enhanced;
                 arm_walk.targets = self.targets.clone();
                 arm_walk.revive_dead_code = self.revive_dead_code;
-                arm_walk.expr(arm.body, Liveness::Alive);
+                let after = arm_walk.expr(arm.body, Liveness::Alive);
+                // A rule's expression is its value; a block gives one by a
+                // `yield` alone.
+                given |= arm_walk.yielded
+                    || !after.is_dead() && !matches!(body.exprs[arm.body], Expr::Block { .. });
                 let enclosing = |t: &ExprId<'db>| self.targets.iter().any(|e| e.expr == *t);
                 let broken: Vec<ExprId<'db>> =
                     arm_walk.broken.iter().copied().filter(enclosing).collect();
@@ -270,6 +283,7 @@ impl<'a, 'db> Walker<'a, 'db> {
                 self.continued.extend(continued);
             }
         }
+        given
     }
 
     fn with_target<T>(&mut self, target: Target<'db>, walk: impl FnOnce(&mut Self) -> T) -> T {
@@ -360,7 +374,11 @@ impl<'a, 'db> Walker<'a, 'db> {
             // A `yield` leaves the switch expression it is in, and like a
             // `break` outside every loop, one in none ends its path all the
             // same (javac's `Flow` records the exit of either).
-            Expr::Return { .. } | Expr::Throw(_) | Expr::Yield { .. } => Liveness::Dead,
+            Expr::Yield { .. } => {
+                self.yielded = true;
+                Liveness::Dead
+            }
+            Expr::Return { .. } | Expr::Throw(_) => Liveness::Dead,
             Expr::Synchronized { body: inner, .. } => {
                 let inner = *inner;
                 self.expr(inner, entered)
@@ -469,12 +487,14 @@ impl<'a, 'db> Walker<'a, 'db> {
     ) -> Liveness {
         let outer_broken = std::mem::take(&mut self.broken);
         let outer_continued = std::mem::take(&mut self.continued);
+        let outer_yielded = std::mem::take(&mut self.yielded);
         let mut after = self.expr(try_body, entered);
         for &catch in catches {
             after = after.or(self.expr(catch, Liveness::Alive));
         }
         let guarded_broken = std::mem::replace(&mut self.broken, outer_broken);
         let guarded_continued = std::mem::replace(&mut self.continued, outer_continued);
+        let guarded_yielded = std::mem::replace(&mut self.yielded, outer_yielded);
         if let Some(f) = finally
             && self.expr(f, Liveness::Alive).is_dead()
         {
@@ -483,6 +503,7 @@ impl<'a, 'db> Walker<'a, 'db> {
         }
         self.broken.extend(guarded_broken);
         self.continued.extend(guarded_continued);
+        self.yielded |= guarded_yielded;
         after
     }
 

@@ -15,6 +15,7 @@ pub use kotlin_api::{
     source_api_availability, source_property_api_availability, top_level_fn_api_availability,
     type_alias_api_availability,
 };
+pub(crate) use kotlin_api::{class_gives_way, type_alias_gives_way};
 pub use kotlin_types::declared as kotlin_metadata_type_ref;
 pub use kotlin_types::{KotlinDeclaration, KotlinMemberDeclaration};
 

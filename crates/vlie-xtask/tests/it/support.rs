@@ -18,6 +18,7 @@ use flate2::write::GzEncoder;
 use regex::Regex;
 use sha2::{Digest, Sha256};
 use tar::{Builder, Header};
+use vlie_test_support::write_executable;
 
 pub(crate) fn repo_root() -> Result<PathBuf> {
     let manifest_dir = env::var_os("CARGO_MANIFEST_DIR")
@@ -87,6 +88,21 @@ pub(crate) fn write_tar_gz(path: &Path, entries: &[(&str, &[u8], u32)]) -> Resul
     }
     tar.into_inner()?.finish()?;
     Ok(())
+}
+
+/// Puts a `cargo` into `bin` that answers `cargo --locked xtask` with the
+/// built `xtask`. A script's own `cargo` would compile it, and on a machine
+/// that replays a test archive install a toolchain first.
+pub(crate) fn write_cargo_xtask(bin: &Path) -> Result<()> {
+    let xtask = crate::xtask();
+    let xtask = xtask.to_str().context("the path of xtask is UTF-8")?;
+    let quoted = xtask.replace('\'', r"'\''");
+    let script = format!(
+        r#"#!/bin/sh
+test "$1 $2" = "--locked xtask" && shift 2 && exec '{quoted}' "$@"
+"#
+    );
+    Ok(write_executable(bin.join("cargo"), script)?)
 }
 
 pub(crate) fn prepend_path(dir: &Path) -> Result<OsString> {

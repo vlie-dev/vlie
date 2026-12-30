@@ -15,7 +15,7 @@ use crate::item_tree::{
     Annotation, AnnotationArgument, ImportItem, Item, MemberItem, Name, PropertyAccessor, TypeRef,
 };
 use crate::queries::{file_header, item_tree};
-use crate::type_aliases::{TypeAliasLoc, aliased_type, source_type_alias};
+use crate::type_aliases::{TypeAliasLoc, aliased_type, source_alias_item, source_type_alias};
 
 /// A 3-part `(major, minor, patch)` version bound from `@SinceKotlin` or a
 /// metadata `VersionRequirement`.
@@ -302,15 +302,13 @@ pub fn script_property_api_availability(
     }
 }
 
-/// API availability of a Kotlin `typealias` declaration (source or library),
-/// combining the alias's own bound with the availability of the expanded
-/// target classifier.
-pub fn type_alias_api_availability<'db>(
+/// API availability of the Kotlin typealias `loc` by its own annotations.
+fn declared_alias_api_availability<'db>(
     db: &'db dyn Db,
     from: FileId,
     loc: TypeAliasLoc<'db>,
 ) -> KotlinApiAvailability {
-    let own = match loc {
+    match loc {
         TypeAliasLoc::Source { file, item_index } => source_type_alias(db, file, item_index)
             .map_or(KotlinApiAvailability::ALWAYS, |alias| {
                 source_classifier_api_availability(db, file, &alias.annotations)
@@ -345,7 +343,84 @@ pub fn type_alias_api_availability<'db>(
                 },
             )
         }
+    }
+}
+
+/// Whether the class `id` gives way to another declaration of its name in the
+/// file `from`: the API version of `from` doesn't have it yet, or it is
+/// deprecated at the hidden level.
+pub(crate) fn class_gives_way<'db>(
+    db: &'db dyn Db,
+    from: FileId,
+    id: vlie_salsa::TypeId<'db>,
+) -> bool {
+    let decl = type_decl_in(db, ClassViewKey::of_file(db, from), id);
+    let hidden_since = match id.origin(db) {
+        vlie_salsa::DeclOrigin::Source(file)
+            if db
+                .lookup_file(file)
+                .is_some_and(|source| source.language(db).is_kotlin()) =>
+        {
+            source_hidden_since(db, file, &decl.annotations(db))
+        }
+        _ => decl
+            .kotlin_class_info()
+            .and_then(|info| binary_hidden_since(&info.annotations)),
     };
+    gives_way(db, from, decl.kotlin_api_availability(db), hidden_since)
+}
+
+/// [`class_gives_way`] for the typealias `loc`, by its own annotations.
+pub(crate) fn type_alias_gives_way<'db>(
+    db: &'db dyn Db,
+    from: FileId,
+    loc: TypeAliasLoc<'db>,
+) -> bool {
+    let hidden_since = match loc {
+        TypeAliasLoc::Source { .. } | TypeAliasLoc::Member { .. } => {
+            source_alias_item(db, loc)
+                .and_then(|(file, alias)| source_hidden_since(db, file, &alias.annotations))
+        }
+        TypeAliasLoc::Library { facade, index } => {
+            type_decl_in(db, ClassViewKey::of_file(db, from), facade)
+                .kotlin_type_aliases()
+                .get(index as usize)
+                .and_then(|alias| binary_hidden_since(&alias.annotations))
+        }
+    };
+    gives_way(
+        db,
+        from,
+        declared_alias_api_availability(db, from, loc),
+        hidden_since,
+    )
+}
+
+fn gives_way(
+    db: &dyn Db,
+    from: FileId,
+    declared: KotlinApiAvailability,
+    hidden_since: Option<SinceKotlinVersion>,
+) -> bool {
+    !KotlinApiAvailability {
+        hidden_since,
+        ..declared
+    }
+    .available_at(
+        vlie_salsa::kotlin_api_version(db, from),
+        KotlinApiUseSite::Read,
+    )
+}
+
+/// API availability of a Kotlin `typealias` declaration (source or library),
+/// combining the alias's own bound with the availability of the expanded
+/// target classifier.
+pub fn type_alias_api_availability<'db>(
+    db: &'db dyn Db,
+    from: FileId,
+    loc: TypeAliasLoc<'db>,
+) -> KotlinApiAvailability {
+    let own = declared_alias_api_availability(db, from, loc);
     let expanded = aliased_type(db, from, loc)
         .and_then(|ty| resolve_expanded_class(db, from, &ty))
         .map(|tid| {

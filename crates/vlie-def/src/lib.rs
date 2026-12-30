@@ -146,13 +146,15 @@ pub use source_path::reads_from_source;
 pub use type_aliases::{
     AliasError, ClassifierLookup, ClassifierScope, ExpandedAlias, ExpandedAliasType,
     ExpandedFunctionType, ExpandedTypeArg, MAX_ALIAS_EXPANSION_DEPTH, MAX_ALIAS_EXPANSION_NODES,
-    MAX_TYPE_REF_NODES, TypeAliasDecl, TypeAliasLoc, aliased_type, aliased_with_params,
-    class_and_enclosing, companion_classifier_scope, declared_type_alias,
-    enclosing_type_alias_named, enclosing_type_alias_named_in_header, expand_enclosing_type_alias,
-    expand_type_alias, expand_type_alias_loc, expand_type_alias_loc_resolved, expanded_alias_decl,
+    MAX_TYPE_REF_NODES, TypeAliasDecl, TypeAliasLoc, alias_on_cycle, aliased_type,
+    aliased_with_params, class_and_enclosing, classifier_in_declaration_scope,
+    companion_classifier_scope, declared_type_alias, enclosing_type_alias_named,
+    enclosing_type_alias_named_in_header, expand_enclosing_type_alias, expand_type_alias,
+    expand_type_alias_loc, expand_type_alias_loc_resolved, expanded_alias_decl,
     lookup_kotlin_classifier, lookup_kotlin_classifier_including_inaccessible, package_type_alias,
-    source_alias_at, source_alias_item, source_type_alias, type_alias_decl,
-    type_alias_in_declaration_scope, type_alias_in_scope, type_alias_name, type_alias_named,
+    resolve_kotlin_classifier, source_alias_at, source_alias_item, source_type_alias,
+    star_imported_classifier, type_alias_decl, type_alias_in_declaration_scope,
+    type_alias_in_scope, type_alias_name, type_alias_named, value_of_ambiguous_classifier,
 };
 /// How a declaration is deprecated, as its annotation or class file says.
 pub use vlie_stubs::Deprecation;

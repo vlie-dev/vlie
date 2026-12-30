@@ -273,9 +273,11 @@ same change.
   machine.
 - The full test verb comprises `cargo nextest run --workspace`,
   `cargo test --workspace --doc`, `cargo test --workspace --test layers`
-  (all eight layer gold trees and the Java `reachability::` trials in
-  one process), and `cargo test --workspace --test diagnostics` (all
-  diagnostics, pipeline, and `edit::` trials in one process).
+  (all eight layer gold trees in one process), and
+  `cargo test --workspace --test diagnostics` (all diagnostics,
+  pipeline, and `edit::` trials in one process). The diagnostics trial
+  of a Java fixture also checks that the reachability walk and the
+  control-flow graph agree.
   `.config/nextest.toml` excludes both `diagnostics` and `layers` so
   each shares one warm JDK/stdlib index and bounded stub memo.
 - Regenerate a diagnostics gold theme with

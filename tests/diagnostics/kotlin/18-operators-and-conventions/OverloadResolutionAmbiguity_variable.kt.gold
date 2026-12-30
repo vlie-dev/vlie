@@ -32,7 +32,7 @@ fun both(parameter: V, h: Holder, r: ReadOnly, s: Store, array: Array<V>) {
 
 ## Diagnostics
   (count: 4)
-K06008    KOverloadResolutionAmbiguity         Overload resolution ambiguity between candidates for '+='. Add an explicit type or cast to select one overload.  20:14..20:16  "+="
-K06008    KOverloadResolutionAmbiguity         Overload resolution ambiguity between candidates for '+='. Add an explicit type or cast to select one overload.  21:12..21:14  "+="
-K06008    KOverloadResolutionAmbiguity         Overload resolution ambiguity between candidates for '+='. Add an explicit type or cast to select one overload.  22:10..22:12  "+="
-K06008    KOverloadResolutionAmbiguity         Overload resolution ambiguity between candidates for '+='. Add an explicit type or cast to select one overload.  23:14..23:16  "+="
+K06008    KOverloadResolutionAmbiguity         '+=' is ambiguous: more than one candidate fits equally well. Qualify or import the name, or add an explicit type or cast, to select one.  20:14..20:16  "+="
+K06008    KOverloadResolutionAmbiguity         '+=' is ambiguous: more than one candidate fits equally well. Qualify or import the name, or add an explicit type or cast, to select one.  21:12..21:14  "+="
+K06008    KOverloadResolutionAmbiguity         '+=' is ambiguous: more than one candidate fits equally well. Qualify or import the name, or add an explicit type or cast, to select one.  22:10..22:12  "+="
+K06008    KOverloadResolutionAmbiguity         '+=' is ambiguous: more than one candidate fits equally well. Qualify or import the name, or add an explicit type or cast, to select one.  23:14..23:16  "+="

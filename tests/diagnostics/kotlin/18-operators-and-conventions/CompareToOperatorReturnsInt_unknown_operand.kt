@@ -7,5 +7,5 @@ class C {
 }
 
 fun compare(c: C) {
-    missing() < c //~ K06004 unresolved-operand
+    missing() < c //~ K06004 unresolved-callee-in-expression
 }

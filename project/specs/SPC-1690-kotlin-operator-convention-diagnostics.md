@@ -246,6 +246,7 @@ take more than one parameter.
 | `K18003` | `nothing-result`                         | fires     | `Nothing`                                                         |
 | `K18003` | `int-result`                             | near-miss | `Int`, aliased or inferred                                        |
 | `K18003` | `explicit-call`                          | near-miss | a call by name                                                    |
+| `K18003` | `annotation-argument-is-no-modifier`     | near-miss | a constant named `operator` as an annotation argument             |
 | `K18003` | `unknown-operand`                        | unknown   | an operand of an unresolved type                                  |
 | `K18003` | -                                        | gate      | no language version or feature changes the result                 |
 | `K18003` | `java-method`                            | binary    | a Java `compareTo` from a class file that returns `String`        |
@@ -258,6 +259,7 @@ take more than one parameter.
 | `K18004` | `member-or-extension`                    | near-miss | members and extensions                                            |
 | `K18004` | `default-value`                          | near-miss | a defaulted parameter                                             |
 | `K18004` | `without-modifier`                       | near-miss | two parameters without `infix`                                    |
+| `K18004` | `annotation-argument-is-no-modifier`     | near-miss | a constant named `infix` as an annotation argument                |
 | `K18004` | -                                        | unknown   | the rule reads only modifiers, a receiver and the parameter count |
 | `K18004` | -                                        | gate      | no language version or feature changes the result                 |
 | `K18004` | -                                        | binary    | the rule reads only the source declaration it reports             |

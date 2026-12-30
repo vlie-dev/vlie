@@ -1,4 +1,4 @@
-//! verdict: javac 27.0.1.1 reject h=cc55cac9f2d68ac5 compiler.err.unreachable.stmt@13:9 compiler.err.missing.ret.stmt@15:5 compiler.err.unreachable.stmt@20:9 compiler.err.missing.ret.stmt@22:5 compiler.err.unreachable.stmt@27:9 compiler.err.missing.ret.stmt@29:5 compiler.err.unreachable.stmt@34:9 compiler.err.missing.ret.stmt@36:5 compiler.err.unreachable.stmt@41:9 compiler.err.missing.ret.stmt@43:5 compiler.err.unreachable.stmt@48:9 compiler.err.missing.ret.stmt@51:5 compiler.err.unreachable.stmt@56:9 compiler.err.unreachable.stmt@62:9 compiler.err.unreachable.stmt@69:13 compiler.err.unreachable.stmt@78:9 compiler.err.unreachable.stmt@84:9 compiler.err.missing.ret.stmt@86:5 compiler.err.unreachable.stmt@91:9 compiler.err.missing.ret.stmt@93:5 compiler.err.unreachable.stmt@100:17 compiler.err.unreachable.stmt@106:17 compiler.err.rule.completes.normally@108:13 compiler.err.unreachable.stmt@117:17 compiler.err.switch.expression.completes.normally@119:9 compiler.err.unreachable.stmt@127:17
+//! verdict: javac 27.0.1.1 reject h=e5457d0d702079e6 compiler.err.unreachable.stmt@13:9 compiler.err.missing.ret.stmt@15:5 compiler.err.unreachable.stmt@20:9 compiler.err.missing.ret.stmt@22:5 compiler.err.unreachable.stmt@27:9 compiler.err.missing.ret.stmt@29:5 compiler.err.unreachable.stmt@34:9 compiler.err.missing.ret.stmt@36:5 compiler.err.unreachable.stmt@41:9 compiler.err.missing.ret.stmt@43:5 compiler.err.unreachable.stmt@48:9 compiler.err.missing.ret.stmt@51:5 compiler.err.unreachable.stmt@56:9 compiler.err.unreachable.stmt@62:9 compiler.err.unreachable.stmt@69:13 compiler.err.unreachable.stmt@78:9 compiler.err.unreachable.stmt@84:9 compiler.err.missing.ret.stmt@86:5 compiler.err.unreachable.stmt@91:9 compiler.err.missing.ret.stmt@93:5 compiler.err.unreachable.stmt@100:17 compiler.err.unreachable.stmt@106:17 compiler.err.rule.completes.normally@108:13 compiler.err.unreachable.stmt@117:17 compiler.err.switch.expression.completes.normally@119:9 compiler.err.unreachable.stmt@127:17
 // A statement javac reports as unreachable is followed by code it takes as
 // reachable again, but only a statement that starts a path of its own there,
 // a loop, an `if` without `else` or a `switch`, lets control reach the end
@@ -101,7 +101,7 @@ class MissingReturnAfterDeadCode {
 //              ^ J20001
             }
             case 2 -> {
-//                    ^ J20006 arm-after-dead-code
+//                    ^ J20006
                 yield 1;
                 while (c) { }
 //              ^ J20001
@@ -117,7 +117,7 @@ class MissingReturnAfterDeadCode {
                 while (c) { }
 //              ^ J20001
         };
-//      ^ J20006
+//      ^ J20006 arm-after-dead-code
     }
 
     int switchGroupPlain(int x) {

@@ -11,7 +11,8 @@ fun g() {
 }
 
 ## Diagnostics
-  (count: 0)
+  (count: 1)
+K20003    KUnreachableCode                     This code is unreachable: control flow can never reach it. Remove it, or fix the preceding control flow.  8:5..8:27     "println("unreachable")"
 
 ## Lexer
 KT_FUN_KW                    3  "fun"

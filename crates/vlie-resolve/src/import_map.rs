@@ -73,6 +73,25 @@ pub struct FileImportMap<'db> {
     pub diagnostics: Vec<Diagnostic>,
 }
 
+impl FileImportMap<'_> {
+    /// K06008 for the Kotlin classifier name `name` at `range`, which denotes
+    /// several classes or typealiases there. `None` where the file's explicit
+    /// imports of the name conflict: K03005 reports that at the import, once
+    /// for every use.
+    pub fn ambiguous_classifier(&self, name: &str, range: rowan::TextRange) -> Option<Diagnostic> {
+        let conflicts = self.explicit.get(name).is_some_and(|bound| {
+            (1..bound.len()).any(|at| names_another_classifier(&bound[..at], &bound[at]))
+        });
+        (!conflicts).then(|| {
+            Diagnostic::with_args(
+                DiagnosticKind::KOverloadResolutionAmbiguity,
+                range,
+                [SmolStr::new(name)],
+            )
+        })
+    }
+}
+
 /// Build a `FileImportMap` for the given source file.
 ///
 /// Reads the file's `item_tree` for the import list and `workspace_type_index`
@@ -1341,27 +1360,25 @@ fn resolve_kotlin_named_import<'db>(
         Some(tid)
     });
     if let Some(type_id) = type_id {
-        let slot = explicit.entry(key.clone()).or_default();
-        let clash = slot
-            .iter()
-            .any(|existing| matches!(existing, ImportTarget::Type(ex) if *ex != type_id));
-        if clash {
-            diagnostics.push(Diagnostic::with_args(
-                DiagnosticKind::KConflictingImport,
-                at.span(),
-                [key.clone()],
-            ));
-        }
-        slot.push(ImportTarget::Type(type_id));
+        bind_kotlin_import(
+            explicit,
+            key,
+            vec![ImportTarget::Type(type_id)],
+            at,
+            diagnostics,
+        );
     }
     let alias = (type_id.is_none() && path.len() >= 2)
         .then(|| vlie_def::package_type_alias(db, index.from(), &owner_package, last))
         .flatten();
     if let Some(alias) = alias {
-        explicit
-            .entry(key.clone())
-            .or_default()
-            .push(ImportTarget::TypeAlias(alias));
+        bind_kotlin_import(
+            explicit,
+            key,
+            vec![ImportTarget::TypeAlias(alias)],
+            at,
+            diagnostics,
+        );
     }
 
     // 2. The top-level functions and properties of the package. A class file
@@ -1452,7 +1469,7 @@ fn resolve_kotlin_named_import<'db>(
                     [SmolStr::new(last), SmolStr::new_static(word), class],
                 ));
             }
-            explicit.entry(key.clone()).or_default().extend(targets);
+            bind_kotlin_import(explicit, key, targets, at, diagnostics);
             return;
         }
         // K03003: a function or property of a class that is no object.
@@ -1482,6 +1499,45 @@ fn resolve_kotlin_named_import<'db>(
         at.span(),
         [SmolStr::new(dotted(path))],
     ));
+}
+
+/// Bind the name `key` to `targets`, one Kotlin import's, in addition to what
+/// the imports before it bind to it. K03005 when it conflicts with one of
+/// them ([`names_another_classifier`]).
+fn bind_kotlin_import<'db>(
+    explicit: &mut FxHashMap<SmolStr, SmallVec<[ImportTarget<'db>; 1]>>,
+    key: &SmolStr,
+    targets: Vec<ImportTarget<'db>>,
+    at: ImportAt<'_, '_>,
+    diagnostics: &mut Vec<Diagnostic>,
+) {
+    let bound = explicit.entry(key.clone()).or_default();
+    if targets
+        .iter()
+        .any(|target| names_another_classifier(bound, target))
+    {
+        diagnostics.push(Diagnostic::with_args(
+            DiagnosticKind::KConflictingImport,
+            at.span(),
+            [key.clone()],
+        ));
+    }
+    bound.extend(targets);
+}
+
+/// Whether `target` is a class or typealias and `bound`, what other Kotlin
+/// imports of its name bind, has a different one, so that the imports conflict.
+fn names_another_classifier<'db>(
+    bound: &[ImportTarget<'db>],
+    target: &ImportTarget<'db>,
+) -> bool {
+    let is_classifier = |target: &ImportTarget<'db>| {
+        matches!(target, ImportTarget::Type(_) | ImportTarget::TypeAlias(_))
+    };
+    is_classifier(target)
+        && bound
+            .iter()
+            .any(|other| is_classifier(other) && other != target)
 }
 
 /// What `import a.b.C.name` finds in the class `C`.

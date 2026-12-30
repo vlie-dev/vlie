@@ -8,22 +8,120 @@
 
 mod java;
 
+use rustc_hash::FxHashSet;
 use vlie_common::{Diagnostic, DiagnosticKind};
-use vlie_hir::{Body, BodySourceMap, Expr, ExprId, InferenceResult, Pat, PatId};
+use vlie_hir::{
+    Body, BodySourceMap, BodyWithSourceMap, Expr, ExprId, FunctionLoc, InferenceResult, MatchArm, Pat,
+    PatId,
+};
 use vlie_infer::SubtypeChecker;
 use vlie_resolve::import_map::file_import_map;
 use vlie_salsa::{Db, TypeId};
 use vlie_types::{Type, TypeKind};
 
+/// What inference decides about the switches of a Java body for its graph.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct SwitchCoverage<'db> {
+    /// The switches that must be exhaustive, and so complete normally only
+    /// through their arms (JLS 14.11.1.1, 14.22): every switch expression, and
+    /// each enhanced switch statement (JLS 14.11.2). It doesn't tell whether
+    /// one is exhaustive.
+    pub expected_exhaustive: FxHashSet<ExprId<'db>>,
+    /// The switch expressions of colon-form groups known to leave a value of
+    /// their selector without a case. Running out of the last group leaves
+    /// nothing assigned to the code after such a switch: javac's
+    /// `Flow.AssignAnalyzer` takes that path as dead.
+    pub uncovered_groups: FxHashSet<ExprId<'db>>,
+}
+
+impl<'db> SwitchCoverage<'db> {
+    /// The switches of `func`'s body `bwsm`, with its inference result.
+    pub fn of_body(
+        db: &'db dyn Db,
+        func: FunctionLoc<'db>,
+        bwsm: &BodyWithSourceMap<'db>,
+        infer: &InferenceResult<'db>,
+    ) -> Self {
+        let view = vlie_def::ClassViewKey::of_file(db, func.file(db));
+        Self {
+            expected_exhaustive: expected_exhaustive_switches(db, view, &bwsm.body, infer),
+            uncovered_groups: uncovered_groups(db, func, bwsm, infer),
+        }
+    }
+}
+
+/// See [`SwitchCoverage::uncovered_groups`].
+pub(crate) fn uncovered_groups<'db>(
+    db: &'db dyn Db,
+    func: FunctionLoc<'db>,
+    bwsm: &BodyWithSourceMap<'db>,
+    infer: &InferenceResult<'db>,
+) -> FxHashSet<ExprId<'db>> {
+    let mut groups = group_switch_expressions(bwsm).peekable();
+    if groups.peek().is_none() {
+        return FxHashSet::default();
+    }
+    let Some(file) = db.lookup_file(func.file(db)) else {
+        return FxHashSet::default();
+    };
+    let fim = file_import_map(db, file);
+    let coverage = java::Coverage::new(db, func, &fim, &bwsm.body, infer, file.file_id(db));
+    groups
+        .filter(|&(_, scrutinee, arms)| leaves_a_value(db, &coverage, infer, scrutinee, arms))
+        .map(|(switch, ..)| switch)
+        .collect()
+}
+
+/// The switch expressions of `bwsm` whose last arm is a colon-form group,
+/// each with its selector and arms.
+pub(crate) fn group_switch_expressions<'a, 'db>(
+    bwsm: &'a BodyWithSourceMap<'db>,
+) -> impl Iterator<Item = (ExprId<'db>, ExprId<'db>, &'a [MatchArm<'db>])> {
+    // The block of a group is made for it and so has no source of its own.
+    let is_group = |arm: &MatchArm<'db>| {
+        !bwsm
+            .source_map
+            .expr_map_back
+            .get(arm.body)
+            .is_some_and(Option::is_some)
+    };
+    bwsm.body
+        .exprs
+        .iter()
+        .filter_map(move |(id, expr)| match expr {
+            Expr::Match {
+                scrutinee,
+                arms,
+                is_expression: true,
+            } if arms.last().is_some_and(is_group) => Some((id, *scrutinee, arms.as_ref())),
+            _ => None,
+        })
+}
+
+/// Whether `arms` are known to miss a value of the selector `scrutinee`. A
+/// selector or a label that didn't resolve leaves it unknown.
+fn leaves_a_value<'db>(
+    db: &'db dyn Db,
+    coverage: &java::Coverage<'_, 'db>,
+    infer: &InferenceResult<'db>,
+    scrutinee: ExprId<'db>,
+    arms: &[MatchArm<'db>],
+) -> bool {
+    infer
+        .expr_types
+        .get(scrutinee)
+        .is_some_and(|ty| coverage.covers(ty.capture_upper_bound(db), arms) == Some(false))
+}
+
 /// Emit `J22001` and `J22002` for Java switches with a known uncovered
 /// selector value.
 pub(crate) fn collect_exhaustiveness<'db>(
     db: &'db dyn Db,
-    func: vlie_hir::FunctionLoc<'db>,
+    func: FunctionLoc<'db>,
     body: &Body<'db>,
     source_map: &BodySourceMap<'db>,
     infer: &InferenceResult<'db>,
-    expected_exhaustive: &rustc_hash::FxHashSet<ExprId<'db>>,
+    expected_exhaustive: &FxHashSet<ExprId<'db>>,
     out: &mut Vec<Diagnostic>,
 ) {
     let Some(file) = db.lookup_file(func.file(db)) else {
@@ -48,10 +146,7 @@ pub(crate) fn collect_exhaustiveness<'db>(
             // Legacy constant switch statements need not be exhaustive.
             continue;
         };
-        let Some(ty) = infer.expr_types.get(*scrutinee) else {
-            continue;
-        };
-        if coverage.covers(ty.capture_upper_bound(db), arms) != Some(false) {
+        if !leaves_a_value(db, &coverage, infer, *scrutinee, arms) {
             continue;
         }
         if let Some(ptr) = source_map
@@ -75,12 +170,12 @@ pub(crate) fn collect_exhaustiveness<'db>(
 /// there reports the code after it as unreachable. `view` is the class view
 /// of the body's compilation, which reads a library selector class
 /// (ADR-0620).
-pub fn expected_exhaustive_switches<'db>(
+pub(crate) fn expected_exhaustive_switches<'db>(
     db: &'db dyn Db,
     view: vlie_def::ClassViewKey<'db>,
     body: &Body<'db>,
     infer: &InferenceResult<'db>,
-) -> rustc_hash::FxHashSet<ExprId<'db>> {
+) -> FxHashSet<ExprId<'db>> {
     body.exprs
         .iter()
         .filter(|(_, expr)| match expr {

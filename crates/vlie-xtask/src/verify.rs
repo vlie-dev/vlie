@@ -35,6 +35,7 @@ use self::jobs::TestTool;
 use crate::slots::AgentBudget;
 use crate::workspace::workspace_root;
 
+mod archives;
 mod changes;
 pub(crate) mod jobs;
 mod selection;
@@ -139,7 +140,11 @@ struct MetaTables {
 #[serde(rename_all = "kebab-case", deny_unknown_fields)]
 struct VlieTable {
     /// What the crate's tests start besides the JDK and nextest.
+    #[serde(default)]
     test_tools: Vec<TestTool>,
+    /// The programs of other workspace crates that the crate's tests start.
+    #[serde(default)]
+    test_binaries: Vec<String>,
 }
 
 #[derive(Deserialize)]
@@ -158,6 +163,9 @@ struct WorkspaceGraph {
     all_packages: BTreeSet<String>,
     /// The tools each package's tests start, for those that name any.
     test_tools: BTreeMap<String, Vec<TestTool>>,
+    /// The programs of other packages each package's tests start, for those
+    /// that name any.
+    test_binaries: BTreeMap<String, Vec<String>>,
 }
 
 impl WorkspaceGraph {
@@ -184,12 +192,15 @@ impl WorkspaceGraph {
         let mut crate_dirs = Vec::new();
         let mut reverse_deps: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
         let mut test_tools = BTreeMap::new();
+        let mut test_binaries = BTreeMap::new();
 
         for pkg in meta.packages {
-            if let Some(tables) = pkg.metadata
-                && !tables.vlie.test_tools.is_empty()
-            {
-                test_tools.insert(pkg.name.clone(), tables.vlie.test_tools);
+            let named = pkg.metadata.unwrap_or_default().vlie;
+            if !named.test_tools.is_empty() {
+                test_tools.insert(pkg.name.clone(), named.test_tools);
+            }
+            if !named.test_binaries.is_empty() {
+                test_binaries.insert(pkg.name.clone(), named.test_binaries);
             }
             if let Some(dir) = pkg.manifest_path.parent() {
                 let rel = dir
@@ -215,6 +226,7 @@ impl WorkspaceGraph {
             reverse_deps,
             all_packages,
             test_tools,
+            test_binaries,
         }
     }
 
@@ -484,9 +496,12 @@ impl ChangeScope {
                     }
                 }
             }
-            // The `xtask` tests check the workflows, and the fuzzing workflow
-            // against the targets of the fuzz workspace.
-            if (path.starts_with(".github/workflows/") || path == "fuzz/Cargo.toml")
+            // The `xtask` tests check the workflows with the actions they
+            // use, and the fuzzing workflow against the targets of the fuzz
+            // workspace.
+            if (path.starts_with(".github/workflows/")
+                || path.starts_with(".github/actions/")
+                || path == "fuzz/Cargo.toml")
                 && graph.all_packages.contains("vlie-xtask")
             {
                 changed_crates.insert("vlie-xtask".to_owned());
@@ -1081,7 +1096,7 @@ pub(crate) fn run(args: &VerifyArgs) -> Result<()> {
             "layer gold trees (layers)",
             cargo,
             &cmd_args,
-            &gold_env,
+            &cargo_env,
             true,
         )? {
             failed = true;

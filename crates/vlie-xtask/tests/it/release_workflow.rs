@@ -15,7 +15,8 @@ use anyhow::{Context, Result};
 use serde_json::json;
 
 use crate::support::{
-    prepend_path, release_workflows, repo_root, sha256_hex, tools_dir, workflow_jobs, write_tar_gz,
+    prepend_path, release_workflows, repo_root, sha256_hex, tools_dir, workflow_jobs,
+    write_cargo_xtask, write_tar_gz,
 };
 use vlie_test_support::write_executable;
 
@@ -860,6 +861,7 @@ fn run_coc_publish(
     let root = dir.path();
     let npm = root.join("npm");
     write_executable(&npm, NPM_STUB)?;
+    write_cargo_xtask(root)?;
     let tarball = root.join("coc-vlie.tgz");
     fs::write(&tarball, b"tested")?;
     if let Some(bytes) = served {

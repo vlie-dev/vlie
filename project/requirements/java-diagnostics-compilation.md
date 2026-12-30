@@ -404,6 +404,7 @@ MUST report the warning J33016 AddOpensIgnored, in javac's lint category
 - elaborates: [REQ-9720]
 - tests:
   [tests/diagnostics/java/33-compilation/BadModuleNameForOption.java,
+  tests/diagnostics/java/33-compilation/BadModuleNameForOption_type_error_in_a_file.java,
   tests/diagnostics/java/33-compilation/BadNameForOption_valid_negative.java]
 
 Each name in a compilation's `--add-modules` other than `ALL-SYSTEM`,

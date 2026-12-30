@@ -111,6 +111,10 @@ pub enum JavacStage {
     /// of it stops the whole compilation there: no file of the compilation
     /// reports anything of a later stage.
     Modules,
+    /// javac reports it while it validates its options, in the file manager
+    /// or `Arguments.validate`, before it reads a file: an Error of it stops
+    /// the compilation there, so javac says nothing of any file.
+    Options,
 }
 
 /// The tool whose suppression vocabulary owns a declared suppression name

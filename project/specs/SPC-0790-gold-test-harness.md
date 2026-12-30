@@ -147,19 +147,19 @@ UPDATE_EXPECT=1 cargo test --workspace --test meta -- projects:: # regenerate pr
 All eight layer trees (`lexer`, `cst`, `items`, `hir`, `resolve`,
 `types`, `flow`, `semantic`) run through one combined `libtest_mimic`
 binary in `vlie-testsuite` (`cargo test --workspace --test layers`,
-filtering by `<dump>::`). The same binary checks agreement between the
-Java reachability walk and the control-flow graph (SPC-0620). It
-registers each `.java` fixture under `tests/diagnostics/java/` as a
-separate trial named by its workspace-relative path. This lets the
-trials share discovery and platform indexes while each fixture keeps its
-own database. Always spell gold commands with `--workspace` so every
+filtering by `<dump>::`). The trials share discovery and platform
+indexes while each fixture keeps its own database. The trial of a
+`.java` fixture under `tests/diagnostics/java/` in the `diagnostics`
+binary also checks that the Java reachability walk and the control-flow
+graph agree (SPC-0620), on the database that holds the fixture's
+analysis. Always spell gold commands with `--workspace` so every
 target shares the unified workspace feature set without compiling a
 second dependency tree. Use `VLIE_GOLD_EDITS=full|sample|stated|none`
 (default `full`) to scope `edit::` trials during local iteration.
 
 `cargo xtask verify --fast`, like the CI of a pull request, runs a part
-of the diagnostics, pipeline and reachability trials and names it in the
-file `VLIE_GOLD_ONLY` points to
+of the diagnostics and pipeline trials and names it in the file
+`VLIE_GOLD_ONLY` points to
 (`crates/vlie-xtask/src/verify/selection.rs`): the fixtures the change
 edits, fixtures whose gold reports a diagnostic the changed Rust lines
 name, the themes of the changed modules, and, when a crate that all
@@ -235,19 +235,33 @@ its workspace-relative path with `/` separators (`REQ-0518`).
 ### Test jobs of a CI run
 
 `cargo xtask test-jobs` (`crates/vlie-xtask/src/verify/jobs.rs`) prints
-the jobs of a run, and the `prepare` job of `build-and-test.yml` turns
-them into the matrices of the `test` and `gold` jobs. No list of crates
-or topics is kept by hand.
+the jobs of a run and writes a test archive for each crate job.
+`binaries.yml` runs it after the build, and the `prepare` job of
+`build-and-test.yml` turns the list into the matrices of the `test` and
+`gold` jobs. No list of crates or topics is kept by hand.
 
-- **Crates** — `binaries.yml` builds every test once and records what
-  `cargo nextest list` finds in the binaries. Each package with a test
-  that runs by default gets one job, which runs `package(=<crate>)` from
-  the nextest archive, so all jobs together run each test once.
+- **Crates** — `binaries.yml` builds every test once, with the features
+  unified for the whole workspace, and lists them with
+  `cargo nextest list`. Each package with a test that runs by default
+  gets one job, so all jobs together run each test once.
+- **Archives** — each crate job has a nextest archive of its own,
+  `nextest-<crate>.tar.zst`, and downloads no other
+  (`crates/vlie-xtask/src/verify/archives.rs`). The archives are cut
+  from the one build, so nothing is compiled again. An archive holds the
+  test binaries and the programs of its crate, and the programs of other
+  crates that the manifest names as `test-binaries` under
+  `[package.metadata.vlie]`: `vlied` for `vlie`, and both for
+  `vlie-oracle`. The command reads back what each archive holds and
+  fails unless together they hold each test binary of the crates with a
+  job exactly once. `.github/actions/upload-files` uploads each archive
+  as an artifact.
 - **Topics** — a topic is a folder of `tests/diagnostics/<lang>/`, or of
   `tests/pipeline/<lang>/` with the prefix `pipeline-`. Java and Kotlin
-  share the job of a topic. `prepare` writes the fixtures of each topic
-  to a file, which its job names in `VLIE_GOLD_ONLY`. One more job runs
-  `layers`.
+  share the job of a topic. The command writes the fixtures of each
+  topic to a file, which the topic's job names in `VLIE_GOLD_ONLY`. A
+  Java fixture of `tests/diagnostics/` is checked for agreement of the
+  two reachability judgments in the job of its topic. One more job runs
+  `layers`, which holds the layer golds only.
 - **Selection** — a full run, as in the merge queue and at night, gets
   every job and checks every edit. A pull request passes `--base` and
   gets the crates, the topics and the fixtures that
@@ -500,7 +514,10 @@ disagreement:
   unless every recorded error is withheld;
 - a recorded error key with no Vlie `Error` of a mapped code on its
   line, unless a requirement withholds it;
-- a Vlie `Error` on a line with no recorded error.
+- a Vlie `Error` on a line with no recorded error, except one in a file
+  when the verdict holds an `Error` of `JavacStage::Options`: javac
+  stops at a rejected option before it reads a file, and Vlie still
+  analyzes the files (`SPC-1833`).
 
 `GoldWriter::withholding_requirement`
 (`crates/vlie-gold/src/withheld.rs`) decides from the analyzed fixture

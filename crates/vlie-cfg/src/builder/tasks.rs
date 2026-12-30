@@ -324,6 +324,7 @@ impl<'a, 'db> CfgBuilder<'a, 'db> {
             self.scopes,
             self.constants,
             self.expected_exhaustive,
+            self.uncovered_groups,
             self.locals.clone(),
         );
         inner.root = Some(body);

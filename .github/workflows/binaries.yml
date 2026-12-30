@@ -11,8 +11,12 @@ on:
         default: false
         type: boolean
       tests:
-        description: "Build the debug binaries together with every test"
+        description: "Build the debug binaries together with every test, and archive the tests of each crate"
         default: false
+        type: boolean
+      full:
+        description: "Archive the tests of every crate, not only of those picked for the change"
+        default: true
         type: boolean
       release:
         description: "System to build the release binaries for: Linux, macOS, Windows, or all. Empty builds none"
@@ -37,8 +41,10 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
+      # The change is what the merge commit adds to its first parent.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          fetch-depth: 0
           persist-credentials: false
       - run: rustup toolchain install
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
@@ -53,10 +59,10 @@ jobs:
       - name: Install nextest
         if: inputs.tests
         run: mise install github:nextest-rs/nextest
-      - name: Build and archive workspace tests
+      - name: Build and list the workspace's tests
         if: inputs.tests
-        run: cargo nextest archive --locked --workspace --archive-file "$RUNNER_TEMP/nextest-archive.tar.zst"
-      # The archive's build made these binaries too, so the same selection of
+        run: cargo nextest list --locked --workspace --message-format json > "$RUNNER_TEMP/tests.json"
+      # The tests' build made these binaries too, so the same selection of
       # packages compiles nothing again. `cargo build` would: it unifies the
       # features without the tests' dependencies.
       - name: Stage the binaries
@@ -79,19 +85,25 @@ jobs:
             test -n "$executable" || { echo "::error::the build made no $name"; exit 1; }
             cp "$executable" "$RUNNER_TEMP/binaries/$name"
           done
-      # `cargo xtask test-jobs` gives each crate in the list a job.
-      - name: List the tests
+      # The jobs of `build-and-test.yml`, and an archive of its crate's tests
+      # for each crate job, cut from the build above.
+      - name: List the test jobs and archive their tests
         if: inputs.tests
-        run: cargo nextest list --locked --workspace --message-format json > "$RUNNER_TEMP/binaries/tests.json"
-      - name: Upload the nextest archive
+        run: |
+          jobs="$RUNNER_TEMP/binaries/test-jobs"
+          mkdir -p "$jobs"
+          arguments=(--tests "$RUNNER_TEMP/tests.json" --gold "$jobs/gold" --archives "$RUNNER_TEMP/archives")
+          if [ "$FULL" != true ]; then arguments+=(--base "$BASE"); fi
+          "$RUNNER_TEMP/binaries/xtask" test-jobs "${arguments[@]}" > "$jobs/outputs"
+          cat "$jobs/outputs"
+        env:
+          FULL: ${{ inputs.full }}
+          BASE: ${{ github.event_name == 'pull_request' && 'HEAD^1' || 'origin/main' }}
+      - name: Upload the test archives
         if: inputs.tests
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        uses: ./.github/actions/upload-files
         with:
-          name: nextest-archive
-          path: ${{ runner.temp }}/nextest-archive.tar.zst
-          if-no-files-found: error
-          compression-level: 0
-          retention-days: 1
+          directory: ${{ runner.temp }}/archives
       - name: Upload the debug binaries
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

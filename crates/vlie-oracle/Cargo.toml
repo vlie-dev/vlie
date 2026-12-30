@@ -11,6 +11,7 @@ description = "Compares vlie check with javac and kotlinc on the same files"
 # What the tests start: CI installs it in this crate's job only.
 [package.metadata.vlie]
 test-tools = ["kotlinc"]
+test-binaries = ["vlie", "vlied"]
 
 [[bin]]
 name = "vlie-oracle"

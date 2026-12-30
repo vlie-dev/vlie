@@ -114,10 +114,12 @@ during `file_import_map`.
 
 ### K03005 ConflictingImport
 
-- **Trigger**: In `resolve_kotlin_named_import`, a resolved
-  `ImportTarget::Type(type_id)` binds to a simple-name key (`alias` or
-  final segment) whose slot in `explicit` already holds a distinct
-  `ImportTarget::Type` (`REQ-5705`). Emitted at the later directive.
+- **Trigger**: In `resolve_kotlin_named_import`, a resolved class or
+  typealias, a nested one included, binds to a simple-name key (`alias`
+  or final segment) whose slot in `explicit` already holds a different
+  class or typealias (`names_another_classifier`, `REQ-5705`). Emitted
+  at the later directive. A use of the name is not reported again as
+  `K06008`.
 - **Message**:
   `"Conflicting import: the name '{0}' is imported more than once. Alias one import with 'as', e.g. 'import java.sql.Date as SqlDate'."`
 - **Compiler ref**: `kotlinc` `CONFLICTING_IMPORT`.
@@ -200,6 +202,7 @@ tested by a fixture that names it with `//! tests:` and expects nothing.
 | `K03004` | `star-import-from-object-in-jar`                | `binary`     | an on-demand `.*` import targets a Kotlin `object` loaded from a classpath JAR                                 |
 | `K03004` | `continues-after-singleton-star`                | `recovery`   | the singleton star import is reported once and subsequent named imports and uses still analyze                 |
 | `K03005` | `two-source-types`                              | `fires`      | two named imports bind distinct source types to the same simple name                                           |
+| `K03005` | `alias-and-nested-class`                        | `fires`      | two typealiases, a class and a typealias, or two nested classes are imported under one name                    |
 | `K03005` | `aliased-import`                                | `near-miss`  | one of two same-named imports is aliased with `as`                                                             |
 | `K03005` | `unresolved-same-name`                          | `unknown`    | two unresolved imports with the same simple name report `K03001` and stay silent for `K03005`                  |
 | `K03005` | -                                               | `gate`       | unconditional across Kotlin language versions                                                                  |

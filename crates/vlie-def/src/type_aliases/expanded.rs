@@ -573,6 +573,16 @@ impl<'db> ExpandedAliasType<'db> {
         }
     }
 
+    /// The class the type is of, whatever its nullability; `None` for a
+    /// function type, a type parameter, and an error.
+    pub fn class_id(&self) -> Option<TypeId<'db>> {
+        match self {
+            Self::Class { type_id, .. } => Some(*type_id),
+            Self::DefinitelyNonNull(inner) => inner.class_id(),
+            _ => None,
+        }
+    }
+
     /// Returns the error reason if this node is [`Self::Error`].
     pub fn error_kind(&self) -> Option<AliasError> {
         match self {

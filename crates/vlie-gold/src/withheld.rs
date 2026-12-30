@@ -466,7 +466,7 @@ fn follows_a_parse(code: &str) -> bool {
     DiagnosticKind::from_code(code).is_some_and(|kind| match kind.javac_stage() {
         Some(stage) => !matches!(
             stage,
-            JavacStage::Lexer | JavacStage::Parser | JavacStage::Syntax
+            JavacStage::Options | JavacStage::Lexer | JavacStage::Parser | JavacStage::Syntax
         ),
         None => !code.starts_with("J00") && !code.starts_with("J01"),
     })

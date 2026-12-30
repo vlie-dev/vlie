@@ -42,4 +42,4 @@ fun unsignedConstants(flag: Boolean, small: UByte) {
 
 ## Diagnostics
   (count: 1)
-K06008    KOverloadResolutionAmbiguity         Overload resolution ambiguity between candidates for 'wide'. Add an explicit type or cast to select one overload.  22:5..22:12   "wide(1)"
+K06008    KOverloadResolutionAmbiguity         'wide' is ambiguous: more than one candidate fits equally well. Qualify or import the name, or add an explicit type or cast, to select one.  22:5..22:12   "wide(1)"

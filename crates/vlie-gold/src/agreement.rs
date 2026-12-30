@@ -6,7 +6,9 @@
 
 use std::collections::BTreeSet;
 
-use vlie_common::{CompilerKeyMap, Severity, Verdict, VerdictDiagnostic};
+use vlie_common::{
+    CompilerKeyMap, DiagnosticKind, JavacStage, Severity, Verdict, VerdictDiagnostic,
+};
 
 /// One Vlie diagnostic placed in the whole fixture.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
@@ -50,7 +52,9 @@ impl LocatedDiagnostic {
 /// - a recorded error key with no Vlie Error of a code it maps to on its
 ///   line, unless `withholding` names the requirement that withholds the
 ///   codes, given last, at the recorded position (REQ-5351);
-/// - a Vlie Error on a line with no recorded error.
+/// - a Vlie Error on a line with no recorded error, except one in a file
+///   when javac rejected its options: it stops before it reads a file, so
+///   its silence there says nothing, while Vlie still analyzes the files.
 pub fn compare_with_verdict(
     verdict: &Verdict,
     reported: &[LocatedDiagnostic],
@@ -71,6 +75,9 @@ pub fn compare_with_verdict(
                 && codes_of(d).is_some_and(|codes| codes.iter().any(|c| c == code))
         })
     };
+    let read_no_file = verdict.diagnostics.iter().any(|d| {
+        d.key.starts_with("compiler.err.") && codes_of(d).is_some_and(|codes| rejects_options(codes))
+    });
     // The line each error answers.
     let answered: Vec<usize> = errors
         .iter()
@@ -148,6 +155,9 @@ pub fn compare_with_verdict(
     }
     problems.extend(missed.into_iter().map(|(_, message)| message));
     for diagnostic in errors {
+        if read_no_file && diagnostic.start_line != 0 {
+            continue;
+        }
         if !error_lines.iter().any(|&line| diagnostic.is_on(line)) {
             problems.push(format!(
                 "Vlie reports {} on line {}, where javac reports no error",
@@ -159,6 +169,15 @@ pub fn compare_with_verdict(
         disagreements: problems,
         withheld,
     }
+}
+
+/// Whether `codes`, which a recorded error maps to, are ones javac reports
+/// while it validates its options.
+fn rejects_options(codes: &[String]) -> bool {
+    codes.iter().any(|code| {
+        DiagnosticKind::from_code(code)
+            .is_some_and(|kind| kind.javac_stage() == Some(JavacStage::Options))
+    })
 }
 
 fn join<'a>(words: impl IntoIterator<Item = &'a str>, separator: &str) -> String {
@@ -361,6 +380,29 @@ mod tests {
         let recorded = format!("javac 25 reject h=00 {KEY}@0:0");
         assert!(check(&recorded, &[error("J08001", 0)]).is_empty());
         assert_eq!(check(&recorded, &[error("J08001", 1)]).len(), 2);
+    }
+
+    /// javac stops at an option it rejects before it reads a file. Another
+    /// error without a position leaves the files compared, and so does a
+    /// warning about an option.
+    #[test]
+    fn rejected_options_say_nothing_of_the_files() {
+        let keys = CompilerKeyMap::from_descriptors();
+        let in_file = error("J08001", 7);
+        let check = |recorded: &str, reported: &[LocatedDiagnostic]| {
+            disagreements(&verdict(recorded), reported, &keys)
+        };
+        let extra = ["Vlie reports J08001 on line 7, where javac reports no error"];
+
+        let rejected = "javac 27 reject h=00 compiler.err.bad.name.for.option@0:0";
+        assert!(check(rejected, &[error("J33017", 0), in_file]).is_empty());
+        assert_eq!(check(rejected, &[in_file]).len(), 1);
+
+        let later = "javac 27 reject h=00 compiler.err.add.exports.with.release@0:0";
+        assert_eq!(check(later, &[error("J33019", 0), in_file]), extra);
+        let warned = "javac 27 reject h=00 compiler.warn.addopens.ignored@0:0 \
+                      compiler.err.add.exports.with.release@0:0";
+        assert_eq!(check(warned, &[error("J33019", 0), in_file]), extra);
     }
 
     #[test]

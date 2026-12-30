@@ -65,15 +65,16 @@ import map MUST report K03004 CannotAllUnderImportFromSingleton.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-30
 - verification: behavioural
 - tests:
   [tests/diagnostics/kotlin/03-imports-and-packages/ConflictingImport_two_jdk_types.kt,
+  tests/diagnostics/kotlin/03-imports-and-packages/ConflictingImport_alias_and_nested_class.kt,
   tests/diagnostics/kotlin/03-imports-and-packages/ConflictingImport_two_source_types.kt]
 
-When two explicit Kotlin imports in one file bind distinct targets to
-the same simple name, the import map MUST report K03005
-ConflictingImport at the later directive.
+When two explicit Kotlin imports in one file bind different classes or
+typealiases, nested ones included, to the same simple name, the import
+map MUST report K03005 ConflictingImport at the later directive.
 
 ## REQ-5706
 

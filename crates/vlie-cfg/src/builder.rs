@@ -39,6 +39,7 @@ use vlie_hir::{
     LabelId, Pat, PatId, Stmt,
 };
 
+use crate::SwitchCoverage;
 use crate::cfg::{
     BasicBlock, BasicBlockId, Cfg, CfgOp, NestedGraph, Terminator, compute_dead_predecessors,
     compute_predecessors, empty_block,
@@ -54,19 +55,21 @@ use crate::cfg::{
 /// Functions without a body (`body.body_expr == None`) yield a trivial
 /// `entry → exit` graph.
 ///
-/// `expected_exhaustive` holds the switches that complete normally only
-/// through their arms, with no edge from the selector past them (JLS 14.22).
+/// `switches` names the switches that complete normally only through their
+/// arms, with no edge from the selector past them (JLS 14.22), and those whose
+/// last group's end gives the code after them no assignment state.
 pub fn cfg<'db>(
     body: &Body<'db>,
     scopes: &BodyScopes<'db>,
     constants: &vlie_resolve::constant::BodyConstants<'db>,
-    expected_exhaustive: &FxHashSet<ExprId<'db>>,
+    switches: &SwitchCoverage<'db>,
 ) -> Cfg<'db> {
     build_body(CfgBuilder::new(
         body,
         scopes,
         constants,
-        expected_exhaustive,
+        &switches.expected_exhaustive,
+        &switches.uncovered_groups,
         tracked_locals(body),
     ))
 }
@@ -97,11 +100,13 @@ pub(crate) fn kotlin_cfg<'db>(
     names_unknown_label: &dyn Fn(ExprId<'db>) -> bool,
 ) -> Cfg<'db> {
     let constants = Default::default();
+    let uncovered_groups = Default::default();
     let mut builder = CfgBuilder::new(
         &bwsm.body,
         &bwsm.scopes,
         &constants,
         &inputs.exhaustive,
+        &uncovered_groups,
         tracked_locals(&bwsm.body),
     );
     builder.kotlin = Some(KotlinFlow {
@@ -197,6 +202,8 @@ struct CfgBuilder<'a, 'db> {
     constants: &'a vlie_resolve::constant::BodyConstants<'db>,
     /// Switches with no edge past their arms; see [`cfg`].
     expected_exhaustive: &'a FxHashSet<ExprId<'db>>,
+    /// See [`SwitchCoverage::uncovered_groups`].
+    uncovered_groups: &'a FxHashSet<ExprId<'db>>,
     tasks: Vec<Task<'a, 'db>>,
     /// The current expression's entry or the result left by its children.
     current: Option<BasicBlockId<'db>>,
@@ -231,6 +238,10 @@ struct CfgBuilder<'a, 'db> {
     /// Switch-*expression* nodes with no result expression (no expression
     /// arm and no `yield`): a `SwitchExpressionNoResultExpressions` error.
     switch_no_result: Vec<ExprId<'db>>,
+    /// Each Java switch *expression*'s block that dispatches on the selector
+    /// and its join block, an inner switch before the one around it, for
+    /// [`CfgBuilder::continue_past_switch_expressions`].
+    switch_joins: Vec<(BasicBlockId<'db>, BasicBlockId<'db>)>,
     /// See [`Cfg::locals`].
     locals: Arc<[BindingId<'db>]>,
     /// See [`Cfg::declared_with_value`]. A lambda's builder takes the set
@@ -290,6 +301,7 @@ impl<'a, 'db> CfgBuilder<'a, 'db> {
         scopes: &'a BodyScopes<'db>,
         constants: &'a vlie_resolve::constant::BodyConstants<'db>,
         expected_exhaustive: &'a FxHashSet<ExprId<'db>>,
+        uncovered_groups: &'a FxHashSet<ExprId<'db>>,
         locals: Arc<[BindingId<'db>]>,
     ) -> Self {
         let mut blocks = Arena::new();
@@ -300,6 +312,7 @@ impl<'a, 'db> CfgBuilder<'a, 'db> {
             scopes,
             constants,
             expected_exhaustive,
+            uncovered_groups,
             tasks: Vec::new(),
             current: Some(entry),
             blocks,
@@ -316,6 +329,7 @@ impl<'a, 'db> CfgBuilder<'a, 'db> {
             switch_join_stack: Vec::new(),
             switch_arm_blocks: Vec::new(),
             switch_no_result: Vec::new(),
+            switch_joins: Vec::new(),
             locals,
             declared_with_value: FxHashSet::default(),
             root: body.body_expr,
@@ -343,15 +357,52 @@ impl<'a, 'db> CfgBuilder<'a, 'db> {
             return;
         }
         let mut reached = FxHashSet::default();
-        let mut pending = vec![self.entry];
-        while let Some(block) = pending.pop() {
-            if reached.insert(block) {
-                pending.extend(self.blocks[block].successors());
-            }
-        }
+        self.reach_from(self.entry, &mut reached);
         for f in finallys {
             if reached.contains(&f.try_entry) && !reached.contains(&f.entry) {
                 self.set_terminator(f.end, Terminator::Unreachable);
+            }
+        }
+    }
+
+    /// Continue past each Java switch expression whose selector is reached and
+    /// whose join block isn't: it has no arm, or every arm ends in a jump or
+    /// an endless loop. An expression ends no path, whatever its arms do, so
+    /// JLS 14.22 and javac's `Flow.AliveAnalyzer` take the code after it as
+    /// reachable. No arm gives that code a state, so it starts from the
+    /// vacuous one, as javac's `Flow.AssignAnalyzer` starts it.
+    fn continue_past_switch_expressions(&mut self) {
+        let joins = std::mem::take(&mut self.switch_joins);
+        if joins.is_empty() {
+            return;
+        }
+        let mut reached = FxHashSet::default();
+        self.reach_from(self.entry, &mut reached);
+        // An edge added for one switch can make a later one's selector or the
+        // join of the switch around it reachable, and the order of `joins`
+        // has both after it.
+        for (dispatch, join) in joins {
+            if !reached.contains(&dispatch) || reached.contains(&join) {
+                continue;
+            }
+            let handler = self.blocks[join].exception;
+            let vacuous = self.blocks.alloc(empty_block(handler));
+            self.emit(vacuous, CfgOp::Vacuous);
+            self.set_goto(vacuous, join);
+            if let Terminator::Switch { default, .. } = &mut self.blocks[dispatch].terminator {
+                *default = Some(vacuous);
+            }
+            self.reach_from(vacuous, &mut reached);
+        }
+    }
+
+    /// Add to `reached` the blocks `start` leads to through blocks that
+    /// aren't in it.
+    fn reach_from(&self, start: BasicBlockId<'db>, reached: &mut FxHashSet<BasicBlockId<'db>>) {
+        let mut pending = vec![start];
+        while let Some(block) = pending.pop() {
+            if reached.insert(block) {
+                pending.extend(self.blocks[block].successors());
             }
         }
     }
@@ -363,6 +414,7 @@ impl<'a, 'db> CfgBuilder<'a, 'db> {
         declared_with_value: Arc<FxHashSet<BindingId<'db>>>,
     ) -> (Cfg<'db>, FxHashSet<BindingId<'db>>) {
         self.cut_uncompleted_finallys();
+        self.continue_past_switch_expressions();
         let predecessors = compute_predecessors(&self.blocks);
         let dead_predecessors = compute_dead_predecessors(&self.blocks);
 

@@ -6,9 +6,10 @@
 # otherwise, as on a pull request, those of the tests `cargo xtask verify
 # --fast` picks for the change. No list of crates is kept here.
 #
-# Every job runs what `binaries.yml` built, and compiles nothing. What all of
-# them need is prepared once, in `prepare`, and a crate's job adds the tools
-# its manifest names.
+# Every job runs what `binaries.yml` built, and compiles nothing. That workflow
+# also lists the jobs, and archives the tests of each crate that gets one. What
+# all of them need is prepared once, in `prepare`, and a crate's job adds the
+# tools its manifest names.
 #
 # Stable Rust comes from `rust-toolchain.toml`. This workflow pins mise, which
 # installs tools from `mise.toml`. Only `main` saves the Rust cache, so manual
@@ -68,11 +69,12 @@ jobs:
     uses: ./.github/workflows/binaries.yml
     with:
       tests: true
+      full: ${{ inputs.full }}
       release: ${{ inputs.memory && 'Linux' || '' }}
       bench: ${{ inputs.memory }}
 
-  # Lists the test jobs, and packs what they share into one artifact: the JDK,
-  # the Kotlin libraries, nextest, `xtask`, and the fixtures of each gold job.
+  # Reads the list of test jobs, and packs what they share into one artifact:
+  # the JDK, the Kotlin libraries, nextest, and `xtask`.
   prepare:
     name: Prepare tests
     needs: binaries
@@ -85,33 +87,22 @@ jobs:
       layers: ${{ steps.jobs.outputs.layers }}
       edits: ${{ steps.jobs.outputs.edits }}
     steps:
-      # The change is what the merge commit adds to its first parent.
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - &checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 0
           persist-credentials: false
-      # `xtask` reads the workspace with `cargo metadata`.
-      - run: rustup toolchain install
       - &debug-binaries
         name: Download the debug binaries
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: debug-binaries
           path: ${{ runner.temp }}/debug-binaries
-      - name: List the test jobs
+      - name: Read the test jobs
         id: jobs
         run: |
-          environment="$RUNNER_TEMP/test-environment"
-          mkdir -p "$environment/bin"
-          install "$RUNNER_TEMP/debug-binaries/xtask" "$environment/bin/xtask"
-          arguments=(--tests "$RUNNER_TEMP/debug-binaries/tests.json" --gold "$environment/gold")
-          if [ "$FULL" != true ]; then arguments+=(--base "$BASE"); fi
-          "$environment/bin/xtask" test-jobs "${arguments[@]}" > "$RUNNER_TEMP/jobs"
-          cat "$RUNNER_TEMP/jobs"
-          cat "$RUNNER_TEMP/jobs" >> "$GITHUB_OUTPUT"
-        env:
-          FULL: ${{ inputs.full }}
-          BASE: ${{ github.event_name == 'pull_request' && 'HEAD^1' || 'origin/main' }}
+          cat "$RUNNER_TEMP/debug-binaries/test-jobs/outputs" >> "$GITHUB_OUTPUT"
+          mkdir -p "$RUNNER_TEMP/test-environment/bin"
+          install "$RUNNER_TEMP/debug-binaries/xtask" "$RUNNER_TEMP/test-environment/bin/xtask"
       - &mise
         uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
         with:
@@ -187,10 +178,7 @@ jobs:
       matrix:
         include: ${{ fromJSON(needs.prepare.outputs.crates) }}
     steps:
-      - &checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
+      - *checkout
       - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
         if: join(matrix.tools) != ''
         with:
@@ -218,10 +206,10 @@ jobs:
             echo "KOTLINX_COROUTINES_JAR=$environment/kotlin/kotlinx-coroutines-core-jvm.jar"
             echo "KOTLINX_SERIALIZATION_JAR=$environment/kotlin/kotlinx-serialization-core-jvm.jar"
           } >> "$GITHUB_ENV"
-      - name: Download the nextest archive
+      - name: Download the tests of the crate
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: nextest-archive
+          name: nextest-${{ matrix.crate }}
           path: ${{ runner.temp }}
       # From here to the tests, each step installs a tool that the crate names
       # under `[package.metadata.vlie]` in its manifest. The sync tests run
@@ -308,10 +296,9 @@ jobs:
       - name: Test the crate
         run: >-
           cargo-nextest nextest run
-          --archive-file "$RUNNER_TEMP/nextest-archive.tar.zst"
+          --archive-file "$RUNNER_TEMP/nextest-$CRATE.tar.zst"
           --workspace-remap .
           --profile ci
-          -E "package(=$CRATE)"
         env:
           CRATE: ${{ matrix.crate }}
           XDG_CONFIG_HOME: ${{ runner.temp }}/nextest-config
@@ -331,7 +318,8 @@ jobs:
           key: ${{ steps.bazel-cache.outputs.cache-primary-key }}
 
   # One job for each topic of the gold tests, so a topic's verdict depends on
-  # no crate's tests. `VLIE_GOLD_ONLY` names the fixtures of the topic.
+  # no crate's tests. `VLIE_GOLD_ONLY` names the fixtures of the topic. A Java
+  # fixture's trial also checks that the two judgments of reachability agree.
   gold:
     name: Gold ${{ matrix.topic }}
     needs: prepare
@@ -350,13 +338,14 @@ jobs:
       - name: Run the gold tests of the topic
         run: |
           chmod +x "$RUNNER_TEMP/debug-binaries/diagnostics"
-          VLIE_GOLD_ONLY="$RUNNER_TEMP/test-environment/gold/$TOPIC.txt" \
+          VLIE_GOLD_ONLY="$RUNNER_TEMP/debug-binaries/test-jobs/gold/$TOPIC.txt" \
             "$RUNNER_TEMP/debug-binaries/diagnostics"
         env:
           TOPIC: ${{ matrix.topic }}
           VLIE_GOLD_EDITS: ${{ needs.prepare.outputs.edits }}
           XDG_CONFIG_HOME: ${{ runner.temp }}/diagnostic-test-config
 
+  # The layer golds of `tests/layers/`.
   layers:
     name: Gold layers
     needs: prepare
@@ -371,8 +360,7 @@ jobs:
       - name: Run the layer gold tree
         run: |
           chmod +x "$RUNNER_TEMP/debug-binaries/layers"
-          VLIE_GOLD_ONLY="$RUNNER_TEMP/test-environment/gold/layers.txt" \
-            "$RUNNER_TEMP/debug-binaries/layers"
+          "$RUNNER_TEMP/debug-binaries/layers"
         env:
           XDG_CONFIG_HOME: ${{ runner.temp }}/layer-test-config
 

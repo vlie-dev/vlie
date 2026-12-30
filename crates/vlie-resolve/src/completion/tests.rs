@@ -63,6 +63,12 @@ class C {
     void deadBranches() { if (n > 0) { return; n++; } else { return; } }
     void doAfterDead() { return; do { n++; } while (n > 0); }
     void ruleAfterDead() { switch (n) { default -> { return; n++; } } }
+    void switchValueAfterDead() { return; n = switch (n) { default -> 1; }; }
+    void switchYieldAfterDead() { return; n = switch (n) { default -> { yield 1; } }; }
+    void switchWithoutValueAfterDead() { return; n = switch (n) { default -> throw new RuntimeException(); }; }
+    void switchYieldInGroupAfterDead() { return; n = switch (n) { default: yield 1; }; }
+    void innerSwitchValueAfterDead() { return; n = switch (n) { default -> { n = switch (n) { default -> 1; }; throw new RuntimeException(); } }; }
+    void switchYieldPastAbruptFinally() { return; n = switch (n) { default -> { try { yield 1; } finally { throw new RuntimeException(); } } }; }
     void groupAfterDead() { switch (n) { default: return; n++; } }
 }
 "#;
@@ -262,7 +268,13 @@ fn nested_abrupt_finallies_are_walked_once_per_judgement() {
 /// unreachable only when a later statement starts a path of its own.
 #[test]
 fn the_end_is_reached_past_dead_code_only_by_a_new_path() {
-    for name in ["loopAfterDead", "ruleAfterDead"] {
+    for name in [
+        "loopAfterDead",
+        "ruleAfterDead",
+        "switchValueAfterDead",
+        "switchYieldAfterDead",
+        "switchYieldInGroupAfterDead",
+    ] {
         assert_eq!(method_body_reachability(name), (false, true, 1), "{name}");
     }
     for name in [
@@ -271,6 +283,9 @@ fn the_end_is_reached_past_dead_code_only_by_a_new_path() {
         "deadBranches",
         "doAfterDead",
         "groupAfterDead",
+        "switchWithoutValueAfterDead",
+        "innerSwitchValueAfterDead",
+        "switchYieldPastAbruptFinally",
     ] {
         assert_eq!(method_body_reachability(name), (false, false, 1), "{name}");
     }

@@ -1,0 +1,34 @@
+## Source
+//! verdict: kotlinc 2.4.20 reject h=cda8ee043e2b4fdd OVERLOAD_RESOLUTION_AMBIGUITY@19:11 NONE_APPLICABLE@20:14 UNRESOLVED_REFERENCE@20:19 OVERLOAD_RESOLUTION_AMBIGUITY@21:13 CANNOT_INFER_PARAMETER_TYPE@21:30
+// A class of a library is as ambiguous beside another library's or the source's
+// own as two source classes are. A mapped Java class is no rival of its Kotlin
+// one, and a call of `ArrayList` finds the constructors that `kotlin.collections`
+// gives every file.
+// ===== file: a.kt =====
+package a
+
+class Date
+object Locale
+// ===== file: main.kt =====
+package app
+
+import a.*
+import java.sql.*
+import java.util.*
+import kotlin.collections.*
+
+val date: Date? = null //~ K06008 star-imported-binary
+val static = Date.from(null) //~ K06008 star-imported-binary
+val values: ArrayList<Int> = arrayListOf() //~ K06008 star-imported-binary
+val built = ArrayList<Int>()
+val list: List<Int> = listOf()
+val map: MutableMap<Int, Int> = HashMap()
+val entry: Map.Entry<Int, Int>? = null
+val timestamp: Timestamp? = null
+val locale = Locale
+
+## Diagnostics
+  (count: 3)
+K06008    KOverloadResolutionAmbiguity         'Date' is ambiguous: more than one candidate fits equally well. Qualify or import the name, or add an explicit type or cast, to select one.  19:11..19:15  "Date"
+K06008    KOverloadResolutionAmbiguity         'Date' is ambiguous: more than one candidate fits equally well. Qualify or import the name, or add an explicit type or cast, to select one.  20:14..20:18  "Date"
+K06008    KOverloadResolutionAmbiguity         'ArrayList' is ambiguous: more than one candidate fits equally well. Qualify or import the name, or add an explicit type or cast, to select one.  21:13..21:22  "ArrayList"

@@ -530,7 +530,8 @@ pub struct FileImportMap<'db> {
   order: (1) top-level type in `ScopedTypeIndex` or classpath (emitting
   `K03007` once per ambiguous named import on duplicate source types and
   binding the first `ScopedTypeIndex` match for recovery alongside
-  declaration-site `K05002`, `KConflictingImport` on alias clashes,
+  declaration-site `K05002`, `KConflictingImport` on a second class or
+  typealias of one name (`bind_kotlin_import`, for nested ones too),
   `K06013`/`K06014` on corrupt/missing-dependency bytecode;
   source-vs-classpath collisions and star-import ambiguity follow
   separate rules); (2) source top-level functions/properties, extensions
@@ -841,7 +842,7 @@ and maps every `ExprId` and `StmtId` to its innermost `ScopeIdx<'db>`
   enclosing creating bodies via `inference_cyclic`), avoiding any Salsa
   query cycle. Callers above inference (`vlie-cfg`, `vlie-analysis`, and
   `vlie-service`) supply either `vlie_infer::InferredFacts` or
-  `SwitchFacts` over `vlie_cfg::expected_exhaustive_switches`, so
+  `SwitchFacts` over the switches of `vlie_cfg::SwitchCoverage`, so
   resolution, constant folding, inference, flow analysis, and IDE
   services agree on every introduction. Callers below inference (such as
   the memoized `body_constants` query) pass `WrittenFacts` (returning
@@ -1261,10 +1262,13 @@ For a simple name in a body (`REQ-2512`, `REQ-2514`–`REQ-2517`,
 - Across `file_import_map.on_demand`, `resolve_name_on_demand`
   accumulates methods from all `StarImportSource::Static` (and non-Java
   `StarImportSource::Type`) entries into one overload candidate set
-  (`REQ-2512`), matching JLS 7.5.4 / 15.12.1. Fields and Kotlin
-  star-imported types return on the first matching star import in search
-  order (`REQ-9304`); with visibility enforced, a star-imported type the
-  file cannot access is passed over rather than answering. Clashing Java
+  (`REQ-2512`), matching JLS 7.5.4 / 15.12.1. Fields and the types of
+  Kotlin's default star imports return on the first matching star import
+  in search order (`REQ-9304`), while the star imports a Kotlin file
+  writes give a name the one classifier that the shared classifier
+  lookup finds in them (`star_imported_classifier`), and none when it is
+  ambiguous; with visibility enforced, a star-imported type the file
+  cannot access is passed over rather than answering. Clashing Java
   types across on-demand imports are rejected as ambiguous (`J06003`).
 - For Kotlin and KotlinScript files, `KotlinScopes::add_package` handles
   the file package, written star imports, and implicit imported
@@ -1400,7 +1404,7 @@ arms.
   without causing spurious ambiguity. A class sees the private and
   protected classifiers of its own companion object. When
   `lookup_kotlin_classifier` returns `Unresolved`, ordinary Kotlin type
-  resolution in `vlie-resolve` falls back to
+  resolution (`resolve_kotlin_classifier`) falls back to
   `lookup_kotlin_classifier_including_inaccessible` (and
   `package_type_alias` retains cross-module `internal` source aliases
   behind accessible matches) so visibility checks (`K04002`, `K04004`)
@@ -1427,38 +1431,67 @@ arms.
      (`KOTLIN_DEFAULT_NAMED_IMPORTS`), user star imports (`import a.*`
      and `import a.Outer.*`), default star imports in platform priority
      order, and modeled Kotlin builtins when no standard library jar
-     provides them. Within any single scope a class is taken before an
-     alias; multiple distinct visible matches in the explicit-import or
-     user-star-import tier yield `ClassifierLookup::Ambiguous` and halt
-     fallback to lower-priority scopes rather than picking one
-     arbitrarily. For a qualified name (`Q.Name`), the leading segment
-     is resolved in scope; when it names a class, remaining qualifier
-     segments walk visible member classes
-     (`DeclarationResolver::nested_type`) and the final segment resolves
-     to a visible member class or a visible member alias declared on
-     that owner (a typealias qualifies no nested classifier, and
-     inherited aliases are not reachable via `Sub.Alias`). When the
-     scoped head walk does not resolve, the full path is resolved from
-     the root package across package-level classes, package aliases,
-     modeled builtins, and nested-class splits. Lookup also returns the
-     resolved class chain along the winning qualifier path so alias
-     expansion attaches `qualifier_args` directly to those exact classes
-     without re-resolving qualifier names. A source alias is
-     `TypeAliasLoc::Source`, a class member alias is
-     `TypeAliasLoc::Member`, and an alias in the metadata of a classpath
-     file facade or class (such as `kotlin.collections.ArrayList`) is
-     `TypeAliasLoc::Library`. Source, member, and library aliases all
-     expand into one shared resolved representation in `vlie-def`,
-     `ExpandedAliasType` (paired with declared parameter names in
-     `ExpandedAlias`, queried via `expanded_alias_decl` and
-     `expand_type_alias_loc_resolved`). Each `ExpandedAliasType::Class`
-     retains the resolved `TypeId`, its own `ExpandedTypeArg` slice,
-     three-state `Nullability`, and, for an `inner` class, its resolved
-     enclosing class type `outer` (`Option<Arc<ExpandedAliasType>>`)
-     derived either from the winning qualifier path (including renamed
-     imports, qualified paths, and subclass qualifiers lifted along the
-     superclass chain) or from the declaring enclosing class's
-     superclass chain via `DeclProvider::supertype_type_args` and
+     provides them. Within any one package or class, a class is taken
+     before an alias.
+
+     The explicit imports are one scope and the star imports a file
+     writes are another. Several distinct visible matches in one of them
+     are `ClassifierLookup::Ambiguous`, which halts the fallback to the
+     scopes after it. Two rules narrow the matches first, as in kotlinc.
+     An import that renames a declaration (`import a.B as C`) takes
+     `a.B` out of every other scope of the file, the default imports and
+     the file's own package among them. Of several matches, one that the
+     file's Kotlin API version hides (`@Deprecated` at the hidden level,
+     or a later `@SinceKotlin`) gives way to the others, and so does the
+     standard library's typealias of its own annotation class, as
+     `kotlin.Throws` beside `kotlin.jvm.Throws`.
+
+     For a qualified name (`Q.Name`), each scope answers for the whole
+     name. A class of the leading segment is followed through the
+     visible member classes of the remaining segments
+     (`DeclarationResolver::nested_type`) to a visible member class or a
+     visible member alias declared on the last owner (a typealias
+     qualifies no nested classifier, and inherited aliases are not
+     reachable via `Sub.Alias`). A scope where no class has the whole
+     path leaves it to the next one. Where one of several classes has
+     it, the name means that one, and where several have it, the name is
+     ambiguous. When no scope has the path, it is resolved from the root
+     package across package-level classes, package aliases, modeled
+     builtins, and nested-class splits.
+
+     An ambiguous name has no class. As a type or an annotation it is
+     `K06008` at its first segment (`KotlinAmbiguousClassifierCheck` in
+     `vlie-analysis`), and as a value or before a dot it is `K06008` at
+     the name, where inference would otherwise report `K06004`. As a
+     value, though, it reads the only one of the classifiers that is an
+     object or has a companion object (`value_of_ambiguous_classifier`).
+     It supplies no constructor to a call
+     (`KotlinScopes::written_stars`), which leaves the functions of its
+     name. Explicit imports that conflict are reported at the import
+     (`K03005`) and not again at a use.
+     `FileImportMap::ambiguous_classifier` decides that by the rule
+     `K03005` follows, `names_another_classifier`: the imports bind the
+     name to two different classes or typealiases, nested ones included.
+
+     Lookup also returns the resolved class chain along the winning
+     qualifier path so alias expansion attaches `qualifier_args`
+     directly to those exact classes without re-resolving qualifier
+     names. A source alias is `TypeAliasLoc::Source`, a class member
+     alias is `TypeAliasLoc::Member`, and an alias in the metadata of a
+     classpath file facade or class (such as
+     `kotlin.collections.ArrayList`) is `TypeAliasLoc::Library`. Source,
+     member, and library aliases all expand into one shared resolved
+     representation in `vlie-def`, `ExpandedAliasType` (paired with
+     declared parameter names in `ExpandedAlias`, queried via
+     `expanded_alias_decl` and `expand_type_alias_loc_resolved`). Each
+     `ExpandedAliasType::Class` retains the resolved `TypeId`, its own
+     `ExpandedTypeArg` slice, three-state `Nullability`, and, for an
+     `inner` class, its resolved enclosing class type `outer`
+     (`Option<Arc<ExpandedAliasType>>`) derived either from the winning
+     qualifier path (including renamed imports, qualified paths, and
+     subclass qualifiers lifted along the superclass chain) or from the
+     declaring enclosing class's superclass chain via
+     `DeclProvider::supertype_type_args` and
      `DeclProvider::supertype_enclosing_type_args` (supporting explicit
      enclosing arguments on inner supertypes in both source declarations
      and compiled bytecode signatures). Remaining lexical type
@@ -1527,13 +1560,16 @@ arms.
       `MAX_TYPE_REF_NODES` also returns `TypeRef::Error`).
       `TypeRef::Error` lowers to the poison `Type::Error` in inference,
       absorbing operations without cascading diagnostics, and
-      `KotlinUnresolvedTypeRefCheck` (`K06001`) emits no spurious
-      unresolved-type diagnostic for a declared alias whose expansion is
-      bounded rather than unresolved or recursive. Navigation reads the
-      declaration through `type_alias_in_scope`, retaining alias
-      identity while honoring the same shadowing rules. The class an
-      alias expands to is what a constructor call (`P(1)`, `C.P(1)`) and
-      a class literal of the alias name, which `vlie-infer` reads with
+      the use of a declared alias has no `K06001` whatever its outcome
+      is: as in kotlinc, the missing name or the cycle is reported where
+      the alias is written. A name that is a part of a cycle, in the
+      type of an alias that `alias_on_cycle` finds on one or in a class
+      header, is reported there. An alias that only names one on a cycle
+      is `Recursive` but not on it. Navigation reads the declaration
+      through `type_alias_in_scope`, retaining alias identity while
+      honoring the same shadowing rules. The class an alias expands to
+      is what a constructor call (`P(1)`, `C.P(1)`) and a class literal
+      of the alias name, which `vlie-infer` reads with
       `qualified_nested_class` and `member_alias_in_body`
       (`walk/resolve.rs`).
 - **Kotlin package type aliases**. The module tables read each Kotlin
@@ -1550,9 +1586,9 @@ arms.
   multiple distinct matches in the winning tier,
   `resolve_type_ref_to_id` returns `None` and the use site reports
   `J06003` (`REQ-9728`). Kotlin's user star imports reject multiple
-  distinct visible matches as `ClassifierLookup::Ambiguous`, while its
-  default star imports take the first match in platform priority order
-  (`REQ-9304`).
+  distinct visible matches as `ClassifierLookup::Ambiguous`, and the use
+  site reports `K06008`, while its default star imports take the first
+  match in platform priority order (`REQ-9304`).
 
 #### Member closure and shadowing (`members_over_type_closure`)
 
@@ -1754,8 +1790,9 @@ source.
   unresolved static-star and implicit imports are skipped without
   diagnostics (`REQ-2507`).
 - Ambiguous Java on-demand or multiply-inherited member types emit
-  `J06003` at the use site; Kotlin star-import ambiguity and
-  multi-static-star field clashes pick the first match silently.
+  `J06003` at the use site, and an ambiguous Kotlin classifier name
+  emits `K06008`. Multi-static-star field clashes pick the first match
+  silently.
 - Multi-candidate first segments in `resolve_path` follow only the first
   candidate.
 - Callers below inference (such as the memoized `body_constants` query

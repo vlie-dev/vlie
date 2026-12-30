@@ -22,7 +22,8 @@ pub use expanded::{
 pub use identity::{source_alias_at, source_alias_item, type_alias_name};
 pub use lookup::{
     ClassifierLookup, ClassifierScope, companion_classifier_scope, lookup_kotlin_classifier,
-    lookup_kotlin_classifier_including_inaccessible,
+    lookup_kotlin_classifier_including_inaccessible, resolve_kotlin_classifier,
+    star_imported_classifier, value_of_ambiguous_classifier,
 };
 
 use std::sync::Arc;
@@ -386,6 +387,29 @@ pub fn type_alias_in_declaration_scope<'db>(
     lookup_kotlin_classifier(db, scope, qualifier, name).as_alias()
 }
 
+/// What a written Kotlin type's name denotes in its lexical declaration scope,
+/// a declaration the scope has no access to included. `None` when `ty` is not
+/// a named type.
+pub fn classifier_in_declaration_scope<'db>(
+    db: &'db dyn Db,
+    scope: TypeScope<'_, 'db>,
+    ty: &TypeRef,
+) -> Option<ClassifierLookup<'db>> {
+    let TypeRef::Named {
+        qualifier, name, ..
+    } = ty.unannotated()
+    else {
+        return None;
+    };
+    let scope = ClassifierScope {
+        file: scope.file,
+        enclosing: scope.enclosing,
+        type_params: &[],
+        header: scope.header,
+    };
+    Some(resolve_kotlin_classifier(db, scope, qualifier, name))
+}
+
 /// `class` and the classes around it, innermost first.
 pub fn class_and_enclosing<'db>(db: &'db dyn Db, class: TypeId<'db>) -> Vec<TypeId<'db>> {
     std::iter::successors(Some(class), |&class| enclosing_class_type_id(db, class)).collect()
@@ -529,6 +553,15 @@ pub fn expanded_alias_decl<'db>(
             library::lower_library_alias(db, view, from, facade, index)
         }
     }
+}
+
+/// Whether expanding the source typealias `loc` leads back to `loc`: directly,
+/// through another alias, or through the supertypes of a class. False for an
+/// alias that only names one on a cycle, and for a library's alias.
+pub fn alias_on_cycle<'db>(db: &'db dyn Db, loc: TypeAliasLoc<'db>) -> bool {
+    source_alias_item(db, loc)
+        .and_then(|(file, _)| db.lookup_file(file))
+        .is_some_and(|declaring| expand::source_alias_expansion(db, declaring, loc).on_cycle)
 }
 
 /// Expand the typealias `loc` with already-resolved `type_args` and

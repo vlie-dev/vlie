@@ -13,5 +13,5 @@ fun <T, C : Collection<T>> C.chooseExplicit(ys: Set<T>) = this.pick(ys) //~ K060
 
 ## Diagnostics
   (count: 2)
-K06008    KOverloadResolutionAmbiguity         Overload resolution ambiguity between candidates for 'pick'. Add an explicit type or cast to select one overload.  10:51..10:59  "pick(ys)"
-K06008    KOverloadResolutionAmbiguity         Overload resolution ambiguity between candidates for 'pick'. Add an explicit type or cast to select one overload.  11:59..11:72  "this.pick(ys)"
+K06008    KOverloadResolutionAmbiguity         'pick' is ambiguous: more than one candidate fits equally well. Qualify or import the name, or add an explicit type or cast, to select one.  10:51..10:59  "pick(ys)"
+K06008    KOverloadResolutionAmbiguity         'pick' is ambiguous: more than one candidate fits equally well. Qualify or import the name, or add an explicit type or cast, to select one.  11:59..11:72  "this.pick(ys)"

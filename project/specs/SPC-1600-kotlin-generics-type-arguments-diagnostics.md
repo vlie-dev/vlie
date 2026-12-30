@@ -475,7 +475,9 @@ coverage (`REQ-9433`).
 | `K09006` | `on-second-arg`                                                    | fires      | Upper Bound Violated On Second Arg.                                                               |
 | `K09006` | `recovery`                                                         | recovery   | A later independent initializer is checked after the reported error.                              |
 | `K09006` | `unknown-head`                                                     | unknown    | An unresolved classifier head cannot establish a type-argument violation.                         |
+| `K09006` | `upper-bound-in-header-scope`                                      | fires      | A supertype argument fails a bound whose namesake the class body declares.                        |
 | `K09006` | `upper-bound-satisfied`                                            | near-miss  | Upper Bound Satisfied.                                                                            |
+| `K09006` | `where-bound-in-header-scope`                                      | fires      | A type argument fails a `where` bound whose namesake the class body declares.                     |
 | `K09007` | -                                                                  | gate       | The rule has no language-level gate in the supported Kotlin versions.                             |
 | `K09007` | `binary-variance`                                                  | binary     | The declaration-site variance comes from a Kotlin library class.                                  |
 | `K09007` | `declared-variance-argument-against-variance`                      | near-miss  | Declared Variance Argument Against Variance.                                                      |

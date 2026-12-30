@@ -55,4 +55,4 @@ fun localAmbiguous(): (Both) -> String {
 
 ## Diagnostics
   (count: 1)
-K06008    KOverloadResolutionAmbiguity         Overload resolution ambiguity between candidates for 'label'. Add an explicit type or cast to select one overload.  51:12..51:23  "Both::label"
+K06008    KOverloadResolutionAmbiguity         'label' is ambiguous: more than one candidate fits equally well. Qualify or import the name, or add an explicit type or cast, to select one.  51:12..51:23  "Both::label"

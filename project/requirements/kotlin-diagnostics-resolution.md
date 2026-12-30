@@ -10,7 +10,7 @@ revised: 2026-12-19
 
 - class: functional
 - status: approved
-- revised: 2026-12-29
+- revised: 2026-12-30
 - verification: behavioural
 - tests:
   [tests/diagnostics/kotlin/06-resolution/AnonymousObjectClassifierScope.kt,
@@ -24,6 +24,7 @@ revised: 2026-12-19
   tests/diagnostics/kotlin/06-resolution/UnresolvedTypeRef_syntax_error_in_type_position.kt,
   tests/diagnostics/kotlin/06-resolution/UnresolvedTypeRef_local_type_alias_names_a_type.kt,
   tests/diagnostics/kotlin/06-resolution/UnresolvedTypeRef_cyclic_type_aliases.kt,
+  tests/diagnostics/kotlin/06-resolution/UnresolvedTypeRef_failed_alias_in_use.kt,
   tests/diagnostics/kotlin/06-resolution/UnresolvedTypeRef_context_sensitive_tested_type.kt,
   tests/diagnostics/kotlin/06-resolution/UnresolvedTypeRef_alias_of_an_interface.kt,
   tests/diagnostics/kotlin/06-resolution/UnresolvedTypeRef_alias_as_qualifier.kt,
@@ -202,7 +203,7 @@ type inference MUST report K06007 FunctionExpected.
 
 - class: functional
 - status: approved
-- revised: 2026-12-27
+- revised: 2026-12-30
 - verification: behavioural
 - tests: [tests/it/kotlin_source_sets.rs, crates/vlie-infer/src/lib.rs,
   tests/diagnostics/kotlin/06-resolution/BinaryRecursiveBoundOverloadsAreClean.kt,
@@ -220,6 +221,12 @@ type inference MUST report K06007 FunctionExpected.
   tests/diagnostics/kotlin/06-resolution/OverloadResolutionAmbiguity_library_extension_receiver_overloads.kt,
   tests/diagnostics/kotlin/06-resolution/OverloadResolutionAmbiguity_overload_prefers_fewer_omitted_defaults.kt,
   tests/diagnostics/kotlin/06-resolution/OverloadResolutionAmbiguity_reordered_overloads_are_ambiguous.kt,
+  tests/diagnostics/kotlin/06-resolution/OverloadResolutionAmbiguity_star_import_tiers.kt,
+  tests/diagnostics/kotlin/06-resolution/OverloadResolutionAmbiguity_star_imported_binary.kt,
+  tests/diagnostics/kotlin/06-resolution/OverloadResolutionAmbiguity_star_imported_object.kt,
+  tests/diagnostics/kotlin/06-resolution/OverloadResolutionAmbiguity_star_imported_operand.kt,
+  tests/diagnostics/kotlin/06-resolution/OverloadResolutionAmbiguity_star_imported_tested_type.kt,
+  tests/diagnostics/kotlin/06-resolution/OverloadResolutionAmbiguity_star_imported_type.kt,
   tests/diagnostics/kotlin/06-resolution/OverloadResolutionAmbiguity_specific_overload_beats_self_bounded_one.kt,
   tests/diagnostics/kotlin/06-resolution/OverloadResolutionAmbiguity_string_contains_char.kt,
   tests/diagnostics/kotlin/06-resolution/OverloadResolutionAmbiguity_string_contains_regex.kt,
@@ -244,6 +251,11 @@ When two or more Kotlin overload candidates are applicable to a call's
 inferred argument types and Kotlin's specificity rules yield no unique
 most specific candidate, the type inference MUST report K06008
 OverloadResolutionAmbiguity.
+
+When star imports of a file give a Kotlin classifier name several
+different classes or typealiases and no nearer scope declares it, Vlie
+MUST report K06008 once at each use of the name that kotlinc reports as
+ambiguous.
 
 ## REQ-5860
 

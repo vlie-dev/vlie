@@ -8,7 +8,8 @@
 //! other run gets all of them. No list of crates or topics is kept by hand:
 //! the crates come from the tests nextest lists in the binaries CI built, and
 //! the topics from the folders of the gold fixtures. A crate names the tools
-//! its tests start in its own manifest, under `[package.metadata.vlie]`.
+//! its tests start in its own manifest, under `[package.metadata.vlie]`. The
+//! same list decides which test archives are written (`archives`).
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -18,7 +19,7 @@ use clap::Args;
 use serde::{Deserialize, Serialize};
 
 use super::changes::rust_diff;
-use super::{ChangeScope, EditScope, Tier, WorkspaceGraph, selection};
+use super::{ChangeScope, EditScope, Tier, WorkspaceGraph, archives, selection};
 use crate::workspace::workspace_root;
 
 /// Arguments for `cargo xtask test-jobs`.
@@ -35,6 +36,10 @@ pub(crate) struct TestJobsArgs {
     /// `VLIE_GOLD_ONLY`.
     #[arg(long)]
     gold: PathBuf,
+    /// Directory to write the test archive of each crate job to, as
+    /// `nextest-<crate>.tar.zst`. The workspace's tests must be built.
+    #[arg(long)]
+    archives: Option<PathBuf>,
 }
 
 /// A tool only some crates' tests start, which their jobs install.
@@ -57,17 +62,33 @@ pub(super) enum TestTool {
 
 /// The job that runs the tests of one crate.
 #[derive(Debug, PartialEq, Eq, Serialize)]
-struct CrateJob {
+pub(super) struct CrateJob {
     #[serde(rename = "crate")]
-    krate: String,
+    pub(super) krate: String,
     tools: Vec<TestTool>,
 }
 
 /// The tests of the workspace, as nextest lists them.
 #[derive(Deserialize)]
-struct TestList {
+pub(super) struct TestList {
     #[serde(rename = "rust-suites")]
     suites: BTreeMap<String, Suite>,
+    #[serde(rename = "rust-build-meta", default)]
+    build: BuildMeta,
+}
+
+#[derive(Default, Deserialize)]
+struct BuildMeta {
+    /// The programs of each package, by the package's id.
+    #[serde(rename = "non-test-binaries")]
+    programs: BTreeMap<String, Vec<Program>>,
+}
+
+#[derive(Deserialize)]
+struct Program {
+    name: String,
+    /// The path from the target directory.
+    path: String,
 }
 
 #[derive(Deserialize)]
@@ -104,11 +125,32 @@ impl TestList {
             .map(|suite| suite.package.as_str())
             .collect()
     }
+
+    /// The ids of the test binaries of the package `krate`.
+    pub(super) fn binaries(&self, krate: &str) -> BTreeSet<&str> {
+        self.suites
+            .iter()
+            .filter(|(_, suite)| suite.package == krate)
+            .map(|(id, _)| id.as_str())
+            .collect()
+    }
+
+    /// The path of the built program `name` from the target directory.
+    pub(super) fn program(&self, name: &str) -> Option<&str> {
+        let mut programs = self.build.programs.values().flatten();
+        let program = programs.find(|program| program.name == name)?;
+        Some(&program.path)
+    }
+
+    #[cfg(test)]
+    pub(super) fn suites(&self) -> impl Iterator<Item = &str> {
+        self.suites.keys().map(String::as_str)
+    }
 }
 
 /// One job for each crate that has tests and is `selected`; `None` selects
 /// all of them.
-fn crate_jobs(
+pub(super) fn crate_jobs(
     list: &TestList,
     graph: &WorkspaceGraph,
     selected: Option<&BTreeSet<String>>,
@@ -185,8 +227,9 @@ pub(crate) fn run(args: &TestJobsArgs) -> Result<()> {
     for (topic, of_topic) in &topics {
         write_list(&args.gold, topic, of_topic.iter().copied())?;
     }
-    // The layer runner also checks diagnostics fixtures, those of every topic.
-    write_list(&args.gold, "layers", fixtures.iter().map(String::as_str))?;
+    if let Some(dir) = &args.archives {
+        archives::write(&root, &list, &graph, &crates, dir)?;
+    }
 
     println!("crates={}", serde_json::to_string(&crates)?);
     println!(
@@ -211,7 +254,7 @@ impl ChangeScope {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use serde_json::json;
 
     use super::super::{CargoMetadata, MetaPackage};
@@ -219,7 +262,7 @@ mod tests {
 
     /// The workspace's own manifests, read without Cargo: CI replays these
     /// tests from an archive on a machine without the toolchain.
-    fn workspace() -> (PathBuf, WorkspaceGraph) {
+    pub(in super::super) fn workspace() -> (PathBuf, WorkspaceGraph) {
         let root = workspace_root().expect("workspace root");
         let manifest = |dir: &Path| -> toml::Table {
             let text = std::fs::read_to_string(dir.join("Cargo.toml")).expect("a manifest");
@@ -248,8 +291,9 @@ mod tests {
         (root, graph)
     }
 
-    /// A list with two binaries for each package of `graph`, one test each.
-    fn listing(graph: &WorkspaceGraph) -> TestList {
+    /// A list with two binaries for each package of `graph`, one test each,
+    /// and a program named after each package.
+    pub(in super::super) fn listing(graph: &WorkspaceGraph) -> TestList {
         let suites: serde_json::Map<_, _> = graph
             .all_packages
             .iter()
@@ -262,7 +306,19 @@ mod tests {
                 (id, suite)
             })
             .collect();
-        serde_json::from_value(json!({ "rust-suites": suites })).expect("a test list")
+        let programs: serde_json::Map<_, _> = graph
+            .all_packages
+            .iter()
+            .map(|name| {
+                let program = json!({"name": name, "path": format!("debug/{name}")});
+                (format!("path+file:///{name}#0.0.0"), json!([program]))
+            })
+            .collect();
+        serde_json::from_value(json!({
+            "rust-suites": suites,
+            "rust-build-meta": { "non-test-binaries": programs },
+        }))
+        .expect("a test list")
     }
 
     fn scope(graph: &WorkspaceGraph, files: &[&str]) -> ChangeScope {
@@ -304,6 +360,10 @@ mod tests {
                     "crates/vlie-config/src/lib.rs",
                 ],
                 vec!["vlie-config", "vlie-def", "vlie-testsuite"],
+            ),
+            (
+                vec![".github/actions/upload-files/upload.mjs"],
+                vec!["vlie-xtask"],
             ),
             (vec!["guide/src/SUMMARY.md"], vec![]),
         ] {

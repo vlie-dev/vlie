@@ -144,11 +144,13 @@ The initializer rule has the following fixture coverage (`REQ-9433`).
 | `K08001` | `binary-index-result-compatible`                    | near-miss | A library index operator yields a value compatible with the target.                                   |
 | `K08001` | `callable-reference-reflection`                     | fires     | A callable reference's reflection kind and type arguments constrain assignment.                       |
 | `K08001` | `callable-reference-to-interface-without-fun`       | fires     | A callable reference cannot initialize an ordinary Kotlin interface.                                  |
+| `K08001` | `callback-parameter`                                | fires     | A lambda passed to `sink.it` has the parameter type that `it` declares.                               |
 | `K08001` | `catch-parameter-is-its-caught-type`                | fires     | The catch parameter carries its declared exception type.                                              |
 | `K08001` | `class-reference-result`                            | fires     | A class literal preserves the type returned by a generic class-based factory.                         |
 | `K08001` | `common-property-type`                              | fires     | A common property read in a platform implementation retains its declared type.                        |
 | `K08001` | `companion-object-member`                           | fires     | A companion object member body contains an incompatible initializer.                                  |
 | `K08001` | `compatible-vararg-array`                           | near-miss | Vararg array elements and properties fit compatible declared types.                                   |
+| `K08001` | `complementary-branches`                            | fires     | Branches that each leave a type argument open complete each other's.                                  |
 | `K08001` | `constructor-shadows-companion-invoke`              | fires     | A constructor selected before a companion invoke has its constructed class as the result.             |
 | `K08001` | `declared-supertype`                                | near-miss | A subtype expression can initialize a variable of its supertype.                                      |
 | `K08001` | `definitely-non-null-type-variable`                 | fires     | A non-null type-variable result still retains its inferred class.                                     |
@@ -164,6 +166,7 @@ The initializer rule has the following fixture coverage (`REQ-9433`).
 | `K08001` | `incompatible-branch-result`                        | fires     | An if or when result falls outside the declared type even when other results fit.                     |
 | `K08001` | `incompatible-initializer`                          | fires     | A String expression cannot initialize a Boolean or Int variable.                                      |
 | `K08001` | `independent-stages`                                | recovery  | An incompatible initializer and a later independent unresolved reference both report.                 |
+| `K08001` | `increment-result-smart-cast`                       | near-miss | `++` and `--` give their variable the subtype that the operator returns.                              |
 | `K08001` | `index-operator-gives-the-value-type`               | binary    | A library index operator yields its declared value type.                                              |
 | `K08001` | `inherited-interface-without-fun`                   | fires     | An interface inheriting its only abstract method still rejects a lambda unless declared fun.          |
 | `K08001` | `init-block-reads-constructor-parameter`            | fires     | A constructor parameter read from an init block retains its declared type.                            |
@@ -231,6 +234,7 @@ The initializer rule has the following fixture coverage (`REQ-9433`).
 | `K08001` | `type-mismatch`                                     | fires     | An expanded type alias retains its type argument in an incompatible assignment.                       |
 | `K08001` | `unreadable-sam-signature`                          | unknown   | An unreadable abstract parameter type leaves the SAM conversion uncertain.                            |
 | `K08001` | `unsigned-companion-constants`                      | binary    | Unsigned constants from the stdlib retain their unsigned types.                                       |
+| `K08001` | `unsigned-literal-tree`                             | near-miss | Unsigned literals nested in `and`, `xor`, `or` and `+` take the outer `ULong` type.                   |
 | `K08001` | `value-class-companion-property`                    | binary    | A stdlib value-class companion property retains its declared type.                                    |
 | `K08001` | `vararg-array-type`                                 | fires     | Vararg parameters and properties carry the corresponding array and element type.                      |
 | `K08001` | `when-entry-smart-cast`                             | fires     | A when entry supplies its own smart-cast type and the refinement ends with the entry.                 |

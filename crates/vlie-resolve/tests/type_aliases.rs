@@ -9,10 +9,10 @@ use std::collections::BTreeMap;
 
 use vlie_def::{
     AliasError, ClassifierLookup, ClassifierScope, ExpandedAliasType, ExpandedTypeArg, Name,
-    SupertypeTypeArg, TypeRef, aliased_type, class_and_enclosing, expand_enclosing_type_alias,
-    expand_type_alias, expand_type_alias_loc_resolved, expanded_alias_decl,
-    lookup_kotlin_classifier, resolve_type_id_from, type_alias_in_scope, type_alias_named,
-    type_decl,
+    SupertypeTypeArg, TypeRef, alias_on_cycle, aliased_type, class_and_enclosing,
+    expand_enclosing_type_alias, expand_type_alias, expand_type_alias_loc_resolved,
+    expanded_alias_decl, lookup_kotlin_classifier, resolve_type_id_from, type_alias_in_scope,
+    type_alias_named, type_decl, value_of_ambiguous_classifier,
 };
 use vlie_salsa::{Compilation, CompilationId, Db, FileCompilations, FileId, Language, TestDb};
 use vlie_types::Nullability;
@@ -318,6 +318,59 @@ fn main_alias_used_from_test_view_resolves_in_main_scope() {
         .expect("test view sees MainAlias");
     let main_rhs = aliased_type(db.db(), test_use, main_loc).expect("expanded MainAlias");
     assert_eq!(fqn_string(&main_rhs), "p.Item");
+}
+
+/// Star imports are one scope. A qualified name takes the class of the scope
+/// that has the whole name, an import that renames a class takes it out of the
+/// scope, and as a value the name reads the only class that has one.
+#[test]
+fn star_imported_classifiers_share_one_scope() {
+    let mut db = TestDb::new();
+    db.add_file_at(
+        "a/A.kt",
+        "package a\nclass Outer { class OnlyA; class Both }\nclass Renamed\nobject Value\nobject Two\n",
+        Language::Kotlin,
+    );
+    db.add_file_at(
+        "b/B.kt",
+        "package b\nclass Outer { class OnlyB; class Both }\nclass Renamed\nclass Value\nobject Two\n",
+        Language::Kotlin,
+    );
+    let (_, file) = db.add_file_at(
+        "p/Main.kt",
+        "package p\nimport a.*\nimport b.*\nimport a.Renamed as First\n",
+        Language::Kotlin,
+    );
+    db.seal_workspace();
+    let db = db.db();
+    let class = |package: &str, name: &str| resolve_type_id_from(db, file, package, name);
+    let lookup = |qualifier: &[&str], name: &str| {
+        let scope = ClassifierScope {
+            file,
+            enclosing: &[],
+            type_params: &[],
+            header: None,
+        };
+        let qualifier: Vec<Name> = qualifier.iter().copied().map(Name::new).collect();
+        lookup_kotlin_classifier(db, scope, &qualifier, &Name::new(name))
+    };
+
+    for (name, package) in [("OnlyA", "a"), ("OnlyB", "b")] {
+        let found = lookup(&["Outer"], name).as_class().expect(name);
+        assert_eq!(found.fqn(db).package, package, "{name}");
+    }
+    assert_eq!(lookup(&["Outer"], "Both"), ClassifierLookup::Ambiguous);
+    assert_eq!(lookup(&["Outer"], "None"), ClassifierLookup::Unresolved);
+
+    assert_eq!(lookup(&[], "Renamed").as_class(), class("b", "Renamed"));
+    assert_eq!(lookup(&[], "First").as_class(), class("a", "Renamed"));
+
+    assert_eq!(lookup(&[], "Value"), ClassifierLookup::Ambiguous);
+    assert_eq!(
+        value_of_ambiguous_classifier(db, file, "Value"),
+        class("a", "Value")
+    );
+    assert_eq!(value_of_ambiguous_classifier(db, file, "Two"), None);
 }
 
 /// Alias identity and alias expansion share the same classifier precedence:
@@ -923,6 +976,7 @@ class Host {
     typealias NestedA = NestedB
     typealias NestedB = NestedA
 }
+typealias Outside = MutualA
 
 class SuperCycle : SuperCycleAlias()
 typealias SuperCycleAlias = SuperCycle.Inherited
@@ -934,6 +988,18 @@ class MemberSuperCycle : MemberSuperCycle.SuperAlias() {
         Language::Kotlin,
     );
     db.seal_workspace();
+
+    // An alias that only names one on a cycle isn't on the cycle, also when
+    // its expansion is the first to reach the cycle.
+    let on_cycle = |alias_name: &str| {
+        let loc = type_alias_named(db.db(), file_main, &named(&[], alias_name, vec![]))
+            .unwrap_or_else(|| panic!("{alias_name}"));
+        alias_on_cycle(db.db(), loc)
+    };
+    assert!(!on_cycle("Outside"));
+    for alias_name in ["Direct", "MutualA", "MutualB", "InArg"] {
+        assert!(on_cycle(alias_name), "{alias_name}");
+    }
 
     // Direct, mutual, and in-argument recursive aliases all sit on a cycle
     // and therefore stand for no type (`AliasError::Recursive`).

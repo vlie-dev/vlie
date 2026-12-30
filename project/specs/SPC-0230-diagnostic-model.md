@@ -192,7 +192,7 @@ Each table entry specifies, in this order:
   `J28001`–`J28018`, `missing` for the warnings `J28019`–`J28022` and
   `reference` for `J28023`–`J28033`.
 - Optional
-  `stage = Lexer | Parser | Syntax | Attribution | Flow | Modules`
+  `stage = Options | Lexer | Parser | Syntax | Attribution | Flow | Modules`
   (`javac_stage`, default `None`), overriding the default `javac` stage
   implied by the emitting query.
 - Optional `suppress = [Tool: "name", ...]` (`suppression_names`,

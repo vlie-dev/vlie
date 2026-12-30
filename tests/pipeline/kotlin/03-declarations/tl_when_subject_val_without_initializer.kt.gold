@@ -2,7 +2,8 @@
 fun f() { when (val y: Any) { else -> 1 } }
 
 ## Diagnostics
-  (count: 0)
+  (count: 1)
+K22005    KDestructuringInWhenSubject          Declare the 'when' subject as a simple 'val' with an initializer.  1:17..1:27    "val y: Any"
 
 ## Lexer
 KT_FUN_KW                    3  "fun"

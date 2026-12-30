@@ -389,17 +389,20 @@ The conditions of each rule (`REQ-9433`).
 | `K13001` | `acyclic-chain`                                    | near-miss | a chain of supertypes                                                                    |
 | `K13001` | `extends-cycle-member`                             | near-miss | a type that inherits from a cycle without being in it                                    |
 | `K13001` | `unresolved-supertype`                             | unknown   | a chain that ends in an unresolved type                                                  |
+| `K13001` | -                                                  | gate      | no language version changes the result                                                   |
 | `K13001` | -                                                  | binary    | a compiled class cannot name the source declaration that would close a cycle             |
 | `K13001` | `recovery`                                         | recovery  | one report, with the later declarations still checked                                    |
 | `K13002` | `class-initialized`                                | fires     | a constructor call in an interface's supertype list                                      |
 | `K13002` | `class-supertype-call`                             | near-miss | a class that calls its superclass constructor                                            |
 | `K13002` | `unresolved-supertype`                             | unknown   | an unresolved type that is initialized                                                   |
+| `K13002` | -                                                  | gate      | no language version changes the result                                                   |
 | `K13002` | -                                                  | binary    | the syntax alone decides; no declaration is read                                         |
 | `K13002` | `recovery`                                         | recovery  | one report, with the later declarations still checked                                    |
 | `K13013` | `written-type`                                     | fires     | a nullable interface                                                                     |
 | `K13013` | `constructor-call`                                 | fires     | a nullable superclass with a constructor call                                            |
 | `K13013` | `nullable-type-argument`                           | near-miss | a nullable type argument                                                                 |
 | `K13013` | `unresolved-supertype`                             | unknown   | a nullable unresolved type                                                               |
+| `K13013` | -                                                  | gate      | no language version changes the result                                                   |
 | `K13013` | -                                                  | binary    | the syntax alone decides; no declaration is read                                         |
 | `K13013` | `recovery`                                         | recovery  | one report, with the later declarations still checked                                    |
 | `K13014` | `object`                                           | fires     | an object                                                                                |
@@ -413,12 +416,14 @@ The conditions of each rule (`REQ-9433`).
 | `K13015` | `type-argument`                                    | near-miss | a type parameter as a type argument                                                      |
 | `K13015` | `outer-name-in-nested-class`                       | near-miss | a nested class and a companion object name a type an outer parameter shares              |
 | `K13015` | `unresolved-supertype`                             | unknown   | an unresolved supertype of a generic class                                               |
+| `K13015` | -                                                  | gate      | no language version changes the result                                                   |
 | `K13015` | -                                                  | binary    | a type parameter is declared by the source class itself                                  |
 | `K13015` | `recovery`                                         | recovery  | one report, with the later declarations still checked                                    |
 | `K13016` | `final-class`                                      | fires     | a class that is not `open`                                                               |
 | `K13016` | `enum-class`                                       | fires     | an enum class                                                                            |
 | `K13016` | `annotation-class`                                 | fires     | an annotation class                                                                      |
 | `K13016` | `java-class`                                       | fires     | a `final` Java source class                                                              |
+| `K13016` | `supertype-beside-nested-namesake`                 | fires     | an enum class that shares its name with an interface in the class body                   |
 | `K13016` | `open-java-class`                                  | near-miss | open Java classes                                                                        |
 | `K13016` | `unresolved-supertype`                             | unknown   | an unresolved supertype                                                                  |
 | `K13016` | -                                                  | gate      | no language version changes the result                                                   |
@@ -527,6 +532,7 @@ The conditions of each rule (`REQ-9433`).
 | `K13009` | `constructor-property`                             | fires     | an `override val` in the primary constructor                                             |
 | `K13009` | `near-miss`                                        | near-miss | an `override var` over a `val`                                                           |
 | `K13009` | `unresolved-supertype`                             | unknown   | an unresolved supertype                                                                  |
+| `K13009` | -                                                  | gate      | no language version changes the result                                                   |
 | `K13009` | -                                                  | binary    | neither the JDK nor the standard library declares a `var` a subclass can override        |
 | `K13009` | `recovery`                                         | recovery  | one report, with the later members still read                                            |
 | `K13010` | `suspend-over-plain`                               | fires     | a `suspend` override of a plain function                                                 |
@@ -566,6 +572,7 @@ The conditions of each rule (`REQ-9433`).
 | `K13019` | `this-delegation`                                  | near-miss | a `this` delegation                                                                      |
 | `K13019` | `no-primary-constructor`                           | near-miss | a `super` delegation in a class with no primary constructor                              |
 | `K13019` | `unresolved-supertype`                             | unknown   | a `this` delegation under an unresolved superclass                                       |
+| `K13019` | -                                                  | gate      | no language version changes the result                                                   |
 | `K13019` | -                                                  | binary    | the syntax alone decides; no declaration is read                                         |
 | `K13019` | `recovery`                                         | recovery  | one report, with the later declarations still checked                                    |
 

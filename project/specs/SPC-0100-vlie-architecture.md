@@ -400,8 +400,8 @@ records the diagnostic, and returns partial results rather than aborting
 
 Each Java diagnostic descriptor in
 `crates/vlie-common/src/diagnostics/kind.rs` carries an optional
-`JavacStage` (`Attribution`, `Lexer`, `Parser`, `Syntax`, `Flow`,
-`Modules`) defaulting from its emitting stage.
+`JavacStage` (`Options`, `Lexer`, `Parser`, `Syntax`, `Attribution`,
+`Flow`, `Modules`) defaulting from its emitting stage.
 `vlie-analysis::all_diagnostics` runs every Java stage when the per-file
 availability cap (`SPC-0240`) permits full analysis, using `JavacStage`
 to match `javac`'s syntax-error mark pruning (`REQ-9787`) and per-body

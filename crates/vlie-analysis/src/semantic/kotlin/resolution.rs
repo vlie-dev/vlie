@@ -28,15 +28,20 @@
 //! - a bare (unqualified) name is **not** an in-scope type parameter (`T`, `R`, …)
 //!   gathered from every enclosing function/class/type-alias type-parameter list;
 //! - lexical scope contains no declaration recognized by the syntax fallback
-//!   for local or recovery declarations, or a modeled member alias has a
-//!   failed expansion;
-//! - lexical class resolution returns `None` (source and classpath both miss).
+//!   for local or recovery declarations, or a modeled member alias is on a
+//!   cycle that the name is a part of;
+//! - lexical class resolution returns `None` (source and classpath both miss),
+//!   and the name denotes no declared alias.
+//!
+//! A name that several declarations of one scope share, as two star imports
+//! bring in, is no unresolved one: [`KotlinAmbiguousClassifierCheck`] reports it
+//! as K06008.
 
 use rustc_hash::FxHashSet;
 
 use smol_str::SmolStr;
 use vlie_common::{Diagnostic, DiagnosticKind, SyntaxKind};
-use vlie_def::{DeclKind, MemberDeclKind, Name, TypeRef};
+use vlie_def::{ClassifierLookup, DeclKind, MemberDeclKind, Name, TypeAliasLoc, TypeRef};
 use vlie_parser::{SyntaxNode, SyntaxToken};
 use vlie_types::Nullability;
 
@@ -350,17 +355,15 @@ pub(crate) fn unresolved_head(
     if cx.resolve_type_ref_at(user_type, &type_ref).is_some() {
         return None;
     }
-    // Recovery contract for bounded typealias expansion: a declared alias
-    // that resolved cleanly or hit the expansion limit (not unresolved and
-    // not cyclic) must not trigger a spurious K06001 diagnostic when its
-    // TypeRef projection recovers to Error.
-    if let Some(alias_loc) = cx.type_alias_loc_at(user_type, &type_ref)
-        && let Some(expanded) =
-            vlie_def::expanded_alias_decl(cx.db(), cx.file().file_id(cx.db()), alias_loc)
-        && !matches!(
-            expanded.body.error_kind(),
-            Some(vlie_def::AliasError::Unresolved | vlie_def::AliasError::Recursive)
-        )
+    let classifier = cx.classifier_at(user_type, &type_ref);
+    if classifier == Some(ClassifierLookup::Ambiguous) {
+        return None;
+    }
+    // The name binds to a declared alias. What keeps the alias from standing
+    // for a class is reported where the alias is written, or is no error, as a
+    // function type and an expansion past the limit.
+    if let Some(ClassifierLookup::Alias(alias)) = classifier
+        && !closes_alias_cycle(cx, user_type, alias)
     {
         return None;
     }
@@ -373,10 +376,10 @@ pub(crate) fn unresolved_head(
         }
         // The syntax fallback is needed for local and recovery
         // declarations. A modeled member alias already has a binding,
-        // which here expands to an error, as on a cycle.
+        // which here is on a cycle.
         if !matches!(
-            cx.type_alias_loc_at(user_type, &type_ref),
-            Some(vlie_def::TypeAliasLoc::Member { .. })
+            classifier,
+            Some(ClassifierLookup::Alias(TypeAliasLoc::Member { .. }))
         ) {
             return None;
         }
@@ -402,6 +405,136 @@ pub(crate) fn unresolved_head(
         range,
         [SmolStr::new(name_str)],
     ))
+}
+
+/// K06008 for the type or annotation name `written` at `node`, when it denotes
+/// several declarations. The report stands at the first segment, which is what
+/// they share.
+fn ambiguous_name(
+    cx: &SemanticContext<'_>,
+    node: &SyntaxNode,
+    written: &TypeRef,
+) -> Option<Diagnostic> {
+    let TypeRef::Named {
+        qualifier, name, ..
+    } = written
+    else {
+        return None;
+    };
+    // Star imports alone put several declarations of a name in one scope with
+    // no report of its own at the import.
+    let imports = cx.import_map();
+    if imports.first_implicit < 2 {
+        return None;
+    }
+    let head = qualifier.first().unwrap_or(name);
+    if cx.classifier_at(node, written) != Some(ClassifierLookup::Ambiguous)
+        || declaring_scope(cx, node, head.as_str(), qualifier.is_empty()).is_some()
+    {
+        return None;
+    }
+    let token = node
+        .descendants_with_tokens()
+        .filter_map(|element| element.into_token())
+        .find(|token| token.kind() == SyntaxKind::IDENT)?;
+    imports.ambiguous_classifier(head.as_str(), token.text_range())
+}
+
+/// K06008 — the name of a type or an annotation denotes several declarations.
+/// That holds for a tested name too, which the type of the tested value resolves
+/// only where nothing else has the name. A name in value position is type
+/// inference's.
+pub struct KotlinAmbiguousClassifierCheck;
+
+impl SemanticCheck for KotlinAmbiguousClassifierCheck {
+    fn name(&self) -> &'static str {
+        "KotlinAmbiguousClassifierCheck"
+    }
+
+    fn codes(&self) -> &'static [DiagnosticKind] {
+        &[DiagnosticKind::KOverloadResolutionAmbiguity]
+    }
+
+    fn visitor(&self) -> Box<dyn SemanticVisitor> {
+        Box::new(KotlinAmbiguousClassifierVisitor)
+    }
+}
+
+struct KotlinAmbiguousClassifierVisitor;
+
+impl SemanticVisitor for KotlinAmbiguousClassifierVisitor {
+    fn interested_kinds(&self) -> &'static [SyntaxKind] {
+        &[SyntaxKind::KT_ANNOTATION_ENTRY, SyntaxKind::KT_USER_TYPE]
+    }
+
+    fn visit(&mut self, node: &SyntaxNode, cx: &SemanticContext<'_>, out: &mut Vec<Diagnostic>) {
+        if node.kind() == SyntaxKind::KT_ANNOTATION_ENTRY {
+            out.extend(
+                annotation_name(node).and_then(|written| ambiguous_name(cx, node, &written)),
+            );
+            return;
+        }
+        // The prefix of a qualified type is a part of the name around it.
+        let is_prefix = node
+            .parent()
+            .is_some_and(|parent| parent.kind() == SyntaxKind::KT_USER_TYPE);
+        if !is_prefix {
+            out.extend(ambiguous_name(cx, node, &vlie_def::kotlin_type_ref(node)));
+        }
+    }
+}
+
+/// The name that the `KT_ANNOTATION_ENTRY` `entry` writes.
+fn annotation_name(entry: &SyntaxNode) -> Option<TypeRef> {
+    let mut segments: Vec<Name> = entry
+        .children()
+        .filter(|child| child.kind() == SyntaxKind::KT_NAME_REF)
+        .filter_map(|child| {
+            child
+                .children_with_tokens()
+                .filter_map(|element| element.into_token())
+                .find(|token| token.kind() == SyntaxKind::IDENT)
+        })
+        .map(|token| Name::new(vlie_parser::identifier_name(token.text())))
+        .collect();
+    let name = segments.pop()?;
+    Some(TypeRef::named(segments, name))
+}
+
+/// Whether the name of `alias` at `node` is a part of the cycle `alias` is on:
+/// it stands in the type of an alias on a cycle, or in the header of a class,
+/// whose supertypes the cycle can pass through. Any other use names a declared
+/// alias, and kotlinc reports the cycle at its declarations alone.
+fn closes_alias_cycle<'db>(
+    cx: &SemanticContext<'db>,
+    node: &SyntaxNode,
+    alias: TypeAliasLoc<'db>,
+) -> bool {
+    if !vlie_def::alias_on_cycle(cx.db(), alias) {
+        return false;
+    }
+    let Some(position) = node.ancestors().find(|ancestor| {
+        matches!(
+            ancestor.kind(),
+            SyntaxKind::KT_TYPEALIAS_DECL
+                | SyntaxKind::KT_DELEGATION_SPECIFIER
+                | SyntaxKind::KT_CLASS_BODY
+                | SyntaxKind::KT_BLOCK
+        )
+    }) else {
+        return false;
+    };
+    match position.kind() {
+        SyntaxKind::KT_DELEGATION_SPECIFIER => true,
+        SyntaxKind::KT_TYPEALIAS_DECL if !crate::semantic::common::is_kotlin_local(&position) => {
+            super::receivers::decl_name(&position)
+                .and_then(|name| {
+                    cx.type_alias_loc_at(&position, &TypeRef::named([], Name::new(name)))
+                })
+                .is_some_and(|written| vlie_def::alias_on_cycle(cx.db(), written))
+        }
+        _ => false,
+    }
 }
 
 /// When a qualified type head `A.…​.Enum.Entry` binds to no declaration, decide

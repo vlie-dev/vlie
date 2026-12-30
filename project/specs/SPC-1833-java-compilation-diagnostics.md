@@ -323,8 +323,11 @@ javac validates options before parsing files (`Arguments.validate`, file
 manager `handleOptions`, and `Modules`), terminating compilation on
 error. Unlike javac, Vlie still analyzes the compilation's source files
 when an option error fires so editors remain responsive while the build
-is misconfigured. `vlie_salsa::JavacOptions` parses every option checked
-here, and all option checks stay inside the single
+is misconfigured. The descriptors of the codes javac reports there
+(`J33005`–`J33018`, `J33054`, and `J33064`) name `JavacStage::Options`,
+so the comparison with a recorded verdict reads no answer about the
+files from an Error of theirs. `vlie_salsa::JavacOptions` parses every
+option checked here, and all option checks stay inside the single
 `compilation_diagnostics` query (reading `CompilerOptions`,
 `module_graph`, module-path descriptors, and `vlie_stubs::jar_services`
 without reading non-`module-info.java` source texts) rather than
@@ -449,6 +452,7 @@ entries participate in the path-element diagnostics.
 | `J33016` | add-opens-given                                  | `AddOpensIgnored.java`                                                  | reports the key       |
 | `J33016` | no-add-opens                                     | `AddOpensIgnored_absent_negative.java`                                  | accepts silently      |
 | `J33017` | add-modules-and-limit-modules-bad-names          | `BadModuleNameForOption.java`                                           | reports the key       |
+| `J33017` | bad-module-name-with-a-type-error                | `BadModuleNameForOption_type_error_in_a_file.java`                      | reports the key alone |
 | `J33017` | valid-module-names                               | `BadNameForOption_valid_negative.java`                                  | accepts silently      |
 | `J33018` | add-exports-and-add-reads-bad-names              | `BadNameForOptionIgnored.java`                                          | reports the key       |
 | `J33019` | add-exports-from-a-system-module-with-release    | `AddExportsWithRelease.java`                                            | reports the key       |

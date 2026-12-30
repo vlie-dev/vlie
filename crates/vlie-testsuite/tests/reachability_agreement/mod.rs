@@ -12,40 +12,20 @@
 //! with no edge into it, which 14.22 counts reachable by its own rule; a loop
 //! condition and a `for` update aren't statements. Those are left out, as a
 //! body with a parse error and a file with a misplaced jump are.
+//!
+//! The check runs in the diagnostics trial of the fixture, on the database
+//! that holds its parse and its types.
 
-use std::path::Path;
-
-use libtest_mimic::{Failed, Trial};
 use rustc_hash::FxHashSet;
 use vlie_common::{DiagnosticKind, Language};
 use vlie_gold::GoldWriter;
-use vlie_gold::layer::{collect_fixtures, trial_name, workspace_root};
+use vlie_gold::diag::FileText;
 use vlie_hir::{BodyWithSourceMap, Expr, ExprId, FunctionLoc, Stmt, StmtId};
 use vlie_resolve::completion::body_walks;
 
-use vlie_gold::fixture_trial;
-
-pub(super) fn trials() -> Vec<Trial> {
-    let fixtures = collect_fixtures(&workspace_root().join("tests/diagnostics/java"));
-    let trials: Vec<_> = fixtures
-        .into_iter()
-        .filter(|f| f.extension().is_some_and(|e| e == "java"))
-        .map(|fixture| fixture_trial(trial_name(&fixture), move || check_fixture(&fixture)))
-        .collect();
-    assert!(!trials.is_empty(), "no Java gold fixtures found");
-    trials
-}
-
-pub(super) fn check_fixture(fixture: &Path) -> Result<(), Failed> {
-    // A fixture may hold bytes its encoding can't map, which decode as Vlie
-    // decodes a source file (ADR-0546).
-    let source = vlie_gold::read_fixture(fixture).map_err(|e| Failed::from(e.to_string()))?;
-    let name = fixture
-        .file_name()
-        .and_then(|n| n.to_str())
-        .unwrap_or("Fixture.java");
-    let writer = GoldWriter::try_new(&source, name, Language::Java)
-        .map_err(|e| Failed::from(e.to_string()))?;
+/// Why the two judgements disagree over the Java files `writer` holds, as one
+/// problem that names each place, or `None` when they agree.
+pub(super) fn disagreement(writer: &GoldWriter) -> Option<String> {
     let db = writer.test_db().db();
     let mut disagreements = Vec::new();
     for (index, file) in writer.files().iter().enumerate() {
@@ -73,22 +53,38 @@ pub(super) fn check_fixture(fixture: &Path) -> Result<(), Failed> {
         if misplaced_jump {
             continue;
         }
+        let place = Place {
+            label: writer.label(index),
+            text: FileText {
+                content: &file.content,
+                first_line: file.first_line,
+            },
+        };
         let fim = vlie_resolve::file_import_map(db, sf);
         for func in vlie_hir::file_functions(db, sf) {
-            check_function(db, &fim, func, &mut disagreements);
+            check_function(db, &fim, func, &place, &mut disagreements);
         }
     }
-    if disagreements.is_empty() {
-        Ok(())
-    } else {
-        Err(Failed::from(disagreements.join("\n")))
-    }
+    (!disagreements.is_empty()).then(|| {
+        format!(
+            "the two judgements of reachability (JLS 14.22) disagree:\n    {}",
+            disagreements.join("\n    ")
+        )
+    })
+}
+
+/// The embedded file a disagreement lies in.
+struct Place<'a> {
+    /// The file's name in a fixture of several files.
+    label: Option<&'a str>,
+    text: FileText<'a>,
 }
 
 fn check_function<'db>(
     db: &'db dyn vlie_salsa::Db,
     fim: &vlie_resolve::FileImportMap<'db>,
     func: FunctionLoc<'db>,
+    place: &Place<'_>,
     out: &mut Vec<String>,
 ) {
     let bwsm = vlie_hir::function_body(db, func);
@@ -97,13 +93,13 @@ fn check_function<'db>(
         return;
     }
     let infer = vlie_infer::inference(db, func);
-    let view = vlie_def::ClassViewKey::of_file(db, func.file(db));
-    let exhaustive = vlie_cfg::expected_exhaustive_switches(db, view, body, &infer);
+    let switches = vlie_cfg::SwitchCoverage::of_body(db, func, &bwsm, &infer);
+    let exhaustive = &switches.expected_exhaustive;
     let is_enhanced = |switch| exhaustive.contains(&switch);
     let facts = vlie_resolve::SwitchFacts::new(func, &is_enhanced);
     let constants = vlie_resolve::constant::body_constants_with(db, func, &bwsm, &facts);
     let scopes = vlie_resolve::completion::scopes_in_force(db, fim, func, &bwsm, &is_enhanced);
-    let graph = vlie_cfg::cfg(body, &scopes, &constants, &exhaustive);
+    let graph = vlie_cfg::cfg(body, &scopes, &constants, &switches);
 
     let mut mapped: FxHashSet<ExprId<'db>> = FxHashSet::default();
     let mut dead: FxHashSet<ExprId<'db>> = FxHashSet::default();
@@ -112,7 +108,7 @@ fn check_function<'db>(
         dead.extend(vlie_cfg::unreachable_code(g).exprs);
     }
 
-    let walks = body_walks(db, fim, func, &bwsm, &exhaustive);
+    let walks = body_walks(db, fim, func, &bwsm, exhaustive);
     let reach = &walks.body;
     let excluded = excluded_ranges(&bwsm);
     let judged = |stmt: StmtId<'db>| -> Option<ExprId<'db>> {
@@ -133,14 +129,14 @@ fn check_function<'db>(
             if let Some(e) = judged(stmt)
                 && dead.contains(&e)
             {
-                out.push(describe(&bwsm, e, "reached by 14.22, dead in the graph"));
+                out.push(place.describe(&bwsm, e, "reached by 14.22, dead in the graph"));
             }
         }
         for &stmt in &walk.unreachable {
             if let Some(e) = judged(stmt)
                 && !dead.contains(&e)
             {
-                out.push(describe(
+                out.push(place.describe(
                     &bwsm,
                     e,
                     "unreachable by 14.22, live in the graph",
@@ -155,7 +151,7 @@ fn check_function<'db>(
     );
     if graph_completes != reach.can_complete_normally {
         let root = body.body_expr.expect("checked above");
-        out.push(describe(
+        out.push(place.describe(
             &bwsm,
             root,
             &format!(
@@ -188,9 +184,17 @@ fn range_of(bwsm: &BodyWithSourceMap<'_>, expr: ExprId<'_>) -> Option<rowan::Tex
         .map(|p| p.range)
 }
 
-fn describe(bwsm: &BodyWithSourceMap<'_>, expr: ExprId<'_>, what: &str) -> String {
-    match range_of(bwsm, expr) {
-        Some(r) => format!("{what} at {r:?}"),
-        None => format!("{what} at a synthetic statement {expr:?}"),
+impl Place<'_> {
+    /// `what` with the position of `expr` in the whole fixture.
+    fn describe(&self, bwsm: &BodyWithSourceMap<'_>, expr: ExprId<'_>, what: &str) -> String {
+        let file = self.label.map_or(String::new(), |name| format!("{name}: "));
+        match range_of(bwsm, expr) {
+            Some(range) => format!(
+                "{file}{what} at {}..{}",
+                self.text.line_col(range.start().into()),
+                self.text.line_col(range.end().into())
+            ),
+            None => format!("{file}{what} at a synthetic statement {expr:?}"),
+        }
     }
 }

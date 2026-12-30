@@ -66,7 +66,8 @@ on Linux. `ci.yml` selects what a change can affect and calls one
 workflow per area: `policies.yml`, `code-checks.yml`,
 `build-and-test.yml`, `grammars.yml`, `editors.yml`, and `guide.yml`.
 `binaries.yml` builds `vlie`, `vlied`, and the tests once for the whole
-run, and the other jobs download them. CodeQL code scanning is off: its
+run, and the other jobs download what they run: a crate's test job gets
+the archive of its crate. CodeQL code scanning is off: its
 analyses held the runners the merge queue needs. Use `workflow_dispatch`
 of `ci.yml` for a full main verification run before tagging.
 
@@ -172,8 +173,8 @@ resulting message on `main` when testing a rule or template change.
 
 ## Dependency updates
 
-[Dependabot](.github/dependabot.yml) checks Cargo, editor npm packages,
-and GitHub Actions every Monday at 09:00 UTC. It groups minor and patch
+[Dependabot](.github/dependabot.yml) checks Cargo, npm packages, and
+GitHub Actions every Monday at 09:00 UTC. It groups minor and patch
 version updates by ecosystem. Keep GitHub's Grouped security updates
 setting disabled so security fixes arrive individually.
 

@@ -100,7 +100,7 @@ pub fn flow_diagnostics<'db>(db: &'db dyn Db, func: FunctionLoc<'db>) -> Arc<[Di
             let inputs = crate::flow_body::JavaInputs::gather(db, func, sf, &bwsm, &infer);
             let fim = &inputs.fim;
             let scopes = &inputs.scopes;
-            let expected_exhaustive = &inputs.expected_exhaustive;
+            let expected_exhaustive = &inputs.switches.expected_exhaustive;
             let cfg = {
                 let _stage = func.stage_span(db, "cfg", "flow_diagnostics");
                 inputs.graph(&bwsm.body)
