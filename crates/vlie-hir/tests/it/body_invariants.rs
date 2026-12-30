@@ -219,6 +219,7 @@ fn same_capture_environment_treats_none_and_empty_extras_as_equal() {
         class_facts: Box::new([]),
         class_aliases: Box::new([]),
         class_implicit_params: Box::new([]),
+        initializer_flow: None,
     };
     let with_non_capture_extra = InferenceResult::new(
         ExprTypeMap::empty(),
@@ -240,6 +241,28 @@ fn same_capture_environment_treats_none_and_empty_extras_as_equal() {
     assert!(!with_non_capture_extra.is_captured_subject(e1));
     assert!(plain.same_capture_environment(&with_non_capture_extra));
     assert!(with_non_capture_extra.same_capture_environment(&plain));
+}
+
+#[test]
+fn initializer_flow_retains_present_empty_transfer() {
+    let absent = InferenceResult::empty();
+    let flow = vlie_hir::InitializerFlow::default();
+    let present = InferenceResult::new(
+        ExprTypeMap::empty(),
+        SparseMap::empty(),
+        SparseMap::empty(),
+        SparseMap::empty(),
+        SparseMap::empty(),
+        Vec::new(),
+        InferenceExtras {
+            initializer_flow: Some(Box::new(flow.clone())),
+            ..Default::default()
+        },
+    );
+    assert!(!absent.has_extras());
+    assert!(absent.initializer_flow().is_none());
+    assert!(present.has_extras());
+    assert_eq!(present.initializer_flow(), Some(&flow));
 }
 
 #[test]
