@@ -217,7 +217,8 @@ pub(super) fn run_worklist<'db>(ctx: &mut InferenceContext<'db>, root: ExprId<'d
             // its type recorded" already holds from the first visit.
             Step::Eval(id) if ctx.in_progress.expr_tys.get(id).is_some() => {}
             Step::Eval(id) => {
-                ctx.refinements.record_point(FlowPoint::Enter(HirNode::Expr(id)));
+                ctx.refinements
+                    .record_point(FlowPoint::Enter(HirNode::Expr(id)));
                 stack.push(Step::CheckFlowReachability(id));
                 super::expr::eval_one(ctx, id, &mut stack);
                 super::integer_literal::record_contextual_type(ctx, id);
@@ -231,14 +232,18 @@ pub(super) fn run_worklist<'db>(ctx: &mut InferenceContext<'db>, root: ExprId<'d
                 if !super::flow::is_java(ctx) && super::flow::is_never(ctx, &ctx.expr_ty(id)) {
                     ctx.refinements.mark_unreachable();
                 }
-                ctx.refinements.record_point(FlowPoint::Exit(HirNode::Expr(id)));
+                ctx.refinements
+                    .record_point(FlowPoint::Exit(HirNode::Expr(id)));
             }
             Step::EvalStmt(id) => {
-                ctx.refinements.record_point(FlowPoint::Enter(HirNode::Stmt(id)));
+                ctx.refinements
+                    .record_point(FlowPoint::Enter(HirNode::Stmt(id)));
                 stack.push(Step::FinishStmt(id));
                 super::flow::eval_stmt_one(ctx, id, &mut stack);
             }
-            Step::FinishStmt(id) => ctx.refinements.record_point(FlowPoint::Exit(HirNode::Stmt(id))),
+            Step::FinishStmt(id) => ctx
+                .refinements
+                .record_point(FlowPoint::Exit(HirNode::Stmt(id))),
         }
     }
 }
@@ -376,8 +381,7 @@ pub(super) fn assume_expr_non_null<'db>(ctx: &mut InferenceContext<'db>, expr: E
 /// `returns(null) implies` contract facts recorded for `expr`.
 pub(super) fn assume_expr_null<'db>(ctx: &mut InferenceContext<'db>, expr: ExprId<'db>) {
     if let Some(target) = super::resolve_fact_target(ctx, expr) {
-        if let Some(imp) = ctx.refinements.implications_for(&target)
-        {
+        if let Some(imp) = ctx.refinements.implications_for(&target) {
             let on_null = imp.on_null.clone();
             for (t, narrowing) in on_null {
                 ctx.refinements.narrow_target(t, narrowing);

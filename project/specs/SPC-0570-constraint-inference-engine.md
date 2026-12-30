@@ -119,11 +119,16 @@ large solver dependency into the hottest analysis path.
   relations between variables and imports connected body bounds. Joined
   invocations attribute imported bounds to their enclosing argument.
   Compound error types contribute no bounds. A selected PCLA call
-  exports the reduced system before fixation, so other body calls can
-  constrain its variables.
+  exports direct reduced bounds before fixation, so later incorporation
+  derives the consequences again with the enclosing constraints. Integer
+  literal types remain unapproximated in these bounds. At outer
+  completion every committed descendant call contributes its variables
+  and bounds, including components independent of the builder.
 - At body publication, `complete_body_variables` reads instantiations of
-  completed invocations and the connected body variables resolved by
-  their candidates. Only proper resolved types reach the substitution
+  completed invocations and the informed body variables resolved by
+  their candidates. Deferred no-information checks use these same
+  substitutions, and deferred statement checks replay with the complete
+  substitution map. Only proper resolved types reach the substitution
   applied at publication, including calls whose expected types alone
   determined their parameters.
 - **Entry points**: `solve` (default `Retry::WithoutTarget`),
@@ -1006,9 +1011,11 @@ nested in either side unchanged.
       session.
     - `PclaPostponedCall`: commits fork points and fixes ready variables
       with proper call-site constraints for calls inside a builder
-      lambda interacting with a `BuilderReceiver` variable, leaving
-      unconstrained or declared-bound-only variables open instead of
-      pinning them to `Error`.
+      lambda interacting with a `BuilderReceiver` variable. The selected
+      call commits direct reduced bounds to the body system. It can use
+      a proper independent instantiation immediately, while variables
+      connected to another call or lacking information stay open until
+      enclosing completion.
 
     For an argument-position Kotlin call without a proper expected type,
     `compute_completion_mode` walks the return type with effective

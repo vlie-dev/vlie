@@ -124,7 +124,7 @@ pub(super) fn schedule_argument<'db>(
 /// its call is typed: schedule the callback operand with the type the called
 /// function's parameter gives it, as a named call schedules an argument.
 pub(super) fn post_receiver<'db>(
-    ctx: &InferenceContext<'db>,
+    ctx: &mut InferenceContext<'db>,
     stack: &mut Vec<Step<'db>>,
     operator: ExprId<'db>,
 ) {
@@ -147,6 +147,7 @@ pub(super) fn post_receiver<'db>(
         sched_child_with_expected(stack, callback, Expected::Nothing);
         return;
     }
+    super::pcla::semi_fix_receiver(ctx, receiver);
     let receiver_ty = ctx.expr_ty(receiver);
     let args = [callback];
     let expected = conventions.into_iter().flatten().find_map(|name| {

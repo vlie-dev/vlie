@@ -790,6 +790,11 @@ fn solve_with<'db>(
     let ids: Vec<InferVarId> = (0..p.declared_bounds.len())
         .map(|index| super::pcla::candidate_var(&mut sess, p.call, index))
         .collect();
+    if !super::flow::is_java(ctx)
+        && let Some(call) = p.call
+    {
+        super::pcla::register_body_variables(ctx, &mut sess, call);
+    }
     let var_tys: Vec<Type<'db>> = ids.iter().map(|id| sess.var_type(db, *id)).collect();
     let to_vars = |t: Type<'db>| super::call::substitute_type_params(ctx, p.owner, t, &var_tys);
     // JLS 18.1.3: a type parameter the callee's `throws` clause names gets the
@@ -886,7 +891,10 @@ fn solve_with<'db>(
         let declared = to_vars(*param);
         let mut param = to_vars(as_function_type(ctx, *param, *arg));
         let outer_pcla_arg = !super::flow::is_java(ctx)
-            && matches!(kotlin_call_mode, Some(KotlinCallMode::PclaPostponedCall));
+            && (matches!(kotlin_call_mode, Some(KotlinCallMode::PclaPostponedCall))
+                || (kotlin_call_mode.is_none()
+                    && p.call.is_some()
+                    && super::call::type_contains_any_postponed(ctx, *arg)));
         // A candidate whose parameters or arguments mention a body variable
         // must reduce the relation in the common constraint context.
         if outer_pcla_arg {
@@ -964,7 +972,11 @@ fn solve_with<'db>(
         } else {
             *arg
         };
-        let arg = if outer_pcla_arg { super::pcla::translate_type(ctx, &mut sess, arg) } else { arg };
+        let arg = if outer_pcla_arg {
+            super::pcla::translate_type(ctx, &mut sess, arg)
+        } else {
+            arg
+        };
         let arg = lift_function_arg(ctx, param, arg);
         let arg = suspend_converted(ctx, param, arg);
         sess.add_constraint(
@@ -1028,7 +1040,11 @@ fn solve_with<'db>(
     if let Some((ret, target)) = p.return_target.filter(|_| !void_target) {
         let ret = to_vars(ret);
         let pcla = matches!(kotlin_call_mode, Some(KotlinCallMode::PclaPostponedCall));
-        let target = if pcla { super::pcla::translate_type(ctx, &mut sess, target) } else { target };
+        let target = if pcla {
+            super::pcla::translate_type(ctx, &mut sess, target)
+        } else {
+            target
+        };
         let unknown = matches!(target.kind(db), TypeKind::Error)
             || (!pcla && super::call::type_contains_any_postponed(ctx, target));
         if unknown || target.has_error(ctx.db) {
@@ -1176,7 +1192,11 @@ fn solve_with<'db>(
     // A relation between two open Kotlin variables is not information by
     // itself. Capture the evidence before Full completion can replace one
     // side of that relation with a declared-bound default.
-    let kotlin_evidence = if !super::flow::is_java(ctx) && (!joined.is_empty() || !p.recorded.is_empty()) {
+    let kotlin_evidence = if !super::flow::is_java(ctx)
+        && (!joined.is_empty()
+            || !p.recorded.is_empty()
+            || sess.postponed_aliases().count() > ids.len())
+    {
         sess.incorporate(db, policy);
         Some(kotlin_joint_evidence(ctx, &sess, &ids, &joined_vars))
     } else {
@@ -1272,8 +1292,7 @@ fn solve_with<'db>(
         }
         // What a builder lambda's body recorded is exactly the information a
         // postponed argument could not give yet, so it lifts the blindness.
-        let recorded =
-            var.is_some_and(|v| v.bounds.all().any(|b| b.source.is_builder_body()));
+        let recorded = var.is_some_and(|v| v.bounds.all().any(|b| b.source.is_builder_body()));
         let close_kept = if super::flow::is_java(ctx) {
             &kept_captures
         } else {

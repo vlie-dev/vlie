@@ -399,8 +399,7 @@ fn atomic_facts<'db>(
             if let Some(subject) = subject {
                 facts.outcome(!equal).extend(non_null_facts(ctx, subject));
                 if let Some(target) = resolve_fact_target(ctx, subject) {
-                    if let Some(imp) = ctx.refinements.implications_for(&target)
-                    {
+                    if let Some(imp) = ctx.refinements.implications_for(&target) {
                         facts.outcome(equal).extend(imp.on_null.iter().cloned());
                     }
                     facts.outcome(equal).push((target, Narrowing::Null));

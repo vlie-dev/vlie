@@ -18,14 +18,19 @@ pub(super) fn can_exit<'db>(ctx: &InferenceContext<'db>, id: ExprId<'db>) -> boo
     each_child(body, HirNode::Expr(id), |child| pending.push(child));
     let mut seen = FxHashSet::default();
     while let Some(node) = pending.pop() {
-        if !seen.insert(node) { continue; }
+        if !seen.insert(node) {
+            continue;
+        }
         if let HirNode::Expr(expr) = node {
             match &body.exprs[expr] {
                 Expr::Lambda { .. } if !ctx.inline_loop_lambdas.contains(&expr) => continue,
                 Expr::Break { .. } if ctx.refinements.jump_owner(expr) == Some(id) => return true,
                 Expr::If { condition, .. }
                     if body.loop_condition_tests.contains(&expr)
-                        && constant_true_test(body, *condition) => continue,
+                        && constant_true_test(body, *condition) =>
+                {
+                    continue;
+                }
                 _ => {}
             }
         }
@@ -112,11 +117,7 @@ pub(super) fn resolve_lambda_args<'db>(ctx: &mut InferenceContext<'db>, call: Ex
 /// Record a jump only when its label resolved (or it has no written label).
 /// A lambda literal supplied as a call argument can cross its callable
 /// boundary; the resolved call decides that when the target joins its exits.
-pub(super) fn record_jump<'db>(
-    ctx: &mut InferenceContext<'db>,
-    expr: ExprId<'db>,
-    jump: LoopJump,
-) {
+pub(super) fn record_jump<'db>(ctx: &mut InferenceContext<'db>, expr: ExprId<'db>, jump: LoopJump) {
     if ctx.bwsm.source_map.unresolved_jump_label(&expr).is_some() {
         return;
     }

@@ -151,7 +151,8 @@ ImplicitNothingType.
   tests/diagnostics/kotlin/10-type-inference/BranchArgumentsElvisLabeledLazyAndGenericCastIsClean.kt,
   tests/diagnostics/kotlin/10-type-inference/BuilderCallsBoundTypeVariable.kt,
   tests/diagnostics/kotlin/10-type-inference/BuilderInferenceOfCallReceiverIsClean.kt,
-  crates/vlie-infer/src/walk/tests.rs]
+  crates/vlie-infer/src/walk/tests.rs,
+  tests/diagnostics/kotlin/10-type-inference/PclaCommittedCallsReject.kt]
 
 When a Kotlin generic call with no expected-type context, whose
 arguments all have known types, leaves a type parameter with no binding
@@ -296,11 +297,12 @@ K10007 restriction is no longer emitted in supported language versions.
 When a postponed builder value is passed to another call or returned
 from the builder lambda, type inference MUST use the ordinary constraint
 solver to determine whether the call is valid. K10008 MUST remain
-reserved until the explicit-receiver check can match K2. The check concerns a still-unfixed original type parameter at an
-explicit receiver, including a variable exposed through a flexible
-lower bound, a definitely non-null type or an intersection. Delegate
-operators are exempt. Passing or returning an open builder value is
-not a K10008 trigger.
+reserved until the explicit-receiver check can match K2. The check
+concerns a still-unfixed original type parameter at an explicit
+receiver, including a variable exposed through a flexible lower bound, a
+definitely non-null type or an intersection. Delegate operators are
+exempt. Passing or returning an open builder value is not a K10008
+trigger.
 
 ## REQ-6059
 

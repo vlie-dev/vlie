@@ -9,8 +9,7 @@ use vlie_salsa::{DeclOrigin, FqName, TypeId, WellKnownType};
 use vlie_types::{InferTy, InferVarFlavour, InferVarId, Nullability, Type, TypeArg, TypeKind};
 
 use crate::context::{
-    Expected, InferenceContext, resolve_type_ref_impl,
-    resolve_type_ref_with_type_params,
+    Expected, InferenceContext, resolve_type_ref_impl, resolve_type_ref_with_type_params,
 };
 use crate::infer::{Bound, BoundKind, BoundSource};
 use crate::refinements::NarrowTarget;
@@ -233,6 +232,7 @@ pub(super) fn infer_for_each<'db>(
     op: vlie_hir::ForEachOp,
 ) -> InferTy<'db> {
     use vlie_hir::ForEachOp;
+    super::pcla::semi_fix_receiver(ctx, source);
     if let InferTy::Resolved(array) = ctx.receiver_ty(source)
         && let Some(element) = crate::kotlin_view::array_element(ctx.db, ctx.view, array)
     {
@@ -6312,15 +6312,18 @@ fn resolve_generic_method<'db>(
         builder_args.push(builders);
     }
 
+    recorded_bounds.extend(ctx.pcla.body_bounds(ctx, expr_id));
     let given: Vec<Type<'db>> = pairs
         .iter()
         .map(|(_, actual)| *actual)
         .chain(target)
         .collect();
-    let args_interact_with_postponed = pairs
+    let args_interact_with_postponed = pairs.iter().any(|(formal, actual)| {
+        type_contains_outer_postponed(ctx, *actual, expr_id)
+            || type_contains_outer_postponed(ctx, *formal, expr_id)
+    }) || recorded_bounds
         .iter()
-        .any(|(formal, actual)| type_contains_outer_postponed(ctx, *actual, expr_id) || type_contains_outer_postponed(ctx, *formal, expr_id))
-        || recorded_bounds.iter().any(|(_, bound)| type_contains_outer_postponed(ctx, bound.ty, expr_id));
+        .any(|(_, bound)| type_contains_outer_postponed(ctx, bound.ty, expr_id));
     let target_interacts_with_postponed =
         target.is_some_and(|t| type_contains_outer_postponed(ctx, t, expr_id));
     let in_argument_position = (ctx.call_arguments.contains(&expr_id)
@@ -6375,9 +6378,9 @@ fn resolve_generic_method<'db>(
             .any(|(_, bound)| bound.kind != BoundKind::Upper)
     {
         let recorded = problem.recorded.clone();
-        problem
-            .recorded
-            .retain(|(_, bound)| bound.kind != BoundKind::Upper);
+        problem.recorded.retain(|(_, bound)| {
+            bound.kind != BoundKind::Upper || bound.source.is_from_declared_bound()
+        });
         let retry =
             super::solve::solve_kotlin_call(ctx, &problem, &joined, ret_ty, kotlin_call_mode);
         if retry.inconsistent {
@@ -6466,15 +6469,38 @@ fn resolve_generic_method<'db>(
     // A call that no candidate takes has its own report, and this candidate
     // only gives it a type.
     let reported = ctx.in_progress.reported_calls.contains(&expr_id);
-    if !reported && !ill_formed && !sol.inconsistent && !sol.target_contradicted
-        && !candidate.has_erased_generic_signature(ctx) && !incomplete_library_signature && !annotated_callback
+    if !reported
+        && !ill_formed
+        && !sol.inconsistent
+        && !sol.target_contradicted
+        && !candidate.has_erased_generic_signature(ctx)
+        && !incomplete_library_signature
+        && !annotated_callback
     {
-        if matches!(kotlin_call_mode, super::solve::KotlinCallMode::PclaPostponedCall) {
-            ctx.pcla.commit_candidate(ctx.db, expr_id, args, &sol.pcla_bounds);
+        if matches!(
+            kotlin_call_mode,
+            super::solve::KotlinCallMode::PclaPostponedCall
+        ) {
+            ctx.pcla
+                .commit_candidate(ctx.db, expr_id, args, solved.len(), &sol.pcla_bounds);
             for (index, ty) in solved.iter_mut().enumerate() {
-                let Ok(index) = u8::try_from(index) else { continue; };
+                let Ok(index) = u8::try_from(index) else {
+                    continue;
+                };
                 let id = InferVarId::new(mint_postponed_var_id(expr_id, u16::from(index)));
-                *ty = Type::new(ctx.db, TypeKind::InferVar { id, flavour: InferVarFlavour::BuilderReceiver }, Nullability::NotNull);
+                if !sol.informed[usize::from(index)]
+                    || ty.has_error(ctx.db)
+                    || ctx.pcla.related_to_other_call(ctx.db, id)
+                {
+                    *ty = Type::new(
+                        ctx.db,
+                        TypeKind::InferVar {
+                            id,
+                            flavour: InferVarFlavour::BuilderReceiver,
+                        },
+                        Nullability::NotNull,
+                    );
+                }
             }
         } else if !sol.completed_partially {
             ctx.pcla.complete(&sol.pcla_substitutions);
@@ -6522,7 +6548,11 @@ fn resolve_generic_method<'db>(
         )));
     }
 
-    if !has_expected_context || jointly_inferred || sol.completed_partially {
+    if !has_expected_context
+        || jointly_inferred
+        || sol.completed_partially
+        || ctx.pcla.committed(expr_id)
+    {
         for (i, tp_name) in own.names.iter().enumerate() {
             if sol.informed[i] {
                 continue;
@@ -6533,7 +6563,12 @@ fn resolve_generic_method<'db>(
             // names the variable and still gives no bound says something
             // inference doesn't read, a callable reference's type for one:
             // the variable is then unknown, not unconstrained.
-            if !ctx.pcla.committed(expr_id) {
+            if ctx.pcla.committed(expr_id) {
+                ctx.kotlin_nested_no_information
+                    .entry(expr_id)
+                    .or_default()
+                    .push((i, tp_name.clone()));
+            } else {
                 let is_constrained = has_unknown_argument
                     || unread
                         .iter()
@@ -6676,7 +6711,9 @@ fn resolve_generic_method<'db>(
         {
             record_postponed_from_expected(ctx, arg_expr, actual, expected, false);
         }
-        replay_postponed_assignability(ctx, expr_id, &solved);
+        if !ctx.pcla.committed(expr_id) {
+            replay_postponed_assignability(ctx, expr_id, &solved);
+        }
         super::callable_ref::finalize_callable_ref_args(
             ctx,
             &substituted_params,
@@ -7316,7 +7353,9 @@ pub(super) fn record_postponed_from_expected<'db>(
         let mut seen_ids = rustc_hash::FxHashSet::default();
         for &(id, _) in &bindings {
             if seen_ids.insert(id) {
-                ctx.postponed_assignability.entry(id).or_default().push(
+                super::pcla::defer_check(
+                    ctx,
+                    id,
                     crate::context::DeferredAssignability {
                         expr: expr_id,
                         actual,
@@ -7326,7 +7365,7 @@ pub(super) fn record_postponed_from_expected<'db>(
             }
         }
     }
-    ctx.postponed_consumed_args.insert(expr_id);
+    super::pcla::consume(ctx, expr_id);
     // When `expr_id` reads a component/property from a local variable whose
     // initializer forwarded the same postponed variable into its return type
     // (such as `val (a: Base<T>, b: Base<T>) = this to this`), mark those
@@ -7370,10 +7409,10 @@ pub(super) fn record_postponed_from_expected<'db>(
             }
         }
         for arg in src_args {
-            ctx.postponed_consumed_args.insert(arg);
+            super::pcla::consume(ctx, arg);
         }
     }
-    record_postponed_bindings(ctx, expr_id, bindings, false);
+    record_postponed_bindings(ctx, expr_id, bindings);
 }
 
 /// Replay deferred initializer/assignment assignability checks whose RHS
@@ -7384,15 +7423,19 @@ fn replay_postponed_assignability<'db>(
     expr_id: ExprId<'db>,
     solved: &[Type<'db>],
 ) {
-    let mut subs: rustc_hash::FxHashMap<InferVarId, Type<'db>> = rustc_hash::FxHashMap::default();
-    let mut checks = Vec::new();
+    let mut subs = super::pcla::complete_body_variables(ctx);
     for (i, &ty) in solved.iter().enumerate() {
-        let Ok(idx) = u16::try_from(i) else {
-            continue;
-        };
-        let id = InferVarId::new(mint_postponed_var_id(expr_id, idx));
-        subs.insert(id, ty);
-        if let Some(pending) = ctx.postponed_assignability.remove(&id) {
+        if let Ok(idx) = u8::try_from(i)
+            && !ty.has_solver_state(ctx.db)
+            && !ty.has_error(ctx.db)
+        {
+            let id = InferVarId::new(mint_postponed_var_id(expr_id, u16::from(idx)));
+            subs.insert(id, ty);
+        }
+    }
+    let mut checks = Vec::new();
+    for id in subs.keys() {
+        if let Some(pending) = super::pcla::take_checks(ctx, *id) {
             checks.extend(pending);
         }
     }
@@ -7402,7 +7445,7 @@ fn replay_postponed_assignability<'db>(
     let mut seen_exprs = rustc_hash::FxHashSet::default();
     for check in checks {
         let (stmt_expr, raw_actual, expected) = (check.expr, check.actual, check.expected);
-        if !seen_exprs.insert(stmt_expr) {
+        if seen_exprs.contains(&stmt_expr) {
             continue;
         }
         let substitute = |id: InferVarId, variable: Type<'db>| {
@@ -7419,9 +7462,14 @@ fn replay_postponed_assignability<'db>(
         };
         let actual = replace_infer_vars(ctx.db, raw_actual, &substitute);
         let expected = replace_infer_vars(ctx.db, expected, &substitute);
-        if actual.has_infer_var(ctx.db) || expected.has_infer_var(ctx.db) || actual.has_error(ctx.db) || expected.has_error(ctx.db) {
+        if actual.has_infer_var(ctx.db)
+            || expected.has_infer_var(ctx.db)
+            || actual.has_error(ctx.db)
+            || expected.has_error(ctx.db)
+        {
             continue;
         }
+        seen_exprs.insert(stmt_expr);
         let mut checker = SubtypeChecker::new(ctx.db, ctx.view).with_sam_rule(ctx.sam_rule());
         if checker.is_assignable(actual, expected) {
             continue;
@@ -7460,6 +7508,7 @@ fn replay_postponed_assignability<'db>(
                 ));
         }
     }
+    super::pcla::remove_checked(ctx, &seen_exprs);
 }
 
 /// Collects into `out` how an expression of type `actual` that has to be an
@@ -7491,7 +7540,11 @@ fn extract_postponed_from_expected<'db>(
                     *id,
                     Bound {
                         kind: relation,
-                        ty: expected,
+                        ty: if actual.nullability(ctx.db) == Nullability::Nullable {
+                            crate::kotlin_view::non_null(ctx.db, ctx.view, expected)
+                        } else {
+                            expected
+                        },
                         source: BoundSource::Receiver,
                     },
                 ));
@@ -7577,8 +7630,7 @@ pub(super) fn record_lambda_return_postponed_bindings<'db>(
     }
     let mut bindings = Vec::new();
     extract_postponed_bindings(ctx, expected_ret, actual_ret, &mut bindings);
-    // The body's result can be a literal, or a call of one.
-    record_postponed_bindings(ctx, lambda, bindings, true);
+    record_postponed_bindings(ctx, lambda, bindings);
 }
 
 /// Commit the attributed expression's bounds to the body's constraint
@@ -7587,53 +7639,16 @@ pub(super) fn record_postponed_bindings<'db>(
     ctx: &mut InferenceContext<'db>,
     expr: ExprId<'db>,
     bindings: Vec<(InferVarId, Bound<'db>)>,
-    from_literal: bool,
 ) {
     let db = ctx.db;
     for (id, bound) in bindings {
-        if !ctx.pcla.record(db, id, bound, expr, from_literal) {
+        if !ctx.pcla.record(db, id, bound, expr) {
             continue;
         }
         if bound.kind == BoundKind::Equal && !bound.ty.has_solver_state(db) {
-            for receiver in ctx.lambda_receiver_scopes.values_mut() {
-                receiver.ty = replace_infer_vars(db, receiver.ty, &|other, ty| {
-                    if other == id { bound.ty } else { ty }
-                });
-            }
+            super::pcla::fix_implicit_receivers(ctx, id, bound.ty);
         }
     }
-}
-
-/// Whether `ty` is an integer type or has one as a type argument.
-pub(super) fn names_integer_type<'db>(db: &'db dyn vlie_salsa::Db, ty: Type<'db>) -> bool {
-    let TypeKind::Applied { base, args, .. } = ty.kind(db) else {
-        return false;
-    };
-    let fqn = base.fqn_ref(db);
-    let integer = fqn.package.as_str() == "kotlin"
-        && matches!(&fqn.class_path[..], [name] if matches!(
-            name.as_str(),
-            "Byte" | "Short" | "Int" | "Long" | "UByte" | "UShort" | "UInt" | "ULong"
-        ));
-    integer
-        || args
-            .iter()
-            .filter_map(type_arg_inner)
-            .any(|arg| names_integer_type(db, arg))
-}
-
-/// Whether the argument `arg` is or has in it an integer literal without a
-/// type suffix.
-fn has_integer_literal(body: &vlie_hir::Body<'_>, arg: ExprId<'_>) -> bool {
-    use vlie_hir::{Literal, LiteralKind};
-    exprs_in_subtree(body, arg).into_iter().any(|expr| {
-        matches!(
-            body.exprs[expr],
-            Expr::Literal(Literal {
-                kind: LiteralKind::Int(_) | LiteralKind::UInt(_)
-            })
-        )
-    })
 }
 
 /// The call's own arguments that are lambda literals declared with a
@@ -9468,6 +9483,12 @@ fn record_builder_bounds<'db>(
                 .get(arg_expr)
                 .cloned()
                 .unwrap_or_else(|| arg_ty.clone());
+            let resolved_arg = match super::integer_literal::given_type(ctx, arg_expr) {
+                InferTy::Resolved(ty) if matches!(ty.kind(ctx.db), TypeKind::IntegerLiteral(_)) => {
+                    InferTy::Resolved(ty)
+                }
+                _ => resolved_arg,
+            };
             let arg_concrete = ctx.table.resolve_completely(resolved_arg, None, ctx.db);
             if takes_variable {
                 extract_postponed_bindings(ctx, expected, arg_concrete, &mut bindings);
@@ -9487,9 +9508,8 @@ fn record_builder_bounds<'db>(
             if bindings.is_empty() {
                 continue;
             }
-            ctx.postponed_consumed_args.insert(arg_expr);
-            let from_literal = has_integer_literal(&ctx.bwsm.body, arg_expr);
-            record_postponed_bindings(ctx, arg_expr, std::mem::take(&mut bindings), from_literal);
+            super::pcla::consume(ctx, arg_expr);
+            record_postponed_bindings(ctx, arg_expr, std::mem::take(&mut bindings));
         }
     }
     let in_builder = || {
@@ -9528,15 +9548,7 @@ fn record_builder_bounds<'db>(
             });
         }
     }
-    let from_literal = matches!(
-        &ctx.bwsm.body.exprs[expr_id],
-        Expr::Call { receiver, args, .. }
-            if receiver
-                .iter()
-                .chain(args.iter())
-                .any(|&arg| has_integer_literal(&ctx.bwsm.body, arg))
-    );
-    record_postponed_bindings(ctx, expr_id, bindings, from_literal);
+    record_postponed_bindings(ctx, expr_id, bindings);
 }
 
 /// Whether a receiver of type `actual`, whose variables the calls of a
@@ -9551,22 +9563,12 @@ fn builder_receiver_fits<'db>(
     let mut bindings = Vec::new();
     extract_invariant_bindings(ctx, actual, formal, &mut bindings);
     let own = extension.type_params.as_ref().map(|own| own.owner);
-    let mut checker = SubtypeChecker::new(ctx.db, ctx.view);
     bindings.iter().all(|(id, bound)| {
         let ty = bound.ty;
-        if own.is_some_and(|own| ty.mentions_type_param_of(ctx.db, own)) {
-            return true;
-        }
-        ctx.pcla.bounds(*id)
-            .filter(|known| !matches!(known.source, BoundSource::BuilderLiteral(_)) || !names_integer_type(ctx.db, ty))
-            .filter(|known| !known.ty.has_error(ctx.db) && !known.ty.has_solver_state(ctx.db))
-            .all(|known| match known.kind {
-                BoundKind::Lower => checker.is_assignable(known.ty, ty),
-                BoundKind::Upper => checker.is_assignable(ty, known.ty),
-                BoundKind::Equal => {
-                    checker.is_assignable(known.ty, ty) && checker.is_assignable(ty, known.ty)
-                }
-            })
+        own.is_some_and(|own| ty.mentions_type_param_of(ctx.db, own))
+            || ty.has_error(ctx.db)
+            || ty.has_solver_state(ctx.db)
+            || ctx.pcla.receiver_fits(ctx.db, *id, ty)
     })
 }
 

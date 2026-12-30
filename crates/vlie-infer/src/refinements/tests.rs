@@ -471,13 +471,15 @@ fn save_restore_top() {
     map.save_top();
     map.narrow_target(NarrowTarget::Local(b), Narrowing::NotNull);
     assert!(
-        map.graph.current()
+        map.graph
+            .current()
             .narrowings
             .contains_key(&NarrowTarget::Local(b))
     );
     map.restore_saved();
     assert!(
-        !map.graph.current()
+        !map.graph
+            .current()
             .narrowings
             .contains_key(&NarrowTarget::Local(b))
     );
@@ -551,10 +553,7 @@ fn try_keeps_normal_body_facts_when_catch_diverges_or_finally_runs() {
     map.narrow_target(x.clone(), Narrowing::NotNull);
     map.finish_try_finally(&writes_x);
     assert_eq!(
-        map.graph.current()
-            .narrowings
-            .get(&x)
-            .map(|v| v.as_slice()),
+        map.graph.current().narrowings.get(&x).map(|v| v.as_slice()),
         Some(&[Narrowing::NotNull][..]),
         "stale IsType from try body must be dropped when finally overwrites x"
     );
@@ -942,10 +941,13 @@ fn alias_value_survives_representative_write_and_join() {
     map.alias(&first, &source);
     map.alias(&second, &first);
     map.narrow_target(second.clone(), Narrowing::NotNull);
-    map.record_implications(condition, VariableImplications {
-        on_true: vec![(source.clone(), Narrowing::NotNull)],
-        ..VariableImplications::default()
-    });
+    map.record_implications(
+        condition,
+        VariableImplications {
+            on_true: vec![(source.clone(), Narrowing::NotNull)],
+            ..VariableImplications::default()
+        },
+    );
     assert_eq!(map.representative(&second), source);
     assert!(map.has_narrowing(&source));
     map.save_top();
@@ -953,12 +955,18 @@ fn alias_value_survives_representative_write_and_join() {
     assert_eq!(map.representative(&second), first);
     assert!(!map.has_narrowing(&source));
     assert!(map.has_narrowing(&first));
-    assert_eq!(map.implications(condition).unwrap().on_true, vec![(first.clone(), Narrowing::NotNull)]);
+    assert_eq!(
+        map.implications(condition).unwrap().on_true,
+        vec![(first.clone(), Narrowing::NotNull)]
+    );
     map.join_saved();
     assert_eq!(map.representative(&second), first);
     assert!(map.has_narrowing(&first));
     assert!(!map.has_narrowing(&source));
-    assert_eq!(map.implications(condition).unwrap().on_true, vec![(first.clone(), Narrowing::NotNull)]);
+    assert_eq!(
+        map.implications(condition).unwrap().on_true,
+        vec![(first.clone(), Narrowing::NotNull)]
+    );
     map.clear_target(&second);
     assert!(!map.has_narrowing(&second));
     assert!(map.has_narrowing(&first));
@@ -971,8 +979,10 @@ fn receiver_copy_preserves_its_property_value_after_source_write() {
     let source = NarrowTarget::Local(binding_id(0));
     let receiver = NarrowTarget::Local(binding_id(1));
     let copied_property = NarrowTarget::Local(binding_id(2));
-    let source_property = NarrowTarget::qualified(source.clone(), [smol_str::SmolStr::new("value")]);
-    let receiver_property = NarrowTarget::qualified(receiver.clone(), [smol_str::SmolStr::new("value")]);
+    let source_property =
+        NarrowTarget::qualified(source.clone(), [smol_str::SmolStr::new("value")]);
+    let receiver_property =
+        NarrowTarget::qualified(receiver.clone(), [smol_str::SmolStr::new("value")]);
     map.alias(&receiver, &source);
     map.alias(&copied_property, &receiver_property);
     map.narrow_target(copied_property.clone(), Narrowing::NotNull);

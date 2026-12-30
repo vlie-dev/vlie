@@ -383,6 +383,13 @@ struct Stuck<'db> {
     constraints: Vec<Constraint<'db>>,
 }
 
+/// A checkpoint of the append-only pending storage of a body session.
+#[derive(Copy, Clone)]
+pub(crate) struct PendingCheckpoint {
+    variables: usize,
+    bounds: usize,
+}
+
 /// The variables, bounds and postponed atoms of one invocation.
 ///
 /// A nested invocation in argument position joins its **parent** session rather
@@ -493,7 +500,6 @@ fn bound_source_class(source: BoundSource) -> u8 {
         | BoundSource::BuilderBody(_)
         | BoundSource::Explicit
         | BoundSource::Incorporated => 2,
-        BoundSource::BuilderLiteral(_) => 3,
     }
 }
 
@@ -554,7 +560,10 @@ impl<'db> InferenceSession<'db> {
 
     /// Mint a fresh inference variable.
     pub(crate) fn new_var(&mut self, flavour: InferVarFlavour) -> InferVarId {
-        while self.index_of.contains_key(&InferVarId::new(self.next_raw_id)) {
+        while self
+            .index_of
+            .contains_key(&InferVarId::new(self.next_raw_id))
+        {
             self.next_raw_id += 1;
         }
         let id = InferVarId::new(self.next_raw_id);
@@ -590,7 +599,9 @@ impl<'db> InferenceSession<'db> {
 
     /// Stable identities of the body variables participating in this trial.
     pub(crate) fn postponed_aliases(&self) -> impl Iterator<Item = (InferVarId, InferVarId)> + '_ {
-        self.postponed_aliases.iter().map(|(&external, &local)| (external, local))
+        self.postponed_aliases
+            .iter()
+            .map(|(&external, &local)| (external, local))
     }
 
     pub(crate) fn var(&self, id: InferVarId) -> Option<&InferVar<'db>> {
@@ -691,22 +702,24 @@ impl<'db> InferenceSession<'db> {
         self.queue.iter().copied()
     }
 
-    /// Drop queued bounds displaced by an integer-literal type context.
-    /// This also drops their deduplication entries so a new context may
-    /// contribute the same relation later.
-    pub(crate) fn discard_pending_bounds(
-        &mut self,
-        id: InferVarId,
-        predicate: impl Fn(Bound<'db>) -> bool,
-    ) {
-        self.queue.retain(|&(variable, bound)| {
-            if variable == id && predicate(bound) {
-                self.seen.remove(&(variable, bound.kind, bound.ty, bound_source_class(bound.source)));
-                false
-            } else {
-                true
-            }
-        });
+    /// Snapshot a body session before appending variables and pending bounds.
+    pub(crate) fn pending_checkpoint(&self) -> PendingCheckpoint {
+        PendingCheckpoint {
+            variables: self.vars.len(),
+            bounds: self.queue.len(),
+        }
+    }
+
+    /// Undo appends to a pending body session. Its constraints are only
+    /// incorporated in candidate copies, so existing variables are untouched.
+    pub(crate) fn restore_pending(&mut self, checkpoint: PendingCheckpoint) {
+        for (id, bound) in self.queue.drain(checkpoint.bounds..) {
+            self.seen
+                .remove(&(id, bound.kind, bound.ty, bound_source_class(bound.source)));
+        }
+        for var in self.vars.drain(checkpoint.variables..) {
+            self.index_of.remove(&var.id);
+        }
     }
 
     /// Records the capture bound on `id` (JLS 18.1.3).
@@ -1186,7 +1199,6 @@ impl<'db> InferenceSession<'db> {
                             | BoundSource::ExpectedType
                             | BoundSource::Receiver
                             | BoundSource::BuilderBody(_)
-                            | BoundSource::BuilderLiteral(_)
                             | BoundSource::Explicit
                             | BoundSource::Incorporated
                             | BoundSource::IncorporatedFromDeclaredBound
@@ -1841,8 +1853,7 @@ impl<'db> InferenceSession<'db> {
                             BoundSource::Argument(_)
                                 | BoundSource::ExpectedType
                                 | BoundSource::Receiver
-                            | BoundSource::BuilderBody(_)
-                            | BoundSource::BuilderLiteral(_)
+                                | BoundSource::BuilderBody(_)
                                 | BoundSource::Explicit
                                 | BoundSource::Incorporated
                                 | BoundSource::IncorporatedFromDeclaredBound

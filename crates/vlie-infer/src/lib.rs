@@ -55,6 +55,7 @@
 //! | Completed builder calls publish type arguments even without body constraints. | pure data structure or algorithm | REQ-8467 | `walk::tests::completed_builder_without_body_bounds_publishes_its_type_arguments` |
 //! | Joined builder constraints retain enclosing argument attribution and omit error types. | pure data structure or algorithm | REQ-8466 | `walk::tests::joined_builder_bounds_preserve_argument_source_and_ignore_error_types` |
 //! | Java generic invocation completion publishes the result of a deferred lambda. | pure data structure or algorithm | REQ-5831 | `walk::tests::java_generic_lambda_publishes_completed_return_type` |
+//! | Rejected PCLA trials restore body state. | pure data structure or algorithm | REQ-8466 | `walk::tests::rejected_pcla_trial_restores_body_state` |
 //! | Nested builders retain related types and incorporation work grows polynomially. | pure data structure or algorithm | REQ-8466, REQ-9311 | `walk::tests::nested_builder_incorporation_steps_grow_polynomially` |
 //! | A nullable parameter binds its postponed variable to the argument's type besides null. | pure data structure or algorithm | REQ-2403, REQ-8499 | `walk::tests::extract_postponed_bindings_leaves_null_to_a_nullable_parameter` |
 //! | A lambda with a result that the enclosing call completes binds no variable of its own. | pure data structure or algorithm | REQ-2403, REQ-8499 | `walk::tests::an_incomplete_lambda_result_binds_no_variable` |

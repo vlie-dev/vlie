@@ -1185,8 +1185,10 @@ pub(super) fn alias_assigned<'db>(
     let Some(source) = super::resolve_narrow_target(ctx, read) else {
         return;
     };
-    if !matches!(target, NarrowTarget::Local(_) | NarrowTarget::Captured { .. })
-        || source.is_within(target)
+    if !matches!(
+        target,
+        NarrowTarget::Local(_) | NarrowTarget::Captured { .. }
+    ) || source.is_within(target)
         || super::narrow_places::identity_unstable(ctx, read, &source)
     {
         return;
@@ -1278,7 +1280,10 @@ fn schedule_match_arm<'db>(
     // The step that types the arm carries its index as a `u32`, which keeps
     // `PostStep` small; an arm past that has no step, so the switch ends.
     let (Some(arm), Ok(arm_index)) = (arms.get(idx), u32::try_from(idx)) else {
-        if !is_java(ctx) && crate::flow_match::in_progress_when_coverage(ctx, expr_id) == Some(vlie_hir::flow::WhenCoverage::Exhaustive) {
+        if !is_java(ctx)
+            && crate::flow_match::in_progress_when_coverage(ctx, expr_id)
+                == Some(vlie_hir::flow::WhenCoverage::Exhaustive)
+        {
             ctx.refinements.mark_unreachable();
         }
         ctx.refinements.join_saved();
@@ -1851,9 +1856,7 @@ fn record_local_implications<'db>(
             // An alias reads the representative's value implications directly.
             return;
         }
-        if !is_mutable
-            && let Some(other_imp) = ctx.refinements.implications_for(&target)
-        {
+        if !is_mutable && let Some(other_imp) = ctx.refinements.implications_for(&target) {
             imp = other_imp.clone();
         }
         if !is_mutable && let Some(contract) = ctx.call_contract_narrowings.get(&init) {
@@ -2838,7 +2841,11 @@ fn known_unsafe_call_receiver<'db>(
     if receiver_is_local(ctx, receiver) {
         return true;
     }
-    if ctx.in_progress.field_resolutions.get(receiver).is_some_and(Option::is_some)
+    if ctx
+        .in_progress
+        .field_resolutions
+        .get(receiver)
+        .is_some_and(Option::is_some)
         && matches!(recv_ty, InferTy::Resolved(ty) if !ty.has_error(ctx.db) && !ty.has_solver_state(ctx.db))
     {
         return true;

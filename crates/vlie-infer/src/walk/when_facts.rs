@@ -168,7 +168,6 @@ fn of_condition<'db>(
                 let (matched, failed) = if *negated { (is_not, is) } else { (is, is_not) };
                 facts.matched.push(matched);
                 facts.failed.push(failed);
-
             }
         }
         _ => {}

@@ -1,5 +1,5 @@
 ## Source
-//! verdict: kotlinc 2.5.0 reject h=811b3eb0d5b2d5ea ARGUMENT_TYPE_MISMATCH@13:13
+//! verdict: kotlinc 2.5.0 reject h=86bd689e8b2d13b6 ARGUMENT_TYPE_MISMATCH@13:13 ARGUMENT_TYPE_MISMATCH@22:13 ARGUMENT_TYPE_MISMATCH@29:13 ARGUMENT_TYPE_MISMATCH@36:13 ARGUMENT_TYPE_MISMATCH@43:13
 interface Sink<T> {
     fun get(): T
     fun put(value: T)
@@ -16,6 +16,39 @@ fun wrongArgument() {
     }
 }
 
+fun operatorReceiver() {
+    build {
+        put("text")
+        get() + "!"
+        put(1) //~ K11003
+    }
+}
+fun indexReceiver() {
+    build {
+        put("text")
+        get()[0]
+        put(1) //~ K11003
+    }
+}
+fun iterationReceiver() {
+    build {
+        put("text")
+        for (c in get()) { c.code }
+        put(1) //~ K11003
+    }
+}
+fun containmentReceiver() {
+    build {
+        put("text")
+        't' in get()
+        put(1) //~ K11003
+    }
+}
+
 ## Diagnostics
-  (count: 1)
+  (count: 5)
 K11003    KInapplicableCandidate               None of the candidates for 'put' is applicable to the given arguments. Adjust the argument types, or call a matching overload.  13:9..13:15   "put(1)"
+K11003    KInapplicableCandidate               None of the candidates for 'put' is applicable to the given arguments. Adjust the argument types, or call a matching overload.  22:9..22:15   "put(1)"
+K11003    KInapplicableCandidate               None of the candidates for 'put' is applicable to the given arguments. Adjust the argument types, or call a matching overload.  29:9..29:15   "put(1)"
+K11003    KInapplicableCandidate               None of the candidates for 'put' is applicable to the given arguments. Adjust the argument types, or call a matching overload.  36:9..36:15   "put(1)"
+K11003    KInapplicableCandidate               None of the candidates for 'put' is applicable to the given arguments. Adjust the argument types, or call a matching overload.  43:9..43:15   "put(1)"

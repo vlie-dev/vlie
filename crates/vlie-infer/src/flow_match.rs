@@ -3,13 +3,13 @@
 
 //! Type-dependent branch coverage of Java switches and Kotlin `when`s.
 
-use vlie_hir::{
-    Body, BodyWithSourceMap, DefKind, Expr, ExprId, InferenceResult, MemberId, Narrowing, Pat, PatId,
-    TypeRefSource, WhenCase,
-};
 use crate::SubtypeChecker;
 use crate::context::InferenceContext;
 use vlie_hir::flow::WhenCoverage;
+use vlie_hir::{
+    Body, BodyWithSourceMap, DefKind, Expr, ExprId, InferenceResult, MemberId, Narrowing, Pat,
+    PatId, TypeRefSource, WhenCase,
+};
 use vlie_salsa::{Db, TypeId, WellKnownType};
 use vlie_types::{Nullability, PrimitiveType, Type, TypeKind};
 
@@ -20,24 +20,44 @@ pub(crate) fn kotlin_when_coverage<'db>(
     bwsm: &BodyWithSourceMap<'db>,
     infer: &InferenceResult<'db>,
 ) -> Vec<(ExprId<'db>, WhenCoverage)> {
-    bwsm.body.exprs.iter().filter_map(|(id, _)| {
-        let inputs = WhenInputs {
-            expression_type: &|expr| infer.expr_types.get(expr),
-            pattern_type: &|pat| infer.type_ref_resolution(&TypeRefSource::Pattern { pat }),
-            value_case: &|expr| when_literal_case(db, from, &bwsm.body, infer, expr),
-            ruled_out: infer.ruled_out(id),
-        };
-        coverage_at(db, from, bwsm, id, inputs).map(|coverage| (id, coverage))
-    }).collect()
+    bwsm.body
+        .exprs
+        .iter()
+        .filter_map(|(id, _)| {
+            let inputs = WhenInputs {
+                expression_type: &|expr| infer.expr_types.get(expr),
+                pattern_type: &|pat| infer.type_ref_resolution(&TypeRefSource::Pattern { pat }),
+                value_case: &|expr| when_literal_case(db, from, &bwsm.body, infer, expr),
+                ruled_out: infer.ruled_out(id),
+            };
+            coverage_at(db, from, bwsm, id, inputs).map(|coverage| (id, coverage))
+        })
+        .collect()
 }
 
 /// The same coverage judgement at the join of an in-progress `when`.
-pub(crate) fn in_progress_when_coverage<'db>(ctx: &InferenceContext<'db>, id: ExprId<'db>) -> Option<WhenCoverage> {
+pub(crate) fn in_progress_when_coverage<'db>(
+    ctx: &InferenceContext<'db>,
+    id: ExprId<'db>,
+) -> Option<WhenCoverage> {
     let inputs = WhenInputs {
-        expression_type: &|expr| ctx.table.peek_resolved(&ctx.expr_ty(expr), ctx.db).filter(|ty| !ty.has_solver_state(ctx.db)),
-        pattern_type: &|pat| ctx.in_progress.type_ref_resolutions.get(&TypeRefSource::Pattern { pat }).copied(),
+        expression_type: &|expr| {
+            ctx.table
+                .peek_resolved(&ctx.expr_ty(expr), ctx.db)
+                .filter(|ty| !ty.has_solver_state(ctx.db))
+        },
+        pattern_type: &|pat| {
+            ctx.in_progress
+                .type_ref_resolutions
+                .get(&TypeRefSource::Pattern { pat })
+                .copied()
+        },
         value_case: &|expr| crate::when_case::case_in_progress(ctx, expr),
-        ruled_out: if ctx.ruled_out_locals.contains_key(&id) { &[] } else { ctx.ruled_out.get(&id).map_or(&[], Box::as_ref) },
+        ruled_out: if ctx.ruled_out_locals.contains_key(&id) {
+            &[]
+        } else {
+            ctx.ruled_out.get(&id).map_or(&[], Box::as_ref)
+        },
     };
     coverage_at(ctx.db, ctx.file, &ctx.bwsm, id, inputs)
 }
@@ -49,15 +69,33 @@ struct WhenInputs<'a, 'db> {
     ruled_out: &'a [Narrowing<'db>],
 }
 
-fn coverage_at<'db>(db: &'db dyn Db, from: vlie_salsa::FileId, bwsm: &BodyWithSourceMap<'db>, id: ExprId<'db>, inputs: WhenInputs<'_, 'db>) -> Option<WhenCoverage> {
-    let Expr::Match { scrutinee, arms, .. } = &bwsm.body.exprs[id] else { return None; };
-    if arms.iter().any(|arm| arm.guard.is_none() && has_default_pat(&bwsm.body, arm.pat)) {
+fn coverage_at<'db>(
+    db: &'db dyn Db,
+    from: vlie_salsa::FileId,
+    bwsm: &BodyWithSourceMap<'db>,
+    id: ExprId<'db>,
+    inputs: WhenInputs<'_, 'db>,
+) -> Option<WhenCoverage> {
+    let Expr::Match {
+        scrutinee, arms, ..
+    } = &bwsm.body.exprs[id]
+    else {
+        return None;
+    };
+    if arms
+        .iter()
+        .any(|arm| arm.guard.is_none() && has_default_pat(&bwsm.body, arm.pat))
+    {
         return None;
     }
     // The implicit true of a subjectless when is not a Boolean subject.
     bwsm.source_map.expr_source(*scrutinee)?.as_ref()?;
     let ty = (inputs.expression_type)(*scrutinee)?;
-    let mut patterns: Vec<_> = arms.iter().filter(|arm| arm.guard.is_none()).map(|arm| arm.pat).collect();
+    let mut patterns: Vec<_> = arms
+        .iter()
+        .filter(|arm| arm.guard.is_none())
+        .map(|arm| arm.pat)
+        .collect();
     let mut conditions = Vec::new();
     let mut unresolved = false;
     while let Some(pat) = patterns.pop() {
@@ -65,10 +103,15 @@ fn coverage_at<'db>(db: &'db dyn Db, from: vlie_salsa::FileId, bwsm: &BodyWithSo
             Pat::Or(parts) => patterns.extend(parts.iter().copied()),
             Pat::Literal(expr) => match (inputs.value_case)(*expr) {
                 Some(case) => conditions.push(WhenCondition::Value(case)),
-                None => unresolved |= (inputs.expression_type)(*expr).is_none_or(|ty| ty.has_error(db)),
+                None => {
+                    unresolved |= (inputs.expression_type)(*expr).is_none_or(|ty| ty.has_error(db))
+                }
             },
             Pat::TypeTest { negated, .. } => match (inputs.pattern_type)(pat) {
-                Some(ty) if !ty.has_error(db) => conditions.push(WhenCondition::Type { ty, negated: *negated }),
+                Some(ty) if !ty.has_error(db) => conditions.push(WhenCondition::Type {
+                    ty,
+                    negated: *negated,
+                }),
                 _ => unresolved = true,
             },
             _ => {}
@@ -83,10 +126,12 @@ fn coverage_at<'db>(db: &'db dyn Db, from: vlie_salsa::FileId, bwsm: &BodyWithSo
     }
     let mut checker = SubtypeChecker::new(db, vlie_def::ClassViewKey::of_file(db, from));
     let subject = subject_components(db, checker.view(), ty);
-    Some(match when_coverage(db, from, &mut checker, subject, &conditions) {
-        WhenCoverage::Missing { .. } if unresolved => WhenCoverage::Unknown,
-        coverage => coverage,
-    })
+    Some(
+        match when_coverage(db, from, &mut checker, subject, &conditions) {
+            WhenCoverage::Missing { .. } if unresolved => WhenCoverage::Unknown,
+            coverage => coverage,
+        },
+    )
 }
 
 /// Expand a compound subject without recursing through cyclic bounds. Each

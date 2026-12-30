@@ -64,9 +64,9 @@ typing cases, scope functions, operator conventions, callable
 references, index reads, Kotlin contract narrowing, suspend functions
 and bytecode suspend lambdas, platform-type coercions,
 delegated-property and loop/destructuring operator conventions) and the
-inference flow graph (`TypeRefinementMap`) shared by Java and
-Kotlin. It is a child of `SPC-0540` and delegates constraint-engine
-mechanics to `SPC-0570` and `SPC-0580`.
+inference flow graph (`TypeRefinementMap`) shared by Java and Kotlin. It
+is a child of `SPC-0540` and delegates constraint-engine mechanics to
+`SPC-0570` and `SPC-0580`.
 
 ## Boundary
 
@@ -282,10 +282,9 @@ return the property's type with receiver arguments substituted.
   directly in the type system (`TypeKind::InferVar` with
   `InferVarFlavour::BuilderReceiver`, `REQ-9311`). The inference context
   stores pending body constraints in `walk::pcla::Pcla`, whose base is
-  an `InferenceSession` keyed by those identities. A lambda
-  literal's `vlie_hir::Expr::Lambda` carries no receiver because the
-  expected function type is known only during inference after HIR
-  lowering.
+  an `InferenceSession` keyed by those identities. A lambda literal's
+  `vlie_hir::Expr::Lambda` carries no receiver because the expected
+  function type is known only during inference after HIR lowering.
 - `generic_param_types` runs `partial_instantiation` for the candidate's
   remaining postponed atoms. It joins open generic argument calls and
   uses the receiver, expected result, attributed arguments, and recorded
@@ -313,11 +312,11 @@ return the property's type with receiver arguments substituted.
   direction: an argument is a lower bound, an invariant type argument an
   equality, and a contravariant one an upper bound. What the extension's
   own type parameters are solved to is a lower bound, unless the call
-  writes them. A lower bound that an integer literal gives
-  (`BoundSource::BuilderLiteral`) contradicts no other integer type, so
-  `put(1)` leaves the builder open to `sendLong()`. A variable that is
-  equal to a type is that type for the rest of the lambda, whose
-  receivers take it (`record_postponed_bindings`), so
+  writes them. Untyped integer arguments contribute an `IntegerLiteral`
+  type, which survives incorporation and supports each fitting integer
+  type. `put(1); sorted()` leaves the builder open to `sendLong()`. A
+  variable that is equal to a type is that type for the rest of the
+  lambda, whose receivers take it (`record_postponed_bindings`), so
   `drain { sendText(); sendInt() }` calls `sendInt` on a `Sink<String>`
   and reports `K06011` there. An extension whose declared receiver
   contradicts the bounds so far doesn't take the builder either
@@ -329,25 +328,31 @@ return the property's type with receiver arguments substituted.
   storage with their expression identities; the arguments enter
   `ctx.postponed_consumed_args` for the no-information check.
 - In an expected-type context, `record_postponed_from_expected` extracts
-  upper bounds from open actual types and lower bounds from open expected
-  types. An expression carrying a `BuilderReceiver` variable may meet a
-  concrete non-top expected type in generic or non-generic call
-  arguments, typed locals, assignments, destructuring components, or
-  delegate constructors, marking those constraint-bearing expressions in
-  `ctx.postponed_consumed_args` and deferring statement assignability
+  upper bounds from open actual types and lower bounds from open
+  expected types. An expression carrying a `BuilderReceiver` variable
+  may meet a concrete non-top expected type in generic or non-generic
+  call arguments, typed locals, assignments, destructuring components,
+  or delegate constructors, marking those constraint-bearing expressions
+  in `ctx.postponed_consumed_args` and deferring statement assignability
   checks into `ctx.postponed_assignability` so reverse expected-type
   mismatches report at the inner statement (`K08001`).
   `record_builder_bounds` records the same way what a plain parameter
   says about an argument that carries a variable. The bounds of both
   directions enter the body constraint storage. `resolve_generic_method`
   imports them through `Problem.recorded` (`REQ-8466`), mapping stable
-  identities to candidate variables and importing the connected component
-  of open variables from other calls. A generic PCLA call contributes
-  its trial's reduced constraints when selected, before completing its
-  variables. Candidates solve in their own systems. Explicit member
-  access semi-fixes a bare builder variable from a consistent copy of its
-  connected component when a proper type resolves it. Completion solves
-  once more without the upper bounds when they contradict the others.
+  identities to candidate variables and importing the connected
+  component of open variables from other calls. A generic PCLA call
+  contributes its trial's reduced direct constraints when selected. The
+  enclosing completion registers every variable owned by committed body
+  calls, including independent components. Proper independent solutions
+  can be used during body attribution; connected variables remain open.
+  Candidates solve in their own systems. Named calls, properties,
+  operators, indexing, containment and iteration semi-fix an exposed
+  builder variable from its connected component when a proper type
+  resolves it. Completion retries without contradictory body upper
+  bounds, retains declared bounds, and replays deferred assignability
+  checks with the completed substitutions. Missing information in a
+  committed call is reported when the containing body is published.
 - Both source and complete class-path builders (`buildList`, `buildMap`,
   `sequence`) run the same K2 builder inference and diagnostics
   (`K10003`–`K10005`); `resolve_generic_method` skips those diagnostics
@@ -358,8 +363,8 @@ return the property's type with receiver arguments substituted.
   target carry an enclosing call's postponed variable
   (`type_contains_outer_postponed`).
 - `InferenceContext::fixup` takes completed invocation substitutions,
-  including the connected body variables decided by the outer candidate.
-  It runs `substitute_solved_infer_vars`
+  including every informed variable of a committed body call decided by
+  the outer candidate. It runs `substitute_solved_infer_vars`
   unconditionally throughout compound types, including definitely
   non-null intersections, so any unsolved `BuilderReceiver` variable
   becomes `TypeKind::Error` and never escapes into `InferenceResult`
@@ -1167,14 +1172,14 @@ pub(crate) enum Narrowing<'db> {
   (`on_true`, `on_false`, `on_not_null`, `on_null`) on the value's
   representative. An immutable local initialized from a Boolean
   condition, safe call, safe cast, contract call, or property getter
-  with a contract records the outcomes of its initializer. Copies of
-  a condition share the value's implications. A typed local initialized
-  by a safe property read retains the receiver fact without aliasing the
+  with a contract records the outcomes of its initializer. Copies of a
+  condition share the value's implications. A typed local initialized by
+  a safe property read retains the receiver fact without aliasing the
   property. `extract_narrowings`, `non_null_facts`, `type_facts`,
   `assume_expr_null`, and subjectful `when` use the same relation. A
   cycle-guarded worklist transfers transitive non-null implications.
-  Writing a place ends facts and implications of its old value unless
-  a surviving copy still holds that value; joins keep implications that
+  Writing a place ends facts and implications of its old value unless a
+  surviving copy still holds that value; joins keep implications that
   hold on both paths.
 - A class declared in a body starts from the facts that hold at its
   declaration (`walk/class_facts.rs`): the members of an object literal
@@ -1211,9 +1216,9 @@ pub(crate) enum Narrowing<'db> {
   representative of their receiver. A write to a copy ends that copy's
   identity; a write to the representative transfers facts of its old
   value to the oldest surviving copy. A join intersects the identity
-  relations of its incoming paths. An unstable alias cannot establish
-  a guard fact about itself or its source. Its read takes the facts of
-  its representative, and capture stability judges whether its typed
+  relations of its incoming paths. An unstable alias cannot establish a
+  guard fact about itself or its source. Its read takes the facts of its
+  representative, and capture stability judges whether its typed
   narrowing remains valid. Class members start with the alias relation
   in force at their declaration.
 - With `ContextSensitiveResolutionUsingExpectedType` enabled, a bare
@@ -1423,18 +1428,18 @@ pub(crate) enum Narrowing<'db> {
   exits with its entry for value facts. A required invocation with no
   normal exit also ends the normal continuation of its call. Completing
   the body of an escaping Kotlin closure restores the entry facts; the
-  capture scan judges stability at
-  later reads of locals that the closure can reassign. A call that takes
-  an escaping callback clears facts for its possible property writes and
-  reads through reassigned locals after the call, even without a
-  calls-in-place contract. A resolved call leaves a captured local's own
-  candidate narrowing for the ordered capture stability check, which
-  decides whether its stored values invalidate that narrowing. An
-  unresolved call also clears the local's facts. Smart casts established
-  by a guard, assertion, or throw contract inside the body stay local to
-  it, even when `callsInPlace` guarantees execution. An in-place write
-  can invalidate a caller's fact. For example, `run { x!! }; x.length`
-  still requires a safe call when `x` was nullable on entry.
+  capture scan judges stability at later reads of locals that the
+  closure can reassign. A call that takes an escaping callback clears
+  facts for its possible property writes and reads through reassigned
+  locals after the call, even without a calls-in-place contract. A
+  resolved call leaves a captured local's own candidate narrowing for
+  the ordered capture stability check, which decides whether its stored
+  values invalidate that narrowing. An unresolved call also clears the
+  local's facts. Smart casts established by a guard, assertion, or throw
+  contract inside the body stay local to it, even when `callsInPlace`
+  guarantees execution. An in-place write can invalidate a caller's
+  fact. For example, `run { x!! }; x.length` still requires a safe call
+  when `x` was nullable on entry.
 - For a call-argument lambda, `vlie_def::map_kotlin_call_args` maps
   named arguments, `vararg` spans, defaulted parameters, and trailing
   lambdas to parameter slots. Inference intersects unconditional

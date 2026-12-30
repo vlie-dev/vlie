@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.5.0 accept h=38aa9aa146b65ba7
+//! verdict: kotlinc 2.5.0 accept h=ee7a60b22baf5fc1
 //! expect: none
 interface Sink<T> {
     fun get(): T
@@ -23,4 +23,14 @@ fun expectedOnly(): String {
         copy.size
     }
     return values.first()
+}
+
+fun receiverForms() {
+    build {
+        put("text")
+        val combined = get() + "!"
+        val first = get()[0]
+        for (c in get()) { c.code }
+        val present = 't' in get()
+    }
 }

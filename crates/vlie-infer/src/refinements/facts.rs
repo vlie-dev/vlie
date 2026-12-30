@@ -168,7 +168,7 @@ fn collect_local_not_null_implications<'db>(
             }
             let (next, narrowing) = fact;
             if (matches!(narrowing, Narrowing::NotNull)
-                    || matches!(narrowing, Narrowing::IsType(ty) if excludes_null(ctx.db, ctx.view, *ty)))
+                || matches!(narrowing, Narrowing::IsType(ty) if excludes_null(ctx.db, ctx.view, *ty)))
                 && !visited.contains(next)
             {
                 worklist.push(next.clone());

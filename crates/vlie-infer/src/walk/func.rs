@@ -2927,7 +2927,8 @@ pub(super) fn finish_lambda_body<'db>(
         return raw_body_ty;
     };
     let raw_body_diverges = super::flow::is_never(ctx, &raw_body_ty);
-    let mut normal_exit = (!raw_body_diverges && !ctx.refinements.is_unreachable()).then(|| ctx.refinements.snapshot_top());
+    let mut normal_exit = (!raw_body_diverges && !ctx.refinements.is_unreachable())
+        .then(|| ctx.refinements.snapshot_top());
     for (_, exit) in &frame.return_exits {
         normal_exit = Some(match normal_exit {
             Some(prev) => ctx.refinements.join_nodes(prev, *exit),
@@ -2943,7 +2944,10 @@ pub(super) fn finish_lambda_body<'db>(
     if !super::flow::is_java(ctx) && !ctx.in_place_closures.contains(&lambda) {
         ctx.refinements.restore_saved();
     } else if normal_exit.is_none()
-        && matches!(frame.invocation, Some(vlie_def::InvocationKind::ExactlyOnce | vlie_def::InvocationKind::AtLeastOnce))
+        && matches!(
+            frame.invocation,
+            Some(vlie_def::InvocationKind::ExactlyOnce | vlie_def::InvocationKind::AtLeastOnce)
+        )
     {
         ctx.refinements.pop_saved();
         ctx.refinements.mark_unreachable();
@@ -3436,7 +3440,7 @@ fn bind_lambda_implicit_scope<'db>(
             .and_then(|&scope| ctx.bwsm.scopes.lambda_scopes(scope).next())
     {
         let receiver = crate::context::LambdaReceiver { lambda, ty: recv };
-        ctx.lambda_receiver_scopes.insert(scope, receiver);
+        super::pcla::bind_receiver(ctx, scope, receiver);
     }
     implicit_param
 }

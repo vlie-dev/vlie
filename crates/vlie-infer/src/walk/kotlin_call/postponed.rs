@@ -708,7 +708,6 @@ pub(in crate::walk) fn complete_kotlin_call<'db>(
     };
     if let Some(receiver) = receiver {
         settle_receiver(ctx, expr_id, receiver, method_name, args);
-        crate::walk::pcla::semi_fix_receiver(ctx, receiver);
     }
     let atoms = PostponedAtoms::of(ctx, args);
     let nested: Vec<_> = args
@@ -848,23 +847,18 @@ fn proper_completion_target<'db>(ctx: &InferenceContext<'db>, target: &Expected<
 /// more information.
 fn suspend_kotlin_call<'db>(ctx: &mut InferenceContext<'db>, call: ExprId<'db>) -> bool {
     let before = ctx.in_progress.diagnostics.len();
-    let pcla = ctx.pcla.clone();
-    let receiver_scopes = ctx.lambda_receiver_scopes.clone();
-    let assignability = ctx.postponed_assignability.clone();
-    let consumed = ctx.postponed_consumed_args.clone();
+    ctx.pcla.begin_trial();
     post_call_args(ctx, call);
     ctx.in_progress.diagnostics.truncate(before);
-    if ctx.nested_calls.contains_key(&call) {
+    let suspended = ctx.nested_calls.contains_key(&call);
+    crate::walk::pcla::finish_trial(ctx, suspended);
+    if suspended {
         ctx.kotlin_suspended
             .insert(call, ctx.refinements.snapshot_top());
         true
     } else {
         // This was an attempted suspension; recovery attributes the call
         // again and must own the diagnostics of that final attribution.
-        ctx.pcla = pcla;
-        ctx.lambda_receiver_scopes = receiver_scopes;
-        ctx.postponed_assignability = assignability;
-        ctx.postponed_consumed_args = consumed;
         ctx.kotlin_nested_no_information.remove(&call);
         false
     }

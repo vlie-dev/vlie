@@ -469,9 +469,9 @@ decrement MUST have the local's stable post-write read type, or its
 declared type when the post-write narrowing is unstable.
 
 Inference MUST represent stable local copies by a shared value identity,
-end that identity on a write, and retain only identities that hold on every
-incoming path at a join. It MUST judge alias identity separately from
-whether the types written by closures preserve a smart cast.
+end that identity on a write, and retain only identities that hold on
+every incoming path at a join. It MUST judge alias identity separately
+from whether the types written by closures preserve a smart cast.
 
 ## REQ-2259
 
@@ -2442,7 +2442,9 @@ the code after the guard.
   tests/diagnostics/kotlin/10-type-inference/PclaBodyConstructsAreClean.kt,
   tests/diagnostics/kotlin/10-type-inference/PclaReceiverSemiFixationIsClean.kt,
   tests/diagnostics/kotlin/10-type-inference/PclaRejectedCandidateIsIsolated.kt,
-  tests/diagnostics/kotlin/10-type-inference/PclaRelatedBuilderVariablesAreClean.kt]
+  tests/diagnostics/kotlin/10-type-inference/PclaRelatedBuilderVariablesAreClean.kt,
+  tests/diagnostics/kotlin/10-type-inference/PclaCommittedCallsAreClean.kt,
+  tests/diagnostics/kotlin/10-type-inference/PclaNullableOpenArgumentsAreClean.kt]
 
 Builder-inference diagnostics MUST NOT flag an ordinary valid builder
 call.

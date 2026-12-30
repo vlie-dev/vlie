@@ -31,11 +31,7 @@ pub(super) struct LoopState<'db> {
 
 impl<'db> TypeRefinementMap<'db> {
     /// Save a Kotlin loop's cleared entry for recovery and collect its exits.
-    pub(crate) fn begin_loop(
-        &mut self,
-        id: ExprId<'db>,
-        lambda_depth: usize,
-    ) {
+    pub(crate) fn begin_loop(&mut self, id: ExprId<'db>, lambda_depth: usize) {
         let entry = self.snapshot_top();
         self.loop_frames.push(LoopState {
             id,
@@ -55,7 +51,11 @@ impl<'db> TypeRefinementMap<'db> {
     /// shares with the jump. A labeled jump selects the matching HIR label.
     pub(crate) fn loop_target(&self, jump: ExprId<'db>) -> Option<(usize, usize)> {
         let owner = self.jump_owner(jump)?;
-        self.loop_frames.iter().enumerate().rev().find(|(_, frame)| frame.id == owner)
+        self.loop_frames
+            .iter()
+            .enumerate()
+            .rev()
+            .find(|(_, frame)| frame.id == owner)
             .map(|(index, frame)| (index, frame.lambda_depth))
     }
 
@@ -121,7 +121,9 @@ impl<'db> TypeRefinementMap<'db> {
             return;
         };
         debug_assert_eq!(frame.id, id);
-        let mut joined = self.graph.derive(frame.entry, |facts| facts.unreachable = true);
+        let mut joined = self
+            .graph
+            .derive(frame.entry, |facts| facts.unreachable = true);
         for exit in frame.breaks {
             if exit
                 .crossed

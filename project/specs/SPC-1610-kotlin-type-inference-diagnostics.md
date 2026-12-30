@@ -128,14 +128,17 @@ these builder shapes.
   direction and expression identity (`SPC-0560`). Selected generic PCLA
   calls also contribute their reduced candidate constraints. A nullable
   Kotlin variable occurrence `α?` takes the non-null part of the actual
-  type as its bound for `α` (`SPC-0570`, REQ-2412). Reverse expected-type contexts (typed locals,
-  assignments, destructuring components, and the parameters of typed
-  calls) record directional bounds via `record_postponed_from_expected`
-  (`BoundKind::Upper` in covariant positions, `BoundKind::Lower` in
-  contravariant positions, and `BoundKind::Equal` in invariant
-  positions) and defer statement assignability checks into
-  `InferenceContext::postponed_assignability` so reverse expected-type
-  mismatches report at the inner statement (`K08001`).
+  type as its bound for `α` (`SPC-0570`, REQ-2412). Reverse
+  expected-type contexts (typed locals, assignments, destructuring
+  components, and the parameters of typed calls) record directional
+  bounds via `record_postponed_from_expected` (`BoundKind::Upper` in
+  covariant positions, `BoundKind::Lower` in contravariant positions,
+  and `BoundKind::Equal` in invariant positions) and defer statement
+  assignability checks into `InferenceContext::postponed_assignability`
+  so reverse expected-type mismatches report at the inner statement
+  (`K08001`, `K12001`). Completion checks all settled body variables,
+  including variables of nested generic calls. Committed calls defer
+  `K10003` until their final substitutions are known.
   `resolve_generic_method` passes the bounds of both directions into
   `walk::solve::solve_kotlin_call` and enforces
   `@kotlin.internal.OnlyInputTypes` via `K10004`.
