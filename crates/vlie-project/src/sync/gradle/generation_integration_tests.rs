@@ -207,3 +207,82 @@ fn the_native_codegen_retry_reports_a_generator_warning_once() {
         gen_state.outcome
     );
 }
+
+/// An Android library's unit-test compile task depends on a packaging task
+/// that bundles the main compilation. `vlieGenerate` must not treat that
+/// packaging task as a source generator: doing so compiles broken main
+/// sources during generation and marks the synced model incomplete.
+#[test]
+fn android_unit_test_packaging_prerequisite_does_not_compile_broken_main_sources() {
+    if lacks("gradle on PATH", which::which("gradle").is_ok()) {
+        return;
+    }
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().canonicalize().unwrap();
+    std::fs::create_dir_all(root.join("sdk/platforms/android-36")).unwrap();
+    std::fs::write(root.join("sdk/platforms/android-36/android.jar"), "").unwrap();
+    std::fs::create_dir_all(root.join("src/main/java/example")).unwrap();
+    std::fs::write(
+        root.join("src/main/java/example/App.java"),
+        "package example;\npublic class App { int broken = \"wrong\"; }\n",
+    )
+    .unwrap();
+    std::fs::write(
+        root.join("settings.gradle"),
+        "rootProject.name = 'android-acceptance'\n",
+    )
+    .unwrap();
+    std::fs::write(
+        root.join("build.gradle"),
+        r#"
+        def javaMain = new Expando(name: 'main', java: new Expando(srcDirs: [file('src/main/java')]))
+        extensions.add('android', new Expando(
+            sourceSets: [javaMain],
+            compileSdk: 36,
+            sdkDirectory: file('sdk'),
+            bootClasspath: [],
+        ))
+        def genR = tasks.register('generateDebugRFile') {
+            def out = file('build/generated/r/R.txt')
+            outputs.file(out)
+            doLast {
+                out.parentFile.mkdirs()
+                out.text = 'ok'
+            }
+        }
+        def compileMain = tasks.register('compileDebugJavaWithJavac', JavaCompile) {
+            dependsOn genR
+            source = fileTree('src/main/java')
+            classpath = files()
+            destinationDirectory = layout.buildDirectory.dir('intermediates/javac/debug/classes')
+        }
+        def bundleMain = tasks.register('bundleLibCompileToJarDebug') {
+            dependsOn compileMain
+            def out = layout.buildDirectory.file('intermediates/compile_library_classes_jar/debug/classes.jar')
+            outputs.file(out)
+            doLast {
+                out.get().asFile.parentFile.mkdirs()
+                out.get().asFile.text = ''
+            }
+        }
+        tasks.register('compileDebugUnitTestJavaWithJavac', JavaCompile) {
+            dependsOn bundleMain
+            source = files()
+            classpath = files(bundleMain)
+            destinationDirectory = layout.buildDirectory.dir('intermediates/javac/debugUnitTest/classes')
+        }
+        "#,
+    )
+    .unwrap();
+    let (config, warnings) = sync_with_warnings(&root);
+    assert!(
+        root.join("build/generated/r/R.txt").is_file(),
+        "real Android generator task must still run during vlieGenerate"
+    );
+    assert!(
+        config.is_complete(),
+        "sync must remain complete when main sources have compile errors: {:?} (warnings: {warnings:?})",
+        config.failed_builds
+    );
+    assert!(warnings.is_empty(), "{warnings:?}");
+}
