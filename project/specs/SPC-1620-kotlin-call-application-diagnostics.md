@@ -410,6 +410,7 @@ coverage (`REQ-9433`).
 | `K11002` | `extension-over-member-of-another-arity`                      | near-miss  | Extension Over Member Of Another Arity.                                                                              |
 | `K11002` | `factory-function-beside-interface-arity`                     | fires      | Factory Function Beside Interface Arity.                                                                             |
 | `K11002` | `function-value-invoke-over-unfit-extension`                  | fires      | a call that the `invoke` of a function value refuses, beside an extension `invoke` on another type                   |
+| `K11002` | `generic-companion-call-overloaded-reference`                 | near-miss  | A generic companion invoke accepts mapped callback arguments with explicit type arguments.                           |
 | `K11002` | `generic-constructor-infers-arguments`                        | near-miss  | Generic Constructor Infers Arguments.                                                                                |
 | `K11002` | `generic-library-call-with-one-arity-match`                   | binary     | Generic Library Call With One Arity Match.                                                                           |
 | `K11002` | `hidden-receiver-property-getter-near-miss`                   | fires      | Hidden Receiver Property Getter Near Miss.                                                                           |

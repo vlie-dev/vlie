@@ -1,0 +1,68 @@
+## Source
+class Codec<A, B>(val kind: Class<B>, val read: (A) -> B, val write: (B) -> A) {
+    @JvmName("decode")
+    operator fun invoke(input: A): B = read(input)
+
+    @JvmName("encode")
+    operator fun invoke(output: B): A = write(output)
+
+    companion object {
+        inline operator fun <A, reified B> invoke(
+            noinline read: (A) -> B,
+            noinline write: (B) -> A
+        ): Codec<A, B> = Codec(B::class.java, read, write)
+    }
+}
+
+fun <T> sequenceCodec(element: Codec<String, T>): Codec<String, List<T>> =
+    Codec<String, List<T>>(
+        read = { text -> text.split(';').map(element::invoke) },
+        write = { items -> items.joinToString(transform = element::invoke) }
+    )
+
+fun <T> references(items: List<T>, element: Codec<String, T>): String {
+    val encode: (T) -> CharSequence = element::invoke
+    return items.joinToString(transform = element::invoke) + items.joinToString(transform = encode)
+}
+
+## Inference: Codec.<init>
+  (no expressions)
+
+## Inference: Codec.invoke
+  148..153    "input"               Path                T0
+  142..154    " read(input)"        Call                T1
+
+## Inference: Codec.invoke
+  225..231    "output"              Path                T1
+  218..232    " write(output)"      Call                T0
+
+## Inference: sequenceCodec
+  577..582    " text"               Path                String
+  589..592    "';'"                 Literal             Char
+  577..593    " text.split(';')"    Call                List<String>
+  598..605    "element"             Path                Codec<String, T0>
+  598..613    "element::invoke"     MethodRef           (String) -> T0
+  577..614    " text.split(';').map(element::invoke)"  Call                List<T0>
+  577..614    " text.split(';').map(element::invoke)"  Block               List<T0>
+  567..616    " { text -> text.split(';').map(element::invoke) }"  Lambda              (String) -> List<T0>
+  644..650    " items"              Path                List<T0>
+  675..683    " element"            Path                Codec<String, T0>
+  675..691    " element::invoke"    MethodRef           (T0) -> String
+  644..692    " items.joinToString(transform = element::invoke)"  Call                String
+  644..692    " items.joinToString(transform = element::invoke)"  Block               String
+  633..694    " { items -> items.joinToString(transform = element::invoke) }"  Lambda              (List<T0>) -> String
+  524..700    ""                    Call                Codec<String, List<T0>>
+
+## Inference: references
+  811..819    " element"            Path                Codec<String, T0>
+  811..827    " element::invoke"    MethodRef           (T0) -> String
+  838..844    " items"              Path                List<T0>
+  869..877    " element"            Path                Codec<String, T0>
+  869..885    " element::invoke"    MethodRef           (T0) -> String
+  838..886    " items.joinToString(transform = element::invoke)"  Call                String
+  888..894    " items"              Path                List<T0>
+  919..926    " encode"             Path                (T0) -> CharSequence
+  888..927    " items.joinToString(transform = encode)"  Call                String
+  838..927    " items.joinToString(transform = element::invoke) + items.joinToString(transform = encode)"  BinaryOp            String
+  827..927    ""                    Return              Nothing
+  771..929    " {"                  Block               Nothing
