@@ -78,7 +78,7 @@ fn missing_when_branches<'db>(
         if (!used && !finite) || (used && arms.is_empty()) {
             continue;
         }
-        if let Some(&keyword) = bwsm.source_map.statement_keyword(&when) {
+        if let Some(&keyword) = bwsm.source_map.statement_keyword_in_body(&when) {
             out.push(Diagnostic::new(DiagnosticKind::KNoElseInWhen, keyword));
         }
     }

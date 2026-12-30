@@ -200,7 +200,7 @@ fn type_var_qualifier_bound<'db>(
         return None;
     }
     let sites = ctx.sites();
-    let member = &sites.java().dotted_names(&expr_id)?.get(1)?.0;
+    let member = &sites.java().dotted_names_in_body(&expr_id)?.get(1)?.0;
     let Some(crate::context::BodyTypeName::TypeVariable { owner, index }) =
         body_scope_type_name(ctx, name, ctx.expr_position(expr_id))
     else {
@@ -6206,7 +6206,7 @@ fn classify_qualifier<'db>(
     // Segment 0 is the base name; each enclosing field access adds its
     // member name. The outermost member is the accessed value, not a qualifier.
     let sites = std::sync::Arc::clone(ctx.sites());
-    let Some(segments) = sites.java().dotted_names(&base_expr) else {
+    let Some(segments) = sites.java().dotted_names_in_body(&base_expr) else {
         return QualifierOutcome::NotQualifier;
     };
     // Walk the qualifier (all but the final member segment).
@@ -6845,7 +6845,7 @@ fn kotlin_classify_qualifier<'db>(
     // The base must be the receiver of a dot access to be a qualifier.
     let Some(segments) = ctx
         .kotlin_sites()
-        .dotted_names(&base_expr)
+        .dotted_names_in_body(&base_expr)
         .map(<[_]>::to_vec)
     else {
         return KtQualifier::NotQualifier;

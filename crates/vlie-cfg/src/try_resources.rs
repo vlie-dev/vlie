@@ -76,7 +76,7 @@ pub(crate) fn collect_explicit_close_of_try_resources<'db>(
         {
             continue;
         }
-        let Some(&dot) = bwsm.source_map.method_selection_site(&call_id) else {
+        let Some(&dot) = bwsm.source_map.method_selection_site_in_body(&call_id) else {
             continue;
         };
         let is_resource = match &bwsm.body.exprs[*receiver] {
@@ -141,7 +141,7 @@ pub(crate) fn collect_explicit_close_of_try_resources<'db>(
         }
         let range = bwsm
             .source_map
-            .member_name(&call_id)
+            .member_name_in_body(&call_id)
             .filter(|name| name.end() >= dot.start())
             .map_or(dot, |name| rowan::TextRange::new(dot.start(), name.end()));
         sites.push(range);
@@ -263,9 +263,13 @@ pub(crate) fn collect_unreferenced_resources<'db>(
         }
     }
     resources.retain(|b| !referenced.contains(b));
-    resources.sort_by_key(|b| bwsm.source_map.binding_name_range(*b).map(|r| r.start()));
+    resources.sort_by_key(|b| {
+        bwsm.source_map
+            .binding_name_range_in_body(*b)
+            .map(|r| r.start())
+    });
     for binding in resources {
-        if let Some(at) = bwsm.source_map.binding_name_range(binding) {
+        if let Some(at) = bwsm.source_map.binding_name_range_in_body(binding) {
             out.push(Diagnostic::with_args(
                 kind,
                 at,
@@ -324,7 +328,7 @@ pub(crate) fn collect_resource_variables<'db>(
         let mut diagnostic = Diagnostic::with_args(kind, range, [name]);
         // javac reports a field access at its `.`.
         let sites = vlie_hir::body_sites(db, func);
-        if let Some(selection) = sites.java().member_selection(&expr) {
+        if let Some(selection) = sites.java().member_selection_in_body(&expr) {
             diagnostic = diagnostic.with_reported_at(selection.start());
         }
         out.push(diagnostic);

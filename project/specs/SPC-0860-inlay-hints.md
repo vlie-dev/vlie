@@ -54,16 +54,16 @@ API:
 
 To stay within the `REQ-9882` 50 ms p95 latency budget and avoid
 re-inferring untouched functions on viewport scrolls, `inlay_hints`
-iterates `file_bodies(db, file)` and checks `touches(&body, range)`
-before calling the Salsa-tracked helper
-`body_hints(db, func) -> Arc<[InlayHint]>`. Each body computes every
-kind once per revision. `body_syntax` projects the declaring green
+iterates `file_bodies(db, file)` and checks
+`touches(&body, range, body_base)` before calling the Salsa-tracked
+helper `body_hints(db, func) -> Arc<[InlayHint]>`. Each body computes
+every kind once per revision. `body_syntax` projects the declaring green
 subtree into its own coordinate system, and the hint memo stores offsets
-relative to that body. An unchanged declaration shifted by an earlier
-edit can reuse its hint memo. `inlay_hints` adds the current body base,
-then filters by `kinds` and `range.contains_inclusive(hint.offset)`,
-sorts by `offset`, and deduplicates. Chained-call type hints are out of
-scope.
+relative to that body. An unchanged declaration shifted by whitespace,
+comment, or length-changing code edits in an earlier body can reuse its
+hint memo. `inlay_hints` adds the current body base, then filters by
+`kinds` and `range.contains_inclusive(hint.offset)`, sorts by `offset`,
+and deduplicates. Chained-call type hints are out of scope.
 
 ## Behaviour
 

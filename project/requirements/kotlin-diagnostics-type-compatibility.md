@@ -29,6 +29,7 @@ revised: 2026-12-29
   tests/diagnostics/kotlin/08-type-compatibility/TypeMismatch_compatible-vararg-array.kt,
   tests/diagnostics/kotlin/08-type-compatibility/TypeMismatch_error-subterms.kt,
   tests/diagnostics/kotlin/08-type-compatibility/TypeMismatch_incompatible-initializer.kt,
+  tests/diagnostics/kotlin/08-type-compatibility/TypeMismatch_incompatible-initializer_shifted-body.kt,
   tests/diagnostics/kotlin/08-type-compatibility/TypeMismatch_lambda-literal-integer-result.kt,
   tests/diagnostics/kotlin/08-type-compatibility/TypeMismatch_nested-class-member.kt,
   tests/diagnostics/kotlin/08-type-compatibility/TypeMismatch_nested-member-compatible.kt,

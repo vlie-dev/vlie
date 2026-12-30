@@ -34,6 +34,7 @@ pub fn diagnostic_at(mut diagnostic: Diagnostic, body_base: TextSize) -> Diagnos
         context.suppression_at = context
             .suppression_at
             .map(|at| to_file_offset(at, body_base));
+        context.checked_at = context.checked_at.map(|at| to_file_offset(at, body_base));
         if let Some(replacement) = context.replacement.as_mut() {
             replacement.range = to_file_range(replacement.range, body_base);
         }
@@ -171,7 +172,7 @@ pub struct BodySourceMap<'db> {
     pub(crate) binding_map: FxHashMap<CstPtr, BindingId<'db>>,
     pub(crate) binding_map_back: la_arena::ArenaMap<BindingId<'db>, Option<CstPtr>>,
     /// The identifier naming each binding written in source, which
-    /// [`Self::binding_name_range`] reads. A binding's pointer in
+    /// [`Self::binding_name_range_in_body`] reads. A binding's pointer in
     /// `binding_map_back` designates whatever node declares it, a declarator,
     /// a parameter, a pattern or the name itself, so it doesn't locate the
     /// name.
@@ -366,6 +367,9 @@ impl<'db> BodySourceMap<'db> {
                 if let Some(at) = context.suppression_at.as_mut() {
                     *at -= base;
                 }
+                if let Some(at) = context.checked_at.as_mut() {
+                    *at -= base;
+                }
                 if let Some(replacement) = context.replacement.as_mut() {
                     replacement.range -= base;
                 }
@@ -375,7 +379,8 @@ impl<'db> BodySourceMap<'db> {
 
     /// The start of a declared name for ordering bindings within a body.
     pub fn binding_name_start_in_body(&self, binding: BindingId<'db>) -> Option<TextSize> {
-        self.binding_name_range(binding).map(|range| range.start())
+        self.binding_name_range_in_body(binding)
+            .map(|range| range.start())
     }
 
     /// The range of a binding name in the current file.
@@ -384,7 +389,7 @@ impl<'db> BodySourceMap<'db> {
         binding: BindingId<'db>,
         body_base: TextSize,
     ) -> Option<TextRange> {
-        self.binding_name_range(binding)
+        self.binding_name_range_in_body(binding)
             .map(|range| to_file_range(range, body_base))
     }
 
@@ -435,7 +440,7 @@ impl<'db> BodySourceMap<'db> {
         expr: ExprId<'db>,
         body_base: TextSize,
     ) -> TextRange {
-        let range = self.expr_diagnostic_range(body, expr);
+        let range = self.expr_diagnostic_range_in_body(body, expr);
         if range == TextRange::default() {
             range
         } else {
@@ -465,7 +470,7 @@ impl<'db> BodySourceMap<'db> {
     }
 
     /// The catch keyword of the clause that declares the binding.
-    pub fn catch_keyword(&self, id: &BindingId<'db>) -> Option<&TextRange> {
+    pub fn catch_keyword_in_body(&self, id: &BindingId<'db>) -> Option<&TextRange> {
         self.catch_keywords.get(id)
     }
 
@@ -477,7 +482,7 @@ impl<'db> BodySourceMap<'db> {
     }
 
     /// The keyword that opens the statement.
-    pub fn statement_keyword(&self, id: &ExprId<'db>) -> Option<&TextRange> {
+    pub fn statement_keyword_in_body(&self, id: &ExprId<'db>) -> Option<&TextRange> {
         self.statement_keywords.get(id)
     }
 
@@ -489,12 +494,12 @@ impl<'db> BodySourceMap<'db> {
     }
 
     /// The first label of a binding-pattern switch group, and whether it falls through.
-    pub fn binding_pattern_head(&self, id: &ExprId<'db>) -> Option<&(TextRange, bool)> {
+    pub fn binding_pattern_head_in_body(&self, id: &ExprId<'db>) -> Option<&(TextRange, bool)> {
         self.binding_pattern_heads.get(id)
     }
 
     /// The range of the selected member name.
-    pub fn member_name(&self, id: &ExprId<'db>) -> Option<&TextRange> {
+    pub fn member_name_in_body(&self, id: &ExprId<'db>) -> Option<&TextRange> {
         self.member_names.get(id)
     }
 
@@ -506,7 +511,7 @@ impl<'db> BodySourceMap<'db> {
     }
 
     /// The diagnostic site of the invocation.
-    pub fn invocation_site(&self, id: &ExprId<'db>) -> Option<&TextRange> {
+    pub fn invocation_site_in_body(&self, id: &ExprId<'db>) -> Option<&TextRange> {
         self.invocation_sites.get(id)
     }
 
@@ -518,7 +523,7 @@ impl<'db> BodySourceMap<'db> {
     }
 
     /// The diagnostic site of the value selection.
-    pub fn selection_site(&self, id: &ExprId<'db>) -> Option<&TextRange> {
+    pub fn selection_site_in_body(&self, id: &ExprId<'db>) -> Option<&TextRange> {
         self.selection_sites.get(id)
     }
 
@@ -530,7 +535,7 @@ impl<'db> BodySourceMap<'db> {
     }
 
     /// The dot of the selected call.
-    pub fn method_selection_site(&self, id: &ExprId<'db>) -> Option<&TextRange> {
+    pub fn method_selection_site_in_body(&self, id: &ExprId<'db>) -> Option<&TextRange> {
         self.method_selection_sites.get(id)
     }
 
@@ -546,7 +551,7 @@ impl<'db> BodySourceMap<'db> {
     }
 
     /// The range of the outermost parentheses around the expression.
-    pub fn parenthesized_range(&self, id: &ExprId<'db>) -> Option<&TextRange> {
+    pub fn parenthesized_range_in_body(&self, id: &ExprId<'db>) -> Option<&TextRange> {
         self.parenthesized.get(id)
     }
 
@@ -562,7 +567,7 @@ impl<'db> BodySourceMap<'db> {
     }
 
     /// The opening brace of a block written with braces.
-    pub fn block_brace(&self, id: &ExprId<'db>) -> Option<&TextSize> {
+    pub fn block_brace_in_body(&self, id: &ExprId<'db>) -> Option<&TextSize> {
         self.block_braces.get(id)
     }
 
@@ -587,7 +592,7 @@ impl<'db> BodySourceMap<'db> {
     }
 
     /// The sites and names of conflicting Java pattern variables.
-    pub fn conflicting_pattern_variables(&self) -> &[(TextRange, SmolStr)] {
+    pub fn conflicting_pattern_variables_in_body(&self) -> &[(TextRange, SmolStr)] {
         &self.conflicting_pattern_variables
     }
 
@@ -811,7 +816,7 @@ impl<'db> BodySourceMap<'db> {
 
     /// The range within the body of the identifier that names `binding`,
     /// or `None` for a synthetic binding, which no identifier names.
-    pub fn binding_name_range(&self, binding: BindingId<'db>) -> Option<TextRange> {
+    pub fn binding_name_range_in_body(&self, binding: BindingId<'db>) -> Option<TextRange> {
         self.binding_names.get(binding).copied()
     }
 
@@ -824,15 +829,17 @@ impl<'db> BodySourceMap<'db> {
     }
 
     /// Expressions written in parentheses and their outermost ranges.
-    pub fn parenthesized_expressions(&self) -> impl Iterator<Item = (&ExprId<'db>, &TextRange)> {
+    pub fn parenthesized_expressions_in_body(
+        &self,
+    ) -> impl Iterator<Item = (&ExprId<'db>, &TextRange)> {
         self.parenthesized.iter()
     }
 
     /// Within the body, the range `expr` was lowered from, or an empty range for a synthetic
     /// expression, which has no syntax of its own. Callers read that
     /// emptiness as the sign of a synthetic expression, so a diagnostic about
-    /// one reads [`Self::expr_diagnostic_range`] instead.
-    pub fn expr_range(&self, expr: ExprId<'db>) -> TextRange {
+    /// one reads [`Self::expr_diagnostic_range_in_body`] instead.
+    pub fn expr_range_in_body(&self, expr: ExprId<'db>) -> TextRange {
         self.expr_map_back
             .get(expr)
             .and_then(|ptr| ptr.as_ref())
@@ -842,7 +849,7 @@ impl<'db> BodySourceMap<'db> {
 
     /// Within the body, the range of the node `pat` was lowered from, or an empty range for a
     /// synthetic pattern.
-    pub fn pat_range(&self, pat: PatId<'db>) -> TextRange {
+    pub fn pat_range_in_body(&self, pat: PatId<'db>) -> TextRange {
         self.pat_map_back
             .get(pat)
             .and_then(|ptr| ptr.as_ref())
@@ -852,7 +859,7 @@ impl<'db> BodySourceMap<'db> {
 
     /// Within the body, the range of the node that declares `binding`, or an empty range for
     /// a synthetic binding.
-    pub fn binding_range(&self, binding: BindingId<'db>) -> TextRange {
+    pub fn binding_range_in_body(&self, binding: BindingId<'db>) -> TextRange {
         self.binding_map_back
             .get(binding)
             .and_then(|ptr| ptr.as_ref())
@@ -868,13 +875,13 @@ impl<'db> BodySourceMap<'db> {
     /// every diagnostic must point at source text, so this walks toward the
     /// nearest expression that has some: a recorded report site, a call's or
     /// a field access's receiver, what a `for` operation applies to, or the declaration a local reference names.
-    pub fn expr_diagnostic_range(
+    pub fn expr_diagnostic_range_in_body(
         &self,
         body: &crate::Body<'db>,
         mut expr: ExprId<'db>,
     ) -> TextRange {
         for _ in 0..=body.exprs.len() {
-            let range = self.expr_range(expr);
+            let range = self.expr_range_in_body(expr);
             if !range.is_empty() {
                 return range;
             }
@@ -890,7 +897,7 @@ impl<'db> BodySourceMap<'db> {
                 } => expr = *r,
                 crate::Expr::FieldAccess { receiver, .. } => expr = *receiver,
                 crate::Expr::ForEach { source, .. } => expr = *source,
-                crate::Expr::LocalRef(binding) => return self.binding_range(*binding),
+                crate::Expr::LocalRef(binding) => return self.binding_range_in_body(*binding),
                 _ => return range,
             }
         }

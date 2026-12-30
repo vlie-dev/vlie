@@ -501,7 +501,7 @@ fn collect_completion_diagnostics<'db>(
         let ranges = walks
             .all()
             .flat_map(|w| w.fall_throughs.iter())
-            .filter_map(|group| bwsm.source_map.statement_keyword(group).copied())
+            .filter_map(|group| bwsm.source_map.statement_keyword_in_body(group).copied())
             .collect();
         out.extend(
             ordered(ranges)
@@ -516,7 +516,8 @@ fn collect_completion_diagnostics<'db>(
             continue;
         };
         for (i, arm) in arms.iter().enumerate() {
-            let Some(&(head, after_empty_case)) = bwsm.source_map.binding_pattern_head(&arm.body)
+            let Some(&(head, after_empty_case)) =
+                bwsm.source_map.binding_pattern_head_in_body(&arm.body)
             else {
                 continue;
             };

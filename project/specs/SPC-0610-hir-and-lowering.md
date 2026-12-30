@@ -475,10 +475,10 @@ source sites before normalizing them against the anchor; file-facing
 readers add the current base and lookups subtract it. The body and site
 results can backdate when earlier text shifts their declaration without
 changing its syntax. Inference diagnostics use the same body-relative
-coordinates, including reported positions, suppression positions, and
-replacements. `type_diagnostics` materializes them at the file boundary
-through `InferenceResult::diagnostics_at`. Related locations retain
-their own file coordinates.
+coordinates, including reported, suppression, and check positions and
+replacement ranges. `type_diagnostics` materializes them at the file
+boundary through `InferenceResult::diagnostics_at`. Related locations
+retain their own file coordinates.
 
 `body_base_offset(db, func)` projects the declaration's start from the
 current CST. A file-level declaration is indexed by its `FileAstId`
@@ -496,7 +496,13 @@ and `binding_for_node`, or through the source-pointer lookups and
 iterators. The corresponding node accessors take the body base and file
 root. Source entries distinguish a recorded synthetic node from an
 absent entry. Site metadata is exposed through individual lookups and
-iterators rather than the underlying tables.
+iterators rather than the underlying tables. Positional site accessors
+with the `_in_body` suffix return coordinates relative to the owning
+declaration, for use by inference and other body-local consumers.
+Source-map range accessors use the same `_in_body` suffix for local
+ordering and `_at` for file-coordinate projection. Node lookups reject
+syntax preceding the anchor, and distinguish pointer kind as well as
+range.
 
 `BodySourceMap<'db>` stores:
 
@@ -723,7 +729,8 @@ empty block statement, so flow analysis can report it unreachable.
   and when-false across `instanceof` patterns, `!`, `&&`, and `||`,
   pushing `ScopeKind::Pattern` scopes for conditional operands,
   branches, loops, switch guards, and switch bodies, and recording JLS
-  6.3.1 conflicts in `BodySourceMap::conflicting_pattern_variables`.
+  6.3.1 conflicts in the source map, read through
+  `BodySourceMap::conflicting_pattern_variables_in_body`.
   Statement-level introductions (after `if`, `while`, `do`, `for`, and
   labeled statements) are recorded as `PatternIntroduction` on
   `ScopeData::introduced_by` and evaluated on demand by
@@ -1101,8 +1108,8 @@ recognized operator ends the spine and lowers as an ordinary operand, to
   scope of each local class) on demand from the lowered body and CST, so
   `vlie-infer` holds zero `full_cst` dependencies and does not compete
   for `full_cst` LRU capacity.
-  `KotlinSites::anonymous_supertype_arguments` records the ranges of
-  superclass argument lists of object literals, indexed by
+  `KotlinSites::anonymous_supertype_arguments_in_body` records the
+  ranges of superclass argument lists of object literals, indexed by
   `Body::anonymous_classes`, whose expressions see inherited classifiers
   without introducing an implicit instance receiver.
   `KotlinSites::qualifier_names` marks both simple names and selections

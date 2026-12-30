@@ -11,8 +11,8 @@ states: [REQ-5951]
 ## Status
 
 - **Descriptors in `kind.rs`:** 1 (`K08001`), `Error`, emitted, with
-  `Counterpart::Kotlinc`, and 70 gold fixtures under
-  `tests/diagnostics/kotlin/08-type-compatibility/`, 50 of which fire
+  `Counterpart::Kotlinc`, and 74 gold fixtures under
+  `tests/diagnostics/kotlin/08-type-compatibility/`, 52 of which fire
   `K08001`.
 - **Reserved cards:** 0.
 - **Emitting crate:** `vlie-infer` (`walk/flow.rs`, in
@@ -28,7 +28,9 @@ type.
 ## Boundary
 
 - `K08001` is a model by-product of the `inference` walk (`vlie-infer`,
-  `walk/flow.rs`).
+  `walk/flow.rs`). Its range is relative to the declaring body, and
+  `type_diagnostics` adds the current declaration base before publishing
+  file diagnostics.
 - It relies on the classpath-independent Kotlin builtin type provider
   (`Int`, `String`, `Boolean`, `Any`, `Number`, `CharSequence`,
   `Comparable`, and their subtype chains), so it stays sound without a

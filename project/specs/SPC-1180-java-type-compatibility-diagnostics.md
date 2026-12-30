@@ -113,8 +113,8 @@ category `lossy-conversions`, off by default), matching
 The Fixtures column counts distinct files across `tests/diagnostics/`
 that explicitly name a condition for the code in an annotation or a
 `//! tests:` header (REQ-9433, REQ-9434). Each file counts once per
-code, even when it targets several conditions. For `J08001`, 212 files
-in theme `08` and 15 files in other themes target the rule.
+code, even when it targets several conditions. For `J08001`, 216 files
+in theme `08` and 11 files in other themes target the rule.
 
 | Code     | Variant                                         | Level   | Lint                | Fixtures | Emitting crates               |
 | -------- | ----------------------------------------------- | ------- | ------------------- | -------- | ----------------------------- |
@@ -333,7 +333,9 @@ of `Throwable` (JLS 14.20).
 
 For a thrown value the range covers the value, and
 `Diagnostic::reported_at` holds the start of the `throw` statement,
-where javac checks it (`JavaSites::throw_positions`).
+where javac checks it (`JavaSites::throw_position_in_body`). Both
+positions are relative to the body in the inference result and are
+projected against its current declaration base in `type_diagnostics`.
 
 ### J08002 LossyConversion
 

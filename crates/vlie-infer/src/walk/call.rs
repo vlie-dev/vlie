@@ -321,7 +321,7 @@ pub(super) fn is_written_receiver_call<'db>(
     // A safe call's own `Call` has no syntax of its own, the `SafeCall`
     // around it has, and both name the member they select.
     let source_map = &ctx.bwsm.source_map;
-    source_map.member_name(&expr_id).is_some()
+    source_map.member_name_in_body(&expr_id).is_some()
         || source_map
             .expr_source(expr_id)
             .and_then(|opt| opt.as_ref())
@@ -6985,7 +6985,7 @@ pub(super) fn report_target_contradiction<'db>(
     expr_id: ExprId<'db>,
 ) {
     let diagnostic = inference_failure(ctx, expr_id, false);
-    let diagnostic = match ctx.java_sites().invocation_position(&expr_id) {
+    let diagnostic = match ctx.java_sites().invocation_position_in_body(&expr_id) {
         Some(&at) => diagnostic.with_reported_at(at),
         None => diagnostic,
     };

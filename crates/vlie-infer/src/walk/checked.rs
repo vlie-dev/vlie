@@ -994,7 +994,7 @@ impl<'a, 'db> Walker<'a, 'db> {
             range,
             [SmolStr::new(self.ctx.type_printer().display_type(ty))],
         );
-        if let Some(name) = self.ctx.bwsm.source_map.binding_name_range(binding) {
+        if let Some(name) = self.ctx.bwsm.source_map.binding_name_range_in_body(binding) {
             diagnostic = diagnostic.with_reported_at(name.start());
         }
         self.diags.push(diagnostic);
@@ -1477,7 +1477,8 @@ impl<'a, 'db> Walker<'a, 'db> {
                             .iter()
                             .any(|&earlier| self.anchors.subtype(db, t, earlier))
                     });
-                if all_caught && let Some(&at) = self.ctx.bwsm.source_map.catch_keyword(&c.binding)
+                if all_caught
+                    && let Some(&at) = self.ctx.bwsm.source_map.catch_keyword_in_body(&c.binding)
                 {
                     let names: Vec<String> = catchable
                         .iter()

@@ -157,7 +157,7 @@ pub(crate) fn check_lints(ctx: &mut InferenceContext<'_>) {
                 receiver: Some(r), ..
             } if unchecked_call && call_on_raw_type(ctx, id, *r) => {
                 // At the `(` of the argument list, as javac reports a call.
-                if let Some(&at) = ctx.bwsm.source_map.invocation_site(&id) {
+                if let Some(&at) = ctx.bwsm.source_map.invocation_site_in_body(&id) {
                     found.push(Diagnostic::new(DiagnosticKind::UncheckedCallOnRawType, at));
                 }
             }
@@ -173,7 +173,7 @@ pub(crate) fn check_lints(ctx: &mut InferenceContext<'_>) {
                     super::resolve::enclosing_class_type_with_identity_args(ctx),
                 ) =>
             {
-                if let Some(&at) = ctx.bwsm.source_map.invocation_site(&id) {
+                if let Some(&at) = ctx.bwsm.source_map.invocation_site_in_body(&id) {
                     found.push(Diagnostic::new(DiagnosticKind::UncheckedCallOnRawType, at));
                 }
             }
@@ -313,7 +313,7 @@ fn raw_inferred_variable_type_arguments<'db>(
     found: &mut Vec<Diagnostic>,
 ) {
     let sites = std::sync::Arc::clone(ctx.sites());
-    for &(binding, at) in sites.java().inferred_type_variables().iter() {
+    for &(binding, at) in sites.java().inferred_type_variables_in_body().iter() {
         let Some(ty) = ctx
             .binding_types
             .get(&binding)
@@ -711,7 +711,7 @@ fn invocation_lints<'db>(
         .in_progress
         .invocations
         .keys()
-        .filter_map(|&id| Some((*ctx.bwsm.source_map.invocation_site(&id)?, id)))
+        .filter_map(|&id| Some((*ctx.bwsm.source_map.invocation_site_in_body(&id)?, id)))
         .collect();
     sites.sort_by_key(|(at, _)| (at.start(), at.end()));
     for (at, id) in sites {
@@ -972,11 +972,11 @@ fn unchecked_assignments<'db>(
 /// first token of any other expression.
 fn value_site<'db>(ctx: &InferenceContext<'db>, expr: ExprId<'db>) -> TextRange {
     let sites = &ctx.bwsm.source_map;
-    if let Some(&at) = sites.selection_site(&expr) {
+    if let Some(&at) = sites.selection_site_in_body(&expr) {
         return at;
     }
     if matches!(ctx.bwsm.body.exprs[expr], Expr::Call { .. })
-        && let Some(&at) = sites.invocation_site(&expr)
+        && let Some(&at) = sites.invocation_site_in_body(&expr)
     {
         return at;
     }
@@ -1221,7 +1221,7 @@ fn redundant_method_type_arguments<'db>(ctx: &InferenceContext<'db>, found: &mut
         }
         if redundant
             && bound.iter().all(|&b| b)
-            && let Some(&at) = ctx.bwsm.source_map.invocation_site(&id)
+            && let Some(&at) = ctx.bwsm.source_map.invocation_site_in_body(&id)
         {
             sites.push(at);
         }
@@ -1541,8 +1541,8 @@ fn static_interface_method_calls<'db>(ctx: &InferenceContext<'db>, found: &mut V
         let at = ctx
             .bwsm
             .source_map
-            .invocation_site(&id)
-            .or_else(|| ctx.bwsm.source_map.member_name(&id))
+            .invocation_site_in_body(&id)
+            .or_else(|| ctx.bwsm.source_map.member_name_in_body(&id))
             .copied();
         if let Some(at) = at {
             let name = owner

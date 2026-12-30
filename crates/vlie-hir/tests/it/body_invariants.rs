@@ -533,7 +533,7 @@ fn malformed_cyclic_arenas_terminate_without_panic() {
     let dangling: ExprId<'_> = Idx::from_raw(RawIdx::from_u32(99));
     assert_eq!(ann_body.unannotated(dangling), None);
 
-    // 4. Cyclic `Expr::FieldAccess` in `BodySourceMap::expr_diagnostic_range`
+    // 4. Cyclic `Expr::FieldAccess` in `BodySourceMap::expr_diagnostic_range_in_body`
     // and `JavaSites::qualified_name`.
     let mut chain_exprs: Arena<Expr<'_>> = Arena::default();
     let f0 = chain_exprs.alloc(Expr::Missing);
@@ -551,7 +551,7 @@ fn malformed_cyclic_arenas_terminate_without_panic() {
     };
     let source_map = BodySourceMap::default();
     assert_eq!(
-        source_map.expr_diagnostic_range(&chain_body, f0),
+        source_map.expr_diagnostic_range_in_body(&chain_body, f0),
         TextRange::default()
     );
     let mut java_sites = JavaSites::default();

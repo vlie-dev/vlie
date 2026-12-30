@@ -1,0 +1,40 @@
+## Source
+//! tests: J08001 thrown-value-on-the-next-line
+//! varies: a preceding body grows while the throw statement stays unchanged
+//! verdict: javac 27.0.1.1 reject h=e77ff35acf9c7f9d compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@11:9
+// ===== file: Shifted.java =====
+class Shifted {
+    int first() {
+        return 1;
+    }
+
+    void second() {
+        throw
+            1;
+//~^ J08001
+    }
+}
+
+## Diagnostics
+  (count: 1)
+J08001    TypeMismatch                         Incompatible types: 'int' cannot be converted to 'Throwable'. Convert the value, or change the declared type.  12:13..12:14  "1"
+          reported  11:9
+
+## After edit of Shifted.java
+class Shifted {
+    int first() {
+        // A longer body moves the next declaration.
+        return 1000;
+    }
+
+    void second() {
+        throw
+            1;
+//~^ J08001
+    }
+}
+
+## Diagnostics after edit
+  (count: 1)
+J08001    TypeMismatch                         Incompatible types: 'int' cannot be converted to 'Throwable'. Convert the value, or change the declared type.  13:13..13:14  "1"
+          reported  12:9

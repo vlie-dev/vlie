@@ -133,7 +133,7 @@ fn implicit_variables(ctx: &InferenceContext<'_>, out: &mut Vec<Diagnostic>) {
         };
         let first = variable.first_token_in_body();
         let range = source_map
-            .binding_name_range(binding)
+            .binding_name_range_in_body(binding)
             .map_or(first, |name| TextRange::new(first.start(), name.end()));
         out.push(
             diagnostic(ctx, range, first.start(), found)

@@ -267,7 +267,7 @@ fn eval_one_counted<'db>(
                         .with_before_attribution();
                         // javac reports it at the value, before it attributes
                         // that (`Attr.visitReturn`).
-                        let value_at = ctx.java_sites().return_value_position(&expr_id);
+                        let value_at = ctx.java_sites().return_value_position_in_body(&expr_id);
                         let diagnostic = match value_at {
                             Some(&at) => diagnostic.with_reported_at(at),
                             None => diagnostic,
@@ -1595,7 +1595,7 @@ pub(super) fn post_expr<'db>(
                         range,
                         [smol_str::SmolStr::new(found)],
                     );
-                    if let Some(keyword) = ctx.bwsm.source_map.statement_keyword(&expr_id) {
+                    if let Some(keyword) = ctx.bwsm.source_map.statement_keyword_in_body(&expr_id) {
                         diagnostic = diagnostic.with_reported_at(keyword.start());
                     }
                     ctx.in_progress.diagnostics.push(diagnostic);
@@ -2317,7 +2317,7 @@ fn synchronized_on_value_based<'db>(
     if !crate::identity::is_value_based(ctx.db, ctx.view, *base) {
         return;
     }
-    let Some(&keyword) = ctx.bwsm.source_map.statement_keyword(&statement) else {
+    let Some(&keyword) = ctx.bwsm.source_map.statement_keyword_in_body(&statement) else {
         return;
     };
     let name = ctx.type_printer().display_type(ty);
@@ -2603,7 +2603,12 @@ fn check_kotlin_compound_assignment<'db>(
     use vlie_resolve::ConventionName;
 
     // Parenthesized LHS is already reported by `KWrappedLhsInAssignment` (K01066).
-    if ctx.bwsm.source_map.parenthesized_range(&target).is_some() {
+    if ctx
+        .bwsm
+        .source_map
+        .parenthesized_range_in_body(&target)
+        .is_some()
+    {
         return false;
     }
     let conventions: &[ConventionName] = match op {
@@ -2760,7 +2765,7 @@ fn maybe_emit_throwable_type_mismatch<'db>(
                 &InferTy::Resolved(target),
             );
             if ctx.in_progress.diagnostics.len() > before
-                && let Some(&at) = ctx.java_sites().throw_position(&throw)
+                && let Some(&at) = ctx.java_sites().throw_position_in_body(&throw)
             {
                 for diagnostic in &mut ctx.in_progress.diagnostics[before..] {
                     *diagnostic = diagnostic.clone().with_reported_at(at);
@@ -2907,7 +2912,7 @@ pub(super) fn check_catch_parameter_throwable<'db>(
     exc_ty: &InferTy<'db>,
 ) {
     if ctx.fim().language.is_kotlin()
-        && let Some(range) = ctx.bwsm.source_map.binding_name_range(catch.binding)
+        && let Some(range) = ctx.bwsm.source_map.binding_name_range_in_body(catch.binding)
         // A type parameter in a `catch` clause is K09014's.
         && !matches!(exc_ty, InferTy::Resolved(t) if t.has_type_param(ctx.db))
         && let reject_nothing =

@@ -213,7 +213,10 @@ flowchart TD
 - Tracked with `lru = 128` and `returns(clone)`.
 - Runs `implicit_return_type_diagnostics`, then
   `type_parameter_misuse_diagnostics` (`K09016`), then `inference` for
-  every `file_functions` and `file_field_initializers` body.
+  every `file_functions` and `file_field_initializers` body. It projects
+  each body's diagnostic ranges and primary positional context through
+  `InferenceResult::diagnostics_at(body_base_offset(db, func))`. Related
+  locations retain their own file anchors.
 
 Bodies participating in a cycle run at least twice (seed plus recovered
 pass) and cycle-dependent types collapse to `Error`. Cross-thread cycle
@@ -669,7 +672,9 @@ During fixup:
 - **Inline fields on `InferenceResult`**: `expr_types: ExprTypeMap`,
   `call_resolutions: SparseMap`, `path_resolutions: SparseMap`,
   `field_resolutions: SparseMap`, `binding_types: SparseMap`,
-  `diagnostics: Box<[Diagnostic]>`.
+  `diagnostics: Box<[Diagnostic]>`, in declaration-relative coordinates.
+  A length-changing edit to an earlier body can backdate the shifted
+  body's HIR and sites, preserving all three inference memos.
 - **Boxed rare tables (`extras: Option<Box<InferenceExtras>>`)**:
   `method_type_args` (the type arguments solved for each generic call
   with the owner of the type parameters they instantiate, the callee or

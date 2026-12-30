@@ -7,7 +7,7 @@ use rustc_hash::{FxHashMap, FxHashSet};
 use smol_str::SmolStr;
 use text_size::{TextRange, TextSize};
 
-use crate::source_map::to_file_range;
+use crate::source_map::{to_file_offset, to_file_range};
 use crate::{BindingId, ExprId, PatId};
 
 /// The syntax of one body the inference walk reads, recorded from the tree
@@ -505,7 +505,7 @@ pub struct KotlinSites<'db> {
 
 impl<'db> KotlinSites<'db> {
     /// The names and positions of a dotted chain.
-    pub fn dotted_names(&self, id: &ExprId<'db>) -> Option<&[(SmolStr, TextRange)]> {
+    pub fn dotted_names_in_body(&self, id: &ExprId<'db>) -> Option<&[(SmolStr, TextRange)]> {
         self.dotted_names.get(id).map(Box::as_ref)
     }
 
@@ -540,7 +540,7 @@ impl<'db> KotlinSites<'db> {
     }
 
     /// The superclass argument lists of Kotlin object literals, in body order.
-    pub fn anonymous_supertype_arguments(&self) -> &[Option<TextRange>] {
+    pub fn anonymous_supertype_arguments_in_body(&self) -> &[Option<TextRange>] {
         &self.anonymous_supertype_arguments
     }
 
@@ -596,9 +596,15 @@ pub struct LocalClassScope {
 }
 
 impl<'db> JavaSites<'db> {
-    /// The selected member range.
-    pub fn member_selection(&self, id: &ExprId<'db>) -> Option<&TextRange> {
+    /// The selected member range relative to the owning body.
+    pub fn member_selection_in_body(&self, id: &ExprId<'db>) -> Option<&TextRange> {
         self.member_selections.get(id)
+    }
+
+    /// The selected member range in the current file.
+    pub fn member_selection_at(&self, id: &ExprId<'db>, body_base: TextSize) -> Option<TextRange> {
+        self.member_selection_in_body(id)
+            .map(|range| to_file_range(*range, body_base))
     }
 
     /// The sites of a class instance creation.
@@ -607,8 +613,18 @@ impl<'db> JavaSites<'db> {
     }
 
     /// The reported offset of an invocation.
-    pub fn invocation_position(&self, id: &ExprId<'db>) -> Option<&TextSize> {
+    pub fn invocation_position_in_body(&self, id: &ExprId<'db>) -> Option<&TextSize> {
         self.invocation_positions.get(id)
+    }
+
+    /// The reported offset of an invocation in the current file.
+    pub fn invocation_position_at(
+        &self,
+        id: &ExprId<'db>,
+        body_base: TextSize,
+    ) -> Option<TextSize> {
+        self.invocation_position_in_body(id)
+            .map(|at| to_file_offset(*at, body_base))
     }
 
     /// The diagnostic site of an argument.
@@ -617,12 +633,12 @@ impl<'db> JavaSites<'db> {
     }
 
     /// The javac position of the value of a return.
-    pub fn return_value_position(&self, id: &ExprId<'db>) -> Option<&TextSize> {
+    pub fn return_value_position_in_body(&self, id: &ExprId<'db>) -> Option<&TextSize> {
         self.return_value_positions.get(id)
     }
 
     /// The javac position of a throw statement.
-    pub fn throw_position(&self, id: &ExprId<'db>) -> Option<&TextSize> {
+    pub fn throw_position_in_body(&self, id: &ExprId<'db>) -> Option<&TextSize> {
         self.throw_positions.get(id)
     }
 
@@ -637,7 +653,7 @@ impl<'db> JavaSites<'db> {
     }
 
     /// The start of the local declaration header.
-    pub fn local_header_start(&self, id: &PatId<'db>) -> Option<&TextSize> {
+    pub fn local_header_start_in_body(&self, id: &PatId<'db>) -> Option<&TextSize> {
         self.local_header_starts.get(id)
     }
 
@@ -647,7 +663,7 @@ impl<'db> JavaSites<'db> {
     }
 
     /// The selected name of a class literal.
-    pub fn class_literal_name(&self, id: &ExprId<'db>) -> Option<&TextRange> {
+    pub fn class_literal_name_in_body(&self, id: &ExprId<'db>) -> Option<&TextRange> {
         self.class_literal_names.get(id)
     }
 
@@ -662,7 +678,7 @@ impl<'db> JavaSites<'db> {
     }
 
     /// The names and positions of a dotted chain.
-    pub fn dotted_names(&self, id: &ExprId<'db>) -> Option<&[(SmolStr, TextRange)]> {
+    pub fn dotted_names_in_body(&self, id: &ExprId<'db>) -> Option<&[(SmolStr, TextRange)]> {
         self.dotted_names.get(id).map(Box::as_ref)
     }
 
@@ -707,7 +723,7 @@ impl<'db> JavaSites<'db> {
     }
 
     /// The variables whose inferred type tree has a source position.
-    pub fn inferred_type_variables(&self) -> &[(BindingId<'db>, TextRange)] {
+    pub fn inferred_type_variables_in_body(&self) -> &[(BindingId<'db>, TextRange)] {
         &self.inferred_type_variables
     }
 

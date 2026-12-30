@@ -547,6 +547,12 @@ fn body_source_accessors_round_trip_both_languages() {
         let root = declaration.ancestors().last().expect("file root");
         let lowered = vlie_hir::function_body(db, func);
         let map = &lowered.source_map;
+        // A node preceding this body's declaration cannot be represented
+        // in its relative coordinates.
+        assert!(map.expr_for_node(&root, base).is_none());
+        assert!(map.binding_for_node(&root, base).is_none());
+        assert!(map.pat_for_node(&root, base).is_none());
+        assert!(map.stmt_for_node(&root, base).is_none());
         let mut found = 0;
         for (ptr, &id) in map.expr_sources() {
             let node = ptr.node_in_file(&root, base).expect("source expression");
@@ -589,11 +595,11 @@ fn body_base_and_source_lookup_follow_edits() {
     for (language, source) in [
         (
             Language::Java,
-            "class C { int first() { return 1; } int bar() { return 2; } }",
+            "class C { int first() { return 1; } int bar() { return Integer.valueOf(2); } }",
         ),
         (
             Language::Kotlin,
-            "fun first(): Int { return 1 }\nfun bar() = 2",
+            "fun first(): Int { return 1 }\nfun bar() = kotlin.math.abs(2)",
         ),
     ] {
         let mut db = TestDb::new();
@@ -628,23 +634,37 @@ fn body_base_and_source_lookup_follow_edits() {
             let range = body.source_map.expr_range_at(literal, base);
             assert_eq!(range, node.text_range());
             assert_eq!(text[std::ops::Range::<usize>::from(range)].trim(), "2");
+            let sites = vlie_hir::body_sites(db, func);
+            let mut positions = Vec::new();
+            for (id, _) in body.body.exprs.iter() {
+                if let Some(names) = sites.kotlin().dotted_names_in_body(&id) {
+                    positions.extend(names.iter().map(|(_, range)| range.start()));
+                }
+                if let Some(at) = sites.java().invocation_position_in_body(&id) {
+                    positions.push(*at);
+                }
+            }
+            assert!(!positions.is_empty());
             (
                 base,
                 range,
                 body.source_map.expr_source(literal).unwrap().clone(),
                 vlie_hir::body_syntax(db, func).expect("declaration syntax"),
+                positions,
             )
         };
-        let (initial, range, pointer, syntax) = snapshot(&db, source);
+        let (initial, range, pointer, syntax, sites) = snapshot(&db, source);
         for insertion in ["1    ", "1 /* longer comment */", "1000"] {
             let edited = source.replacen('1', insertion, 1);
             db.set_file_text(file, &edited);
-            let (base, shifted, shifted_pointer, shifted_syntax) = snapshot(&db, &edited);
+            let (base, shifted, shifted_pointer, shifted_syntax, shifted_sites) =
+                snapshot(&db, &edited);
             let shift = TextSize::of(insertion) - TextSize::from(1);
             assert_eq!(base, initial + shift);
             assert_eq!(shifted, range + shift);
             assert_eq!(shifted_pointer, pointer);
             assert_eq!(shifted_syntax, syntax);
+            assert_eq!(shifted_sites, sites);
         }
     }
 }
@@ -679,12 +699,14 @@ fn body_source_accessors_cover_recovery_and_synthetic_entries() {
                     synthetic = true;
                     assert!(map.expr_node(expr, &root, base).is_none());
                     assert!(map.expr_range_at(expr, base).is_empty());
+                    assert_eq!(map.expr_range_in_body(expr), rowan::TextRange::default());
                 }
                 Some(ptr) if ptr.kind() == vlie_common::SyntaxKind::ERROR => {
                     recovered = true;
                     assert!(matches!(body.body.exprs[expr], vlie_hir::Expr::Missing));
                     let node = map.expr_node(expr, &root, base).expect("recovered syntax");
                     assert_eq!(node.text_range(), ptr.file_range(base));
+                    assert_eq!(map.expr_range_in_body(expr), node.text_range() - base);
                     assert_eq!(map.expr_for_node(&node, base), Some(expr));
                 }
                 Some(_) => {}

@@ -1894,10 +1894,10 @@ impl<'db> InferenceContext<'db> {
     /// non-empty range, or that detection breaks. Diagnostics about a
     /// synthetic expression must use [`Self::expr_diagnostic_range`] instead.
     pub(crate) fn expr_range(&self, expr: ExprId<'db>) -> rowan::TextRange {
-        self.bwsm.source_map.expr_range(expr)
+        self.bwsm.source_map.expr_range_in_body(expr)
     }
 
-    /// Where the expression `expr` starts in its file, the position a type
+    /// Where `expr` starts within its declaring body, the position a type
     /// it writes is read at, so a local class is in scope there only from
     /// its declaration to the end of its block (JLS 6.3). `None` for a
     /// synthetic expression, which stands nowhere in the source.
@@ -1906,7 +1906,7 @@ impl<'db> InferenceContext<'db> {
         (!range.is_empty()).then_some(range.start())
     }
 
-    /// Where the statement `stmt` starts in its file, as
+    /// Where `stmt` starts within its declaring body, as
     /// [`Self::expr_position`] reads an expression's.
     pub(crate) fn stmt_position(&self, stmt: vlie_hir::StmtId<'db>) -> Option<rowan::TextSize> {
         self.bwsm
@@ -1918,7 +1918,7 @@ impl<'db> InferenceContext<'db> {
             .map(|range| range.start())
     }
 
-    /// Where the pattern `pat` starts in its file, as
+    /// Where `pat` starts within its declaring body, as
     /// [`Self::expr_position`] reads an expression's.
     pub(crate) fn pat_position(&self, pat: vlie_hir::PatId<'db>) -> Option<rowan::TextSize> {
         let range = self.pat_range(pat);
@@ -1931,10 +1931,10 @@ impl<'db> InferenceContext<'db> {
     /// type arguments between them. A name with no `.` before it, as in an
     /// unqualified call, is its own range.
     pub(crate) fn member_selection_range(&self, expr: ExprId<'db>) -> Option<rowan::TextRange> {
-        let name = *self.bwsm.source_map.member_name(&expr)?;
+        let name = *self.bwsm.source_map.member_name_in_body(&expr)?;
         Some(
             self.java_sites()
-                .member_selection(&expr)
+                .member_selection_in_body(&expr)
                 .copied()
                 .unwrap_or(name),
         )
@@ -1946,7 +1946,7 @@ impl<'db> InferenceContext<'db> {
     pub(crate) fn selected_name_range(&self, expr: ExprId<'db>) -> rowan::TextRange {
         self.bwsm
             .source_map
-            .member_name(&expr)
+            .member_name_in_body(&expr)
             .copied()
             .unwrap_or_else(|| self.expr_diagnostic_range(expr))
     }
@@ -2075,7 +2075,7 @@ impl<'db> InferenceContext<'db> {
     pub(crate) fn local_header_range(&self, pat: vlie_hir::PatId<'db>) -> rowan::TextRange {
         let name = self.pat_range(pat);
         self.java_sites()
-            .local_header_start(&pat)
+            .local_header_start_in_body(&pat)
             .filter(|&&start| start <= name.end())
             .map_or(name, |&start| rowan::TextRange::new(start, name.end()))
     }
@@ -2097,17 +2097,17 @@ impl<'db> InferenceContext<'db> {
     }
 
     /// The range to report a diagnostic against `expr` at
-    /// ([`vlie_hir::BodySourceMap::expr_diagnostic_range`]).
+    /// ([`vlie_hir::BodySourceMap::expr_diagnostic_range_in_body`]).
     pub(crate) fn expr_diagnostic_range(&self, expr: ExprId<'db>) -> rowan::TextRange {
         self.bwsm
             .source_map
-            .expr_diagnostic_range(&self.bwsm.body, expr)
+            .expr_diagnostic_range_in_body(&self.bwsm.body, expr)
     }
 
     /// Resolve a `PatId` to its source `TextRange` via the body source map.
     /// Returns `TextRange::default()` when no CST pointer exists.
     pub(crate) fn pat_range(&self, pat: vlie_hir::PatId<'db>) -> rowan::TextRange {
-        self.bwsm.source_map.pat_range(pat)
+        self.bwsm.source_map.pat_range_in_body(pat)
     }
 
     /// Consume the context, run fixup, and produce the final `InferenceResult`
@@ -2464,7 +2464,7 @@ impl<'db> InferenceContext<'db> {
         let mut parenthesized_types: Vec<rowan::TextRange> = self
             .bwsm
             .source_map
-            .parenthesized_expressions()
+            .parenthesized_expressions_in_body()
             .filter(|(expr, _)| self.in_progress.is_type_name(**expr))
             .map(|(_, range)| *range)
             .collect();

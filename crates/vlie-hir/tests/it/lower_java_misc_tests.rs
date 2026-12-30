@@ -132,8 +132,8 @@ fn parenthesized_yield_is_a_call_below_java_14() {
         if release < 14 {
             let call = call.expect("yield(1) must lower to an unqualified call");
             assert!(result.body.statement_exprs.contains(&call));
-            assert!(result.source_map.member_name(&call).is_some());
-            assert!(result.source_map.invocation_site(&call).is_some());
+            assert!(result.source_map.member_name_in_body(&call).is_some());
+            assert!(result.source_map.invocation_site_in_body(&call).is_some());
         } else {
             assert!(call.is_none());
             assert!(
@@ -211,11 +211,10 @@ fn legacy_yield_call_sites_exclude_the_argument_list() {
                     .zip([("(1)", "1"), ("((2))", "(2)"), ("(() -> {})", "() -> {}")])
             {
                 assert_eq!(
-                    *sites
+                    sites
                         .java()
-                        .invocation_position(call)
-                        .expect("invocation position")
-                        + base,
+                        .invocation_position_at(call, base)
+                        .expect("invocation position"),
                     at(list)
                 );
                 assert_eq!(

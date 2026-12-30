@@ -496,11 +496,12 @@ pub fn implicit_read_reports_cycle<'db>(
             // property value, which share a declaration anchor. Accessors
             // and properties of nested classes have their own anchors.
             let value = function_body(db, body);
-            if value
-                .body
-                .body_expr
-                .is_some_and(|expr| value.source_map.expr_range(expr).contains_range(range))
-            {
+            if value.body.body_expr.is_some_and(|expr| {
+                value
+                    .source_map
+                    .expr_range_in_body(expr)
+                    .contains_range(range)
+            }) {
                 return true;
             }
         }
@@ -1779,7 +1780,7 @@ fn poisoned_call_diagnostics(db: &dyn Db, file: SourceFile) -> Vec<Diagnostic> {
         let mut poisoned = rustc_hash::FxHashMap::default();
         for (call, read) in calls {
             let callee = read.function;
-            let range = bwsm.source_map.expr_range(call);
+            let range = bwsm.source_map.expr_range_in_body(call);
             if !implicit_read_reports_cycle(db, func, range, read) {
                 continue;
             }
@@ -1832,7 +1833,7 @@ fn poisoned_block_diagnostics<'db>(
         else {
             continue;
         };
-        let Some(&start) = bwsm.source_map.block_brace(&block) else {
+        let Some(&start) = bwsm.source_map.block_brace_in_body(&block) else {
             continue;
         };
         out.push(Diagnostic::with_args(
@@ -1876,7 +1877,7 @@ fn poisoned_condition_diagnostics<'db>(
                 if matches!(&body.pats[condition], Pat::Literal(e) if poisoned.contains_key(e)) {
                     continue;
                 }
-                let range = bwsm.source_map.pat_range(condition);
+                let range = bwsm.source_map.pat_range_in_body(condition);
                 if !range.is_empty() {
                     out.push(Diagnostic::with_args(
                         vlie_common::DiagnosticKind::KRecursionInImplicitTypes,

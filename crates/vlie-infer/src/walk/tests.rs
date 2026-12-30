@@ -6628,7 +6628,7 @@ fn java_method_own_type_parameter_satisfies_declared_bound_in_body() {
             _ => None,
         })
         .expect("unguarded calls getAnnotation");
-    let bad_call_range = unguarded_bwsm.source_map.expr_range(bad_call_id);
+    let bad_call_range = unguarded_bwsm.source_map.expr_range_in_body(bad_call_id);
     let bound_diag = unguarded_result.diagnostics.iter().find(|d| {
         matches!(
             d.kind,
