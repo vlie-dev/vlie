@@ -1,0 +1,29 @@
+## Source
+interface Input<T>
+class Builder<T> : Input<T>
+fun <T> construct(block: Builder<T>.() -> Unit): T = TODO()
+class Primary(input: Input<String>)
+
+fun use(accept: (Input<Int>) -> Unit) {
+    val constructed = construct { Primary(this) }
+    val called = construct { accept(this) }
+}
+
+## Inference: construct
+  99..106     " TODO()"             Call                Nothing
+
+## Inference: Primary.<init>
+  (no expressions)
+
+## Inference: use
+  226..230    "this"                This                Builder<String>
+  217..231    " Primary(this)"      Call                Primary
+  217..231    " Primary(this)"      Block               Primary
+  215..233    " { Primary(this) }"  Lambda              () -> Unit
+  205..233    " construct { Primary(this) }"  Call                String
+  270..274    "this"                This                Builder<Int>
+  262..275    " accept(this)"       Call                Unit
+  262..275    " accept(this)"       Block               Unit
+  260..277    " { accept(this) }"   Lambda              () -> Unit
+  250..277    " construct { accept(this) }"  Call                Int
+  181..279    " {"                  Block               Unit

@@ -94,6 +94,8 @@ the functions' parameters alone.
   tests/diagnostics/kotlin/10-type-inference/IncompatibleInferenceBounds_platform-generic-fallback.kt,
   tests/diagnostics/kotlin/10-type-inference/InferredTypeViolatesBounds_generic-bound-failure-beside-other-arity.kt,
   tests/diagnostics/kotlin/10-type-inference/NoInformationForTypeParameter_partial-completion-nested-call.kt,
+  tests/diagnostics/kotlin/10-type-inference/PclaValueParameterConstraintsAreClean.kt,
+  tests/diagnostics/kotlin/10-type-inference/PclaValueParameterReceiverFixation.kt,
   tests/diagnostics/kotlin/11-call-application/AddAllOfMappedLambdaIsClean.kt,
   tests/diagnostics/kotlin/11-call-application/BoundNamingAnotherTypeParameterIsClean.kt,
   tests/diagnostics/kotlin/11-call-application/CallableReferenceDropsDefaultsIsClean.kt,

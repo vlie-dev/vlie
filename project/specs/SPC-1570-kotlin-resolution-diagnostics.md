@@ -1222,6 +1222,10 @@ recovery path, or language gate that the fixture checks (`REQ-3435`).
 | `K06004` | `nested-sam-resolver-result`                                 | `near-miss` | The member type names a nested functional interface and its selected method exposes the nested result class.                                              |
 | `K06004` | `pcla-related-variables-resolve-member`                      | `near-miss` | Related builder type parameters give the receiver a member-bearing type.                                                                                  |
 | `K06004` | `pcla-related-variables-wrong-member`                        | `fires`     | Related builder type parameters resolve the receiver to a type that has no written member.                                                                |
+| `K06004` | `pcla-constructor-inferred-receiver` | `fires` | A constructor argument fixes the receiver to a type that lacks the written member. |
+| `K06004` | `pcla-constructor-resolves-receiver` | `near-miss` | A constructor argument gives the receiver a member-bearing type. |
+| `K06004` | `pcla-value-parameter-inferred-receiver` | `fires` | A callback value parameter gives a receiver that lacks the written member. |
+| `K06004` | `pcla-value-parameter-resolves-receiver` | `near-miss` | A callback value parameter gives the receiver a member-bearing type. |
 | `K06006` | `classifier-in-parentheses-is-a-qualifier`                   | `near-miss` | The classifier in parentheses is a qualifier access uses a valid classifier qualifier.                                                                    |
 | `K06006` | `nested-class-constructor-calls`                             | `recovery`  | Nested class constructor calls preserves analysis of the other sites.                                                                                     |
 | `K06006` | `nested-class-static-chain`                                  | `near-miss` | The nested class static chain access uses a valid classifier qualifier.                                                                                   |

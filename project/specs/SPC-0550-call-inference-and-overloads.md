@@ -605,7 +605,11 @@ recovered extension candidates in these cases. Extension-function values
 and local extension functions (`walk/extension.rs::receiver_accepts`)
 reuse `receiver_bound_classes` as a class-only prefilter against the
 receiver's erased nullable classifier, leaving `Open` and `Unresolved`
-receivers unrestricted. For library extensions, the ambiguity check can
+receivers unrestricted. An invocation of a receiver-function value with
+an implicit or written extension receiver keeps both the actual receiver
+and its declared slot on the candidate. The selected candidate supplies
+that pair to builder inference (SPC-0560). For library extensions, the
+ambiguity check can
 group mapped declarations with equal parameter lists, vararg status, and
 default counts when each is at least as specific as the other. Receiver
 specificity compares the declared extension receiver types, using the

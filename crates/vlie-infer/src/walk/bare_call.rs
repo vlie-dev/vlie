@@ -576,12 +576,14 @@ fn function_value_forms<'db>(
         receiver: Some(formal),
         ..
     } = ty.kind(ctx.db)
-        && super::receivers::implicit_receivers(ctx, expr)
+        && let Some(actual) = super::receivers::implicit_receivers(ctx, expr)
             .into_iter()
-            .any(|actual| super::extension::receiver_accepts(ctx, *formal, actual))
+            .find(|&actual| super::extension::receiver_accepts(ctx, *formal, actual))
     {
         let mut implicit = written.clone();
         implicit.params.remove(0);
+        implicit.extended = Some(*formal);
+        implicit.called_on = Some(actual);
         forms.push(implicit);
     }
     forms.push(written);

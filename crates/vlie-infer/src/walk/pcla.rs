@@ -255,6 +255,26 @@ impl<'db> Pcla<'db> {
         }
     }
 
+    /// Read a body expression using already fixed variables, leaving the
+    /// other variables open for later calls to constrain.
+    pub(crate) fn substitute_fixed(&self, db: &'db dyn vlie_salsa::Db, ty: Type<'db>) -> Type<'db> {
+        if self.completed.is_empty() {
+            return ty;
+        }
+        super::call::replace_infer_vars(db, ty, &|id, occurrence| {
+            let Some(&fixed) = self.completed.get(&id) else {
+                return occurrence;
+            };
+            match occurrence.nullability(db) {
+                vlie_types::Nullability::Nullable => fixed.or_null(db),
+                vlie_types::Nullability::Unknown if !matches!(fixed.kind(db), TypeKind::Never) => {
+                    fixed.with_top_nullability(db, vlie_types::Nullability::Unknown)
+                }
+                _ => fixed,
+            }
+        })
+    }
+
     /// Copy the connected constraint component of a variable into a fresh
     /// candidate system. Unrelated builders in the same body stay separate.
     fn component(&self, db: &'db dyn vlie_salsa::Db, root: InferVarId) -> InferenceSession<'db> {
@@ -491,16 +511,8 @@ pub(super) fn semi_fix_receiver<'db>(ctx: &mut InferenceContext<'db>, receiver: 
         receiver,
         vec![(id, Bound::equal(fixed, BoundSource::Receiver))],
     );
-    let fixed = super::call::replace_infer_vars(ctx.db, ty, &|other, occurrence| {
-        if other != id {
-            return occurrence;
-        }
-        if occurrence.nullability(ctx.db) == vlie_types::Nullability::Nullable {
-            fixed.or_null(ctx.db)
-        } else {
-            fixed
-        }
-    });
+    ctx.pcla.complete(&[(id, fixed)]);
+    let fixed = ctx.pcla.substitute_fixed(ctx.db, ty);
     ctx.in_progress
         .record_expr(receiver, InferTy::Resolved(fixed));
 }

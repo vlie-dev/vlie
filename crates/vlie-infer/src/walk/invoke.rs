@@ -896,7 +896,11 @@ fn extension_value_selection<'db>(
     receiver: Type<'db>,
 ) -> Option<KotlinSelection<'db>> {
     let (params, ret) = receiver_function_params(ctx, callee, receiver)?;
-    let candidate = super::call::function_invoke_candidate(ctx, callee, params.to_vec(), ret);
+    let mut candidate = super::call::function_invoke_candidate(ctx, callee, params.to_vec(), ret);
+    if let TypeKind::Function { receiver: formal, .. } = callee.kind(ctx.db) {
+        candidate.extended = *formal;
+        candidate.called_on = Some(receiver);
+    }
     let witnesses = super::overload::explicit_type_arg_types(
         ctx,
         call.type_args,
@@ -1242,11 +1246,14 @@ pub(super) fn function_invocations<'db>(
     };
     let written = std::iter::once(*receiver).chain(params.iter().copied());
     let mut invocations = vec![invoke(written.collect())];
-    if super::receivers::implicit_receivers(ctx, call)
+    if let Some(actual) = super::receivers::implicit_receivers(ctx, call)
         .into_iter()
-        .any(|actual| super::extension::receiver_accepts(ctx, *receiver, actual))
+        .find(|&actual| super::extension::receiver_accepts(ctx, *receiver, actual))
     {
-        invocations.push(invoke(params.to_vec()));
+        let mut implicit = invoke(params.to_vec());
+        implicit.extended = Some(*receiver);
+        implicit.called_on = Some(actual);
+        invocations.push(implicit);
     }
     invocations
 }

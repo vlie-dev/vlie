@@ -2498,9 +2498,12 @@ the code after the guard.
 - tests: [crates/vlie-testsuite/tests/layers.rs,
   tests/diagnostics/kotlin/10-type-inference/PclaAssignmentConstrainsBuilder.kt,
   tests/diagnostics/kotlin/10-type-inference/PclaBodyConstructsAreClean.kt,
+  tests/diagnostics/kotlin/10-type-inference/PclaConstructorArgumentsConstrainBuilder.kt,
+  tests/diagnostics/kotlin/10-type-inference/PclaImplicitFunctionReceiverConstrainBuilder.kt,
   tests/diagnostics/kotlin/10-type-inference/PclaReceiverSemiFixationIsClean.kt,
   tests/diagnostics/kotlin/10-type-inference/PclaRejectedCandidateIsIsolated.kt,
   tests/diagnostics/kotlin/10-type-inference/PclaRelatedBuilderVariablesAreClean.kt,
+  tests/diagnostics/kotlin/10-type-inference/PclaValueParameterConstraintsAreClean.kt,
   tests/diagnostics/kotlin/10-type-inference/PclaCommittedCallsAreClean.kt,
   tests/diagnostics/kotlin/10-type-inference/PclaNullableOpenArgumentsAreClean.kt]
 

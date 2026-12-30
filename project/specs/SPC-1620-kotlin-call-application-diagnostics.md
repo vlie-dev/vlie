@@ -225,9 +225,12 @@ moving a trailing lambda inside parentheses, or restructuring
   applicability reports `K11003` for incompatible value arguments.
   Invocation inference checks the written type arguments against their
   declared bounds. Candidates rejected by argument mapping do not affect
-  that decision. Generic candidates with platform type parameter
-  occurrences use flexible bounds (SPC-0570), so a nullable fallback
-  does not make an otherwise compatible Java overload inapplicable.
+  that decision. After explicit receiver fixation in a builder body,
+  a later argument incompatible with the fixed parameter is rejected
+  by ordinary applicability (SPC-0560). Generic candidates with platform
+  type parameter occurrences use flexible bounds (SPC-0570), so a nullable
+  fallback does not make an otherwise compatible Java overload
+  inapplicable.
   Receiver type arguments substituted into unannotated Java member
   parameter occurrences retain the flexible bounds (SPC-0510), including
   nested invariant arguments. Where the substituted occurrence is
@@ -630,6 +633,8 @@ coverage (`REQ-9433`).
 | `K11003` | `forkhandles-fold`                                            | near-miss  | A generic fold of a covariant result type accepts a callable reference and a lambda appending to the smart-cast successful value.                                                 |
 | `K11003` | `generic-java-callable-map-result`                            | near-miss  | A Java generic Callable built from a Kotlin callback preserves its result type through a mapped Future read.                                                                      |
 | `K11003` | `nullable-takeif-list-concatenation`                          | near-miss  | A nullable takeIf result passed to listOfNotNull and mapped non-null elements give compatible list concatenation.                                                                 |
+| `K11003` | `pcla-value-parameter-receiver-fixed` | fires | A later call passes an incompatible argument after the builder variable is fixed by an operator receiver. |
+| `K11003` | `pcla-value-parameter-receiver-compatible` | near-miss | The later argument is compatible with the fixed type. |
 | `K11003` | `untrusted-equals`                                            | fires      | Equality with a left operand whose `equals` a class can replace gives no smart cast.                                                                                              |
 | `K11004` | -                                                             | gate       | The rule has no language-level gate in the supported Kotlin versions.                                                                                                             |
 | `K11004` | `constructor-unknown-named-arg`                               | unknown    | a constructor call with a named argument matching no parameter                                                                                                                    |

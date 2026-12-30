@@ -131,7 +131,10 @@ ImplicitNothingType.
   tests/diagnostics/kotlin/10-type-inference/NoInformationForTypeParameter_unknown-argument.kt,
   tests/diagnostics/kotlin/10-type-inference/NoInformationForTypeParameter_unknown-types-report-no-missing-information.kt,
   tests/diagnostics/kotlin/10-type-inference/PclaBuildeeSupertypeInPropertiesIsClean.kt,
+  tests/diagnostics/kotlin/10-type-inference/PclaConstructorArgumentsConstrainBuilder.kt,
+  tests/diagnostics/kotlin/10-type-inference/PclaImplicitFunctionReceiverConstrainBuilder.kt,
   tests/diagnostics/kotlin/10-type-inference/PclaRelatedBuilderVariablesUninformed.kt,
+  tests/diagnostics/kotlin/10-type-inference/PclaValueParameterConstraintsAreClean.kt,
   tests/diagnostics/kotlin/10-type-inference/PclaClasspathEmptyBuilderFires.kt,
   tests/diagnostics/kotlin/10-type-inference/PclaClasspathMultiLambdaAndNestedBuildersIsClean.kt,
   tests/diagnostics/kotlin/10-type-inference/RdDelegatedCollectionConstructors.kt,
@@ -251,7 +254,7 @@ parameter.
 
 - class: functional
 - status: approved
-- revised: 2026-12-29
+- revised: 2026-12-30
 - verification: behavioural
 - tests:
   [tests/diagnostics/kotlin/10-type-inference/CannotInferParameterType_lambda-in-nested-call-takes-outer-target.kt,
@@ -264,6 +267,7 @@ parameter.
   tests/diagnostics/kotlin/10-type-inference/CannotInferParameterType_kotlin-callback-competing-any.kt,
   tests/diagnostics/kotlin/10-type-inference/CannotInferParameterType_java-sam-competing-object-overloads.kt,
   tests/diagnostics/kotlin/10-type-inference/NoInformationForTypeParameter_generic-factory-nested-lambda-targets.kt,
+  tests/diagnostics/kotlin/10-type-inference/PclaValueParameterConstraintsAreClean.kt,
   tests/diagnostics/kotlin/10-type-inference/CannotInferParameterType_untyped-multiple-lambda-parameters.kt]
 
 When a Kotlin lambda parameter has no declared type, neither the lambda
@@ -275,12 +279,13 @@ inference MUST report K10006 CannotInferParameterType at that parameter.
 
 - class: functional
 - status: approved
-- revised: 2026-12-29
+- revised: 2026-12-30
 - verification: behavioural
 - tests:
   [tests/diagnostics/kotlin/10-type-inference/NoInformationForTypeParameter_builder-inference-multi-lambda-002.kt,
   tests/diagnostics/kotlin/10-type-inference/NoInformationForTypeParameter_builder-inference-multi-lambda-003.kt,
   tests/diagnostics/kotlin/10-type-inference/PclaClasspathMultiLambdaAndNestedBuildersIsClean.kt,
+  tests/diagnostics/kotlin/10-type-inference/PclaValueParameterConstraintsAreClean.kt,
   tests/diagnostics/kotlin/10-type-inference/NoInformationForTypeParameter_builder-inference-multi-lambda.kt]
 
 When multiple builder-shaped lambda arguments contribute to the same

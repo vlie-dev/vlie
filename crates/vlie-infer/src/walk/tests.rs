@@ -3373,6 +3373,14 @@ fn rejected_pcla_trial_restores_body_state() {
     let new_id = InferVarId::new(mint_postponed_var_id(call, 1));
     let unit = Type::new_unit(ctx.db);
     let never = Type::new(ctx.db, TypeKind::Never, Nullability::NotNull);
+    let variable = Type::new(
+        ctx.db,
+        TypeKind::InferVar {
+            id,
+            flavour: InferVarFlavour::BuilderReceiver,
+        },
+        Nullability::NotNull,
+    );
     let bound = Bound::lower(unit, BoundSource::Receiver);
     let check = crate::context::DeferredAssignability {
         expr: call,
@@ -3391,6 +3399,7 @@ fn rejected_pcla_trial_restores_body_state() {
     ctx.pcla
         .commit_candidate(ctx.db, call, &[lambda], 2, &[(new_id, bound)]);
     ctx.pcla.complete(&[(id, never)]);
+    assert_eq!(ctx.pcla.substitute_fixed(ctx.db, variable), never);
     super::pcla::consume(&mut ctx, lambda);
     assert!(super::pcla::take_checks(&mut ctx, id).is_some());
     ctx.pcla.begin_trial();
@@ -3405,6 +3414,7 @@ fn rejected_pcla_trial_restores_body_state() {
     assert_eq!(ctx.pcla.bounds(new_id).count(), 0);
     assert!(!ctx.pcla.committed(call));
     assert_eq!(super::complete_body_variables(&ctx).get(&id), Some(&unit));
+    assert_eq!(ctx.pcla.substitute_fixed(ctx.db, variable), unit);
     assert_eq!(ctx.postponed_assignability.get(&id).map(Vec::len), Some(1));
     assert!(!ctx.postponed_consumed_args.contains(&lambda));
     assert_eq!(

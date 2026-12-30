@@ -6321,12 +6321,8 @@ fn generic_param_types<'db>(
             let Some(pt) = pt else {
                 continue;
             };
-            if let TypeKind::Function {
-                receiver: Some(recv),
-                ..
-            } = pt.kind(ctx.db)
-                && matches!(ctx.bwsm.body.exprs[a], Expr::Lambda { .. })
-                && recv.mentions_type_param(ctx.db, tp_owner, param_index)
+            if matches!(ctx.bwsm.body.exprs[a], Expr::Lambda { .. })
+                && super::call::builder_input_occurs(ctx, *pt, tp_owner, param_index)
             {
                 count += 1;
                 if ctx.in_progress.expr_tys.get(a).is_none() {
@@ -6377,8 +6373,8 @@ fn generic_param_types<'db>(
     // A variable nothing has informed yet is not resolved from its declared
     // bound here: the callback arguments still to be typed may inform it. It
     // is a PCLA postponed variable when a lambda argument declares it in its
-    // receiver position (`Function { receiver: Some(recv), .. }`, solved from
-    // the calls the body makes against the receiver) or a callback its return
+    // input position with a builder shape, solved from the calls the body
+    // makes against that input, or a callback's return
     // position (`<K2, V2> map(BiFunction<…, Tuple2<K2, V2>> f)`, solved from
     // the body's return type or the referenced method's) — purely
     // structural, since the callback is not typed yet — and unknown
@@ -6396,14 +6392,8 @@ fn generic_param_types<'db>(
                 if !callback(a) {
                     return false;
                 }
-                if let TypeKind::Function {
-                    receiver: Some(recv),
-                    ..
-                } = pt.kind(ctx.db)
-                {
-                    return recv.mentions_type_param(ctx.db, tp_owner, i);
-                }
-                super::call::callback_return_type(ctx, *pt)
+                super::call::builder_input_occurs(ctx, *pt, tp_owner, i)
+                    || super::call::callback_return_type(ctx, *pt)
                     .is_some_and(|ret| ret.mentions_type_param(ctx.db, tp_owner, i))
             });
             if is_postponed {

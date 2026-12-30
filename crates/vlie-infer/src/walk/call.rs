@@ -808,13 +808,16 @@ pub(super) fn type_value_call<'db>(
     call: &ReceiverCall<'_, 'db>,
     function: &super::candidate::Candidate<'db>,
 ) -> InferTy<'db> {
-    super::unstable_smartcast::settle_arguments(
+    let arg_tys = super::unstable_smartcast::settle_arguments(
         ctx,
         call.expr_id,
         function,
         call.args,
         call.arg_tys,
     );
+    if !super::flow::is_java(ctx) {
+        record_builder_bounds(ctx, call.expr_id, function, &arg_tys, call.args);
+    }
     if ctx.record_lowering_facts {
         let vararg_elem = candidate_vararg_element(ctx, function);
         record_kotlin_argument_facts(
@@ -5861,7 +5864,11 @@ pub(super) fn infer_constructor_call<'db>(
                 _ => {}
             }
         }
-        if let Some(generic) = generic_class_type(ctx, call, tid, constructor) {
+        let generic = generic_class_type(ctx, call, tid, constructor);
+        if !super::flow::is_java(ctx) {
+            record_builder_bounds(ctx, expr_id, constructor, call.arg_tys, call.args);
+        }
+        if let Some(generic) = generic {
             return generic;
         }
         if !super::flow::is_java(ctx) {
@@ -7706,9 +7713,34 @@ pub(super) fn record_postponed_bindings<'db>(
     }
 }
 
-/// The call's own arguments that are lambda literals declared with a
-/// builder-shaped parameter type (`Function { receiver: Some(recv), .. }`
-/// where `recv` mentions `type_param_index`), in argument order. This is a
+/// Whether a lambda input exposes a builder type parameter. K2 can
+/// attribute a nominal parameter such as `Sink<T>` while `T` is still
+/// open, just as it can attribute an extension receiver of that type.
+/// A bare value parameter has no such known shape.
+pub(super) fn builder_input_occurs<'db>(
+    ctx: &InferenceContext<'db>,
+    target: Type<'db>,
+    owner: TypeId<'db>,
+    index: u16,
+) -> bool {
+    let kotlin = !super::flow::is_java(ctx);
+    let exposes = |receiver: Option<Type<'db>>, params: &[Type<'db>]| {
+        receiver.is_some_and(|ty| ty.mentions_type_param(ctx.db, owner, index))
+            || (kotlin && params.iter().any(|ty| {
+                !matches!(ty.kind(ctx.db), TypeKind::TypeParam { .. })
+                    && ty.mentions_type_param(ctx.db, owner, index)
+            }))
+    };
+    match target.kind(ctx.db) {
+        TypeKind::Function { receiver, params, .. } => exposes(*receiver, params),
+        _ if kotlin => super::func::function_type(target, ctx)
+            .is_some_and(|sam| exposes(sam.receiver, &sam.params)),
+        _ => false,
+    }
+}
+
+/// The call's own arguments that are lambda literals with a builder-shaped
+/// input mentioning `type_param_index`, in argument order. This is a
 /// purely structural read of the call's syntax — no body-driven solving
 /// involved — used by
 /// `resolve_generic_method` to decide whether a type parameter is a PCLA
@@ -7724,15 +7756,8 @@ pub(super) fn builder_lambda_args_for<'db>(
         .iter()
         .zip(args.iter())
         .filter_map(|(pt, &a)| {
-            let TypeKind::Function {
-                receiver: Some(recv),
-                ..
-            } = pt.kind(ctx.db)
-            else {
-                return None;
-            };
             let is_lambda_literal = matches!(ctx.bwsm.body.exprs[a], Expr::Lambda { .. });
-            (is_lambda_literal && recv.mentions_type_param(ctx.db, tp_owner, type_param_index))
+            (is_lambda_literal && builder_input_occurs(ctx, *pt, tp_owner, type_param_index))
                 .then_some(a)
         })
         .collect()
@@ -8670,7 +8695,10 @@ pub(super) fn check_supertype_constructor<'db>(
     })
     .unwrap_or_else(|| select(&arg_tys));
     if let Some(constructor) = selection.applicable_candidate() {
-        super::unstable_smartcast::settle_arguments(ctx, call, constructor, args, &arg_tys);
+        let settled = super::unstable_smartcast::settle_arguments(ctx, call, constructor, args, &arg_tys);
+        if selection.is_unique(ctx) {
+            record_builder_bounds(ctx, call, constructor, &settled, args);
+        }
     }
     let source_class = matches!(base.origin(ctx.db), DeclOrigin::Source(_));
     let call = ReceiverCall {
@@ -9501,7 +9529,10 @@ fn record_builder_bounds<'db>(
     arg_tys: &[InferTy<'db>],
     args: &[ExprId<'db>],
 ) {
-    if ctx.in_progress.reported_calls.contains(&expr_id) || ctx.pcla.committed(expr_id) {
+    if (!super::flow::is_java(ctx) && !candidate.accessible)
+        || ctx.in_progress.reported_calls.contains(&expr_id)
+        || ctx.pcla.committed(expr_id)
+    {
         return;
     }
     let mut bindings: Vec<(InferVarId, Bound<'db>)> = Vec::new();
@@ -9567,15 +9598,10 @@ fn record_builder_bounds<'db>(
             record_postponed_bindings(ctx, arg_expr, std::mem::take(&mut bindings));
         }
     }
-    let in_builder = || {
-        ctx.lambda_receiver_scopes
-            .values()
-            .any(|receiver| receiver.ty.has_infer_var(ctx.db))
-    };
     if !super::flow::is_java(ctx)
         && candidate.extended.is_some()
-        && in_builder()
         && let Some((formal, actual)) = extension_receiver_types(ctx, candidate, expr_id)
+        && (formal.has_infer_var(ctx.db) || actual.has_infer_var(ctx.db))
     {
         if formal.has_infer_var(ctx.db) {
             extract_postponed_bindings(ctx, formal, actual, &mut bindings);

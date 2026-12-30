@@ -94,8 +94,9 @@ these builder shapes.
 
 ### Builder inference (PCLA)
 
-- For a builder-shaped lambda argument's unresolved type parameter, the
-  walk mints an inference variable `TypeKind::InferVar` with flavor
+- For a builder-shaped lambda argument's unresolved type parameter in
+  a receiver or compound value parameter, the walk mints an inference
+  variable `TypeKind::InferVar` with flavor
   `InferVarFlavour::BuilderReceiver`, decided by the structural
   predicate `builder_lambda_args_for` in `vlie_infer::walk::call`.
 - Receiver binding: `InferenceContext::lambda_receiver_scopes` maps a
@@ -111,7 +112,8 @@ these builder shapes.
 - Ordering and resolution scope: `resolve_call_targets` detects a
   builder-shaped lambda parameter from the call's syntax before
   arguments are inferred and substitutes the `BuilderReceiver` variable
-  into its receiver position; `mint_postponed_var_id` derives a
+  into the callback's input type, including a compound SAM parameter;
+  `mint_postponed_var_id` derives a
   deterministic variable ID from the call expression and type-parameter
   index. `resolve_call_targets` and `resolve_generic_method` cover both
   source declarations and complete imported or stdlib class-path
@@ -121,8 +123,8 @@ these builder shapes.
   that are already ill-formed or reported.
 - Constraint recording and fixup invariant: `record_builder_bounds`
   reads the selected candidate of every call in the lambda body, generic
-  or not, member or extension, with its parameters substituted through
-  the receiver's type arguments. `extract_postponed_bindings` and, for
+  or not, member, extension, constructor or function value, with its
+  parameters substituted through the receiver's type arguments. `extract_postponed_bindings` and, for
   an extension of the builder, `extract_invariant_bindings` record the
   bounds into the body's PCLA inference-session storage, with their
   direction and expression identity (`SPC-0560`). Selected generic PCLA
@@ -521,6 +523,8 @@ coverage (`REQ-9433`).
 | `K10003` | `generic-function-result-substitution`                            | near-miss | Generic Function Result Substitution.                                                                                                                                                                                                                                                |
 | `K10003` | `generic-source-extension-receiver-informs`                       | near-miss | Generic Source Extension Receiver Informs.                                                                                                                                                                                                                                           |
 | `K10003` | `infer-builder-inference`                                         | near-miss | Infer Builder Inference.                                                                                                                                                                                                                                                             |
+| `K10003` | `pcla-constructor-argument` | near-miss | A selected constructor constrains the builder through an argument. |
+| `K10003` | `pcla-function-value-receiver` | near-miss | A function value supplies the expected type of the builder receiver. |
 | `K10003` | `infer-control-flow`                                              | near-miss | Infer Control Flow.                                                                                                                                                                                                                                                                  |
 | `K10003` | `infer-literals`                                                  | near-miss | Infer Literals.                                                                                                                                                                                                                                                                      |
 | `K10003` | `infer-loop-expressions`                                          | near-miss | Infer Loop Expressions.                                                                                                                                                                                                                                                              |
@@ -714,6 +718,7 @@ coverage (`REQ-9433`).
 | `K10006` | `kotlin-callback-competing-any`                                   | near-miss | A Kotlin callback overload supplies the lambda parameter type beside Any.                                                                                                                                                                                                            |
 | `K10006` | `member-overloads-across-bounds`                                  | near-miss | Overloads from unrelated bounds retain the applicable lambda parameter type.                                                                                                                                                                                                         |
 | `K10006` | `forkhandles-overloadedinfix`                                     | near-miss | The successful callback overload of a generic infix extension gets its parameter type from either receiver type argument.                                                                                                                                                            |
+| `K10006` | `pcla-parameter-input` | near-miss | A compound callback input remains open while calls in the body constrain its argument. |
 
 ## Failure paths
 

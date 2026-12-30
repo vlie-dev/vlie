@@ -1733,7 +1733,10 @@ impl<'db> InferenceContext<'db> {
     /// A Java expression whose value javac capture-converts carries the
     /// capture (ADR-0610): see [`Self::captured_value`].
     pub(crate) fn expr_ty(&self, id: ExprId<'db>) -> InferTy<'db> {
-        self.captured_value(id, self.recorded_ty(id))
+        match self.captured_value(id, self.recorded_ty(id)) {
+            InferTy::Resolved(ty) => InferTy::Resolved(self.pcla.substitute_fixed(self.db, ty)),
+            other => other,
+        }
     }
 
     /// The type recorded for `id` before capture: a cast's is the type it

@@ -296,14 +296,18 @@ return the property's type with receiver arguments substituted.
   recovering in source order if none are ready. A lambda result can
   inform a later lambda's input or a nested invocation's type argument.
   The selected candidate completes the joined system (`SPC-0550`).
-- Any remaining type parameter occurring in a lambda's receiver position
-  (`Function { receiver: Some(recv), .. }`) or a callback's return
-  position is minted as
+- A remaining type parameter occurring in a lambda's receiver, in a
+  compound value parameter of a function or SAM callback, or in a
+  callback's return position is minted as
   `TypeKind::InferVar { id, flavour: InferVarFlavour::BuilderReceiver }`
   rather than `Error` (`REQ-9311`).
 - Inside the lambda body, every selected call passes through
   `record_builder_bounds` (`walk/call.rs`), a generic or a plain one, on
-  a written or an implicit receiver. A parameter or a member extension's
+  a written or an implicit receiver. Selected constructors, constructor
+  delegations, and function-value calls collect these
+  bounds too. A receiver-function value retains the actual receiver and
+  its declared receiver slot in the selected candidate, including when
+  the receiver comes from the implicit tower. A parameter or extension
   receiver type that carries a `BuilderReceiver` variable takes a bound
   from the argument or the extension receiver
   (`extract_postponed_bindings`), and an extension called on the builder
@@ -356,9 +360,12 @@ return the property's type with receiver arguments substituted.
   Candidates solve in their own systems. Named calls, properties,
   operators, indexing, containment and iteration semi-fix an exposed
   builder variable from its connected component when a proper type
-  resolves it. Completion retries without contradictory body upper
-  bounds, retains declared bounds, and replays deferred assignability
-  checks with the completed substitutions. Missing information in a
+  resolves it. The fixed substitution is available to later expression
+  reads, including reads of compound lambda value parameters, so later
+  calls check against the fixed type. Completion retries without
+  contradictory body upper bounds, retains declared bounds, and replays
+  deferred assignability checks with the completed substitutions. Missing
+  information in a
   committed call is reported when the containing body is published.
 - Both source and complete class-path builders (`buildList`, `buildMap`,
   `sequence`) run the same K2 builder inference and diagnostics

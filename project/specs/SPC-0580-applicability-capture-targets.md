@@ -740,9 +740,10 @@ Capture conversion is implemented using
   initial `UntilFirstLambda` solve, `solve_until_first_lambda` retries
   in `UntilFirstLambda` with `use_target: false` so candidate callback
   inputs still resolve from the call's receiver and plain arguments. A
-  builder receiver can carry `BuilderReceiver` inference variables while
-  its body supplies lower bounds across source and class-path builders
-  (`buildList`, `buildMap`, `sequence`), several builder lambdas in one
+  builder receiver or compound lambda value parameter can carry
+  `BuilderReceiver` inference variables while its body supplies bounds
+  across source and class-path builders (`buildList`, `buildMap`,
+  `sequence`), several builder lambdas in one
   call (kept open jointly across builder lambdas via
   `pending_builder_for`), nested builders, and reverse-direction
   expected-type constraints from typed locals, assignments,
@@ -763,15 +764,17 @@ Capture conversion is implemented using
   expressions. Rejected trials restore those entries and roll back
   appended bounds. An explicit receiver can be semi-fixed through a
   consistent solve of the connected component when it has a proper
-  constraint; callback-target discovery also imports enclosing bounds
-  before scheduling inputs. `resolve_generic_method` applies
+  constraint. Later expression reads apply that substitution even through
+  a compound value parameter. Callback-target discovery imports enclosing
+  bounds before scheduling inputs. `resolve_generic_method` applies
   `K10003`–`K10005` uniformly to source and complete class-path callees.
   Callback-target discovery (`walk/func.rs::call_candidates` and
   `receiver_call_candidates`) resolves bound members and extensions for
   all concrete Kotlin receiver kinds (including type parameters,
   intersections, arrays, and captures) while skipping unresolved error
-  or inference-variable receivers. The final joint solve records nested
-  instantiations.
+  or inference-variable receivers. Function-value candidates preserve
+  their implicit or written receiver-slot pairs for body inference.
+  The final joint solve records nested instantiations.
 
 ### Block-bodied lambda returns
 

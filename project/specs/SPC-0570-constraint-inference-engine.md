@@ -118,13 +118,20 @@ large solver dependency into the hottest analysis path.
   A candidate allocates local aliases for those identities, translates
   relations between variables and imports connected body bounds. Joined
   invocations attribute imported bounds to their enclosing argument.
-  Compound error types contribute no bounds. A selected PCLA call
-  exports direct reduced bounds before fixation, so later incorporation
+  Compound error types contribute no bounds. Selected nongeneric calls,
+  including constructors and function-value invocations, reduce their
+  argument and receiver constraints into the same body storage. A
+  selected PCLA call exports direct reduced bounds before fixation, so
+  later incorporation
   derives the consequences again with the enclosing constraints. Integer
   literal types remain unapproximated in these bounds. At outer
   completion every committed descendant call contributes its variables
   and bounds, including components independent of the builder. The
   partial solve that types a call's next lambda reads the same bounds.
+  An explicit receiver's successful semi-fixation records a proper
+  substitution as well as an equality bound. Expression reads substitute
+  fixed variables and keep other variables open. Trial rollback restores
+  the substitution map together with the pending constraints.
   Source ranges tell a descendant call from an enclosing one, and the
   selector of a safe call has the range of that safe call.
 - An argument or lambda result without a proper target completes as
