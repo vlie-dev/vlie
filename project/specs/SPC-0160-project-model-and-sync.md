@@ -1599,9 +1599,13 @@ drop):
   none for any other named target configuration or capability, a
   category attribute other than `library`, or a usage attribute that
   isn't Java's), and `module_deps` (declared plus resolved
-  `compileOnly`/transitive `api` edges). A Kotlin-only compilation
-  created outside the standard source-set loop resolves its compile
-  classpath configuration directly.
+  `compileOnly`/transitive `api` edges). In a standard-source-set
+  module, a Kotlin-only compilation with source roots that was not
+  recorded by the standard source-set loop resolves its compile task's
+  `libraries` and compile classpath configuration, prepares task-backed
+  library producers, and records `kmp_default_source_set` and
+  `kmp_variants` using the same rule; source-less compilations skip
+  classpath resolution (REQ-8702).
 - Android variant compilations (`main`, `test`, `androidTest`,
   `bootClasspath`) when the Android extension is present. `test` and
   `androidTest` receive `main` in `friend_compilations` (and

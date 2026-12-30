@@ -848,7 +848,7 @@ fn shared_generated_source_on_test_classpath_is_seen_once() {
 /// `K04004`, `K04002`, or `K06004`, while `main` cannot read test internals.
 #[test]
 fn android_library_test_and_android_test_read_main_internals() {
-    use vlie_common::Severity;
+    use vlie_common::{DiagnosticKind, Severity};
 
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path().canonicalize().unwrap();
@@ -877,6 +877,7 @@ fn android_library_test_and_android_test_read_main_internals() {
     std::fs::write(
         root.join("src/androidTest/java/example/DbTest.kt"),
         "package example\n\
+         internal object AndroidOnly\n\
          fun testAndroid(): Boolean { val v = LeaksDbHelper.VERSION; return v == 1 && \"\".isOutOfMemory }\n",
     )
     .unwrap();
@@ -910,13 +911,14 @@ fn android_library_test_and_android_test_read_main_internals() {
         assert!(errors.is_empty(), "{}: {errors:?}", source.path(&db));
     }
 
-    // Sibling check: main does not gain access to test internals.
+    // Sibling check: main does not gain access to test or androidTest internals.
     std::fs::write(
         root.join("src/main/java/example/Db.kt"),
         "package example\n\
          internal object LeaksDbHelper { const val VERSION = 1 }\n\
          internal val String.isOutOfMemory: Boolean get() = true\n\
-         fun leak() = UnitOnly\n",
+         fun leakUnit() = UnitOnly\n\
+         fun leakAndroid() = AndroidOnly\n",
     )
     .unwrap();
     let mut db = VlieDatabase::default();
@@ -929,11 +931,14 @@ fn android_library_test_and_android_test_read_main_internals() {
         .find(|source| source.path(&db).ends_with("Db.kt"))
         .unwrap();
     let diagnostics = vlie_analysis::all_diagnostics(&db, main_file);
-    assert!(
-        diagnostics
-            .iter()
-            .any(|d| d.kind.default_severity() == Severity::Error),
-        "expected error when main accesses test-only internal declaration"
+    let unresolved: Vec<_> = diagnostics
+        .iter()
+        .filter(|d| d.kind == DiagnosticKind::KUnresolvedReference)
+        .collect();
+    assert_eq!(
+        unresolved.len(),
+        2,
+        "expected KUnresolvedReference for both UnitOnly and AndroidOnly: {diagnostics:?}"
     );
 }
 
@@ -942,7 +947,7 @@ fn android_library_test_and_android_test_read_main_internals() {
 /// cannot see the producer's test declarations (#3308).
 #[test]
 fn cross_module_custom_test_artifact_resolves_in_kotlin_and_java_consumers() {
-    use vlie_common::Severity;
+    use vlie_common::{DiagnosticKind, Severity};
 
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path().canonicalize().unwrap();
@@ -1048,8 +1053,8 @@ fn cross_module_custom_test_artifact_resolves_in_kotlin_and_java_consumers() {
     assert!(
         diagnostics
             .iter()
-            .any(|d| d.kind.default_severity() == Severity::Error),
-        "expected error when main references producer test artifact without dependency"
+            .any(|d| d.kind == DiagnosticKind::KUnresolvedImport),
+        "expected KUnresolvedImport when main references producer test artifact without dependency: {diagnostics:?}"
     );
 }
 

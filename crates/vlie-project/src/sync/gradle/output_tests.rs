@@ -333,11 +333,9 @@ fn gradle_sync_records_android_variant_and_fallback_class_output_dirs() {
 /// `main` as a friend compilation to both `test` and `androidTest` (#3239).
 #[test]
 fn gradle_sync_android_library_grants_main_as_friend_to_test_and_android_test() {
-    let Ok(gradle) = which::which("gradle") else {
-        eprintln!("skipping: gradle not on PATH");
+    if lacks("gradle on PATH", which::which("gradle").is_ok()) {
         return;
-    };
-    let _ = gradle;
+    }
     let tmp = tempfile::tempdir().unwrap();
     let root = tmp.path().canonicalize().unwrap();
     let write = |path: &str, content: &str| {
@@ -764,15 +762,17 @@ fn gradle_custom_test_archive_reaches_consumer_compilation() {
 }
 
 /// Custom `testArtifacts` configurations exposing a producer's `test` source
-/// set (including extra `src/test/functional` roots) reach both Kotlin
-/// `integrationTest` and Java `test` consumers as compilation edges (#3308).
+/// set (including extra `src/test/functional` roots and dependencies declared
+/// on `testArtifacts`) reach standard-loop Kotlin/Java `integrationTest`
+/// consumers, Kotlin-only extension `integrationTest` consumers (such as a
+/// module applying `java` alongside a Kotlin extension without the Kotlin JVM
+/// plugin), and Java `test` consumers as compilation edges alongside transitive
+/// test-artifact dependencies (#3308).
 #[test]
 fn gradle_custom_test_artifacts_reach_kotlin_and_java_consumers() {
-    let Ok(gradle) = which::which("gradle") else {
-        eprintln!("skipping: gradle not on PATH");
+    if lacks("gradle on PATH", which::which("gradle").is_ok()) {
         return;
-    };
-    let _ = gradle;
+    }
     let tmp = tempfile::tempdir().unwrap();
     let root = tmp.path().canonicalize().unwrap();
     let write = |path: &str, content: &str| {
@@ -782,7 +782,13 @@ fn gradle_custom_test_artifacts_reach_kotlin_and_java_consumers() {
     };
     write(
         "settings.gradle",
-        "rootProject.name = 'p'\ninclude 'driver-sync', 'driver-kotlin-sync', 'driver-reactive-streams'\n",
+        "rootProject.name = 'p'\n\
+         include 'test-helper', 'driver-sync', 'driver-kotlin-sync', 'driver-kotlin-ext', 'driver-reactive-streams'\n",
+    );
+    write("test-helper/build.gradle", "plugins { id 'java' }\n");
+    write(
+        "test-helper/src/main/java/helper/TestHelper.java",
+        "package helper; public class TestHelper {}\n",
     );
     write(
         "driver-sync/build.gradle",
@@ -798,11 +804,16 @@ fn gradle_custom_test_artifacts_reach_kotlin_and_java_consumers() {
             archiveClassifier = 'tests'
             from sourceSets.test.output
         }
+        dependencies {
+            testArtifacts project(':test-helper')
+            testArtifacts files('libs/test-dep.jar')
+        }
         artifacts {
             testArtifacts testJar
         }
     "#,
     );
+    write("driver-sync/libs/test-dep.jar", "placeholder");
     write(
         "driver-sync/src/main/java/com/mongodb/client/Client.java",
         "package com.mongodb.client; public class Client {}",
@@ -811,11 +822,15 @@ fn gradle_custom_test_artifacts_reach_kotlin_and_java_consumers() {
         "driver-sync/src/test/functional/com/mongodb/client/Fixture.java",
         "package com.mongodb.client; public class Fixture { public static int id() { return 1; } }",
     );
+    // Standard source-set loop path (matching kotlin("jvm"), where
+    // integrationTest enters useStandardSourceSets).
     write(
         "driver-kotlin-sync/build.gradle",
         r#"
         plugins { id 'java' }
-        sourceSets { integrationTest }
+        sourceSets {
+            integrationTest { java.srcDir('src/integrationTest/kotlin') }
+        }
         dependencies {
             integrationTestImplementation project(path: ':driver-sync', configuration: 'testArtifacts')
         }
@@ -830,6 +845,29 @@ fn gradle_custom_test_artifacts_reach_kotlin_and_java_consumers() {
     );
     write(
         "driver-kotlin-sync/src/integrationTest/kotlin/SmokeTests.kt",
+        "package k\nimport com.mongodb.client.Fixture\nfun smoke() = Fixture.id()\n",
+    );
+    // Kotlin-only compilation path (module applying `java` alongside a Kotlin
+    // extension whose source set does not enter the standard Java loop).
+    write(
+        "driver-kotlin-ext/build.gradle",
+        r#"
+        plugins { id 'java' }
+        sourceSets { integrationTest }
+        dependencies {
+            integrationTestImplementation project(path: ':driver-sync', configuration: 'testArtifacts')
+        }
+        def kt = { n -> new Expando(name: n, dependsOn: [],
+            kotlin: new Expando(srcDirs: [file("src/$n/kotlin")])) }
+        extensions.add('kotlin', new Expando(sourceSets: [kt('main'), kt('integrationTest')]))
+    "#,
+    );
+    write(
+        "driver-kotlin-ext/src/main/kotlin/Main.kt",
+        "package k\nclass Main\n",
+    );
+    write(
+        "driver-kotlin-ext/src/integrationTest/kotlin/SmokeTests.kt",
         "package k\nimport com.mongodb.client.Fixture\nfun smoke() = Fixture.id()\n",
     );
     write(
@@ -871,6 +909,7 @@ fn gradle_custom_test_artifacts_reach_kotlin_and_java_consumers() {
 
     for (module_id, comp_name, scope) in [
         (":driver-kotlin-sync", "integrationTest", "integrationTest"),
+        (":driver-kotlin-ext", "integrationTest", "integrationTest"),
         (":driver-reactive-streams", "test", "test"),
     ] {
         let consumer = model.modules.iter().find(|m| m.id == module_id).unwrap();
@@ -887,6 +926,24 @@ fn gradle_custom_test_artifacts_reach_kotlin_and_java_consumers() {
             "{module_id}/{comp_name}: {:?}",
             comp.classpath
         );
+        assert!(
+            comp.classpath.contains(&crate::ClasspathItem::Compilation {
+                module: ":test-helper".into(),
+                compilation: "main".into(),
+            }),
+            "missing transitive project dependency of testArtifacts in {module_id}/{comp_name}: {:?}",
+            comp.classpath
+        );
+        assert!(
+            comp.classpath.iter().any(|item| match item {
+                crate::ClasspathItem::Archive { index } => {
+                    model.jar_pool[*index].path.ends_with("test-dep.jar")
+                }
+                _ => false,
+            }),
+            "missing transitive file dependency of testArtifacts in {module_id}/{comp_name}: {:?}",
+            comp.classpath
+        );
         assert!(!comp.classpath_incomplete, "{module_id}/{comp_name}");
         assert!(
             consumer.module_deps.iter().any(|edge| {
@@ -900,17 +957,128 @@ fn gradle_custom_test_artifacts_reach_kotlin_and_java_consumers() {
     }
 }
 
+/// Source-less Java+Kotlin modules skip classpath resolution (`REQ-8702`),
+/// while a multiplatform+`java` module with Kotlin source roots resolves its
+/// Kotlin compilations' classpaths, prepares task-backed library producers,
+/// and records `kmp_default_source_set`.
+#[test]
+fn gradle_sync_skips_sourceless_kotlin_classpath_and_handles_kmp_with_java() {
+    if lacks("gradle on PATH", which::which("gradle").is_ok()) {
+        return;
+    }
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().canonicalize().unwrap();
+    let write = |path: &str, content: &str| {
+        let file = root.join(path);
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(file, content).unwrap();
+    };
+    write(
+        "settings.gradle",
+        "rootProject.name = 'p'\ninclude 'sourceless', 'kmp-java'\n",
+    );
+    write(
+        "sourceless/build.gradle",
+        r#"
+        plugins { id 'java' }
+        dependencies {
+            implementation 'com.example:missing-aggregator-dep:9.9.9'
+            testImplementation 'com.example:missing-test-dep:9.9.9'
+        }
+        def kt = { n -> new Expando(name: n, dependsOn: [],
+            kotlin: new Expando(srcDirs: [file("src/$n/kotlin")])) }
+        extensions.add('kotlin', new Expando(sourceSets: [kt('main'), kt('test')]))
+    "#,
+    );
+    write(
+        "kmp-java/build.gradle",
+        r#"
+        plugins { id 'java' }
+        def generatedLib = file('build/generated-kmp/lib.jar')
+        def makeLib = tasks.register('makeKmpLib') {
+            outputs.file(generatedLib)
+            doLast {
+                generatedLib.parentFile.mkdirs()
+                generatedLib.text = 'jar'
+            }
+        }
+        def ss = new Expando(name: 'jvmMain', dependsOn: [],
+            kotlin: new Expando(srcDirs: [file('src/jvmMain/kotlin')]))
+        def conf = configurations.create('jvmMainCompileClasspath')
+        def comp = new Expando(
+            name: 'main',
+            defaultSourceSet: ss,
+            compileDependencyConfigurationName: conf.name,
+            compileTaskProvider: providers.provider {
+                new Expando(libraries: files(makeLib.map { generatedLib }))
+            },
+            output: new Expando(classesDirs: files()),
+            associatedCompilations: [],
+        )
+        extensions.add('kotlin', new Expando(
+            kotlinPluginVersion: '2.4.20',
+            targets: [new Expando(platformType: 'jvm', compilations: [comp])],
+            sourceSets: [ss],
+        ))
+    "#,
+    );
+    write(
+        "kmp-java/src/jvmMain/kotlin/K.kt",
+        "package k\nclass K\n",
+    );
+
+    let mut options = SyncOptions::new(root.clone());
+    options.offline = true;
+    let model = sync_gradle(&root, &options).unwrap();
+    assert!(
+        model.failed_builds.is_empty(),
+        "unexpected failed_builds: {:?}",
+        model.failed_builds
+    );
+
+    let sourceless = model
+        .modules
+        .iter()
+        .find(|m| m.id == ":sourceless")
+        .unwrap();
+    assert!(sourceless.dependency_refs.is_empty());
+    for comp in &sourceless.compilations {
+        assert!(comp.classpath.is_empty(), "{}: {:?}", comp.name, comp.classpath);
+        assert!(!comp.classpath_incomplete, "{}", comp.name);
+    }
+
+    let kmp_java = model
+        .modules
+        .iter()
+        .find(|m| m.id == ":kmp-java")
+        .unwrap();
+    let jvm_main = kmp_java
+        .compilations
+        .iter()
+        .find(|c| c.name == "jvmMain")
+        .unwrap();
+    assert!(jvm_main.kmp_default_source_set);
+    assert!(
+        jvm_main.classpath.iter().any(|item| match item {
+            crate::ClasspathItem::Archive { index } => {
+                model.jar_pool[*index].path.ends_with("lib.jar")
+            }
+            _ => false,
+        }),
+        "expected prepared task-backed library in jvmMain classpath: {:?}",
+        jvm_main.classpath
+    );
+}
+
 /// When a Gradle build configures the same generated Kotlin root in both
 /// `sourceSets.main.java.srcDirs` and `sourceSets.test.java.srcDirs` (as in
 /// `misk-jooq`), sync records the root on both compilations with `test`
 /// depending on `main` (#3312).
 #[test]
 fn gradle_sync_shared_generated_root_keeps_main_and_test_with_dependency() {
-    let Ok(gradle) = which::which("gradle") else {
-        eprintln!("skipping: gradle not on PATH");
+    if lacks("gradle on PATH", which::which("gradle").is_ok()) {
         return;
-    };
-    let _ = gradle;
+    }
     let tmp = tempfile::tempdir().unwrap();
     let root = tmp.path().canonicalize().unwrap();
     let write = |path: &str, content: &str| {

@@ -1738,13 +1738,34 @@ allprojects {
             }
             rootProject.allprojects.each { p ->
                 def kotlin = p.extensions.findByName('kotlin')
-                if (kotlin == null || (p.plugins.hasPlugin('java') && p.hasProperty('sourceSets'))) return
+                if (kotlin == null) return
+                def hasJavaSets = p.plugins.hasPlugin('java') && p.hasProperty('sourceSets')
+                def standardSetNames = [] as Set
+                if (hasJavaSets) {
+                    inspect {
+                        def hasKotlinPlugin = p.plugins.hasPlugin('kotlin')
+                        p.sourceSets.each { ss ->
+                            def hasRoot = ss.java.srcDirs.any { it.exists() } ||
+                                (hasKotlinPlugin && ss.kotlin.srcDirs.any { it.exists() })
+                            if (hasRoot) standardSetNames << ss.name
+                        }
+                    }
+                }
+                def needsPrepare = { ss ->
+                    if (!hasJavaSets) return true
+                    def name = ss?.name
+                    if (name == null || standardSetNames.contains(name)) return false
+                    def dirs = null
+                    inspect { dirs = ss.kotlin?.srcDirs }
+                    return dirs != null && dirs.any { it.isDirectory() }
+                }
                 def compiles = [] as LinkedHashSet
                 inspect {
                     kotlin.targets.each { target ->
                         inspect {
                             target.compilations.each { comp ->
                                 inspect {
+                                    if (!needsPrepare(comp.defaultSourceSet)) return
                                     def compile = comp.compileTaskProvider?.get()
                                     if (compile != null) compiles << compile
                                 }
@@ -1755,6 +1776,7 @@ allprojects {
                 inspect {
                     kotlin.sourceSets.each { ss ->
                         inspect {
+                            if (!needsPrepare(ss)) return
                             def suffix = ss.name == 'main' ? '' : ss.name.capitalize()
                             def compile = p.tasks.findByName("compile${suffix}Kotlin")
                             if (compile != null) compiles << compile
@@ -3200,7 +3222,8 @@ allprojects {
                         // cannot. A genuinely empty collection still uses the
                         // compile configuration, and a failed view keeps its
                         // available artifacts and reports the missing ones.
-                        def needsClasspath = !standardCompilations.contains(name)
+                        def needsClasspath = !useStandardSourceSets ||
+                            (!standardCompilations.contains(name) && !c.source_roots.isEmpty())
                         def libraries = null
                         def librariesFailed = false
                         if (task != null && needsClasspath) {
@@ -3254,7 +3277,7 @@ allprojects {
                             vlieNoteMissingFile(proj, name, it)
                             addArchive(it,coordinates[vlieOutputKey(it)])
                         }
-                        if (c.target_platform == 'common' && !useStandardSourceSets && !c.source_roots.isEmpty()
+                        if (c.target_platform == 'common' && needsClasspath && !c.source_roots.isEmpty()
                             && !(conf?.canBeResolved) && libraries == null && !librariesFailed) {
                             vlieNoteResolutionFailure(proj.path, name, 'metadata classpath unavailable', '')
                             c.classpath_incomplete = true
@@ -3262,10 +3285,10 @@ allprojects {
                         // The variant each Kotlin Multiplatform library resolves to for
                         // a platform compilation, which picks the source sets of the
                         // library's composite metadata a shared source set reads.
-                        if (!useStandardSourceSets && c.target_platform != 'common' && sets[name]?.compilation != null) c.kmp_default_source_set = true
+                        if (needsClasspath && c.target_platform != 'common' && sets[name]?.compilation != null) c.kmp_default_source_set = true
                         def compileConf = c.target_platform == 'common' ? null :
                             proj.configurations.findByName(read(sets[name]?.compilation,'compileDependencyConfigurationName') ?: '')
-                        if (compileConf?.canBeResolved && !useStandardSourceSets) {
+                        if (compileConf?.canBeResolved && needsClasspath) {
                             kotlinModel(proj, name, 'variants') {
                                 def variants = [:]
                                 compileConf.incoming.resolutionResult.allComponents.each { component ->
