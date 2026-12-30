@@ -184,7 +184,9 @@ pub struct FunctionLoc {
   Kotlin class or object runs of its own: superclass constructor
   arguments, `by` delegates of supertypes, property initializers and
   delegates, and `init` blocks, lowered as one body with the primary
-  constructor's parameters, and their default values, as parameters.
+  constructor's parameters, and their default values, as parameters. A
+  `by` delegate of a supertype is a `Let` of that type with no name, so
+  the type is what the expression is inferred for and checked against.
   `FunctionLoc::member` is `None` for it, and its address never names a
   member's body.
 - **Kotlin accessors** (`BodyOwner::Accessor { property, setter }`,

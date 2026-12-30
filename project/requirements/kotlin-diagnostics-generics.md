@@ -118,6 +118,7 @@ K09006 UpperBoundViolated.
   tests/diagnostics/kotlin/09-generics-and-type-arguments/ProjectionConflict_in-param-out-use.kt,
   tests/diagnostics/kotlin/09-generics-and-type-arguments/ProjectionConflict_out-param-in-use.kt,
   tests/diagnostics/kotlin/09-generics-and-type-arguments/ProjectionConflict_recovery.kt,
+  tests/diagnostics/kotlin/09-generics-and-type-arguments/ProjectionConflict_star_projection.kt,
   tests/diagnostics/kotlin/09-generics-and-type-arguments/WrongNumberOfTypeArguments_unknown-head.kt]
 
 When a Kotlin use-site in projection targets a declared-out type

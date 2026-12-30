@@ -197,13 +197,13 @@ fn a_library_declaration_has_the_same_data_model() {
 o = c.owner
 {'target': c.target, 'returns': c.returns.name, 'params': [p.type.name for p in c.params],
  'owner': o.target, 'kind': o.kind, 'access': o.access, 'type_params': [t.name for t in o.type_params],
- 'field': [f.name for f in workspace.find('java.lang.String').items[0].fields if f.access == 'public'],
- 'deprecated': [a.name for a in workspace.find('java.lang.Thread#stop').items[0].annotations]}"
+ 'field': [f.name for f in workspace.find('java.lang.Boolean').items[0].fields if f.access == 'public'],
+ 'deprecated': [a.name for a in workspace.find('java.lang.Character#isSpace').items[0].annotations]}"
         ),
         json!({
             "target": "java.util.List#get", "returns": "E", "params": ["int"],
             "owner": "java.util.List", "kind": "interface", "access": "public",
-            "type_params": ["E"], "field": ["CASE_INSENSITIVE_ORDER"],
+            "type_params": ["E"], "field": ["TRUE", "FALSE", "TYPE"],
             "deprecated": ["Deprecated"]
         })
     );

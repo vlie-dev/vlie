@@ -186,10 +186,11 @@ its workspace-relative path with `/` separators (`REQ-0518`).
   layer dump, and reachability trial. `vlie_gold::fixture_trial` runs
   each check on a reusable worker with Vlie's analysis stack
   (`vlie_common::depth::stack_size`). A panic, a `salsa::Cancelled`
-  unwind, or a 300-second timeout fails the named trial. On timeout, the
-  runner drops the worker's channels and starts a fresh worker for the
-  next trial without waiting for the stalled check (`REQ-0518`,
-  `REQ-9431`).
+  unwind, or a 300-second timeout fails the named trial. The failure of
+  a panic holds its message and place, and a gold that differs is named
+  as that. On timeout, the runner drops the worker's channels and starts
+  a fresh worker for the next trial without waiting for the stalled
+  check (`REQ-0518`, `REQ-9431`).
 - **CI separation** — `.config/nextest.toml` excludes
   `binary(diagnostics)` and `binary(layers)` so each runner shares
   platform indexes across its fixtures. Nextest starts one process per

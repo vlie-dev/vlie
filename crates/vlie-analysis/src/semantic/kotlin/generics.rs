@@ -342,9 +342,14 @@ impl KotlinTypeArgBoundsVisitor {
 
 /// The use-site variance written on a type-argument projection node — `out`
 /// (covariant) or `in` (contravariant), read from the `KT_TYPE_PROJECTION`'s
-/// modifier list. A bare argument or a star projection carries no variance.
+/// modifier list. A bare argument carries no variance, and neither does a star
+/// projection, which takes no modifier (`K02011`).
 fn projection_variance(node: &SyntaxNode) -> Option<Variance> {
-    if node.kind() != SyntaxKind::KT_TYPE_PROJECTION {
+    if node.kind() != SyntaxKind::KT_TYPE_PROJECTION
+        || node
+            .children_with_tokens()
+            .any(|e| e.kind() == SyntaxKind::STAR)
+    {
         return None;
     }
     let ml = node

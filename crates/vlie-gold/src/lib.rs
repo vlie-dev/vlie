@@ -51,6 +51,7 @@
 //! | An illegal character is withheld where its bytes are undecodable. | a pure data structure or algorithm | REQ-5351 | `withheld::tests::an_illegal_character_is_withheld_where_it_is_undecodable` |
 //! | A key outside the comparison disagrees with nothing. | a pure data structure or algorithm | REQ-9428 | `agreement::tests::a_key_outside_the_comparison_disagrees_with_nothing` |
 //! | A recorded key no descriptor maps is named. | a pure data structure or algorithm | REQ-9428 | `agreement::tests::an_unmapped_recorded_key_is_named_whatever_its_level` |
+//! | A panic fails its trial with its message and place, and a gold mismatch is named as one. | an error path that no source file can reach | REQ-9431 | `worker::tests::a_panic_is_reported_with_its_message_and_place` |
 
 #![expect(
     clippy::unwrap_used,
@@ -69,6 +70,7 @@ pub mod lex_parse;
 pub mod module_path;
 pub mod resolve;
 mod test_modules;
+mod unwind;
 mod withheld;
 mod worker;
 

@@ -13,29 +13,32 @@ pub(crate) fn parse_type_param_list(p: &mut Parser) -> CompletedMarker {
     }
     let m = p.start();
     p.kt_expect(SyntaxKind::LT);
+    let mut faulty = false;
     if !p.at(SyntaxKind::GT) {
         parse_type_param(p);
-        skip_to_type_list_recovery(p);
+        faulty |= recover_in_type_list(p, skip_to_type_list_recovery);
         while p.eat(SyntaxKind::COMMA) {
             if p.at(SyntaxKind::GT) {
                 break;
             }
             parse_type_param(p);
-            skip_to_type_list_recovery(p);
+            faulty |= recover_in_type_list(p, skip_to_type_list_recovery);
         }
     }
-    p.kt_expect_in(SyntaxKind::GT, DiagnosticKind::KExpectedGt);
+    close_type_list(p, faulty);
     let cm = m.complete(p, SyntaxKind::KT_TYPE_PARAM_LIST);
     p.context_error_code = saved_ctx;
     cm
 }
 
-/// Parse a single type parameter: `T`, `T : Bound`, `out T : Bound`
+/// The modifiers of a type parameter that are names too.
+const SOFT_TYPE_PARAM_MODIFIERS: &[&str] = &["out", "reified"];
+
 pub(crate) fn is_type_param_modifier(p: &Parser) -> bool {
-    p.at(SyntaxKind::KT_IN_KW)
-        || (p.at(SyntaxKind::IDENT) && matches!(p.current_text(), "out" | "reified"))
+    is_modifier_before_type_name(p, 0, SOFT_TYPE_PARAM_MODIFIERS)
 }
 
+/// Parse a single type parameter: `T`, `T : Bound`, `out T : Bound`
 pub(crate) fn parse_type_param(p: &mut Parser) {
     let saved_ctx = p.context_error_code;
     if p.context_error_code.is_none() {
@@ -118,11 +121,7 @@ pub(crate) fn speculate_type_param_has_modifier_keyword(p: &Parser) -> bool {
                     }
                 }
             }
-            SyntaxKind::KT_IN_KW => return true,
-            k if k == SyntaxKind::IDENT && matches!(p.nth_text(offset), "out" | "reified") => {
-                return true;
-            }
-            _ => return false,
+            _ => return is_modifier_before_type_name(p, offset, SOFT_TYPE_PARAM_MODIFIERS),
         }
     }
 }

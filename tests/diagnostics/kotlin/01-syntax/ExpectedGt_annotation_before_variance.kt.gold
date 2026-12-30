@@ -1,0 +1,17 @@
+## Source
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+@Target(AnnotationTarget.TYPE)
+annotation class Ann
+
+class out
+val after: List<out @Ann String>? = null //~ K09018
+val before: List<@Ann out String> = TODO() //~ K01008 annotation-before-variance
+
+fun independent() { val x: Int = "" } //~ K08001
+
+## Diagnostics
+  (count: 3)
+K09018    KRedundantProjection                 Projection 'out' is redundant: type parameter 'E' is already declared 'out'. Remove the projection.  7:17..7:32    "out @Ann String"
+K01008    KExpectedGt                          A type argument list must be closed with '>'. Add '>'.  8:26..8:26    ""
+K08001    KTypeMismatch                        Initializer type mismatch: expected 'Int', actual 'String'. Convert the value, or change the declared type.  10:34..10:36  """"

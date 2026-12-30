@@ -919,7 +919,8 @@ types, and definitely-non-null types such as `T & Any`.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-parser/tests/it/main.rs]
+- tests: [crates/vlie-parser/tests/it/main.rs,
+  tests/diagnostics/kotlin/01-syntax/ExpectedType_names_that_are_modifiers.kt]
 
 The Kotlin parser MUST parse `in` and `out` variance annotations and `*`
 star projections in type arguments.

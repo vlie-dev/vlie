@@ -162,7 +162,10 @@ for members and `NON_MEMBER_FUNCTION_NO_BODY` for top-level functions.
   `reified` requires `KT_TYPE_PARAM`; `tailrec`, `operator`, and `infix`
   require `KT_FUN_DECL`. `public`, `private`, `protected`, and
   `internal` are rejected on a `KT_CLASS_PARAM` without `val` or `var`.
-  Message:
+  `is_star_projection_of_type` rejects every modifier of a star
+  projection a type is written with (`List<in *>`), beside a `K02009` or
+  `K02010` the same modifier has. The type arguments of a call are
+  outside this rule. Message:
   `"This modifier is not allowed on this declaration kind or in this position. Remove it."`;
   `kotlinc` `WRONG_MODIFIER_TARGET`.
 
@@ -223,7 +226,8 @@ for members and `NON_MEMBER_FUNCTION_NO_BODY` for top-level functions.
 - **`K02026` `VariableWithNoTypeNoInitializer`** (`REQ-5676`): A
   non-destructuring `KT_PROPERTY_DECL` with no direct `COLON` type
   annotation, no direct `EQ` initializer, no `KT_PROPERTY_DELEGATE`, and
-  no `KT_GETTER`. Message:
+  no `KT_GETTER`. A `when` subject can't be delegated, so its delegate
+  doesn't count. Message:
   `"A 'val' or 'var' needs either a declared type or an initializer. Add ': Type' or '= value'."`;
   `kotlinc` `VARIABLE_WITH_NO_TYPE_NO_INITIALIZER`,
   `PROPERTY_WITH_NO_TYPE_NO_INITIALIZER`.
@@ -347,6 +351,7 @@ tested by a fixture that names it with `//! tests:` and expects nothing.
 | `K02010` | `continues-after-conflict`               | `recovery`  | the conflict is reported once and the class body is still analyzed                                  |
 | `K02011` | `wrong-modifier-target`                  | `fires`     | a visibility modifier on a primary-constructor parameter without `val` or `var`                     |
 | `K02011` | `wrong-declaration-kind`                 | `fires`     | `const`, `lateinit`, or `tailrec` on a declaration kind that does not accept it                     |
+| `K02011` | `star-projection`                        | `fires`     | `in` or `out` on the star projection of a type, alone, repeated and conflicting                     |
 | `K02011` | `applicable-modifiers`                   | `near-miss` | `const`, `lateinit`, `vararg`, and visibility modifiers on valid targets                            |
 | `K02011` | -                                        | `unknown`   | syntax-analysis rule reads CST parent kind only; no symbol or type lookup                           |
 | `K02011` | -                                        | `gate`      | unconditional across Kotlin language versions                                                       |
@@ -441,6 +446,7 @@ tested by a fixture that names it with `//! tests:` and expects nothing.
 | `K02025` | -                                        | `binary`    | syntax-analysis rule reads source CST only, never class files                                       |
 | `K02025` | `continues-after-destructuring`          | `recovery`  | the destructuring declaration is reported once and subsequent statements are still analyzed         |
 | `K02026` | `no-type-no-initializer`                 | `fires`     | a `val` declaration has neither a type annotation nor an initializer, delegate, or getter           |
+| `K02026` | `delegated-when-subject`                 | `fires`     | a delegated `when` subject without a type annotation                                                |
 | `K02026` | `typed-or-initialized`                   | `near-miss` | local variables with a declared type, an initializer, or a delegate                                 |
 | `K02026` | -                                        | `unknown`   | syntax-analysis rule checks CST property slots only; no symbol or type lookup                       |
 | `K02026` | -                                        | `gate`      | unconditional across Kotlin language versions                                                       |

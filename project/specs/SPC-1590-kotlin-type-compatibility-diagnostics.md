@@ -239,6 +239,7 @@ The initializer rule has the following fixture coverage (`REQ-9433`).
 | `K08001` | `vararg-array-type`                                 | fires     | Vararg parameters and properties carry the corresponding array and element type.                      |
 | `K08001` | `when-entry-smart-cast`                             | fires     | A when entry supplies its own smart-cast type and the refinement ends with the entry.                 |
 | `K08001` | `when-results-fit`                                  | near-miss | Every completing when entry fits its declared type.                                                   |
+| `K08001` | `supertype-delegate`                                | fires     | The object an interface is delegated to has another type.                                             |
 | `K08001` | `binary-enum-entries`                               | binary    | A binary enum entries index retains its enum element type and rejects an incompatible initializer.    |
 
 `K08001` has no evident automatic repair because the intended type or

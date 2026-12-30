@@ -1,0 +1,17 @@
+## Source
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+val argument: List<String Int> = TODO() //~ K01008 second-name
+
+fun afterArgument() { val x: Int = "" } //~ K08001
+
+class Parameter<T U> //~ K01008 second-name
+
+fun afterParameter() { val x: Int = "" } //~ K08001
+
+## Diagnostics
+  (count: 4)
+K01008    KExpectedGt                          A type argument list must be closed with '>'. Add '>'.  3:26..3:26    ""
+K08001    KTypeMismatch                        Initializer type mismatch: expected 'Int', actual 'String'. Convert the value, or change the declared type.  5:36..5:38    """"
+K01008    KExpectedGt                          A type argument list must be closed with '>'. Add '>'.  7:18..7:18    ""
+K08001    KTypeMismatch                        Initializer type mismatch: expected 'Int', actual 'String'. Convert the value, or change the declared type.  9:37..9:39    """"

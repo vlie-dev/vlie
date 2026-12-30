@@ -222,10 +222,11 @@ carry `Counterpart::Kotlinc` in
 - Trigger: `KotlinProjectionConflictCheck` on `KT_USER_TYPE` resolves
   the head through the shared class declaration reader and finds a
   use-site `in` projection on a declared-`out` parameter or `out` on a
-  declared-`in` parameter; invariant parameters permit any projection.
-  It inspects direct class-type arguments and skips typealias
-  expansions, non-class arguments, qualifiers, and immediate supertype
-  arguments. (REQ-6007)
+  declared-`in` parameter; invariant parameters permit any projection,
+  and a star projection has no variance: its modifier is `K02011`. It
+  inspects direct class-type arguments and skips typealias expansions,
+  non-class arguments, qualifiers, and immediate supertype arguments.
+  (REQ-6007)
 - Message:
   `"Use-site projection '{0}' conflicts with the declaration-site variance '{1}' of type parameter '{2}'. Remove the projection."`
 - Emission: semantic analysis
@@ -407,7 +408,8 @@ Conditions and exclusions for `K09015` (`REQ-3435`, `REQ-9433`):
 - Trigger: `KotlinProjectionConflictCheck` on `KT_USER_TYPE` resolves
   the head through the shared class declaration reader and finds a
   use-site projection whose variance matches the declaration-site
-  variance of a non-invariant type parameter. (REQ-6041)
+  variance of a non-invariant type parameter. A star projection has no
+  variance. (REQ-6041)
 - Level: `Warning`, `DiagnosticTag::Unnecessary`.
 - Message:
   `"Projection '{0}' is redundant: type parameter '{1}' is already declared '{0}'. Remove the projection."`
@@ -487,6 +489,7 @@ coverage (`REQ-9433`).
 | `K09007` | `in-param-out-use`                                                 | fires      | Projection Conflict In Param Out Use.                                                             |
 | `K09007` | `out-param-in-use`                                                 | fires      | Projection Conflict Out Param In Use.                                                             |
 | `K09007` | `projection-on-invariant-param`                                    | near-miss  | Projection On Invariant Param.                                                                    |
+| `K09007` | `star-projection`                                                  | near-miss  | `in` on the star projection of a declared-`out` parameter.                                        |
 | `K09007` | `recovery`                                                         | recovery   | A later independent initializer is checked after the reported error.                              |
 | `K09007` | `unknown-head`                                                     | unknown    | An unresolved classifier head cannot establish a type-argument violation.                         |
 | `K09008` | -                                                                  | gate       | The rule has no language-level gate in the supported Kotlin versions.                             |
@@ -585,6 +588,7 @@ coverage (`REQ-9433`).
 | `K09018` | `in-param-in-use`                                                  | fires      | Redundant Projection In Param In Use.                                                             |
 | `K09018` | `invariant-parameter`                                              | near-miss  | An invariant parameter permits a use-site projection.                                             |
 | `K09018` | `invariant-projection`                                             | near-miss  | Projection is useful on an invariant type parameter.                                              |
+| `K09018` | `star-projection`                                                  | near-miss  | `in` on the star projection of a declared-`in` parameter.                                         |
 | `K09018` | `kotlinc-name-for-file`                                            | suppressed | Redundant Projection Kotlinc Name For File.                                                       |
 | `K09018` | `kotlinc-name-on-accessors`                                        | suppressed | Redundant Projection Kotlinc Name On Accessors.                                                   |
 | `K09018` | `kotlinc-name-on-declaration`                                      | suppressed | Redundant Projection Kotlinc Name On Declaration.                                                 |

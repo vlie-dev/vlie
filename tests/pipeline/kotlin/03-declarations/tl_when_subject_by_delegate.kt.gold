@@ -2,7 +2,9 @@
 fun f() { when (val y by lazy { 42 }) { } }
 
 ## Diagnostics
-  (count: 0)
+  (count: 2)
+K02026    KVariableWithNoTypeNoInitializer     A 'val' or 'var' needs either a declared type or an initializer. Add ': Type' or '= value'.  1:17..1:37    "val y by lazy { 42 }"
+K22005    KDestructuringInWhenSubject          Declare the 'when' subject as a simple 'val' with an initializer.  1:17..1:37    "val y by lazy { 42 }"
 
 ## Lexer
 KT_FUN_KW                    3  "fun"

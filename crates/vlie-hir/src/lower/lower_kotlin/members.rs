@@ -64,8 +64,7 @@ pub(crate) fn lower_class_init<'db>(
     for part in &parts {
         match part.kind() {
             SyntaxKind::KT_DELEGATION_SPECIFIER => {
-                let run = lower_supertype_initializer(ctx, part);
-                stmts.extend(run.map(|run| ctx.alloc_stmt_with_ptr(Stmt::Expr(run), part)));
+                stmts.extend(lower_supertype_initializer(ctx, part));
             }
             // A property is a member, which name lookup finds in the class,
             // so no scope publishes the binding it is given here:
@@ -97,25 +96,36 @@ pub(crate) fn lower_class_init<'db>(
 }
 
 /// Lower what the supertype `specifier` runs: the call of its constructor,
-/// or the expression it delegates to.
+/// or the storing of the object it delegates to. As in `kotlinc`, that object
+/// is the value of an unnamed field of the interface's type, which the
+/// expression is inferred for and checked against.
 fn lower_supertype_initializer<'db>(
     ctx: &mut LoweringCtx<'db>,
     specifier: &SyntaxNode,
-) -> Option<ExprId<'db>> {
+) -> Option<StmtId<'db>> {
+    let supertype = specifier
+        .children()
+        .find(|c| kind::is_kt_type(c.kind()))
+        .map(|supertype| kind::kt_type_ref(&supertype));
     let Some(args) = child_node(specifier, SyntaxKind::KT_VALUE_ARG_LIST) else {
         let delegate = specifier
             .children_with_tokens()
             .skip_while(|c| c.kind() != SyntaxKind::IDENT)
             .find_map(|c| c.into_node())?;
-        return Some(expr::lower_expr(ctx, &delegate));
+        let initializer = Some(expr::lower_expr(ctx, &delegate));
+        let pat = ctx.alloc_pat(Pat::Wild, None);
+        let store = Stmt::Let {
+            pat,
+            type_ref: supertype,
+            initializer,
+            delegate: None,
+            is_mutable: false,
+        };
+        return Some(ctx.alloc_stmt_with_ptr(store, specifier));
     };
-    let class = specifier
-        .children()
-        .find(|c| kind::is_kt_type(c.kind()))
-        .map(|class| kind::kt_type_ref(&class))?;
-    let call = constructor_delegation(ctx, &class, Some(&args), specifier);
+    let call = constructor_delegation(ctx, &supertype?, Some(&args), specifier);
     expr::record_supertype_name(ctx, call, specifier);
-    Some(call)
+    Some(ctx.alloc_stmt_with_ptr(Stmt::Expr(call), specifier))
 }
 
 /// Whether creating an instance has to give the member property `decl` a

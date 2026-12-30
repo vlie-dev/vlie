@@ -23,7 +23,7 @@ use std::sync::OnceLock;
 use libtest_mimic::{Arguments, Failed, Trial};
 use vlie_common::Language;
 
-use crate::{GoldWriter, fixture_trial};
+use crate::{GoldWriter, fixture_trial, unwind};
 
 /// The workspace root, resolved at runtime from the current working directory
 /// so CoW-seeded worktrees and relocated CI binaries read the active checkout
@@ -513,11 +513,12 @@ pub fn finish_gold_check(problems: Vec<String>, check_gold: impl FnOnce()) -> Re
 /// with `Box::new(())` via `resume_unwind`. When `problems` is empty, any
 /// unwind is re-raised unchanged; when `problems` is non-empty, a gold
 /// mismatch appends one summary line whereas an unexpected panic preserves its
-/// own payload message so real panics are never mislabeled as gold diffs.
+/// own message and place so real panics are never mislabeled as gold diffs.
 pub fn finish_check(
     mut problems: Vec<String>,
     check: impl FnOnce() -> Result<(), Failed>,
 ) -> Result<(), Failed> {
+    unwind::record_panics();
     // AssertUnwindSafe: whatever `check` captures is dropped with it, so
     // nothing reads it after an unwind.
     match std::panic::catch_unwind(std::panic::AssertUnwindSafe(check)) {
@@ -532,31 +533,13 @@ pub fn finish_check(
                 );
             }
         }
-        Err(unwind) if problems.is_empty() => std::panic::resume_unwind(unwind),
-        Err(unwind) if is_expect_test_mismatch(&*unwind) => {
+        Err(unwound) if problems.is_empty() => std::panic::resume_unwind(unwound),
+        Err(unwound) if unwind::is_gold_mismatch(&*unwound) => {
             problems.push("the gold file differs as well; its diff is printed above".into());
         }
-        Err(unwind) => problems.push(format!(
-            "the check panicked: {}",
-            panic_payload_message(&*unwind)
-        )),
+        Err(unwound) => problems.push(unwind::describe("the check", &*unwound)),
     }
     Err(Failed::from(problems.join("\n")))
-}
-
-/// Whether `unwind` is `expect_test`'s silent snapshot-mismatch token
-/// (`Box::new(())`).
-pub fn is_expect_test_mismatch(unwind: &(dyn std::any::Any + Send)) -> bool {
-    unwind.is::<()>()
-}
-
-/// Extract a human-readable message from a non-mismatch panic payload.
-pub fn panic_payload_message(unwind: &(dyn std::any::Any + Send)) -> String {
-    unwind
-        .downcast_ref::<String>()
-        .cloned()
-        .or_else(|| unwind.downcast_ref::<&str>().map(|s| (*s).to_owned()))
-        .unwrap_or_else(|| "unexpected non-string panic payload".to_owned())
 }
 
 #[cfg(test)]
@@ -586,7 +569,7 @@ mod tests {
             let _ = finish_gold_check(Vec::new(), simulate_mismatch);
         })
         .expect_err("gold mismatch alone must unwind unchanged");
-        assert!(is_expect_test_mismatch(&*caught));
+        assert!(unwind::is_gold_mismatch(&*caught));
 
         if std::env::var_os("UPDATE_EXPECT").is_none() {
             let tmp = std::env::temp_dir().join(format!(
@@ -602,7 +585,7 @@ mod tests {
             .expect_err("ExpectFile mismatch must unwind");
             let _ = std::fs::remove_file(&tmp);
             assert!(
-                is_expect_test_mismatch(&*real_caught),
+                unwind::is_gold_mismatch(&*real_caught),
                 "ExpectFile mismatch payload must be recognized"
             );
         }
@@ -633,7 +616,11 @@ mod tests {
         let msg = err.message().unwrap_or_default();
         assert!(msg.contains("stale verdict"), "{msg}");
         assert!(
-            msg.contains("the check panicked: failed to write sidecar: permission denied"),
+            msg.contains(&format!("the check panicked at {}:", file!())),
+            "{msg}"
+        );
+        assert!(
+            msg.ends_with(":\nfailed to write sidecar: permission denied"),
             "{msg}"
         );
         assert!(
@@ -647,7 +634,7 @@ mod tests {
         .expect_err("non-string panic must fail");
         let non_string_msg = non_string.message().unwrap_or_default();
         assert!(
-            non_string_msg.contains("the check panicked: unexpected non-string panic payload"),
+            non_string_msg.contains("the check panicked with no message"),
             "{non_string_msg}"
         );
     }
@@ -667,10 +654,12 @@ mod tests {
             message(finish_check(earlier(), || Err("J01001@1:1".into()))),
             "the judgements disagree\nJ01001@1:1"
         );
-        assert_eq!(
-            message(finish_check(earlier(), || panic!("no type"))),
-            "the judgements disagree\nthe check panicked: no type"
+        let panicked = message(finish_check(earlier(), || panic!("no type")));
+        assert!(
+            panicked.starts_with("the judgements disagree\nthe check panicked at "),
+            "{panicked}"
         );
+        assert!(panicked.ends_with(":\nno type"), "{panicked}");
         // The check of a gold inside it raises a mismatch it has alone.
         assert_eq!(
             message(finish_check(earlier(), || finish_gold_check(

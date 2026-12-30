@@ -551,9 +551,10 @@ Entry point `kotlin::declarations::parse_source_file(p)` under
   `suspend (T).(A) -> B`, `A?.() -> B`, `context(C) () -> D`),
   parenthesized types, and definitely-non-null types (`T & Any`,
   `REQ-8092`), `in`/`out` variance and `*` star projections
-  (`REQ-8093`), and `where` constraint lists (`REQ-8094`), whose last
-  constraint ends at a `,`, a body or initializer, a newline, or a
-  same-line `get`/`set` accessor.
+  (`REQ-8093`), whose variance comes before the annotations of the type,
+  and `where` constraint lists (`REQ-8094`), whose last constraint ends
+  at a `,`, a body or initializer, a newline, or a same-line `get`/`set`
+  accessor.
 - **Expressions**: Pratt loop covering all 14 Kotlin precedence levels
   (`REQ-8095`) with prefix parsing, postfix suffixes (calls, indexing
   with an optional trailing comma, member/safe access including the

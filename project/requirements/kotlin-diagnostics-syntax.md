@@ -139,7 +139,9 @@ parenthesis, the parser MUST report K01007 ExpectedLParen.
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/01-syntax/ExpectedGt_closed_angle_brackets.kt,
+  [tests/diagnostics/kotlin/01-syntax/ExpectedGt_annotation_before_variance.kt,
+  tests/diagnostics/kotlin/01-syntax/ExpectedGt_closed_angle_brackets.kt,
+  tests/diagnostics/kotlin/01-syntax/ExpectedGt_second_name.kt,
   tests/diagnostics/kotlin/01-syntax/ExpectedGt_super_comparison.kt,
   tests/diagnostics/kotlin/01-syntax/ExpectedGt_type_arguments.kt,
   tests/diagnostics/kotlin/01-syntax/ExpectedGt_type_parameters.kt]
@@ -175,6 +177,7 @@ MUST report K01009 ExpectedIdentifier.
   tests/diagnostics/kotlin/01-syntax/ExpectedType_lambda_parameter.kt,
   tests/diagnostics/kotlin/01-syntax/ExpectedType_local_property.kt,
   tests/diagnostics/kotlin/01-syntax/ExpectedType_loop_variable.kt,
+  tests/diagnostics/kotlin/01-syntax/ExpectedType_names_that_are_modifiers.kt,
   tests/diagnostics/kotlin/01-syntax/ExpectedType_optional_clauses_absent.kt,
   tests/diagnostics/kotlin/01-syntax/ExpectedType_parameter.kt,
   tests/diagnostics/kotlin/01-syntax/ExpectedType_property.kt,

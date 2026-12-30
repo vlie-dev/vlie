@@ -1,0 +1,45 @@
+## Source
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+annotation class Generic<T>
+open class Base<T> { inner class Inner<U> }
+
+@Generic<in *> //~ K02011 star-projection
+class Annotated
+fun List<in *>.receiver() {} //~ K02011
+class Delegating : Collection<List<out *>> by listOf() //~ K02011
+typealias Alias = List<out *> //~ K02011
+val twoLevels: Base<in *>.Inner<out *>? = null
+//~^ K02011
+//~^^ K02011
+val function: (List<in *>) -> Unit = {} //~ K02011
+fun <T : List<in *>> bound() {} //~ K02011
+fun cast(value: Any) = value as? List<in *> //~ K02011
+fun repeated(p: List<in in *>) {}
+//~^ K02011
+//~^^ K02011
+//~^^^ K02009
+fun conflicting(p: List<in out *>) {}
+//~^ K02011
+//~^^ K02011
+//~^^^ K02010
+//~^^^^ K02010
+
+## Diagnostics
+  (count: 16)
+K02011    KModifierNotApplicable               This modifier is not allowed on this declaration kind or in this position. Remove it.  6:10..6:12    "in"
+K02011    KModifierNotApplicable               This modifier is not allowed on this declaration kind or in this position. Remove it.  8:10..8:12    "in"
+K02011    KModifierNotApplicable               This modifier is not allowed on this declaration kind or in this position. Remove it.  9:36..9:39    "out"
+K02011    KModifierNotApplicable               This modifier is not allowed on this declaration kind or in this position. Remove it.  10:24..10:27  "out"
+K02011    KModifierNotApplicable               This modifier is not allowed on this declaration kind or in this position. Remove it.  11:21..11:23  "in"
+K02011    KModifierNotApplicable               This modifier is not allowed on this declaration kind or in this position. Remove it.  11:33..11:36  "out"
+K02011    KModifierNotApplicable               This modifier is not allowed on this declaration kind or in this position. Remove it.  14:21..14:23  "in"
+K02011    KModifierNotApplicable               This modifier is not allowed on this declaration kind or in this position. Remove it.  15:15..15:17  "in"
+K02011    KModifierNotApplicable               This modifier is not allowed on this declaration kind or in this position. Remove it.  16:39..16:41  "in"
+K02011    KModifierNotApplicable               This modifier is not allowed on this declaration kind or in this position. Remove it.  17:22..17:24  "in"
+K02009    KDuplicateModifier                   This modifier appears more than once on this declaration. Remove the duplicate.  17:25..17:27  "in"
+K02011    KModifierNotApplicable               This modifier is not allowed on this declaration kind or in this position. Remove it.  17:25..17:27  "in"
+K02010    KConflictingModifiers                These modifiers are incompatible on the same declaration. Remove one of them.  21:25..21:27  "in"
+K02011    KModifierNotApplicable               This modifier is not allowed on this declaration kind or in this position. Remove it.  21:25..21:27  "in"
+K02010    KConflictingModifiers                These modifiers are incompatible on the same declaration. Remove one of them.  21:28..21:31  "out"
+K02011    KModifierNotApplicable               This modifier is not allowed on this declaration kind or in this position. Remove it.  21:28..21:31  "out"

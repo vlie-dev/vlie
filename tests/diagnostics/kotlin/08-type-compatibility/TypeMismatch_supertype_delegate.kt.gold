@@ -1,0 +1,13 @@
+## Source
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+class Mismatched : List<Int> by listOf("") //~ K08001 supertype-delegate
+val literal = object : List<Int> by listOf("") {} //~ K08001 supertype-delegate
+class Other(names: List<String>) : Comparable<String> by names //~ K08001 supertype-delegate
+class Fitting(numbers: MutableList<Int>) : Collection<Number> by numbers
+
+## Diagnostics
+  (count: 3)
+K08001    KTypeMismatch                        Initializer type mismatch: expected 'List<Int>', actual 'List<String>'. Convert the value, or change the declared type.  3:33..3:43    "listOf("")"
+K08001    KTypeMismatch                        Initializer type mismatch: expected 'List<Int>', actual 'List<String>'. Convert the value, or change the declared type.  4:37..4:47    "listOf("")"
+K08001    KTypeMismatch                        Initializer type mismatch: expected 'Comparable<String>', actual 'List<String>'. Convert the value, or change the declared type.  5:58..5:63    "names"
