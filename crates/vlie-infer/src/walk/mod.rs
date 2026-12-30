@@ -50,6 +50,7 @@ mod nullable_inference;
 mod operator_call;
 mod operator_report;
 mod operator_selection;
+mod pcla;
 mod overload;
 mod processor_facts;
 mod property;
@@ -95,7 +96,8 @@ pub(crate) use overload::{ReceiverSelection, explicit_type_arg_types};
 pub(crate) use property::typing_body;
 pub(crate) use receivers::Reached;
 pub(crate) use serial_access::check_serializable_access;
-pub(crate) use solve::{NestedCall, complete_body_variables};
+pub(crate) use solve::NestedCall;
+pub(crate) use pcla::{Pcla, complete_body_variables};
 pub(crate) use switch_labels::check_switch_labels;
 pub(crate) use unstable_smartcast::settle_for_target;
 

@@ -124,10 +124,11 @@ these builder shapes.
   or not, member or extension, with its parameters substituted through
   the receiver's type arguments. `extract_postponed_bindings` and, for
   an extension of the builder, `extract_invariant_bindings` record the
-  bounds into `InferenceContext::postponed_bindings`, with their
-  direction (`SPC-0560`). A nullable Kotlin variable occurrence `α?`
-  takes the non-null part of the actual type as its bound for `α`
-  (`SPC-0570`, REQ-2412). Reverse expected-type contexts (typed locals,
+  bounds into the body's PCLA inference-session storage, with their
+  direction and expression identity (`SPC-0560`). Selected generic PCLA
+  calls also contribute their reduced candidate constraints. A nullable
+  Kotlin variable occurrence `α?` takes the non-null part of the actual
+  type as its bound for `α` (`SPC-0570`, REQ-2412). Reverse expected-type contexts (typed locals,
   assignments, destructuring components, and the parameters of typed
   calls) record directional bounds via `record_postponed_from_expected`
   (`BoundKind::Upper` in covariant positions, `BoundKind::Lower` in
@@ -407,10 +408,11 @@ set, and anonymous object arguments when the ordinary constraint system
 can solve the call. Vlie applies the same constraint solver and reports
 `K10003` through `K10006` for actual inference failures (REQ-6057,
 REQ-6058, REQ-6059). Codes `K10007`, `K10008`, and `K10009` remain
-reserved for compatibility. `BUILDER_INFERENCE_STUB_RECEIVER` denotes
-K2's explicit-receiver diagnostic, on the receiver expression that
-cannot be fixed for lookup. Passing or returning an open builder value
-is not an emission condition for `K10008`.
+reserved for compatibility. The `K10008` descriptor maps
+`BUILDER_INFERENCE_STUB_RECEIVER`, K2's explicit-receiver diagnostic,
+whose position is the receiver expression with an unfixed original type
+parameter. The ordinary solver handles open argument and return values;
+`K10008` is not emitted (REQ-6058).
 
 ### Conditions
 

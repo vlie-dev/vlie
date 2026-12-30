@@ -42,6 +42,10 @@ pub(crate) enum BoundSource {
     /// From the receiver's own type arguments, or what a builder lambda's body
     /// recorded against its receiver (PCLA).
     Receiver,
+    /// A bound contributed by an expression in a postponed Kotlin body.
+    BuilderBody(u32),
+    /// A body bound whose argument contains an untyped integer literal.
+    BuilderLiteral(u32),
     /// From an explicit type argument written at the call (§15.12.2.1).
     Explicit,
     /// Derived by incorporation from two existing bounds.
@@ -54,6 +58,11 @@ pub(crate) enum BoundSource {
 }
 
 impl BoundSource {
+    /// Whether attribution came from a body through a receiver or callback.
+    pub(crate) fn is_builder_body(self) -> bool {
+        matches!(self, Self::Receiver | Self::BuilderBody(_) | Self::BuilderLiteral(_))
+    }
+
     /// Whether this bound is a declared bound or was derived by incorporating
     /// one with call-site information.
     pub(crate) fn is_from_declared_bound(self) -> bool {

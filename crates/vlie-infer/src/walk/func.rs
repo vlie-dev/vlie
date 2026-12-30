@@ -2129,6 +2129,7 @@ impl<'db> ReferencedMethod<'db> {
             super::solve::solve(
                 ctx,
                 &super::solve::Problem {
+                    call: None,
                     owner: self.owner,
                     declared_bounds: self.declared_bounds.clone(),
                     pairs: self
@@ -2373,6 +2374,7 @@ fn constructor_ref_signature<'db>(
         let sol = super::solve::solve(
             ctx,
             &super::solve::Problem {
+                call: None,
                 owner: cls_owner,
                 declared_bounds: bounds
                     .iter()
@@ -6332,6 +6334,7 @@ fn generic_param_types<'db>(
         count > 1 && has_pending
     };
     let problem = super::solve::Problem {
+        call: (!super::flow::is_java(ctx)).then_some(expr_id),
         owner: tp_owner,
         declared_bounds,
         pairs,
@@ -6339,11 +6342,8 @@ fn generic_param_types<'db>(
         recorded: (0..own.names.len() as u16)
             .filter(|&i| !pending_builder_for(i))
             .flat_map(|i| {
-                ctx.postponed_bindings
-                    .get(&InferVarId::new(mint_postponed_var_id(expr_id, i)))
-                    .into_iter()
-                    .flatten()
-                    .map(move |known| (InferVarId::new(mint_postponed_var_id(expr_id, i)), known.bound))
+                let id = InferVarId::new(mint_postponed_var_id(expr_id, i));
+                ctx.pcla.bounds(id).map(move |bound| (id, bound))
             })
             .collect(),
         exact: exact.clone(),

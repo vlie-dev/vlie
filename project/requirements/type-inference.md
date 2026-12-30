@@ -2438,6 +2438,10 @@ the code after the guard.
 - revised: 2026-12-30
 - verification: behavioural
 - tests: [crates/vlie-testsuite/tests/layers.rs,
+  tests/diagnostics/kotlin/10-type-inference/PclaAssignmentConstrainsBuilder.kt,
+  tests/diagnostics/kotlin/10-type-inference/PclaBodyConstructsAreClean.kt,
+  tests/diagnostics/kotlin/10-type-inference/PclaReceiverSemiFixationIsClean.kt,
+  tests/diagnostics/kotlin/10-type-inference/PclaRejectedCandidateIsIsolated.kt,
   tests/diagnostics/kotlin/10-type-inference/PclaRelatedBuilderVariablesAreClean.kt]
 
 Builder-inference diagnostics MUST NOT flag an ordinary valid builder

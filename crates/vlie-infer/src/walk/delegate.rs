@@ -455,6 +455,7 @@ pub(super) fn solve_receiver<'db>(
     let solution = super::solve::solve(
         ctx,
         &super::solve::Problem {
+            call: None,
             owner: *owner,
             declared_bounds: bounds.clone(),
             pairs: vec![(formal, receiver)],

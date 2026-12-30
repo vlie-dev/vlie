@@ -1,0 +1,20 @@
+## Source
+//! verdict: kotlinc 2.5.0 reject h=d8dd82e4dea97dcd CANNOT_INFER_PARAMETER_TYPE@11:5 CANNOT_INFER_PARAMETER_TYPE@11:5
+//! at: K10003@11:5 K10003@11:5
+interface Sink<A, B> {
+    fun getSecond(): B
+    fun putFirst(value: A)
+}
+
+fun <A, B> build(block: Sink<A, B>.() -> Unit): Pair<A, B> = TODO()
+
+fun uninformed() {
+    build {
+        putFirst(getSecond())
+    }
+}
+
+## Diagnostics
+  (count: 2)
+K10003    KNoInformationForTypeParameter       Cannot infer a type for type parameter 'A'. Specify it explicitly with a type argument.  11:5..13:6    "build {\n        putFirst(getSecond())\n    }"
+K10003    KNoInformationForTypeParameter       Cannot infer a type for type parameter 'B'. Specify it explicitly with a type argument.  11:5..13:6    "build {\n        putFirst(getSecond())\n    }"

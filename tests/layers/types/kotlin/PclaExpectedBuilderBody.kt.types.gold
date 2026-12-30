@@ -1,0 +1,18 @@
+## Source
+fun expectedOnly(): List<String> {
+    val xs: List<String> = buildList {
+        val copy = this
+        copy
+    }
+    return xs
+}
+
+## Inference: expectedOnly
+  92..97      " this"               This                MutableList<String>
+  97..110     ""                    Path                MutableList<String>
+  73..110     ""                    Block               MutableList<String>
+  71..116     " {"                  Lambda              () -> Unit
+  61..116     " buildList {"        Call                List<String>
+  127..130    " xs"                 Path                List<String>
+  116..130    ""                    Return              Nothing
+  32..132     " {"                  Block               Nothing
