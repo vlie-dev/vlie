@@ -71,7 +71,7 @@ jobs:
           HEAD_BRANCH: ${{ github.event.pull_request.head.ref || github.ref_name }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
         run: |
-          key=$( { git rev-parse HEAD HEAD^{tree}; rustc -vV; printf '%s\n' "$GITHUB_REF" "$ImageOS" "$ImageVersion" "$GITHUB_WORKSPACE" "$RUSTFLAGS" "$CARGO_INCREMENTAL" "$TESTS"; } | sha256sum | cut -d' ' -f1)
+          key=$( { git rev-parse HEAD 'HEAD^{tree}'; rustc -vV; printf '%s\n' "$GITHUB_REF" "$ImageOS" "$ImageVersion" "$GITHUB_WORKSPACE" "$RUSTFLAGS" "$CARGO_INCREMENTAL" "$TESTS"; } | sha256sum | cut -d' ' -f1)
           name="debug-build-v1-$key"
           echo "name=$name" >> "$GITHUB_OUTPUT"
           if ! artifacts=$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/artifacts?name=$name&per_page=100" --jq '.artifacts[]'); then exit 0; fi
