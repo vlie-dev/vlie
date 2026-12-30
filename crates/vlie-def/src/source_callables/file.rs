@@ -42,6 +42,46 @@ pub(super) enum TopLevelKind {
     TypeAlias,
 }
 
+/// The package and JVM facade simple name of a Kotlin source file, regardless
+/// of whether the file currently declares any top-level callables.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct FileKotlinFacade {
+    /// The package, dotted.
+    pub(super) package: SmolStr,
+    /// The facade simple name (`FooKt` or `@file:JvmName` override).
+    pub(super) facade_name: SmolStr,
+}
+
+/// The package and JVM facade simple name of the Kotlin file `source`.
+///
+/// Reads a shared or archived item tree in place so workspace facade tables
+/// preserve the `SPC-0120` / `SPC-0600` firewall and backdate on body edits.
+#[salsa::tracked(returns(ref))]
+pub(super) fn file_kotlin_facade(db: &dyn Db, source: SourceFile) -> FileKotlinFacade {
+    let path = source.path(db);
+    let basename = path.rsplit(['/', '\\']).next().unwrap_or(path);
+    if let Some(tree) = crate::queries::shared_item_tree(db, source) {
+        return FileKotlinFacade {
+            package: FileTypes::package(&tree),
+            facade_name: crate::jvm_names::file_facade_class_name(&tree.file_annotations, basename),
+        };
+    }
+    with_archived::<ItemTreeIndex, _>(db, source, |tree| FileKotlinFacade {
+        package: FileTypes::archived_package(tree),
+        facade_name: crate::jvm_names::archived_file_facade_class_name(
+            &tree.file_annotations,
+            basename,
+        ),
+    })
+    .unwrap_or_else(|| {
+        let tree = unversioned_item_tree(db, source);
+        FileKotlinFacade {
+            package: FileTypes::package(tree),
+            facade_name: crate::jvm_names::file_facade_class_name(&tree.file_annotations, basename),
+        }
+    })
+}
+
 /// The top-level declarations of the Kotlin file `source`, or `None` when it
 /// has none.
 ///

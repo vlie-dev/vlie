@@ -42,9 +42,10 @@ pub(super) struct Problem<'db> {
     /// `(declared return type, target)` when the call has a target; it
     /// becomes `return → target` (§18.5.2.1).
     pub return_target: Option<(Type<'db>, Type<'db>)>,
-    /// Further lower bounds on particular variables: what a Kotlin builder
-    /// lambda's body recorded against its receiver (PCLA).
-    pub lower: Vec<(u16, Type<'db>)>,
+    /// Further directional bounds on particular variables: what a Kotlin
+    /// builder lambda's body recorded against its receiver (PCLA), preserving
+    /// `Lower`, `Upper`, and `Equal` direction.
+    pub lower: Vec<(u16, crate::infer::bounds::BoundKind, Type<'db>)>,
     /// Variables fixed by an explicit type argument (§15.12.2.1), which then
     /// only have to satisfy their declared bounds.
     pub exact: Vec<(u16, Type<'db>)>,
@@ -88,8 +89,8 @@ pub(crate) struct NestedCall<'db> {
     /// attributed one of `pending`, each with its instantiation (JLS
     /// 18.5.2.2).
     pub exact: Vec<(u16, Type<'db>)>,
-    /// Lower bounds gathered from attributed Kotlin builder lambdas.
-    pub lower: Vec<(u16, Type<'db>)>,
+    /// Directional bounds gathered from attributed Kotlin builder lambdas.
+    pub lower: Vec<(u16, crate::infer::bounds::BoundKind, Type<'db>)>,
     /// The nested call's implicitly typed lambdas and inexact method
     /// references not attributed yet, each with its pair in `pairs`: their
     /// input variables are resolved in the enclosing invocation's context,
@@ -111,6 +112,10 @@ pub(crate) enum JoinedKind<'db> {
     /// A generic method call or a diamond: its problem, whose return type
     /// meets the parameter.
     Call(Box<NestedCall<'db>>),
+    /// A Kotlin branching argument (`if`, `when`, `try`, `?:`, block) whose
+    /// leaf values each meet the enclosing parameter (with the Elvis LHS
+    /// meeting the nullable form of the parameter).
+    Branches(Vec<BranchResult<'db>>),
     /// A lambda whose body is attributed: an explicitly typed one, or an
     /// implicitly typed one the check phase attributed once its input
     /// variables were resolved (JLS 18.5.2.2).
@@ -118,6 +123,16 @@ pub(crate) enum JoinedKind<'db> {
     /// An inexact method reference whose compatibility constraints wait
     /// until the function type's inputs are instantiated (JLS 18.5.2.2).
     MethodRef(JoinedReference<'db>),
+}
+
+/// One leaf branch value of a joined Kotlin branching argument.
+#[derive(Clone, Debug)]
+pub(crate) struct BranchResult<'db> {
+    /// The branch's nested generic call or concrete type.
+    pub value: LambdaResult<'db>,
+    /// Whether this leaf sits on the nullable left-hand side of an Elvis
+    /// (`?:`) operator, so it constrains the nullable form of the parameter.
+    pub nullable_target: bool,
 }
 
 /// A reference supplies either the method's own inference problem or an
@@ -159,6 +174,9 @@ pub(crate) struct JoinedLambda<'db> {
 pub(crate) enum LambdaResult<'db> {
     /// A generic call or diamond that kept its problem.
     Call(Box<NestedCall<'db>>),
+    /// A Kotlin branching expression (`if`/`when`/`try`/`?:`) containing nested
+    /// generic calls at its leaves.
+    Branches(Box<[BranchResult<'db>]>),
     /// Any other result, by its type.
     Type(Type<'db>),
 }
@@ -782,10 +800,13 @@ fn solve_with<'db>(
             .iter()
             .enumerate()
         {
-            if tp.is_reified
-                && let Some(&id) = ids.get(index)
-            {
-                sess.mark_reified(id);
+            if let Some(&id) = ids.get(index) {
+                if tp.is_reified {
+                    sess.mark_reified(id);
+                }
+                if tp.is_only_input_types {
+                    sess.mark_only_input_types(id);
+                }
             }
         }
     }
@@ -864,8 +885,10 @@ fn solve_with<'db>(
         if !ids.iter().any(|id| sess.mentions(db, param, *id)) {
             continue;
         }
+        let outer_pcla_arg = !super::flow::is_java(ctx)
+            && matches!(kotlin_call_mode, Some(KotlinCallMode::PclaPostponedCall));
         let unknown = matches!(arg.kind(db), TypeKind::Error)
-            || super::call::type_contains_any_postponed(ctx, *arg);
+            || (!outer_pcla_arg && super::call::type_contains_any_postponed(ctx, *arg));
         // A lambda already typed against the parameter before this solve
         // carries `Error` for each input that named a variable still open,
         // and those inputs are the target's own, which bound nothing (JLS
@@ -933,6 +956,7 @@ fn solve_with<'db>(
         } else {
             *arg
         };
+        let arg = lift_function_arg(ctx, param, arg);
         let arg = suspend_converted(ctx, param, arg);
         sess.add_constraint(
             db,
@@ -947,33 +971,51 @@ fn solve_with<'db>(
     }
 
     // PCLA: what a builder lambda's body did to its receiver bounds the
-    // variable from below. A recorded type that is itself unresolved says
-    // nothing.
-    for &(i, t) in &p.lower {
+    // variable with preserved direction (`Lower` from forward receiver calls,
+    // `Upper`/`Equal`/`Lower` from reverse expected-type contexts). A recorded
+    // type that is itself unresolved says nothing.
+    for &(i, kind, t) in &p.lower {
         if matches!(t.kind(db), TypeKind::Error) || super::call::type_contains_any_postponed(ctx, t)
         {
             continue;
         }
         if let Some(id) = ids.get(usize::from(i)) {
-            sess.push_bound(*id, Bound::lower(t, BoundSource::Receiver));
+            let bound = match kind {
+                crate::infer::bounds::BoundKind::Lower => Bound::lower(t, BoundSource::Receiver),
+                crate::infer::bounds::BoundKind::Upper => Bound::upper(t, BoundSource::Receiver),
+                crate::infer::bounds::BoundKind::Equal => Bound::equal(t, BoundSource::Receiver),
+            };
+            sess.push_bound(*id, bound);
         }
+    }
+    // JLS §18.5.2.1 / javac `Infer.instantiateMethod`: incorporate argument
+    // and declared-bound constraints before deciding whether to incorporate
+    // exact check-phase instantiations and the return target. If unchecked
+    // conversion was already required, the return target does not constrain
+    // the invocation and the return type is erased after resolution.
+    if super::flow::is_java(ctx) {
+        sess.incorporate(db, policy);
     }
     for &(i, t) in &p.exact {
         if matches!(t.kind(db), TypeKind::Error) || super::call::type_contains_any_postponed(ctx, t)
         {
             continue;
         }
-        if let Some(id) = ids.get(usize::from(i)) {
-            sess.push_bound(*id, Bound::equal(t, BoundSource::Explicit));
+        if let Some(&id) = ids.get(usize::from(i)) {
+            let is_fresh_recursive = sess.var(id).is_some_and(|v| {
+                v.capture.is_none()
+                    && v.bounds.equal.is_empty()
+                    && v.bounds.lower.is_empty()
+                    && policy.fresh_type_variable(db, &sess, v) == Some(t)
+            });
+            if is_fresh_recursive {
+                sess.fix(db, policy, id, t);
+            } else {
+                sess.push_bound(id, Bound::equal(t, BoundSource::Explicit));
+            }
         }
     }
-
-    // JLS §18.5.2.1 / javac `Infer.instantiateMethod`: incorporate argument
-    // and declared-bound constraints before deciding whether to incorporate
-    // the return target. If unchecked conversion was already required, the
-    // return target does not constrain the invocation and the return type is
-    // erased after resolution.
-    if super::flow::is_java(ctx) {
+    if super::flow::is_java(ctx) && !p.exact.is_empty() {
         sess.incorporate(db, policy);
     }
 
@@ -1230,10 +1272,15 @@ fn solve_with<'db>(
         // postponed argument could not give yet, so it lifts the blindness.
         let recorded =
             var.is_some_and(|v| v.bounds.all().any(|b| b.source == BoundSource::Receiver));
+        let close_kept = if super::flow::is_java(ctx) {
+            &kept_captures
+        } else {
+            &every_capture
+        };
         types.push(
             var.and_then(|v| v.instantiation)
                 .filter(|_| informed[j] || recorded || !blind[j])
-                .map(|t| close(db, &sess, &kept_captures, t, &mut Closing::default()))
+                .map(|t| close(db, &sess, close_kept, t, &mut Closing::default()))
                 .filter(|t| !matches!(t.kind(db), TypeKind::Error)),
         );
     }
@@ -1428,6 +1475,32 @@ fn join_argument<'db>(
             );
             meet(sess, ret, to_vars(param));
         }
+        JoinedKind::Branches(branches) => {
+            let target = to_vars(param);
+            for branch in branches {
+                let lhs = match &branch.value {
+                    LambdaResult::Call(call) => join_call(
+                        ctx,
+                        policy,
+                        sess,
+                        joined_vars,
+                        nested_owners,
+                        call,
+                        source,
+                        minimize,
+                        deferred,
+                    ),
+                    LambdaResult::Type(t) => *t,
+                    LambdaResult::Branches(_) => continue,
+                };
+                let rhs = if branch.nullable_target {
+                    crate::context::nullable_type(db, target)
+                } else {
+                    target
+                };
+                meet(sess, lhs, rhs);
+            }
+        }
         JoinedKind::Lambda(lambda) => {
             let java = super::flow::is_java(ctx);
             let (target, inferred) = match &lambda.params {
@@ -1480,6 +1553,32 @@ fn join_argument<'db>(
             }
             if !crate::kotlin_view::is_unit(db, ctx.view, ret) {
                 for result in &lambda.results {
+                    if let LambdaResult::Branches(branches) = result {
+                        for branch in branches {
+                            let lhs = match &branch.value {
+                                LambdaResult::Call(call) => join_call(
+                                    ctx,
+                                    policy,
+                                    sess,
+                                    joined_vars,
+                                    nested_owners,
+                                    call,
+                                    source,
+                                    minimize,
+                                    deferred,
+                                ),
+                                LambdaResult::Type(t) => *t,
+                                LambdaResult::Branches(_) => continue,
+                            };
+                            let rhs = if branch.nullable_target {
+                                crate::context::nullable_type(db, ret)
+                            } else {
+                                ret
+                            };
+                            constraints.push(compatible(lhs, rhs, source));
+                        }
+                        continue;
+                    }
                     let lhs = match result {
                         // A generic call among the results whose return
                         // variable JLS 18.5.2.1 resolves first meets the
@@ -1517,6 +1616,7 @@ fn join_argument<'db>(
                                 *t
                             }
                         }
+                        LambdaResult::Branches(_) => continue,
                     };
                     constraints.push(compatible(lhs, ret, source));
                 }
@@ -1831,12 +1931,17 @@ fn join_call<'db>(
         }
     }
     let to_vars = |t: Type<'db>| super::call::substitute_type_params(ctx, call.owner, t, &var_tys);
-    for &(index, ty) in &call.lower {
+    for &(index, kind, ty) in &call.lower {
         if let Some(id) = ids.get(usize::from(index))
             && !ty.has_error(db)
             && !super::call::type_contains_any_postponed(ctx, ty)
         {
-            sess.push_bound(*id, Bound::lower(ty, source));
+            let bound = match kind {
+                crate::infer::bounds::BoundKind::Lower => Bound::lower(ty, source),
+                crate::infer::bounds::BoundKind::Upper => Bound::upper(ty, source),
+                crate::infer::bounds::BoundKind::Equal => Bound::equal(ty, source),
+            };
+            sess.push_bound(*id, bound);
         }
     }
     let mut own_deferred: Vec<InferVarId> = Vec::new();
@@ -1878,6 +1983,7 @@ fn join_call<'db>(
             let site = sess.next_joined_capture_site();
             capture_kotlin_argument(ctx, *arg, param, site)
         };
+        let arg = lift_function_arg(ctx, param, arg);
         let arg = suspend_converted(ctx, param, arg);
         sess.add_constraint(
             db,
@@ -2803,31 +2909,70 @@ fn as_function_type<'db>(
     arg: Type<'db>,
 ) -> Type<'db> {
     let db = ctx.db;
-    let TypeKind::Function {
-        receiver: None,
-        params: arg_params,
-        suspend,
-        ..
-    } = arg.kind(db)
-    else {
-        return param;
+    let (arg_has_receiver, arg_params_len, suspend) = match arg.kind(db) {
+        TypeKind::Function {
+            receiver,
+            params,
+            suspend,
+            ..
+        } => (receiver.is_some(), params.len(), *suspend),
+        _ => match crate::subtype_checker::function_value_signature(db, arg, false) {
+            Some((params, _, suspend)) => (false, params.len(), suspend),
+            None => return param,
+        },
     };
     if !matches!(param.kind(db), TypeKind::Applied { .. }) {
         return param;
     }
-    match super::func::extract_sam_signature(param, ctx) {
-        Some((params, ret)) if params.len() == arg_params.len() => Type::new(
-            db,
-            TypeKind::Function {
-                receiver: None,
-                params: params.into_boxed_slice(),
-                ret,
-                suspend: *suspend,
-            },
-            param.nullability(db),
-        ),
+    match super::func::function_type(param, ctx) {
+        Some(sam)
+            if sam.receiver.is_some() == arg_has_receiver && sam.params.len() == arg_params_len =>
+        {
+            Type::new(
+                db,
+                TypeKind::Function {
+                    receiver: sam.receiver,
+                    params: sam.params.into_boxed_slice(),
+                    ret: sam.ret,
+                    suspend,
+                },
+                param.nullability(db),
+            )
+        }
         _ => param,
     }
+}
+
+/// Lift a Kotlin `FunctionN`/`KFunctionN` applied argument to its native
+/// `TypeKind::Function` form when meeting a `TypeKind::Function` parameter so
+/// SAM conversion of function/reflection values relates their parameter and
+/// return types directly.
+fn lift_function_arg<'db>(
+    ctx: &InferenceContext<'db>,
+    param: Type<'db>,
+    arg: Type<'db>,
+) -> Type<'db> {
+    let db = ctx.db;
+    if !matches!(param.kind(db), TypeKind::Function { .. })
+        || !matches!(arg.kind(db), TypeKind::Applied { .. })
+    {
+        return arg;
+    }
+    let Some((params, ret, suspend)) =
+        crate::subtype_checker::function_value_signature(db, arg, false)
+    else {
+        return arg;
+    };
+    Type::new(
+        db,
+        TypeKind::Function {
+            receiver: None,
+            params: params.into_boxed_slice(),
+            ret,
+            suspend,
+        },
+        arg.nullability(db),
+    )
 }
 
 /// `arg` as the argument of a parameter of type `param`: Kotlin converts a

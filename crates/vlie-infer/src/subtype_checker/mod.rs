@@ -28,6 +28,7 @@ pub(crate) use self::functional::{
     FunctionalShape, SamArity, functional_shape, is_kotlin_function_class, sam_arity,
 };
 pub use self::functional::{SamRule, is_functional_interface, is_kotlin_function_type};
+pub(crate) use self::functions::function_value_signature;
 
 use rustc_hash::{FxHashMap, FxHashSet};
 use vlie_def::Variance;
@@ -1244,6 +1245,14 @@ impl<'db> SubtypeChecker<'db> {
         if unresolved(a_kind) || unresolved(b_kind) {
             return true;
         }
+        // A flexible type `(L..U)` fits an invariant position alongside `B`
+        // when `L <: B <: U` (symmetric when `B` is flexible, because
+        // `check_subtype` unpacks flexible bounds on both sides).
+        if matches!(a_kind, TypeKind::Flexible { .. })
+            || matches!(b_kind, TypeKind::Flexible { .. })
+        {
+            return self.check_subtype(a, b) && self.check_subtype(b, a);
+        }
         if !(a.nullability(self.db) == b.nullability(self.db)
             || a.nullability(self.db) == Nullability::Unknown
             || b.nullability(self.db) == Nullability::Unknown)
@@ -1268,7 +1277,6 @@ impl<'db> SubtypeChecker<'db> {
                 outer: b_outer,
             },
         ) = (&a_kind, &b_kind)
-            && a_args.is_empty() == b_args.is_empty()
             && vlie_def::same_mapped_type(
                 self.db,
                 self.view.target_platform(self.db),
@@ -1276,17 +1284,28 @@ impl<'db> SubtypeChecker<'db> {
                 *b_base,
             )
         {
-            // A member class of a generic class is the same type only under
-            // the same enclosing type (JLS 4.8, 4.10.2): `Outer<T>.Inner`
-            // named in a body and in a signature is one type. A side naming
-            // no enclosing type is raw there, as `check_subtype` reads it.
-            let outers_equal = match (a_outer, b_outer) {
-                (Some(a), Some(b)) => self.invariant_arg_compatible(*a, *b),
-                _ => true,
-            };
-            return outers_equal
-                && (a_args.is_empty()
-                    || self.check_type_args_compatible(*a_base, *b_base, a_args, b_args));
+            let kotlin_raw_matches_star = !self.strict
+                && crate::kotlin_view::is_kotlin(self.view)
+                && ((a_args.is_empty()
+                    && !b_args.is_empty()
+                    && b_args.iter().all(|arg| matches!(arg, TypeArg::Star)))
+                    || (b_args.is_empty()
+                        && !a_args.is_empty()
+                        && a_args.iter().all(|arg| matches!(arg, TypeArg::Star))));
+            if a_args.is_empty() == b_args.is_empty() || kotlin_raw_matches_star {
+                // A member class of a generic class is the same type only under
+                // the same enclosing type (JLS 4.8, 4.10.2): `Outer<T>.Inner`
+                // named in a body and in a signature is one type. A side naming
+                // no enclosing type is raw there, as `check_subtype` reads it.
+                let outers_equal = match (a_outer, b_outer) {
+                    (Some(a), Some(b)) => self.invariant_arg_compatible(*a, *b),
+                    _ => true,
+                };
+                return outers_equal
+                    && (a_args.is_empty()
+                        || b_args.is_empty()
+                        || self.check_type_args_compatible(*a_base, *b_base, a_args, b_args));
+            }
         }
         if let (TypeKind::Array(a_elem), TypeKind::Array(b_elem)) = (&a_kind, &b_kind) {
             return self.invariant_arg_compatible(*a_elem, *b_elem);
@@ -1646,11 +1665,26 @@ impl<'db> SubtypeChecker<'db> {
             return true;
         }
 
-        // 5. Platform coercion: Unknown(T) → NotNull(T) (warn: possible NPE).
+        // 5. Platform coercion: Unknown(T) → NotNull(T) (warn: possible NPE),
+        // including nested platform components in Kotlin (such as
+        // `(Context) -> String!` assigned to `(Context) -> String` or
+        // `() -> Map<String!, String!>!` assigned to `() -> Map<String, String>`).
         // Java's null type is `Never` with the platform nullability, which is
         // its identity rather than a platform reading: read as not-null, it
         // would become Kotlin's `Nothing` and convert to a primitive, which
         // `null` never does (JLS 5.2), so `f(null)` would meet `f(boolean)`.
+        if crate::kotlin_view::is_kotlin(self.view)
+            && !self.flexible_platform
+            && !matches!(src_kind, TypeKind::Never)
+        {
+            let prev = self.flexible_platform;
+            self.flexible_platform = true;
+            let ok = self.check_subtype(source, target);
+            self.flexible_platform = prev;
+            if ok {
+                return true;
+            }
+        }
         if source.nullability(self.db) == Nullability::Unknown
             && !matches!(src_kind, TypeKind::Never)
             && target.nullability(self.db) == Nullability::NotNull
@@ -1687,11 +1721,20 @@ impl<'db> SubtypeChecker<'db> {
             }
         }
 
-        // 7. SAM conversion: Function type → functional interface
-        // (structural). In Kotlin, a `kotlin.FunctionN` class is the function
-        // type itself (compared by subtyping); in Java, `FunctionN` is a
-        // normal functional interface that Java lambdas SAM-convert to.
-        if let TypeKind::Function { params, .. } = &src_kind
+        // 7. SAM conversion: Function value (`TypeKind::Function`, or in
+        // Kotlin a `FunctionN` / `KFunctionN` applied type) → functional
+        // interface (structural). In Kotlin, a `kotlin.FunctionN` class is the
+        // function type itself (compared by subtyping); in Java, `FunctionN` is
+        // a normal functional interface that Java lambdas SAM-convert to.
+        let src_fn_arity = match &src_kind {
+            TypeKind::Function { params, .. } => Some(params.len()),
+            TypeKind::Applied { .. } if crate::kotlin_view::is_kotlin(self.view) => {
+                functions::function_value_signature(self.db, source, true)
+                    .map(|(params, _, _)| params.len())
+            }
+            _ => None,
+        };
+        if let Some(arity) = src_fn_arity
             && let TypeKind::Applied { base, .. } = &tgt_kind
             && !((self.sam_rule == SamRule::Kotlin || crate::kotlin_view::is_kotlin(self.view))
                 && functions::is_function_class(self.db, *base))
@@ -1707,7 +1750,7 @@ impl<'db> SubtypeChecker<'db> {
             // between overloads that a real arity check would leave only one
             // of applicable.
             match sam_arity(self.db, self.view, *base, self.sam_rule) {
-                SamArity::Known(arity) if arity == params.len() => return true,
+                SamArity::Known(known) if known == arity => return true,
                 SamArity::Unknown => return true,
                 SamArity::Known(_) | SamArity::NotFunctional => {}
             }

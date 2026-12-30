@@ -607,6 +607,15 @@ pub fn class_type_params<'db>(
     tid: TypeId<'db>,
 ) -> Arc<[vlie_def::TypeParamDecl]> {
     if matches!(tid.origin(db), DeclOrigin::InnerMethodTypeParams { .. }) {
+        let source = match tid.origin(db) {
+            DeclOrigin::InnerMethodTypeParams { class_origin, .. } => match *class_origin {
+                DeclOrigin::Local { file, .. }
+                | DeclOrigin::Anonymous { file, .. }
+                | DeclOrigin::Source(file) => Some(file),
+                _ => None,
+            },
+            _ => None,
+        };
         return inner_method_type_params(db, tid)
             .map(|tps| {
                 tps.iter()
@@ -615,6 +624,11 @@ pub fn class_type_params<'db>(
                         bounds: tp.bounds.clone(),
                         variance: tp.variance,
                         is_reified: tp.is_reified,
+                        is_only_input_types: vlie_def::has_only_input_types(
+                            db,
+                            source,
+                            &tp.annotations,
+                        ),
                     })
                     .collect()
             })
@@ -623,6 +637,10 @@ pub fn class_type_params<'db>(
     if !matches!(tid.origin(db), DeclOrigin::Local { .. }) {
         return vlie_def::type_decl_in(db, view, tid).type_params(db);
     }
+    let source = match tid.origin(db) {
+        DeclOrigin::Local { file, .. } => Some(file),
+        _ => None,
+    };
     declaring_body(db, tid)
         .and_then(|(func, index)| {
             let body = &crate::function_body(db, func).body;
@@ -635,6 +653,11 @@ pub fn class_type_params<'db>(
                         bounds: tp.bounds.clone(),
                         variance: tp.variance,
                         is_reified: tp.is_reified,
+                        is_only_input_types: vlie_def::has_only_input_types(
+                            db,
+                            source,
+                            &tp.annotations,
+                        ),
                     })
                     .collect(),
             )

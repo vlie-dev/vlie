@@ -137,6 +137,8 @@ pub struct TypeParamDecl {
     pub variance: crate::Variance,
     /// Kotlin `reified` (only valid on `inline fun` type parameters).
     pub is_reified: bool,
+    /// Kotlin `@kotlin.internal.OnlyInputTypes` type-parameter annotation.
+    pub is_only_input_types: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -1287,7 +1289,7 @@ impl DeclProvider for SourceTypeDecl {
             && !matches!(outer.kind, ClassKind::Interface | ClassKind::AnnotationDecl)
     }
 
-    fn type_params(&self, _db: &dyn Db) -> Arc<[TypeParamDecl]> {
+    fn type_params(&self, db: &dyn Db) -> Arc<[TypeParamDecl]> {
         let params: Vec<_> = self
             .class
             .type_params
@@ -1297,6 +1299,11 @@ impl DeclProvider for SourceTypeDecl {
                 bounds: tp.bounds.clone(),
                 variance: tp.variance,
                 is_reified: tp.is_reified,
+                is_only_input_types: crate::has_only_input_types(
+                    db,
+                    Some(self.file),
+                    &tp.annotations,
+                ),
             })
             .collect();
         Arc::from(params)
@@ -2302,7 +2309,7 @@ impl DeclProvider for MethodTypeParamsDecl {
     fn modifiers(&self, _db: &dyn Db) -> Modifiers {
         Modifiers::EMPTY
     }
-    fn type_params(&self, _db: &dyn Db) -> Arc<[TypeParamDecl]> {
+    fn type_params(&self, db: &dyn Db) -> Arc<[TypeParamDecl]> {
         self.type_params
             .iter()
             .map(|tp| TypeParamDecl {
@@ -2310,6 +2317,11 @@ impl DeclProvider for MethodTypeParamsDecl {
                 bounds: tp.bounds.iter().cloned().collect(),
                 variance: crate::Variance::Invariant,
                 is_reified: tp.is_reified,
+                is_only_input_types: crate::has_only_input_types(
+                    db,
+                    Some(self.file),
+                    &tp.annotations,
+                ),
             })
             .collect::<Vec<_>>()
             .into()
@@ -2440,18 +2452,23 @@ impl DeclProvider for BytecodeMethodTypeParamsDecl {
             .unwrap_or_default();
         self.stub_type_params()
             .iter()
-            .map(|tp| TypeParamDecl {
-                name: Name::new(tp.name.as_str()),
-                bounds: tp
-                    .bounds
-                    .iter()
-                    .map(stub_type_ref_to_def_type_ref)
-                    .collect(),
-                variance: crate::Variance::Invariant,
-                is_reified: kotlin
-                    .iter()
-                    .find(|k| k.name == tp.name)
-                    .is_some_and(|k| k.reified),
+            .map(|tp| {
+                let km = kotlin.iter().find(|k| k.name == tp.name);
+                TypeParamDecl {
+                    name: Name::new(tp.name.as_str()),
+                    bounds: tp
+                        .bounds
+                        .iter()
+                        .map(stub_type_ref_to_def_type_ref)
+                        .collect(),
+                    variance: crate::Variance::Invariant,
+                    is_reified: km.is_some_and(|k| k.reified),
+                    is_only_input_types: km.is_some_and(|k| {
+                        k.annotations
+                            .iter()
+                            .any(|a| a.class == "kotlin.internal.OnlyInputTypes")
+                    }),
+                }
             })
             .collect::<Vec<_>>()
             .into()
@@ -3720,6 +3737,11 @@ impl DeclProvider for BytecodeTypeDecl {
                         map_kotlin_variance(k.variance)
                     }),
                 is_reified: false,
+                is_only_input_types: kotlin.iter().find(|k| k.name == tp.name).is_some_and(|k| {
+                    k.annotations
+                        .iter()
+                        .any(|a| a.class == "kotlin.internal.OnlyInputTypes")
+                }),
             })
             .collect();
         Arc::from(params)
@@ -4112,6 +4134,7 @@ impl DeclProvider for BytecodeTypeDecl {
                     .collect(),
                 variance: crate::item_tree::Variance::Invariant,
                 is_reified: false,
+                is_only_input_types: false,
             })
             .collect();
         let params: Box<[TypeRef]> = member

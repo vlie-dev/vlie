@@ -243,7 +243,7 @@ fn reduce_structural_inner<'db>(ctx: &mut ReduceCtx<'_, 'db>, mut c: Constraint<
             la.iter()
                 .zip(ra.iter())
                 .enumerate()
-                .all(|(i, (l, r))| reduce_type_argument(ctx, (owner, i), l, r, c.rel, c.source))
+                .all(|(i, (l, r))| reduce_type_argument(ctx, (owner, i), la, l, r, c.rel, c.source))
         }
         // §18.2.3: `S <: G<T1..Tn>`, where `S` is not itself a
         // parameterization of `G`, reduces against the supertype of `S` that
@@ -312,7 +312,7 @@ fn reduce_structural_inner<'db>(ctx: &mut ReduceCtx<'_, 'db>, mut c: Constraint<
             la.iter()
                 .zip(ra.iter())
                 .enumerate()
-                .all(|(i, (l, r))| reduce_type_argument(ctx, (*lb, i), l, r, c.rel, c.source))
+                .all(|(i, (l, r))| reduce_type_argument(ctx, (*lb, i), la, l, r, c.rel, c.source))
                 && match (lo, ro) {
                     (Some(lo), Some(ro)) => ctx.reduce(Constraint {
                         lhs: *lo,
@@ -333,7 +333,13 @@ fn reduce_structural_inner<'db>(ctx: &mut ReduceCtx<'_, 'db>, mut c: Constraint<
             TypeKind::Applied {
                 base: rb, args: ra, ..
             },
-        ) if lb == rb && la.len() != ra.len() => c.rel == Rel::Subtype && ra.is_empty(),
+        ) if lb == rb && la.len() != ra.len() => {
+            c.rel == Rel::Subtype
+                && (ra.is_empty()
+                    || (!options.strict_wildcard_containment
+                        && la.is_empty()
+                        && ra.iter().all(|a| matches!(a, TypeArg::Star))))
+        }
         // JLS §4.10.3 & §18.2.3: array covariance applies only to reference
         // element types. A primitive array (`double[]`, `int[]`, …) is never a
         // subtype of or equal to `T[]` or a different primitive array.
@@ -499,6 +505,7 @@ fn reduce_structural_inner<'db>(ctx: &mut ReduceCtx<'_, 'db>, mut c: Constraint<
 fn reduce_type_argument<'db>(
     ctx: &mut ReduceCtx<'_, 'db>,
     param: (TypeId<'db>, usize),
+    lhs_args: &[TypeArg<'db>],
     l: &TypeArg<'db>,
     r: &TypeArg<'db>,
     rel: Rel,
@@ -538,8 +545,12 @@ fn reduce_type_argument<'db>(
         // (JLS 18.5.4) is contained by no type: `‹? <= α›` and `‹? = α›` are
         // false (JLS 18.2.3, 18.2.4), so `assertThat(Map<?, ?>)` is no more
         // specific than `<K, V> assertThat(Map<K, V>)`, as javac's
-        // `Resolve.MostSpecificCheck` finds.
-        (Star | Covariant(_) | Contravariant(_), Invariant(_)) if sess.uncaptured_wildcards => {
+        // `Resolve.MostSpecificCheck` finds. In Kotlin K2, star projections
+        // match open generic parameters during specificity comparison so a
+        // non-generic `Dataset<*>` overload ties and beats `<T> Dataset<T>`.
+        (Star | Covariant(_) | Contravariant(_), Invariant(_))
+            if options.strict_wildcard_containment && sess.uncaptured_wildcards =>
+        {
             return false;
         }
         // Equality of type arguments distinguishes invariant and wildcard
@@ -575,6 +586,21 @@ fn reduce_type_argument<'db>(
                 && !matches!(l, Covariant(s) if !sess.is_ground(db, *s)) =>
         {
             return false;
+        }
+        // In Kotlin, star projection (`List<*>`) projects covariant positions
+        // to the type parameter's upper bound (`Any?` when unbounded), so
+        // `List<*> <: Iterable<α>` bounds `Any? <: α` instead of leaving `α`
+        // unconstrained.
+        (Star, Covariant(t)) if !options.strict_wildcard_containment && rel == Rel::Subtype => {
+            let upper = star_projection_upper_bound(
+                db,
+                sess.view,
+                param.0,
+                param.1,
+                lhs_args,
+                &mut FxHashSet::default(),
+            );
+            (upper, *t, Rel::Subtype)
         }
         // An unbounded wildcard parameter constrains nothing.
         (Star, _) | (_, Star) => return true,
@@ -627,7 +653,7 @@ fn reduce_type_argument<'db>(
 /// the declaration could not resolve (invariant 1).
 fn reduce_type_variable<'db>(
     ctx: &mut ReduceCtx<'_, 'db>,
-    owner: TypeId<'db>,
+    mut owner: TypeId<'db>,
     mut index: u16,
     c: Constraint<'db>,
 ) -> bool {
@@ -636,12 +662,13 @@ fn reduce_type_variable<'db>(
     if matches!(owner.origin(db), vlie_salsa::DeclOrigin::Error) {
         return true;
     }
-    // Follow sibling type-variable bounds iteratively with a cycle guard
-    // (`<T, U extends T>`) so cyclic declarations never overflow the stack
-    // (`REQ-9889`).
+    // Follow declared type-variable bounds iteratively with a cycle guard,
+    // including cross-owner bounds (`<S extends T>` inside `class Insert<T>`)
+    // as well as sibling bounds (`<T, U extends T>`), so cyclic declarations
+    // never overflow the stack (`REQ-9889`).
     let mut visited = FxHashSet::default();
     let ids = loop {
-        if !visited.insert(index) {
+        if !visited.insert((owner, index)) {
             return match c.rhs.kind(db) {
                 TypeKind::Applied { base, .. } => is_top_class(db, *base),
                 _ => false,
@@ -656,6 +683,23 @@ fn reduce_type_variable<'db>(
         let ids = crate::declared_bounds::type_param_bound_classes(db, sess.view, owner, index);
         let vars = crate::declared_bounds::type_param_bound_siblings(db, sess.view, owner, index);
         if ids.len() + vars.len() < declared {
+            if let Some(written) =
+                crate::declared_bounds::declared_bounds_as_written(db, sess.view, owner, index)
+                && let Some((next_owner, next_index)) =
+                    written.iter().find_map(|b| match b.kind(db) {
+                        TypeKind::TypeParam {
+                            owner: bo,
+                            index: bi,
+                        } if !matches!(bo.origin(db), vlie_salsa::DeclOrigin::Error) => {
+                            Some((*bo, *bi))
+                        }
+                        _ => None,
+                    })
+            {
+                owner = next_owner;
+                index = next_index;
+                continue;
+            }
             return true;
         }
         if let Some(&next) = vars.first() {
@@ -677,11 +721,17 @@ fn reduce_type_variable<'db>(
         crate::declared_bounds::declared_bound_types(db, sess.view, owner, index)
             .filter(|typed| typed.len() == ids.len())
             .unwrap_or_else(|| ids.iter().map(|b| raw(db, *b)).collect());
+    let platform = sess.view.target_platform(db);
+    let reaches_target = |base: TypeId<'db>| {
+        base == *target || vlie_def::same_mapped_type(db, platform, base, *target)
+    };
     let reaching = bounds.into_iter().find(|bound| {
-        matches!(bound.kind(db), TypeKind::Applied { base, .. } if base == target)
+        matches!(bound.kind(db), TypeKind::Applied { base, .. } if reaches_target(*base))
             || crate::parameterized_supertypes(db, sess.view, *bound)
                 .iter()
-                .any(|s| matches!(s.kind(db), TypeKind::Applied { base, .. } if base == target))
+                .any(|s| {
+                    matches!(s.kind(db), TypeKind::Applied { base, .. } if reaches_target(*base))
+                })
     });
     match reaching {
         Some(bound) => ctx.reduce(Constraint { lhs: bound, ..c }),
@@ -695,6 +745,364 @@ fn reduce_type_variable<'db>(
             let mut checker = SubtypeChecker::new(db, sess.view);
             ids.iter()
                 .any(|bound| checker.is_subtype(raw(db, *bound), raw(db, *target)))
+        }
+    }
+}
+
+/// Upper bound of a Kotlin star-projected type argument at `(owner, index)`:
+/// the instantiated upper bound (or canonical minimal intersection when multiple
+/// upper bounds are declared), substituting sibling type parameters of `owner`
+/// from `owner_args` with a cycle guard, or `kotlin.Any?` when unbounded.
+fn star_projection_upper_bound<'db>(
+    db: &'db dyn Db,
+    view: vlie_def::ClassViewKey<'db>,
+    owner: TypeId<'db>,
+    index: usize,
+    owner_args: &[TypeArg<'db>],
+    visiting: &mut FxHashSet<(TypeId<'db>, usize)>,
+) -> Type<'db> {
+    let any_nullable = || {
+        crate::kotlin_view::kotlin_class(db, view, "Any", Box::new([]))
+            .map(|any| any.or_null(db))
+            .unwrap_or_else(|| Type::new_error(db))
+    };
+    if !visiting.insert((owner, index)) {
+        return any_nullable();
+    }
+    let result = (|| {
+        let idx = u16::try_from(index).ok()?;
+        let raw_bounds = crate::declared_bounds::type_parameter_upper_bounds(db, view, owner, idx);
+        if raw_bounds.is_empty() {
+            return None;
+        }
+        let mut resolved = Vec::with_capacity(raw_bounds.len());
+        for bound in raw_bounds {
+            if bound.has_error(db) {
+                continue;
+            }
+            let instantiated = instantiate_star_bound(db, view, owner, bound, owner_args, visiting);
+            if matches!(instantiated.kind(db), TypeKind::Error) {
+                continue;
+            }
+            match instantiated.kind(db) {
+                TypeKind::Intersection(parts) => resolved.extend(parts.iter().copied()),
+                _ => resolved.push(instantiated),
+            }
+        }
+        let is_default_top = |t: Type<'db>| {
+            (t.is_bare(db, vlie_salsa::WellKnownType::KotlinAny)
+                && t.nullability(db) != Nullability::NotNull)
+                || t.is_bare(db, vlie_salsa::WellKnownType::JavaLangObject)
+        };
+        if resolved.iter().any(|&t| !is_default_top(t)) {
+            resolved.retain(|&t| !is_default_top(t));
+        }
+        if resolved.is_empty() {
+            return None;
+        }
+        let mut owners = FxHashSet::default();
+        for &ty in &resolved {
+            collect_type_variable_owners(db, ty, &mut owners);
+        }
+        let mut checker = SubtypeChecker::with_distinct_rigid(db, view, owners);
+        let mut minimal: Vec<Type<'db>> = Vec::new();
+        for cand in resolved {
+            if minimal.iter().any(|&kept| checker.is_subtype(kept, cand)) {
+                continue;
+            }
+            minimal.retain(|&kept| !checker.is_subtype(cand, kept));
+            minimal.push(cand);
+        }
+        match minimal.as_slice() {
+            [] => None,
+            [only] => Some(*only),
+            _ => {
+                let null = if minimal
+                    .iter()
+                    .any(|t| t.nullability(db) == Nullability::NotNull)
+                {
+                    Nullability::NotNull
+                } else {
+                    Nullability::Nullable
+                };
+                Some(Type::new(
+                    db,
+                    TypeKind::Intersection(minimal.into_boxed_slice()),
+                    null,
+                ))
+            }
+        }
+    })();
+    visiting.remove(&(owner, index));
+    result.unwrap_or_else(any_nullable)
+}
+
+/// Substitute `owner`'s type parameters inside a star-projected upper bound
+/// using the enclosing type's actual arguments `owner_args`, preserving
+/// sibling projections (`*`, `out`, `in`) when they land in type arguments.
+fn instantiate_star_bound<'db>(
+    db: &'db dyn Db,
+    view: vlie_def::ClassViewKey<'db>,
+    owner: TypeId<'db>,
+    ty: Type<'db>,
+    owner_args: &[TypeArg<'db>],
+    visiting: &mut FxHashSet<(TypeId<'db>, usize)>,
+) -> Type<'db> {
+    instantiate_star_bound_with_polarity(db, view, owner, ty, owner_args, true, visiting)
+}
+
+fn instantiate_star_bound_with_polarity<'db>(
+    db: &'db dyn Db,
+    view: vlie_def::ClassViewKey<'db>,
+    owner: TypeId<'db>,
+    ty: Type<'db>,
+    owner_args: &[TypeArg<'db>],
+    covariant: bool,
+    visiting: &mut FxHashSet<(TypeId<'db>, usize)>,
+) -> Type<'db> {
+    if !ty.mentions_type_param_of(db, owner) {
+        return ty;
+    }
+    let null = ty.nullability(db);
+    let lift_null = |t: Type<'db>, n: Nullability| match n {
+        Nullability::Nullable => t.or_null(db),
+        Nullability::Unknown if t.nullability(db) == Nullability::NotNull => {
+            t.with_top_nullability(db, Nullability::Unknown)
+        }
+        _ => t,
+    };
+    let any_nullable = || {
+        crate::kotlin_view::kotlin_class(db, view, "Any", Box::new([]))
+            .map(|any| any.or_null(db))
+            .unwrap_or_else(|| Type::new_error(db))
+    };
+    let nothing = || Type::new(db, TypeKind::Never, Nullability::NotNull);
+    match ty.kind(db) {
+        TypeKind::TypeParam {
+            owner: tp_owner,
+            index,
+        } if *tp_owner == owner => {
+            let i = usize::from(*index);
+            let replacement = if covariant {
+                match owner_args.get(i) {
+                    Some(TypeArg::Invariant(t) | TypeArg::Covariant(t)) => *t,
+                    Some(TypeArg::Star) => {
+                        star_projection_upper_bound(db, view, owner, i, owner_args, visiting)
+                    }
+                    Some(TypeArg::Contravariant(_)) | None => any_nullable(),
+                }
+            } else {
+                match owner_args.get(i) {
+                    Some(TypeArg::Invariant(t) | TypeArg::Contravariant(t)) => *t,
+                    Some(TypeArg::Covariant(_) | TypeArg::Star) | None => nothing(),
+                }
+            };
+            lift_null(replacement, null)
+        }
+        TypeKind::Applied { base, args, outer } => {
+            let new_outer = outer.map(|o| {
+                instantiate_star_bound_with_polarity(
+                    db, view, owner, o, owner_args, covariant, visiting,
+                )
+            });
+            let declared_params = vlie_hir::class_type_params(db, view, *base);
+            let new_args: Box<[TypeArg<'db>]> = args
+                .iter()
+                .enumerate()
+                .map(|(arg_idx, arg)| {
+                    let declared_var = declared_params
+                        .get(arg_idx)
+                        .map_or(vlie_def::Variance::Invariant, |tp| tp.variance);
+                    instantiate_star_type_arg(
+                        db,
+                        view,
+                        owner,
+                        arg,
+                        declared_var,
+                        owner_args,
+                        covariant,
+                        visiting,
+                    )
+                })
+                .collect();
+            Type::new(
+                db,
+                TypeKind::Applied {
+                    base: *base,
+                    args: new_args,
+                    outer: new_outer,
+                },
+                null,
+            )
+        }
+        TypeKind::Array(elem) => Type::new(
+            db,
+            TypeKind::Array(instantiate_star_bound_with_polarity(
+                db, view, owner, *elem, owner_args, covariant, visiting,
+            )),
+            null,
+        ),
+        TypeKind::Function {
+            receiver,
+            params,
+            ret,
+            suspend,
+        } => Type::new(
+            db,
+            TypeKind::Function {
+                receiver: receiver.map(|r| {
+                    instantiate_star_bound_with_polarity(
+                        db, view, owner, r, owner_args, !covariant, visiting,
+                    )
+                }),
+                params: params
+                    .iter()
+                    .map(|p| {
+                        instantiate_star_bound_with_polarity(
+                            db, view, owner, *p, owner_args, !covariant, visiting,
+                        )
+                    })
+                    .collect(),
+                ret: instantiate_star_bound_with_polarity(
+                    db, view, owner, *ret, owner_args, covariant, visiting,
+                ),
+                suspend: *suspend,
+            },
+            null,
+        ),
+        TypeKind::Intersection(parts) => Type::new(
+            db,
+            TypeKind::Intersection(
+                parts
+                    .iter()
+                    .map(|p| {
+                        instantiate_star_bound_with_polarity(
+                            db, view, owner, *p, owner_args, covariant, visiting,
+                        )
+                    })
+                    .collect(),
+            ),
+            null,
+        ),
+        TypeKind::Flexible { lower, upper } => Type::new(
+            db,
+            TypeKind::Flexible {
+                lower: instantiate_star_bound_with_polarity(
+                    db, view, owner, *lower, owner_args, covariant, visiting,
+                ),
+                upper: instantiate_star_bound_with_polarity(
+                    db, view, owner, *upper, owner_args, covariant, visiting,
+                ),
+            },
+            null,
+        ),
+        _ => ty,
+    }
+}
+
+/// Instantiate one type argument inside a star-projected upper bound,
+/// preserving the projection (`*`, `out`, `in`) of a sibling type parameter
+/// rather than stripping it into an invariant argument.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "type-argument projection substitution carries db, view, owner, variance, and cycle set"
+)]
+fn instantiate_star_type_arg<'db>(
+    db: &'db dyn Db,
+    view: vlie_def::ClassViewKey<'db>,
+    owner: TypeId<'db>,
+    arg: &TypeArg<'db>,
+    declared_var: vlie_def::Variance,
+    owner_args: &[TypeArg<'db>],
+    covariant: bool,
+    visiting: &mut FxHashSet<(TypeId<'db>, usize)>,
+) -> TypeArg<'db> {
+    use vlie_def::Variance;
+    let lift_null = |t: Type<'db>, n: Nullability| match n {
+        Nullability::Nullable => t.or_null(db),
+        Nullability::Unknown if t.nullability(db) == Nullability::NotNull => {
+            t.with_top_nullability(db, Nullability::Unknown)
+        }
+        _ => t,
+    };
+    let sibling_param = |t: Type<'db>| match t.kind(db) {
+        TypeKind::TypeParam {
+            owner: tp_owner,
+            index,
+        } if *tp_owner == owner => Some((usize::from(*index), t.nullability(db))),
+        _ => None,
+    };
+    match arg {
+        TypeArg::Star => TypeArg::Star,
+        TypeArg::Invariant(t) => {
+            if let Some((i, tp_null)) = sibling_param(*t) {
+                return match owner_args.get(i) {
+                    Some(TypeArg::Invariant(sib)) => TypeArg::Invariant(lift_null(*sib, tp_null)),
+                    Some(TypeArg::Covariant(sib)) => {
+                        if declared_var == Variance::Contravariant {
+                            TypeArg::Star
+                        } else {
+                            TypeArg::Covariant(lift_null(*sib, tp_null))
+                        }
+                    }
+                    Some(TypeArg::Contravariant(sib)) => {
+                        if declared_var == Variance::Covariant {
+                            TypeArg::Star
+                        } else {
+                            TypeArg::Contravariant(lift_null(*sib, tp_null))
+                        }
+                    }
+                    Some(TypeArg::Star) => {
+                        if declared_var == Variance::Contravariant {
+                            TypeArg::Star
+                        } else {
+                            let upper = star_projection_upper_bound(
+                                db, view, owner, i, owner_args, visiting,
+                            );
+                            TypeArg::Covariant(lift_null(upper, tp_null))
+                        }
+                    }
+                    None => TypeArg::Star,
+                };
+            }
+            let polarity = match declared_var {
+                Variance::Contravariant => !covariant,
+                Variance::Covariant | Variance::Invariant => covariant,
+            };
+            TypeArg::Invariant(instantiate_star_bound_with_polarity(
+                db, view, owner, *t, owner_args, polarity, visiting,
+            ))
+        }
+        TypeArg::Covariant(t) => {
+            if let Some((i, tp_null)) = sibling_param(*t) {
+                return match owner_args.get(i) {
+                    Some(TypeArg::Invariant(sib) | TypeArg::Covariant(sib)) => {
+                        TypeArg::Covariant(lift_null(*sib, tp_null))
+                    }
+                    Some(TypeArg::Star) => {
+                        let upper =
+                            star_projection_upper_bound(db, view, owner, i, owner_args, visiting);
+                        TypeArg::Covariant(lift_null(upper, tp_null))
+                    }
+                    Some(TypeArg::Contravariant(_)) | None => TypeArg::Star,
+                };
+            }
+            TypeArg::Covariant(instantiate_star_bound_with_polarity(
+                db, view, owner, *t, owner_args, covariant, visiting,
+            ))
+        }
+        TypeArg::Contravariant(t) => {
+            if let Some((i, tp_null)) = sibling_param(*t) {
+                return match owner_args.get(i) {
+                    Some(TypeArg::Invariant(sib) | TypeArg::Contravariant(sib)) => {
+                        TypeArg::Contravariant(lift_null(*sib, tp_null))
+                    }
+                    Some(TypeArg::Covariant(_) | TypeArg::Star) | None => TypeArg::Star,
+                };
+            }
+            TypeArg::Contravariant(instantiate_star_bound_with_polarity(
+                db, view, owner, *t, owner_args, !covariant, visiting,
+            ))
         }
     }
 }

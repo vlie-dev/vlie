@@ -737,11 +737,24 @@ Capture conversion is implemented using
   in `UntilFirstLambda` with `use_target: false` so candidate callback
   inputs still resolve from the call's receiver and plain arguments. A
   builder receiver can carry `BuilderReceiver` inference variables while
-  its body supplies lower bounds. Callback results supply lower bounds
-  through the same collection path. Each bound respects the occurrence
-  of the postponed variable in the formal type: for `S <: α?`, the lower
-  bound on `α` is the non-null part of `S` (`SPC-0570`). The final joint
-  solve records nested instantiations.
+  its body supplies lower bounds across source and class-path builders
+  (`buildList`, `buildMap`, `sequence`), several builder lambdas in one
+  call (kept open jointly across builder lambdas via
+  `pending_builder_for`), nested builders, and reverse-direction
+  expected-type constraints from typed locals, assignments,
+  destructuring components, and delegate constructors
+  (`record_postponed_from_expected`). Callback results supply lower
+  bounds through the same collection path. Each bound respects the
+  occurrence of the postponed variable in the formal type: for
+  `S <: α?`, the lower bound on `α` is the non-null part of `S`
+  (`SPC-0570`). `resolve_generic_method` applies `K10003`–`K10005`
+  uniformly to source and complete class-path callees. Callback-target
+  discovery (`walk/func.rs::call_candidates` and
+  `receiver_call_candidates`) resolves bound members and extensions for
+  all concrete Kotlin receiver kinds (including type parameters,
+  intersections, arrays, and captures) while skipping unresolved error
+  or inference-variable receivers. The final joint solve records nested
+  instantiations.
 
 ### Block-bodied lambda returns
 

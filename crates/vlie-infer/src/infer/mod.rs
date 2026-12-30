@@ -56,6 +56,10 @@ pub(crate) struct InferVar<'db> {
     /// of an `inline` function, which K2's `VariableFixationFinder` prioritizes
     /// when choosing the next variable to fix.
     pub reified: bool,
+    /// Kotlin `@kotlin.internal.OnlyInputTypes`: the inferred solution must
+    /// match one of the proper input types rather than widening to an
+    /// unrelated common supertype.
+    pub only_input_types: bool,
     /// The capture bound `G<.., α, ..> = capture(G<.., A, ..>)` of JLS
     /// 18.1.3, when the variable stands for a wildcard argument `A`.
     pub capture: Option<CaptureOf<'db>>,
@@ -81,6 +85,7 @@ impl<'db> InferVar<'db> {
             instantiation: None,
             throws: false,
             reified: false,
+            only_input_types: false,
             capture: None,
         }
     }
@@ -89,7 +94,7 @@ impl<'db> InferVar<'db> {
 /// How a constraint relates its two sides, before reduction.
 ///
 /// Mirrors javac's constraint formulas (§18.2) and K2's `ConstraintKind`.
-#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
 pub(crate) enum Rel {
     /// `S <: T` (JLS §18.2.3 strict subtyping, no unchecked conversion).
     Subtype,
@@ -550,6 +555,13 @@ impl<'db> InferenceSession<'db> {
         }
     }
 
+    /// Marks `id` as carrying `@kotlin.internal.OnlyInputTypes`.
+    pub(crate) fn mark_only_input_types(&mut self, id: InferVarId) {
+        if let Some(var) = self.var_mut(id) {
+            var.only_input_types = true;
+        }
+    }
+
     /// Sets the call's return type (with this session's variables) for K2's
     /// direction calculation and `Partial` completion mode.
     pub(crate) fn set_return_type(&mut self, ty: Type<'db>) {
@@ -974,42 +986,71 @@ impl<'db> InferenceSession<'db> {
                 .find(|b| sess.is_ground(db, b.ty))
                 .copied()
         };
-        let mut work: Vec<(InferVarId, Bound<'db>, InferVarId, Bound<'db>)> = Vec::new();
-        if bound.kind == bounds::BoundKind::Equal && self.is_ground(db, bound.ty) {
-            for v in self.vars.iter().filter(|v| v.instantiation.is_none()) {
-                for b in v.bounds.all().filter(|b| self.mentions(db, b.ty, id)) {
-                    work.push((v.id, *b, id, bound));
+        // Substitute all currently known proper equalities mentioned by a
+        // bound simultaneously so a compound bound mentioning K variables
+        // (`Named22<α1, …, α22, β>`) rewrites in O(K) steps instead of
+        // generating all 2^K partial-substitution subsets.
+        let rewrite = |sess: &Self,
+                       var: InferVarId,
+                       b: Bound<'db>,
+                       forced: Option<(InferVarId, Bound<'db>)>|
+         -> Option<Constraint<'db>> {
+            let mut ty = b.ty;
+            let mut this = sess.var_type(db, var);
+            let mut source = b.source;
+            let mut changed = false;
+            for mentioned in sess.vars_in(db, b.ty) {
+                let equality = match forced {
+                    Some((fid, fb)) if mentioned == fid => Some(fb),
+                    _ => proper_equality(sess, mentioned),
+                };
+                let Some(equality) = equality else {
+                    continue;
+                };
+                ty = sess.replace_var(db, ty, mentioned, equality.ty);
+                if var == mentioned {
+                    this = equality.ty;
                 }
+                source = sess.pair_source(db, &Bound { source, ..b }, &equality);
+                changed = true;
             }
-        }
-        for mentioned in self.vars_in(db, bound.ty) {
-            if let Some(equality) = proper_equality(self, mentioned) {
-                work.push((id, bound, mentioned, equality));
+            if !changed {
+                return None;
             }
-        }
-        for (var, b, replaced, equality) in work {
-            let source = self.pair_source(db, &b, &equality);
-            let ty = self.replace_var(db, b.ty, replaced, equality.ty);
-            let this = if var == replaced {
-                equality.ty
-            } else {
-                self.var_type(db, var)
-            };
             let (lhs, rhs, rel) = match b.kind {
                 bounds::BoundKind::Upper => (this, ty, Rel::SubtypeUnchecked),
                 bounds::BoundKind::Lower => (ty, this, Rel::SubtypeUnchecked),
                 bounds::BoundKind::Equal => (this, ty, Rel::Equal),
             };
-            if !self.add_constraint(
-                db,
-                policy,
-                Constraint {
-                    lhs,
-                    rhs,
-                    rel,
-                    source,
-                },
-            ) {
+            Some(Constraint {
+                lhs,
+                rhs,
+                rel,
+                source,
+            })
+        };
+        let mut work: Vec<Constraint<'db>> = Vec::new();
+        let mut queued: rustc_hash::FxHashSet<(Type<'db>, Type<'db>, Rel, BoundSource)> =
+            rustc_hash::FxHashSet::default();
+        let mut enqueue = |c: Constraint<'db>| {
+            if queued.insert((c.lhs, c.rhs, c.rel, c.source)) {
+                work.push(c);
+            }
+        };
+        if bound.kind == bounds::BoundKind::Equal && self.is_ground(db, bound.ty) {
+            for v in self.vars.iter().filter(|v| v.instantiation.is_none()) {
+                for b in v.bounds.all().filter(|b| self.mentions(db, b.ty, id)) {
+                    if let Some(c) = rewrite(self, v.id, *b, Some((id, bound))) {
+                        enqueue(c);
+                    }
+                }
+            }
+        }
+        if let Some(c) = rewrite(self, id, bound, None) {
+            enqueue(c);
+        }
+        for c in work {
+            if !self.add_constraint(db, policy, c) {
                 return;
             }
         }
@@ -1063,8 +1104,75 @@ impl<'db> InferenceSession<'db> {
                     )
                 })
             });
+        let fresh_recursive = !matches!(ty.kind(db), TypeKind::Error)
+            && self.var(id).is_some_and(|v| {
+                v.capture.is_none()
+                    && v.bounds.equal.is_empty()
+                    && v.bounds.lower.is_empty()
+                    && policy.fresh_type_variable(db, self, v) == Some(ty)
+            });
+        let nullable_var_uppers: Vec<Bound<'db>> = self
+            .var(id)
+            .map(|v| {
+                v.bounds
+                    .upper
+                    .iter()
+                    .copied()
+                    .filter(|b| self.nullable_var_of(db, b.ty).is_some())
+                    .collect()
+            })
+            .unwrap_or_default();
+        let nullable_var_lowers: Vec<Bound<'db>> = self
+            .var(id)
+            .map(|v| {
+                v.bounds
+                    .lower
+                    .iter()
+                    .copied()
+                    .filter(|b| self.nullable_var_of(db, b.ty).is_some())
+                    .collect()
+            })
+            .unwrap_or_default();
         if let Some(v) = self.var_mut(id) {
             v.instantiation = Some(ty);
+        }
+        if !matches!(ty.kind(db), TypeKind::Error) {
+            for b in nullable_var_uppers {
+                let rhs = self.substitute(db, b.ty);
+                let source = if b.source == BoundSource::DeclaredBound && fixed_informed {
+                    BoundSource::Incorporated
+                } else {
+                    b.source
+                };
+                self.add_constraint(
+                    db,
+                    policy,
+                    Constraint {
+                        lhs: ty,
+                        rhs,
+                        rel: Rel::SubtypeUnchecked,
+                        source,
+                    },
+                );
+            }
+            for b in nullable_var_lowers {
+                let lhs = self.substitute(db, b.ty);
+                let source = if b.source == BoundSource::DeclaredBound && fixed_informed {
+                    BoundSource::Incorporated
+                } else {
+                    b.source
+                };
+                self.add_constraint(
+                    db,
+                    policy,
+                    Constraint {
+                        lhs,
+                        rhs: ty,
+                        rel: Rel::SubtypeUnchecked,
+                        source,
+                    },
+                );
+            }
         }
         // javac's `SubstBounds`: fixing a variable rewrites every bound that
         // mentioned it, which can expose new ground bounds elsewhere. The
@@ -1077,6 +1185,13 @@ impl<'db> InferenceSession<'db> {
         for v in &self.vars {
             let vid = v.id;
             for b in v.bounds.all() {
+                if fresh_recursive
+                    && vid == id
+                    && b.kind == bounds::BoundKind::Upper
+                    && self.mentions(db, b.ty, id)
+                {
+                    continue;
+                }
                 if self.mentions(db, b.ty, id) {
                     pending.push((vid, *b));
                 }

@@ -592,15 +592,59 @@ types, and a `Double` beats a `Float`
   adds one element rather than meeting `plusAssign(Iterable<T>)`. One
   stands in only where no operator function takes the call, and a
   `plusAssign` without the modifier never ahead of an operator `plus`.
-- **Generic and non-generic candidates
-  (`walk/kotlin_call/selection.rs`)**: When no applicable candidate is
-  uniquely most specific, a non-generic one ranks above every generic
-  one. Callable references take no part in this rule.
+- **Generic and non-generic candidates (`walk/kotlin_call/selection.rs`,
+  `applicability.rs`)**: When no applicable candidate is uniquely most
+  specific, a non-generic one ranks above every generic one. Callable
+  references take no part in this rule. Candidates annotated with
+  `@kotlin.internal.LowPriorityInOverloadResolution`
+  (`vlie_def::has_low_priority_in_overload_resolution`, resolving source
+  imports, aliases, and package identity so unrelated same-named
+  annotations are ignored) are deprioritized whenever any
+  normal-priority candidate applies. Same-package bytecode library
+  callables from distinct owner classes are deduplicated in `is_unique`
+  only when their full original unmapped Kotlin signatures (declared
+  parameter names, default/vararg flags, alpha-equivalent declared
+  parameter and extension receiver types) match
+  (`duplicate_library_projection`). Tracked per-compilation, per-package
+  facade tables (`vlie_def::unit_kotlin_facades` and
+  `vlie_def::package_facade_units`, built from per-file
+  `file_kotlin_facade` summaries) identify each source file's JVM facade
+  class without loading ASTs or scanning every workspace file. The
+  shared `vlie_def::classpath_facades` query—used by unqualified package
+  scopes, explicit imports, and package-qualified calls—shadows a
+  classpath facade only when that archive is the compiled output of the
+  declaring source compilation's own class output directory, so removed
+  source members never leak from stale compilation outputs while
+  independent third-party library facades remain visible. Member
+  extensions on generic dispatch receivers substitute the enclosing
+  implicit dispatch receiver's type arguments on both explicit and
+  implicit receiver paths (`takes_receiver_at`). Extension-receiver
+  applicability (`KotlinCandidate::check_extension_receiver`) adds
+  generic receivers mentioning the candidate's own type parameters to
+  the open solver constraints and directly subtype-checks concrete or
+  function-type receivers against the call receiver. Member lookup hides
+  `java.lang.Object`'s JVM-only methods (`getClass`, `notify`,
+  `notifyAll`, `wait`, `finalize`) on both source and bytecode
+  declarations in Kotlin so extensions of those names win, and
+  type-qualified static calls exclude static methods inherited from
+  superinterfaces. Pre-attribution target synthesis
+  (`resolve_call_targets`) builds shared `Expected::CallbackInputs` for
+  both member and extension overload sets, restricts receiver-as-first-
+  parameter arity matching (`literal_meets_function_type`) to anonymous
+  functions rather than lambda literals, and searches extension
+  candidates on `Function` and `Flexible` receivers as well as when an
+  argument is a callback, suspended call, or nested call.
 - **Class names as callees (`walk/call.rs`)**: A name that is a class
-  calls one of its constructors that takes the arguments. When none
-  does, and for an interface or an object, the `invoke` operator of the
-  class's companion or of the object answers. A SAM conversion
-  constructs a `fun interface` or a Java functional interface.
+  calls one of its constructors that takes the arguments. When no
+  constructor is both applicable and accessible, an applicable `invoke`
+  operator of the class's companion or of the object answers; when no
+  applicable companion `invoke` exists, a hidden constructor still
+  reports `K04002`. A generic Kotlin constructor call reports `K10003`
+  when a class type parameter remains unconstrained. A SAM conversion
+  constructs a `fun interface` or a Java functional interface, inferring
+  omitted interface type arguments from the lambda argument when neither
+  explicit type arguments nor an expected interface type supplies them
+  (`infer_sam_constructor_type`).
 - **Constructor calls (`infer_constructor_call`)**: The accessible
   primary and secondary constructors compete using the mapped argument
   types. `vlie_def::map_kotlin_arguments` handles named arguments,
@@ -1319,21 +1363,37 @@ compiled declarations.
   unique winner, selection first tries the non-generic declarations. If
   they supply no unique winner, selection retains candidates without SAM
   conversions when any apply and compares the remaining declared types.
-  Mutually specific candidates prefer a non-generic declaration, then a
-  declaration without varargs, then the one with fewer omitted defaults.
-  Generic specificity solves constraints using the declaration's typed
-  upper bounds, including recursive bounds of Java source and bytecode
-  methods (SPC-0580). Mapped arguments retain their declared vararg
-  status and omitted-default count for specificity. An ambiguity
-  diagnostic reads the applicable candidates of the selected level,
-  including ordinary calls through a lambda receiver and constructor
-  calls, and the typing path can recover through an applicable
-  candidate. Error-typed effective parameters or receivers suppress the
-  ambiguity diagnosis. When no candidate applies,
-  `KotlinSelection::typed_candidate` prefers a mapped candidate whose
-  argument types all matched and that failed solely on a declared
-  type-parameter bound (accessible first) before falling back to the
-  first mapped candidate.
+  Mutually specific candidates prefer a declaration without varargs,
+  then the one with fewer omitted defaults, then a non-generic
+  declaration, and then a non-`expect` declaration. Generic specificity
+  solves constraints using the declaration's typed upper bounds,
+  including recursive bounds of Java source and bytecode methods
+  (SPC-0580). Effective generic signatures with equivalent formal
+  parameters and bounds after renaming their type parameters compare as
+  mutually specific, and identical same-package library bytecode
+  declarations deduplicate as one callable across KMP metadata and JVM
+  archives. Pre-lambda overload selection rejects untyped lambda
+  arguments whose arity or target shape cannot match a candidate's
+  resolved parameter type. Member extensions declared on generic classes
+  or interfaces substitute the enclosing implicit dispatch receiver's
+  class type arguments when checking receiver applicability and forming
+  extension constraints
+  (`walk/call.rs::resolve_extension_receiver_type`,
+  `takes_receiver_at`). Tracked per-compilation, per-package facade
+  tables shadow classpath facades inside `vlie_def::classpath_facades`
+  only when the archive matches the declaring source compilation's class
+  output directory, keeping independent third-party library facades
+  visible across unqualified, import, and package-qualified lookups.
+  Mapped arguments retain their declared vararg status and
+  omitted-default count for specificity. An ambiguity diagnostic reads
+  the applicable candidates of the selected level, including ordinary
+  calls through a lambda receiver and constructor calls, and the typing
+  path can recover through an applicable candidate. Error-typed
+  effective parameters or receivers suppress the ambiguity diagnosis.
+  When no candidate applies, `KotlinSelection::typed_candidate` prefers
+  a mapped candidate whose argument types all matched and that failed
+  solely on a declared type-parameter bound (accessible first) before
+  falling back to the first mapped candidate.
 - Constructors use the same Kotlin applicability check, including the
   selection of a nested class's constructors through a qualified name.
   The constructor's type parameters and class type parameters

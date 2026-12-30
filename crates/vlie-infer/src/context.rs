@@ -180,8 +180,15 @@ fn map_owner_type_params<'db>(
 /// Kotlin's `T?` for the type `T`, as a safe call, a safe cast and a type
 /// argument for a nullable type parameter give it. A type with one canonical
 /// nullability, such as an error type, a primitive or `void`, has no nullable
-/// form.
+/// form. Making a definitely-non-null intersection `T & Any` nullable yields
+/// `T?`.
 pub(crate) fn nullable_type<'db>(db: &'db dyn vlie_salsa::Db, ty: Type<'db>) -> Type<'db> {
+    if let TypeKind::Intersection(parts) = ty.kind(db)
+        && let [inner, any] = &**parts
+        && any.is_bare(db, vlie_salsa::WellKnownType::KotlinAny)
+    {
+        return inner.or_null(db);
+    }
     ty.or_null(db)
 }
 
@@ -701,6 +708,15 @@ impl<'db> InProgressResult<'db> {
     }
 }
 
+/// Deferred Kotlin assignability check recorded while an expression still
+/// carries a postponed PCLA inference variable.
+#[derive(Copy, Clone, Debug)]
+pub(crate) struct DeferredAssignability<'db> {
+    pub(crate) expr: ExprId<'db>,
+    pub(crate) actual: Type<'db>,
+    pub(crate) expected: Type<'db>,
+}
+
 /// Per-function inference state.
 ///
 /// Created at the start of `inference`, drives the three-phase walk, and
@@ -916,10 +932,17 @@ pub(crate) struct InferenceContext<'db> {
     pub(crate) stage: crate::InferenceStage,
     /// Body-driven reduced lower bounds for postponed inference variables,
     /// keyed by the variable's identity. A nullable Kotlin occurrence
-    /// contributes the non-null part of the actual type.
-    /// `Type<'db>` is Salsa-interned and immutable, so a postponed variable
-    /// cannot be solved in place once minted.
-    pub(crate) postponed_bindings: FxHashMap<InferVarId, Vec<Type<'db>>>,
+    /// contributes the non-null part of the actual type. Each entry also
+    /// carries its [`crate::infer::bounds::BoundKind`] so reverse expected-type
+    /// contexts contribute directional upper/equal/lower bounds alongside
+    /// forward lower bounds.
+    pub(crate) postponed_bindings:
+        FxHashMap<InferVarId, Vec<(crate::infer::bounds::BoundKind, Type<'db>)>>,
+    /// Deferred Kotlin assignability checks recorded when a local initializer
+    /// or assignment's actual type still carried a postponed PCLA variable.
+    /// Replayed once the owning builder call solves its type parameters so a
+    /// reverse expected-type mismatch reports at the inner statement (`K08001`).
+    pub(crate) postponed_assignability: FxHashMap<InferVarId, Vec<DeferredAssignability<'db>>>,
     /// Maps a lambda's own scope (`ScopeKind::Lambda`) to the receiver type of the
     /// extension-function-type (`T.() -> R`) parameter it was passed as —
     /// e.g. the `MutableList<E>` receiver of a `buildList { add(x) }`
@@ -1358,10 +1381,8 @@ impl<'db> InferenceContext<'db> {
                 .collect()
         };
         let mut lambda_results = lambda_result_expressions(&bwsm.body, !java);
-        if java {
-            add_poly_operands(&bwsm.body, &mut call_arguments);
-            add_poly_operands(&bwsm.body, &mut lambda_results);
-        }
+        add_poly_operands(&bwsm.body, !java, &mut call_arguments);
+        add_poly_operands(&bwsm.body, !java, &mut lambda_results);
         let kotlin_branch_results = if java {
             FxHashSet::default()
         } else {
@@ -1470,6 +1491,7 @@ impl<'db> InferenceContext<'db> {
             assignment_values: FxHashMap::default(),
             stage: crate::InferenceStage::Types,
             postponed_bindings: FxHashMap::default(),
+            postponed_assignability: FxHashMap::default(),
             lambda_receiver_scopes: FxHashMap::default(),
             implicit_its: FxHashMap::default(),
             enclosing_it: ImplicitParam::Unknown,
@@ -2115,12 +2137,30 @@ impl<'db> InferenceContext<'db> {
             .postponed_bindings
             .iter()
             .filter_map(|(&id, candidates)| {
-                let (first, rest) = candidates.split_first()?;
-                let mut checker = SubtypeChecker::new(db, self.view);
-                let solved = rest
+                use crate::infer::bounds::BoundKind;
+                let lowers: Vec<Type<'db>> = candidates
                     .iter()
-                    .fold(*first, |acc, c| checker.common_supertype(acc, *c));
-                Some((id, solved))
+                    .filter(|(k, _)| matches!(k, BoundKind::Equal | BoundKind::Lower))
+                    .map(|(_, ty)| *ty)
+                    .collect();
+                if let Some((first, rest)) = lowers.split_first() {
+                    let mut checker = SubtypeChecker::new(db, self.view);
+                    let solved = rest
+                        .iter()
+                        .fold(*first, |acc, c| checker.common_supertype(acc, *c));
+                    return Some((id, solved));
+                }
+                let uppers: Vec<Type<'db>> = candidates
+                    .iter()
+                    .filter(|(k, _)| *k == BoundKind::Upper)
+                    .map(|(_, ty)| *ty)
+                    .collect();
+                (!uppers.is_empty()).then(|| {
+                    (
+                        id,
+                        crate::infer::kotlin::resolve_upper_glb(db, self.view, &uppers),
+                    )
+                })
             })
             .collect();
 
@@ -3174,7 +3214,11 @@ pub(crate) fn type_args_as_types<'db>(
 /// Conditional operands and switch results share their enclosing invocation
 /// or lambda result context (JLS 15.25.3, 15.28.1). Keep nested calls open
 /// until the target is available, even across a mixture of the two forms.
-fn add_poly_operands<'db>(body: &vlie_hir::Body<'db>, exprs: &mut FxHashSet<ExprId<'db>>) {
+fn add_poly_operands<'db>(
+    body: &vlie_hir::Body<'db>,
+    kotlin: bool,
+    exprs: &mut FxHashSet<ExprId<'db>>,
+) {
     let mut stack: Vec<_> = exprs.iter().copied().collect();
     while let Some(e) = stack.pop() {
         let mut add = |arm| {
@@ -3191,6 +3235,11 @@ fn add_poly_operands<'db>(body: &vlie_hir::Body<'db>, exprs: &mut FxHashSet<Expr
                 add(*then_branch);
                 add(*other);
             }
+            vlie_hir::Expr::Match { arms, .. } if kotlin => {
+                for arm in arms {
+                    add(arm.body);
+                }
+            }
             vlie_hir::Expr::Match {
                 arms,
                 is_expression: true,
@@ -3199,6 +3248,22 @@ fn add_poly_operands<'db>(body: &vlie_hir::Body<'db>, exprs: &mut FxHashSet<Expr
                 for result in switch_results(body, arms) {
                     add(result);
                 }
+            }
+            vlie_hir::Expr::Try { body, catches, .. } if kotlin => {
+                add(*body);
+                for catch in catches {
+                    add(catch.body);
+                }
+            }
+            vlie_hir::Expr::Elvis { expr, fallback } if kotlin => {
+                add(*expr);
+                add(*fallback);
+            }
+            vlie_hir::Expr::Block { tail: Some(t), .. } if kotlin => {
+                add(*t);
+            }
+            vlie_hir::Expr::Annotated { expr, .. } if kotlin => {
+                add(*expr);
             }
             _ => {}
         }

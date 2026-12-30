@@ -1510,6 +1510,19 @@ pub(super) fn kotlin_member_hidden<'db>(
     owner: TypeId<'db>,
     member_index: u32,
 ) -> bool {
+    if owner.is(ctx.db, vlie_salsa::WellKnownType::JavaLangObject)
+        && ctx
+            .type_decl(owner)
+            .member(ctx.db, member_index)
+            .is_some_and(|member| {
+                matches!(
+                    member.name.as_str(),
+                    "getClass" | "notify" | "notifyAll" | "wait" | "finalize"
+                )
+            })
+    {
+        return true;
+    }
     kotlin_member_denied(ctx, owner, member_index)
         || site != owner
             && member_visibility_and_name(ctx, owner, member_index)
@@ -7161,7 +7174,8 @@ pub(super) fn type_args_as_solved<'db>(
     owner: TypeId<'db>,
     args: &[TypeArg<'db>],
 ) -> Vec<Type<'db>> {
-    args.iter()
+    let mut solved: Vec<Type<'db>> = args
+        .iter()
         .enumerate()
         .map(|(i, a)| match a {
             TypeArg::Invariant(t) | TypeArg::Contravariant(t) => *t,
@@ -7177,7 +7191,29 @@ pub(super) fn type_args_as_solved<'db>(
             ),
             TypeArg::Star => star_capture_bound(ctx, owner, i as u16, args),
         })
-        .collect()
+        .collect();
+    // Second pass for mutually dependent star-projected parameters
+    // (`class Impl<S extends Base<P>, P extends Props>` on `Impl<*, *>`):
+    // substitute sibling captured bounds while keeping slot `i` itself as `*`
+    // so self-referential bounds stay finite (`Self<*>`).
+    if args.iter().filter(|a| matches!(a, TypeArg::Star)).count() > 1 {
+        let first_pass: Vec<TypeArg<'db>> = args
+            .iter()
+            .zip(&solved)
+            .map(|(a, &ty)| match a {
+                TypeArg::Star => TypeArg::Invariant(ty),
+                other => other.clone(),
+            })
+            .collect();
+        for (i, a) in args.iter().enumerate() {
+            if matches!(a, TypeArg::Star) {
+                let mut sibling_args = first_pass.clone();
+                sibling_args[i] = TypeArg::Star;
+                solved[i] = star_capture_bound(ctx, owner, i as u16, &sibling_args);
+            }
+        }
+    }
+    solved
 }
 
 /// JLS §4.10.2 capture conversion at the receiver of a member access, followed
@@ -7201,11 +7237,12 @@ pub(super) fn capture_receiver<'db>(ctx: &InferenceContext<'db>, receiver: Type<
     if !args.iter().any(|a| matches!(a, TypeArg::Star)) {
         return receiver;
     }
+    let solved = type_args_as_solved(ctx, *base, args);
     let captured: Box<[TypeArg<'db>]> = args
         .iter()
-        .enumerate()
-        .map(|(i, a)| match a {
-            TypeArg::Star => TypeArg::Invariant(star_capture_bound(ctx, *base, i as u16, args)),
+        .zip(solved)
+        .map(|(a, ty)| match a {
+            TypeArg::Star => TypeArg::Invariant(ty),
             other => other.clone(),
         })
         .collect();
@@ -7371,15 +7408,13 @@ fn capture_type<'db>(
             exact.push(*b);
         }
     }
-    let captures = Type::capture_group(ctx.db, *base, site, &bounds);
+    let capture_null = match mode {
+        CaptureMode::Java => Nullability::Unknown,
+        CaptureMode::Kotlin => Nullability::NotNull,
+    };
+    let captures = Type::capture_group_with_nullability(ctx.db, *base, site, &bounds, capture_null);
     for (b, capture) in bounds.iter().zip(captures) {
         let is_exact = b.lower == Some(b.upper);
-        let capture = match mode {
-            CaptureMode::Java => capture,
-            CaptureMode::Kotlin => {
-                Type::new(ctx.db, capture.kind(ctx.db).clone(), Nullability::NotNull)
-            }
-        };
         captured[usize::from(b.index)] =
             TypeArg::Invariant(if is_exact { b.upper } else { capture });
     }
@@ -7441,15 +7476,12 @@ fn meet_wildcard_bounds<'db>(
             ..*b
         })
         .collect();
-    let captures: Vec<Type<'db>> = Type::capture_group(ctx.db, owner, site, &unmet)
-        .into_iter()
-        .map(|capture| match mode {
-            CaptureMode::Java => capture,
-            CaptureMode::Kotlin => {
-                Type::new(ctx.db, capture.kind(ctx.db).clone(), Nullability::NotNull)
-            }
-        })
-        .collect();
+    let capture_null = match mode {
+        CaptureMode::Java => Nullability::Unknown,
+        CaptureMode::Kotlin => Nullability::NotNull,
+    };
+    let captures: Vec<Type<'db>> =
+        Type::capture_group_with_nullability(ctx.db, owner, site, &unmet, capture_null);
     declared
         .iter()
         .map(|b| {

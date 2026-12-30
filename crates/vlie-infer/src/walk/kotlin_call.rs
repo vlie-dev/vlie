@@ -17,8 +17,9 @@ mod postponed;
 mod selection;
 
 pub(super) use postponed::{
-    PostponedAtoms, Targets, complete_kotlin_call, joint_argument, lambda_tail, post_call_receiver,
-    record_nested, schedule_call,
+    PostponedAtoms, Targets, branch_results, complete_kotlin_call, has_nested_branch_call,
+    joint_argument, lambda_tail, post_call_receiver, record_nested, refresh_branch_expr,
+    schedule_call,
 };
 
 pub(super) use candidate::{
@@ -323,13 +324,14 @@ impl<'db> ConvertedParameters<'db> {
             .enumerate()
             .map(|(i, (&param, &arg))| {
                 let callback = matches!(arg.kind(ctx.db), TypeKind::Function { .. })
+                    || crate::subtype_checker::function_value_signature(ctx.db, arg, true)
+                        .is_some()
                     || args
                         .get(i)
                         .is_some_and(|&expr| super::call::is_callback_argument(ctx, expr));
                 if callback
                     && let TypeKind::Applied { base, .. } = param.kind(ctx.db)
-                    && let Some((params, ret)) =
-                        crate::walk::func::extract_sam_signature(param, ctx)
+                    && let Some(sam_fn) = crate::walk::func::function_type(param, ctx)
                 {
                     if !crate::subtype_checker::is_kotlin_function_class(ctx.db, *base) {
                         sam = true;
@@ -338,9 +340,9 @@ impl<'db> ConvertedParameters<'db> {
                     Type::new(
                         ctx.db,
                         TypeKind::Function {
-                            receiver: None,
-                            params: params.into_boxed_slice(),
-                            ret,
+                            receiver: sam_fn.receiver,
+                            params: sam_fn.params.into_boxed_slice(),
+                            ret: sam_fn.ret,
                             suspend: false,
                         },
                         Nullability::NotNull,
@@ -452,6 +454,12 @@ pub(super) fn is_same_parameter<'db>(
     (b_method, b): (&ResolvedName<'db>, Type<'db>),
 ) -> bool {
     let db = ctx.db;
+    let unwrap_flexible = |ty: Type<'db>| match ty.kind(db) {
+        TypeKind::Flexible { lower, .. } => *lower,
+        _ => ty,
+    };
+    let a = unwrap_flexible(a);
+    let b = unwrap_flexible(b);
     match (number_or_box(db, a), number_or_box(db, b)) {
         (Some(a_number), Some(b_number)) => {
             let boxes = |method| java_parameter_is_boxed(ctx, method, index);
@@ -564,6 +572,8 @@ pub(super) fn type_receiver_call_among<'db>(
                 member.candidate.name,
                 ResolvedName::Member { owner, member_index }
                     if super::resolve::is_instance_member(ctx, owner, member_index)
+                        || (owner != lookups[*root].tid
+                            && ctx.type_decl(owner).kind(ctx.db).is_interface_like())
             )
     });
     if members.is_empty() {

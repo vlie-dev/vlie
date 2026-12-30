@@ -92,6 +92,11 @@ impl<'db> KotlinSelection<'db> {
         {
             applicable.retain(|&i| candidates[i].signature.accessible);
         }
+        // K2 `@kotlin.internal.LowPriorityInOverloadResolution`: deprioritize
+        // annotated candidates whenever any normal-priority candidate applies.
+        if applicable.len() > 1 && applicable.iter().any(|&i| !candidates[i].low_priority) {
+            applicable.retain(|&i| !candidates[i].low_priority);
+        }
         // K2 prefers candidates that accept callable references directly over
         // candidates requiring callable-reference adaptation (defaults,
         // `vararg`, `Unit` coercion, or `suspend` conversion).
@@ -323,28 +328,87 @@ impl<'db> KotlinSelection<'db> {
         let winner = &self.candidates[best];
         self.applicable.iter().copied().all(|i| {
             let other = &self.candidates[i];
+            let same_params = winner.effective_params == other.effective_params
+                || matches!(
+                    (&winner.effective_params, &other.effective_params),
+                    (Some(a), Some(b)) if winner.equivalent_generic_parameters(ctx, other, a, b)
+                );
             i == best
                 || winner.signature.name == other.signature.name
                 || !other.at_least_as_specific(ctx, winner, self.compare_converted)
                 || winner.rank() < other.rank()
-                || (winner.effective_params == other.effective_params
+                || (same_params
                     && winner.rank() == other.rank()
                     && ((winner.signature.method_name != vlie_def::CONSTRUCTOR_NAME
-                        && winner.signature.kotlin_mapping.is_none()
-                        && other.signature.kotlin_mapping.is_none()
+                        && winner.signature.kotlin_mapping == other.signature.kotlin_mapping
                         && winner.parameters == other.parameters
                         && winner.signature.params == other.signature.params)
-                        || (crate::walk::extension::library_value_parameters(
-                            ctx,
-                            &winner.signature.name,
-                        )
-                        .is_some()
-                            && crate::walk::extension::library_value_parameters(
-                                ctx,
-                                &other.signature.name,
-                            )
-                            .is_some())))
+                        || duplicate_library_projection(ctx, winner, other)))
         })
+    }
+}
+
+/// Whether `winner` and `other` are duplicate bytecode projections of the same
+/// Kotlin library declaration in the same package (such as KMP common metadata
+/// and JVM archives exporting the same `kotlin.test` or `kotlinx.coroutines`
+/// callable). Requires distinct owner classes and full original unmapped
+/// parameter/receiver/type-parameter equivalence so genuinely ambiguous
+/// overloads with different omitted-default parameter types stay ambiguous.
+fn duplicate_library_projection<'db>(
+    ctx: &InferenceContext<'db>,
+    winner: &KotlinCandidate<'db>,
+    other: &KotlinCandidate<'db>,
+) -> bool {
+    let (ResolvedName::Member { owner: owner_a, .. }, ResolvedName::Member { owner: owner_b, .. }) =
+        (&winner.signature.name, &other.signature.name)
+    else {
+        return false;
+    };
+    if owner_a == owner_b
+        || !matches!(owner_a.origin_ref(ctx.db), vlie_salsa::DeclOrigin::Bytecode)
+        || !matches!(owner_b.origin_ref(ctx.db), vlie_salsa::DeclOrigin::Bytecode)
+        || owner_a.fqn_ref(ctx.db).package != owner_b.fqn_ref(ctx.db).package
+    {
+        return false;
+    }
+    let (Some(meta_a), Some(meta_b)) = (
+        crate::walk::extension::library_value_parameters(ctx, &winner.signature.name),
+        crate::walk::extension::library_value_parameters(ctx, &other.signature.name),
+    ) else {
+        return false;
+    };
+    if meta_a.len() != meta_b.len()
+        || !meta_a.iter().zip(meta_b.iter()).all(|(pa, pb)| {
+            pa.name == pb.name && pa.has_default == pb.has_default && pa.is_vararg == pb.is_vararg
+        })
+    {
+        return false;
+    }
+    let (Some(decl_a), Some(decl_b)) = (
+        Candidate::of(
+            ctx,
+            &winner.signature.name,
+            crate::walk::candidate::Site::Declared,
+        ),
+        Candidate::of(
+            ctx,
+            &other.signature.name,
+            crate::walk::candidate::Site::Declared,
+        ),
+    ) else {
+        return false;
+    };
+    if decl_a.varargs != decl_b.varargs || decl_a.params.len() != decl_b.params.len() {
+        return false;
+    }
+    match (&winner.signature.type_params, &other.signature.type_params) {
+        (Some(_), Some(_)) => {
+            winner.equivalent_generic_parameters(ctx, other, &decl_a.params, &decl_b.params)
+        }
+        (None, None) => {
+            decl_a.params == decl_b.params && winner.extension_receiver == other.extension_receiver
+        }
+        _ => false,
     }
 }
 

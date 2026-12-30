@@ -847,12 +847,31 @@ fn kotlin_type_param(node: &SyntaxNode) -> super::TypeParam {
         }
     }
 
+    let mut annotations: Vec<Annotation> = Vec::new();
+    for child in node.children() {
+        match child.kind() {
+            SyntaxKind::KT_ANNOTATION => {
+                annotations.extend(super::kotlin::annot::kt_annotation_entries(&child));
+            }
+            SyntaxKind::KT_MODIFIER_LIST => {
+                for ann in child
+                    .children()
+                    .filter(|c| c.kind() == SyntaxKind::KT_ANNOTATION)
+                {
+                    annotations.extend(super::kotlin::annot::kt_annotation_entries(&ann));
+                }
+            }
+            SyntaxKind::KT_NAME => break,
+            _ => {}
+        }
+    }
+
     super::TypeParam {
         name,
         bounds: bounds.into_boxed_slice(),
         variance,
         is_reified,
-        annotations: Box::new([]),
+        annotations: annotations.into_boxed_slice(),
     }
 }
 

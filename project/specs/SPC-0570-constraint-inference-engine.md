@@ -116,9 +116,12 @@ large solver dependency into the hottest analysis path.
   (REQ-2412).
 - **Entry points**: `solve` (default `Retry::WithoutTarget`),
   `solve_joint` (joins
-  `JoinedKind::{Call(Box<NestedCall>), Lambda(JoinedLambda), MethodRef(JoinedReference)}`
+  `JoinedKind::{Call(Box<NestedCall>), Branches(Vec<BranchResult>), Lambda(JoinedLambda), MethodRef(JoinedReference)}`
   where `JoinedReference` is `Generic(ReferencedMethod)` or
-  `Signature { params, ret }`, with `Retry::{WithoutTarget, Never}` and
+  `Signature { params, ret }`, and `BranchResult` joins Kotlin branching
+  arguments — `if`, `when`, `try`, `?:`, and block tails — against the
+  enclosing parameter or its nullable form for Elvis left-hand operands,
+  with `Retry::{WithoutTarget, Never}` and
   `Minimize::{Whole, ToReturn, ToCheck}`), `solve_kotlin_call` (runs
   K2's `KotlinCallMode::{Full, Partial, AutoPartial, PclaPostponedCall}`
   with joined partially completed Kotlin nested calls),
@@ -243,17 +246,39 @@ flowchart LR
   (`U extends T`, `U : T`, `U : T?`) crossed with call-site information
   or rewritten when an informed variable fixes, plus `Argument(u16)` on
   `stuck_failure`.
-- `throws: bool`, `reified: bool`, and `capture: Option<CaptureOf<'db>>`
-  are stored directly on `InferVar<'db>`. A call marks `throws` on each
-  type parameter of the invoked method its `throws` clause names (JLS
-  18.1.3). A Java diamond also marks each class type parameter that a
-  member of the class throws when the class reaches the compilation as a
-  class file (`class_file_thrown_params`): from an archive, the JDK or
-  the output of another compilation. javac's class reader marks a thrown
-  class variable where its source reader doesn't. A class the
-  compilation compiles, or finds on its own source path when no
-  compilation it depends on compiles it, is read from source and gets no
-  mark (`vlie_def::reads_from_source`), so the same diamond can infer
+- `throws: bool`, `reified: bool`, `only_input_types: bool`, and
+  `capture: Option<CaptureOf<'db>>` are stored directly on
+  `InferVar<'db>`. A call marks `throws` on each type parameter of the
+  invoked method its `throws` clause names (JLS 18.1.3), `reified` on
+  reified Kotlin type parameters, and `only_input_types` on Kotlin type
+  parameters annotated with `@kotlin.internal.OnlyInputTypes` (resolved
+  through source imports/aliases or bytecode metadata), which rejects
+  widening past all proper input types (`K10004`) while accepting
+  individual components of a smart-cast intersection input. Projected
+  Kotlin arguments and extension receivers undergo capture conversion
+  (`walk/resolve.rs::capture_kotlin_type`, preserving Kotlin
+  non-nullability on captures and substituting sibling captures
+  simultaneously) before entering `Rel::Compatible` constraints.
+  `KotlinPolicy::approximate` approximates integer literal types
+  (`infer/kotlin/literal.rs`) and directionally approximates top-level
+  or nested captured types (`infer/kotlin/capture.rs`): equality
+  solutions remain captured while inside the call session so invariant
+  return containers preserve the captured projection, lower-bound
+  solutions approximate covariantly, and upper-bound solutions
+  approximate contravariantly; at call exit, `approximate_exit_captures`
+  approximates any surviving captures in return types, stored type
+  arguments, and substituted parameters so transient captures never
+  cross the fixup boundary. Star-projection upper-bound instantiation
+  (`infer/constraints/mod.rs::instantiate_star_bound`) preserves sibling
+  star, `out`, and `in` projections with variance composition and
+  function polarity. A Java diamond also marks each class type parameter
+  that a member of the class throws when the class reaches the
+  compilation as a class file (`class_file_thrown_params`): from an
+  archive, the JDK or the output of another compilation. javac's class
+  reader marks a thrown class variable where its source reader doesn't.
+  A class the compilation compiles, or finds on its own source path when
+  no compilation it depends on compiles it, is read from source and gets
+  no mark (`vlie_def::reads_from_source`), so the same diamond can infer
   `Exception` for the source class and `RuntimeException` for its
   compiled copy (REQ-5888).
 - Unsatisfiability sets `sess.inconsistent = true` and records the first
@@ -279,11 +304,25 @@ flowchart LR
   inter-variable bounds to both sides (`keep_on_both_sides`, excluding
   capture variables because JLS §18.3.2 relates captures to proper types
   rather than variables), substitutes proper equalities
-  (`substitute_equalities`, adding rewritten bounds rather than
-  replacing them while the variable is unfixed), and attributes
-  conflicts through variable-to-variable declared bounds (`U extends T`,
-  `U : T`, and nullable `U : T?`) to the call (`J10002` / `K10004`,
-  `REQ-5849`). Non-equality subtype constraints emitted by incorporation
+  (`substitute_equalities`, substituting all currently known proper
+  equalities mentioned by a bound simultaneously in one pass so
+  high-arity compound bounds rewrite in linear rather than exponential
+  steps, and adding rewritten bounds rather than replacing them while
+  the variable is unfixed), and attributes conflicts through
+  variable-to-variable declared bounds (`U extends T`, `U : T`, and
+  nullable `U : T?`) to the call (`J10002` / `K10004`, `REQ-5849`). In
+  Kotlin, `reduce_nullable_variable` propagates `Nothing?` as a lower
+  bound onto any variable constrained above `α?`,
+  `InferenceSession::fix` propagates `nullable_var_lowers` when a
+  variable fixes, `reduce_type_argument` projects covariant
+  star-projected positions to `star_projection_upper_bound`
+  (instantiating sibling type parameters from the enclosing argument
+  list and intersecting multiple upper bounds with a cycle guard), raw
+  Java types match all-star parameterizations in Kotlin invariant
+  positions, `reduce_type_variable` recognizes JVM mapped-type
+  equivalence, and `walk/resolve.rs::type_args_as_solved` runs a second
+  pass for mutually dependent star-projected class parameters.
+  Non-equality subtype constraints emitted by incorporation
   (`capture_implied`, `implied_constraint`, and `substitute_equalities`
   for upper/lower bounds) use `Rel::SubtypeUnchecked` so Java
   incorporation matches javac's `IS_SUBTYPE` (`isSubtypeUnchecked`)
@@ -426,7 +465,7 @@ seven defaulted hooks:
 | `reduce_with(db, sess, c, out, unchecked)` | Default (`reduce`) | Like `reduce`, additionally setting `*unchecked = true` when a Java unchecked conversion to a non-reifiable target is required                                                |
 | `next_to_fix(db, sess)`                    | Required           | Chooses the next open variable and initial `StepSet` (`REQ-2408`)                                                                                                             |
 | `resolve(db, sess, var, steps)`            | Required           | Returns `Resolution::{Solved(Type), NoBound, Failed}` (`REQ-2407`)                                                                                                            |
-| `approximate(db, sess, var, t)`            | Required           | Post-resolution type approximation (identity in `JavaPolicy`; in-solver integer-literal-type, then captured-type, approximation in `KotlinPolicy`)                            |
+| `approximate(db, sess, var, t)`            | Required           | Post-resolution type approximation (identity in `JavaPolicy`; in-solver integer-literal-type, then directional captured-type, approximation in `KotlinPolicy`)                |
 | `upper_bounds_compatible`                  | Default (`true`)   | Java `CheckUpperBounds` class-hierarchy compatibility check                                                                                                                   |
 | `upper_bounds_imply`                       | Default (empty)    | Java JLS §18.3.1 upper-upper type-argument equality derivation (`REQ-5772`)                                                                                                   |
 | `on_unresolved`                            | Default (`Error`)  | Fallback type when `Full` completion finds no bound or fails                                                                                                                  |
@@ -604,13 +643,21 @@ nested in either side unchanged.
   its instantiation, rewrites and incorporates bounds on remaining open
   variables with matching `BoundSource` attribution, and commits only if
   the trial stays consistent and settled (rolling back to standard
-  single-variable resolution otherwise). Resolution rejects primitive
-  and error instantiations (`Resolution::Failed`), applies JLS §18.4's
-  second-method retry (`fix_or_retry_fresh` / `retry_fresh`, `REQ-5848`)
-  to any failed variable set on a clone of the bound set taken before
-  proper-bound fixation so that if the retry also contradicts or fails
-  to settle the original contradiction is preserved for diagnostic
-  reporting, and outputs platform nullability.
+  single-variable resolution otherwise). When a variable is fixed to its
+  `fresh_type_variable` projection (during resolution or when re-pinning
+  check-phase `exact` inputs after incorporating declared bounds),
+  `InferenceSession::fix` skips re-checking that variable's own
+  self-referential upper bounds so the upward projection does not
+  falsely contradict its recursive bound. Cross-owner declared
+  type-parameter bounds (such as a method parameter `<S extends T>`
+  bounded by an enclosing class parameter) are followed iteratively with
+  a cycle guard during `reduce_type_variable`. Resolution rejects
+  primitive and error instantiations (`Resolution::Failed`), applies JLS
+  §18.4's second-method retry (`fix_or_retry_fresh` / `retry_fresh`,
+  `REQ-5848`) to any failed variable set on a clone of the bound set
+  taken before proper-bound fixation so that if the retry also
+  contradicts or fails to settle the original contradiction is preserved
+  for diagnostic reporting, and outputs platform nullability.
 - **Eager resolution, lambdas, and diamonds**: `needs_eager_resolution`
   implements JLS §18.5.2.1's eager resolution cases (primitive target
   with wrapper bound, wildcard-parameterized bound, conflicting generic
@@ -669,26 +716,44 @@ nested in either side unchanged.
     significant, holds declared type parameters rigid and distinct in
     ground checks (`reduce_ground_kotlin` via
     `SubtypeChecker::with_distinct_rigid`), reduces nullable inference
-    variables (`α?`) and definitely non-null intersections (`α & Any`),
-    treats `Array` as a subtype of `kotlin.Any`, omits Java boxing
-    rewrites, enables `declaration_site_variance: true` in
-    `constraints::reduce_structural`, and permits primitive
-    instantiations (`REQ-2412`). A Kotlin `null` argument (`Nothing?`)
-    is recorded as a lower bound so a variable whose lower bounds carry
-    it resolves through `kotlin_nullable` to the nullable form of their
-    least upper bound (`listOf(1, null)` infers `Int?`). Substituting an
-    unannotated Java type parameter with an inference variable preserves
-    its platform occurrence (`α!`). An argument that can hold null,
-    including a rigid type variable with nullable bounds, meets that
-    occurrence through a flexible interval (`S? <: α!` gives
-    `(S & Any .. S?) <: α`). Subtyping uses the lower end, and equality
-    on a platform occurrence checks both ends, retaining an exact
-    non-flexible equality when available. If no equality fixes the
-    variable, resolution computes the least upper bounds of the interval
-    endpoints. It retains the nullable evidence unless a proper non-null
-    argument supplies type information and proper upper bounds select
-    the compatible non-null endpoint. An untyped integer literal alone
-    supplies no such non-null type evidence.
+    variables (`α?`) — stripping `?` from both sides under
+    `TypeParam? = α?` and preserving `β <: α?` as an upper bound on open
+    `β` until `β` receives concrete bounds or fixes — reduces definitely
+    non-null intersections (`α & Any`), rejects concrete
+    `Nullable <: NotNull` constraints and opposite-nullability concrete
+    equalities directly in `reduce_core`, treats `Array` as a subtype of
+    `kotlin.Any`, omits Java boxing rewrites, enables
+    `declaration_site_variance: true` while leaving Java's
+    `strict_wildcard_containment` off in
+    `constraints::reduce_structural` (so Kotlin star-projected receivers
+    match open generic parameters during specificity comparison and let
+    `discriminate_generics` prefer the non-generic overload), and
+    permits primitive instantiations (`REQ-2412`).
+    `SubtypeChecker::lub_functions` computes the common supertype of
+    same-arity, same-`suspend` `TypeKind::Function` types
+    contravariantly in parameters and covariantly in return types.
+    Kotlin assignability allows nested Java flexible platform types
+    inside compound and function types to assign while keeping genuine
+    nullable-to-non-null mismatches rejected. `kotlin_view` reads
+    non-primitive Java arrays `T[]` as Kotlin flexible arrays
+    `(Array<T!>..Array<out T!>?)`, and override matching unwraps
+    flexible types before comparing erased parameters. A Kotlin `null`
+    argument (`Nothing?`) is recorded as a lower bound so a variable
+    whose lower bounds carry it resolves through `kotlin_nullable` to
+    the nullable form of their least upper bound (`listOf(1, null)`
+    infers `Int?`). Substituting an unannotated Java type parameter with
+    an inference variable preserves its platform occurrence (`α!`). An
+    argument that can hold null, including a rigid type variable with
+    nullable bounds, meets that occurrence through a flexible interval
+    (`S? <: α!` gives `(S & Any .. S?) <: α`). Subtyping uses the lower
+    end, and equality on a platform occurrence checks both ends,
+    retaining an exact non-flexible equality when available. If no
+    equality fixes the variable, resolution computes the least upper
+    bounds of the interval endpoints. It retains the nullable evidence
+    unless a proper non-null argument supplies type information and
+    proper upper bounds select the compatible non-null endpoint. An
+    untyped integer literal alone supplies no such non-null type
+    evidence.
   - **Complete incorporation**: Runs complete order-independent
     incorporation through `InferenceSession::incorporate`—propagating
     inter-variable bounds on both sides, substituting proper equalities
@@ -745,30 +810,31 @@ nested in either side unchanged.
     contravariant, or absent from the return type). `walk/solve.rs`
     populates `InferenceSession::return_type` for `solve_kotlin_call`,
     `solve_for_kotlin_applicability`, and `solve_until_first_lambda`.
-  - **Resolution and integer-literal-type approximation
+  - **Resolution, integer-literal-type, and captured-type approximation
     (`infer/kotlin.rs`, `infer/kotlin/glb.rs`,
-    `infer/kotlin/literal.rs`)**: `resolve_kotlin` (using
-    `constraints::preferring_proper`, `constraints::resolve_lower_lub`,
-    and `constraints::captured_type`) resolves captures, then equalities
-    (`preferring_proper` chooses proper equalities when present and
-    otherwise falls back to non-proper equalities, preferring concrete
-    non-ILT and non-flexible equalities, then non-flexible equalities,
-    then the upper endpoint of a flexible equality), then
-    direction-guided bounds: a `ToSupertype` variable with at least one
-    proper non-declared upper bound resolves from all proper upper
-    bounds through `glb::resolve_upper_glb` before lower bounds;
-    covariant, invariant, mixed, absent, and declared-bound-only
-    variables resolve from lower bounds first (`resolve_kotlin_lowers`,
-    using `resolve_lower_lub` on the flexible endpoints and applying
-    `kotlin_nullable` when `Nothing?` is present for non-ILT results)
-    and fall back to `glb::resolve_upper_glb`. `resolve_upper_glb`
-    flattens nested intersections (keeping `T & Any` atomic), computes
-    meet nullability (`NotNull < Unknown < Nullable`) and tightens each
-    component to that nullability (`kotlin_view::non_null` for
-    `NotNull`, `with_top_nullability(Unknown)` for `Unknown`) so mixed
-    bounds such as `I1?` and `I2` normalize to non-null `I1 & I2`, sorts
-    components by a deterministic stack-safe structural key independent
-    of interning IDs or hash order (`REQ-2403`), deduplicates, and drops
+    `infer/kotlin/literal.rs`, `infer/kotlin/capture.rs`)**:
+    `resolve_kotlin` (using `constraints::preferring_proper`,
+    `constraints::resolve_lower_lub`, and `constraints::captured_type`)
+    resolves captures, then equalities (`preferring_proper` chooses
+    proper equalities when present and otherwise falls back to
+    non-proper equalities, preferring concrete non-ILT and non-flexible
+    equalities, then non-flexible equalities, then the upper endpoint of
+    a flexible equality), then direction-guided bounds: a `ToSupertype`
+    variable with at least one proper non-declared upper bound resolves
+    from all proper upper bounds through `glb::resolve_upper_glb` before
+    lower bounds; covariant, invariant, mixed, absent, and
+    declared-bound-only variables resolve from lower bounds first
+    (`resolve_kotlin_lowers`, using `resolve_lower_lub` on the flexible
+    endpoints and applying `kotlin_nullable` when `Nothing?` is present
+    for non-ILT results) and fall back to `glb::resolve_upper_glb`.
+    `resolve_upper_glb` flattens nested intersections (keeping `T & Any`
+    atomic), computes meet nullability (`NotNull < Unknown < Nullable`)
+    and tightens each component to that nullability
+    (`kotlin_view::non_null` for `NotNull`,
+    `with_top_nullability(Unknown)` for `Unknown`) so mixed bounds such
+    as `I1?` and `I2` normalize to non-null `I1 & I2`, sorts components
+    by a deterministic stack-safe structural key independent of
+    interning IDs or hash order (`REQ-2403`), deduplicates, and drops
     redundant supertypes via `SubtypeChecker::with_distinct_rigid`
     before building `TypeKind::Intersection`. An untyped integer
     constant enters and stays a `TypeKind::IntegerLiteral` through
@@ -805,35 +871,40 @@ nested in either side unchanged.
     inference variable (`S <: α?`) narrows `S` through
     `kotlin_view::non_null` (`S & Any`) so non-null declared bounds
     (`<T : Any>`, as on `Array<out T?>.filterNotNull()`) stay
-    consistent. Inside `KotlinPolicy::approximate`,
-    `approximate_captured_type` approximates `TypeKind::Captured`
-    occurrences by position following K2's `AbstractTypeApproximator`
-    and `ResultTypeResolver`, simplifying non-null `X & kotlin.Any`
-    intersections through `kotlin_view::non_null`: structural traversal
-    runs iteratively on an explicit heap-allocated post-order stack with
-    single-pass change propagation (`REQ-9889`), while nested
-    capture-bound unfolding is bounded independently by
-    `MAX_APPROX_DEPTH = 4` and an active self-placeholder cycle guard.
-    Variables without proper equality bounds resolving contravariantly
-    (`ToSupertype` with call-site upper bounds) or from upper bounds
-    alone approximate toward their subtype (`lower`, or `Nothing` /
-    `Nothing?` when absent; collapsing invariant applied types to
-    `Nothing`), while lower-bound and covariant resolutions approximate
-    toward their supertype (`upper`, preserving nullability, flipping
-    polarity in contravariant, function-receiver, and function-parameter
-    positions, widening captured `in Nothing` to `*`, and promoting
-    invariant arguments to `in <sub_approx>`, `*`, or
-    `out <super_approx>`). Before accepting an approximated candidate,
-    `approximation_introduces_contradiction` checks the variable's own
-    ground bounds and, whenever non-ground bounds, references from any
-    other variable (open, `left_open`, or fixed), or pending session
-    work (`queue`, `stuck`, or `fork_points`) exist, runs a cloned
-    session trial (`trial_stays_consistent`) that re-checks own and
-    dependent bounds, drains incorporation, and probes
+    consistent. Inside `KotlinPolicy::approximate`, equality solutions
+    stay captured inside the call session so invariant return containers
+    preserve capture identity, while `approximate_captured_type`
+    approximates `TypeKind::Captured` occurrences for lower- and
+    upper-bound solutions by position following K2's
+    `AbstractTypeApproximator` and `ResultTypeResolver`, simplifying
+    non-null `X & kotlin.Any` intersections through
+    `kotlin_view::non_null`: structural traversal runs iteratively on an
+    explicit heap-allocated post-order stack with single-pass change
+    propagation (`REQ-9889`), while nested capture-bound unfolding is
+    bounded independently by `MAX_APPROX_DEPTH = 4` and an active
+    self-placeholder cycle guard. Variables without proper equality
+    bounds resolving contravariantly (`ToSupertype` with call-site upper
+    bounds) or from upper bounds alone approximate toward their subtype
+    (`lower`, or `Nothing` / `Nothing?` when absent; collapsing
+    invariant applied types to `Nothing`), while lower-bound and
+    covariant resolutions approximate toward their supertype (`upper`,
+    preserving nullability, flipping polarity in contravariant,
+    function-receiver, and function-parameter positions, widening
+    captured `in Nothing` to `*`, and promoting invariant arguments to
+    `in <sub_approx>`, `*`, or `out <super_approx>`). Before accepting
+    an approximated candidate, `approximation_introduces_contradiction`
+    checks the variable's own ground bounds and, whenever non-ground
+    bounds, references from any other variable (open, `left_open`, or
+    fixed), or pending session work (`queue`, `stuck`, or `fork_points`)
+    exist, runs a cloned session trial (`trial_stays_consistent`) that
+    re-checks own and dependent bounds, drains incorporation, and probes
     `forks::check_fork_satisfiability`, keeping the captured type
-    whenever approximation introduces a contradiction. On full Kotlin
-    completion, `KotlinPolicy::check_solved_bounds` verifies each solved
-    variable's concrete approximated instantiation (and remaining
+    whenever approximation introduces a contradiction. At call exit,
+    `approximate_exit_captures` approximates any surviving transient
+    captures in return types, stored type arguments, and substituted
+    parameters so captures never cross the fixup boundary. On full
+    Kotlin completion, `KotlinPolicy::check_solved_bounds` verifies each
+    solved variable's concrete approximated instantiation (and remaining
     variables' concrete bounds if incorporation halted early on a
     declared-bound failure) against concrete resolved declared upper
     bounds (`DeclaredBound` and `IncorporatedFromDeclaredBound`),

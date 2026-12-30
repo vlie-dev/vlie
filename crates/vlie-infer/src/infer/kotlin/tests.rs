@@ -794,3 +794,298 @@ fn captured_nullable_projection_against_nullable_var_satisfies_non_null_bound() 
         "Box<CAP(out String?)> <: Box<out α> must contradict <T : Any>"
     );
 }
+
+#[test]
+fn kotlin_policy_approximates_top_level_and_nested_captures_and_checks_contradictions() {
+    let mut db = TestDb::new();
+    db.add_kotlin("interface Animal\nclass Cat : Animal\nclass Dog : Animal\nclass Box<T>");
+    db.seal_workspace();
+    let db = db.db();
+    let view = ClassViewKey::POOL;
+    let lookup = |name| {
+        vlie_def::resolve_type_id_in_view(db, view, "", name).expect("class declared in TestDb")
+    };
+    let animal = Type::new(
+        db,
+        TypeKind::Applied {
+            base: lookup("Animal"),
+            args: Box::new([]),
+            outer: None,
+        },
+        Nullability::NotNull,
+    );
+    let dog = Type::new(
+        db,
+        TypeKind::Applied {
+            base: lookup("Dog"),
+            args: Box::new([]),
+            outer: None,
+        },
+        Nullability::NotNull,
+    );
+    let box_id = lookup("Box");
+    let cap_animal = Type::new(
+        db,
+        TypeKind::Captured {
+            owner: box_id,
+            index: 0,
+            lower: None,
+            upper: animal,
+            site: vlie_types::CaptureSite::Receiver,
+            siblings: Box::default(),
+        },
+        Nullability::NotNull,
+    );
+    let box_cap = Type::new(
+        db,
+        TypeKind::Applied {
+            base: box_id,
+            args: Box::new([TypeArg::Invariant(cap_animal)]),
+            outer: None,
+        },
+        Nullability::NotNull,
+    );
+    let box_out_animal = Type::new(
+        db,
+        TypeKind::Applied {
+            base: box_id,
+            args: Box::new([TypeArg::Covariant(animal)]),
+            outer: None,
+        },
+        Nullability::NotNull,
+    );
+    let box_dog = Type::new(
+        db,
+        TypeKind::Applied {
+            base: box_id,
+            args: Box::new([TypeArg::Invariant(dog)]),
+            outer: None,
+        },
+        Nullability::NotNull,
+    );
+
+    // Top-level capture approximates to its upper bound (`Animal`).
+    let mut sess = InferenceSession::new(view);
+    let a = sess.new_var(InferVarFlavour::Invocation);
+    sess.push_bound(a, Bound::lower(cap_animal, BoundSource::Argument(0)));
+    sess.solve(
+        db,
+        &KotlinPolicy,
+        crate::infer::CompletionMode::Kotlin(crate::infer::KotlinCompletionMode::Full),
+    );
+    assert!(!sess.inconsistent);
+    assert_eq!(sess.var(a).and_then(|v| v.instantiation), Some(animal));
+
+    // Nested invariant capture `Box<Captured(Animal)>` approximates to `Box<out Animal>`.
+    let mut sess = InferenceSession::new(view);
+    let b = sess.new_var(InferVarFlavour::Invocation);
+    sess.push_bound(b, Bound::lower(box_cap, BoundSource::Argument(0)));
+    sess.solve(
+        db,
+        &KotlinPolicy,
+        crate::infer::CompletionMode::Kotlin(crate::infer::KotlinCompletionMode::Full),
+    );
+    assert!(!sess.inconsistent);
+    assert_eq!(
+        sess.var(b).and_then(|v| v.instantiation),
+        Some(box_out_animal)
+    );
+
+    // Approximating `Box<Captured(Animal)>` to `Box<out Animal>` contradicts
+    // an upper bound `Box<Dog>`.
+    let mut sess = InferenceSession::new(view);
+    let c = sess.new_var(InferVarFlavour::Invocation);
+    sess.push_bound(c, Bound::lower(box_cap, BoundSource::Argument(0)));
+    sess.push_bound(c, Bound::upper(box_dog, BoundSource::ExpectedType));
+    sess.solve(
+        db,
+        &KotlinPolicy,
+        crate::infer::CompletionMode::Kotlin(crate::infer::KotlinCompletionMode::Full),
+    );
+    assert!(sess.inconsistent);
+
+    // Equality capture stays captured inside the constraint system.
+    let mut sess = InferenceSession::new(view);
+    let eq = sess.new_var(InferVarFlavour::Invocation);
+    sess.push_bound(eq, Bound::equal(cap_animal, BoundSource::Argument(0)));
+    sess.solve(
+        db,
+        &KotlinPolicy,
+        crate::infer::CompletionMode::Kotlin(crate::infer::KotlinCompletionMode::Full),
+    );
+    assert!(!sess.inconsistent);
+    assert_eq!(sess.var(eq).and_then(|v| v.instantiation), Some(cap_animal));
+
+    // Upper-bound-only capture approximates contravariantly to its lower bound.
+    let cap_in_dog = Type::new(
+        db,
+        TypeKind::Captured {
+            owner: box_id,
+            index: 0,
+            lower: Some(dog),
+            upper: animal,
+            site: vlie_types::CaptureSite::Argument(0),
+            siblings: Box::default(),
+        },
+        Nullability::NotNull,
+    );
+    let mut sess = InferenceSession::new(view);
+    let up = sess.new_var(InferVarFlavour::Invocation);
+    sess.push_bound(up, Bound::upper(cap_in_dog, BoundSource::ExpectedType));
+    sess.solve(
+        db,
+        &KotlinPolicy,
+        crate::infer::CompletionMode::Kotlin(crate::infer::KotlinCompletionMode::Full),
+    );
+    assert!(!sess.inconsistent);
+    assert_eq!(sess.var(up).and_then(|v| v.instantiation), Some(dog));
+}
+
+#[test]
+fn kotlin_only_input_types_rejects_widened_common_supertype() {
+    let mut db = TestDb::new();
+    db.add_kotlin("interface Animal\nclass Cat : Animal\nclass Dog : Animal");
+    db.seal_workspace();
+    let db = db.db();
+    let view = ClassViewKey::POOL;
+    let lookup = |name| {
+        Type::new(
+            db,
+            TypeKind::Applied {
+                base: vlie_def::resolve_type_id_in_view(db, view, "", name)
+                    .expect("class declared in TestDb"),
+                args: Box::new([]),
+                outer: None,
+            },
+            Nullability::NotNull,
+        )
+    };
+    let (animal, cat, dog) = (lookup("Animal"), lookup("Cat"), lookup("Dog"));
+
+    // Unrelated `Cat` and `Dog` widen to `Animal`, which is not an input type.
+    let mut sess = InferenceSession::new(view);
+    let t = sess.new_var(InferVarFlavour::Invocation);
+    sess.mark_only_input_types(t);
+    sess.push_bound(t, Bound::lower(cat, BoundSource::Argument(0)));
+    sess.push_bound(t, Bound::lower(dog, BoundSource::Argument(1)));
+    sess.solve(
+        db,
+        &KotlinPolicy,
+        crate::infer::CompletionMode::Kotlin(crate::infer::KotlinCompletionMode::Full),
+    );
+    assert!(sess.inconsistent);
+
+    // When `Animal` itself is an input type alongside `Dog`, `Animal` is valid.
+    let mut sess = InferenceSession::new(view);
+    let u = sess.new_var(InferVarFlavour::Invocation);
+    sess.mark_only_input_types(u);
+    sess.push_bound(u, Bound::lower(animal, BoundSource::Argument(0)));
+    sess.push_bound(u, Bound::lower(dog, BoundSource::Argument(1)));
+    sess.solve(
+        db,
+        &KotlinPolicy,
+        crate::infer::CompletionMode::Kotlin(crate::infer::KotlinCompletionMode::Full),
+    );
+    assert!(!sess.inconsistent);
+    assert_eq!(sess.var(u).and_then(|v| v.instantiation), Some(animal));
+
+    // A smart-cast intersection input (`Animal & Marker`) accepts `Animal`
+    // because `Animal` matches a component of the intersection.
+    let mut db2 = TestDb::new();
+    db2.add_kotlin("interface P\ninterface Q\nclass C1 : P\nclass C2 : P");
+    db2.seal_workspace();
+    let db2 = db2.db();
+    let lookup2 = |name| {
+        Type::new(
+            db2,
+            TypeKind::Applied {
+                base: vlie_def::resolve_type_id_in_view(db2, view, "", name)
+                    .expect("class declared in TestDb"),
+                args: Box::new([]),
+                outer: None,
+            },
+            Nullability::NotNull,
+        )
+    };
+    let (p, q, c1, c2) = (lookup2("P"), lookup2("Q"), lookup2("C1"), lookup2("C2"));
+    let p_and_q = Type::new(
+        db2,
+        TypeKind::Intersection(Box::new([p, q])),
+        Nullability::NotNull,
+    );
+    let c2_and_q = Type::new(
+        db2,
+        TypeKind::Intersection(Box::new([c2, q])),
+        Nullability::NotNull,
+    );
+
+    let mut sess = InferenceSession::new(view);
+    let ok = sess.new_var(InferVarFlavour::Invocation);
+    sess.mark_only_input_types(ok);
+    sess.push_bound(ok, Bound::lower(c1, BoundSource::Argument(0)));
+    sess.push_bound(ok, Bound::lower(p_and_q, BoundSource::Argument(1)));
+    sess.solve(
+        db2,
+        &KotlinPolicy,
+        crate::infer::CompletionMode::Kotlin(crate::infer::KotlinCompletionMode::Full),
+    );
+    assert!(!sess.inconsistent);
+    assert_eq!(sess.var(ok).and_then(|v| v.instantiation), Some(p));
+
+    // When no component of the intersection matches the widened LUB (`P`),
+    // `@OnlyInputTypes` still rejects the call.
+    let mut sess = InferenceSession::new(view);
+    let bad = sess.new_var(InferVarFlavour::Invocation);
+    sess.mark_only_input_types(bad);
+    sess.push_bound(bad, Bound::lower(c1, BoundSource::Argument(0)));
+    sess.push_bound(bad, Bound::lower(c2_and_q, BoundSource::Argument(1)));
+    sess.solve(
+        db2,
+        &KotlinPolicy,
+        crate::infer::CompletionMode::Kotlin(crate::infer::KotlinCompletionMode::Full),
+    );
+    assert!(sess.inconsistent);
+}
+
+#[test]
+fn kotlin_function_lub_intersects_incomparable_parameter_types() {
+    let mut db = TestDb::new();
+    db.add_kotlin("interface A\ninterface B\nclass Out");
+    db.seal_workspace();
+    let db = db.db();
+    let view = ClassViewKey::POOL;
+    let lookup = |name| {
+        Type::new(
+            db,
+            TypeKind::Applied {
+                base: vlie_def::resolve_type_id_in_view(db, view, "", name)
+                    .expect("class declared in TestDb"),
+                args: Box::new([]),
+                outer: None,
+            },
+            Nullability::NotNull,
+        )
+    };
+    let (a, b, out) = (lookup("A"), lookup("B"), lookup("Out"));
+    let fa = function(db, None, &[a], out, false);
+    let fb = function(db, None, &[b], out, false);
+    let lub = crate::SubtypeChecker::new(db, view).common_supertype(fa, fb);
+    match lub.kind(db) {
+        TypeKind::Function {
+            receiver: None,
+            params,
+            ret,
+            suspend: false,
+        } => {
+            assert_eq!(*ret, out);
+            assert_eq!(params.len(), 1);
+            match params[0].kind(db) {
+                TypeKind::Intersection(parts) => {
+                    assert!(parts.contains(&a) && parts.contains(&b), "got {parts:?}");
+                }
+                other => panic!("expected A & B intersection parameter, got {other:?}"),
+            }
+        }
+        other => panic!("expected function LUB (A & B) -> Out, got {other:?}"),
+    }
+}

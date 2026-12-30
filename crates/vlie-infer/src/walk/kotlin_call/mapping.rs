@@ -61,8 +61,32 @@ pub(in crate::walk) fn effective_kotlin_parameters<'db>(
     let (mut params, vararg_is_element) = if let Some(params) = kt_candidate_params(ctx, name) {
         let is_local = matches!(name, ResolvedName::Local(_) | ResolvedName::Captured { .. });
         (params, !is_local)
+    } else if let Some(params) = classpath_parameters(ctx, name) {
+        (params, false)
+    } else if let ResolvedName::Member {
+        owner,
+        member_index,
+    } = *name
+    {
+        // Even when a bytecode override's own Kotlin metadata was unavailable,
+        // it still inherits default-value flags from an overridden Kotlin
+        // supertype method (e.g. `JsonObject.toJsonString` inheriting defaults
+        // from `JsonBase.toJsonString`).
+        let candidate = Candidate::of(ctx, name, Site::Declared)?;
+        let mut params: Vec<KotlinValueParam> = (0..candidate.params.len())
+            .map(|i| KotlinValueParam {
+                name: SmolStr::default(),
+                has_default: false,
+                is_vararg: candidate.varargs && i + 1 == candidate.params.len(),
+            })
+            .collect();
+        merge_inherited_defaults(ctx, owner, member_index, &mut params);
+        return params
+            .iter()
+            .any(|p| p.has_default)
+            .then_some((params, false));
     } else {
-        (classpath_parameters(ctx, name)?, false)
+        return None;
     };
     if let ResolvedName::Member {
         owner,

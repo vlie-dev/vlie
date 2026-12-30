@@ -11,6 +11,9 @@ version = "27.0.1.1"
 25 = "25.0.5"
 26 = "26.0.2.1"
 
+[kotlinc]
+version = "2.4.20"
+
 # The processor each bundled extension stands in for, by extension id, as
 # the Maven coordinate of the archive a fixture's `//! processors:` puts on
 # the verdict's processor path (ADR-0686). The verdict reads it from the

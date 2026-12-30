@@ -27,6 +27,7 @@ pub(in crate::walk) struct KotlinCandidate<'db> {
     pub(super) extension_receiver_has_error: bool,
     pub(super) context_parameters: Vec<Type<'db>>,
     modifiers: Modifiers,
+    pub(super) low_priority: bool,
     pub(super) parameters: Option<Vec<KotlinValueParam>>,
     pub(super) vararg_index: Option<usize>,
     pub(super) mapping: CandidateMapping,
@@ -34,6 +35,7 @@ pub(in crate::walk) struct KotlinCandidate<'db> {
     pub(super) converted_params: Option<ConvertedParameters<'db>>,
     pub(super) adapted_callable_refs: bool,
     pub(super) violates_declared_bound: bool,
+    pub(super) nullable_extension_receiver_mismatch: bool,
     pub(super) postponed: super::PostponedAtoms,
 }
 
@@ -49,7 +51,7 @@ impl<'db> KotlinCandidate<'db> {
     ) -> Self {
         let (parameters, vararg_is_element) = effective_kotlin_parameters(ctx, &signature.name)
             .map_or((None, false), |(params, is_elem)| (Some(params), is_elem));
-        let (dispatch_receiver, context_parameters, modifiers) =
+        let (dispatch_receiver, context_parameters, modifiers, low_priority) =
             declaration_metadata(ctx, &signature.name);
         let extension_receiver = extension_receiver(ctx, call, &signature).map(|receiver| {
             if let Some(own) = &signature.type_params
@@ -95,6 +97,7 @@ impl<'db> KotlinCandidate<'db> {
             extension_receiver_has_error,
             context_parameters,
             modifiers,
+            low_priority,
             parameters,
             vararg_index,
             mapping,
@@ -102,25 +105,26 @@ impl<'db> KotlinCandidate<'db> {
             converted_params: None,
             adapted_callable_refs: false,
             violates_declared_bound: false,
+            nullable_extension_receiver_mismatch: false,
             postponed: super::PostponedAtoms::of(ctx, args),
         }
     }
 
-    pub(super) fn rank(&self) -> (bool, bool, usize, bool) {
+    pub(super) fn rank(&self) -> (bool, usize, bool, bool) {
         self.signature.kotlin_mapping.map_or_else(
             || {
                 (
-                    self.signature.type_params.is_some(),
                     self.vararg_index.is_some(),
                     0,
+                    self.signature.type_params.is_some(),
                     self.modifiers.contains(Modifiers::EXPECT),
                 )
             },
             |mapping| {
                 (
-                    self.signature.type_params.is_some(),
                     mapping.varargs,
                     mapping.omitted_defaults,
+                    self.signature.type_params.is_some(),
                     self.modifiers.contains(Modifiers::EXPECT),
                 )
             },
@@ -167,7 +171,7 @@ impl<'db> KotlinCandidate<'db> {
     /// own type parameters. In particular, two independently owned `T : Comparable<T>`
     /// parameters are equivalent even though solving across their recursive bounds
     /// would try to relate distinct rigid variables.
-    fn equivalent_generic_parameters(
+    pub(super) fn equivalent_generic_parameters(
         &self,
         ctx: &InferenceContext<'db>,
         other: &Self,
@@ -304,33 +308,24 @@ pub(in crate::walk) fn extension_receiver<'db>(
     {
         (*receiver)?
     } else {
-        let (receiver, imports) =
-            crate::walk::call::declared_extension_receiver(ctx, &signature.name)?;
-        let imports = imports.as_deref().unwrap_or(ctx.fim());
-        if let Some(own) = &signature.type_params {
-            let names: Vec<_> = own
-                .names
-                .iter()
-                .enumerate()
-                .map(|(i, name)| (name.as_str(), i as u16))
-                .collect();
-            crate::context::resolve_type_ref_with_type_params(
-                ctx.db, imports, &receiver, &names, own.owner, None,
-            )
-        } else {
-            crate::context::resolve_type_ref_impl(ctx.db, imports, &receiver)
-        }
+        crate::walk::call::resolve_extension_receiver_type(
+            ctx,
+            &signature.name,
+            signature.type_params.as_ref(),
+            call,
+        )?
     };
     Some(crate::context::canonicalize_type_in_view(
         ctx.db, ctx.view, ty,
     ))
 }
 
-/// The dispatch receiver, context parameters and modifiers of a declaration.
+/// The dispatch receiver, context parameters, modifiers, and low-priority
+/// overload flag of a declaration.
 fn declaration_metadata<'db>(
     ctx: &InferenceContext<'db>,
     name: &ResolvedName<'db>,
-) -> (Option<Type<'db>>, Vec<Type<'db>>, Modifiers) {
+) -> (Option<Type<'db>>, Vec<Type<'db>>, Modifiers, bool) {
     let (owner, member_index) = match *name {
         ResolvedName::Member {
             owner,
@@ -355,6 +350,21 @@ fn declaration_metadata<'db>(
         .map(|(_, function)| function.modifiers)
         .or_else(|| member.as_ref().map(|member| member.modifiers))
         .unwrap_or_default();
+    let member_source = owner.and_then(|owner| match owner.origin(ctx.db) {
+        vlie_salsa::DeclOrigin::Source(file)
+        | vlie_salsa::DeclOrigin::Local { file, .. }
+        | vlie_salsa::DeclOrigin::Anonymous { file, .. } => Some(file),
+        _ => None,
+    });
+    let low_priority = source.is_some_and(|(file, function)| {
+        vlie_def::has_low_priority_in_overload_resolution(ctx.db, Some(file), &function.annotations)
+    }) || member.as_ref().is_some_and(|member| {
+        vlie_def::has_low_priority_in_overload_resolution(
+            ctx.db,
+            member_source,
+            &member.annotations,
+        )
+    });
     let dispatch_receiver = owner
         .filter(|&owner| {
             !ctx.type_decl(owner).is_kotlin_file_facade(ctx.db)
@@ -388,7 +398,12 @@ fn declaration_metadata<'db>(
     } else {
         Vec::new()
     };
-    (dispatch_receiver, context_parameters, modifiers)
+    (
+        dispatch_receiver,
+        context_parameters,
+        modifiers,
+        low_priority,
+    )
 }
 
 struct GenericSignature<'a, 'db> {

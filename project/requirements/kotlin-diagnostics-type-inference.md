@@ -123,6 +123,9 @@ ImplicitNothingType.
   tests/diagnostics/kotlin/10-type-inference/NoInformationForTypeParameter_recovery.kt,
   tests/diagnostics/kotlin/10-type-inference/NoInformationForTypeParameter_unknown-argument.kt,
   tests/diagnostics/kotlin/10-type-inference/NoInformationForTypeParameter_unknown-types-report-no-missing-information.kt,
+  tests/diagnostics/kotlin/10-type-inference/PclaBuildeeSupertypeInPropertiesIsClean.kt,
+  tests/diagnostics/kotlin/10-type-inference/PclaClasspathEmptyBuilderFires.kt,
+  tests/diagnostics/kotlin/10-type-inference/PclaClasspathMultiLambdaAndNestedBuildersIsClean.kt,
   crates/vlie-infer/src/infer/kotlin/tests.rs,
   crates/vlie-infer/src/infer/kotlin/completion.rs,
   tests/diagnostics/kotlin/10-type-inference/InferredTypeViolatesBounds_nullable-any-bound-informed-by-argument.kt,
@@ -131,8 +134,11 @@ ImplicitNothingType.
   tests/diagnostics/kotlin/10-type-inference/InferredTypeViolatesBounds_binary-bound.kt,
   tests/diagnostics/kotlin/10-type-inference/ImplicitNothingType_null-against-nullable-type-parameter-bounds-nothing.kt,
   tests/diagnostics/kotlin/10-type-inference/CannotInferParameterType_trailing-lambda-after-arguments-infers-return-type.kt,
+  tests/diagnostics/kotlin/10-type-inference/GenericConstructorInfersClassTypeArgsIsClean.kt,
+  tests/diagnostics/kotlin/10-type-inference/GenericConstructorUnconstrainedTypeArgFires.kt,
   tests/diagnostics/kotlin/10-type-inference/GenericFactoryNestedLambdaTargets.kt,
   tests/diagnostics/kotlin/10-type-inference/CannotInferParameterType_mapped-overloaded-trailing-lambda.kt,
+  tests/diagnostics/kotlin/10-type-inference/BranchArgumentsElvisLabeledLazyAndGenericCastIsClean.kt,
   crates/vlie-infer/src/walk/tests.rs]
 
 When a Kotlin generic call with no expected-type context, whose
@@ -147,13 +153,15 @@ completion.
 
 - class: functional
 - status: approved
-- revised: 2026-12-28
+- revised: 2026-12-29
 - verification: behavioural
 - tests: [crates/vlie-infer/src/infer/forks.rs,
   crates/vlie-infer/src/infer/kotlin/tests.rs,
   crates/vlie-infer/src/infer/kotlin/readiness.rs,
   tests/diagnostics/kotlin/10-type-inference/NoInformationForTypeParameter_unknown-argument.kt,
   tests/diagnostics/kotlin/10-type-inference/InferredTypeViolatesBounds_binary-bound.kt,
+  tests/diagnostics/kotlin/10-type-inference/KotlinCaptureStarSiblingAndOnlyInputTypesFires.kt,
+  tests/diagnostics/kotlin/10-type-inference/KotlinCaptureStarSiblingAndOnlyInputTypesIsClean.kt,
   tests/diagnostics/kotlin/10-type-inference/IncompatibleInferenceBounds_safe-call-forwarded-bound.kt,
   tests/diagnostics/kotlin/10-type-inference/IncompatibleInferenceBounds_recovery.kt,
   tests/diagnostics/kotlin/10-type-inference/IncompatibleInferenceBounds_platform-generic-fallback.kt,
@@ -185,6 +193,7 @@ inference MUST report K10004 IncompatibleInferenceBounds.
 - revised: 2026-12-28
 - verification: behavioural
 - tests: [crates/vlie-infer/src/walk/tests.rs,
+  tests/diagnostics/kotlin/10-type-inference/ActualOverrideGenericBoundsInPlatformView.kt,
   tests/diagnostics/kotlin/10-type-inference/InferredTypeViolatesBounds_argument-outside-class-bound.kt,
   tests/diagnostics/kotlin/10-type-inference/InferredTypeViolatesBounds_binary-bound.kt,
   tests/diagnostics/kotlin/10-type-inference/InferredTypeViolatesBounds_captured-type-violates-bound.kt,
@@ -240,6 +249,7 @@ inference MUST report K10006 CannotInferParameterType at that parameter.
 - tests:
   [tests/diagnostics/kotlin/10-type-inference/NoInformationForTypeParameter_builder-inference-multi-lambda-002.kt,
   tests/diagnostics/kotlin/10-type-inference/NoInformationForTypeParameter_builder-inference-multi-lambda-003.kt,
+  tests/diagnostics/kotlin/10-type-inference/PclaClasspathMultiLambdaAndNestedBuildersIsClean.kt,
   tests/diagnostics/kotlin/10-type-inference/NoInformationForTypeParameter_builder-inference-multi-lambda.kt]
 
 When multiple builder-shaped lambda arguments contribute to the same

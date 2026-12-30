@@ -113,24 +113,29 @@ these builder shapes.
   arguments are inferred and substitutes the `BuilderReceiver` variable
   into its receiver position; `mint_postponed_var_id` derives a
   deterministic variable ID from the call expression and type-parameter
-  index. `resolve_call_targets` resolves same-file top-level functions
-  and receiver or enclosing-class members (not imported or stdlib
-  classpath facades such as `buildList` or `buildMap`), and
-  `resolve_generic_method` uses the ordinary constraint diagnostics for
-  compiled Kotlin declarations with metadata signatures when their call
-  inputs are fully attributed. A JVM fallback signature or provisional
-  library callback attribution leaves Kotlin constraints incomplete.
+  index. `resolve_call_targets` and `resolve_generic_method` cover both
+  source declarations and complete imported or stdlib class-path
+  builders (`buildList`, `buildMap`, `sequence`), skipping
+  `K10003`–`K10005` only for erased or incomplete class-file signatures,
+  annotated callbacks whose attribution stays provisional, and calls
+  that are already ill-formed or reported.
 - Constraint recording and fixup invariant: `lookup_method_as_declared`
   / `type_selected_member` substitutes a matched method's declared
   parameter types through the receiver's type arguments, and
-  `extract_postponed_bindings` records `(id, lower_bound)` into
-  `InferenceContext::postponed_bindings`, which `resolve_generic_method`
-  passes as lower bounds into `walk::solve::solve_kotlin_call`. The
-  collection of argument and callback result constraints reduces a
-  nullable Kotlin variable occurrence `α?` to the non-null part of the
-  actual type as a bound for `α` (`SPC-0570`, REQ-2412). A same-file or
-  receiver-member source builder infers its type argument from receiver
-  calls inside the lambda body with no diagnostic.
+  `extract_postponed_bindings` records `(BoundKind::Lower, lower_bound)`
+  into `InferenceContext::postponed_bindings`, reducing a nullable
+  Kotlin variable occurrence `α?` to the non-null part of the actual
+  type as a bound for `α` (`SPC-0570`, REQ-2412). Reverse expected-type
+  contexts (typed locals, assignments, destructuring components, and
+  typed calls) record directional bounds via
+  `record_postponed_from_expected` (`BoundKind::Upper` in covariant
+  positions, `BoundKind::Lower` in contravariant positions, and
+  `BoundKind::Equal` in invariant positions) and defer statement
+  assignability checks into `InferenceContext::postponed_assignability`
+  so reverse expected-type mismatches report at the inner statement
+  (`K08001`). `resolve_generic_method` feeds those directional bounds
+  into `walk::solve::solve_kotlin_call` and enforces
+  `@kotlin.internal.OnlyInputTypes` via `K10004`.
   `InferenceContext::fixup` runs `substitute_solved_infer_vars`
   unconditionally throughout compound types, including definitely
   non-null intersections, so any unsolved `BuilderReceiver` variable

@@ -211,20 +211,39 @@ pub(crate) fn java_type_for_kotlin<'db>(
     match ty.kind(db) {
         TypeKind::Primitive(primitive) => Some(value_type(db, view, *primitive)),
         TypeKind::Unit => Some(unit_type(db, view)),
-        TypeKind::Array(of) => {
-            let array = match of.kind(db) {
-                TypeKind::Primitive(primitive) => {
-                    let name = primitive.kotlin_array_class_name();
-                    let simple = name.strip_prefix("kotlin.").unwrap_or(name);
-                    kotlin_class(db, view, simple, Box::default())
-                }
-                _ => {
-                    let element = Box::new([TypeArg::Invariant(element(*of))]);
-                    kotlin_class(db, view, "Array", element)
-                }
-            }?;
-            Some(Type::new(db, array.kind(db).clone(), nullability))
-        }
+        TypeKind::Array(of) => match of.kind(db) {
+            TypeKind::Primitive(primitive) => {
+                let name = primitive.kotlin_array_class_name();
+                let simple = name.strip_prefix("kotlin.").unwrap_or(name);
+                let array = kotlin_class(db, view, simple, Box::default())?;
+                Some(Type::new(db, array.kind(db).clone(), nullability))
+            }
+            _ => {
+                // Kotlin reads a Java reference array `T[]` as the flexible
+                // array type `Array<(out) T!>!` (`(Array<T!>..Array<out T!>?)`),
+                // so `Array<String>` and `Array<out String>` are accepted by
+                // Java `Object[]` / `String[]` parameters while reads retain
+                // invariant `Array<T!>`.
+                let elem = element(*of);
+                let lower = kotlin_class(db, view, "Array", Box::new([TypeArg::Invariant(elem)]))?;
+                let upper = kotlin_class(db, view, "Array", Box::new([TypeArg::Covariant(elem)]))?;
+                let lower = if nullability == Nullability::Nullable {
+                    lower.or_null(db)
+                } else {
+                    lower
+                };
+                let upper = if nullability == Nullability::NotNull {
+                    upper
+                } else {
+                    upper.or_null(db)
+                };
+                Some(Type::new(
+                    db,
+                    TypeKind::Flexible { lower, upper },
+                    nullability,
+                ))
+            }
+        },
         TypeKind::Applied {
             base,
             args,
@@ -469,6 +488,7 @@ pub(crate) fn array_element<'db>(
     array: Type<'db>,
 ) -> Option<Type<'db>> {
     match array.kind(db) {
+        TypeKind::Flexible { lower, .. } => array_element(db, view, *lower),
         TypeKind::Array(element) => Some(*element),
         TypeKind::Applied { base, args, .. } => {
             let fqn = base.fqn_ref(db);

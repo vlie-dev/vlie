@@ -1,10 +1,13 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-use std::{path::Path, sync::Arc};
+use std::{collections::BTreeMap, path::Path, sync::Arc};
 use vlie_common::DiagnosticKind;
 use vlie_hir::DefKind;
-use vlie_salsa::{ClasspathInput, JarEntry, Language, SourceFile, TestDb};
+use vlie_salsa::{
+    ClassOutputDirectory, ClasspathInput, Compilation, CompilationId, FileCompilations, JarEntry,
+    Language, SourceFile, TestDb,
+};
 use vlie_types::constant::{Constant, UnsignedType};
 
 fn setup_with_fixture_jar(
@@ -406,4 +409,432 @@ fun check() {
         }
     }
     assert_eq!(signed_const, Some(Constant::Int(42)));
+}
+
+/// Regression for #3241: when compiled self-output on the classpath provides
+/// a file facade with the same FQN as a workspace source file in the same
+/// package (e.g. Android instrumentation tests), source top-level functions
+/// shadow that own-compilation output archive across unqualified lookup,
+/// explicit imports, and package-qualified calls without reporting `K06008`
+/// or leaking deleted declarations. Conversely, an independent library archive
+/// (not the source compilation's own output) stays visible alongside a
+/// same-facade-name workspace source file holding only a class or different
+/// top-level functions, matching `kotlinc 2.4.20`.
+#[test]
+fn source_top_level_facade_shadows_same_fqn_classpath_facade() {
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("../vlie-stubs/tests/fixtures");
+    let jar_path = fixtures.join("kotlin-multifile-assertions.jar");
+    let build_jars = || {
+        let content = std::fs::read(&jar_path).expect("kotlin-multifile-assertions.jar");
+        let hash = vlie_common::ContentHash::of_bytes(&content);
+        let mut jars = vec![JarEntry::new(jar_path.clone(), *hash.as_bytes())];
+        if let Some(stdlib_path) = vlie_stubs::detect_kotlin_stdlib() {
+            let stdlib_bytes = std::fs::read(&stdlib_path).expect("kotlin-stdlib jar");
+            let stdlib_hash = vlie_common::ContentHash::of_bytes(&stdlib_bytes);
+            jars.push(JarEntry::new(stdlib_path, *stdlib_hash.as_bytes()));
+        }
+        if let Some(jdk_path) = vlie_stubs::detect_jdk().path() {
+            jars.push(JarEntry::new(jdk_path.to_path_buf(), [0u8; 16]));
+        }
+        jars
+    };
+
+    // 1. Own-compilation output archive: source facade shadows same-FQN facade
+    // across unqualified calls, explicit imports, and package-qualified calls.
+    {
+        let mut db = TestDb::new();
+        let (decl_sf, decl_id) = db.add_kotlin(
+            r#"
+@file:JvmName("AssertionsKt__AssertionsKt")
+package lib.multifile
+
+fun assertEquals(expected: Any?, actual: Any?, message: String? = null) {}
+
+fun selfCaller() {
+    assertEquals(1, 1, "self")
+}
+"#,
+        );
+        let (sibling_sf, sibling_id) = db.add_kotlin(
+            r#"
+package lib.multifile
+
+fun siblingCaller() {
+    assertEquals(1, 1, "sibling")
+}
+
+fun deletedUnqualified() {
+    assertNull(null, "deleted")
+}
+
+fun deletedQualified() {
+    lib.multifile.assertNull(null, "deleted")
+}
+"#,
+        );
+        let (importer_sf, importer_id) = db.add_kotlin(
+            r#"
+package caller
+import lib.multifile.assertNull
+
+fun deletedImported() {
+    assertNull(null, "deleted")
+}
+"#,
+        );
+        let comp_id = CompilationId {
+            module: "app".into(),
+            name: "androidTest".into(),
+        };
+        let mut by_file = BTreeMap::new();
+        by_file.insert(decl_id, comp_id.clone());
+        by_file.insert(sibling_id, comp_id.clone());
+        by_file.insert(importer_id, comp_id.clone());
+        let mut comps = BTreeMap::new();
+        comps.insert(
+            comp_id,
+            Compilation {
+                class_output_dir: ClassOutputDirectory::Present(jar_path.clone()),
+                ..Compilation::default()
+            },
+        );
+        let fc = FileCompilations::new(db.db(), by_file, comps);
+        db.db_mut().set_file_compilations(fc);
+        let classpath = ClasspathInput::new(db.db(), Arc::from(build_jars()));
+        db.db_mut().set_classpath(classpath);
+        db.seal_workspace();
+
+        let decl_diags: Vec<_> = vlie_hir::file_functions(db.db(), decl_sf)
+            .into_iter()
+            .flat_map(|func| vlie_infer::inference(db.db(), func).diagnostics.clone())
+            .collect();
+        assert!(
+            decl_diags.is_empty(),
+            "source facade shadowing own-output facade must not report K06008, got {decl_diags:?}"
+        );
+        let sibling_funcs = vlie_hir::file_functions(db.db(), sibling_sf);
+        assert!(
+            vlie_infer::inference(db.db(), sibling_funcs[0])
+                .diagnostics
+                .is_empty(),
+            "sibling call to source facade member must stay clean, got {:?}",
+            vlie_infer::inference(db.db(), sibling_funcs[0]).diagnostics
+        );
+        for (label, func) in [
+            ("unqualified", sibling_funcs[1]),
+            ("package-qualified", sibling_funcs[2]),
+        ] {
+            let diags = &vlie_infer::inference(db.db(), func).diagnostics;
+            assert!(
+                diags
+                    .iter()
+                    .any(|d| d.kind == DiagnosticKind::KUnresolvedReference),
+                "deleted member must not leak via {label} call from own compilation output, got {diags:?}"
+            );
+        }
+        let import_map = vlie_resolve::file_import_map(db.db(), importer_sf);
+        assert!(
+            import_map
+                .diagnostics
+                .iter()
+                .any(|d| d.kind == DiagnosticKind::KUnresolvedReference)
+                || vlie_infer::inference(
+                    db.db(),
+                    vlie_hir::file_functions(db.db(), importer_sf)[0]
+                )
+                .diagnostics
+                .iter()
+                .any(|d| d.kind == DiagnosticKind::KUnresolvedReference),
+            "deleted member must not leak via explicit import from own compilation output"
+        );
+    }
+
+    // 2. Independent library archive beside a source file of the same facade
+    // name holding only a class: library facade members remain callable.
+    {
+        let mut db = TestDb::new();
+        let (_, _) = db.add_kotlin(
+            r#"
+@file:JvmName("AssertionsKt__AssertionsKt")
+package lib.multifile
+
+class OnlyClass
+"#,
+        );
+        let (caller_sf, _) = db.add_kotlin(
+            r#"
+package lib.multifile
+
+fun callLibraryBesideClassOnlySource() {
+    assertNull(null, "from lib")
+}
+"#,
+        );
+        let classpath = ClasspathInput::new(db.db(), Arc::from(build_jars()));
+        db.db_mut().set_classpath(classpath);
+        db.seal_workspace();
+
+        let diags: Vec<_> = vlie_hir::file_functions(db.db(), caller_sf)
+            .into_iter()
+            .flat_map(|func| vlie_infer::inference(db.db(), func).diagnostics.clone())
+            .collect();
+        assert!(
+            diags.is_empty(),
+            "library facade beside class-only source file must stay visible, got {diags:?}"
+        );
+    }
+
+    // 3. Independent library archive beside a source file of the same facade
+    // name holding top-level functions: both library and source functions work.
+    {
+        let mut db = TestDb::new();
+        let (_, _) = db.add_kotlin(
+            r#"
+@file:JvmName("AssertionsKt__AssertionsKt")
+package lib.multifile
+
+fun fromSource(): Int = 1
+"#,
+        );
+        let (caller_sf, _) = db.add_kotlin(
+            r#"
+package lib.multifile
+
+fun callBothLibAndSource(): Int {
+    assertNull(null, "from lib")
+    return fromSource()
+}
+"#,
+        );
+        let classpath = ClasspathInput::new(db.db(), Arc::from(build_jars()));
+        db.db_mut().set_classpath(classpath);
+        db.seal_workspace();
+
+        let diags: Vec<_> = vlie_hir::file_functions(db.db(), caller_sf)
+            .into_iter()
+            .flat_map(|func| vlie_infer::inference(db.db(), func).diagnostics.clone())
+            .collect();
+        assert!(
+            diags.is_empty(),
+            "library and source members of same facade name must coexist for independent library, got {diags:?}"
+        );
+    }
+}
+
+/// Regression for #2767 and #3078: when two classpath archives in the same
+/// package export the same generic/defaulted Kotlin library callable (such as
+/// KMP metadata + JVM test jars for `kotlin.test.assertEquals` or
+/// `kotlinx.coroutines.runBlocking`), overload selection deduplicates identical
+/// same-package library signatures up to type-parameter renaming while
+/// keeping genuinely ambiguous overloads flagged with `K06008`.
+#[test]
+fn duplicate_same_package_library_generic_callables_resolve_uniquely() {
+    let (mut db, sf) = TestDb::single_kotlin(
+        r#"
+import lib.multifile.Both
+import lib.multifile.assertEquals
+import lib.multifile.assertNull
+import lib.multifile.emptyFlow
+import lib.multifile.pick
+
+fun checkOk() {
+    assertEquals(1, 1, "message")
+    assertNull(null, "message")
+    val flow = emptyFlow<Int>()
+    flow.hashCode()
+}
+
+fun checkAmbiguous() {
+    pick(Both())
+}
+"#,
+    );
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("../vlie-stubs/tests/fixtures");
+    let mut jars = Vec::new();
+    for jar_name in [
+        "kotlin-multifile-assertions.jar",
+        "kotlin-multifile-assertions-unmapped.jar",
+    ] {
+        let jar_path = fixtures.join(jar_name);
+        let content = std::fs::read(&jar_path).expect(jar_name);
+        let hash = vlie_common::ContentHash::of_bytes(&content);
+        jars.push(JarEntry::new(jar_path, *hash.as_bytes()));
+    }
+    if let Some(stdlib_path) = vlie_stubs::detect_kotlin_stdlib() {
+        let stdlib_bytes = std::fs::read(&stdlib_path).expect("kotlin-stdlib jar");
+        let stdlib_hash = vlie_common::ContentHash::of_bytes(&stdlib_bytes);
+        jars.push(JarEntry::new(stdlib_path, *stdlib_hash.as_bytes()));
+    }
+    if let Some(jdk_path) = vlie_stubs::detect_jdk().path() {
+        jars.push(JarEntry::new(jdk_path.to_path_buf(), [0u8; 16]));
+    }
+    let classpath = ClasspathInput::new(db.db(), Arc::from(jars));
+    db.db_mut().set_classpath(classpath);
+    db.seal_workspace();
+
+    let funcs = vlie_hir::file_functions(db.db(), sf);
+    let ok_diags = &vlie_infer::inference(db.db(), funcs[0]).diagnostics;
+    assert!(
+        ok_diags.is_empty(),
+        "duplicate same-package library callables must resolve uniquely, got {ok_diags:?}"
+    );
+    let amb_diags = &vlie_infer::inference(db.db(), funcs[1]).diagnostics;
+    assert!(
+        amb_diags
+            .iter()
+            .any(|d| d.kind == DiagnosticKind::KOverloadResolutionAmbiguity),
+        "genuinely ambiguous overloads must still report K06008, got {amb_diags:?}"
+    );
+}
+
+/// Regression for #3002: in a modeled multi-compilation JVM project with real
+/// `kotlin-stdlib` and JDK archives on the compilation's classpath and Kotlin
+/// language version 2.3, expected receiver-function types propagate through
+/// nested generic `mapOf` and `to` calls while still rejecting unresolved
+/// members inside the nested receiver lambda.
+#[test]
+fn modeled_project_nested_map_receiver_lambdas_infer_cleanly() {
+    let mut db = TestDb::new();
+    let (main_sf, main_id) = db.add_kotlin(
+        r#"
+package sdk.server
+
+class Registry {
+    fun method() {}
+}
+"#,
+    );
+    let (test_sf, test_id) = db.add_kotlin(
+        r#"
+package sdk.server
+
+fun nestedClean(): Map<String, Map<String, Registry.() -> Unit>> =
+    mapOf<String, Map<String, Registry.() -> Unit>>(
+        "outer" to mapOf("inner" to { method() }),
+    )
+
+fun nestedMissingMember(): Map<String, Map<String, Registry.() -> Unit>> =
+    mapOf<String, Map<String, Registry.() -> Unit>>(
+        "outer" to mapOf("inner" to { missingMethod() }),
+    )
+"#,
+    );
+
+    let mut jars = Vec::new();
+    let mut archive_paths = Vec::new();
+    if let Some(stdlib_path) = vlie_stubs::detect_kotlin_stdlib() {
+        let stdlib_bytes = std::fs::read(&stdlib_path).expect("kotlin-stdlib jar");
+        let stdlib_hash = vlie_common::ContentHash::of_bytes(&stdlib_bytes);
+        archive_paths.push(stdlib_path.clone());
+        jars.push(JarEntry::new(stdlib_path, *stdlib_hash.as_bytes()));
+    }
+    let jdk_platform = vlie_stubs::detect_jdk().path().map(|jdk_path| {
+        let path = jdk_path.to_path_buf();
+        jars.push(JarEntry::new(path.clone(), [0u8; 16]));
+        vlie_salsa::PlatformArchive {
+            path,
+            release: None,
+        }
+    });
+
+    let main_comp = CompilationId {
+        module: "kotlin-sdk".into(),
+        name: "main".into(),
+    };
+    let test_comp = CompilationId {
+        module: "kotlin-sdk".into(),
+        name: "test".into(),
+    };
+    let kotlinc = Arc::new(vlie_salsa::KotlincOptions::parse(&[
+        "-language-version".to_string(),
+        "2.3".to_string(),
+    ]));
+    let mut by_file = BTreeMap::new();
+    by_file.insert(main_id, main_comp.clone());
+    by_file.insert(test_id, test_comp.clone());
+    let mut comps = BTreeMap::new();
+    comps.insert(
+        main_comp.clone(),
+        Compilation {
+            archives: Some(Arc::from(archive_paths.as_slice())),
+            kotlinc: Some(Arc::clone(&kotlinc)),
+            platform: jdk_platform.clone(),
+            ..Compilation::default()
+        },
+    );
+    comps.insert(
+        test_comp,
+        Compilation {
+            archives: Some(Arc::from(archive_paths.as_slice())),
+            kotlinc: Some(kotlinc),
+            depends_on: vec![main_comp],
+            platform: jdk_platform,
+            ..Compilation::default()
+        },
+    );
+    let fc = FileCompilations::new(db.db(), by_file, comps);
+    db.db_mut().set_file_compilations(fc);
+    let classpath = ClasspathInput::new(db.db(), Arc::from(jars));
+    db.db_mut().set_classpath(classpath);
+    db.seal_workspace();
+
+    let _ = main_sf;
+    let funcs = vlie_hir::file_functions(db.db(), test_sf);
+    let clean_diags = &vlie_infer::inference(db.db(), funcs[0]).diagnostics;
+    assert!(
+        clean_diags.is_empty(),
+        "nested mapOf/to receiver lambda in modeled project must stay clean, got {clean_diags:?}"
+    );
+    let bad_diags = &vlie_infer::inference(db.db(), funcs[1]).diagnostics;
+    assert!(
+        bad_diags
+            .iter()
+            .any(|d| d.kind == DiagnosticKind::KUnresolvedReference),
+        "unknown member inside nested mapOf/to receiver lambda must report K06004, got {bad_diags:?}"
+    );
+}
+
+#[test]
+fn function_value_extension_invoke_ranks_matching_arity_above_builtin_arity_mismatch() {
+    let mut db = TestDb::new();
+    let (sf, _) = db.add_kotlin(
+        r#"
+class Tag
+operator fun (() -> Int).invoke(tag: Tag): String = "t"
+operator fun ((String) -> Int).invoke(tag: Tag): String = "t"
+
+fun extMatchesArity(f: () -> Int) {
+    f.invoke(1)
+}
+fun bothWrongArity(f: () -> Int) {
+    f.invoke(1, 2)
+}
+fun bothMatchArity(f: (String) -> Int) {
+    f.invoke(1)
+}
+"#,
+    );
+    db.seal_workspace();
+    let funcs = vlie_hir::file_functions(db.db(), sf);
+    let ext_diags = &vlie_infer::inference(db.db(), funcs[2]).diagnostics;
+    assert!(
+        ext_diags
+            .iter()
+            .any(|d| d.kind == DiagnosticKind::KInapplicableCandidate),
+        "arity-matching extension invoke must report K11003, got {ext_diags:?}"
+    );
+    let wrong_arity_diags = &vlie_infer::inference(db.db(), funcs[3]).diagnostics;
+    assert!(
+        wrong_arity_diags
+            .iter()
+            .any(|d| d.kind == DiagnosticKind::KInvalidArgumentCount),
+        "when both builtin and extension refuse arity, must report K11002, got {wrong_arity_diags:?}"
+    );
+    let both_match_diags = &vlie_infer::inference(db.db(), funcs[4]).diagnostics;
+    assert!(
+        both_match_diags
+            .iter()
+            .any(|d| d.kind == DiagnosticKind::KInapplicableCandidate),
+        "when both builtin and extension match arity with wrong arg type, must report K11003, got {both_match_diags:?}"
+    );
 }

@@ -73,6 +73,26 @@ pub(super) fn approximate_captured_type<'db>(
     candidate
 }
 
+/// Approximates any [`TypeKind::Captured`] occurrences in `ty` unconditionally
+/// toward its supertype (`approx_to_super == true`) or subtype (`false`), used
+/// at call exit and when inspecting `@OnlyInputTypes` bounds.
+pub(super) fn approximate_captures<'db>(
+    db: &'db dyn Db,
+    view: ClassViewKey<'db>,
+    ty: Type<'db>,
+    approx_to_super: bool,
+) -> Type<'db> {
+    if !contains_captured(db, ty) {
+        return ty;
+    }
+    let dir = if approx_to_super {
+        ApproxDirection::ToSupertype
+    } else {
+        ApproxDirection::ToSubtype
+    };
+    approximate_type(db, view, ty, dir)
+}
+
 /// Chooses whether `var`'s resolved type should approximate toward its
 /// supertype (lower-bound / covariant resolution) or its subtype
 /// (upper-bound / contravariant resolution).
@@ -85,8 +105,7 @@ fn approximation_direction<'db>(
     if has_proper_eq {
         return ApproxDirection::ToSupertype;
     }
-    let has_proper_lower = var.bounds.lower.iter().any(|b| sess.is_ground(db, b.ty));
-    if !has_proper_lower {
+    if super::resolved_from_upper_bounds(db, sess, var) {
         ApproxDirection::ToSubtype
     } else {
         ApproxDirection::ToSupertype

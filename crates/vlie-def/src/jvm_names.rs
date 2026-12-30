@@ -144,20 +144,37 @@ pub enum Container {
     Companion,
 }
 
-/// The facade class of a Kotlin file named `file_name`, such as `FooKt` for
-/// `Foo.kt`, or the name `@file:JvmName` gives. `None` when the file has no
-/// top-level function or property, because then the compiler emits no facade.
-pub fn facade_class(tree: &ItemTree, file_name: &str) -> Option<JvmName> {
-    let has_members = tree
-        .items
+/// The JVM facade class simple name for a Kotlin file named `file_name`
+/// (`FooKt` for `Foo.kt`, or the name given by `@file:JvmName`), regardless of
+/// whether the file currently declares any top-level members.
+pub fn file_facade_class_name(file_annotations: &[Annotation], file_name: &str) -> SmolStr {
+    if let Some(name) = jvm_name(file_annotations) {
+        return name;
+    }
+    default_facade_class_name(file_name)
+}
+
+/// Archived-tree counterpart of [`file_facade_class_name`], reading stored
+/// file annotations in place without deserializing the whole item tree.
+pub(crate) fn archived_file_facade_class_name(
+    file_annotations: &[crate::item_tree::ArchivedAnnotation],
+    file_name: &str,
+) -> SmolStr {
+    if let Some(name) = file_annotations
         .iter()
-        .any(|item| matches!(item, Item::Function(_) | Item::Property(_)));
-    if !has_members {
-        return None;
+        .find(|a| {
+            a.name.as_str() == "JvmName" && a.use_site.as_ref().is_none_or(|t| t.as_str() == "file")
+        })
+        .and_then(|a| a.arguments.first())
+        .and_then(|arg| arg.string_value.as_ref())
+        .map(|s| SmolStr::new(s.as_str()))
+    {
+        return name;
     }
-    if let Some(name) = jvm_name(&tree.file_annotations) {
-        return Some(JvmName::new(JvmNameKind::FacadeClass, name, true, true));
-    }
+    default_facade_class_name(file_name)
+}
+
+fn default_facade_class_name(file_name: &str) -> SmolStr {
     let stem = file_name.strip_suffix(".kt").unwrap_or(file_name);
     let mut name: String = stem
         .chars()
@@ -171,7 +188,23 @@ pub fn facade_class(tree: &ItemTree, file_name: &str) -> Option<JvmName> {
         .collect();
     capitalize_ascii(&mut name);
     name.push_str("Kt");
-    Some(JvmName::new(JvmNameKind::FacadeClass, name, true, false))
+    SmolStr::from(name)
+}
+
+/// The facade class of a Kotlin file named `file_name`, such as `FooKt` for
+/// `Foo.kt`, or the name `@file:JvmName` gives. `None` when the file has no
+/// top-level function or property, because then the compiler emits no facade.
+pub fn facade_class(tree: &ItemTree, file_name: &str) -> Option<JvmName> {
+    let has_members = tree
+        .items
+        .iter()
+        .any(|item| matches!(item, Item::Function(_) | Item::Property(_)));
+    if !has_members {
+        return None;
+    }
+    let explicit = jvm_name(&tree.file_annotations).is_some();
+    let name = file_facade_class_name(&tree.file_annotations, file_name);
+    Some(JvmName::new(JvmNameKind::FacadeClass, name, true, explicit))
 }
 
 /// The JVM names of a source property in `container`.

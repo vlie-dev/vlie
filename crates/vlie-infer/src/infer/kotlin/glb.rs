@@ -23,7 +23,7 @@ use super::super::constraints::collect_type_variable_owners;
 
 /// Greatest lower bound (canonical minimal intersection) of Kotlin upper
 /// bounds.
-pub(super) fn resolve_upper_glb<'db>(
+pub(crate) fn resolve_upper_glb<'db>(
     db: &'db dyn Db,
     view: vlie_def::ClassViewKey<'db>,
     uppers: &[Type<'db>],
@@ -82,7 +82,7 @@ pub(super) fn resolve_upper_glb<'db>(
 }
 
 /// Whether `ty` is Kotlin's definitely non-null intersection `T & Any`.
-fn is_definitely_non_null<'db>(db: &'db dyn Db, ty: Type<'db>) -> bool {
+pub(super) fn is_definitely_non_null<'db>(db: &'db dyn Db, ty: Type<'db>) -> bool {
     let TypeKind::Intersection(parts) = ty.kind(db) else {
         return false;
     };

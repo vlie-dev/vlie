@@ -350,6 +350,10 @@ pub(super) fn parameter(p: &KotlinTypeParameter) -> TypeParamDecl {
         bounds: p.upper_bounds.iter().map(declared).collect(),
         variance: map_kotlin_variance(p.variance),
         is_reified: p.reified,
+        is_only_input_types: p
+            .annotations
+            .iter()
+            .any(|a| a.class == "kotlin.internal.OnlyInputTypes"),
     }
 }
 

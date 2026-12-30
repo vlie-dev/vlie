@@ -32,8 +32,10 @@ const INVALID_METHOD_REFERENCE_KINDS: [vlie_common::DiagnosticKind; 4] = [
 
 /// The function type of a functional interface (JLS 9.9): its one abstract
 /// method's parameter, return and thrown types, with the interface's type
-/// arguments substituted.
+/// arguments substituted. When Kotlin's `sam-with-receiver` plugin applies to
+/// the interface, the first parameter becomes [`Self::receiver`].
 pub(crate) struct FunctionType<'db> {
+    pub receiver: Option<Type<'db>>,
     pub params: Vec<Type<'db>>,
     pub ret: Type<'db>,
     /// The method's `throws` clause, which a lambda or method reference must
@@ -197,17 +199,30 @@ fn descriptor_for_rule<'db>(
                 let Some(first) = member_function_type(ctx, ty, *base, method) else {
                     return Descriptor::Unknown;
                 };
-                if merged.is_empty() {
-                    return Descriptor::Function(first);
-                }
-                let Some(others) = merged
-                    .iter()
-                    .map(|&m| member_function_type(ctx, ty, *base, m))
-                    .collect::<Option<Vec<_>>>()
-                else {
-                    return Descriptor::Unknown;
+                let descriptor = if merged.is_empty() {
+                    Descriptor::Function(first)
+                } else {
+                    let Some(others) = merged
+                        .iter()
+                        .map(|&m| member_function_type(ctx, ty, *base, m))
+                        .collect::<Option<Vec<_>>>()
+                    else {
+                        return Descriptor::Unknown;
+                    };
+                    merge_descriptors(ctx, std::iter::once(first).chain(others).collect())
                 };
-                merge_descriptors(ctx, std::iter::once(first).chain(others).collect())
+                match descriptor {
+                    Descriptor::Function(mut f)
+                        if rule == SamRule::Kotlin
+                            && f.receiver.is_none()
+                            && !f.params.is_empty()
+                            && sam_with_receiver_applies(ctx, *base) =>
+                    {
+                        f.receiver = Some(f.params.remove(0));
+                        Descriptor::Function(f)
+                    }
+                    other => other,
+                }
             }
         },
         TypeKind::Intersection(parts) => intersection_descriptor(ctx, parts, rule),
@@ -375,11 +390,88 @@ fn member_function_type<'db>(
     )?;
     let substitute = |t: Type<'db>| substitute_type_params(ctx, owner, t, &cls_solved);
     Some(FunctionType {
+        receiver: None,
         generic: declared.is_generic(),
         params: declared.params.into_iter().map(substitute).collect(),
         ret: substitute(declared.result.read(ctx)),
         thrown: declared.thrown.into_iter().map(substitute).collect(),
     })
+}
+
+/// Whether the Kotlin `sam-with-receiver` compiler plugin applies to the
+/// functional interface `base` (either `base` itself or a superinterface
+/// carries one of the compilation's configured `samWithReceiver` annotations,
+/// such as `org.gradle.api.HasImplicitReceiver` on Gradle `Action`).
+fn sam_with_receiver_applies<'db>(ctx: &InferenceContext<'db>, base: TypeId<'db>) -> bool {
+    let configured = vlie_salsa::sam_with_receiver_annotations_of(ctx.db, ctx.file);
+    if configured.is_empty() {
+        return false;
+    }
+    let mut visited = vec![base];
+    let mut next = 0;
+    while let Some(&class) = visited.get(next) {
+        next += 1;
+        let decl = ctx.type_decl(class);
+        let scope_imports = match class.origin(ctx.db) {
+            DeclOrigin::Source(file) => ctx
+                .db
+                .lookup_file(file)
+                .map(|sf| vlie_resolve::import_map::file_import_map(ctx.db, sf)),
+            _ => None,
+        };
+        for annotation in decl.annotations(ctx.db).iter() {
+            if annotation_matches_fqn(ctx, scope_imports.as_deref(), annotation, &configured) {
+                return true;
+            }
+        }
+        for supertype in vlie_resolve::direct_supertypes_in(ctx.db, ctx.view, class).iter() {
+            if !visited.contains(&supertype) {
+                visited.push(supertype);
+            }
+        }
+    }
+    false
+}
+
+/// Whether `annotation` (from source or bytecode) resolves to one of the
+/// fully-qualified annotation names in `targets`.
+fn annotation_matches_fqn<'db>(
+    ctx: &InferenceContext<'db>,
+    scope_imports: Option<&vlie_resolve::FileImportMap<'db>>,
+    annotation: &vlie_def::Annotation,
+    targets: &[smol_str::SmolStr],
+) -> bool {
+    if let Some(qualifier) = annotation.qualifier.as_deref() {
+        let mut fqn = String::new();
+        for seg in qualifier {
+            fqn.push_str(seg.as_str());
+            fqn.push('.');
+        }
+        fqn.push_str(annotation.name.as_str());
+        if targets.iter().any(|t| t.as_str() == fqn) {
+            return true;
+        }
+    }
+    let imports = scope_imports.unwrap_or_else(|| ctx.fim());
+    let written = TypeRef::named(
+        annotation
+            .qualifier
+            .as_ref()
+            .map(|q| q.to_vec())
+            .unwrap_or_default(),
+        annotation.name.clone(),
+    );
+    let resolved = crate::context::resolve_type_ref_impl(ctx.db, imports, &written);
+    if let TypeKind::Applied { base, .. } = resolved.kind(ctx.db) {
+        let fqn = base.fqn_ref(ctx.db);
+        let dotted = if fqn.package.is_empty() {
+            fqn.class_path.join(".")
+        } else {
+            format!("{}.{}", fqn.package, fqn.class_path.join("."))
+        };
+        return targets.iter().any(|t| t.as_str() == dotted);
+    }
+    false
 }
 
 /// The type an unbounded wildcard argument of `owner`'s `index`-th type

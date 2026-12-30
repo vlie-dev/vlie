@@ -2021,7 +2021,7 @@ fn type_arg_from_supertype_arg<'db>(
                     })
                 }
             });
-            TypeArg::Invariant(Type::new(
+            let ty = Type::new(
                 db,
                 TypeKind::Applied {
                     base: *tid,
@@ -2029,6 +2029,9 @@ fn type_arg_from_supertype_arg<'db>(
                     outer,
                 },
                 vlie_types::Nullability::Unknown,
+            );
+            TypeArg::Invariant(crate::platform_reading::canonicalize_type_in_view(
+                db, view, ty,
             ))
         }
         // Left as the enclosing class's parameter, which reading the
@@ -2055,10 +2058,13 @@ fn type_arg_from_supertype_arg<'db>(
                     _ => return TypeArg::Star,
                 },
             };
-            TypeArg::Invariant(Type::new(
+            let ty = Type::new(
                 db,
                 TypeKind::Array(element),
                 vlie_types::Nullability::Unknown,
+            );
+            TypeArg::Invariant(crate::platform_reading::canonicalize_type_in_view(
+                db, view, ty,
             ))
         }
         vlie_def::SupertypeTypeArg::Extends(bound) | vlie_def::SupertypeTypeArg::Super(bound) => {

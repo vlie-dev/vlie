@@ -1142,4 +1142,56 @@ mod tests {
         );
         assert!(!at_semicolon);
     }
+
+    #[test]
+    fn annotation_arg_after_qualified_expr_reports_unexpected_arg() {
+        let qualified = super::parse_java("@Foo(a.b c) class Bar {}", ParseMode::Full);
+        assert!(
+            qualified
+                .errors()
+                .iter()
+                .any(|d| d.kind == DiagnosticKind::JUnexpectedInAnnotationArg),
+            "expected J01035 on `@Foo(a.b c)`, got {:?}",
+            qualified.errors()
+        );
+        assert!(
+            !qualified
+                .errors()
+                .iter()
+                .any(|d| d.kind == DiagnosticKind::JExpectedEq),
+            "must not emit J01025 on `@Foo(a.b c)`, got {:?}",
+            qualified.errors()
+        );
+
+        let missing_eq = super::parse_java("@Foo(a = 1, b 2) class Bar {}", ParseMode::Full);
+        assert!(
+            missing_eq
+                .errors()
+                .iter()
+                .any(|d| d.kind == DiagnosticKind::JExpectedEq),
+            "expected J01025 on `@Foo(a = 1, b 2)`, got {:?}",
+            missing_eq.errors()
+        );
+    }
+
+    #[test]
+    fn top_level_lost_char_literal_at_eof_reports_premature_eof() {
+        let unclosed_char = super::parse_java("'a\n", ParseMode::Full);
+        assert!(
+            unclosed_char
+                .errors()
+                .iter()
+                .any(|d| d.kind == DiagnosticKind::JPrematureEOF),
+            "expected J01053 at EOF after unclosed char literal, got {:?}",
+            unclosed_char.errors()
+        );
+        assert!(
+            !unclosed_char
+                .errors()
+                .iter()
+                .any(|d| d.kind == DiagnosticKind::JUnexpectedInDeclaration),
+            "must not emit J01027 at EOF after unclosed char literal, got {:?}",
+            unclosed_char.errors()
+        );
+    }
 }

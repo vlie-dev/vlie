@@ -504,6 +504,7 @@ impl DeclProvider for KotlinBuiltinDecl {
                     .collect(),
                 variance,
                 is_reified: false,
+                is_only_input_types: false,
             })
             .collect()
     }

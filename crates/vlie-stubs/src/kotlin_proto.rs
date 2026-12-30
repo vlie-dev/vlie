@@ -1124,23 +1124,6 @@ impl<'n, 'a> Ctx<'n, 'a> {
             .either_type(ret, ret_id, 0)?
             .ok_or(ProtoError::Missing("return type"))?;
         let name = ctx.string(name.ok_or(ProtoError::Missing("function name"))?);
-        let jvm_signature = if self.flavor == Flavor::Jvm {
-            let default = default_method_desc(
-                context_receivers
-                    .iter()
-                    .chain(context_parameters.iter().map(|p| &p.ty))
-                    .chain(receiver.iter())
-                    .chain(value_parameters.iter().map(|p| &p.ty)),
-                Some(&return_type),
-            );
-            ctx.jvm_signature(signature, &name, default)?
-        } else {
-            None
-        };
-        let mut decoded_annotations = Vec::new();
-        for a in annotations {
-            decoded_annotations.push(ctx.decode_annotation(a, 0)?);
-        }
         let modifiers = KotlinModifiers::default()
             .with(KotlinModifiers::OPERATOR, bit(flags, 8))
             .with(KotlinModifiers::INFIX, bit(flags, 9))
@@ -1150,6 +1133,24 @@ impl<'n, 'a> Ctx<'n, 'a> {
             .with(KotlinModifiers::SUSPEND, bit(flags, 13))
             .with(KotlinModifiers::EXPECT, bit(flags, 14))
             .with(KotlinModifiers::NON_STABLE_PARAMETER_NAMES, bit(flags, 15));
+        let jvm_signature = if self.flavor == Flavor::Jvm {
+            let default = default_method_desc(
+                context_receivers
+                    .iter()
+                    .chain(context_parameters.iter().map(|p| &p.ty))
+                    .chain(receiver.iter())
+                    .chain(value_parameters.iter().map(|p| &p.ty)),
+                Some(&return_type),
+                modifiers.contains(KotlinModifiers::SUSPEND),
+            );
+            ctx.jvm_signature(signature, &name, default)?
+        } else {
+            None
+        };
+        let mut decoded_annotations = Vec::new();
+        for a in annotations {
+            decoded_annotations.push(ctx.decode_annotation(a, 0)?);
+        }
         Ok(KotlinFunction {
             name,
             visibility: visibility(flags),
@@ -1379,7 +1380,7 @@ impl<'n, 'a> Ctx<'n, 'a> {
             value_parameters.push(self.decode_value_param(p)?);
         }
         let jvm_signature = if self.flavor == Flavor::Jvm {
-            let default = default_method_desc(value_parameters.iter().map(|p| &p.ty), None);
+            let default = default_method_desc(value_parameters.iter().map(|p| &p.ty), None, false);
             self.jvm_signature(signature, "<init>", default)?
         } else {
             None
@@ -1663,9 +1664,51 @@ impl<'n, 'a> Ctx<'n, 'a> {
 /// `None` for a type parameter: the descriptor a member's metadata leaves
 /// out when it equals the one computed from its Kotlin types.
 pub(crate) fn type_descriptor(ty: &KotlinType) -> Option<String> {
+    type_descriptor_for(ty, true)
+}
+
+fn type_descriptor_for(ty: &KotlinType, in_return_position: bool) -> Option<String> {
     let KotlinClassifier::Class(name) = &ty.classifier else {
         return None;
     };
+    if let Some(simple) = name.strip_prefix("kotlin.") {
+        if simple == "Unit" {
+            return Some(if in_return_position && !ty.nullable {
+                "V".to_string()
+            } else {
+                "Lkotlin/Unit;".to_string()
+            });
+        }
+        if ty.nullable {
+            let boxed = match simple {
+                "Boolean" => Some("java/lang/Boolean"),
+                "Char" => Some("java/lang/Character"),
+                "Byte" => Some("java/lang/Byte"),
+                "Short" => Some("java/lang/Short"),
+                "Int" => Some("java/lang/Integer"),
+                "Float" => Some("java/lang/Float"),
+                "Long" => Some("java/lang/Long"),
+                "Double" => Some("java/lang/Double"),
+                _ => None,
+            };
+            if let Some(boxed) = boxed {
+                return Some(format!("L{boxed};"));
+            }
+        }
+        if simple == "Array" {
+            if let [KotlinTypeProjection::Type { ty: elem, .. }] = ty.arguments.as_slice() {
+                let elem_desc = type_descriptor_for(elem, false)?;
+                return Some(format!("[{elem_desc}"));
+            }
+            return None;
+        }
+        if let Some(n) = simple.strip_prefix("coroutines.SuspendFunction")
+            && let Ok(n) = n.parse::<u8>()
+            && n < 22
+        {
+            return Some(format!("Lkotlin/jvm/functions/Function{};", n + 1));
+        }
+    }
     Some(map_class(name))
 }
 
@@ -1750,19 +1793,28 @@ fn map_class(name: &str) -> String {
 
 /// The descriptor of a method whose parameters are `params` and whose
 /// return type is `ret` (`void` for a constructor's `None`), when every one
-/// is a class type.
+/// is a class type. For a `suspend` function, appends the trailing
+/// `Continuation` parameter and uses `Ljava/lang/Object;` as return descriptor.
 fn default_method_desc<'t>(
     params: impl Iterator<Item = &'t KotlinType>,
     ret: Option<&KotlinType>,
+    is_suspend: bool,
 ) -> Option<String> {
     let mut desc = String::from("(");
     for p in params {
-        desc.push_str(&type_descriptor(p)?);
+        desc.push_str(&type_descriptor_for(p, false)?);
+    }
+    if is_suspend {
+        desc.push_str("Lkotlin/coroutines/Continuation;");
     }
     desc.push(')');
-    match ret {
-        Some(r) => desc.push_str(&type_descriptor(r)?),
-        None => desc.push('V'),
+    if is_suspend {
+        desc.push_str("Ljava/lang/Object;");
+    } else {
+        match ret {
+            Some(r) => desc.push_str(&type_descriptor_for(r, true)?),
+            None => desc.push('V'),
+        }
     }
     Some(desc)
 }
@@ -2240,5 +2292,34 @@ mod tests {
             assert_eq!(setter.annotations.len(), 1, "{flavor:?}");
             assert_eq!(setter.annotations[0].class, "kotlin.SinceKotlin");
         }
+    }
+
+    #[test]
+    fn default_method_desc_handles_suspend_nullable_primitives_and_arrays() {
+        let mut nullable_int = KotlinType::class("kotlin.Int");
+        nullable_int.nullable = true;
+        let string = KotlinType::class("kotlin.String");
+        let mut string_array = KotlinType::class("kotlin.Array");
+        string_array.arguments.push(KotlinTypeProjection::Type {
+            variance: KotlinVariance::Invariant,
+            ty: string.clone(),
+        });
+        let unit = KotlinType::class("kotlin.Unit");
+        let suspend_fn = KotlinType::class("kotlin.coroutines.SuspendFunction1");
+        assert_eq!(
+            default_method_desc(
+                [&string, &nullable_int, &string_array, &unit, &suspend_fn].into_iter(),
+                Some(&string),
+                true,
+            )
+            .as_deref(),
+            Some(
+                "(Ljava/lang/String;Ljava/lang/Integer;[Ljava/lang/String;Lkotlin/Unit;Lkotlin/jvm/functions/Function2;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;"
+            )
+        );
+        assert_eq!(
+            default_method_desc([&string].into_iter(), Some(&unit), false).as_deref(),
+            Some("(Ljava/lang/String;)V")
+        );
     }
 }

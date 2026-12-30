@@ -164,8 +164,104 @@ impl<'db> super::SubtypeChecker<'db> {
             );
         }
 
+        // Function types of equal arity and suspension share a function LUB
+        // with contravariant parameters and covariant result.
+        if let Some(func) = self.lub_functions(&[a, b]) {
+            return func;
+        }
+
         // Neither is a subtype of the other and no ancestor is common to both.
         self.get_or_create_object_type(result_nullability)
+    }
+
+    /// Least upper bound of homogeneous-arity function types (`suspend` and
+    /// total parameter count equal): parameters merge contravariantly (most
+    /// specific common subtype) and returns merge covariantly via `compute_jls_lub`.
+    fn lub_functions(&mut self, operands: &[Type<'db>]) -> Option<Type<'db>> {
+        let db = self.db;
+        let parts: Vec<(Option<Type<'db>>, &[Type<'db>], Type<'db>, bool)> = operands
+            .iter()
+            .map(|t| match t.kind(db) {
+                TypeKind::Function {
+                    receiver,
+                    params,
+                    ret,
+                    suspend,
+                } => Some((*receiver, params.as_ref(), *ret, *suspend)),
+                _ => None,
+            })
+            .collect::<Option<Vec<_>>>()?;
+        let &(first_recv, first_params, _, suspend) = parts.first()?;
+        let total_params = usize::from(first_recv.is_some()) + first_params.len();
+        if !parts
+            .iter()
+            .all(|(r, p, _, s)| *s == suspend && usize::from(r.is_some()) + p.len() == total_params)
+        {
+            return None;
+        }
+        let all_have_receiver = parts.iter().all(|(r, _, _, _)| r.is_some());
+        let mut merged_inputs = Vec::with_capacity(total_params);
+        for slot in 0..total_params {
+            let slot_types: Vec<Type<'db>> = parts
+                .iter()
+                .map(|(r, p, _, _)| match r {
+                    Some(recv) if slot == 0 => *recv,
+                    Some(_) => p[slot - 1],
+                    None => p[slot],
+                })
+                .collect();
+            let chosen = if slot_types.iter().all(|&t| t == slot_types[0]) {
+                slot_types[0]
+            } else if let Some(existing) = slot_types.iter().copied().find(|&cand| {
+                slot_types
+                    .iter()
+                    .all(|&other| self.check_subtype(cand, other))
+            }) {
+                existing
+            } else if crate::kotlin_view::is_kotlin(self.view) {
+                crate::infer::kotlin::resolve_upper_glb(db, self.view, &slot_types)
+            } else {
+                return None;
+            };
+            merged_inputs.push(chosen);
+        }
+        let rets: Vec<Type<'db>> = parts
+            .iter()
+            .map(|(_, _, ret, _)| {
+                if matches!(ret.kind(db), TypeKind::Unit)
+                    && crate::kotlin_view::is_kotlin(self.view)
+                {
+                    crate::kotlin_view::unit_type(db, self.view)
+                } else {
+                    *ret
+                }
+            })
+            .collect();
+        let ret = self.compute_jls_lub(&rets);
+        let nullability = if operands
+            .iter()
+            .any(|t| t.nullability(db) == Nullability::Nullable)
+        {
+            Nullability::Nullable
+        } else {
+            Nullability::NotNull
+        };
+        let (receiver, params) = if all_have_receiver {
+            let recv = merged_inputs.remove(0);
+            (Some(recv), merged_inputs.into_boxed_slice())
+        } else {
+            (None, merged_inputs.into_boxed_slice())
+        };
+        Some(Type::new(
+            db,
+            TypeKind::Function {
+                receiver,
+                params,
+                ret,
+                suspend,
+            },
+            nullability,
+        ))
     }
 
     /// The least upper bound of the set `types` by JLS 4.10.4, taken over the
@@ -319,6 +415,9 @@ impl<'db> super::SubtypeChecker<'db> {
                 Nullability::NotNull
             };
             return Type::new(db, TypeKind::Array(element), nullability);
+        }
+        if let Some(func) = self.lub_functions(&operands) {
+            return func;
         }
         let class_or_intersection = |t: &Type<'db>| {
             matches!(

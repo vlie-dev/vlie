@@ -116,7 +116,8 @@ mod refinement;
 mod rule_params;
 pub use kotlinc_options::{
     KotlinPluginConfig, KotlincOptions, can_read_internal, can_read_internal_from,
-    java_nullability_settings_of, kotlin_api_version, kotlinc_options_of, target_platform_of,
+    java_nullability_settings_of, kotlin_api_version, kotlinc_options_of,
+    sam_with_receiver_annotations_of, target_platform_of,
 };
 pub use vlie_common::TargetPlatform;
 pub mod test_db;
