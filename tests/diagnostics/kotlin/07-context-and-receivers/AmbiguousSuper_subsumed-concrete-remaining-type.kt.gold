@@ -1,7 +1,7 @@
 ## Source
 //! tests: K07003 subsumed-concrete-remaining-type
 //! expect: none
-//! verdict: kotlinc 2.4.20 accept h=b6e346ba914769b6
+//! verdict: kotlinc 2.5.0 accept h=b6e346ba914769b6
 // When an abstract subtype (`J`) drops its concrete supertype (`I`), inference
 // selects the remaining concrete supertype (`U`) with its more specific type.
 // Likewise, a concrete interface property wins over an abstract one with a

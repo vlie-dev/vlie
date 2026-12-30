@@ -20,9 +20,10 @@ states: [REQ-3427, REQ-8911, REQ-9721]
 
 Theme `32` holds the Kotlin compiler-parity warnings about constructs
 that are valid but almost certainly wrong, numbered `K32NNN`, each
-mirroring a kotlinc warning as the pinned release (2.4.20) reports it.
-The Java codes of the same theme are in `SPC-1832`. The whole-catalog
-contract is `SPC-1500`.
+mirroring a kotlinc warning as the
+[reference kotlinc](SPC-0790-gold-test-harness.md#reference-compilers)
+reports it. The Java codes of the same theme are in `SPC-1832`. The
+whole-catalog contract is `SPC-1500`.
 
 ## Boundary
 
@@ -85,9 +86,9 @@ so a call written out reads the same as its operator. The names `div`,
   `kotlin` number type: `Byte`, `Short`, `Int`, `Long`, `Float`,
   `Double` or an unsigned type. A call without a receiver counts when it
   resolves to a member of such a class. The result type does not matter,
-  so `1.0 / 0` fires as it does in kotlinc 2.4.20. `%`, `%=`, `rem`,
-  `mod` and `floorDiv` report nothing, as in that release, and neither
-  does a `div` a program declares on its own class.
+  so `1.0 / 0` fires as it does in the reference kotlinc. `%`, `%=`,
+  `rem`, `mod` and `floorDiv` report nothing, as in that release, and
+  neither does a `div` a program declares on its own class.
 - **Counterpart**: kotlinc `DIVISION_BY_ZERO`.
 - **Message**:
   `"This integer division by a constant zero throws ArithmeticException whenever it runs. Check the divisor."`
@@ -103,8 +104,8 @@ so a call written out reads the same as its operator. The names `div`,
   `downTo` when the left bound is below the right, and `until` and
   `rangeUntil` when the left bound is not below the right. Bounds of two
   kinds, and a bound that is not a literal, report nothing.
-- **Counterpart**: kotlinc `EMPTY_RANGE`, reported by kotlinc 2.4.20
-  only through its experimental checkers.
+- **Counterpart**: kotlinc `EMPTY_RANGE`, reported by the reference
+  kotlinc only through its experimental checkers.
 - **Message**:
   `"This range is empty, so a loop over it never runs and no value is in it. Check its bounds."`
 
@@ -131,7 +132,7 @@ by a fixture that names it with `//! tests:` and expects nothing.
 | Code     | Condition                               | What the fixture shows                                                                                                                                                                                     |
 | -------- | --------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `K32001` | `integral-literal-zero`                 | `Int`, `Long`, `Byte` and `UInt` operands of `/`, a division nested in a product, and the divisors `+0`, `-0` and `0x0`                                                                                    |
-| `K32001` | `floating-point-operand`                | a `Double` or `Float` operand and a `0.0` or `0.0f` divisor, which kotlinc 2.4.20 reports                                                                                                                  |
+| `K32001` | `floating-point-operand`                | a `Double` or `Float` operand and a `0.0` or `0.0f` divisor, which kotlinc reports                                                                                                                         |
 | `K32001` | `explicit-call`                         | `div` written as a call                                                                                                                                                                                    |
 | `K32001` | `safe-call`                             | `nx?.div(0)`, reported over the whole safe call                                                                                                                                                            |
 | `K32001` | `compound-assignment`                   | `/=` on a `var`                                                                                                                                                                                            |
@@ -158,7 +159,7 @@ by a fixture that names it with `//! tests:` and expects nothing.
 - An expression whose type or callee inference cannot resolve reports
   nothing for `K32001` and `K32003`, because a user-defined `div` or
   `trimMargin` is no kotlinc division or margin call. `K32002` matches
-  by callee name alone, as kotlinc 2.4.20 does.
+  by callee name alone, as the reference kotlinc does.
 - A call to `div` without a receiver reports only when it resolves to a
   `kotlin` number class's member.
 - kotlinc also reports `K32001` and `K32003` on a constant held in a

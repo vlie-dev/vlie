@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 reject h=49e0c2815e194773 INITIALIZER_TYPE_MISMATCH@8:31 INITIALIZER_TYPE_MISMATCH@16:35 INITIALIZER_TYPE_MISMATCH@23:27 INITIALIZER_TYPE_MISMATCH@32:27
+//! verdict: kotlinc 2.5.0 reject h=49e0c2815e194773 INITIALIZER_TYPE_MISMATCH@8:31 INITIALIZER_TYPE_MISMATCH@16:35 INITIALIZER_TYPE_MISMATCH@23:27 INITIALIZER_TYPE_MISMATCH@32:27
 // An object expression's property initializers and `init` blocks are bodies
 // of their own, so the object expressions they create are analyzed too.
 fun local() {

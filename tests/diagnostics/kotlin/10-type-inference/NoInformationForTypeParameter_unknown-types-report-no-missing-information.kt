@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 accept h=e57d79c89b4d791a
+//! verdict: kotlinc 2.5.0 accept h=e57d79c89b4d791a
 //! tests: K10003 unknown-types-report-no-missing-information
 //! expect: none
 // A type parameter whose argument's type isn't known, and a lambda of a call

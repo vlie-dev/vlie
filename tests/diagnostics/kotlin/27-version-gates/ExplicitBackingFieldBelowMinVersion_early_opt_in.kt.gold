@@ -3,7 +3,7 @@
 //! language-version: 2.3
 //! options: -Xexplicit-backing-fields
 //! expect: none
-//! verdict: kotlinc 2.4.20 accept h=e442ba6fa8bfd2da
+//! verdict: kotlinc 2.5.0 accept h=9b152b1360bf0d4f
 class Names {
     val all: Any
         field = "none"

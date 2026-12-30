@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 accept h=c6b3382c91960fbf
+//! verdict: kotlinc 2.5.0 accept h=c6b3382c91960fbf
 //! tests: K10002 null-against-nullable-type-parameter-bounds-nothing
 //! expect: none
 // A parameter written `T?` already admits `null`, so the argument `null`

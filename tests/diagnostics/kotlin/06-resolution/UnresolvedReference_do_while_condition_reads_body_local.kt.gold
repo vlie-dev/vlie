@@ -1,5 +1,5 @@
 ## Source
-//! verdict: kotlinc 2.4.20 accept h=9f8601bfb292f360
+//! verdict: kotlinc 2.5.0 accept h=9f8601bfb292f360
 //! tests: K06004 do-while-condition-reads-body-local
 //! expect: none
 // The condition of a `do`-`while` is in the scope of its body's block, so it

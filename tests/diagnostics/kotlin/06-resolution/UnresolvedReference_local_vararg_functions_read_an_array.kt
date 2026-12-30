@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 accept h=da04c6186599fde6
+//! verdict: kotlinc 2.5.0 accept h=da04c6186599fde6
 //! tests: K06004 local-vararg-functions-read-an-array
 //! expect: none
 // The `vararg` parameter of a local function is an array in its body, and a

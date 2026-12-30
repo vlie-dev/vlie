@@ -1,6 +1,6 @@
 ## Source
 //! expect: none
-//! verdict: kotlinc 2.4.20 accept h=a4b0075265e58f2a
+//! verdict: kotlinc 2.5.0 accept h=a4b0075265e58f2a RETURN_VALUE_NOT_USED@28:42 RETURN_VALUE_NOT_USED@62:73
 // Regression for #665 (Kotlin captured types), #3329 (star-projection sibling
 // bounds), and #3330 (OnlyInputTypes with smart-cast intersections and stdlib
 // metadata).

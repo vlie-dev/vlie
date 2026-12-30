@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 accept h=a30c7f76b17b31d8
+//! verdict: kotlinc 2.5.0 accept h=a30c7f76b17b31d8
 //! options: -Xcontext-sensitive-resolution
 //! tests: K06016 sealed-class-leaf
 //! expect: none

@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 reject h=0f0e77991f80ec89 UNRESOLVED_REFERENCE@7:10
+//! verdict: kotlinc 2.5.0 reject h=0f0e77991f80ec89 UNRESOLVED_REFERENCE@7:10
 //! tests: K09002 unknown-head
 //! tests: K09003 unknown-head
 //! tests: K09006 unknown-head

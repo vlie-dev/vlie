@@ -1,5 +1,5 @@
 ## Source
-//! verdict: kotlinc 2.4.20 accept h=1e52c64d268ac753
+//! verdict: kotlinc 2.5.0 accept h=1e52c64d268ac753
 //! tests: K11003 inherited-more-specific-member-is-selected
 //! expect: none
 // A call through a receiver selects once among the members of the name the

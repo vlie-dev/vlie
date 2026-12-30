@@ -1,6 +1,6 @@
 //! tests: K06015 convention-call-inherited-twice
 //! expect: none
-//! verdict: kotlinc 2.4.20 accept h=b57a40cefdc1211e
+//! verdict: kotlinc 2.5.0 accept h=b57a40cefdc1211e
 interface HasIterator {
     operator fun iterator(): Iterator<Int>
 }

@@ -1,5 +1,5 @@
 //! tests: K06015 get-value
-//! verdict: kotlinc 2.4.20 reject h=297db79ae2ba5dd3 DELEGATE_SPECIAL_FUNCTION_AMBIGUITY@15:11
+//! verdict: kotlinc 2.5.0 reject h=297db79ae2ba5dd3 DELEGATE_SPECIAL_FUNCTION_AMBIGUITY@15:11
 interface Loggable
 interface Cacheable
 

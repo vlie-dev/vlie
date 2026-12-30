@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 reject h=65c997aae4b4aaad NO_COMPANION_OBJECT@11:9 NO_COMPANION_OBJECT@16:9
+//! verdict: kotlinc 2.5.0 reject h=65c997aae4b4aaad NO_COMPANION_OBJECT@11:9 NO_COMPANION_OBJECT@16:9
 //! tests: K06009 no-companion-same-name-factory-function
 interface Shape
 

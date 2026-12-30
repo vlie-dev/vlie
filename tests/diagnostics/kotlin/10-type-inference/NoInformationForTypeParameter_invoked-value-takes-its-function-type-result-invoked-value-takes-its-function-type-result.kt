@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 reject h=1f1f308e02eaa621 INITIALIZER_TYPE_MISMATCH@4:45 INITIALIZER_TYPE_MISMATCH@6:61
+//! verdict: kotlinc 2.5.0 reject h=1f1f308e02eaa621 INITIALIZER_TYPE_MISMATCH@4:47 INITIALIZER_TYPE_MISMATCH@6:63
 //! tests: K10003 invoked-value-takes-its-function-type-result
 // The result of invoking a value is checked as the function type gives it.
 fun parameter(m: () -> String) { val x: Int = m() }

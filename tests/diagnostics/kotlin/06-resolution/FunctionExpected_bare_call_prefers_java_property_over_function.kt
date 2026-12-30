@@ -1,6 +1,6 @@
 //! tests: K06007 bare-call-prefers-java-property-over-function
 //! expect: none
-//! verdict: kotlinc 2.4.20 accept h=5dd2f9451a35e546
+//! verdict: kotlinc 2.5.0 accept h=5dd2f9451a35e546
 // ===== file: p/Hooks.java =====
 package p;
 

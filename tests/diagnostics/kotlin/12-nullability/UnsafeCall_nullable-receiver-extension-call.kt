@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 accept h=c891e6b9d07b4bdc
+//! verdict: kotlinc 2.5.0 accept h=c891e6b9d07b4bdc
 //! tests: K12004 nullable-receiver-extension-call
 //! expect: none
 // Each access resolves to an extension whose receiver admits null.

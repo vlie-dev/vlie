@@ -13,7 +13,7 @@ use crate::walk::overload::{arg_type, callback_shapes_fit};
 
 use super::candidate::KotlinCandidate;
 use super::mapping::CandidateMapping;
-use super::{ConvertedParameters, with_explicit_type_args};
+use super::{ConvertedParameters, has_low_priority, with_explicit_type_args};
 
 /// Selection and recovery within a single Kotlin scope level. A caller asks
 /// the next level only when this one has no applicable candidate.
@@ -92,10 +92,16 @@ impl<'db> KotlinSelection<'db> {
         {
             applicable.retain(|&i| candidates[i].signature.accessible);
         }
-        // K2 `@kotlin.internal.LowPriorityInOverloadResolution`: deprioritize
-        // annotated candidates whenever any normal-priority candidate applies.
-        if applicable.len() > 1 && applicable.iter().any(|&i| !candidates[i].low_priority) {
-            applicable.retain(|&i| !candidates[i].low_priority);
+        // A low-priority declaration is chosen only when no other applies.
+        if applicable.len() > 1 {
+            let normal: Vec<_> = applicable
+                .iter()
+                .copied()
+                .filter(|&i| !has_low_priority(ctx, &candidates[i].signature.name))
+                .collect();
+            if !normal.is_empty() {
+                applicable = normal;
+            }
         }
         // K2 prefers candidates that accept callable references directly over
         // candidates requiring callable-reference adaptation (defaults,

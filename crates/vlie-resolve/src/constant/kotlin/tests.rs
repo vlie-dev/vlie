@@ -745,7 +745,14 @@ fn annotation_gold_fixture_verdict_hash_matches_source() {
         .unwrap();
     let verdict = vlie_common::Verdict::parse(verdict_line).unwrap();
     assert_eq!(verdict.compiler, "kotlinc");
-    assert_eq!(verdict.version, "2.4.20");
+    let pins = vlie_common::ReferencePins::load(
+        &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../.."),
+    )
+    .unwrap();
+    assert_eq!(
+        verdict.version,
+        pins.version_for(vlie_common::FixtureCompiler::Kotlinc(None))
+    );
     assert!(verdict.accepts);
     assert_eq!(verdict.source_hash, expected_hash);
 }

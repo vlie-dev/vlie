@@ -1,5 +1,5 @@
 ## Source
-//! verdict: kotlinc 2.4.20 accept h=46029cd1dac0b250
+//! verdict: kotlinc 2.5.0 accept h=46029cd1dac0b250
 //! tests: K10005 bounded-type-parameter-receiver-infers
 //! expect: none
 class Res<out V, out E>(val value: V?, val error: E?)

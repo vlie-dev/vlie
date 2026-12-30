@@ -1,5 +1,5 @@
 ## Source
-//! verdict: kotlinc 2.4.20 reject h=586100b926b41774 ABSTRACT_SUPER_CALL@8:53
+//! verdict: kotlinc 2.5.0 reject h=586100b926b41774 ABSTRACT_SUPER_CALL@8:53
 //! tests: K07005 delegated-overload
 interface Contract { fun convert(n: Int): Int }
 abstract class Base(delegate: Contract) : Contract by delegate {

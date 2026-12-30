@@ -1,6 +1,6 @@
 ## Source
 //! expect: none
-//! verdict: kotlinc 2.4.20 accept h=1c90d547e945954f
+//! verdict: kotlinc 2.5.0 accept h=1c90d547e945954f RETURN_VALUE_NOT_USED_COERCION@38:15 RETURN_VALUE_NOT_USED_COERCION@43:15 RETURN_VALUE_NOT_USED_COERCION@47:22 RETURN_VALUE_NOT_USED_COERCION@54:15 RETURN_VALUE_NOT_USED_COERCION@61:15
 // Regression for #2392: builder receiver constraints flowing through typed
 // locals, assignments, destructuring declarations, and delegated properties
 // (`Delegate` / `DelegateProvider`) resolve without false K10008 escape errors.

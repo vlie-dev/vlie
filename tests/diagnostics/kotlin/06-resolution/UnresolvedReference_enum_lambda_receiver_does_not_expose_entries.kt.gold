@@ -1,6 +1,6 @@
 ## Source
 //! tests: K06004 enum-lambda-receiver-does-not-expose-entries
-//! verdict: kotlinc 2.4.20 accept h=64d6f776fd2bb4c2
+//! verdict: kotlinc 2.5.0 accept h=64d6f776fd2bb4c2
 //! expect: none
 package p
 

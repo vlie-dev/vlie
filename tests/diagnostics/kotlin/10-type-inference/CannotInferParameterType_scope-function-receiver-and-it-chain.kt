@@ -1,6 +1,6 @@
 //! tests: K10006 scope-function-receiver-and-it-chain
 //! expect: none
-//! verdict: kotlinc 2.4.20 accept h=4d365408f7b99deb
+//! verdict: kotlinc 2.5.0 accept h=4d365408f7b99deb RETURN_VALUE_NOT_USED_COERCION@65:24
 // Nested with/apply/run/also/let/map chains bind `it` and lambda receivers
 // once per lambda, and `this`, `this@label`, bare properties and deferred
 // lambdas read them innermost receiver first (REQ-8373, REQ-8484).

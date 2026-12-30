@@ -1,5 +1,5 @@
 ## Source
-//! verdict: kotlinc 2.4.20 reject h=eac31f16451f8004 UNSAFE_CALL@16:26
+//! verdict: kotlinc 2.5.0 reject h=eac31f16451f8004 UNSAFE_CALL@16:26
 open class W { val next: W? = null }
 class W1 : W()
 class W2 : W()

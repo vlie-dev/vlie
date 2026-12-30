@@ -1,5 +1,5 @@
 ## Source
-//! verdict: kotlinc 2.4.20 reject h=a5262aedf95a1b08 INTERFACE_AS_FUNCTION@12:13
+//! verdict: kotlinc 2.5.0 reject h=a5262aedf95a1b08 INTERFACE_AS_FUNCTION@12:13
 //! tests: K11002 java-interface-constructor
 // ===== file: J.java =====
 public class J {

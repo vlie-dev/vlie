@@ -1,6 +1,6 @@
 ## Source
 //! expect: none
-//! verdict: kotlinc 2.4.20 accept h=dda765148f859d5f
+//! verdict: kotlinc 2.5.0 accept h=dda765148f859d5f
 //! tests: K12004 safe-call-chain-link
 // Each link of a safe-call chain `x?.f()?.g(..)` runs only when the links
 // before it gave a value, so its arguments and its lambda read `x`, and every

@@ -1,5 +1,5 @@
 ## Source
-//! verdict: kotlinc 2.4.20 reject h=d1757c1eb980cbe6 UNRESOLVED_REFERENCE@83:20 UNRESOLVED_REFERENCE@84:20
+//! verdict: kotlinc 2.5.0 reject h=d1757c1eb980cbe6 UNRESOLVED_REFERENCE@84:20 UNRESOLVED_REFERENCE@85:20
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 // Compiled with kotlinc 2.4.20 from:

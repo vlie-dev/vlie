@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 reject h=2618a48c32abcc2f CONFLICTING_OVERLOADS@5:5 CONFLICTING_OVERLOADS@6:5
+//! verdict: kotlinc 2.5.0 reject h=2618a48c32abcc2f CONFLICTING_OVERLOADS@5:5 CONFLICTING_OVERLOADS@6:5
 class Item
 
 class Registry {

@@ -1,5 +1,5 @@
 //! tests: K17004 final-override
-//! verdict: kotlinc 2.4.20 reject h=19b5c774be0317a6 SMARTCAST_IMPOSSIBLE@21:37 SMARTCAST_IMPOSSIBLE@23:34
+//! verdict: kotlinc 2.5.0 reject h=19b5c774be0317a6 SMARTCAST_IMPOSSIBLE@21:37 SMARTCAST_IMPOSSIBLE@23:34
 // An `override` property is open in a class that can be subclassed, unless it
 // is `final`, and final in a final class.
 open class Base

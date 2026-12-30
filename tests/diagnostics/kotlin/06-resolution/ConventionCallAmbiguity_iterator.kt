@@ -1,5 +1,5 @@
 //! tests: K06015 iterator
-//! verdict: kotlinc 2.4.20 reject h=260af9216d8d141d ITERATOR_AMBIGUITY@11:15
+//! verdict: kotlinc 2.5.0 reject h=260af9216d8d141d ITERATOR_AMBIGUITY@11:15
 interface Left
 interface Right
 interface Both : Left, Right

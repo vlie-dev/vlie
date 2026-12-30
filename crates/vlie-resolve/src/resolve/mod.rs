@@ -47,8 +47,10 @@ pub use member_closure::{
 pub(crate) use member_closure::{members_over_type_closure_impl, members_over_type_closure_keyed};
 pub(crate) use member_shape::ParamKeys;
 pub use shared::{is_visible, without_functions};
-pub(crate) use visibility::is_static_imported_member;
 pub use visibility::visible_by_origin;
+pub(crate) use visibility::{
+    is_java_static_importable, is_static_imported_member, java_import_reaches,
+};
 pub use visible_names::visible_names_at;
 
 use enclosing::members_of_enclosing;

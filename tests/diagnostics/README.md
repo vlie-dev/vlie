@@ -93,7 +93,9 @@ The fixture can also open with `//!` header lines:
   source and each key javac reports at its line and column. Every Java
   fixture carries one, and the harness fails a Java fixture whose
   verdict is missing, was captured on other source text or with another
-  javac, so editing a Java fixture means recording its verdict again.
+  javac, so editing a Java fixture means recording its verdict again. A
+  Kotlin fixture's recorded verdict is kotlinc's, of the version that
+  file pins for its language version; the harness fails a stale one too.
 - `//! kotlin-module-name: core-lib` specifies a Kotlin JVM module name
   for the fixture's Kotlin compilation. A mixed fixture ending in Java
   records javac's verdict against classes compiled by kotlinc with that
@@ -216,17 +218,16 @@ a second dependency tree. Only `vlie-testsuite` has a `diagnostics`
 target, so the filter still selects its fixtures.
 
 To add a test, drop a `<Name>.<lang>` file with its annotations in the
-right theme folder, record its verdict when it is a Java fixture, and
-regenerate. The verdict command needs the JDK version
-`tests/oracle/reference.toml` pins for the fixture’s target and refuses
-another. A fixture at `//! release: 25` or `//! release: 26` needs javac
-25 or 26, so pass `--java` with that JDK's launcher. Pin a fixture to 25
-when javac 27 reports something Vlie doesn't follow yet, with an issue
-for the difference, and to 26 for its preview features. Every other
-fixture uses the default reference compiler, javac 27. The runner is a
-custom `libtest_mimic` harness that names each test by the fixture's
-path, so one broken fixture never hides another, and a substring filter
-scopes a run to one theme.
+right theme folder, record its verdict, and regenerate. The verdict
+command needs the JDK version `tests/oracle/reference.toml` pins for the
+fixture’s target and refuses another. A fixture at `//! release: 25` or
+`//! release: 26` needs javac 25 or 26, so pass `--java` with that JDK's
+launcher. Pin a fixture to 25 when javac 27 reports something Vlie
+doesn't follow yet, with an issue for the difference, and to 26 for its
+preview features. Every other fixture uses the default reference
+compiler, javac 27. The runner is a custom `libtest_mimic` harness that
+names each test by the fixture's path, so one broken fixture never hides
+another, and a substring filter scopes a run to one theme.
 
 ## Coverage
 

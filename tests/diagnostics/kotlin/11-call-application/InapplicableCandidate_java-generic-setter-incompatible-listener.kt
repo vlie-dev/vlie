@@ -1,5 +1,5 @@
 //! tests: K11003 java-generic-setter-incompatible-listener
-//! verdict: kotlinc 2.4.20 reject h=75f5ffac798cd589 ARGUMENT_TYPE_MISMATCH@12:63
+//! verdict: kotlinc 2.5.0 reject h=75f5ffac798cd589 ARGUMENT_TYPE_MISMATCH@12:63
 // ===== file: j/Label.java =====
 package j;
 public class Label<T> {

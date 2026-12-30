@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 reject h=cda8ee043e2b4fdd OVERLOAD_RESOLUTION_AMBIGUITY@19:11 NONE_APPLICABLE@20:14 UNRESOLVED_REFERENCE@20:19 OVERLOAD_RESOLUTION_AMBIGUITY@21:13 CANNOT_INFER_PARAMETER_TYPE@21:30
+//! verdict: kotlinc 2.5.0 reject h=cda8ee043e2b4fdd OVERLOAD_RESOLUTION_AMBIGUITY@19:11 NONE_APPLICABLE@20:14 UNRESOLVED_REFERENCE@20:19 OVERLOAD_RESOLUTION_AMBIGUITY@21:13 CANNOT_INFER_PARAMETER_TYPE@21:30
 // A class of a library is as ambiguous beside another library's or the source's
 // own as two source classes are. A mapped Java class is no rival of its Kotlin
 // one, and a call of `ArrayList` finds the constructors that `kotlin.collections`

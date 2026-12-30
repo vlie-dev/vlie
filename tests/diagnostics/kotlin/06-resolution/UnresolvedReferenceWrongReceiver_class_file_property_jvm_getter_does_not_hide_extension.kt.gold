@@ -1,7 +1,7 @@
 ## Source
 //! tests: K06011 class-file-property-jvm-getter-does-not-hide-extension
 //! expect: none
-//! verdict: kotlinc 2.4.20 accept h=8bc86211841a5119
+//! verdict: kotlinc 2.5.0 accept h=8bc86211841a5119
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 // ===== file: J.java =====

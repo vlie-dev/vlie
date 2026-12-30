@@ -8,7 +8,7 @@
 //! tests: K13010 near-miss
 //! tests: K13012 near-miss
 //! expect: none
-//! verdict: kotlinc 2.4.20 accept h=bb1ea7d48705c6c4
+//! verdict: kotlinc 2.5.0 accept h=bb1ea7d48705c6c4
 interface Shape {
     val name: String
     val tag: Number

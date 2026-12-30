@@ -1,5 +1,5 @@
 ## Source
-//! verdict: kotlinc 2.4.20 reject h=5b74329269d94d50 RETURN_NOT_ALLOWED@5:16
+//! verdict: kotlinc 2.5.0 reject h=5b74329269d94d50 RETURN_NOT_ALLOWED@5:16
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 

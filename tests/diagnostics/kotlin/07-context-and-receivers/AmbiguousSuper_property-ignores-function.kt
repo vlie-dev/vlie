@@ -1,6 +1,6 @@
 //! tests: K07003 property-ignores-function
 //! expect: none
-//! verdict: kotlinc 2.4.20 accept h=f82bdccdd9d4558e
+//! verdict: kotlinc 2.5.0 accept h=f82bdccdd9d4558e
 // A `super` property access considers only properties, ignoring same-named
 // functions on other supertypes.
 interface A { val size: Int get() = 1 }

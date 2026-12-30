@@ -1,5 +1,5 @@
 ## Source
-//! verdict: kotlinc 2.4.20 reject h=d6352afa058030d6 UNRESOLVED_REFERENCE_WRONG_RECEIVER@186:52 INITIALIZER_TYPE_MISMATCH@188:21
+//! verdict: kotlinc 2.5.0 reject h=d6352afa058030d6 UNRESOLVED_REFERENCE_WRONG_RECEIVER@186:52 INITIALIZER_TYPE_MISMATCH@188:23
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 // Library compiled with kotlinc 2.4.20 -jvm-target 1.8

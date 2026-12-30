@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 accept h=c76247dcdc57dd2a
+//! verdict: kotlinc 2.5.0 accept h=c76247dcdc57dd2a
 //! tests: K22006 both-boolean-literals
 //! expect: none
 const val YES = true

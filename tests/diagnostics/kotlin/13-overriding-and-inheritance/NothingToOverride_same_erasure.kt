@@ -1,6 +1,6 @@
 //! tests: K13003 same-erasure
 //! tests: K13005 same-erasure
-//! verdict: kotlinc 2.4.20 reject h=f8a8ab18e9264b37 ABSTRACT_MEMBER_NOT_IMPLEMENTED@10:1 NOTHING_TO_OVERRIDE@12:5 NOTHING_TO_OVERRIDE@22:5
+//! verdict: kotlinc 2.5.0 reject h=f8a8ab18e9264b37 ABSTRACT_MEMBER_NOT_IMPLEMENTED@10:1 NOTHING_TO_OVERRIDE@12:5 NOTHING_TO_OVERRIDE@22:5
 // Types that erase alike on the JVM but differ in an argument are two
 // signatures.
 interface Sink {

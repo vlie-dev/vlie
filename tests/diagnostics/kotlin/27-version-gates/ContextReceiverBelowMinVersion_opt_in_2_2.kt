@@ -2,6 +2,6 @@
 //! language-version: 2.2
 //! options: -Xcontext-parameters
 //! expect: none
-//! verdict: kotlinc 2.4.20 accept h=573e4dab330b84a4
+//! verdict: kotlinc 2.5.0 accept h=aec6536866e8b449
 context(value: String)
 fun consume() {}

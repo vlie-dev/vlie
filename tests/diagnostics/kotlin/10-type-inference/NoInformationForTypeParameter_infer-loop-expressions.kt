@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 accept h=18f5dd88bd800616
+//! verdict: kotlinc 2.5.0 accept h=18f5dd88bd800616
 //! tests: K10003 infer-loop-expressions
 //! expect: none
 fun loopBreak(): Int {

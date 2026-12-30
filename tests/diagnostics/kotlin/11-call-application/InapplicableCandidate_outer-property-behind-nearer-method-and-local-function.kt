@@ -1,6 +1,6 @@
 //! tests: K11003 outer-property-behind-nearer-method-and-local-function
 //! expect: none
-//! verdict: kotlinc 2.4.20 accept h=9983d41aa7202622
+//! verdict: kotlinc 2.4.21 accept h=3e1b40c21ca93dcf
 //! language-version: 2.0
 class Reader {
     fun items() {}

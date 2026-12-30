@@ -1,6 +1,6 @@
 ## Source
 //! tests: K06004 java-property-comes-before-an-extension
-//! verdict: kotlinc 2.4.20 reject h=96a5d8df2c2d9d95 INITIALIZER_TYPE_MISMATCH@25:16 INITIALIZER_TYPE_MISMATCH@33:20
+//! verdict: kotlinc 2.5.0 reject h=96a5d8df2c2d9d95 INITIALIZER_TYPE_MISMATCH@25:20 INITIALIZER_TYPE_MISMATCH@33:22
 // ===== file: p/Bean.java =====
 package p;
 

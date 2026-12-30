@@ -753,3 +753,6 @@ mod resolution_output_tests;
 
 #[path = "resolution_generation_tests.rs"]
 mod resolution_generation_tests;
+
+#[path = "resolution_input_tests.rs"]
+mod resolution_input_tests;

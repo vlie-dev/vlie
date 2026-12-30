@@ -1,5 +1,5 @@
 ## Source
-//! verdict: kotlinc 2.4.20 reject h=8dffc72609f6eb10 SYNTAX@4:1 INVALID_IF_AS_EXPRESSION@7:13 SYNTAX@8:5
+//! verdict: kotlinc 2.5.0 reject h=8dffc72609f6eb10 SYNTAX@4:1 INVALID_IF_AS_EXPRESSION@7:13 SYNTAX@8:5
 fun branches(x: Boolean) {
     if (x) {} else
 } //~ K01039 missing-branch

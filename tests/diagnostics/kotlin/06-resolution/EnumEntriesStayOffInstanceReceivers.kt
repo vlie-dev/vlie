@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 reject h=9c3e3e811a0d43d0 UNRESOLVED_REFERENCE@49:27 UNRESOLVED_REFERENCE@51:35
+//! verdict: kotlinc 2.5.0 reject h=9c3e3e811a0d43d0 UNRESOLVED_REFERENCE@49:27 UNRESOLVED_REFERENCE@51:35
 // ===== file: Level.java =====
 public enum Level { LOW }
 // ===== file: Lib.kt =====

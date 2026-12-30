@@ -1,5 +1,6 @@
-//! verdict: kotlinc 2.4.20 accept h=40cd6b0909ce8963
+//! verdict: kotlinc 2.4.21 accept h=6cb859fae7857622
 //! expect: none
+//! language-version: 2.1
 //! options: -nowarn -XXLanguage:-DontMakeExplicitNullableJavaTypeArgumentsFlexible -XXLanguage:-ProhibitReturningIncorrectNullabilityValuesFromSamConstructorLambdaOfJdkInterfaces
 //! tests: K12013 nowarn-configured-off
 //! tests: K12014 nowarn-configured-off

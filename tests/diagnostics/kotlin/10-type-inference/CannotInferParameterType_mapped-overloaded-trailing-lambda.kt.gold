@@ -1,5 +1,5 @@
 ## Source
-//! verdict: kotlinc 2.4.20 accept h=17e8cd7a1143d2e8
+//! verdict: kotlinc 2.5.0 accept h=17e8cd7a1143d2e8
 //! tests: K10006 mapped-overloaded-trailing-lambda
 //! expect: none
 // Overloaded Kotlin calls with omitted defaults, reordered named arguments,

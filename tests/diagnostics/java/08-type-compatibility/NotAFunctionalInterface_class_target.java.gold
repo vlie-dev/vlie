@@ -17,5 +17,5 @@ class Targets {
 
 ## Diagnostics
   (count: 2)
-J08020    NotAFunctionalInterface              'Task' is no interface, so a lambda or method reference can't implement it. Target a functional interface.  8:19..8:28    "() -> { }"
-J08020    NotAFunctionalInterface              'Task' is no interface, so a lambda or method reference can't implement it. Target a functional interface.  13:22..13:35  "Targets::stop"
+J08020    NotAFunctionalInterface              'Task' is no functional interface, so a lambda or method reference can't implement it. Target an interface with one abstract method that isn't sealed.  8:19..8:28    "() -> { }"
+J08020    NotAFunctionalInterface              'Task' is no functional interface, so a lambda or method reference can't implement it. Target an interface with one abstract method that isn't sealed.  13:22..13:35  "Targets::stop"

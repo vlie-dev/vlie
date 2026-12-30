@@ -1,5 +1,5 @@
 //! expect: none
-//! verdict: kotlinc 2.4.20 accept h=ac2ff215da8b1363
+//! verdict: kotlinc 2.5.0 accept h=ac2ff215da8b1363
 // A soft keyword between two operands is the name of an infix function.
 infix fun Int.out(other: Int) = this + other
 infix fun Int.by(other: Int) = this * other

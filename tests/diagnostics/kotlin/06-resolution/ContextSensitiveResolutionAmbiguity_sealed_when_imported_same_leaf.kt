@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 accept h=5047d252747d2d11 REDUNDANT_ELSE_IN_WHEN@24:5
+//! verdict: kotlinc 2.5.0 accept h=5047d252747d2d11 REDUNDANT_ELSE_IN_WHEN@24:5
 //! options: -Xcontext-sensitive-resolution
 //! tests: K06016 sealed-when-imported-same-leaf
 //! expect: none

@@ -1,5 +1,5 @@
 //! tests: K06015 has-next
-//! verdict: kotlinc 2.4.20 reject h=433b6ee65f03f42a HAS_NEXT_FUNCTION_AMBIGUITY@16:15
+//! verdict: kotlinc 2.5.0 reject h=433b6ee65f03f42a HAS_NEXT_FUNCTION_AMBIGUITY@16:15
 interface Left
 interface Right
 interface Both : Left, Right

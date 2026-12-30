@@ -1,7 +1,7 @@
 ## Source
 //! expect: none
 //! tests: K21001 lateinit-local
-//! verdict: kotlinc 2.4.20 accept h=97e2b7891cdf8cba
+//! verdict: kotlinc 2.5.0 accept h=97e2b7891cdf8cba
 // A read of a `lateinit` local throws when nothing has assigned it, so the
 // compiler asks for no assignment before it.
 fun direct(flag: Boolean) {

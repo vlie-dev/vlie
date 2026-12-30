@@ -1,6 +1,7 @@
 ## Source
 //! tests: K02013 missing-initializer
 //! tests: K02015 abstract-with-initializer
+//! verdict: kotlinc 2.5.0 reject h=314cc3e9b64f18c8 CONST_VAL_WITHOUT_INITIALIZER@4:1 MUST_BE_INITIALIZED@4:7 ABSTRACT_PROPERTY_WITH_INITIALIZER@7:31
 const val missing: Int //~ K02013
 
 abstract class Holder {
@@ -9,5 +10,5 @@ abstract class Holder {
 
 ## Diagnostics
   (count: 2)
-K02013    KConstWithoutInitializer             A 'const val' must have an initializer. Add '= <constant expression>'.  3:1..3:23     "const val missing: Int"
-K02015    KAbstractPropertyWithInitializer     An 'abstract' property cannot have an initializer or accessor bodies. Remove them, or drop 'abstract'.  6:5..6:32     "abstract val value: Int = 1"
+K02013    KConstWithoutInitializer             A 'const val' must have an initializer. Add '= <constant expression>'.  4:1..4:23     "const val missing: Int"
+K02015    KAbstractPropertyWithInitializer     An 'abstract' property cannot have an initializer or accessor bodies. Remove them, or drop 'abstract'.  7:5..7:32     "abstract val value: Int = 1"

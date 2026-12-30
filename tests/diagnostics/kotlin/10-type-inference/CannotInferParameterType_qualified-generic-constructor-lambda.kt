@@ -1,5 +1,5 @@
 //! tests: K10006 qualified-generic-constructor-lambda
-//! verdict: kotlinc 2.4.20 accept h=d942dab5381bb613
+//! verdict: kotlinc 2.5.0 accept h=d942dab5381bb613
 //! at: K46001@27:63 K46001@28:47
 // ===== file: classpath/lib/p/Factory.java =====
 package p;

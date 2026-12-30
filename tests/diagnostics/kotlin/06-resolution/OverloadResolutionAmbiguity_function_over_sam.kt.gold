@@ -1,6 +1,6 @@
 ## Source
 //! tests: K06008 function-over-sam
-//! verdict: kotlinc 2.4.20 accept h=e3b80acb8596ebe2
+//! verdict: kotlinc 2.5.0 accept h=e3b80acb8596ebe2
 //! expect: none
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0

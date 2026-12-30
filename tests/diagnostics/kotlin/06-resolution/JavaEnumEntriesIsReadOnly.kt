@@ -1,5 +1,5 @@
 //! tests: K06008 java-enum-entries-read-only-compound-assign
-//! verdict: kotlinc 2.4.20 reject h=b5c81555ec41958d ASSIGN_OPERATOR_AMBIGUITY@20:10
+//! verdict: kotlinc 2.5.0 reject h=b5c81555ec41958d ASSIGN_OPERATOR_AMBIGUITY@20:10
 // ===== file: Color.java =====
 public enum Color {
     RED,

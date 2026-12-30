@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 accept h=d569f6f07b42f654
+//! verdict: kotlinc 2.5.0 accept h=d569f6f07b42f654
 //! tests: K10004 consistent-invariant-arguments
 //! expect: none
 class A

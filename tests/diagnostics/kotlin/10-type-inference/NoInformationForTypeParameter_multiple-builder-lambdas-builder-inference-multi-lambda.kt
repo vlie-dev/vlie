@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 accept h=92b8dde42aeca886
+//! verdict: kotlinc 2.5.0 accept h=92b8dde42aeca886
 //! tests: K10003 multiple-builder-lambdas-builder-inference-multi-lambda
 //! expect: none
 // Ordinary, valid builder inference: a single builder-shaped lambda argument

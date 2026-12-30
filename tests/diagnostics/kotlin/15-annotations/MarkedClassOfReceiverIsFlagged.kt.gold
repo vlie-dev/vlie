@@ -1,0 +1,36 @@
+## Source
+//! tests: K15001 receiver-class-marker
+//! verdict: kotlinc 2.5.0 reject h=dfb82744b4e9cd71 OPT_IN_USAGE_ERROR@19:43 OPT_IN_USAGE_ERROR@23:24 OPT_IN_USAGE_ERROR@24:12 OPT_IN_USAGE_ERROR@28:37 OPT_IN_USAGE_ERROR@28:60
+@RequiresOptIn
+annotation class Marker
+
+open class Base {
+    fun run(): Int = 1
+}
+
+@Marker
+class Marked : Base()
+
+@OptIn(Marker::class)
+typealias MarkedAlias = Marked
+
+@OptIn(Marker::class)
+class Holder(val marked: Marked, val aliased: MarkedAlias)
+
+fun ofClass(holder: Holder): Int = holder.marked.run()
+//                                 ^^^^^^^^^^^^^^^^^^^ K15001 receiver-class-marker
+
+fun ofLocal(holder: Holder): Int {
+    val local = holder.marked
+    return local.run()
+    //     ^^^^^^^^^^^ K15001 receiver-class-marker
+}
+
+fun implicit(holder: Holder): Int = with(holder.aliased) { run() }
+//                                                         ^^^^^ K15001 receiver-class-marker
+
+## Diagnostics
+  (count: 3)
+K15001    KOptInUsageError                     'run' is experimental and requires opt-in. Add '@OptIn(Marker::class)' to the use site, or propagate '@Marker' to the caller.  19:36..19:55  "holder.marked.run()"
+K15001    KOptInUsageError                     'run' is experimental and requires opt-in. Add '@OptIn(Marker::class)' to the use site, or propagate '@Marker' to the caller.  24:12..24:23  "local.run()"
+K15001    KOptInUsageError                     'run' is experimental and requires opt-in. Add '@OptIn(Marker::class)' to the use site, or propagate '@Marker' to the caller.  28:60..28:65  "run()"

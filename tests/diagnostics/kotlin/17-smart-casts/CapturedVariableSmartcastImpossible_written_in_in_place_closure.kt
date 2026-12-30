@@ -1,6 +1,6 @@
 //! tests: K17005 written-in-in-place-closure
 //! expect: none
-//! verdict: kotlinc 2.4.20 accept h=913edd3eadd5d8b4
+//! verdict: kotlinc 2.5.0 accept h=913edd3eadd5d8b4 SENSELESS_COMPARISON@55:28
 // A write in a lambda that its callee runs in place, through an inlined
 // parameter or a `callsInPlace` contract, is a write of the code around it,
 // not of a closure that can run later.

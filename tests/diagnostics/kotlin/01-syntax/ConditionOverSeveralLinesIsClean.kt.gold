@@ -1,6 +1,6 @@
 ## Source
 //! expect: none
-//! verdict: kotlinc 2.4.20 accept h=f1ea862007197584
+//! verdict: kotlinc 2.5.0 accept h=f1ea862007197584
 // Inside the parentheses of a condition a line break ends nothing.
 fun loops(a: Int, b: Int) {
     while (a

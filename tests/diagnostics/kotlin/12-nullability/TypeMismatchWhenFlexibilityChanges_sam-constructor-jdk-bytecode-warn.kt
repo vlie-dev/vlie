@@ -2,7 +2,8 @@
 //! tests: K12017 sam-constructor-labeled-return-warn
 //! tests: K12017 sam-constructor-nullable-return-warn
 //! tests: K12017 sam-constructor-when-return-warn
-//! verdict: kotlinc 2.4.20 accept h=eaaae577508d2fcb TYPE_MISMATCH_WHEN_FLEXIBILITY_CHANGES@28:42 TYPE_MISMATCH_WHEN_FLEXIBILITY_CHANGES@29:47 TYPE_MISMATCH_WHEN_FLEXIBILITY_CHANGES@31:35 TYPE_MISMATCH_WHEN_FLEXIBILITY_CHANGES@35:9 TYPE_MISMATCH_WHEN_FLEXIBILITY_CHANGES@59:61
+//! verdict: kotlinc 2.4.21 accept h=2aea23baa69a16c2 TYPE_MISMATCH_WHEN_FLEXIBILITY_CHANGES@29:42 TYPE_MISMATCH_WHEN_FLEXIBILITY_CHANGES@30:47 TYPE_MISMATCH_WHEN_FLEXIBILITY_CHANGES@32:35 TYPE_MISMATCH_WHEN_FLEXIBILITY_CHANGES@36:9 TYPE_MISMATCH_WHEN_FLEXIBILITY_CHANGES@60:61
+//! language-version: 2.1
 //! options: -XXLanguage:-ProhibitReturningIncorrectNullabilityValuesFromSamConstructorLambdaOfJdkInterfaces
 //! tests: K12017 sam-constructor-near-miss
 //! tests: K12017 suppressed-by-kotlinc-name

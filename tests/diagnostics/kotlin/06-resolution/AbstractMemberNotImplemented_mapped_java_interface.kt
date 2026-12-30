@@ -1,5 +1,5 @@
 //! tests: K13005 mapped-java-interface
-//! verdict: kotlinc 2.4.20 reject h=5d5c14100eea3d29 INITIALIZER_TYPE_MISMATCH@9:26 UNRESOLVED_REFERENCE@11:21 INITIALIZER_TYPE_MISMATCH@16:23 ABSTRACT_MEMBER_NOT_IMPLEMENTED@25:1
+//! verdict: kotlinc 2.5.0 reject h=5d5c14100eea3d29 INITIALIZER_TYPE_MISMATCH@9:28 UNRESOLVED_REFERENCE@11:21 INITIALIZER_TYPE_MISMATCH@16:30 ABSTRACT_MEMBER_NOT_IMPLEMENTED@25:1
 // A nested mapped Java class has a mapped Kotlin class too: `Map.Entry` is
 // `MutableMap.MutableEntry`, whose properties a subclass reads bare.
 class Pair : java.util.AbstractMap.SimpleEntry<String, Int>("a", 1) {

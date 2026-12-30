@@ -1,6 +1,6 @@
 ## Source
 //! tests: K10006 member-receiver-function-types-the-lambda-parameter
-//! verdict: kotlinc 2.4.20 reject h=35807a00c14f8c3a CANNOT_INFER_VALUE_PARAMETER_TYPE@164:53
+//! verdict: kotlinc 2.5.0 reject h=35807a00c14f8c3a CANNOT_INFER_VALUE_PARAMETER_TYPE@164:53
 // ===== file: classfiles/binary/Builder.class =====
 cafebabe00000034003001000e62696e6172792f4275696c646572070001
 0100106a6176612f6c616e672f4f626a6563740700030100063c696e6974

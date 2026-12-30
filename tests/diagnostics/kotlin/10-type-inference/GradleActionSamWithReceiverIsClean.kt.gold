@@ -1,7 +1,7 @@
 ## Source
 //! expect: none
 //! options: -P=plugin:org.jetbrains.kotlin.samWithReceiver:annotation=org.gradle.api.HasImplicitReceiver
-//! verdict: kotlinc 2.4.20 accept h=a0230dca4af75e5b
+//! verdict: kotlinc 2.5.0 accept h=a0230dca4af75e5b
 // Regression for #2795: Gradle Action SAM lambdas use their argument as the
 // implicit receiver when the sam-with-receiver compiler plugin configures
 // `org.gradle.api.HasImplicitReceiver`.

@@ -1,7 +1,7 @@
 ## Source
 //! tests: K10004 contravariant-direction-resolves-from-upper-bounds
 //! expect: none
-//! verdict: kotlinc 2.4.20 accept h=a7b8fcb62c2bf5dd
+//! verdict: kotlinc 2.5.0 accept h=a7b8fcb62c2bf5dd
 // A type variable occurring only contravariantly in the call's return type
 // resolves from its upper bounds (taking their greatest lower bound regardless
 // of argument order and forming a canonical intersection for incomparable

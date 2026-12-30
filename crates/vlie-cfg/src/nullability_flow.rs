@@ -24,7 +24,7 @@ use crate::cfg::{BasicBlock, BasicBlockId, Cfg, CfgOp, Terminator};
 use crate::dataflow::{Analysis, Direction, solve};
 use crate::definite_assignment::{declared_in, graphs_with_lambdas};
 use crate::flow_body::FlowBody;
-use crate::single_write::{normal_exit_predecessors, single_write_analysis};
+use crate::single_write::single_write_analysis;
 
 /// Nullability state of a local variable at a program point.
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
@@ -370,7 +370,7 @@ impl<'db> NullabilityCtx<'_, 'db> {
                         seed: Some(state.to_vec()),
                     };
                     let solved = solve(&analysis, &nested.graph);
-                    let normal_preds = normal_exit_predecessors(&nested.graph, &solved.traversal);
+                    let normal_preds = nested.graph.normal_exits(&solved.traversal.reachable);
                     if !normal_preds.is_empty() {
                         let inside = declared_in(&nested.graph);
                         let mut merged = vec![FlowNullability::Bottom; state.len()];
@@ -405,7 +405,7 @@ impl<'db> NullabilityCtx<'_, 'db> {
                     }
                 }
             }
-            CfgOp::NestedLoopExit(index, source) => {
+            CfgOp::NestedExit(index, source) => {
                 let graph = &cfg.nested[*index as usize].graph;
                 let analysis = NullabilityAnalysis {
                     ctx: self,
@@ -414,7 +414,7 @@ impl<'db> NullabilityCtx<'_, 'db> {
                 let solved = solve(&analysis, graph);
                 let inside = declared_in(graph);
                 let mut merged: Option<Vec<FlowNullability>> = None;
-                for &(jump, block) in &graph.nonlocal_loop_exits {
+                for &(jump, block) in &graph.nonlocal_exits {
                     if jump == *source
                         && solved.traversal.is_reachable(block)
                         && let Some(exit) = solved.block_exit.get(block)

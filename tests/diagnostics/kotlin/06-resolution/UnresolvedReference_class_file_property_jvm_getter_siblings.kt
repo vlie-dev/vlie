@@ -1,5 +1,5 @@
 //! tests: K06004 class-file-property-jvm-getter-siblings
-//! verdict: kotlinc 2.4.20 reject h=b793892aa9e59bd7 UNRESOLVED_REFERENCE@13:15 UNRESOLVED_REFERENCE@26:7 UNRESOLVED_REFERENCE@28:7
+//! verdict: kotlinc 2.5.0 reject h=b793892aa9e59bd7 UNRESOLVED_REFERENCE@13:15 UNRESOLVED_REFERENCE@26:7 UNRESOLVED_REFERENCE@28:7
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 package r03

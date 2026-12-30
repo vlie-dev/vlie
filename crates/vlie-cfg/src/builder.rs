@@ -34,9 +34,10 @@ use la_arena::Arena;
 use rustc_hash::{FxHashMap, FxHashSet};
 use smallvec::SmallVec;
 
+use smol_str::SmolStr;
 use vlie_hir::{
-    BindingId, Body, BodyScopes, BodySourceMap, BodyWithSourceMap, Expr, ExprId, ForEachOp,
-    LabelId, Pat, PatId, Stmt,
+    BindingId, Body, BodyScopes, BodyWithSourceMap, Expr, ExprId, ForEachOp, LabelId, Pat, PatId,
+    ReturnScope, Stmt,
 };
 
 use crate::SwitchCoverage;
@@ -92,30 +93,31 @@ pub(crate) struct KotlinInputs<'db> {
 /// jump leaves, as kotlinc does. A Java graph has no dead edge: a jump has no
 /// continuation, and dead code starts from the vacuous state of JLS 16.
 pub(crate) fn kotlin_cfg<'db>(
-    bwsm: &BodyWithSourceMap<'db>,
+    source: &BodyWithSourceMap<'db>,
     assignment_rebinds: &dyn Fn(ExprId<'db>, BindingId<'db>) -> bool,
     called_in_place: &dyn Fn(ExprId<'db>) -> bool,
     nonlocal_loop_jumps: &dyn Fn(ExprId<'db>) -> Vec<vlie_hir::NonLocalLoopJump<'db>>,
     inputs: &KotlinInputs<'db>,
-    names_unknown_label: &dyn Fn(ExprId<'db>) -> bool,
 ) -> Cfg<'db> {
     let constants = Default::default();
     let uncovered_groups = Default::default();
+    let call_labels = source.body.call_argument_labels().collect();
     let mut builder = CfgBuilder::new(
-        &bwsm.body,
-        &bwsm.scopes,
+        &source.body,
+        &source.scopes,
         &constants,
         &inputs.exhaustive,
         &uncovered_groups,
-        tracked_locals(&bwsm.body),
+        tracked_locals(&source.body),
     );
     builder.kotlin = Some(KotlinFlow {
-        source_map: &bwsm.source_map,
         assignment_rebinds,
         called_in_place,
         nonlocal_loop_jumps,
         nothing_calls: &inputs.nothing_calls,
-        names_unknown_label,
+        source,
+        call_labels: &call_labels,
+        literals: Vec::new(),
         finallys: Vec::new(),
     });
     build_body(builder)
@@ -256,17 +258,18 @@ struct CfgBuilder<'a, 'db> {
     nested: Vec<NestedGraph<'db>>,
     /// See [`Cfg::lambda_body`].
     lambda_body: bool,
-    /// See [`Cfg::nonlocal_returns`].
-    nonlocal_returns: Vec<BasicBlockId<'db>>,
-    nonlocal_loop_exits: Vec<(ExprId<'db>, BasicBlockId<'db>)>,
+    /// See [`Cfg::nonlocal_exits`].
+    nonlocal_exits: Vec<(ExprId<'db>, BasicBlockId<'db>)>,
+    /// Each `return` of a Kotlin lambda, or of one in it, that leaves the
+    /// graph for one around it, with the lambda it returns from, or `None`
+    /// when it returns from the function around them all.
+    outer_returns: Vec<(ExprId<'db>, Option<ExprId<'db>>)>,
     /// The lambda whose body the graph lowers, if it is one's.
     enclosing_lambda: Option<ExprId<'db>>,
     kotlin: Option<KotlinFlow<'a, 'db>>,
 }
 
 struct KotlinFlow<'a, 'db> {
-    /// Declaration kinds distinguish local functions from local variables.
-    source_map: &'a BodySourceMap<'db>,
     /// Every `try` with a `finally`, for
     /// [`CfgBuilder::cut_uncompleted_finallys`].
     finallys: Vec<NormalFinally<'db>>,
@@ -280,9 +283,34 @@ struct KotlinFlow<'a, 'db> {
     nonlocal_loop_jumps: &'a dyn Fn(ExprId<'db>) -> Vec<vlie_hir::NonLocalLoopJump<'db>>,
     /// Calls whose inferred return type is non-null Nothing.
     nothing_calls: &'a FxHashSet<ExprId<'db>>,
-    /// Whether the `break` or `continue` names a label nothing around it
-    /// has. Its `label` is `None`, as an unlabeled jump's is.
-    names_unknown_label: &'a dyn Fn(ExprId<'db>) -> bool,
+    source: &'a BodyWithSourceMap<'db>,
+    /// The function each unlabeled lambda is an argument of
+    /// ([`Body::call_argument_labels`]). Its name shadows an equal `label@`
+    /// further out, so a `return` to a written label reads it too.
+    call_labels: &'a FxHashMap<ExprId<'db>, &'a SmolStr>,
+    /// The function literals around the code being lowered, outermost first.
+    /// The last one is the one whose graph this is.
+    literals: Vec<(ExprId<'db>, ReturnScope)>,
+}
+
+impl<'db> KotlinFlow<'_, 'db> {
+    /// Whether the `break` or `continue` `jump` names a label nothing around
+    /// it has. Its `label` is `None`, as an unlabeled jump's is.
+    fn names_unknown_label(&self, jump: ExprId<'db>) -> bool {
+        (self.source.source_map.unresolved_jump_label(&jump)).is_some()
+    }
+
+    /// Take over the function literals around the code, with `literal`, whose
+    /// body is lowered next, for the innermost.
+    fn enter_literal(&mut self, literal: ExprId<'db>) -> Vec<(ExprId<'db>, ReturnScope)> {
+        let call_label = self.call_labels.get(&literal).copied();
+        let mut literals = std::mem::take(&mut self.literals);
+        literals.push((
+            literal,
+            self.source.kotlin_return_scope(literal, call_label),
+        ));
+        literals
+    }
 }
 
 /// The copy of a `finally` that runs when its `try` completes normally.
@@ -336,8 +364,8 @@ impl<'a, 'db> CfgBuilder<'a, 'db> {
             params: &body.params,
             nested: Vec::new(),
             lambda_body: false,
-            nonlocal_returns: Vec::new(),
-            nonlocal_loop_exits: Vec::new(),
+            nonlocal_exits: Vec::new(),
+            outer_returns: Vec::new(),
             enclosing_lambda: None,
             kotlin: None,
         }
@@ -450,8 +478,7 @@ impl<'a, 'db> CfgBuilder<'a, 'db> {
             switch_no_result: self.switch_no_result.into_boxed_slice(),
             nested: self.nested.into_boxed_slice(),
             lambda_body: self.lambda_body,
-            nonlocal_returns: self.nonlocal_returns.into_boxed_slice(),
-            nonlocal_loop_exits: self.nonlocal_loop_exits.into_boxed_slice(),
+            nonlocal_exits: self.nonlocal_exits.into_boxed_slice(),
         };
         (cfg, self.declared_with_value)
     }
@@ -524,9 +551,9 @@ impl<'a, 'db> CfgBuilder<'a, 'db> {
                 .bindings_named(self.scopes.scope_of(expr), &p.segments[0])
                 .map(|(_, binding)| binding)
                 .find(|&binding| {
-                    self.kotlin
-                        .as_ref()
-                        .is_none_or(|flow| !flow.source_map.is_kotlin_local_function(binding))
+                    self.kotlin.as_ref().is_none_or(|flow| {
+                        !flow.source.source_map.is_kotlin_local_function(binding)
+                    })
                 })
                 .or_else(|| self.property_under_construction(&p.segments[0])),
             Expr::FieldAccess { receiver, name }

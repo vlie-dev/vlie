@@ -1,6 +1,6 @@
 //! tests: K17001 nullable-use
 //! expect: none
-//! verdict: kotlinc 2.4.20 accept h=a074fd32c40a466d
+//! verdict: kotlinc 2.5.0 accept h=a074fd32c40a466d
 // An unstable nullable property read under a null check reports nothing when
 // the surrounding context already accepts a nullable value.
 class Box(var name: String?)

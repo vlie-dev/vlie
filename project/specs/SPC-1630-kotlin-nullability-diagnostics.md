@@ -109,9 +109,9 @@ including near misses and recovery conditions.
 | `K12010` | `KComponentFunctionOnNullable`                            | Error                   | `kotlinc["COMPONENT_FUNCTION_ON_NULLABLE"]`                                       | `vlie-infer` (`walk/flow.rs`)                                                     | 7        |
 | `K12011` | `KUnsafeCallableReference`                                | Error                   | `kotlinc["UNSAFE_CALLABLE_REFERENCE"]`                                            | `vlie-infer` (`walk/flow.rs`)                                                     | 7        |
 | `K12012` | `KNullableTypeMultiple`                                   | Warning (`Unnecessary`) | `kotlinc["REDUNDANT_NULLABLE"]`                                                   | `vlie-parser` (`parser/kotlin/types/01_public_api.rs`)                            | 10       |
-| `K12013` | `KTypeMismatchBasedOnJavaAnnotations`                     | Warning                 | `kotlinc["TYPE_MISMATCH_BASED_ON_JAVA_ANNOTATIONS"]`                              | `vlie-infer` (`java_nullability/checks.rs`)                                       | 15       |
+| `K12013` | `KTypeMismatchBasedOnJavaAnnotations`                     | Warning                 | `kotlinc["TYPE_MISMATCH_BASED_ON_JAVA_ANNOTATIONS"]`                              | `vlie-infer` (`java_nullability/checks.rs`)                                       | 16       |
 | `K12014` | `KReceiverNullabilityMismatchBasedOnJavaAnnotations`      | Warning                 | `kotlinc["RECEIVER_NULLABILITY_MISMATCH_BASED_ON_JAVA_ANNOTATIONS"]`              | `vlie-infer` (`java_nullability/checks.rs`)                                       | 14       |
-| `K12015` | `KReceiverMutabilityMismatchBasedOnJavaAnnotations`       | Warning                 | `kotlinc["RECEIVER_MUTABILITY_MISMATCH_BASED_ON_JAVA_ANNOTATIONS"]`               | `vlie-infer` (`java_nullability/checks.rs`)                                       | 6        |
+| `K12015` | `KReceiverMutabilityMismatchBasedOnJavaAnnotations`       | Warning                 | `kotlinc["RECEIVER_MUTABILITY_MISMATCH_BASED_ON_JAVA_ANNOTATIONS"]`               | `vlie-infer` (`java_nullability/checks.rs`)                                       | 7        |
 | `K12016` | `KNullabilityMismatchBasedOnExplicitTypeArgumentsForJava` | Warning                 | `kotlinc["NULLABILITY_MISMATCH_BASED_ON_EXPLICIT_TYPE_ARGUMENTS_FOR_JAVA"]`       | `vlie-infer` (`java_nullability/checks.rs`)                                       | 7        |
 | `K12017` | `KTypeMismatchWhenFlexibilityChanges`                     | Warning                 | `kotlinc["TYPE_MISMATCH_WHEN_FLEXIBILITY_CHANGES"]`                               | `vlie-infer` (`java_nullability/sam.rs`)                                          | 5        |
 
@@ -328,14 +328,16 @@ the annotation carried in its class-file signature.
 - **Trigger:** After a Kotlin dispatch member call (`.` or `?.`) or
   indexed assignment (`set`) resolves to a concrete declaration on a
   mutable collection type, its receiver's warning-mode Java mutability
-  annotation enhancement (`@Unmodifiable` or `@UnmodifiableView`,
-  default `warn` mode, preserved across `!!`, `?.`, and nullability
-  smart casts) is a read-only Kotlin collection interface (`List`,
-  `Set`, `Map`, `Collection`, `Iterable`, `Iterator`, `ListIterator`)
-  that does not offer the selected signature (`REQ-8911`, `REQ-9721`).
-  Extension-receiver mutability mismatches (such as `+=` resolving to
-  `MutableCollection.plusAssign`) report `K12013` instead; unresolved
-  calls stay silent.
+  annotation enhancement (`@Unmodifiable` or `@UnmodifiableView`, `warn`
+  mode by default before Kotlin 2.5, preserved across `!!`, `?.`, and
+  nullability smart casts) is a read-only Kotlin collection interface
+  (`List`, `Set`, `Map`, `Collection`, `Iterable`, `Iterator`,
+  `ListIterator`) that does not offer the selected signature
+  (`REQ-8911`, `REQ-9721`). Extension-receiver mutability mismatches
+  (such as `+=` resolving to `MutableCollection.plusAssign`) report
+  `K12013` instead; unresolved calls stay silent. From Kotlin 2.5 on
+  both annotations default to `strict`, so the member is unresolved
+  (`K06004`) instead.
 - **Message:**
   `"Java type mismatch: inferred receiver type is '{0}', but a member from '{1}' is called on it."`
 - **Quick fix:** None. Repair requires deciding whether to copy into a
@@ -671,6 +673,7 @@ coverage (`REQ-9433`).
 | `K12013` | `jsr305-throw-warn`                                | fires      | `@TypeQualifierNickname @Nonnull(when = MAYBE)` throwable return used in a `throw` expression                                                                                          |
 | `K12013` | `mixed-origin-attribution-warn`                    | fires      | Mixed-origin type with top-level Java `@MyNullable` and nested explicit `<String?>` attributes the top-level mismatch to `K12013` rather than `K12016`                                 |
 | `K12013` | `mutability-extension-operator-warn`               | fires      | Compound assignment `+=` resolving to `MutableCollection.plusAssign` on an `@Unmodifiable` list in `warn` mode reports `K12013`                                                        |
+| `K12013` | `mutability-lv25-default-strict`                   | gate       | Gate: at Kotlin 2.5 an `@Unmodifiable` list is no candidate for a `MutableList` parameter (`K11003`) instead of `K12013`                                                               |
 | `K12013` | `mutability-type-mismatch-warn`                    | fires      | Passing an `@Unmodifiable List<String>` in `warn` mode to a `MutableList<String>` parameter reports `K12013`                                                                           |
 | `K12013` | `nowarn-configured-off`                            | configured | Configured: `-nowarn` silences `K12013`                                                                                                                                                |
 | `K12013` | `nullability-flag-package-warn`                    | gate       | Gate: `-Xnullability-annotations=@javax.annotation:warn` downgrades direct `@javax.annotation.Nonnull` to `warn` mode                                                                  |
@@ -690,6 +693,8 @@ coverage (`REQ-9433`).
 | `K12014` | `jsr305-receiver-near-miss`                        | near-miss  | Near miss: safe call `?.`, `!!`, smart-cast after `!= null`, and a selected nullable-receiver extension (`fun String?.nullableExt()`) stay clean                                       |
 | `K12014` | `jsr305-receiver-warn`                             | fires      | Calling `.length` on a `@TypeQualifierNickname @Nonnull(when = MAYBE)` method return and field under default `warn` mode                                                               |
 | `K12014` | `jsr305-strict-gate`                               | gate       | Gate: `-Xjsr305=strict` reports `K12004` instead of `K12014`                                                                                                                           |
+| `K12004` | `equality-with-platform-value`                     | fires      | From 2.5, equality with a platform-typed value proves no safe-call receiver non-null                                                                                                   |
+| `K12004` | `equality-with-nullable-bound`                     | fires      | From 2.5, equality with a type parameter that can hold null proves no safe-call receiver non-null                                                                                      |
 | `K12014` | `jsr305-unrelated-extension-warn`                  | fires      | Calling `.substring(1)` on `@MyNullable String` still warns even when an unrelated 0-arg `fun String?.substring()` extension is in scope                                               |
 | `K12014` | `mixed-origin-receiver-warn`                       | fires      | Dereferencing a `@MyNullable` generic return carrying nested explicit `<String?>` attributes the receiver warning to `K12014` rather than `K12016`                                     |
 | `K12014` | `nowarn-configured-off`                            | configured | Configured: `-nowarn` silences `K12014`                                                                                                                                                |
@@ -699,6 +704,7 @@ coverage (`REQ-9433`).
 | `K12014` | `unresolved-member-silent`                         | recovery   | Recovery: nonexistent member call on `@MyNullable` receiver reports only `K06004`, not `K12014`                                                                                        |
 | `K12015` | `mutability-bytecode-warn`                         | binary     | Binary: compiled `.class` stub with `@Unmodifiable` reports `K12015` in `warn` mode                                                                                                    |
 | `K12015` | `mutability-ignore-gate`                           | gate       | Gate: `-Xnullability-annotations=@org.jetbrains.annotations.Unmodifiable:ignore` allows `add` without `K12015`                                                                         |
+| `K12015` | `mutability-lv25-default-strict`                   | gate       | Gate: at Kotlin 2.5 the default `strict` mode makes `add` and `put` unresolved (`K06004`) instead of `K12015`                                                                          |
 | `K12015` | `mutability-member-warn`                           | fires      | Calling mutating members (`add`, `clear`, `put`) on `@Unmodifiable` / `@UnmodifiableView` collections in `warn` mode                                                                   |
 | `K12015` | `mutability-nonnull-assert-warn`                   | fires      | Non-null assertion `api.list()!!.add("x")` preserves the `@Unmodifiable` enhancement and reports `K12015`                                                                              |
 | `K12015` | `mutability-operator-warn`                         | fires      | Indexed assignment `[i] = v` (`MutableList.set`) on an `@Unmodifiable` list in `warn` mode                                                                                             |

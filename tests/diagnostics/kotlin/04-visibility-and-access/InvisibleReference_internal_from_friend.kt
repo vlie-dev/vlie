@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 accept h=08edf7ff8dd1d776
+//! verdict: kotlinc 2.5.0 accept h=08edf7ff8dd1d776
 //! tests: K04002 internal-from-friend
 //! expect: none
 // ===== file: Lib.kt =====

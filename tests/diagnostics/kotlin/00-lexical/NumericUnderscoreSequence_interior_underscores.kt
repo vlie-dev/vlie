@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 accept h=daa0f044cfddb1f9
+//! verdict: kotlinc 2.5.0 accept h=daa0f044cfddb1f9
 //! tests: K00014 interior-underscores
 //! tests: K00014 unsigned-suffix-boundary
 //! expect: none

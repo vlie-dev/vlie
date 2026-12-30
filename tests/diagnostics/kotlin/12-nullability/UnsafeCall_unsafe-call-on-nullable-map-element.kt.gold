@@ -1,6 +1,6 @@
 ## Source
 //! language-version: 2.2
-//! verdict: kotlinc 2.4.20 reject h=654b79ca9bd8064f UNSAFE_CALL@20:13
+//! verdict: kotlinc 2.5.0 reject h=835c8a2be7d4832b UNSAFE_CALL@20:13
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 

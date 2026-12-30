@@ -1,5 +1,5 @@
 ## Source
-//! verdict: kotlinc 2.4.20 accept h=12473bacf085d8aa
+//! verdict: kotlinc 2.5.0 accept h=12473bacf085d8aa
 // ===== file: classpath/proto/demo/DescriptorProtos.java =====
 package demo;
 

@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 reject h=7d137c4c1a80353e INITIALIZER_TYPE_MISMATCH@39:25 INITIALIZER_TYPE_MISMATCH@41:19 INITIALIZER_TYPE_MISMATCH@43:22 INITIALIZER_TYPE_MISMATCH@46:19
+//! verdict: kotlinc 2.5.0 reject h=7d137c4c1a80353e INITIALIZER_TYPE_MISMATCH@39:29 INITIALIZER_TYPE_MISMATCH@41:23 INITIALIZER_TYPE_MISMATCH@43:26 INITIALIZER_TYPE_MISMATCH@46:21
 //! tests: K10003 callable-references-have-their-functions-type
 // `::f` has the function type of the function it names, which the expected
 // type selects when the name is overloaded.

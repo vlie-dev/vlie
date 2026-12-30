@@ -1,5 +1,5 @@
 ## Source
-//! verdict: kotlinc 2.4.20 accept h=db60313602b09c60
+//! verdict: kotlinc 2.5.0 accept h=db60313602b09c60
 //! expect: none
 //! tests: K12004 stdlib-contract
 // SPDX-FileCopyrightText: 2026 Vlie Development Team

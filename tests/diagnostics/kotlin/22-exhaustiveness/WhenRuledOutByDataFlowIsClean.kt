@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 accept h=2ab5651494268e23
+//! verdict: kotlinc 2.5.0 accept h=2ab5651494268e23
 //! tests: K22006 ruled-out-by-data-flow
 //! expect: none
 enum class Mode {

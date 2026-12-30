@@ -1,6 +1,6 @@
 //! tests: K11003 bound-object-reference-predicate
 //! expect: none
-//! verdict: kotlinc 2.4.20 accept h=8eb31bbc8697aa03
+//! verdict: kotlinc 2.5.0 accept h=8eb31bbc8697aa03
 object Rules {
     internal fun accepts(value: String): Boolean = value.isNotBlank()
 }

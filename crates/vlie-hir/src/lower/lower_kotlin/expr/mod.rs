@@ -142,6 +142,25 @@ pub(super) fn record_supertype_name<'db>(
     }
 }
 
+/// The name that `callee`, a call's target such as `a.f` or `f`, selects, and
+/// where it is written. In `a.this(b)` it is `this`, which kotlinc calls as the
+/// function value of the implicit receiver.
+pub(super) fn selector_name(callee: &SyntaxNode) -> Option<(SmolStr, rowan::TextRange)> {
+    if let (Some(name), Some(range)) = (node_ident_text(callee), node_ident_range(callee)) {
+        return Some((name, range));
+    }
+    let this = callee
+        .children()
+        .nth(1)
+        .filter(|selector| selector.kind() == SyntaxKind::KT_THIS_EXPR)?;
+    let keyword = this
+        .children_with_tokens()
+        .filter_map(rowan::NodeOrToken::into_token)
+        .find(|token| !token.kind().is_trivia())?;
+    (this.last_token().as_ref() == Some(&keyword))
+        .then(|| (SmolStr::new(keyword.text()), keyword.text_range()))
+}
+
 /// Record where the name that the call or access `expr` selects is written.
 pub(super) fn record_member_name<'db>(
     ctx: &mut LoweringCtx<'db>,
@@ -154,7 +173,7 @@ pub(super) fn record_member_name<'db>(
             SyntaxKind::KT_NAME_EXPR
             | SyntaxKind::KT_DOT_EXPR
             | SyntaxKind::KT_SAFE_ACCESS_EXPR => {
-                if let Some(name) = node_ident_range(&callee) {
+                if let Some((_, name)) = selector_name(&callee) {
                     ctx.source_map.member_names.insert(expr, name);
                 }
                 return;

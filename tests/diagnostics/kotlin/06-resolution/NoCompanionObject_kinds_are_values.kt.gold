@@ -1,5 +1,5 @@
 ## Source
-//! verdict: kotlinc 2.4.20 accept h=b136cd47ded47aa9
+//! verdict: kotlinc 2.5.0 accept h=b136cd47ded47aa9
 //! tests: K06009 kinds-are-values
 //! expect: none
 object Single

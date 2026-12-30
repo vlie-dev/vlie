@@ -1,6 +1,6 @@
 ## Source
 //! tests: K04002 private-java-field-hides-inherited-java-field
-//! verdict: kotlinc 2.4.20 reject h=562689cdc6551af1 INVISIBLE_REFERENCE@24:15 INVISIBLE_REFERENCE@30:17
+//! verdict: kotlinc 2.5.0 reject h=562689cdc6551af1 INVISIBLE_REFERENCE@24:15 INVISIBLE_REFERENCE@30:17
 // ===== file: p/BaseF.java =====
 package p;
 

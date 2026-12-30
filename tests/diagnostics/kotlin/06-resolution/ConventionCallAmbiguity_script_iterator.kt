@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 reject h=a7c53f6abef70662 ITERATOR_AMBIGUITY@11:15
+//! verdict: kotlinc 2.5.0 reject h=a7c53f6abef70662 ITERATOR_AMBIGUITY@11:15
 // ===== file: loop.kts =====
 interface Left
 interface Right

@@ -1,7 +1,7 @@
 ## Source
 //! tests: K11003 companion-invoke-of-a-class-name
 //! expect: none
-//! verdict: kotlinc 2.4.20 accept h=09995b21312b8ebc
+//! verdict: kotlinc 2.5.0 accept h=09995b21312b8ebc
 class Plain(val n: Int) {
     companion object {
         operator fun invoke(x: Int) = "s"

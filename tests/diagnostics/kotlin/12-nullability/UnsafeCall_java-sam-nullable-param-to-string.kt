@@ -1,5 +1,5 @@
 //! tests: K12004 java-sam-nullable-param-to-string
-//! verdict: kotlinc 2.4.20 accept h=baf7391d390c4d11
+//! verdict: kotlinc 2.5.0 accept h=baf7391d390c4d11
 //! expect: none
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0

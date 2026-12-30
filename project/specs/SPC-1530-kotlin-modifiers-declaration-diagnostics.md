@@ -141,9 +141,10 @@ for members and `NON_MEMBER_FUNCTION_NO_BODY` for top-level functions.
     `public`, `protected`, `private`, `internal`; two of `abstract`,
     `open`, `final`, `sealed`, except `abstract` with `open` or
     `sealed`; `data` with `open`, `inner`, `abstract`, `sealed`,
-    `inline`, `value` or `expect`; `inline` + `value`; `const` with
-    `abstract`, `open` or `override`; `private` + `override`;
-    `crossinline` + `noinline`; `sealed` + `inner`; `expect` + `actual`.
+    `inline`, `value` or `expect`; `inline` + `value` below language
+    version 2.5; `const` with `abstract`, `open` or `override`;
+    `private` + `override`; `crossinline` + `noinline`; `sealed` +
+    `inner`; `expect` + `actual`.
   - `private` with `open` or `abstract` is `K02010` except on a class,
     interface or object.
   - A list inside an `ERROR` node modifies no declaration and gets none
@@ -510,7 +511,8 @@ Modifier comparison conditions:
 | `K02010` | `const-pair`                                | `fires`     | `const` with `open`, `abstract` or `override` (`IncompatibleModifiersAreFlagged.kt`)                                              |
 | `K02010` | `private-override`                          | `fires`     | `private override` (`IncompatibleModifiersAreFlagged.kt`)                                                                         |
 | `K02010` | `crossinline-noinline`                      | `fires`     | `crossinline noinline` (`IncompatibleModifiersAreFlagged.kt`)                                                                     |
-| `K02010` | `inline-value`                              | `fires`     | `inline value` (`IncompatibleModifiersAreFlagged.kt`)                                                                             |
+| `K02010` | `inline-value`                              | `fires`     | `inline value` below 2.5 (`InlineValueModifiersBeforeLanguageVersion25.kt`)                                                       |
+| `K02010` | `inline-value-from-2.5`                     | `near-miss` | `inline value` from 2.5 (`InlineValueModifiersFromLanguageVersion25IsClean.kt`)                                                   |
 | `K02010` | `private-outside-class`                     | `fires`     | `private` with `open` or `abstract` on a member (`IncompatibleModifiersAreFlagged.kt`)                                            |
 | `K02010` | `expect-actual`                             | `fires`     | `expect actual` (`ExpectActualModifiersAreIncompatible.kt`)                                                                       |
 | `K02010` | `class-only-exception`                      | `near-miss` | `private open` and `private abstract` classes and interfaces (`CompatibleModifiersAreClean.kt`)                                   |

@@ -1,5 +1,5 @@
 //! expect: none
-//! verdict: kotlinc 2.4.20 accept h=d6e2a8e4974a9d0b
+//! verdict: kotlinc 2.5.0 accept h=d6e2a8e4974a9d0b
 class Scope<T>(val value: T)
 
 context(scope: Scope<List<Int>>, builder: java.lang.StringBuilder)

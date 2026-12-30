@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 accept h=176680b53530d2fa
+//! verdict: kotlinc 2.5.0 accept h=176680b53530d2fa
 //! tests: K06004 java-classpath-getters-as-properties
 //! expect: none
 // A classpath instance getter with no parameters is a property, `getName()`

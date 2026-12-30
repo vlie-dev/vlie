@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 accept h=a107dc5ce5b86cd2
+//! verdict: kotlinc 2.5.0 accept h=a107dc5ce5b86cd2
 //! tests: K03001 reflective-function-imports
 //! expect: none
 import kotlin.reflect.KFunction1

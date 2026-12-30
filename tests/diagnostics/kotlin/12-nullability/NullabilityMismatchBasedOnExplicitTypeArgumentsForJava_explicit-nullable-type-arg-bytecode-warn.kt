@@ -1,5 +1,5 @@
 //! tests: K12016 explicit-nullable-type-arg-bytecode-warn
-//! verdict: kotlinc 2.4.20 accept h=716fb0055113c440 NULLABILITY_MISMATCH_BASED_ON_EXPLICIT_TYPE_ARGUMENTS_FOR_JAVA@17:49
+//! verdict: kotlinc 2.5.0 accept h=716fb0055113c440 NULLABILITY_MISMATCH_BASED_ON_EXPLICIT_TYPE_ARGUMENTS_FOR_JAVA@17:49
 //! options: -XXLanguage:-DontMakeExplicitNullableJavaTypeArgumentsFlexible
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0

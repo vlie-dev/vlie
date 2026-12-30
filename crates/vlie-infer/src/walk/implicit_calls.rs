@@ -263,7 +263,7 @@ fn local_values<'db>(
             };
             let result = if ctx.bwsm.source_map.has_implicit_return(initializer) {
                 *function_body
-            } else if super::func::is_kotlin_local_function(ctx, *initializer) {
+            } else if ctx.bwsm.is_function_expression(*initializer) {
                 // Its return type is declared, or `Unit`.
                 return None;
             } else {

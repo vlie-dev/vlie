@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 accept h=4b769d368949fe94
+//! verdict: kotlinc 2.5.0 accept h=4b769d368949fe94
 //! expect: none
 // Compiled with javac 25.0.5 (--release 17) and kotlinc 2.4.20 (-jvm-target 17) from:
 // package binary

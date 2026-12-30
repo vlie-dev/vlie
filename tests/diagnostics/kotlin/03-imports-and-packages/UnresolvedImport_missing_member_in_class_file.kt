@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 reject h=df422824e9c0bbe4 UNRESOLVED_IMPORT@22:15
+//! verdict: kotlinc 2.5.0 reject h=df422824e9c0bbe4 UNRESOLVED_IMPORT@22:15
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 

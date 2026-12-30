@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 accept h=7a5b642cd919ff07
+//! verdict: kotlinc 2.5.0 accept h=7a5b642cd919ff07
 //! tests: K06009 object-member-access
 //! expect: none
 object Settings {

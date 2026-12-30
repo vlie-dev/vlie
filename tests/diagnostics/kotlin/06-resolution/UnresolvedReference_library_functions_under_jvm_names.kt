@@ -1,6 +1,6 @@
 //! tests: K06004 library-functions-under-jvm-names
 //! expect: none
-//! verdict: kotlinc 2.4.20 accept h=63ac56753fe47a8c
+//! verdict: kotlinc 2.5.0 accept h=63ac56753fe47a8c
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
 

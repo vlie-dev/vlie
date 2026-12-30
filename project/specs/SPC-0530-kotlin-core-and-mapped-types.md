@@ -418,8 +418,9 @@ the compilation's Kotlin language version
   `-Xjspecify-annotations` and `-Xnullability-annotations`.
 - Android `@RecentlyNullable` and `@RecentlyNonNull` default to `warn`.
 - JetBrains `@Unmodifiable` and `@UnmodifiableView` default to `warn`
-  and map a Java collection to its read-only Kotlin interface when in
-  `warn` or `strict` mode (overridable to `ignore` or `strict` via
+  before Kotlin 2.5 and `strict` from Kotlin 2.5 onward, and map a Java
+  collection to its read-only Kotlin interface when in `warn` or
+  `strict` mode (overridable to `ignore` or `strict` via
   `-Xnullability-annotations`).
 
 `vlie_infer::java_nullability` applies the resolved mode to both Java

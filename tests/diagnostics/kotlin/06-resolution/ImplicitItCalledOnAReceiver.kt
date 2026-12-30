@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 accept h=c5f1aef78d70b341
+//! verdict: kotlinc 2.5.0 accept h=c5f1aef78d70b341
 //! expect: none
 class Sink {
     fun write(text: String) {}

@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 accept h=0885f9e7610ca466
+//! verdict: kotlinc 2.5.0 accept h=0885f9e7610ca466 RETURN_VALUE_NOT_USED@82:28
 // ===== file: JavaProjectApi.java =====
 public class JavaProjectApi {
     public interface Action<T> { void execute(T t); }

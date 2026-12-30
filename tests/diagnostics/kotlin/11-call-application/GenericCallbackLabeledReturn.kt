@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 accept h=00bc2ef097d46beb
+//! verdict: kotlinc 2.5.0 accept h=00bc2ef097d46beb
 //! tests: K11003 generic-callback-labeled-return
 //! expect: none
 sealed interface Outcome<out V, out E>

@@ -1,6 +1,6 @@
 //! tests: K06011 extension-property-dispatch-tower
 //! expect: none
-//! verdict: kotlinc 2.4.20 accept h=e6cffc2db4ea42e5
+//! verdict: kotlinc 2.5.0 accept h=e6cffc2db4ea42e5
 class Subject
 interface Box<T> {
     val Subject.action: () -> T

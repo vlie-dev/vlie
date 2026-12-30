@@ -1,5 +1,5 @@
 ## Source
-//! verdict: kotlinc 2.4.20 accept h=7b1f1853bbfbbcf0 EXPECT_ACTUAL_CLASSIFIERS_ARE_IN_BETA_WARNING@7:1 EXPECT_ACTUAL_CLASSIFIERS_ARE_IN_BETA_WARNING@17:1
+//! verdict: kotlinc 2.5.0 accept h=7b1f1853bbfbbcf0 EXPECT_ACTUAL_CLASSIFIERS_ARE_IN_BETA_WARNING@7:1 EXPECT_ACTUAL_CLASSIFIERS_ARE_IN_BETA_WARNING@17:1
 //! tests: K03001 actual-class-import
 //! expect: none
 // ===== file: Expect.kt =====

@@ -1,5 +1,5 @@
 ## Source
-//! verdict: kotlinc 2.4.20 accept h=96233d9f314686f3
+//! verdict: kotlinc 2.5.0 accept h=96233d9f314686f3
 //! tests: K06009 companion-value-has-companion-type
 //! expect: none
 import kotlin.time.Duration

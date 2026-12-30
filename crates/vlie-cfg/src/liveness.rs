@@ -85,7 +85,7 @@ impl Liveness {
             for op in &graph.blocks[id].ops {
                 match *op {
                     CfgOp::Declare(b) => local.extend(graph.local_idx(b)),
-                    CfgOp::Read(..) | CfgOp::Nested(_) | CfgOp::NestedLoopExit(..) => {
+                    CfgOp::Read(..) | CfgOp::Nested(_) | CfgOp::NestedExit(..) => {
                         self.step(op, None, &mut reads, graph);
                     }
                     _ => {}
@@ -127,7 +127,7 @@ impl Liveness {
                     state.remove(i);
                 }
             }
-            CfgOp::Nested(index) | CfgOp::NestedLoopExit(index, _) => {
+            CfgOp::Nested(index) | CfgOp::NestedExit(index, _) => {
                 if let Some(reads) = self.captured_reads.get(*index as usize) {
                     state.union_with(reads);
                 }
@@ -378,7 +378,7 @@ fn solve_graphs<'a, 'db>(cfg: &'a Cfg<'db>) -> Vec<GraphRun<'a, 'db>> {
         if live && !graph.nested.is_empty() {
             for id in &result.traversal.reachable {
                 for op in &graph.blocks[*id].ops {
-                    if let CfgOp::Nested(index) | CfgOp::NestedLoopExit(index, _) = op {
+                    if let CfgOp::Nested(index) | CfgOp::NestedExit(index, _) = op {
                         reachable[first_child + *index as usize] = true;
                     }
                 }

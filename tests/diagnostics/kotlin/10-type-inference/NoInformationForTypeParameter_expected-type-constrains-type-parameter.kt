@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 accept h=34be32b496912f54
+//! verdict: kotlinc 2.5.0 accept h=34be32b496912f54
 //! tests: K10003 expected-type-constrains-type-parameter
 //! expect: none
 fun <T> pick(): T = TODO()

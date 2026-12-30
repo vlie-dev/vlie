@@ -1,6 +1,6 @@
 ## Source
 //! expect: none
-//! verdict: kotlinc 2.4.20 accept h=6770a801544c957f
+//! verdict: kotlinc 2.5.0 accept h=6770a801544c957f RETURN_VALUE_NOT_USED@32:16 RETURN_VALUE_NOT_USED_COERCION@33:14 RETURN_VALUE_NOT_USED_COERCION@50:77
 // ===== file: JavaTxn.java =====
 public interface JavaTxn {
     <T> T get(int index);

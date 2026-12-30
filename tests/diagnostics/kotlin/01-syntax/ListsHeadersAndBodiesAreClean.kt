@@ -24,7 +24,7 @@
 //! tests: K01062 name-on-next-line
 //! tests: K01069 arguments-only
 //! expect: none
-//! verdict: kotlinc 2.4.20 accept h=d895f28801df7d61
+//! verdict: kotlinc 2.5.0 accept h=d895f28801df7d61
 // The closest correct code for each mistake in a list, a header or a body.
 ;
 val typeOnNextLine:

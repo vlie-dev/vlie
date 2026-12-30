@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 reject h=8bc96fe64ad97063 UNRESOLVED_REFERENCE@8:23 UNRESOLVED_REFERENCE@23:22 UNRESOLVED_REFERENCE@29:18 UNRESOLVED_REFERENCE@40:47 UNRESOLVED_REFERENCE@40:58
+//! verdict: kotlinc 2.5.0 reject h=8bc96fe64ad97063 UNRESOLVED_REFERENCE@8:23 UNRESOLVED_REFERENCE@23:22 UNRESOLVED_REFERENCE@29:18 UNRESOLVED_REFERENCE@40:47 UNRESOLVED_REFERENCE@40:58
 //! tests: K06004 unresolved-local-outside-its-declaring-scope
 // A local is in scope from its declaration to the end of the block that
 // declares it, so a read above the declaration, after the block closes, in

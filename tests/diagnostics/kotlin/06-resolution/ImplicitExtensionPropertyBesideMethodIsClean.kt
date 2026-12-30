@@ -1,5 +1,5 @@
 //! expect: none
-//! verdict: kotlinc 2.4.20 accept h=059e9010e3570c95
+//! verdict: kotlinc 2.5.0 accept h=059e9010e3570c95
 // ===== file: Bean.java =====
 public class Bean {
     public String getLabel() { return ""; }

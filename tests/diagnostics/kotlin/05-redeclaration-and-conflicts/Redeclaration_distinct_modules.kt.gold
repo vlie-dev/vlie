@@ -1,9 +1,8 @@
 ## Source
-//! verdict: kotlinc 2.4.20 accept h=2d41e8ea54203563
+//! verdict: kotlinc 2.5.0 accept h=8c551d76adbff25b
 //! expect: none
 //! tests: K05001 distinct-modules
 //! tests: K05002 distinct-modules
-// No single-invocation kotlinc verdict: modules :a and :b are separate compilations.
 // ===== file: First.kt =====
 // MODULE: :a
 package p

@@ -1,5 +1,5 @@
 ## Source
-//! verdict: kotlinc 2.4.20 reject h=296678f2c182c5af UPPER_BOUND_VIOLATED@8:24 WRONG_NUMBER_OF_TYPE_ARGUMENTS@9:20 TYPE_ARGUMENTS_NOT_ALLOWED@10:27 UPPER_BOUND_VIOLATED@12:21
+//! verdict: kotlinc 2.5.0 reject h=296678f2c182c5af UPPER_BOUND_VIOLATED@8:24 WRONG_NUMBER_OF_TYPE_ARGUMENTS@9:20 TYPE_ARGUMENTS_NOT_ALLOWED@10:27 UPPER_BOUND_VIOLATED@12:21
 //! varies: annotated classifiers and type arguments in signatures
 import kotlin.reflect.KClass
 

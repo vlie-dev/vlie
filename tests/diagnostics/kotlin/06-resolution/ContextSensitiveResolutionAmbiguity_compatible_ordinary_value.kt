@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 accept h=e2bc99d8ed508111
+//! verdict: kotlinc 2.5.0 accept h=e2bc99d8ed508111
 //! options: -Xcontext-sensitive-resolution
 //! tests: K06016 compatible-ordinary-value
 //! expect: none

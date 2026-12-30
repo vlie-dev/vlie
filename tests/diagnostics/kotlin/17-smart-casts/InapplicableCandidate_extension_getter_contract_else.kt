@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 reject h=27b468c5bc3c1c6e
+//! verdict: kotlinc 2.5.0 reject h=27b468c5bc3c1c6e ARGUMENT_TYPE_MISMATCH@25:14
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 package c06

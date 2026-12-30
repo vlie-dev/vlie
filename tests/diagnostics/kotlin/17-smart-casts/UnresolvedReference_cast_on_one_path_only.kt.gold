@@ -1,5 +1,5 @@
 ## Source
-//! verdict: kotlinc 2.4.20 reject h=369dbf4a9f49a6f6 UNRESOLVED_REFERENCE@75:12 UNRESOLVED_REFERENCE@81:12 UNRESOLVED_REFERENCE@86:40
+//! verdict: kotlinc 2.5.0 reject h=369dbf4a9f49a6f6 UNRESOLVED_REFERENCE@75:12 UNRESOLVED_REFERENCE@81:12 UNRESOLVED_REFERENCE@86:40
 // What casts or null checks `this` casts the receiver, as a type test does,
 // and the fact holds in the lambdas and classes written under it.
 open class Node {

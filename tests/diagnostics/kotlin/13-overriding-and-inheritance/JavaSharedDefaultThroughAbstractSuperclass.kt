@@ -1,5 +1,5 @@
 //! tests: K13006 java-shared-default-through-abstract-superclass
-//! verdict: kotlinc 2.4.20 accept h=277e6f9699366cc3
+//! verdict: kotlinc 2.5.0 accept h=277e6f9699366cc3
 //! expect: none
 // ===== file: Task.java =====
 public interface Task {

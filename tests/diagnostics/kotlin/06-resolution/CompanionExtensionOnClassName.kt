@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 reject h=012c3527f8196086 UNRESOLVED_REFERENCE_WRONG_RECEIVER@15:52
+//! verdict: kotlinc 2.5.0 reject h=012c3527f8196086 UNRESOLVED_REFERENCE_WRONG_RECEIVER@15:52
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 package c13

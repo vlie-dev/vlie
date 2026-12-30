@@ -1,5 +1,5 @@
 //! expect: none
-//! verdict: kotlinc 2.4.20 accept h=29a4cd79e720a6be
+//! verdict: kotlinc 2.5.0 accept h=29a4cd79e720a6be
 // A list of types has no length at which its `(` or `<` means something else:
 // 110 parameters are a function type, and a call takes that type as an argument.
 fun <T> pick(value: T?): T? = value

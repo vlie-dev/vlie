@@ -1,6 +1,6 @@
 ## Source
 //! tests: K10003 pending-arguments-take-the-chosen-candidate
-//! verdict: kotlinc 2.4.20 accept h=b8b0f0b75faea000
+//! verdict: kotlinc 2.5.0 accept h=b8b0f0b75faea000
 //! expect: none
 class App { fun get() = "" }
 

@@ -1,6 +1,6 @@
 //! tests: K04002 java-protected-member-from-same-package
 //! expect: none
-//! verdict: kotlinc 2.4.20 accept h=16f0d2f6aa10b769
+//! verdict: kotlinc 2.5.0 accept h=16f0d2f6aa10b769
 // ===== file: p/Bean.java =====
 package p;
 

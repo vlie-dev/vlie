@@ -1,6 +1,6 @@
 //! tests: K04002 extension-beside-hidden-member
 //! expect: none
-//! verdict: kotlinc 2.4.20 accept h=293e58934e3e39c2
+//! verdict: kotlinc 2.5.0 accept h=293e58934e3e39c2 RETURN_VALUE_NOT_USED@38:5
 // A read takes the extension property in scope before a member that it can't
 // reach. A subclass has no private member of its superclass, even in the body
 // of that class, and the type of such a member isn't read: `seed` depends on

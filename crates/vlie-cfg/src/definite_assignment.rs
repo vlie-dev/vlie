@@ -67,12 +67,12 @@ fn definitely_assigned_step<'db>(op: &CfgOp<'db>, state: &mut BitSet, cfg: &Cfg<
                 state.union_with(&assigned_at_normal_completion(&nested.graph, &seeded));
             }
         }
-        CfgOp::NestedLoopExit(index, source) => {
+        CfgOp::NestedExit(index, source) => {
             let graph = &cfg.nested[*index as usize].graph;
             let seeded = DefiniteAssignment::seeded(graph, state.clone());
             let results = solve(&seeded, graph);
             let mut assigned = None::<BitSet>;
-            for &(jump, block) in &graph.nonlocal_loop_exits {
+            for &(jump, block) in &graph.nonlocal_exits {
                 if jump == *source
                     && results.traversal.is_reachable(block)
                     && let Some(exit) = results.block_exit.get(block)
@@ -299,7 +299,8 @@ pub fn partly_assigned_at_normal_completion<'db>(
 }
 
 /// The locals `analysis` finds definitely assigned on every normal completion
-/// of the graph. A graph that never completes normally assigns every local.
+/// of the graph ([`Cfg::normal_exits`]). A graph that never completes
+/// normally assigns every local.
 fn assigned_at_normal_completion<'db>(cfg: &Cfg<'db>, analysis: &DefiniteAssignment) -> BitSet {
     let mut assigned = BitSet::new_full(cfg.num_locals());
     for_each_normal_completion(cfg, analysis, |state| {
@@ -309,7 +310,7 @@ fn assigned_at_normal_completion<'db>(cfg: &Cfg<'db>, analysis: &DefiniteAssignm
 }
 
 /// Gives `visit` the state `analysis` finds at each normal completion of the
-/// graph: falling off its end or a `return`.
+/// graph ([`Cfg::normal_exits`]).
 fn for_each_normal_completion<'db>(
     cfg: &Cfg<'db>,
     analysis: &impl Analysis<'db, State = BitSet>,
@@ -317,24 +318,8 @@ fn for_each_normal_completion<'db>(
 ) {
     let results = solve(analysis, cfg);
     // Dead code completes no body, normally or otherwise.
-    for &pred in cfg
-        .predecessors(cfg.exit)
-        .iter()
-        .filter(|&&p| results.traversal.is_reachable(p))
-    {
-        let block = &cfg.blocks[pred];
-        let normal = match block.terminator {
-            crate::Terminator::Goto(t) => t == cfg.exit,
-            crate::Terminator::Return { .. } => true,
-            _ => false,
-        };
-        if normal
-            && !cfg
-                .nonlocal_loop_exits
-                .iter()
-                .any(|(_, block)| *block == pred)
-            && let Some(state) = results.block_exit.get(pred)
-        {
+    for exit in cfg.normal_exits(&results.traversal.reachable) {
+        if let Some(state) = results.block_exit.get(exit) {
             visit(state);
         }
     }

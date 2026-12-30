@@ -1,5 +1,5 @@
 ## Source
-//! verdict: kotlinc 2.4.20 accept h=6e9e13a9bcb68865
+//! verdict: kotlinc 2.5.0 accept h=6e9e13a9bcb68865
 //! tests: K09007 declared-variance-of-mapped-collection-argument
 //! expect: none
 open class Animal

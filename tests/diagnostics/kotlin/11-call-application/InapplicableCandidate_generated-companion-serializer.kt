@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 reject h=28fcb10f9166f0b2 UNRESOLVED_REFERENCE@22:55 UNRESOLVED_REFERENCE@25:41
+//! verdict: kotlinc 2.5.0 reject h=28fcb10f9166f0b2 UNRESOLVED_REFERENCE@22:55 UNRESOLVED_REFERENCE@25:41
 //! tests: K11003 generated-companion-serializer
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0

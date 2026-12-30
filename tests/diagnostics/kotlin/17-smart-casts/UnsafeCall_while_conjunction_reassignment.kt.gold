@@ -1,5 +1,5 @@
 ## Source
-//! verdict: kotlinc 2.4.20 accept h=5fa9573689ab708b
+//! verdict: kotlinc 2.5.0 accept h=5fa9573689ab708b
 //! expect: none
 //! tests: K12004 while-conjunction-reassignment
 class Node(val parent: Node?)

@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 accept h=87bcd590ff92cd06
+//! verdict: kotlinc 2.5.0 accept h=87bcd590ff92cd06
 //! tests: K12001 nullable-target
 //! expect: none
 fun find(): String? = null

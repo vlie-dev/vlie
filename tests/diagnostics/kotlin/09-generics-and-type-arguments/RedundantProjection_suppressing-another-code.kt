@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 accept h=b65df8e8c3fb0bd0 REDUNDANT_PROJECTION@6:19
+//! verdict: kotlinc 2.5.0 accept h=b65df8e8c3fb0bd0 REDUNDANT_PROJECTION@6:19
 //! tests: K09018 suppressing-another-code
 class Consumer<in T>
 

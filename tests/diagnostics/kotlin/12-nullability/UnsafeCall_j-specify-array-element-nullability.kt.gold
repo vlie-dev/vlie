@@ -1,5 +1,5 @@
 ## Source
-//! verdict: kotlinc 2.4.20 reject h=5e2116ada81db7ca UNSAFE_CALL@44:19
+//! verdict: kotlinc 2.5.0 reject h=5e2116ada81db7ca UNSAFE_CALL@44:19
 //! tests: K12004 j-specify-array-element-nullability
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0

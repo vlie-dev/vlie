@@ -1,6 +1,6 @@
 ## Source
 //! tests: K06015 component-n
-//! verdict: kotlinc 2.4.20 reject h=ad86d0d7ea192647 COMPONENT_FUNCTION_AMBIGUITY@13:18
+//! verdict: kotlinc 2.5.0 reject h=ad86d0d7ea192647 COMPONENT_FUNCTION_AMBIGUITY@13:18 COMPONENT_FUNCTION_AMBIGUITY@13:18
 interface Left
 interface Right
 interface Both : Left, Right

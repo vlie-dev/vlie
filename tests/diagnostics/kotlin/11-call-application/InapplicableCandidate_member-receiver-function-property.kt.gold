@@ -1,6 +1,6 @@
 ## Source
 //! tests: K11003 member-receiver-function-property
-//! verdict: kotlinc 2.4.20 accept h=7f2f681ffc4701b6
+//! verdict: kotlinc 2.4.21 accept h=09c7035e37a2a489
 //! language-version: 2.0
 //! expect: none
 class Item(val text: String)

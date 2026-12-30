@@ -1,7 +1,7 @@
 ## Source
 //! tests: K08001 alias-subtyping
 //! expect: none
-//! verdict: kotlinc 2.4.20 accept h=66259469b44c6016
+//! verdict: kotlinc 2.5.0 accept h=66259469b44c6016
 typealias NullableName = String?
 typealias Name = String
 typealias Names = Array<Name>

@@ -1,6 +1,6 @@
 //! tests: K10005 numeric-comparable-bounds-are
 //! expect: none
-//! verdict: kotlinc 2.4.20 accept h=49992349f56d20c5
+//! verdict: kotlinc 2.5.0 accept h=49992349f56d20c5
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 

@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 accept h=da6cad655e93a140
+//! verdict: kotlinc 2.5.0 accept h=da6cad655e93a140
 //! expect: none
 //! options: -Xjsr305=ignore
 //! tests: K12013 jsr305-ignore-gate

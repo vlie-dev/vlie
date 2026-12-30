@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 reject h=f7d43b63cf590dcb CANNOT_INFER_PARAMETER_TYPE@16:5
+//! verdict: kotlinc 2.5.0 reject h=f7d43b63cf590dcb CANNOT_INFER_PARAMETER_TYPE@16:5
 //! tests: K10006 ordinary-lambda-receiver-binding
 //! expect: none
 // Regression for the lambda-receiver-binding change (BuilderInferenceError

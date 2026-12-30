@@ -323,23 +323,14 @@ fn effective_declarations<'db>(
     // (`class C(i: I) : I by i`).
     let mut delegated = Vec::new();
     for &owner in &set.order {
-        for interface in delegated_interfaces(db, view, owner) {
-            for d in &found {
-                if !d.is_private
-                    && !d.owner.is(db, WellKnownType::JavaLangObject)
-                    && set.reaches(interface, d.owner)
-                    && !found
-                        .iter()
-                        .any(|own| own.owner == owner && own.signature.matches(&d.signature))
-                {
-                    delegated.push(Declaration {
-                        owner,
-                        member: d.member,
-                        signature: d.signature.clone(),
-                        is_abstract: false,
-                        is_private: false,
-                    });
-                }
+        for d in &found {
+            if crate::override_table::delegates_member(db, view, owner, d.member) {
+                delegated.push(Declaration {
+                    owner,
+                    signature: d.signature.clone(),
+                    is_abstract: false,
+                    ..*d
+                });
             }
         }
     }

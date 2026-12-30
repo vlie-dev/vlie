@@ -1,5 +1,5 @@
 //! expect: none
-//! verdict: kotlinc 2.4.20 accept h=d8037a73702876f2
+//! verdict: kotlinc 2.5.0 accept h=d8037a73702876f2
 //! tests: K10003 anonymous-object-inference-basic
 // Supported K2 builder inference uses the ordinary constraint solver.
 open class Base

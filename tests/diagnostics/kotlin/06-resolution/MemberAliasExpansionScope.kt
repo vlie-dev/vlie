@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 reject h=179db73971a9faa4 RECURSIVE_TYPEALIAS_EXPANSION@6:23 RECURSIVE_TYPEALIAS_EXPANSION@7:24
+//! verdict: kotlinc 2.5.0 reject h=179db73971a9faa4 RECURSIVE_TYPEALIAS_EXPANSION@6:23 RECURSIVE_TYPEALIAS_EXPANSION@7:24
 typealias First = Int
 typealias Second = Int
 

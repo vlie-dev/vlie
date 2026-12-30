@@ -1,6 +1,6 @@
 //! expect: none
 //! tests: K05003 distinct-overloads
-//! verdict: kotlinc 2.4.20 accept h=5b04ead1cee2f2ea
+//! verdict: kotlinc 2.5.0 accept h=5b04ead1cee2f2ea
 class Ws
 
 typealias T = (Ws) -> Unit

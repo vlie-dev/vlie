@@ -1,5 +1,5 @@
 //! tests: K10003 branch-open-type-argument
-//! verdict: kotlinc 2.4.20 reject h=c8a6d0f2f0f2b693 UNRESOLVED_REFERENCE@8:26 UNRESOLVED_REFERENCE@10:25 UNRESOLVED_REFERENCE@20:25 UNRESOLVED_REFERENCE@22:18 UNRESOLVED_REFERENCE@24:18 UNRESOLVED_REFERENCE@31:26
+//! verdict: kotlinc 2.5.0 reject h=c8a6d0f2f0f2b693 UNRESOLVED_REFERENCE@8:26 UNRESOLVED_REFERENCE@10:25 UNRESOLVED_REFERENCE@20:25 UNRESOLVED_REFERENCE@22:18 UNRESOLVED_REFERENCE@24:18 UNRESOLVED_REFERENCE@31:26
 // A branch that leaves a type argument open takes it from the other branches,
 // whatever builds it: a constructor or a function, in an `if`, a `when` or
 // after `?:`, and whichever branch comes first.

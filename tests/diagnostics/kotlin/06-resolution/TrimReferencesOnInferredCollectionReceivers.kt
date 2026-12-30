@@ -1,5 +1,5 @@
 //! expect: none
-//! verdict: kotlinc 2.4.20 accept h=9ed270e799cd8b92
+//! verdict: kotlinc 2.5.0 accept h=996cafed1278299d
 //! language-version: 2.2
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0

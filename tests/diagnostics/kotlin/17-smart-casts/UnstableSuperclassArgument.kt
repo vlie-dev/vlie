@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 reject h=f807fc13d0a4a211 SMARTCAST_IMPOSSIBLE@24:42 SMARTCAST_IMPOSSIBLE@25:33
+//! verdict: kotlinc 2.5.0 reject h=f807fc13d0a4a211 SMARTCAST_IMPOSSIBLE@24:42 SMARTCAST_IMPOSSIBLE@25:33
 // The superclass call selects one constructor of the class it writes, and
 // settles its arguments against that one.
 class Holder(var name: String?)

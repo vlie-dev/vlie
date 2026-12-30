@@ -1,6 +1,6 @@
 //! tests: K10003 safe-call-receiver-is-non-null
 //! expect: none
-//! verdict: kotlinc 2.4.20 accept h=f53883c14ada8daf
+//! verdict: kotlinc 2.5.0 accept h=f53883c14ada8daf RETURN_VALUE_NOT_USED@10:24
 // A safe call runs on a value, so its receiver's type holds no null.
 fun f(s: String) = s
 fun <T, R> T.apply1(block: (T) -> R): R = block(this)

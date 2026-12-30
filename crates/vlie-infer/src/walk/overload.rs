@@ -2366,8 +2366,8 @@ pub(super) fn lambda_arity_fits<'db>(
 /// A candidate's own type parameters as they stand in its parameter types —
 /// their owner and declared bounds, the declaring class's type variables in
 /// a bound taking the site's arguments as the parameters' do — or `None`
-/// when no parameter names one, as after explicit type arguments took their
-/// place.
+/// when neither a parameter nor an extension's receiver names one, as after
+/// explicit type arguments took their place.
 pub(super) fn candidate_generics<'db>(
     ctx: &InferenceContext<'db>,
     sig: &Candidate<'db>,
@@ -2375,6 +2375,7 @@ pub(super) fn candidate_generics<'db>(
     let own = sig.type_params.as_ref()?;
     sig.params
         .iter()
+        .chain(&sig.extended)
         .any(|p| p.mentions_type_param_of(ctx.db, own.owner))
         .then(|| (own.owner, own.bounds.clone()))
 }
@@ -2574,7 +2575,7 @@ pub(super) fn is_applicable<'db>(
                     declared_bounds,
                     pairs: open,
                     return_target: None,
-                    lower: Vec::new(),
+                    recorded: Vec::new(),
                     exact: Vec::new(),
                     mode: crate::infer::CompletionMode::Applicability,
                     exceptions: Default::default(),
@@ -2925,7 +2926,7 @@ fn nested_problem_fits<'db>(
             declared_bounds: Vec::new(),
             pairs: vec![(formal, Type::new_error(ctx.db))],
             return_target: None,
-            lower: Vec::new(),
+            recorded: Vec::new(),
             exact: Vec::new(),
             mode: crate::infer::CompletionMode::Applicability,
             exceptions: Default::default(),
@@ -3071,7 +3072,7 @@ fn more_specific<'db>(
                     declared_bounds,
                     pairs: open,
                     return_target: None,
-                    lower: Vec::new(),
+                    recorded: Vec::new(),
                     exact: Vec::new(),
                     mode: crate::infer::CompletionMode::Full,
                     exceptions: Default::default(),

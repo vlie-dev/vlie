@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 accept h=b889ff7c2a44d8dc
+//! verdict: kotlinc 2.5.0 accept h=b889ff7c2a44d8dc
 //! tests: K06004 explicit-import-beats-own-package-top-level
 //! expect: none
 // ===== file: a/A.kt =====

@@ -1,6 +1,6 @@
 //! expect: none
 //! tests: K05001 shadowed-typealias-in-class
-//! verdict: kotlinc 2.4.20 accept h=f689aea4cb02e7b8
+//! verdict: kotlinc 2.5.0 accept h=f689aea4cb02e7b8
 typealias Tag = Int
 
 class Outer {

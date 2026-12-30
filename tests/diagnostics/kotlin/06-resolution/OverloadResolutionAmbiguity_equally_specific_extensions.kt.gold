@@ -1,5 +1,5 @@
 ## Source
-//! verdict: kotlinc 2.4.20 reject h=b0829c8993e4a6e2 OVERLOAD_RESOLUTION_AMBIGUITY@44:31
+//! verdict: kotlinc 2.5.0 reject h=b0829c8993e4a6e2 OVERLOAD_RESOLUTION_AMBIGUITY@44:31
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 // ===== file: lib/Convert.kt =====

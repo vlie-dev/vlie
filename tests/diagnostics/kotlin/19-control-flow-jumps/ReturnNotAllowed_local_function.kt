@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 reject h=fb63073ba5d3f5c4 RETURN_NOT_ALLOWED@11:13 RETURN_NOT_ALLOWED@12:15 RETURN_NOT_ALLOWED@13:19 RETURN_NOT_ALLOWED@18:9 RETURN_NOT_ALLOWED@25:13
+//! verdict: kotlinc 2.5.0 reject h=fb63073ba5d3f5c4 RETURN_NOT_ALLOWED@11:13 RETURN_NOT_ALLOWED@12:15 RETURN_NOT_ALLOWED@13:19 RETURN_NOT_ALLOWED@18:9 RETURN_NOT_ALLOWED@25:13
 inline fun now(block: () -> Unit) = block()
 inline fun crossed(crossinline block: () -> Unit) = block()
 fun later(block: () -> Unit) {}

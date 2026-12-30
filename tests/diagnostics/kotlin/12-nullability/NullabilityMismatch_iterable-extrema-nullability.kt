@@ -1,5 +1,5 @@
 //! tests: K12001 iterable-extrema-nullability
-//! verdict: kotlinc 2.4.20 reject h=f43e054a4da61063 INITIALIZER_TYPE_MISMATCH@11:19 INITIALIZER_TYPE_MISMATCH@12:20
+//! verdict: kotlinc 2.5.0 reject h=f43e054a4da61063 INITIALIZER_TYPE_MISMATCH@11:28 INITIALIZER_TYPE_MISMATCH@12:29
 fun range(values: List<Long>): LongRange = values.min()..values.max()
 
 fun nonNullExtrema(values: Iterable<Long>) {

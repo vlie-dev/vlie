@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 reject h=29c16de72e4cdb9f UNRESOLVED_IMPORT@11:8
+//! verdict: kotlinc 2.5.0 reject h=29c16de72e4cdb9f UNRESOLVED_IMPORT@11:8
 // ===== file: platformMain/PlatformOnly.kt =====
 // MODULE: platformMain ->
 package sample.annotations

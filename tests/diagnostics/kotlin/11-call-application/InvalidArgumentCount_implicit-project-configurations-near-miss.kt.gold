@@ -1,7 +1,7 @@
 ## Source
 //! tests: K11002 implicit-project-configurations-near-miss
 //! at: K46001@58:13 K46001@58:13 K46001@59:5
-//! verdict: kotlinc 2.4.20 reject h=a07458f4472bce9e TOO_MANY_ARGUMENTS@58:59 NONE_APPLICABLE@59:20
+//! verdict: kotlinc 2.4.21 reject h=806c6990a66ad128 TOO_MANY_ARGUMENTS@58:59 NONE_APPLICABLE@59:20
 //! language-version: 2.0
 // ===== file: Action.java =====
 public interface Action<T> {

@@ -1,5 +1,5 @@
 ## Source
-//! verdict: kotlinc 2.4.20 reject h=46173c9f3b58871a INVISIBLE_REFERENCE@26:14 INVISIBLE_REFERENCE@27:14 INVISIBLE_REFERENCE@33:5 INVISIBLE_REFERENCE@34:5
+//! verdict: kotlinc 2.5.0 reject h=46173c9f3b58871a INVISIBLE_REFERENCE@26:14 INVISIBLE_REFERENCE@27:14 INVISIBLE_REFERENCE@33:5 INVISIBLE_REFERENCE@34:5
 //! tests: K03001 inaccessible-statics-from-java-source
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0

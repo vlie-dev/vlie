@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 reject h=b2727080dac0dede CLASSIFIER_REDECLARATION@4:7 CLASSIFIER_REDECLARATION@7:7
+//! verdict: kotlinc 2.5.0 reject h=b2727080dac0dede CLASSIFIER_REDECLARATION@4:7 CLASSIFIER_REDECLARATION@7:7
 // ===== file: a.kt =====
 package a
 class C

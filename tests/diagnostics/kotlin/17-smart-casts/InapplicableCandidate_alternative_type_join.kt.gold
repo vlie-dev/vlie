@@ -1,5 +1,5 @@
 ## Source
-//! verdict: kotlinc 2.4.20 accept h=973ec61c18064327
+//! verdict: kotlinc 2.5.0 accept h=973ec61c18064327 UNCHECKED_CAST@90:19
 //! expect: none
 //! tests: K11003 alternative-type-join
 open class W { val next: W? = null }

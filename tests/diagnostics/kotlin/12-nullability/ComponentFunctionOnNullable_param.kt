@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 reject h=e686f78f16155136 COMPONENT_FUNCTION_ON_NULLABLE@4:18 COMPONENT_FUNCTION_ON_NULLABLE@4:18
+//! verdict: kotlinc 2.5.0 reject h=e686f78f16155136 COMPONENT_FUNCTION_ON_NULLABLE@4:18 COMPONENT_FUNCTION_ON_NULLABLE@4:18
 //! tests: K12010 param
 fun f(p: Pair?) {
     val (a, b) = p

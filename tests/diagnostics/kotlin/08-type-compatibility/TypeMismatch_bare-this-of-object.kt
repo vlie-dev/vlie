@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 reject h=6c40ecba83515cb3 INITIALIZER_TYPE_MISMATCH@8:27 INITIALIZER_TYPE_MISMATCH@10:27
+//! verdict: kotlinc 2.5.0 reject h=6c40ecba83515cb3 INITIALIZER_TYPE_MISMATCH@8:38 INITIALIZER_TYPE_MISMATCH@10:34
 // Inside an object expression, bare `this` is the object and `this@ext` the
 // enclosing extension's receiver.
 fun String.ext() {

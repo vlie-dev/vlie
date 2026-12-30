@@ -1,5 +1,5 @@
 ## Source
-//! verdict: kotlinc 2.4.20 reject h=c2c09078d1cea2cf ARGUMENT_TYPE_MISMATCH@15:14 ARGUMENT_TYPE_MISMATCH@17:17
+//! verdict: kotlinc 2.5.0 reject h=c2c09078d1cea2cf ARGUMENT_TYPE_MISMATCH@15:14 ARGUMENT_TYPE_MISMATCH@17:17
 //! tests: K09007 declared-variance-argument-against-variance
 open class Animal
 class Cat : Animal()

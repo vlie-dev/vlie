@@ -1,7 +1,7 @@
 ## Source
 //! tests: K10006 classpath-suspend-lambda-receivers-are
 //! expect: none
-//! verdict: kotlinc 2.4.20 accept h=bf1ac3a366a198ef
+//! verdict: kotlinc 2.5.0 accept h=bf1ac3a366a198ef
 // Lambdas passed to classpath functions and constructors whose parameters are
 // `suspend` function types and `suspend` extension function types.
 fun plainSuspend(): suspend () -> Int = suspend { 42 }

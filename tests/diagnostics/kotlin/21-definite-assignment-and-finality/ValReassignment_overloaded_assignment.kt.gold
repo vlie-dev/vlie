@@ -2,7 +2,7 @@
 //! tests: K21002 overloaded-assignment
 //! expect: none
 //! options: -P plugin:org.jetbrains.kotlin.assignment:annotation=org.gradle.api.SupportsKotlinAssignmentOverloading
-//! verdict: kotlinc 2.4.20 accept h=563da50f1e587901
+//! verdict: kotlinc 2.5.0 accept h=563da50f1e587901
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 // `=` on a `val` of an annotated class calls `assign`.

@@ -1,7 +1,7 @@
 ## Source
 //! tests: K06001 nested-imports
 //! expect: none
-//! verdict: kotlinc 2.4.20 accept h=eb7fd1fb0872e0d9
+//! verdict: kotlinc 2.5.0 accept h=eb7fd1fb0872e0d9
 // ===== file: a.kt =====
 // An import may name a typealias, a nested class, a member of an object or
 // companion object, or an enum entry.

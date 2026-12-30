@@ -627,9 +627,9 @@ Entry point `kotlin::declarations::parse_source_file(p)` under
   after the first declaration is reported and still imports its name. A
   member of an interface may have no body. In any class, an `abstract`
   one included, only an `abstract`, `external` or `expect` member may
-  leave it out. A modifier keyword names an enum entry only before a
-  `,`, a `;` or the closing `}`; before arguments or a body it is a
-  modifier.
+  leave it out. A modifier keyword names an enum entry before a `,`, a
+  `;`, the closing `}`, arguments or a body, and is a modifier before
+  anything else.
 - **Types**: user types, nullable types (extra `?` nests
   `KT_NULLABLE_TYPE` and emits `K12012`), function types with an
   optional receiver and context list (`A.(B) -> C`,

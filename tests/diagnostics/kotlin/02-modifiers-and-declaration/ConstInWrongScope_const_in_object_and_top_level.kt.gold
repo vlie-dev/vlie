@@ -1,5 +1,5 @@
 ## Source
-//! verdict: kotlinc 2.4.20 accept h=2bd765922b87bca6
+//! verdict: kotlinc 2.5.0 accept h=2bd765922b87bca6
 //! tests: K02014 const-in-object-and-top-level
 //! expect: none
 const val TOP: Int = 1

@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 accept h=ab9af3bdacac0d97
+//! verdict: kotlinc 2.5.0 accept h=ab9af3bdacac0d97
 //! tests: K00016 signed-maxima
 //! tests: K00016 signed-max
 //! tests: K00016 signed-promotion

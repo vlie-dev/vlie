@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 accept h=80d958ef62cee6f9
+//! verdict: kotlinc 2.5.0 accept h=80d958ef62cee6f9
 //! tests: K17001 receiver-takes-declared-type
 //! tests: K17005 receiver-takes-declared-type
 //! expect: none

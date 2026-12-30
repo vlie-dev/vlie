@@ -1,7 +1,7 @@
 ## Source
 //! tests: K17001 named-nullable-argument
 //! expect: none
-//! verdict: kotlinc 2.4.20 accept h=77cb7ce36a208481
+//! verdict: kotlinc 2.5.0 accept h=77cb7ce36a208481
 class NamedBox(var value: String?)
 class NamedToken(val offset: Int, val value: String?)
 fun acceptNamed(offset: Int, value: String?) {}

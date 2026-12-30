@@ -1,6 +1,6 @@
 ## Source
 //! expect: none
-//! verdict: kotlinc 2.4.20 accept h=065a7530d4636a38
+//! verdict: kotlinc 2.5.0 accept h=065a7530d4636a38
 fun parse(text: String): List<String> {
     return text.trim().let { value ->
         value.split(",".toRegex()).map(String::trim).filter(String::isNotBlank)

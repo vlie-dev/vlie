@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 reject h=8fb470ea07d53b2a UNSAFE_INFIX_CALL@5:20
+//! verdict: kotlinc 2.5.0 reject h=8fb470ea07d53b2a UNSAFE_INFIX_CALL@5:20
 //! tests: K12008 on-nullable-param
 infix fun Int.to2(n: Int): Int = n
 

@@ -1,5 +1,5 @@
 //! tests: K11002 inherited-invoke-of-implicit-factory-result
-//! verdict: kotlinc 2.4.20 accept h=73e1e3f48a3c01ee
+//! verdict: kotlinc 2.5.0 accept h=73e1e3f48a3c01ee
 //! expect: none
 // ===== file: factory/Provider.kt =====
 package factory

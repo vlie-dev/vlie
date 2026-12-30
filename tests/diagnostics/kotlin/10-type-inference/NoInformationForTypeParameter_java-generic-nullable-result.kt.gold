@@ -1,6 +1,6 @@
 ## Source
 //! tests: K10003 java-generic-nullable-result
-//! verdict: kotlinc 2.4.20 reject h=10d17e3c1bbd7edc INITIALIZER_TYPE_MISMATCH@11:23
+//! verdict: kotlinc 2.5.0 reject h=10d17e3c1bbd7edc INITIALIZER_TYPE_MISMATCH@11:29
 // ===== file: evidence/Api.java =====
 package evidence;
 public class Api {

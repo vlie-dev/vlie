@@ -59,6 +59,7 @@ fn members_of<'a, 'db>(
     table
         .declared
         .iter()
+        .chain(table.delegated.iter().map(|d| &d.member))
         .chain(&table.inherited)
         .filter(|m| !m.from_any && !m.inaccessible)
 }

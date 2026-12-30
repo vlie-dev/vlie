@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 reject h=5d1878ba7f36345f EXPANSIVE_INHERITANCE@5:15 INITIALIZER_TYPE_MISMATCH@9:20
+//! verdict: kotlinc 2.5.0 reject h=5d1878ba7f36345f EXPANSIVE_INHERITANCE@5:15 INITIALIZER_TYPE_MISMATCH@9:20
 //! tests: K09017 recovery
 interface Base<T>
 

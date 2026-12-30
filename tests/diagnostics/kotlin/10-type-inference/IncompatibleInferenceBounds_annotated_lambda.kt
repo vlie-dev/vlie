@@ -1,6 +1,6 @@
 //! tests: K10004 annotated-lambda
 //! expect: none
-//! verdict: kotlinc 2.4.20 accept h=c32f804ad508d750
+//! verdict: kotlinc 2.5.0 accept h=c32f804ad508d750
 @Target(AnnotationTarget.EXPRESSION)
 @Retention(AnnotationRetention.SOURCE)
 annotation class Mark

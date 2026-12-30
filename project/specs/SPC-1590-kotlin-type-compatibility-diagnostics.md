@@ -11,8 +11,8 @@ states: [REQ-5951]
 ## Status
 
 - **Descriptors in `kind.rs`:** 1 (`K08001`), `Error`, emitted, with
-  `Counterpart::Kotlinc`, and 68 gold fixtures under
-  `tests/diagnostics/kotlin/08-type-compatibility/`, 49 of which fire
+  `Counterpart::Kotlinc`, and 70 gold fixtures under
+  `tests/diagnostics/kotlin/08-type-compatibility/`, 50 of which fire
   `K08001`.
 - **Reserved cards:** 0.
 - **Emitting crate:** `vlie-infer` (`walk/flow.rs`, in
@@ -188,6 +188,8 @@ The initializer rule has the following fixture coverage (`REQ-9433`).
 | `K08001` | `lambda-receiver-isolated-from-extension`           | fires     | A lambda receiver smart cast does not narrow the enclosing extension receiver.                              |
 | `K08001` | `lambda-skips-ordinary-interface`                   | near-miss | An ordinary Kotlin interface is excluded from lambda overload conversion.                                   |
 | `K08001` | `lambda-to-interface-without-fun`                   | fires     | A lambda cannot initialize an ordinary Kotlin interface.                                                    |
+| `K08001` | `lambda-to-sealed-java-interface`                   | fires     | A lambda cannot initialize a sealed Java interface, but can a non-sealed one that extends it.               |
+| `K08001` | `lambda-to-sealed-java-interface-language-21`       | gate      | At language version 2.1 a lambda is accepted for a sealed Java interface parameter.                         |
 | `K08001` | `lambda-unit-coercion`                              | near-miss | A lambda can discard its expression result when Unit is expected.                                           |
 | `K08001` | `legal-sam-conversion`                              | near-miss | A lambda converts to a Kotlin fun interface or a valid Java SAM.                                            |
 | `K08001` | `library-suspend-function-result`                   | binary    | A library suspend receiver function determines its sequence element type.                                   |

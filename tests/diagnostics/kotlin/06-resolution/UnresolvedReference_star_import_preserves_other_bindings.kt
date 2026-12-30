@@ -1,6 +1,6 @@
 //! tests: K06004 star-import-preserves-other-bindings
 //! expect: none
-//! verdict: kotlinc 2.4.20 accept h=ce7599631abf06a9
+//! verdict: kotlinc 2.5.0 accept h=ce7599631abf06a9
 // ===== file: a.kt =====
 // A star import of a class imports its nested classes, never its instance
 // members.

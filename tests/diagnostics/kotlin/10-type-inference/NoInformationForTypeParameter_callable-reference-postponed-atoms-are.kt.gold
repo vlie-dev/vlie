@@ -1,7 +1,7 @@
 ## Source
 //! tests: K10003 callable-reference-postponed-atoms-are
 //! expect: none
-//! verdict: kotlinc 2.4.20 accept h=2c73ca0b4a7429e8
+//! verdict: kotlinc 2.5.0 accept h=e829744a0bca732c
 import kotlin.reflect.KCallable
 import kotlin.reflect.KFunction
 import kotlin.reflect.KFunction1

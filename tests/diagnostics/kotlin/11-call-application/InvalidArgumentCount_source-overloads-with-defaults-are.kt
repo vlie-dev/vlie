@@ -1,5 +1,5 @@
 //! tests: K11002 source-overloads-with-defaults-are
-//! verdict: kotlinc 2.4.20 accept h=ca848d5f006d23b7
+//! verdict: kotlinc 2.5.0 accept h=ca848d5f006d23b7
 //! expect: none
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0

@@ -1,5 +1,5 @@
 ## Source
-//! verdict: kotlinc 2.4.20 accept h=3f9147f85e799f3a
+//! verdict: kotlinc 2.5.0 accept h=3f9147f85e799f3a
 //! tests: K08001 binary-index-result-compatible
 //! expect: none
 fun first(env: Map<String, Set<String>>, name: String) {

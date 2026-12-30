@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 accept h=d8aeb4b882f4a628 OPT_IN_USAGE@10:16
+//! verdict: kotlinc 2.5.0 accept h=d8aeb4b882f4a628 OPT_IN_USAGE@10:16
 //! tests: K15001 warning-level
 //! expect: none
 @RequiresOptIn(level = RequiresOptIn.Level.WARNING)

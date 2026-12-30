@@ -1,6 +1,6 @@
 //! tests: K06007 invoke-on-values
 //! expect: none
-//! verdict: kotlinc 2.4.20 accept h=55accfac6c0ab9c8
+//! verdict: kotlinc 2.5.0 accept h=55accfac6c0ab9c8
 // Calling a value calls its `invoke`: a member one, one of a function type, or an
 // extension one, whether the value is a property, an extension property or a local.
 class Inv { operator fun invoke(x: Int): String = "" }

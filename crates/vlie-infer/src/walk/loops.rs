@@ -7,7 +7,7 @@ use rustc_hash::FxHashSet;
 use smallvec::SmallVec;
 use vlie_hir::{Body, Expr, ExprId, HirNode, LabelId, LiteralKind, UnaryOp, each_child};
 
-use crate::context::{InferenceContext, LambdaReturnKind};
+use crate::context::InferenceContext;
 use crate::refinements::LoopJump;
 
 /// A conditional loop has a synthetic break. An explicit break exits the
@@ -106,7 +106,7 @@ pub(super) fn resolve_lambda_args<'db>(ctx: &mut InferenceContext<'db>, call: Ex
         let Some(lambda) = super::contracts::unwrap_annotated_lambda(&hir.body, arg) else {
             continue;
         };
-        if super::func::is_kotlin_local_function(ctx, lambda) {
+        if ctx.bwsm.is_function_expression(lambda) {
             continue;
         }
         let transparent = crate::inline_argument_is_transparent(
@@ -150,7 +150,7 @@ pub(super) fn record_jump<'db>(
     };
     let mut crossed = SmallVec::new();
     for frame in frames {
-        if !matches!(frame.kind, LambdaReturnKind::KotlinLambda { .. })
+        if !matches!(frame.scope, vlie_hir::ReturnScope::KotlinLambda { .. })
             || !ctx.loop_lambda_args.contains(&frame.lambda)
         {
             return;

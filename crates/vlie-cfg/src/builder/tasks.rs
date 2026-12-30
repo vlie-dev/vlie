@@ -101,17 +101,14 @@ const _: () = assert!(size_of::<Task<'static, 'static>>() <= 64);
 
 #[derive(Clone, Copy)]
 pub(super) enum Jump<'db> {
-    Return {
-        /// An unlabeled `return` in a Kotlin lambda, which an inline one
-        /// allows, returns from the enclosing function
-        /// ([`Cfg::nonlocal_returns`]).
-        nonlocal: bool,
-    },
+    /// A `return` from the body the graph is of.
+    Return,
     Throw,
     Break(Option<LabelId>),
     Continue(Option<LabelId>),
-    /// An inline lambda jumps to a loop in a different graph.
-    ExternalLoop(ExprId<'db>),
+    /// An inline lambda jumps to a loop in a graph around it or returns from
+    /// a lambda or the function around it ([`Cfg::nonlocal_exits`]).
+    External(ExprId<'db>),
     /// A `break` or `continue` to a label nothing around it has.
     Nowhere,
 }
@@ -331,14 +328,15 @@ impl<'a, 'db> CfgBuilder<'a, 'db> {
         inner.params = params;
         inner.lambda_body = true;
         inner.enclosing_lambda = Some(lambda);
-        inner.kotlin = self.kotlin.as_ref().map(|flow| super::KotlinFlow {
-            source_map: flow.source_map,
+        inner.kotlin = self.kotlin.as_mut().map(|flow| super::KotlinFlow {
             finallys: Vec::new(),
             assignment_rebinds: flow.assignment_rebinds,
             called_in_place: flow.called_in_place,
             nonlocal_loop_jumps: flow.nonlocal_loop_jumps,
             nothing_calls: flow.nothing_calls,
-            names_unknown_label: flow.names_unknown_label,
+            source: flow.source,
+            call_labels: flow.call_labels,
+            literals: flow.enter_literal(lambda),
         });
         // A local declared outside the lambda keeps how its declaration
         // assigned it, so assignment in the lambda can distinguish that case.
@@ -364,9 +362,16 @@ impl<'a, 'db> CfgBuilder<'a, 'db> {
     ) {
         let mut inner = std::mem::replace(self, parent);
         self.tasks = std::mem::take(&mut inner.tasks);
+        let returns = std::mem::take(&mut inner.outer_returns);
+        if let (Some(flow), Some(lowered)) = (&mut self.kotlin, &mut inner.kotlin) {
+            flow.literals = std::mem::take(&mut lowered.literals);
+            flow.literals.pop();
+        }
         // The body's graph hands every graph the finished set.
         let (graph, declared) = inner.finish(Arc::default());
         self.declared_with_value = declared;
+        let mut jumps = self.jumps_out_of(lambda);
+        jumps.extend(self.returns_out_of(&graph, returns));
         let index = self.nested.len() as u32;
         let called_in_place = self
             .kotlin
@@ -377,44 +382,98 @@ impl<'a, 'db> CfgBuilder<'a, 'db> {
             graph,
             called_in_place,
         });
-        self.schedule_nonlocal_loop_jumps(lambda, index, block);
+        self.schedule_nested_exits(lambda, index, block, jumps);
     }
 
-    /// Split the callback's normal completion from each validated non-local
-    /// jump. A jump to a further enclosing graph propagates its identity;
-    /// a jump to this graph routes to the exact loop through local finallys.
-    fn schedule_nonlocal_loop_jumps(
+    /// Where each `break` and `continue` of `lambda` that leaves its graph
+    /// goes in this one.
+    fn jumps_out_of(&self, lambda: ExprId<'db>) -> Vec<(ExprId<'db>, Jump<'db>)> {
+        let Some(flow) = &self.kotlin else {
+            return Vec::new();
+        };
+        (flow.nonlocal_loop_jumps)(lambda)
+            .iter()
+            .map(|jump| {
+                let route = self
+                    .loop_stack
+                    .iter()
+                    .rev()
+                    .find(|frame| frame.expr == jump.target)
+                    .map_or(Jump::External(jump.source), |frame| match jump.kind {
+                        vlie_hir::LoopJump::Break => Jump::Break(frame.label),
+                        vlie_hir::LoopJump::Continue => Jump::Continue(frame.label),
+                    });
+                (jump.source, route)
+            })
+            .collect()
+    }
+
+    /// Where each of `returns`, the `return` expressions of the nested `graph`
+    /// that leave it for one around it, goes in this one: out of the lambda
+    /// or function whose graph this is, or further out. A `return` in dead
+    /// code goes nowhere.
+    fn returns_out_of(
+        &mut self,
+        graph: &Cfg<'db>,
+        returns: Vec<(ExprId<'db>, Option<ExprId<'db>>)>,
+    ) -> Vec<(ExprId<'db>, Jump<'db>)> {
+        if returns.is_empty() {
+            return Vec::new();
+        }
+        let reachable = crate::reachable_blocks(graph);
+        let reached = |ret| {
+            (graph.nonlocal_exits.iter())
+                .any(|&(jump, block)| jump == ret && reachable.contains(&block))
+        };
+        let mut routes: Vec<(ExprId<'db>, Jump<'db>)> = Vec::with_capacity(returns.len());
+        for (ret, left) in returns {
+            // Each copy of a `finally` has the `return` expressions in it.
+            if !reached(ret) || routes.iter().any(|&(routed, _)| routed == ret) {
+                continue;
+            }
+            let route = self.route_return(ret, left);
+            routes.push((ret, route));
+        }
+        routes
+    }
+
+    /// Split the callback's normal completion from each of `jumps`, the
+    /// jumps out of it with where each goes in this graph, through its
+    /// `finally` blocks. A jump to a further enclosing graph keeps its
+    /// identity. A lambda that the call must run and that never completes
+    /// normally ends the path, as a call of type `Nothing` does: the code
+    /// after it is dead and starts from the facts before the lambda.
+    fn schedule_nested_exits(
         &mut self,
         lambda: ExprId<'db>,
         index: u32,
         block: BasicBlockId<'db>,
+        jumps: Vec<(ExprId<'db>, Jump<'db>)>,
     ) {
-        let jumps = self
-            .kotlin
-            .as_ref()
-            .map(|flow| (flow.nonlocal_loop_jumps)(lambda))
-            .unwrap_or_default();
-        if jumps.is_empty() {
+        let nested = &self.nested[index as usize];
+        let completes = !nested.called_in_place || nested.graph.completes_normally();
+        if completes && jumps.is_empty() {
             self.emit(block, CfgOp::Nested(index));
             self.current = Some(block);
             return;
         }
-        let normal = self.new_block();
-        self.emit(normal, CfgOp::Nested(index));
+        let ran = self.new_block();
+        self.emit(ran, CfgOp::Nested(index));
+        let next = if completes {
+            Some(ran)
+        } else {
+            self.throw_to_handler(ran);
+            self.after_jump(block)
+        };
+        self.tasks.extend(next.map(Task::SetCurrent));
+        if jumps.is_empty() {
+            self.set_goto(block, ran);
+            return;
+        }
         let mut arms = Vec::new();
-        self.tasks.push(Task::SetCurrent(normal));
-        for jump in jumps {
-            let route = self
-                .loop_stack
-                .iter()
-                .rev()
-                .find(|frame| frame.expr == jump.target)
-                .map_or(Jump::ExternalLoop(jump.source), |frame| match jump.kind {
-                    vlie_hir::LoopJump::Break => Jump::Break(frame.label),
-                    vlie_hir::LoopJump::Continue => Jump::Continue(frame.label),
-                });
+        for (source, route) in jumps {
             let target = self.new_block();
-            self.emit(target, CfgOp::NestedLoopExit(index, jump.source));
+            self.emit(target, CfgOp::NestedExit(index, source));
             arms.push((None, target));
             self.tasks.push(Task::Jump(route));
             self.tasks.push(Task::SetCurrent(target));
@@ -424,7 +483,7 @@ impl<'a, 'db> CfgBuilder<'a, 'db> {
             Terminator::Switch {
                 scrutinee: lambda,
                 arms: arms.into_boxed_slice(),
-                default: Some(normal),
+                default: Some(ran),
             },
         );
     }

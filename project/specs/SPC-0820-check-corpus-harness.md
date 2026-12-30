@@ -146,7 +146,10 @@ Projects are declared in
 (`REQ-7078`), ordered smallest first by source bytes within each
 category (followed by compiler and platform trees) and validated by unit
 tests for uniqueness and 40-character hex commit pins (`REQ-9711`). No
-upstream source file is committed to the repository (`REQ-3712`).
+upstream source file is committed to the repository (`REQ-3712`). The
+`vlie_corpus::projects` library module exposes the same catalog to the
+corpus commands and benchmarks; benchmark records use its language
+classification (SPC-0830).
 
 The project key is used for `--project`, snapshot directories, and
 committed baseline directories. The Kotlin catalog includes
@@ -215,30 +218,32 @@ they mutate shared Git, Maven, and Gradle caches:
   over `crates/vlie-project`, sync-related `vlie-common` modules, and
   `tools/vlie-capture`. The model includes available Maven generated
   roots and compilation-specific flags for unavailable generator and
-  annotation processor outputs. The corpus check consumes the same
-  incomplete-compilation diagnostic contract as workspace bootstrap
-  (REQ-7028, SPC-0150). A model is re-synced automatically on
-  `--resync`, when it doesn't load, when its stamp differs from the
-  current fingerprint, or when any external archive or class directory
-  in `jar_pool` or `modules[*].dependencies` is absent from disk
-  (`REQ-7057`). A catalog entry can declare Maven user properties or
-  Gradle project properties, each with a name, value, and reason. The
-  `BuildPropertyTool` type covers these two property destinations; Bazel
-  sync settings use target patterns. The harness passes properties
-  through validated `SyncOptions` for initial sync, explicit resync, and
-  refresh of stale build files. The corpus sync stamp includes the
-  catalog properties when present, so adding, changing, or removing them
-  also forces a resync of an otherwise unchanged checkout (`REQ-3751`).
-  `grpc-java` sets Gradle's `skipCodegen=true` to consume its checked-in
-  generated protobuf sources without a native generator, and
-  `skipAndroid=true` to select the non-Android build declared in its
-  settings. `poi` sets `jdkVersion=17` to select its Java 17 compilation
-  toolchain for javac capture. `lets-plot` sets `build_release=true`,
-  `architecture=x86_64`, and `enable_python_package=false`, so its build
-  takes these settings from Gradle properties instead of the
-  `local.properties` file a checkout lacks, and configures without a
-  Python installation. Each of those staleness conditions removes the
-  stamp and runs `vlie_project::sync` with `SyncOptions::resync`, as
+  annotation processor outputs, and flags Gradle Android compilations
+  whose required platform SDK is unavailable. The corpus check consumes
+  the same incomplete-compilation diagnostic contract as workspace
+  bootstrap (REQ-3750, REQ-7028, SPC-0150). A model is re-synced
+  automatically on `--resync`, when it doesn't load, when its stamp
+  differs from the current fingerprint, or when any external archive or
+  class directory in `jar_pool` or `modules[*].dependencies` is absent
+  from disk (`REQ-7057`). A catalog entry can declare Maven user
+  properties or Gradle project properties, each with a name, value, and
+  reason. The `BuildPropertyTool` type covers these two property
+  destinations; Bazel sync settings use target patterns. The harness
+  passes properties through validated `SyncOptions` for initial sync,
+  explicit resync, and refresh of stale build files. The corpus sync
+  stamp includes the catalog properties when present, so adding,
+  changing, or removing them also forces a resync of an otherwise
+  unchanged checkout (`REQ-3751`). `grpc-java` sets Gradle's
+  `skipCodegen=true` to consume its checked-in generated protobuf
+  sources without a native generator, and `skipAndroid=true` to select
+  the non-Android build declared in its settings. `poi` sets
+  `jdkVersion=17` to select its Java 17 compilation toolchain for javac
+  capture. `lets-plot` sets `build_release=true`, `architecture=x86_64`,
+  and `enable_python_package=false`, so its build takes these settings
+  from Gradle properties instead of the `local.properties` file a
+  checkout lacks, and configures without a Python installation. Each of
+  those staleness conditions removes the stamp and runs
+  `vlie_project::sync` with `SyncOptions::resync`, as
   `vlie sync --resync` does, which discards the stale
   `.vlie/project.json` before it runs the build, so a failed resync
   leaves neither behind and an earlier run's leftover output can't stand

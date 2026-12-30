@@ -1,5 +1,5 @@
 //! tests: K07001 labeled-extension
-//! verdict: kotlinc 2.4.20 reject h=a58c562abf5955e5 INITIALIZER_TYPE_MISMATCH@6:25 INITIALIZER_TYPE_MISMATCH@10:36
+//! verdict: kotlinc 2.5.0 reject h=a58c562abf5955e5 INITIALIZER_TYPE_MISMATCH@6:27 INITIALIZER_TYPE_MISMATCH@10:38
 fun use() {
     fun String.local() {
         val text: String = this@local

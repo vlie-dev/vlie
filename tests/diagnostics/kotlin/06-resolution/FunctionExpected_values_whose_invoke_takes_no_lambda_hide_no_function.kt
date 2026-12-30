@@ -1,5 +1,5 @@
 //! tests: K06007 values-whose-invoke-takes-no-lambda-hide-no-function
-//! verdict: kotlinc 2.4.20 reject h=1db0444a55d4d81a NONE_APPLICABLE@43:5
+//! verdict: kotlinc 2.5.0 reject h=1db0444a55d4d81a NONE_APPLICABLE@43:5
 // A value hides no function of its name when none of its `invoke`s takes
 // the call, and it is the callee when one does.
 package plain

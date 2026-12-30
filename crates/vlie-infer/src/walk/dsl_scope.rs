@@ -4,7 +4,8 @@
 //! The DSL-marker restriction on the implicit receivers of a Kotlin body
 //! (REQ-2525): a receiver whose type carries a `@DslMarker` annotation hides
 //! every receiver further out whose type carries the same one, so a bare name
-//! can't read or call a member or an extension through those.
+//! can't read or call a member or an extension through those, and a call on
+//! a written receiver can't take its dispatch receiver from them.
 //!
 //! Runs as a post-pass over the typed body. The receiver of a function
 //! literal is known only once its call is inferred, and kotlinc too finds the
@@ -23,8 +24,8 @@ use crate::context::InferenceContext;
 
 use super::receivers::{class_with_members_of, implicit_receivers, member_classes};
 
-/// Report each bare name of the body whose implicit receiver a nearer one
-/// hides (K06004).
+/// Report each name of the body whose implicit receiver a nearer one hides
+/// (K06004).
 pub(crate) fn check_dsl_scopes(ctx: &mut InferenceContext<'_>) {
     if super::flow::is_java(ctx) {
         return;
@@ -34,9 +35,9 @@ pub(crate) fn check_dsl_scopes(ctx: &mut InferenceContext<'_>) {
     };
     let mut found = Vec::new();
     for (id, expr) in ctx.bwsm.body.exprs.iter() {
-        let (name, resolved) = match expr {
+        let (name, resolved, bare) = match expr {
             Expr::Call {
-                receiver: None,
+                receiver,
                 method_name,
                 ..
             } => {
@@ -49,17 +50,17 @@ pub(crate) fn check_dsl_scopes(ctx: &mut InferenceContext<'_>) {
                     owner,
                     member_index,
                 };
-                (method_name, resolved)
+                (method_name, resolved, receiver.is_none())
             }
             Expr::Path(path) if path.segments.len() == 1 => {
                 let Some(resolved) = ctx.in_progress.path_resolutions.get(id) else {
                     continue;
                 };
-                (&path.segments[0], resolved.clone())
+                (&path.segments[0], resolved.clone(), true)
             }
             _ => continue,
         };
-        if is_hidden(ctx, file, id, &resolved) {
+        if is_hidden(ctx, file, id, &resolved, bare) {
             found.push(Diagnostic::with_args(
                 DiagnosticKind::KUnresolvedReference,
                 ctx.expr_diagnostic_range(id),
@@ -70,13 +71,16 @@ pub(crate) fn check_dsl_scopes(ctx: &mut InferenceContext<'_>) {
     ctx.in_progress.diagnostics.extend(found);
 }
 
-/// Whether the bare name at `expr` that `name` answers reaches it through an
-/// implicit receiver that shares a DSL marker with a nearer one.
+/// Whether the name at `expr` that `name` answers reaches it through an
+/// implicit receiver that shares a DSL marker with a nearer one. A `bare`
+/// name has no written receiver. Beside one, only a member extension needs
+/// an implicit receiver, the one that dispatches it.
 fn is_hidden<'db>(
     ctx: &InferenceContext<'db>,
     file: SourceFile,
     expr: ExprId<'db>,
     name: &ResolvedName<'db>,
+    bare: bool,
 ) -> bool {
     let (ResolvedName::Member {
         owner,
@@ -90,17 +94,23 @@ fn is_hidden<'db>(
         return false;
     };
     let receivers = implicit_receivers(ctx, expr);
-    if receivers.len() < 2 {
+    if receivers.len() < 2 || !(bare || super::call::is_extension_function(ctx, name)) {
         return false;
     }
-    let extended = super::bare_call::implicit_receiver_of(ctx, expr, name)
-        .or_else(|| super::extension_property::implicit_receiver_of(ctx, expr, name));
+    let extended = bare
+        .then(|| {
+            super::bare_call::implicit_receiver_of(ctx, expr, name)
+                .or_else(|| super::extension_property::implicit_receiver_of(ctx, expr, name))
+        })
+        .flatten();
     let extended = extended.and_then(|ty| receivers.iter().position(|receiver| *receiver == ty));
     let dispatch = has_instance(ctx, owner, member_index)
         .then(|| {
-            receivers
-                .iter()
-                .position(|receiver| class_with_members_of(ctx, *receiver, owner).is_some())
+            let selected = ctx.in_progress.dispatch_receivers.get(&expr);
+            receivers.iter().position(|receiver| match selected {
+                Some(selected) => receiver == selected,
+                None => class_with_members_of(ctx, *receiver, owner).is_some(),
+            })
         })
         .flatten();
     extended

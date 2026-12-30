@@ -1,6 +1,6 @@
 //! tests: K06004 overridden-function-property-shadows-super
 //! expect: none
-//! verdict: kotlinc 2.4.20 accept h=37de048d9b755e25
+//! verdict: kotlinc 2.5.0 accept h=37de048d9b755e25
 package q
 
 open class A {

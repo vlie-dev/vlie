@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 accept h=37deefdaf5d4d20e
+//! verdict: kotlinc 2.5.0 accept h=37deefdaf5d4d20e
 //! tests: K11011 vararg-call
 //! expect: none
 class C {

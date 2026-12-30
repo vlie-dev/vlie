@@ -1,5 +1,5 @@
 //! tests: K12002 java-mapped-member-nullability
-//! verdict: kotlinc 2.4.20 reject h=863655ad5c343c49 NULL_FOR_NONNULL_TYPE@17:16
+//! verdict: kotlinc 2.5.0 reject h=863655ad5c343c49 NULL_FOR_NONNULL_TYPE@17:16
 import java.util.ArrayList
 import java.util.HashMap
 

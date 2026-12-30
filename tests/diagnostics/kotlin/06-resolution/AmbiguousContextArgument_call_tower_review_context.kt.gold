@@ -1,6 +1,6 @@
 ## Source
 //! tests: K06017 call-tower-review-context
-//! verdict: kotlinc 2.4.20 reject h=b65440b20dbe0fe7 AMBIGUOUS_CONTEXT_ARGUMENT@14:10 AMBIGUOUS_CONTEXT_ARGUMENT@15:18
+//! verdict: kotlinc 2.5.0 reject h=b65440b20dbe0fe7 AMBIGUOUS_CONTEXT_ARGUMENT@14:10 AMBIGUOUS_CONTEXT_ARGUMENT@15:18
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 class Logger

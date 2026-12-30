@@ -1,6 +1,6 @@
 //! tests: K10006 lambda-receivers-and-implicit-parameter
 //! expect: none
-//! verdict: kotlinc 2.4.20 accept h=d1561c875c8e537e
+//! verdict: kotlinc 2.5.0 accept h=d1561c875c8e537e
 class Scope {
     val size: Int = 1
     fun add(n: Int) {}

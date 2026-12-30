@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 reject h=a4938a9635427860 UNRESOLVED_REFERENCE_WRONG_RECEIVER@15:36
+//! verdict: kotlinc 2.5.0 reject h=a4938a9635427860 UNRESOLVED_REFERENCE_WRONG_RECEIVER@15:36
 // ===== file: p/Sheet.kt =====
 // MODULE: app ->
 package p

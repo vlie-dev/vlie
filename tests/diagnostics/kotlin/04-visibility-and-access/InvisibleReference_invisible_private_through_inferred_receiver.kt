@@ -1,5 +1,5 @@
 //! tests: K04002 invisible-private-through-inferred-receiver
-//! verdict: kotlinc 2.4.20 reject h=f3c9dc840ad1f634 INVISIBLE_REFERENCE@9:7
+//! verdict: kotlinc 2.5.0 reject h=f3c9dc840ad1f634 INVISIBLE_REFERENCE@9:7
 class A {
     private val secret: Int = 0
 }

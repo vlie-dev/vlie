@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 reject h=ab69edf407c3f619 INCOMPATIBLE_TYPES@28:5 UNRESOLVED_REFERENCE@34:5
+//! verdict: kotlinc 2.5.0 reject h=ab69edf407c3f619 INCOMPATIBLE_TYPES@28:5 UNRESOLVED_REFERENCE@34:5
 //! options: -Xcontext-sensitive-resolution
 //! tests: K06016 sealed-when-transitive-ambiguity
 // ===== file: Hierarchy.kt =====

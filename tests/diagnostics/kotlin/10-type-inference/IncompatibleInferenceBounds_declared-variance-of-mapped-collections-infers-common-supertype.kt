@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 accept h=763b705cd9ab69f1
+//! verdict: kotlinc 2.5.0 accept h=763b705cd9ab69f1
 //! tests: K10004 declared-variance-of-mapped-collections-infers-common-supertype
 //! expect: none
 open class Animal

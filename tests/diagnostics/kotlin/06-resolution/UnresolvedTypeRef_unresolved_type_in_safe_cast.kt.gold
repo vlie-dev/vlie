@@ -1,5 +1,5 @@
 ## Source
-//! verdict: kotlinc 2.4.20 reject h=56c9e8bf2ec37669 UNRESOLVED_REFERENCE@7:19 UNRESOLVED_REFERENCE@9:12
+//! verdict: kotlinc 2.5.0 reject h=56c9e8bf2ec37669 UNRESOLVED_REFERENCE@7:19 UNRESOLVED_REFERENCE@9:12
 //! tests: K06001 unresolved-type-in-safe-cast
 // A safe cast to a type that doesn't resolve reports the type alone, and the
 // rest of the body is still checked. Nor does a `null` initializer conflict with

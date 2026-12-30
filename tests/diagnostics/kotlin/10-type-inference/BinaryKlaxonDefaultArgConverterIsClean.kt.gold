@@ -1,6 +1,6 @@
 ## Source
 //! expect: none
-//! verdict: kotlinc 2.4.20 accept h=4fd835013b1d1dd0
+//! verdict: kotlinc 2.5.0 accept h=4fd835013b1d1dd0
 // Regression for #3053: bytecode default-argument metadata on JsonObject.toJsonString
 // inside a typed converter lambda resolves with zero explicit arguments.
 // ===== file: classpath/klaxonlib/META-INF/klaxonlib.kotlin_module =====

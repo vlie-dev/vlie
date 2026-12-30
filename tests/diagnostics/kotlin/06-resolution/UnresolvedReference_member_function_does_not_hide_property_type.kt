@@ -1,5 +1,5 @@
 //! tests: K06004 member-function-does-not-hide-property-type
-//! verdict: kotlinc 2.4.20 reject h=1b430db633418a11 UNRESOLVED_REFERENCE@8:20
+//! verdict: kotlinc 2.5.0 reject h=1b430db633418a11 UNRESOLVED_REFERENCE@8:20
 val size: Int = 1
 
 class T {

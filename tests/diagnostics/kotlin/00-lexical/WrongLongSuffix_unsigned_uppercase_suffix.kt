@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 accept h=76ef55cc7e4e2832
+//! verdict: kotlinc 2.5.0 accept h=76ef55cc7e4e2832
 //! tests: K00034 unsigned-uppercase-suffix
 //! expect: none
 val a = 10uL

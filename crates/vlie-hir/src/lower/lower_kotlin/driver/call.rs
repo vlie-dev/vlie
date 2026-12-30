@@ -15,7 +15,7 @@ use super::{
     KtObjectLiteralState,
 };
 use crate::lower::lower_kotlin::expr::{
-    call_type_args, lower_kt_lambda_param, record_member_name, record_supertype_name,
+    call_type_args, lower_kt_lambda_param, record_member_name, record_supertype_name, selector_name,
 };
 use crate::lower::lower_kotlin::kind::{is_kt_type, kt_type_after_colon, kt_type_ref};
 use crate::lower::lower_kotlin::{
@@ -151,11 +151,10 @@ impl<'db> KtLowerDriver<'_, 'db> {
                     state.site = unnamed(&callee);
                     state.dot_function = function;
                 } else {
-                    match node_ident_text(&callee) {
-                        Some(name) => {
+                    match selector_name(&callee) {
+                        Some((name, range)) => {
                             state.method_name = name;
-                            state.site = node_ident_range(&callee)
-                                .map(|range| (range, ConventionSiteKind::ValueCall));
+                            state.site = Some((range, ConventionSiteKind::ValueCall));
                         }
                         None => {
                             state.method_name = SmolStr::new_inline("invoke");

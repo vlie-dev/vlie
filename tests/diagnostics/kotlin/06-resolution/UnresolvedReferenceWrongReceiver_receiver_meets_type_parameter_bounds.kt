@@ -1,5 +1,5 @@
 //! tests: K06011 receiver-meets-type-parameter-bounds
-//! verdict: kotlinc 2.4.20 reject h=3aa86d610ead6c4e UNRESOLVED_REFERENCE_WRONG_RECEIVER@15:25
+//! verdict: kotlinc 2.5.0 reject h=3aa86d610ead6c4e UNRESOLVED_REFERENCE_WRONG_RECEIVER@15:25
 // An extension on its own type parameter takes the receivers that meet the
 // parameter's bounds, an interface's and an object's type among them.
 interface Shape

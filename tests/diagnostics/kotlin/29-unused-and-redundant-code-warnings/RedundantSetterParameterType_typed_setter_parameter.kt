@@ -3,7 +3,7 @@
 //! tests: K29006 explicit-property-type
 //! tests: K29006 suppressed
 //! options: -Wextra
-//! verdict: kotlinc 2.4.20 accept h=cd5afa2512c1638c REDUNDANT_SETTER_PARAMETER_TYPE@9:20 REDUNDANT_SETTER_PARAMETER_TYPE@14:20 REDUNDANT_SETTER_PARAMETER_TYPE@19:20
+//! verdict: kotlinc 2.5.0 accept h=cd5afa2512c1638c REDUNDANT_SETTER_PARAMETER_TYPE@9:20 REDUNDANT_SETTER_PARAMETER_TYPE@14:20 REDUNDANT_SETTER_PARAMETER_TYPE@19:20
 class Holder {
     var count: Int = 1
         set(value: Int) { //~ K29006 typed-setter-parameter

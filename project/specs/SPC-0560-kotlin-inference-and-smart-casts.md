@@ -105,15 +105,18 @@ mechanics to `SPC-0570` and `SPC-0580`.
 - The DSL-marker restriction covers every implicit receiver at a use,
   those of function literals included (`REQ-2525`). `check_dsl_scopes`
   (`walk/dsl_scope.rs`) runs after the walk over each bare name and
-  call: it finds the implicit receiver the selected member or extension
-  is reached through and reports `K06004` when a nearer receiver shares
-  one of its markers (`vlie_resolve::dsl_markers_of`). The walk selects
-  the declaration first and the restriction then rejects it, as kotlinc
-  does, so a declaration further out doesn't answer in its place, and
-  the use keeps its type. Constructors, enum entries and static members
-  need no receiver and are never hidden. Markers come from the
-  receiver's class and its supertypes; a marker annotation written on a
-  function type or on a receiver type is not read.
+  call, and over each call of a member extension on a written receiver:
+  it finds the implicit receivers the selected member or extension is
+  reached through, with the dispatch receiver that selection chose for a
+  member extension of a generic class (`Candidate::dispatch`), and
+  reports `K06004` when a nearer receiver shares one of its markers
+  (`vlie_resolve::dsl_markers_of`). The walk selects the declaration
+  first and the restriction then rejects it, as kotlinc does, so a
+  declaration further out doesn't answer in its place, and the use keeps
+  its type. Constructors, enum entries and static members need no
+  receiver and are never hidden. Markers come from the receiver's class
+  and its supertypes; a marker annotation written on a function type or
+  on a receiver type is not read.
 - Smart casts run during the forward expression walk in `vlie-infer`
   with no CFG; `vlie-cfg` does not feed `TypeRefinementMap`
   (`REQ-7900`).
@@ -134,8 +137,11 @@ For Kotlin library calls, the extension receiver constrains the method's
 type parameters independently of the value arguments. The receiver takes
 no value-parameter slot. A source extension, top-level or a member one,
 reads its receiver type in its declaring file's scope, and a class
-file's takes it from the class file's metadata (`extension_constraint`,
-`walk/call.rs`). Scope-resolved calls use parameter shapes from source
+file's takes it from the class file's metadata. The candidate carries it
+(`Candidate::extended`), with a member extension's class type parameters
+replaced by its dispatch receiver's arguments (`SPC-0550`), and
+`extension_constraint` (`walk/call.rs`) relates it to the actual
+receiver. Scope-resolved calls use parameter shapes from source
 declarations or Kotlin metadata to pass the supplied arguments and their
 mapped formal types to the Kotlin overload selection and call inference
 (SPC-0550). Positional vararg elements and spreads are checked against
@@ -188,7 +194,7 @@ return the property's type with receiver arguments substituted.
   `resolve_extension_in_body`.
 - **SAM conversion (`walk/func.rs`, `walk/functional.rs`)**: When a
   lambda or method reference targets a functional interface
-  (`kotlin_descriptor` / `extract_sam_signature`), the lambda is typed
+  (`target_descriptor` / `extract_sam_signature`), the lambda is typed
   as the interface type, not as `TypeKind::Function` (`REQ-7922`). Case
   B infers the body against the SAM parameter types. A Kotlin Case A
   lambda whose expected type is a functional interface
@@ -221,28 +227,29 @@ return the property's type with receiver arguments substituted.
   to a generic class constructor takes its SAM target from the
   constructor's partially instantiated candidate, including class type
   arguments fixed by the expected constructed type or other call
-  arguments (SPC-0550). `kotlin_descriptor` applies the target
+  arguments (SPC-0550). `target_descriptor` applies the target
   declaration's Kotlin fun-interface or Java SAM eligibility rule
   (SPC-0550): a Kotlin lambda converts to a Kotlin `fun interface`, to a
   Java single-abstract-method interface (`Runnable`, `Comparator`,
-  sealed ones included), and through Kotlin's function-type classes
-  (`kotlin.jvm.functions.Function1` in a Java signature), and to no
-  Kotlin interface declared without `fun` (`REQ-2058`), whether declared
-  in source or read from a class file (`kotlin.Comparable`,
-  `kotlin.collections.Iterable`), and to no complete Java interface with
-  zero or multiple abstract methods (`java.io.Serializable`,
-  `CharSequence`). Against such an interface, a Kotlin lambda with no
-  parameters or with every parameter type written stays in Case A and
-  records `TypeKind::Function`, its result type taken from its body. An
-  implicitly typed one, `{ value -> value.length }`, takes Case C: the
-  initializer check reports `K08001` at the lambda and leaves the
-  lambda's variable unbound (`deferred_lambda_meets_no_interface`), so
-  `K10006` reports the parameter, as kotlinc reports both. A Java lambda
-  keeps Java's rule and converts to a Kotlin interface declared without
-  `fun`. The Kotlin initializer check (`K08001`, `SPC-1590`) uses the
-  same rule, so `val p: Plain = { }` and `val p: Plain = task::act` for
-  a Kotlin `interface Plain` are type mismatches. A call overload whose
-  parameter at a lambda argument is such an interface is not potentially
+  before language version 2.2 also a `sealed` one), and through Kotlin's
+  function-type classes (`kotlin.jvm.functions.Function1` in a Java
+  signature), and to no Kotlin interface declared without `fun`
+  (`REQ-2058`), whether declared in source or read from a class file
+  (`kotlin.Comparable`, `kotlin.collections.Iterable`), and to no
+  complete Java interface with zero or multiple abstract methods
+  (`java.io.Serializable`, `CharSequence`). Against such an interface, a
+  Kotlin lambda with no parameters or with every parameter type written
+  stays in Case A and records `TypeKind::Function`, its result type
+  taken from its body. An implicitly typed one,
+  `{ value -> value.length }`, takes Case C: the initializer check
+  reports `K08001` at the lambda and leaves the lambda's variable
+  unbound (`deferred_lambda_meets_no_interface`), so `K10006` reports
+  the parameter, as kotlinc reports both. A Java lambda keeps Java's
+  rule and converts to a Kotlin interface declared without `fun`. The
+  Kotlin initializer check (`K08001`, `SPC-1590`) uses the same rule, so
+  `val p: Plain = { }` and `val p: Plain = task::act` for a Kotlin
+  `interface Plain` are type mismatches. A call overload whose parameter
+  at a lambda argument is such an interface is not potentially
   applicable (`walk/func.rs` `potentially_applicable`,
   `walk/overload.rs` `is_never_functional`, `SPC-0550`). When the
   compilation's Kotlin options configure `sam-with-receiver`
@@ -283,16 +290,33 @@ return the property's type with receiver arguments substituted.
   position is minted as
   `TypeKind::InferVar { id, flavour: InferVarFlavour::BuilderReceiver }`
   rather than `Error` (`REQ-9311`).
-- Inside the lambda body, `lookup_method_as_declared` calls
-  `extract_postponed_bindings` (`walk/call.rs`) whenever a called
-  method's parameter carries a `BuilderReceiver` variable, recording
-  lower bounds into `ctx.postponed_bindings` (and tracking
-  `ctx.postponed_consumed_args` for the no-information check).
-  `record_lambda_return_postponed_bindings` uses the same extraction for
-  callback results. A nullable variable occurrence `α?` contributes the
-  non-null part of the actual type as the lower bound for `α`
-  (`SPC-0570`, REQ-2412). A bare occurrence retains actual nullability.
-  In the reverse direction, `record_postponed_from_expected` extracts
+- Inside the lambda body, every selected call passes through
+  `record_builder_bounds` (`walk/call.rs`), a generic or a plain one, on
+  a written or an implicit receiver. A parameter or a member extension's
+  receiver type that carries a `BuilderReceiver` variable takes a bound
+  from the argument or the extension receiver
+  (`extract_postponed_bindings`), and an extension called on the builder
+  itself makes the variable equal to the invariant type argument of its
+  declared receiver (`extract_invariant_bindings`). Each bound keeps its
+  direction: an argument is a lower bound, an invariant type argument an
+  equality, and a contravariant one an upper bound. What the extension's
+  own type parameters are solved to is a lower bound, unless the call
+  writes them. A lower bound that an integer literal gives
+  (`BuilderBound::from_literal`) contradicts no other integer type, so
+  `put(1)` leaves the builder open to `sendLong()`. A variable that is
+  equal to a type is that type for the rest of the lambda, whose
+  receivers take it (`record_postponed_bindings`), so
+  `drain { sendText(); sendInt() }` calls `sendInt` on a `Sink<String>`
+  and reports `K06011` there. An extension whose declared receiver
+  contradicts the bounds so far doesn't take the builder either
+  (`builder_receiver_fits`). `record_lambda_return_postponed_bindings`
+  uses the same extraction for callback results. A nullable variable
+  occurrence `α?` contributes the non-null part of the actual type as
+  the bound for `α` (`SPC-0570`, REQ-2412). A bare occurrence retains
+  actual nullability. The bounds go to `ctx.postponed_bindings` (and the
+  arguments to `ctx.postponed_consumed_args` for the no-information
+  check).
+- In the reverse direction, `record_postponed_from_expected` extracts
   constraints when an expression carrying a `BuilderReceiver` variable
   meets a concrete non-top expected type in generic or non-generic call
   arguments, typed locals, assignments, destructuring components, or
@@ -300,8 +324,11 @@ return the property's type with receiver arguments substituted.
   `ctx.postponed_consumed_args` and deferring statement assignability
   checks into `ctx.postponed_assignability` so reverse expected-type
   mismatches report at the inner statement (`K08001`).
-  `resolve_generic_method` feeds those bounds as `Problem.lower` into
-  `KotlinPolicy` (`REQ-8466`).
+  `record_builder_bounds` records the same way what a plain parameter
+  says about an argument that carries a variable. The bounds of both
+  directions meet in one list: `resolve_generic_method` feeds them as
+  `Problem.recorded` into `KotlinPolicy` (`REQ-8466`), and solves once
+  more without the upper bounds when they contradict the others.
 - Both source and complete class-path builders (`buildList`, `buildMap`,
   `sequence`) run the same K2 builder inference and diagnostics
   (`K10003`–`K10005`); `resolve_generic_method` skips those diagnostics
@@ -700,17 +727,31 @@ return the property's type with receiver arguments substituted.
   of `KMutableProperty*` value types and projections via
   `SubtypeChecker`, and reject adapted references. Standalone references
   produce their `KFunctionN`/`KSuspendFunctionN` or
-  `KPropertyN`/`KMutablePropertyN` class during inference, which is
-  retained by inferred locals and properties. A bound reference to a
+  `KPropertyN`/`KMutablePropertyN` class during inference, as in
+  `val p = x::prop` or `x::prop.isInitialized`, which is retained by
+  inferred locals and properties and is what the member access
+  `Node::children.getDelegate(node)` looks in. A bound reference to a
   `lateinit var` has type `KMutableProperty0<V>`, a subtype of
   `KProperty0<V>`. This supplies the receiver of the standard library's
   `KProperty0<*>.isInitialized` extension of type `Boolean`. An inferred
-  getter returning that expression keeps the same type. A function-type
-  target can type the reference as a function, and adapted references
-  have plain function types. A single non-generic reference that fails
-  target matching retains its declared reflective signature for
-  constraint solving and mismatch diagnostics. Candidate collection and
-  read-only target checks probe implicit return types without recording
+  getter returning that expression keeps the same type. A reference to
+  an extension function has the intersection of that class and the
+  extension function type (`matching::standalone_type`), so
+  `val f = Int::ext` takes both `f.name` and `2.f()`. A lambda's `it`
+  and `this` are called on a receiver in the same way, `2.it()`. A
+  reference to a member or a property has no such receiver. A type
+  parameter expects no function type either: call inference relates the
+  reflective class to it (`callable_ref::reflected_type_for_target`), so
+  `id(x::prop)` returns a `KMutableProperty0` and `listOf(::f)` a list
+  of `KFunctionN`. A parameter of a function type takes the function
+  type, and once the call is solved the reference is typed against the
+  parameter of the chosen function (`finalize_callable_ref_args`), so
+  `val f: (Int) -> Int = id(::g)` converts it. A function-type target
+  can type the reference as a function, and adapted references have
+  plain function types. A single non-generic reference that fails target
+  matching retains its declared reflective signature for constraint
+  solving and mismatch diagnostics. Candidate collection and read-only
+  target checks probe implicit return types without recording
   implicit-return edges until a candidate is selected, and track
   completeness across qualifiers, enclosing-class supertypes, bounds,
   receivers, and declarations. Receiver types with errors or inference
@@ -736,6 +777,9 @@ return the property's type with receiver arguments substituted.
   reference whose complete concrete candidates fit no overload of a
   concrete expected callable type reports `K11003`; an overloaded or
   generic reference with no expected callable type has an unknown type.
+  The name of an `object` before `::` is a value, so its reference is
+  bound; only a class name (`receivers::class_qualifier`) leaves the
+  receiver as the first parameter.
 - **Qualified class names (`walk/resolve.rs`)**:
   `java.math.BigDecimal.ONE` names the class through its package unless
   a value or a type in scope is named like the package's first segment.
@@ -798,10 +842,20 @@ return the property's type with receiver arguments substituted.
   visible (`K04003`). The property of a Java getter is written through
   the setter paired with it, and one with none is read-only (`K21002`,
   `SPC-0550`).
-- **Java `@NotNull T`**: Kotlin reads a parameter or result a Java class
-  declares as a `@NotNull` type variable of its own as `T & Any`, so a
-  receiver `Box<String?>` takes and gives a `String` there and a
-  `String?` for a bare `T` (`Candidate::from_declared`).
+- **Java `@NotNull T` and platform type-parameter substitution**: Kotlin
+  reads a parameter or result a Java class declares as a `@NotNull` type
+  variable (its own or an enclosing class's) as `T & Any`, so a receiver
+  `Box<String?>` or `Outer<String?>.Inner` takes and gives a `String`
+  there and a `String?` for a bare `T` (`Candidate::from_declared`). An
+  unannotated Java type variable (`Nullability::Unknown`) keeps its
+  platform nullability for every non-null replacement and is nullable
+  for a nullable one, whether the declaring class or an enclosing one
+  declares it (`Type::with_platform_occurrence` in
+  `substitute_owner_type_params`, SPC-0510), and so in a Java SAM
+  signature (`walk/functional.rs`). `java.util.function.*` SAM
+  constructors still enforce their strict or warning return-nullability
+  gate against the non-nullized SAM return type
+  (`java_nullability/sam.rs`).
 - **Java library nullness (`member_parameters/java_enhancements.rs`)**:
   `java.util.Optional` never holds null, so `Optional.of` takes a
   non-null value, `ofNullable` takes a `T?` and gives an
@@ -1033,8 +1087,11 @@ pub(crate) enum Narrowing<'db> {
   `!=` or `!==`) with a non-null literal supplies the other operand's
   `non_null_facts` regardless of its type. For two non-literal operands,
   Kotlin supplies the fact to the other operand when exactly one has a
-  resolved type without a nullable marker, including Java platform types
-  and unmarked type parameters as kotlinc does. Kotlin lowers both
+  resolved non-null type. Before language version 2.5 that is any type
+  without a nullable marker, Java platform types and unmarked type
+  parameters included. From 2.5 on it is a type that cannot hold `null`:
+  neither a platform type, other than that of a Java constant field, nor
+  a type parameter whose bounds all admit `null`. Kotlin lowers both
   literal strings and interpolated templates as `StringConcat`; the
   synthetic literal text parts distinguish a string literal from an
   interpolation. Interpolated templates follow the typed rule.
@@ -1057,6 +1114,27 @@ pub(crate) enum Narrowing<'db> {
   diverging Elvis continuation `elvis_non_null_facts` also establishes
   the fact from a safe cast of the source receiver across selector
   writes, as kotlinc does (`REQ-2251`, `REQ-2252`, `REQ-2257`).
+- **Local variable dataflow implications (`VariableImplications`,
+  `post_let`)**: Each `RefinementLayer` stores per-binding
+  `VariableImplications` (`on_true`, `on_false`, `on_not_null`,
+  `on_null`, `alias_of`). When a Kotlin local declaration finishes in
+  `post_let`, an immutable `val` initialized from a condition, safe
+  call, safe cast, contract call, or property getter with a contract
+  records its condition outcomes and non-null/null facts; an untyped
+  local initialized from a stable place (`val a = x`) aliases that place
+  so null checks and `is`/`!is` tests on `a` narrow `x`. A local `var`
+  does not record Boolean condition implications. Reassigning the local
+  or writing any implicated target (or its enclosing receiver) clears
+  the affected entries in `RefinementLayer::clear_target`, and
+  `merge_layers` intersects implications across alternative paths,
+  loops, and `try`/`catch`/`finally`. `extract_narrowings`,
+  `non_null_facts` (walking chained local implications with a bounded
+  worklist), `type_facts`, `assume_expr_null`, and subjectful `when`
+  (`walk/when_facts.rs`) consume these stored implications so Boolean
+  `val`s, safe-call/safe-cast `val`s, contracts such as
+  `isNullOrEmpty()` and getter contracts, equality checks, subjectful
+  `when` arms, and chained aliases all narrow the original checked
+  values while they remain unmodified.
 - A class declared in a body starts from the facts that hold at its
   declaration (`walk/class_facts.rs`): the members of an object literal
   or a local class keep a guard's smart cast of a captured value, of a
@@ -1426,6 +1504,8 @@ through `this`, or a stable qualified path:
 | Non-null safe-call value         | `if (x?.trim() != null) x.length`                                                                                 | Wherever the value is proven non-null.                                               |
 | Assignment                       | `x = "a"; x.length`                                                                                               | The code after the write, for a local no closure reassigns.                          |
 | Qualified path                   | `if (o.inner.text != null) o.inner.text.length`                                                                   | Wherever a fact on the same stable chain holds.                                      |
+| Stored condition `val`           | `val ok = x != null; if (ok) x.length`                                                                            | Where the `val` holds while no implicated target is written.                         |
+| Stored safe-call/cast `val`      | `val n = x?.name; if (!n.isNullOrEmpty()) x.use()`                                                                | Wherever the `val` is proven non-null while no implicated target is written.         |
 | Captured value in a class        | `if (x != null) object { val n = x.length }`                                                                      | The members of a class the body declares after the check.                            |
 
 ## Failure paths

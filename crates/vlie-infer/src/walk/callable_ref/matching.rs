@@ -164,7 +164,7 @@ fn align_receiver<'a, 'db>(
         if is_concrete_type(ctx, first)
             && !recv_ty.has_error(db)
             && candidate.extension_receiver.is_none()
-            && !target_checker(ctx).is_subtype(first, recv_ty)
+            && !target_checker(ctx).is_assignable(first, recv_ty)
         {
             return None;
         }
@@ -227,7 +227,7 @@ fn match_aligned<'db>(
                 declared_bounds: own.bounds.clone(),
                 pairs,
                 return_target,
-                lower: Vec::new(),
+                recorded: Vec::new(),
                 exact: Vec::new(),
                 mode: crate::infer::CompletionMode::Kotlin(
                     crate::infer::KotlinCompletionMode::Full,
@@ -248,7 +248,7 @@ fn match_aligned<'db>(
         let mut checker = target_checker(ctx);
         if let Some((ext_recv, actual_recv)) = receiver_pair
             && !ext_recv.has_error(db)
-            && !checker.is_subtype(actual_recv, ext_recv)
+            && !checker.is_assignable(actual_recv, ext_recv)
         {
             return None;
         }
@@ -591,8 +591,8 @@ pub(super) fn result_type_for<'db>(
                 *sam_ty
             }
         }
-        None
-        | Some(
+        None => standalone_type(ctx, matched, fn_ty),
+        Some(
             TargetKind::ReflectionFunction
             | TargetKind::ReflectionProperty { .. }
             | TargetKind::BaseReflection(_),
@@ -616,6 +616,50 @@ pub(super) fn target_checker<'db>(ctx: &InferenceContext<'db>) -> SubtypeChecker
         ctx.db,
         ctx.view,
         std::sync::Arc::clone(super::super::resolve::rigid_type_param_owners(ctx)),
+    )
+}
+
+/// The type of a reference that no target converts: its reflection class. A
+/// reference to an extension function is an extension function type too,
+/// `KFunction2<Int, String, String> & Int.(String) -> String`: it has the
+/// members of the one and is called on a receiver as the other.
+fn standalone_type<'db>(
+    ctx: &InferenceContext<'db>,
+    matched: &MatchedCandidate<'db>,
+    function: Type<'db>,
+) -> Type<'db> {
+    let Some(reflected) = reflected_class_for(
+        ctx,
+        &matched.candidate,
+        &matched.params,
+        matched.ret,
+        matched.suspend,
+    ) else {
+        return function;
+    };
+    let candidate = &matched.candidate;
+    let is_extension = candidate.is_extension
+        && candidate.kind == CallableKind::Function
+        && candidate.receiver_param.is_some();
+    let mut params = matched.params.iter().copied();
+    let receiver = is_extension.then(|| params.next()).flatten();
+    if receiver.is_none() {
+        return reflected;
+    }
+    let extension = Type::new(
+        ctx.db,
+        TypeKind::Function {
+            receiver,
+            params: params.collect(),
+            ret: matched.ret,
+            suspend: matched.suspend,
+        },
+        Nullability::NotNull,
+    );
+    Type::new(
+        ctx.db,
+        TypeKind::Intersection(Box::new([reflected, extension])),
+        Nullability::NotNull,
     )
 }
 

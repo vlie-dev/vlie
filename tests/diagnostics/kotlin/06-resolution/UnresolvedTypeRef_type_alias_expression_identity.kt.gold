@@ -1,7 +1,7 @@
 ## Source
 //! tests: K06001 type-alias-expression-identity
 //! expect: none
-//! verdict: kotlinc 2.4.20 accept h=8f620389557353e1
+//! verdict: kotlinc 2.5.0 accept h=8f620389557353e1
 package aliasuses
 
 class Row(val n: Int) { companion object { val ZERO = Row(0) } }

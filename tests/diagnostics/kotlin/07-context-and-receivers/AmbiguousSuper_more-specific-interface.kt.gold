@@ -1,6 +1,6 @@
 ## Source
 //! tests: K07003 more-specific-interface
-//! verdict: kotlinc 2.4.20 accept h=699e21607a3b6842
+//! verdict: kotlinc 2.5.0 accept h=699e21607a3b6842
 //! expect: none
 interface Contract { val size: Int; fun value(): Any }
 interface Mid : Contract

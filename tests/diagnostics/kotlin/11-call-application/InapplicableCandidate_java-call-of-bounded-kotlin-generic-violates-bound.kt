@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 accept h=dd89b0dfe0b359be REDUNDANT_PROJECTION@6:58
+//! verdict: kotlinc 2.5.0 accept h=dd89b0dfe0b359be REDUNDANT_PROJECTION@6:58
 //! tests: K11003 java-call-of-bounded-kotlin-generic-violates-bound
 // ===== file: k/Util.kt =====
 package k

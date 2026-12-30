@@ -80,6 +80,10 @@ the functions' parameters alone.
   tests/diagnostics/kotlin/10-type-inference/IncompatibleInferenceBounds_platform-generic-fallback.kt,
   tests/diagnostics/kotlin/10-type-inference/InferredTypeViolatesBounds_generic-bound-failure-beside-other-arity.kt,
   tests/diagnostics/kotlin/10-type-inference/NoInformationForTypeParameter_partial-completion-nested-call.kt,
+  tests/diagnostics/kotlin/11-call-application/AddAllOfMappedLambdaIsClean.kt,
+  tests/diagnostics/kotlin/11-call-application/BoundNamingAnotherTypeParameterIsClean.kt,
+  tests/diagnostics/kotlin/11-call-application/CallableReferenceDropsDefaultsIsClean.kt,
+  tests/diagnostics/kotlin/11-call-application/ContravariantReceiverBoundedByTypeParameterIsClean.kt,
   tests/diagnostics/kotlin/11-call-application/GenericCallbackLabeledReturn.kt,
   tests/diagnostics/kotlin/11-call-application/InapplicableCandidate_bound-object-reference-predicate.kt,
   tests/pipeline/kotlin/01-expressions/expr_multiline_type_arguments.kt,
@@ -124,6 +128,8 @@ the functions' parameters alone.
   tests/layers/types/kotlin/SingletonQualifiedCallableReferences.kt,
   tests/diagnostics/kotlin/12-nullability/NullForNonNullType_java-overrides-kotlin-generic-nullability.kt,
   tests/diagnostics/kotlin/12-nullability/NullForNonNullType_java-mapped-member-nullability.kt,
+  tests/diagnostics/kotlin/11-call-application/ObjectReferenceIsBound.kt,
+  tests/diagnostics/kotlin/11-call-application/NullableLambdaResultOfNestedCall.kt,
   tests/diagnostics/kotlin/11-call-application/MixingNamedAndPositionalArguments_stdlib-reordered-arguments-are.kt]
 
 When no candidate of a scope-resolved Kotlin call passes applicability

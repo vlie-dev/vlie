@@ -1,7 +1,7 @@
 ---
 artifact: requirements
 topic: semantic-analysis
-revised: 2026-12-28
+revised: 2026-12-29
 ---
 
 # Semantic Analysis requirements
@@ -1185,10 +1185,13 @@ report `Dog` as a subtype of `Animal`.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-29
 - verification: behavioural
 - tests:
   [tests/diagnostics/kotlin/10-type-inference/NoInformationForTypeParameter_nullable-postponed-receiver-sam-bounds.kt,
+  tests/diagnostics/kotlin/10-type-inference/BuilderReceiverFixesTypeVariable.kt,
+  tests/diagnostics/kotlin/10-type-inference/BuilderInferenceOfCallReceiverIsClean.kt,
+  tests/diagnostics/kotlin/10-type-inference/BuilderCallsBoundTypeVariable.kt,
   crates/vlie-testsuite/tests/layers.rs]
 
 Kotlin builder inference MUST infer the type parameters of a builder
@@ -1662,10 +1665,10 @@ identifier in a `when` branch that names a singleton `object` subtype
 SHOULD resolve against that sealed type, as a bare enum constant
 resolves against the subject's enum type.
 
-This contract includes transitive singleton subtypes even when Kotlin
-2.4.20's expected-type qualifier does not expose them. The diagnostic
-fixtures record the compiler verdict and verify the specified subtype
-lookup behavior.
+This contract includes transitive singleton subtypes even when the
+reference kotlinc's expected-type qualifier does not expose them. The
+diagnostic fixtures record the compiler verdict and verify the specified
+subtype lookup behavior.
 
 ## REQ-8526
 

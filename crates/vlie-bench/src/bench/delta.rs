@@ -72,6 +72,8 @@ pub(crate) fn run(args: DeltaArgs) -> Result<()> {
         label: args.label.unwrap_or_else(|| "delta".to_string()),
         conditions: Conditions::current(&super::probe::own_profile(), None, false),
         projects: vec![ProjectRecord {
+            language: None,
+            invalid_reason: None,
             name: format!("generated {FILES}-file pair with {CHANGES} changes"),
             figures: vec![Figure::new("delta", Unit::Seconds, samples)],
         }],

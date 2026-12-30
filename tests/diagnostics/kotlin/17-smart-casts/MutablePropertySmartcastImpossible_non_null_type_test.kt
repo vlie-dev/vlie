@@ -1,6 +1,6 @@
 //! tests: K17001 declared-type-suffices
 //! tests: K17007 declared-type-suffices
-//! verdict: kotlinc 2.4.20 reject h=5e1268e1d630e588 SMARTCAST_IMPOSSIBLE@20:23 SMARTCAST_IMPOSSIBLE@23:40 INITIALIZER_TYPE_MISMATCH@27:27 SMARTCAST_IMPOSSIBLE@37:35
+//! verdict: kotlinc 2.5.0 reject h=5e1268e1d630e588 SMARTCAST_IMPOSSIBLE@20:23 SMARTCAST_IMPOSSIBLE@23:40 INITIALIZER_TYPE_MISMATCH@27:29 SMARTCAST_IMPOSSIBLE@37:35
 // An unstable non-null property guarded by a type test stays silent where the
 // declared type suffices, and reports its stability code when a call overload,
 // call argument, field access, or typed initializer requires the tested type.

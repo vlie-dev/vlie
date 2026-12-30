@@ -1,6 +1,6 @@
 ## Source
 //! tests: K10003 java-comparable-integer-literal
-//! verdict: kotlinc 2.4.20 accept h=3cb77416fc5faabf
+//! verdict: kotlinc 2.5.0 accept h=3cb77416fc5faabf
 //! at: K46001@44:25 K46001@47:25
 // Integer literal types reduce against Java `java.lang.Comparable<? super T>`
 // bounds and approximate inside the solver to Int by default or to a fitting

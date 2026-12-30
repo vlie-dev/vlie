@@ -1,6 +1,6 @@
 //! tests: K06004 member-function-does-not-hide-property
 //! expect: none
-//! verdict: kotlinc 2.4.20 accept h=9d2e131016ef06ba
+//! verdict: kotlinc 2.5.0 accept h=9d2e131016ef06ba
 // ===== file: Limits.kt =====
 package p
 

@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 reject h=e0b3d833d5060e8a REDECLARATION@14:19 REDECLARATION@15:11
+//! verdict: kotlinc 2.5.0 reject h=e0b3d833d5060e8a REDECLARATION@14:19 REDECLARATION@15:11
 // ===== file: Aliases.kt =====
 package p
 

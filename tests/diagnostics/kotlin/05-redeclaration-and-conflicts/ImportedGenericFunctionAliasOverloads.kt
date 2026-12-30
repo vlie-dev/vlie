@@ -1,6 +1,6 @@
 //! expect: none
 //! tests: K05003 distinct-overloads
-//! verdict: kotlinc 2.4.20 accept h=dc51cc6e32b543e8
+//! verdict: kotlinc 2.5.0 accept h=dc51cc6e32b543e8
 // ===== file: Aliases.kt =====
 package api
 

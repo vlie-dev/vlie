@@ -1,5 +1,5 @@
 ## Source
-//! verdict: kotlinc 2.4.20 reject h=f067ea8f72b103dd UNSAFE_CALL@7:13 UNSAFE_CALL@12:13 UNSAFE_CALL@17:14 UNSAFE_CALL@23:10
+//! verdict: kotlinc 2.5.0 reject h=f067ea8f72b103dd UNSAFE_CALL@7:13 UNSAFE_CALL@12:13 UNSAFE_CALL@17:14 UNSAFE_CALL@23:10
 // A safe-call chain proves `x` non-null for its later links only: not after
 // the chain, not in the fallback that runs when a link gave null, not for a
 // value the chain never tested, and not past a write in an earlier link.

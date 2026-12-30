@@ -1,5 +1,5 @@
 //! tests: K13008 var-narrowed
-//! verdict: kotlinc 2.4.20 reject h=8136f985ce0075fb VAR_TYPE_MISMATCH_ON_OVERRIDE@9:24
+//! verdict: kotlinc 2.5.0 reject h=8136f985ce0075fb VAR_TYPE_MISMATCH_ON_OVERRIDE@9:24
 interface Holder {
     var item: Any
     val view: Any

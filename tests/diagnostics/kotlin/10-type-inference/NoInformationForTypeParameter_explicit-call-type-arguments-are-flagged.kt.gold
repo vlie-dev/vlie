@@ -1,5 +1,5 @@
 ## Source
-//! verdict: kotlinc 2.4.20 reject h=546b9c7c963f0244 INITIALIZER_TYPE_MISMATCH@6:21 INITIALIZER_TYPE_MISMATCH@13:21
+//! verdict: kotlinc 2.5.0 reject h=546b9c7c963f0244 INITIALIZER_TYPE_MISMATCH@6:23 INITIALIZER_TYPE_MISMATCH@13:40
 //! tests: K10003 explicit-call-type-arguments-are-flagged
 fun <T> one(value: T): T = value
 

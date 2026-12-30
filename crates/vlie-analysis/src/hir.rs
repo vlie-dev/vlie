@@ -41,7 +41,7 @@ use vlie_hir::{
     InferenceResult, Stmt, StmtId, WalkStep, file_field_initializers, file_functions,
     function_body, walk_body,
 };
-use vlie_infer::inference;
+use vlie_infer::{ImplicitReceivers, inference};
 use vlie_salsa::{Db, SourceFile};
 use vlie_types::Type;
 
@@ -51,9 +51,9 @@ use crate::semantic::SemanticContext;
 /// [`HirVisitor`] during the walk.
 ///
 /// Checks run **inside** the [`hir_diagnostics`] Salsa query over an already
-/// computed, immutable model; every accessor here is a cheap table lookup, never
-/// a re-computation. A check may not mutate the model — it can only read facts
-/// and push diagnostics.
+/// computed, immutable model; every accessor here is a cheap table lookup, or
+/// is computed once per body, and none infers the body again. A check may not
+/// mutate the model — it can only read facts and push diagnostics.
 pub struct HirContext<'a, 'db> {
     db: &'db dyn Db,
     func: FunctionLoc<'db>,
@@ -62,6 +62,7 @@ pub struct HirContext<'a, 'db> {
     bwsm: &'a BodyWithSourceMap<'db>,
     inference: &'a InferenceResult<'db>,
     cfg: OnceCell<vlie_cfg::Cfg<'db>>,
+    receivers: OnceCell<ImplicitReceivers<'db>>,
 }
 
 impl<'a, 'db> HirContext<'a, 'db> {
@@ -82,6 +83,7 @@ impl<'a, 'db> HirContext<'a, 'db> {
             bwsm,
             inference,
             cfg: OnceCell::new(),
+            receivers: OnceCell::new(),
         }
     }
 
@@ -165,6 +167,22 @@ impl<'a, 'db> HirContext<'a, 'db> {
     /// The resolved definition a field-access expression binds to, if any.
     pub fn field_resolution(&self, id: ExprId<'db>) -> Option<DefId<'db>> {
         self.inference.field_resolutions.get(id).copied()
+    }
+
+    /// The implicit receivers in scope at the expression `id` of a Kotlin body,
+    /// innermost first.
+    pub fn implicit_receivers(&self, id: ExprId<'db>) -> Vec<Type<'db>> {
+        let body = function_body(self.db, self.func);
+        let scopes = &body.scopes;
+        let scope = scopes.expr_scopes.get(&id).copied();
+        self.receivers
+            .get_or_init(|| ImplicitReceivers::of_body(self.db, self.func))
+            .at(
+                self.db,
+                scopes,
+                scope.unwrap_or(scopes.root),
+                self.inference,
+            )
     }
 
     /// The full inference result, for checks that need a table this façade does
@@ -431,6 +449,7 @@ pub fn hir_diagnostics(db: &dyn Db, file: SourceFile) -> Arc<[Diagnostic]> {
                 bwsm: &bwsm,
                 inference: &infer,
                 cfg: OnceCell::new(),
+                receivers: OnceCell::new(),
             };
             run_checks_on_body(&cx, &checks, &mut out);
         }

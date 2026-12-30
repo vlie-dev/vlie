@@ -2,7 +2,7 @@
 //! tests: K29001 captured-or-ignored
 //! options: -Wextra
 //! expect: none
-//! verdict: kotlinc 2.4.20 accept h=e03aae3f395bf718
+//! verdict: kotlinc 2.5.0 accept h=e03aae3f395bf718
 fun use(value: Any?) {}
 
 fun call(block: () -> Unit) {

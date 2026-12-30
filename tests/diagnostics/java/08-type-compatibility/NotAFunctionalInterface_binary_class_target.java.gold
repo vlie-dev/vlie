@@ -7,4 +7,4 @@ class NotAFunctionalInterfaceBinary {
 
 ## Diagnostics
   (count: 1)
-J08020    NotAFunctionalInterface              'String' is no interface, so a lambda or method reference can't implement it. Target a functional interface.  3:16..3:24    "() -> {}"
+J08020    NotAFunctionalInterface              'String' is no functional interface, so a lambda or method reference can't implement it. Target an interface with one abstract method that isn't sealed.  3:16..3:24    "() -> {}"

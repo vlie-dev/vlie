@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 reject h=e61b7f977f90e768 UNRESOLVED_REFERENCE@7:18 UNRESOLVED_REFERENCE@12:18
+//! verdict: kotlinc 2.5.0 reject h=e61b7f977f90e768 UNRESOLVED_REFERENCE@7:18 UNRESOLVED_REFERENCE@12:18
 interface Origin { val id: Int }
 interface Detail { val label: String?; val number: Int }
 

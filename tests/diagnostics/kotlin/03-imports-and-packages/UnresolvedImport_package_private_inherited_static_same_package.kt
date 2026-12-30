@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 accept h=27b7e7a05ad88301
+//! verdict: kotlinc 2.5.0 accept h=27b7e7a05ad88301
 //! tests: K03001 package-private-inherited-static-same-package
 //! expect: none
 // SPDX-FileCopyrightText: 2026 Vlie Development Team

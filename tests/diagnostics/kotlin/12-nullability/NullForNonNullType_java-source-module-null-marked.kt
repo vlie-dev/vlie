@@ -1,5 +1,5 @@
 //! tests: K12002 java-source-module-null-marked
-//! verdict: kotlinc 2.4.20 reject h=c3974c4370b8eef0 NULL_FOR_NONNULL_TYPE@59:15
+//! verdict: kotlinc 2.5.0 reject h=b1c66f99b8f36854 NULL_FOR_NONNULL_TYPE@60:15
 //! options: -Xjspecify-annotations=strict
 // ===== file: org/jspecify/annotations/NullMarked.java =====
 package org.jspecify.annotations;
@@ -20,6 +20,7 @@ public @interface NullUnmarked {}
 // ===== file: module-info.java =====
 @org.jspecify.annotations.NullMarked
 module demo.marked {
+    requires kotlin.stdlib;
     exports org.jspecify.annotations;
     exports pkg;
     exports optout;

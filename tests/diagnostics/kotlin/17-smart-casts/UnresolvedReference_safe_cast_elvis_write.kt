@@ -1,5 +1,5 @@
 //! expect: none
-//! verdict: kotlinc 2.4.20 accept h=bd966595ca8a6988
+//! verdict: kotlinc 2.5.0 accept h=bd966595ca8a6988
 //! tests: K06004 safe-cast-elvis-write
 interface Origin
 interface Detail { val number: Int }

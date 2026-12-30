@@ -1,5 +1,5 @@
 //! expect: none
-//! verdict: kotlinc 2.4.20 accept h=cd2481cec6d8321d
+//! verdict: kotlinc 2.5.0 accept h=cd2481cec6d8321d
 //! tests: K10003 nested-partial-call-beside-lambda
 // Partially completed nested call arguments join phase-1 `UntilFirstLambda`
 // solving so a trailing lambda beside them receives concrete parameter types.

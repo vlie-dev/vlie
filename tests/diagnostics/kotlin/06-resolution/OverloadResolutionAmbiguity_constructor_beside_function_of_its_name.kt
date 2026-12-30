@@ -1,6 +1,6 @@
 //! tests: K06008 constructor-beside-function-of-its-name
 //! expect: none
-//! verdict: kotlinc 2.4.20 accept h=d114b07e8f4850b5
+//! verdict: kotlinc 2.5.0 accept h=d114b07e8f4850b5
 // A class's constructors are candidates beside the functions of its name.
 class A<T> { fun size(): Int = 0 }
 class Foo<T>(val i: Int)

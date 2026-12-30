@@ -1,5 +1,5 @@
 //! tests: K06004 local-class-scope-is-its-block
-//! verdict: kotlinc 2.4.20 reject h=4f570e83c9bc901c UNRESOLVED_REFERENCE@18:5 UNRESOLVED_REFERENCE@29:5
+//! verdict: kotlinc 2.5.0 reject h=4f570e83c9bc901c UNRESOLVED_REFERENCE@18:5 UNRESOLVED_REFERENCE@29:5
 // A local class is in scope from its declaration to the end of its block.
 fun branches(b: Boolean, n: Int) {
     if (b) {

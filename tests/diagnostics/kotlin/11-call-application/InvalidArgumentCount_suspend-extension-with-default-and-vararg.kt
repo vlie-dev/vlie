@@ -1,6 +1,6 @@
 //! tests: K11002 suspend-extension-with-default-and-vararg
 //! expect: none
-//! verdict: kotlinc 2.4.20 accept h=3c76b801a3df5eaf
+//! verdict: kotlinc 2.5.0 accept h=3c76b801a3df5eaf
 class Holder(var count: Int)
 
 suspend fun Holder.collect(value: Int = count, vararg values: Int): IntArray {

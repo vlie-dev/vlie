@@ -1,6 +1,6 @@
 //! tests: K04002 protected-and-companion-access
 //! expect: none
-//! verdict: kotlinc 2.4.20 accept h=54a7db7ccc2f42b5
+//! verdict: kotlinc 2.5.0 accept h=54a7db7ccc2f42b5
 // A protected member is visible in subclasses, those written as object
 // expressions included, and a class sees its companion's private members.
 open class Base {

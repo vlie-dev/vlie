@@ -155,7 +155,7 @@ pub(crate) struct LocalRead<'db> {
     pub(crate) expr: ExprId<'db>,
     /// The scope the read sits in.
     pub(crate) scope: ScopeIdx<'db>,
-    /// Where the read starts.
+    /// Where the read starts in `body`.
     pub(crate) at: TextSize,
     /// The narrowed type the read needs, or no type for an aliasing read
     /// that requires stable variable identity.
@@ -203,7 +203,11 @@ impl<'db> CapturedLocals<'db> {
         let Some(captures) = self.captures.get(&binding) else {
             return false;
         };
-        let read_at = self.position(read.at);
+        let offset = self
+            .members
+            .get(&read.body)
+            .map_or_else(TextSize::default, |member| member.offset);
+        let read_at = self.position(read.at + offset);
         let mut captured = false;
         for capture in captures {
             let stored = if self.owner != Some(read.body) && capture.site.0 == read.body {
@@ -749,9 +753,7 @@ fn record_member_writes<'db>(
     let Some(placement) = captured.members.get(&member).cloned() else {
         return;
     };
-    let Some(offset) = vlie_hir::body_offset_in_ancestor(db, member, func) else {
-        return;
-    };
+    let offset = placement.offset;
     for (id, expr) in member_body.body.exprs.iter() {
         let Some(target) = written_target(expr) else {
             continue;
@@ -814,6 +816,9 @@ struct MemberPlacement<'db> {
     scope: ScopeIdx<'db>,
     /// Where that class's declaration or creation starts.
     class_start: TextSize,
+    /// What a position in the member body adds to be one in the body under
+    /// scan.
+    offset: TextSize,
     /// Whether the member body runs later than that declaration: it is a
     /// method of an anonymous object, a member of a local class, or a body
     /// of a class that a closure of an intermediate body creates, or it
@@ -842,6 +847,7 @@ impl<'db> MemberPlacement<'db> {
                 return Some(Self {
                     scope: site.scope,
                     class_start,
+                    offset: vlie_hir::body_offset_in_ancestor(db, member, func)?,
                     deferred,
                 });
             }

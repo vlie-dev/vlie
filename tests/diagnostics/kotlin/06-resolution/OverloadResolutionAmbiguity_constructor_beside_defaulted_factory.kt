@@ -1,6 +1,6 @@
 //! tests: K06008 constructor-beside-defaulted-factory
 //! expect: none
-//! verdict: kotlinc 2.4.20 accept h=b7d2ec24e66bcc17
+//! verdict: kotlinc 2.5.0 accept h=b7d2ec24e66bcc17
 // A factory function that leaves a parameter to its default competes with the
 // constructors of its class by the types of the arguments it is given.
 class Named(val n: Int, val tag: String = "")

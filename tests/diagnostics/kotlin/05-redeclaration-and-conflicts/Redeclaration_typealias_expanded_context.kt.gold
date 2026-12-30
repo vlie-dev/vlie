@@ -1,5 +1,5 @@
 ## Source
-//! verdict: kotlinc 2.4.20 reject h=5e8114cc71a08af5 REDECLARATION@7:21 REDECLARATION@11:23
+//! verdict: kotlinc 2.5.0 reject h=5e8114cc71a08af5 REDECLARATION@7:21 REDECLARATION@11:23
 // ===== file: First.kt =====
 package p
 

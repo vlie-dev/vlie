@@ -342,7 +342,7 @@ impl<'a, 'db> RenameState<'a, 'db> {
                 // A declaration defines no version; its initializer's write does.
                 CfgOp::Declare(_) | CfgOp::Unassign(_) => {}
                 // A lambda's body is its own graph.
-                CfgOp::Nested(_) | CfgOp::NestedLoopExit(..) => {}
+                CfgOp::Nested(_) | CfgOp::NestedExit(..) => {}
             }
         }
         self.blocks[block].ops = ssa_ops;

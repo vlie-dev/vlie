@@ -1,6 +1,6 @@
 ## Source
 //! expect: none
-//! verdict: kotlinc 2.4.20 accept h=d44943bdb9482472
+//! verdict: kotlinc 2.5.0 accept h=c8c148611523515f
 //! language-version: 2.3
 // ===== file: classfiles/reduced/Parameters$Companion.class =====
 cafebabe00000034004801001c726564756365642f506172616d65746572

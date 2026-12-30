@@ -1,6 +1,6 @@
 //! tests: K06004 primitive-receiver-properties
 //! expect: none
-//! verdict: kotlinc 2.4.20 accept h=18817e31dd72d13d
+//! verdict: kotlinc 2.5.0 accept h=18817e31dd72d13d
 // A number is an object: a property is selected on it as on any other value,
 // an extension property or one of its own.
 import kotlin.math.sign

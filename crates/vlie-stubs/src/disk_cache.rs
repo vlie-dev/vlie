@@ -136,7 +136,9 @@ use crate::jdk_modules::ModuleDescriptor;
 //     metadata-only methods.
 // 83: read notes leave out the JDK's own markers under `jdk.internal`, which
 //     a stub decoded at 82 still names as annotations.
-pub(crate) const CACHE_FORMAT_VERSION: u32 = 83;
+// 84: a value class's instance method that bridges to its static `-impl` is
+//     the Kotlin function's one member.
+pub(crate) const CACHE_FORMAT_VERSION: u32 = 84;
 
 /// The value format of the archive class indexes in `decl_index`. The
 /// index's schema and stub format versions are part of each index key, so
@@ -516,7 +518,7 @@ mod tests {
                 DECL_INDEX_FORMAT_VERSION,
                 xxhash_rust::xxh3::xxh3_64(&bytes)
             ),
-            (83, 58, 15_271_243_012_232_652_587)
+            (84, 58, 15_271_243_012_232_652_587)
         );
     }
 

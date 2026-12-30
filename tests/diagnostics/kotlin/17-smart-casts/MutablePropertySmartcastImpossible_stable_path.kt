@@ -1,5 +1,5 @@
 //! expect: none
-//! verdict: kotlinc 2.4.20 accept h=d97f2d9e7b8d3a8a
+//! verdict: kotlinc 2.5.0 accept h=d97f2d9e7b8d3a8a
 //! tests: K17001 stable-path
 // A property read through a chain of stable values, `o.inner.text` or
 // `this.outer.inner.text`, keeps the smart cast a check on the same chain

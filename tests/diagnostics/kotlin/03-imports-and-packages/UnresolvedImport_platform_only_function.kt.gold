@@ -1,5 +1,5 @@
 ## Source
-//! verdict: kotlinc 2.4.20 reject h=26da55ea8c176de1 UNRESOLVED_IMPORT@20:10
+//! verdict: kotlinc 2.5.0 reject h=26da55ea8c176de1 UNRESOLVED_IMPORT@20:10
 // ===== file: p/Jvm.kt =====
 // MODULE: jvmMain -> refines:commonMain
 package p

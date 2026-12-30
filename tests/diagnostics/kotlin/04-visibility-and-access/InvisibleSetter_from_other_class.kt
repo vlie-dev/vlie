@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 reject h=addf26cd0429e8a7 INVISIBLE_SETTER@10:11
+//! verdict: kotlinc 2.5.0 reject h=addf26cd0429e8a7 INVISIBLE_SETTER@10:11
 //! tests: K04003 from-other-class
 class A {
     var count: Int = 0

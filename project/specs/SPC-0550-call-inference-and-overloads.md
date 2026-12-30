@@ -462,23 +462,32 @@ formal types once to the check phase:
    callable references without adaptation take priority over candidates
    requiring callable-reference adaptation (omitted defaults, `vararg`
    expansion, `Unit` coercion, or `suspend` conversion) before
-   specificity comparison. Callable references share signature-type
-   specificity solving with calls, including a declaration's extension
-   receiver. After selection chooses a winner (both non-generic calls
-   and completed `resolve_generic_method` invocations),
-   callable-reference arguments targeted by reflection or SAM types,
-   missing a member resolution, or not yet assignable to the winning
-   formal finalize against the winning parameter type so their recorded
-   type, reflection metadata, and member resolution match the chosen
-   overload. A compatible reflective reference can retain its class when
-   passed to a function-type target. A nested invocation in a lambda's
-   result position contributes its own return constraint. A
-   SAM-converted argument contributes its original result expressions
-   against the SAM signature, preserving their type evidence through
-   provisional target substitution. Record the nested invocations'
-   solved type arguments and result types from the completed system. A
-   nested call's uninformed variables remain eligible for inference
-   until completion.
+   specificity comparison. Before that, applicable declarations
+   annotated `kotlin.internal.LowPriorityInOverloadResolution`, in
+   source or in a class file, give way to every other applicable one, in
+   their own scope level or in a farther one: a member to an extension,
+   a member of an implicit receiver to one of an outer receiver or to a
+   top-level function, a near extension or bare name to a farther one.
+   The search for the parameters of a callback argument passes them over
+   in the same way. They are chosen only where no other applies.
+   Callable references share signature-type specificity solving with
+   calls, including a declaration's extension receiver. After selection
+   chooses a winner (both non-generic calls and completed
+   `resolve_generic_method` invocations), callable-reference arguments
+   targeted by reflection or SAM types, missing a member resolution, or
+   not yet assignable to the winning formal finalize against the winning
+   parameter type so their recorded type, reflection metadata, and
+   member resolution match the chosen overload. A compatible reflective
+   reference can retain its class when passed to a function-type target.
+   A nested invocation in a lambda's result position contributes its own
+   return constraint. While it is incomplete, the lambda's type records
+   no binding for the enclosing call's variables, so `run { Box(1) }`
+   completes as a `Box<Int>`. A SAM-converted argument contributes its
+   original result expressions against the SAM signature, preserving
+   their type evidence through provisional target substitution. Record
+   the nested invocations' solved type arguments and result types from
+   the completed system. A nested call's uninformed variables remain
+   eligible for inference until completion.
 
 The callback and mapped-member paths use the same Kotlin argument
 mapping as selection and inference. Extension receiver bound resolution
@@ -515,7 +524,37 @@ call does selection report `K12004`/`K12008` and fall back to
 unsafe-member recovery. Source member extensions, including those in
 local classes, resolve their receiver through the same candidate
 signature builder as other declared extensions, using the member's
-declaration scope and own type parameters. For a generic extension
+declaration scope and own type parameters. The class prefilter
+(`walk/call.rs::receiver_classes`) resolves the receiver of a source
+member extension, one of a local class included, in its declaring
+class's lexical scope
+(`vlie_resolve::resolve_type_ref_to_id_in_class_scope`) with both its
+own and the enclosing class's type parameters, so a nested receiver type
+that shadows a classifier of the same package isn't rejected before
+selection. The signature of an extension holds its receiver type
+(`Candidate::extended`), resolved once, in its declaring file, the
+enclosing class's scope and type parameters, and its own type
+parameters. The signature of a member extension is read through its
+dispatch receiver, whose class gives the declaring class's type
+parameters their arguments in the extension receiver, the parameters and
+the result. Lookup finds each function together with that receiver
+(`receivers::Reached`), and applicability, selection and the result's
+type read the pair. One declaration is a candidate through each implicit
+receiver that has it, innermost first, so where the inner `Scope<Int>`
+takes no `List<String>`, the outer `Scope<String>` gives `pick`. A bare
+name asks each implicit receiver as the extension receiver in turn
+(`bare_call::nearer_extensions`), for the member extensions of a
+function literal's receiver as for those in lexical scope. The search is
+the same before the callbacks have types, when it gives them their
+expected inputs (`bare_call::candidates_by_shape`), and in the final
+selection (`bare_call::callees`). On a `Scope<String>`,
+`fun List<T>.pick(): T` extends `List<String>` and returns a `String`.
+Candidate receiver selection
+(`walk/kotlin_call/candidate.rs::extension_receiver`), generic extension
+constraints (`walk/call.rs::extension_constraint`), receiver
+type-argument solving (`walk/extension.rs::receiver_type_args`), and
+extension callable references (`walk/callable_ref/candidates.rs`) all
+read `Candidate::extended`. For a generic extension
 (`walk/delegate.rs::solve_receiver`), a declared receiver type that
 names none of the extension's type parameters is checked by subtyping,
 as for a non-generic extension, because the solver bounds type variables
@@ -600,13 +639,13 @@ types, and a `Double` beats a `Float`
   (`vlie_def::has_low_priority_in_overload_resolution`, resolving source
   imports, aliases, and package identity so unrelated same-named
   annotations are ignored) are deprioritized whenever any
-  normal-priority candidate applies. Same-package bytecode library
-  callables from distinct owner classes are deduplicated in `is_unique`
-  only when their full original unmapped Kotlin signatures (declared
-  parameter names, default/vararg flags, alpha-equivalent declared
-  parameter and extension receiver types) match
-  (`duplicate_library_projection`). Tracked per-compilation, per-package
-  facade tables (`vlie_def::unit_kotlin_facades` and
+  normal-priority candidate applies (`kotlin_call/priority.rs`).
+  Same-package bytecode library callables from distinct owner classes
+  are deduplicated in `is_unique` only when their full original unmapped
+  Kotlin signatures (declared parameter names, default/vararg flags,
+  alpha-equivalent declared parameter and extension receiver types)
+  match (`duplicate_library_projection`). Tracked per-compilation,
+  per-package facade tables (`vlie_def::unit_kotlin_facades` and
   `vlie_def::package_facade_units`, built from per-file
   `file_kotlin_facade` summaries) identify each source file's JVM facade
   class without loading ASTs or scanning every workspace file. The
@@ -616,13 +655,13 @@ types, and a `Double` beats a `Float`
   declaring source compilation's own class output directory, so removed
   source members never leak from stale compilation outputs while
   independent third-party library facades remain visible. Member
-  extensions on generic dispatch receivers substitute the enclosing
-  implicit dispatch receiver's type arguments on both explicit and
-  implicit receiver paths (`takes_receiver_at`). Extension-receiver
-  applicability (`KotlinCandidate::check_extension_receiver`) adds
-  generic receivers mentioning the candidate's own type parameters to
-  the open solver constraints and directly subtype-checks concrete or
-  function-type receivers against the call receiver. Member lookup hides
+  extensions on generic dispatch receivers take the dispatch receiver's
+  type arguments on both explicit and implicit receiver paths
+  (`Candidate::extended`). Extension-receiver applicability
+  (`KotlinCandidate::check_extension_receiver`) adds generic receivers
+  mentioning the candidate's own type parameters to the open solver
+  constraints and directly subtype-checks concrete or function-type
+  receivers against the call receiver. Member lookup hides
   `java.lang.Object`'s JVM-only methods (`getClass`, `notify`,
   `notifyAll`, `wait`, `finalize`) on both source and bytecode
   declarations in Kotlin so extensions of those names win, and
@@ -753,7 +792,12 @@ source function of another file is no candidate.
   inherited overload (such as `put(long, long)`) beats a looser subclass
   overload (`put(Long, Long)`).
 - `overriders_first` orders supertypes so an overriding subinterface
-  answers before an overridden superinterface (REQ-5716).
+  answers before an overridden superinterface (REQ-5716). A member that
+  a class overrides by delegating an interface with `by` is no candidate
+  for a call, a property read or a member extension on that class: the
+  delegated one of the same signature takes its place (`SPC-1640`). An
+  overload of another signature and a Java `default` method stay
+  candidates.
 - Two passes of decreasing strictness prevent a same-named, inapplicable
   member on a subclass from shadowing an applicable inherited overload
   (REQ-2321).
@@ -1074,15 +1118,16 @@ compatibility (JLS §15.12.2.1):
   `Unit`, so Java's explicit-return body classification does not exclude
   a Kotlin candidate.
 - **SAM target applicability** (`walk/functional.rs`,
-  `subtype_checker/functional.rs`): Java lambdas use the structural
-  `descriptor` rule (JLS §9.8–9.9). Kotlin lambdas use
-  `kotlin_descriptor`, which chooses the eligibility rule according to
-  the target's declaring language. Kotlin functional interface
-  conversion requires a `fun interface` declaration. Java SAM conversion
-  in Kotlin accepts a Java interface with one effective abstract method
-  without a `fun` modifier. The target's declaration determines
-  eligibility even when its abstract method is inherited from an
-  interface in another language. Both rules share abstract-method
+  `subtype_checker/functional.rs`): `SamRule` names the eligibility rule
+  of the body's language. Java lambdas use the structural rule (JLS
+  §9.8–9.9), under which an interface declared `sealed` is none. The
+  Kotlin rule depends on the target's declaring language. Kotlin
+  functional interface conversion requires a `fun interface`
+  declaration. Java SAM conversion in Kotlin accepts a Java interface
+  with one effective abstract method without a `fun` modifier, except a
+  `sealed` one from language version 2.2 on. The target's declaration
+  determines eligibility even when its abstract method is inherited from
+  an interface in another language. Both rules share abstract-method
   classification with assignability and overload checks and use the same
   signature substitution to extract the function type (REQ-2058).
   Primitive, boxed, and primitive-array overrides of Java methods use
@@ -1375,11 +1420,9 @@ compiled declarations.
   archives. Pre-lambda overload selection rejects untyped lambda
   arguments whose arity or target shape cannot match a candidate's
   resolved parameter type. Member extensions declared on generic classes
-  or interfaces substitute the enclosing implicit dispatch receiver's
-  class type arguments when checking receiver applicability and forming
-  extension constraints
-  (`walk/call.rs::resolve_extension_receiver_type`,
-  `takes_receiver_at`). Tracked per-compilation, per-package facade
+  or interfaces take their dispatch receiver's class type arguments when
+  checking receiver applicability and forming extension constraints
+  (`Candidate::extended`). Tracked per-compilation, per-package facade
   tables shadow classpath facades inside `vlie_def::classpath_facades`
   only when the archive matches the declaring source compilation's class
   output directory, keeping independent third-party library facades

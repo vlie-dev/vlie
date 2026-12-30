@@ -1,7 +1,7 @@
 ## Source
 //! tests: K01050 annotation-shapes
 //! expect: none
-//! verdict: kotlinc 2.4.20 accept h=f16676430a9ee62e
+//! verdict: kotlinc 2.5.0 accept h=f16676430a9ee62e
 // A list in brackets and type arguments don't hide what the annotation is on.
 @Target(
     AnnotationTarget.CLASS,

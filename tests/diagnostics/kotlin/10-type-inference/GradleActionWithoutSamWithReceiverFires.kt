@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 reject h=70927f13a7574315 UNRESOLVED_REFERENCE@32:16
+//! verdict: kotlinc 2.5.0 reject h=70927f13a7574315 UNRESOLVED_REFERENCE@32:16
 // Near-miss for #2795: without the sam-with-receiver plugin option, a Gradle
 // Action lambda keeps its parameter as `it` rather than as the implicit receiver,
 // so a bare `executable("a")` call reports K06004.

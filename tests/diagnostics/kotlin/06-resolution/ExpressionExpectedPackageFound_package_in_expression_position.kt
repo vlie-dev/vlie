@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 reject h=701cffcb6dde9146 EXPRESSION_EXPECTED_PACKAGE_FOUND@9:17
+//! verdict: kotlinc 2.5.0 reject h=701cffcb6dde9146 EXPRESSION_EXPECTED_PACKAGE_FOUND@9:17
 //! tests: K06010 package-in-expression-position
 // ===== file: lib.kt =====
 package com.example

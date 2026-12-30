@@ -1,5 +1,5 @@
 //! tests: K06011 extension-over-private-function-of-another-file
-//! verdict: kotlinc 2.4.20 accept h=1daa3180b9d07d31
+//! verdict: kotlinc 2.5.0 accept h=1daa3180b9d07d31
 //! expect: none
 // ===== file: p/Sheet.kt =====
 // MODULE: app ->

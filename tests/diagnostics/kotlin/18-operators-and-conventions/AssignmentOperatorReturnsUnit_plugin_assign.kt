@@ -1,5 +1,5 @@
 //! options: -P plugin:org.jetbrains.kotlin.assignment:annotation=org.gradle.api.SupportsKotlinAssignmentOverloading
-//! verdict: kotlinc 2.4.20 reject h=a83737bae01ff0a4 CALL_ERROR_ASSIGN_METHOD_SHOULD_RETURN_UNIT@16:21
+//! verdict: kotlinc 2.5.0 reject h=a83737bae01ff0a4 CALL_ERROR_ASSIGN_METHOD_SHOULD_RETURN_UNIT@16:21
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 // `assign`, which the assignment plugin calls for `=`, returns `Unit`.

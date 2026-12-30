@@ -659,3 +659,282 @@ fn nullable_intersection_and_platform_capture_preserve_nullability() {
         "a platform capture with Unknown outer nullability does not exclude null"
     );
 }
+
+fn binding_id<'db>(raw: u32) -> BindingId<'db> {
+    la_arena::Idx::from_raw(la_arena::RawIdx::from_u32(raw))
+}
+
+#[test]
+fn variable_implications_branch_join_keeps_only_common_facts() {
+    let db = db();
+    let mut map = TypeRefinementMap::new(db.db(), vlie_def::ClassViewKey::POOL);
+    let ok = binding_id(0);
+    let x = NarrowTarget::Local(binding_id(1));
+    let y = NarrowTarget::Local(binding_id(2));
+    let alias_var = binding_id(3);
+
+    map.record_implications(
+        ok,
+        VariableImplications {
+            on_true: vec![(x.clone(), Narrowing::NotNull)],
+            on_false: vec![(x.clone(), Narrowing::Null)],
+            on_not_null: Vec::new(),
+            on_null: Vec::new(),
+            alias_of: None,
+        },
+    );
+    map.record_implications(
+        alias_var,
+        VariableImplications {
+            on_true: Vec::new(),
+            on_false: Vec::new(),
+            on_not_null: vec![(y.clone(), Narrowing::NotNull)],
+            on_null: vec![(y.clone(), Narrowing::Null)],
+            alias_of: Some(y.clone()),
+        },
+    );
+
+    // Branch 1 writes y (invalidating alias_var) and keeps ok untouched.
+    map.save_top();
+    map.clear_target(&y);
+    let branch_only = binding_id(4);
+    map.record_implications(
+        branch_only,
+        VariableImplications {
+            on_true: vec![(x.clone(), Narrowing::NotNull)],
+            ..VariableImplications::default()
+        },
+    );
+    map.join_saved();
+
+    let kept = map
+        .implications(ok)
+        .expect("ok implication survives when x is unwritten");
+    assert_eq!(kept.on_true, vec![(x.clone(), Narrowing::NotNull)]);
+    assert_eq!(kept.on_false, vec![(x, Narrowing::Null)]);
+    assert!(
+        map.implications(alias_var).is_none(),
+        "alias_var implication must be dropped when one branch writes y"
+    );
+    assert!(
+        map.implications(branch_only).is_none(),
+        "implication recorded only in one branch must not survive join"
+    );
+}
+
+#[test]
+fn variable_implications_write_invalidation_direct_and_qualified() {
+    let db = db();
+    let mut map = TypeRefinementMap::new(db.db(), vlie_def::ClassViewKey::POOL);
+    let holder = binding_id(0);
+    let ok_deep = binding_id(1);
+    let ok_sibling = binding_id(2);
+    let ok_self = binding_id(3);
+
+    let root = NarrowTarget::Local(holder);
+    let path_a = NarrowTarget::Qualified {
+        root: Box::new(vlie_hir::NarrowRoot::Local(holder)),
+        segments: Box::new([smol_str::SmolStr::new_static("a")]),
+    };
+    let path_ab = NarrowTarget::Qualified {
+        root: Box::new(vlie_hir::NarrowRoot::Local(holder)),
+        segments: Box::new([
+            smol_str::SmolStr::new_static("a"),
+            smol_str::SmolStr::new_static("b"),
+        ]),
+    };
+    let path_c = NarrowTarget::Qualified {
+        root: Box::new(vlie_hir::NarrowRoot::Local(holder)),
+        segments: Box::new([smol_str::SmolStr::new_static("c")]),
+    };
+
+    map.record_implications(
+        ok_deep,
+        VariableImplications {
+            on_true: vec![(path_ab.clone(), Narrowing::NotNull)],
+            ..VariableImplications::default()
+        },
+    );
+    map.record_implications(
+        ok_sibling,
+        VariableImplications {
+            on_not_null: vec![(path_c.clone(), Narrowing::NotNull)],
+            ..VariableImplications::default()
+        },
+    );
+    map.record_implications(
+        ok_self,
+        VariableImplications {
+            on_true: vec![(path_c.clone(), Narrowing::NotNull)],
+            ..VariableImplications::default()
+        },
+    );
+
+    // Reassigning ok_self itself clears its own implications.
+    map.clear_target(&NarrowTarget::Local(ok_self));
+    assert!(map.implications(ok_self).is_none());
+
+    // Writing holder.a invalidates holder.a.b while leaving holder.c intact.
+    map.clear_target(&path_a);
+    assert!(
+        map.implications(ok_deep).is_none(),
+        "writing holder.a must invalidate implications on holder.a.b"
+    );
+    assert!(
+        map.implications(ok_sibling).is_some(),
+        "writing holder.a must not invalidate unrelated holder.c"
+    );
+
+    // Writing holder invalidates holder.c as well.
+    map.clear_target(&root);
+    assert!(
+        map.implications(ok_sibling).is_none(),
+        "writing holder must invalidate implications on holder.c"
+    );
+}
+
+#[test]
+fn variable_implications_loop_entry_clears_written_targets_across_layers() {
+    let db = db();
+    let mut map = TypeRefinementMap::new(db.db(), vlie_def::ClassViewKey::POOL);
+    let ok_written = binding_id(0);
+    let ok_stable = binding_id(1);
+    let x = NarrowTarget::Local(binding_id(2));
+    let y = NarrowTarget::Local(binding_id(3));
+
+    map.record_implications(
+        ok_written,
+        VariableImplications {
+            on_true: vec![(x.clone(), Narrowing::NotNull)],
+            ..VariableImplications::default()
+        },
+    );
+    map.record_implications(
+        ok_stable,
+        VariableImplications {
+            on_true: vec![(y.clone(), Narrowing::NotNull)],
+            ..VariableImplications::default()
+        },
+    );
+
+    // Clear loop-mutated target x at loop entry, enter loop, record a break
+    // exit where an additional implication is added, and join at loop exit.
+    let loop_id: vlie_hir::ExprId<'_> = la_arena::Idx::from_raw(la_arena::RawIdx::from_u32(0));
+    let break_id: vlie_hir::ExprId<'_> = la_arena::Idx::from_raw(la_arena::RawIdx::from_u32(1));
+    let break_only = binding_id(4);
+    let empty_transparent: FxHashSet<vlie_hir::ExprId<'_>> = FxHashSet::default();
+
+    map.clear_target(&x);
+    map.begin_loop(loop_id, None, 0);
+    assert!(
+        map.implications(ok_written).is_none(),
+        "implication referencing loop-mutated x must be cleared at loop entry"
+    );
+    assert!(
+        map.implications(ok_stable).is_some(),
+        "implication referencing loop-invariant y must survive loop entry"
+    );
+    // Zero-iteration break exit (has ok_stable only) vs body break (also adds break_only).
+    map.record_loop_jump(
+        0,
+        break_id,
+        smallvec::SmallVec::new(),
+        vlie_hir::LoopJump::Break,
+    );
+    map.record_implications(
+        break_only,
+        VariableImplications {
+            on_true: vec![(y.clone(), Narrowing::NotNull)],
+            ..VariableImplications::default()
+        },
+    );
+    map.record_loop_jump(
+        0,
+        break_id,
+        smallvec::SmallVec::new(),
+        vlie_hir::LoopJump::Break,
+    );
+    map.finish_loop(loop_id, &empty_transparent);
+
+    assert!(
+        map.implications(ok_written).is_none(),
+        "loop exit must not restore implication invalidated by loop write"
+    );
+    assert!(
+        map.implications(ok_stable).is_some(),
+        "loop exit preserves implication valid on every break exit"
+    );
+    assert!(
+        map.implications(break_only).is_none(),
+        "implication recorded on only one break exit must not survive loop join"
+    );
+}
+
+#[test]
+fn variable_implications_try_catch_finally_invalidates_and_overlays() {
+    let db = db();
+    let mut map = TypeRefinementMap::new(db.db(), vlie_def::ClassViewKey::POOL);
+    let ok_x = binding_id(0);
+    let ok_y = binding_id(1);
+    let ok_finally = binding_id(2);
+    let x = NarrowTarget::Local(binding_id(3));
+    let y = NarrowTarget::Local(binding_id(4));
+    let z = NarrowTarget::Local(binding_id(5));
+    let empty: FxHashSet<NarrowTarget<'_>> = FxHashSet::default();
+    let writes_x: FxHashSet<_> = std::iter::once(x.clone()).collect();
+    let writes_y: FxHashSet<_> = std::iter::once(y.clone()).collect();
+
+    map.record_implications(
+        ok_x,
+        VariableImplications {
+            on_true: vec![(x.clone(), Narrowing::NotNull)],
+            ..VariableImplications::default()
+        },
+    );
+    map.record_implications(
+        ok_y,
+        VariableImplications {
+            on_true: vec![(y.clone(), Narrowing::NotNull)],
+            ..VariableImplications::default()
+        },
+    );
+
+    // Write x inside try body: catch and finally must drop ok_x while keeping ok_y.
+    map.begin_try();
+    map.clear_target(&x);
+    map.finish_try_body(false, &writes_x);
+    assert!(
+        map.implications(ok_x).is_none(),
+        "catch must drop implication invalidated by try body write"
+    );
+    assert!(
+        map.implications(ok_y).is_some(),
+        "catch keeps implication not written in try body"
+    );
+    map.finish_try_catch(true, &empty);
+
+    // Finally writes y and records a new implication ok_finally for z.
+    map.begin_try_finally();
+    assert!(map.implications(ok_x).is_none());
+    assert!(map.implications(ok_y).is_some());
+    map.clear_target(&y);
+    map.record_implications(
+        ok_finally,
+        VariableImplications {
+            on_true: vec![(z.clone(), Narrowing::NotNull)],
+            ..VariableImplications::default()
+        },
+    );
+    map.finish_try_finally(&writes_y);
+
+    assert!(map.implications(ok_x).is_none());
+    assert!(
+        map.implications(ok_y).is_none(),
+        "finally write must invalidate ok_y in normal continuation"
+    );
+    let kept_finally = map
+        .implications(ok_finally)
+        .expect("implication recorded in finally must overlay onto continuation");
+    assert_eq!(kept_finally.on_true, vec![(z, Narrowing::NotNull)]);
+    assert!(map.try_stack.is_empty());
+}

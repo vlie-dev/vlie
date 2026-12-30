@@ -3,7 +3,7 @@
 //! tests: K13008 near-miss
 //! no-stdlib-modules: client
 //! expect: none
-//! verdict: kotlinc 2.4.20 accept h=0010f20589d2e082 OPT_IN_USAGE@20:36 OPT_IN_USAGE@21:37 OPT_IN_USAGE@22:38 OPT_IN_USAGE@23:35
+//! verdict: kotlinc 2.5.0 accept h=0010f20589d2e082 OPT_IN_USAGE@20:36 OPT_IN_USAGE@21:37 OPT_IN_USAGE@22:38 OPT_IN_USAGE@23:35
 // ===== file: Model.kt =====
 // MODULE: model
 class Model

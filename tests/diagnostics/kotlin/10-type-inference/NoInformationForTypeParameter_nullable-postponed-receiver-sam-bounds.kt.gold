@@ -1,7 +1,7 @@
 ## Source
 //! tests: K10003 nullable-postponed-receiver-sam-bounds
 //! expect: none
-//! verdict: kotlinc 2.4.20 accept h=6279911748ca74f7
+//! verdict: kotlinc 2.5.0 accept h=8de79cfbe8441e5d
 //! language-version: 2.2
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0

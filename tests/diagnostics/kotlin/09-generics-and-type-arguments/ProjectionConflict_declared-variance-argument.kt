@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 accept h=0fd16111d2938f7a
+//! verdict: kotlinc 2.5.0 accept h=0fd16111d2938f7a
 //! tests: K09007 declared-variance-argument
 //! expect: none
 open class Animal

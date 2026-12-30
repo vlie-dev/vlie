@@ -1,7 +1,7 @@
 ---
 artifact: requirements
 topic: kotlin-diagnostics-type-compatibility
-revised: 2026-12-27
+revised: 2026-12-29
 ---
 
 # Kotlin Diagnostics Type Compatibility requirements
@@ -43,6 +43,7 @@ revised: 2026-12-27
   tests/diagnostics/kotlin/08-type-compatibility/TypeMismatch_shadowing-method-type-parameter.kt,
   tests/diagnostics/kotlin/10-type-inference/CannotInferParameterType_implicit-it-lambda-in-typed-local.kt,
   tests/diagnostics/kotlin/10-type-inference/CannotInferParameterType_invoke-operator-types-its-lambda-arguments.kt,
+  tests/diagnostics/kotlin/10-type-inference/IncompleteLambdaResultKeepsItsTypeArgumentsIsFlagged.kt,
   tests/diagnostics/kotlin/10-type-inference/NoInformationForTypeParameter_built-in-arithmetic-follows-kotlin-promotion.kt,
   tests/diagnostics/kotlin/10-type-inference/NoInformationForTypeParameter_callable-references-adapt-to-the-expected-type.kt,
   tests/diagnostics/kotlin/10-type-inference/NoInformationForTypeParameter_callable-references-have-their-functions-type.kt,

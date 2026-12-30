@@ -1,6 +1,6 @@
 //! tests: K10003 nested-indexed-generic-call
 //! expect: none
-//! verdict: kotlinc 2.4.20 accept h=4f0b762c4e4f6e7f
+//! verdict: kotlinc 2.5.0 accept h=4f0b762c4e4f6e7f
 object Bag {
     operator fun <T> get(vararg values: T): List<T> = values.toList()
     operator fun <T> plus(value: T): List<T> = listOf(value)

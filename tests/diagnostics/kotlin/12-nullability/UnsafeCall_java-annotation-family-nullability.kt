@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 reject h=deed4cc0433948be UNSAFE_CALL@25:17
+//! verdict: kotlinc 2.5.0 reject h=deed4cc0433948be UNSAFE_CALL@25:17
 //! tests: K12004 java-annotation-family-nullability
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0

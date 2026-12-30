@@ -1,6 +1,6 @@
 //! tests: K06004 backtick-names
 //! expect: none
-//! verdict: kotlinc 2.4.20 accept h=933968f1247dcc37
+//! verdict: kotlinc 2.5.0 accept h=933968f1247dcc37
 package `in`.sample
 
 import `in`.sample.`a b` as renamed

@@ -97,6 +97,8 @@ pub(crate) fn run(args: FlowArgs) -> Result<()> {
             project.name, args.runs
         );
         projects.push(ProjectRecord {
+            language: project.language,
+            invalid_reason: None,
             name: project.name.clone(),
             figures: measure_on_analysis_stack(project, &args)?,
         });
@@ -288,6 +290,7 @@ mod tests {
         )
         .unwrap();
         let project = Selected {
+            language: None,
             name: "tiny".to_string(),
             dir: dir.path().to_path_buf(),
             question: "",
@@ -319,6 +322,7 @@ mod tests {
             std::fs::write(dir.path().join(name), text).unwrap();
         }
         let project = Selected {
+            language: None,
             name: "tiny".to_string(),
             dir: dir.path().to_path_buf(),
             question: "",

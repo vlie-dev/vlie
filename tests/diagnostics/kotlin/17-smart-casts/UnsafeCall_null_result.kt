@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 reject h=935b6b10aafb1838 UNSAFE_CALL@33:42 UNSAFE_CALL@38:44 SMARTCAST_IMPOSSIBLE@44:44 UNSAFE_CALL@49:45 UNSAFE_CALL@52:44 UNSAFE_CALL@58:65 UNSAFE_CALL@64:66 UNSAFE_CALL@70:27 ARGUMENT_TYPE_MISMATCH@78:80 ARGUMENT_TYPE_MISMATCH@79:89 ARGUMENT_TYPE_MISMATCH@85:62 ARGUMENT_TYPE_MISMATCH@90:23 ARGUMENT_TYPE_MISMATCH@96:84
+//! verdict: kotlinc 2.5.0 reject h=0c7a621fe00629e0 UNSAFE_CALL@33:42 UNSAFE_CALL@38:44 SMARTCAST_IMPOSSIBLE@44:44 UNSAFE_CALL@49:45 UNSAFE_CALL@52:44 UNSAFE_CALL@58:65 UNSAFE_CALL@64:66 UNSAFE_CALL@70:27 ARGUMENT_TYPE_MISMATCH@85:62 ARGUMENT_TYPE_MISMATCH@90:23
 // A true equality with a non-null value proves the safe-call receiver is non-null.
 class Address(val scheme: String, val host: String)
 object Schemes { val FILE: String = "file" }
@@ -75,8 +75,8 @@ class Comparator(var scheme: String?) {
 }
 
 fun takesAny(a: Any) = a
-fun <T : CharSequence?> template(t: T, n: Int): Any = if (t == "x$n") takesAny(t) else "" //~ K11003 template
-fun <T : CharSequence?> templateEntry(t: T, n: Int): Any = when (t) { "x$n" -> takesAny(t); else -> "" } //~ K11003 template-entry
+fun <T : CharSequence?> template(t: T, n: Int): Any = if (t == "x$n") takesAny(t) else ""
+fun <T : CharSequence?> templateEntry(t: T, n: Int): Any = when (t) { "x$n" -> takesAny(t); else -> "" }
 
 class Tag
 class Slot { var tag = System.getProperties()!!.get("k") }
@@ -93,4 +93,4 @@ fun unstableSafeCallEntry(x: Slot?, z: Tag?): Any {
     return ""
 }
 
-fun <T : CharSequence?> interpolatedLiteral(t: T): Any = if (t == "${1}") takesAny(t) else "" //~ K11003 interpolated-literal
+fun <T : CharSequence?> interpolatedLiteral(t: T): Any = if (t == "${1}") takesAny(t) else ""

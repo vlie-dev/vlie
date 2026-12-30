@@ -219,7 +219,7 @@ fn eval_one_counted<'db>(
             }
         }
 
-        Expr::Return { value, target } => {
+        Expr::Return { value, .. } => {
             // J20004/J20005: reconcile the return value's presence with the
             // enclosing method's declared return kind (pre-child; needs only
             // whether a value is present). Skipped inside lambdas.
@@ -268,7 +268,7 @@ fn eval_one_counted<'db>(
                 if matches!(ctx.fim().language, vlie_common::Language::Java) {
                     super::drive::sched_child_with_expected(stack, v, ctx.return_target().into());
                 } else {
-                    let target = super::func::kotlin_return_target(ctx, expr_id, *target);
+                    let target = super::func::kotlin_return_target(ctx, expr_id);
                     super::implicit_it::inform_by_return(ctx, &target, v);
                     super::drive::sched_child_with_expected(stack, v, target);
                 }
@@ -1017,41 +1017,41 @@ pub(super) fn post_expr<'db>(
             );
         }
 
-        Expr::Return { value, target } => {
+        Expr::Return { value, .. } => {
             let inferred_val = value.map(|v| ctx.expr_ty(v));
-            let targets_lambda = super::func::record_local_lambda_return(
-                ctx,
-                expr_id,
-                *target,
-                inferred_val.clone(),
-            );
+            let owner_lambda =
+                super::func::record_local_lambda_return(ctx, expr_id, inferred_val.clone());
             if let (Some(v), Some(inferred)) = (*value, inferred_val) {
                 if !super::flow::is_java(ctx) {
-                    let declared = if ctx.lambda_depth == 0 || !targets_lambda {
+                    let declared = if owner_lambda.is_none() {
                         super::entry::kotlin_declared_return_ty(ctx)
                     } else {
-                        match ctx.return_target() {
-                            Some(InferTy::Resolved(ty)) => Some(ty),
+                        match super::func::kotlin_return_target(ctx, expr_id).ty() {
+                            Some(&InferTy::Resolved(ty)) => Some(ty),
                             _ => None,
                         }
                     };
-                    if let Some(expected) = declared {
+                    if owner_lambda.is_none()
+                        && let Some(expected) = declared
+                    {
                         super::unstable_smartcast::settle_for_target(ctx, v, expected);
-                        if ctx.record_lowering_facts {
-                            ctx.in_progress.assignment_targets.insert(v, expected);
-                            if let InferTy::Resolved(actual) = &inferred
-                                && SubtypeChecker::new(ctx.db, ctx.view)
-                                    .with_sam_rule(ctx.sam_rule())
-                                    .is_assignable(*actual, expected)
-                            {
-                                ctx.valid_conversions.insert(
-                                    v,
-                                    crate::context::ValidConversion {
-                                        target: expected,
-                                        constant_narrowing: false,
-                                    },
-                                );
-                            }
+                    }
+                    if ctx.record_lowering_facts
+                        && let Some(expected) = declared
+                    {
+                        ctx.in_progress.assignment_targets.insert(v, expected);
+                        if let InferTy::Resolved(actual) = &inferred
+                            && SubtypeChecker::new(ctx.db, ctx.view)
+                                .with_sam_rule(ctx.sam_rule())
+                                .is_assignable(*actual, expected)
+                        {
+                            ctx.valid_conversions.insert(
+                                v,
+                                crate::context::ValidConversion {
+                                    target: expected,
+                                    constant_narrowing: false,
+                                },
+                            );
                         }
                     }
                 }
@@ -1074,7 +1074,7 @@ pub(super) fn post_expr<'db>(
                         &InferTy::Resolved(declared),
                     );
                 }
-                if !targets_lambda {
+                if owner_lambda.is_none() {
                     ctx.table.unify(ctx.db, inferred, ctx.return_ty.clone());
                 }
             }

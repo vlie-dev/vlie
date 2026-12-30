@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 accept h=6bbec1c091bf70b8
+//! verdict: kotlinc 2.5.0 accept h=6bbec1c091bf70b8
 //! tests: K12010 component-function-on-non-null-value
 //! expect: none
 fun f(p: Pair) {

@@ -1,5 +1,5 @@
 //! tests: K11001 property-not-invoked
-//! verdict: kotlinc 2.4.20 reject h=35f96b5227d50695 UNINITIALIZED_VARIABLE@13:13
+//! verdict: kotlinc 2.4.21 reject h=e75af6e9fb2ba5d9 UNINITIALIZED_VARIABLE@13:13
 //! language-version: 2.0
 // A property of the callee's name whose type is inferred from the very call
 // is not invoked, so reading it to rule it out makes nothing recursive.

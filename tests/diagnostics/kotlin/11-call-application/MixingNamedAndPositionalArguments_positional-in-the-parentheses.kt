@@ -1,5 +1,5 @@
 //! tests: K11007 positional-in-the-parentheses
-//! verdict: kotlinc 2.4.20 reject h=44a847ae97e8d96e NO_VALUE_FOR_PARAMETER@22:5 MIXING_NAMED_AND_POSITIONAL_ARGUMENTS@22:23
+//! verdict: kotlinc 2.5.0 reject h=44a847ae97e8d96e NO_VALUE_FOR_PARAMETER@22:5 MIXING_NAMED_AND_POSITIONAL_ARGUMENTS@22:23
 @Target(AnnotationTarget.EXPRESSION)
 @Retention(AnnotationRetention.SOURCE)
 annotation class Marked

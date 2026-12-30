@@ -273,14 +273,6 @@ pub(crate) fn parse_vlie_line(line: &str) -> Option<ToolDiagnostic> {
     Some(parsed)
 }
 
-/// Reads the version a compiler prints, such as `javac 21.0.2` or
-/// `info: kotlinc-jvm 2.4.20 (JRE 21.0.2+13-58)`.
-pub(crate) fn parse_version(output: &str) -> Option<String> {
-    let line = output.lines().find(|l| !l.trim().is_empty())?;
-    let line = line.trim().trim_start_matches("info:").trim();
-    Some(line.to_string())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -458,17 +450,5 @@ mod tests {
     fn vlie_hint_is_ignored() {
         let line = r#"{"code":"K46001","file":"A.kt","fixes":[],"message":"m","range":{"end":{"character":2,"line":0},"start":{"character":1,"line":0}},"rule":null,"severity":"hint"}"#;
         assert_eq!(parse_vlie_line(line), None);
-    }
-
-    #[test]
-    fn compiler_versions_are_read() {
-        assert_eq!(
-            parse_version("javac 21.0.2\n").as_deref(),
-            Some("javac 21.0.2")
-        );
-        assert_eq!(
-            parse_version("info: kotlinc-jvm 2.4.20 (JRE 21.0.2+13-58)\n").as_deref(),
-            Some("kotlinc-jvm 2.4.20 (JRE 21.0.2+13-58)")
-        );
     }
 }

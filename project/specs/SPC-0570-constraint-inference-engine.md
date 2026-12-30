@@ -104,10 +104,10 @@ large solver dependency into the hottest analysis path.
 
 - **`Problem<'db>`** carries `owner` (type-parameter placeholder owner),
   `declared_bounds`, `(parameter, argument)` `pairs`, optional
-  `return_target`, Kotlin PCLA `lower` bounds, `exact` explicit type
+  `return_target`, Kotlin PCLA `recorded` bounds, `exact` explicit type
   arguments, `mode: CompletionMode`, and `exceptions: Exceptions<'db>`
   (`throws` type parameters and callback checked exceptions). PCLA
-  `lower` entries are reduced bounds: an actual type `S` against a
+  `recorded` entries are reduced bounds: an actual type `S` against a
   nullable Kotlin postponed occurrence `α?` contributes `S & Any` to the
   variable `α`, while a bare occurrence contributes `S`. The non-null
   projection preserves nullability within the actual type's arguments.
@@ -690,7 +690,10 @@ nested in either side unchanged.
 - **Informed tracking**: A variable whose declared bound names another
   variable counts as informed only once that dependency is informed
   (`REQ-5784`); uninformed target-less calls resolve via declared bounds
-  or `Object` (`REQ-2414`, `REQ-9764`).
+  or `Object` (`REQ-2414`, `REQ-9764`). In a Kotlin joint solve, a
+  declared bound that names another variable (`S : T?`) passes the
+  evidence of either variable on to the other, while one that names none
+  is no evidence.
 - **`KotlinPolicy` (`infer/kotlin.rs`, `infer/kotlin/bounds_check.rs`,
   `infer/kotlin/capture/mod.rs`, `infer/kotlin/readiness.rs`,
   `infer/kotlin/direction.rs`, `infer/kotlin/glb.rs`,
@@ -719,12 +722,13 @@ nested in either side unchanged.
     variables (`α?`) — stripping `?` from both sides under
     `TypeParam? = α?` and preserving `β <: α?` as an upper bound on open
     `β` until `β` receives concrete bounds or fixes — reduces definitely
-    non-null intersections (`α & Any`), rejects concrete
-    `Nullable <: NotNull` constraints and opposite-nullability concrete
-    equalities directly in `reduce_core`, treats `Array` as a subtype of
-    `kotlin.Any`, omits Java boxing rewrites, enables
-    `declaration_site_variance: true` while leaving Java's
-    `strict_wildcard_containment` off in
+    non-null intersections (`α & Any <: T` as `α <: T?`, and an equality
+    as both subtype directions, so an invariant `X<α & Any>` against
+    `X<T>` gives `α = T`), rejects concrete `Nullable <: NotNull`
+    constraints and opposite-nullability concrete equalities directly in
+    `reduce_core`, treats `Array` as a subtype of `kotlin.Any`, omits
+    Java boxing rewrites, enables `declaration_site_variance: true`
+    while leaving Java's `strict_wildcard_containment` off in
     `constraints::reduce_structural` (so Kotlin star-projected receivers
     match open generic parameters during specificity comparison and let
     `discriminate_generics` prefer the non-generic overload), and
@@ -757,10 +761,15 @@ nested in either side unchanged.
   - **Complete incorporation**: Runs complete order-independent
     incorporation through `InferenceSession::incorporate`—propagating
     inter-variable bounds on both sides, substituting proper equalities
-    into nested bounds, dropping self-bounds, and tracking attribution
-    classes (`DeclaredBound`, `IncorporatedFromDeclaredBound`, and
-    call-site bounds) for `K10003`, `K10004`, and `K10005`—with no
-    Java-only `upper_bounds_imply` or `fresh_type_variable`.
+    into nested bounds, relating a fixed variable's type to those of its
+    own bounds that still name open variables (`S := String` beside
+    `S : T?` bounds `T` from below), dropping self-bounds, and tracking
+    attribution classes (`DeclaredBound`,
+    `IncorporatedFromDeclaredBound`, and call-site bounds) for `K10003`,
+    `K10004`, and `K10005`—with no Java-only `upper_bounds_imply` or
+    `fresh_type_variable`. An upper bound of unknown type contradicts
+    nothing: the known upper bounds decide, and a variable with no other
+    upper bound gets no solution from it.
   - **Fixation readiness**: Schedules open variables in K2's
     lexicographic `FixationReadiness` order
     (`infer/kotlin/readiness.rs`), prioritizing highest-to-lowest:

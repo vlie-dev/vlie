@@ -1,7 +1,7 @@
 ## Source
 //! tests: K12013 jspecify-lv20-default-warn
 //! tests: K12014 jspecify-lv20-default-warn
-//! verdict: kotlinc 2.4.20 accept h=03bd356df80b6496 TYPE_MISMATCH_BASED_ON_JAVA_ANNOTATIONS@41:12 RECEIVER_NULLABILITY_MISMATCH_BASED_ON_JAVA_ANNOTATIONS@42:12
+//! verdict: kotlinc 2.4.21 accept h=b7ecf218cd52522c TYPE_MISMATCH_BASED_ON_JAVA_ANNOTATIONS@41:12 RECEIVER_NULLABILITY_MISMATCH_BASED_ON_JAVA_ANNOTATIONS@42:12
 //! language-version: 2.0
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0

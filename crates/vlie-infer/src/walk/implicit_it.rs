@@ -153,7 +153,12 @@ impl<'db> CallCandidate<'db> {
         match self {
             Self::Declared(name) => {
                 self.takes_receiver(ctx, call.expr_id, receiver)
-                    && super::extension::name_applies(ctx, call, receiver, name)
+                    && super::extension::name_applies(
+                        ctx,
+                        call,
+                        receiver,
+                        &super::receivers::Reached::declared(name.clone()),
+                    )
             }
             _ => self.value(ctx, call.expr_id).is_some_and(|value| {
                 super::invoke::extension_value_applies(ctx, call, &value, receiver)
@@ -168,7 +173,7 @@ impl<'db> CallCandidate<'db> {
     ) -> bool {
         match self.value(ctx, expr) {
             Some(InferTy::Resolved(ty)) => matches!(
-                ty.kind(ctx.db),
+                super::invoke::extension_function_of(ctx, ty).kind(ctx.db),
                 TypeKind::Function {
                     receiver: Some(_),
                     ..

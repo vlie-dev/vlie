@@ -1,5 +1,5 @@
 //! tests: K06004 explicit-java-generic-overload-keeps-receiver
-//! verdict: kotlinc 2.4.20 reject h=c19943d063def236 UNRESOLVED_REFERENCE@17:12
+//! verdict: kotlinc 2.4.21 reject h=cf62a1c146d7b688 UNRESOLVED_REFERENCE@17:12
 //! language-version: 2.0
 // ===== file: Choice.java =====
 public class Choice {

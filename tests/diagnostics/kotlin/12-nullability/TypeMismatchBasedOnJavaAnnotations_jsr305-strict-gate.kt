@@ -1,6 +1,6 @@
 //! tests: K12001 java-annotations-jsr305-strict-mode
 //! tests: K12004 java-annotations-jsr305-strict-mode
-//! verdict: kotlinc 2.4.20 reject h=f4b548014b9ae63f INITIALIZER_TYPE_MISMATCH@75:19 UNSAFE_CALL@77:24
+//! verdict: kotlinc 2.5.0 reject h=f4b548014b9ae63f INITIALIZER_TYPE_MISMATCH@75:25 UNSAFE_CALL@77:24
 //! options: -Xjsr305=strict
 //! tests: K12013 jsr305-strict-gate
 //! tests: K12014 jsr305-strict-gate

@@ -1,5 +1,5 @@
 ## Source
-//! verdict: kotlinc 2.4.20 reject h=498404b1a6139b24 UNSAFE_CALL@27:52 UNSAFE_CALL@32:52 UNSAFE_CALL@48:72
+//! verdict: kotlinc 2.5.0 reject h=498404b1a6139b24 UNSAFE_CALL@27:52 UNSAFE_CALL@32:52 UNSAFE_CALL@48:72
 open class Node { val next: Node? = null }
 class Left : Node()
 class Right : Node()

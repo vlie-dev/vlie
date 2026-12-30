@@ -1,5 +1,5 @@
 ## Source
-//! verdict: kotlinc 2.4.20 reject h=9e77888e946bc6fb NOTHING_TO_OVERRIDE@15:9 ABSTRACT_MEMBER_NOT_IMPLEMENTED@24:5
+//! verdict: kotlinc 2.5.0 reject h=9e77888e946bc6fb NOTHING_TO_OVERRIDE@15:9 ABSTRACT_MEMBER_NOT_IMPLEMENTED@24:5
 open class Shape {
     open fun area(): Int = 0
 }

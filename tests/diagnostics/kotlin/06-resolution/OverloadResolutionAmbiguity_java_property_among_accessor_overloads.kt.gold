@@ -1,7 +1,7 @@
 ## Source
 //! tests: K06008 java-property-among-accessor-overloads
 //! expect: none
-//! verdict: kotlinc 2.4.20 accept h=fbfb9e0298e82e2d
+//! verdict: kotlinc 2.5.0 accept h=fbfb9e0298e82e2d
 // ===== file: p/Beans.java =====
 package p;
 

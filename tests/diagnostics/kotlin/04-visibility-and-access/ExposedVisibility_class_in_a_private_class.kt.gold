@@ -1,5 +1,5 @@
 ## Source
-//! verdict: kotlinc 2.4.20 reject h=340b3bc86af19219 EXPOSED_SUPER_CLASS@9:17 EXPOSED_SUPER_INTERFACE@10:23 EXPOSED_PARAMETER_TYPE@11:12
+//! verdict: kotlinc 2.5.0 reject h=340b3bc86af19219 EXPOSED_SUPER_CLASS@9:17 EXPOSED_SUPER_INTERFACE@10:23 EXPOSED_PARAMETER_TYPE@11:12
 private interface HiddenInterface
 private open class HiddenClass
 private class Container {

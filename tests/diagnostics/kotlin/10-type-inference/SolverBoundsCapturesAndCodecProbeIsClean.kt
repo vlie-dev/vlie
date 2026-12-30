@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 accept h=eb89758fb55c92dc
+//! verdict: kotlinc 2.5.0 accept h=eb89758fb55c92dc ERROR_SUPPRESSION@19:16 RETURN_VALUE_NOT_USED@79:7 UNCHECKED_CAST@103:28
 // ===== file: JavaRawAndCodec.java =====
 import java.lang.reflect.Type;
 import java.util.List;

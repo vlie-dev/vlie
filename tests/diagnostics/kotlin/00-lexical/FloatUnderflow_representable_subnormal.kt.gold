@@ -1,5 +1,5 @@
 ## Source
-//! verdict: kotlinc 2.4.20 accept h=9aa424c116c3f3fb
+//! verdict: kotlinc 2.5.0 accept h=9aa424c116c3f3fb
 //! tests: K00019 representable-subnormal
 //! expect: none
 val floatMax = 3.4028235e38F

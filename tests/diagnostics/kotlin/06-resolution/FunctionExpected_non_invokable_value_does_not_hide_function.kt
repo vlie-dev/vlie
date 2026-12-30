@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 accept h=c4ce0377bc151f0f
+//! verdict: kotlinc 2.5.0 accept h=c4ce0377bc151f0f
 //! tests: K06007 non-invokable-value-does-not-hide-function
 //! expect: none
 class Code

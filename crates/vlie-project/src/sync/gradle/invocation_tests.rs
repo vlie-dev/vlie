@@ -417,13 +417,41 @@ fn gradle_init_script_extracts_android_agp_subprojects() {
         text.contains("libraryVariants"),
         "Gradle init script must extract AGP libraryVariants classpaths"
     );
+    assert!(
+        text.contains("['compileSdk', 'compileSdkVersion']")
+            && text.contains("platforms/${platform}/android.jar"),
+        "Gradle init script must use the configured Android platform SDK"
+    );
+    let sdk_dir = text.find("androidExt.sdkDirectory").unwrap();
+    let local_props = text.find("'local.properties'").unwrap();
+    let android_home = text.find("System.getenv('ANDROID_HOME')").unwrap();
+    let android_sdk_root = text.find("System.getenv('ANDROID_SDK_ROOT')").unwrap();
+    assert!(
+        sdk_dir < local_props && local_props < android_home && android_home < android_sdk_root,
+        "Gradle init script must resolve Android SDK location in documented precedence order"
+    );
+    assert!(
+        !text.contains("installed.max(") && !text.contains("platformOrder"),
+        "Gradle init script must not substitute a different installed Android API level"
+    );
+    assert!(
+        text.contains("vlieAndroidModel(proj, module, ownerOf, internJar, androidPlatform)")
+            && text.contains("c.target_platform == 'android' && androidPlatform != null"),
+        "Gradle init script must share the resolved Android platform across Java and Kotlin"
+    );
+    assert!(
+        text.contains(concat!(
+            "vlieNoteResolutionFailure(proj.path, name, ",
+            "androidPlatform.unavailable, '')"
+        )),
+        "Gradle init script must report an unavailable SDK for the affected compilation"
+    );
 }
 
 /// The init script reads protoc plugins once every project is evaluated,
 /// after a build's `generateProtoTasks` added them, follows a dependency
 /// given as a task provider, reads only the tasks below each dependency
-/// and leaves a placeholder for a declared input; it picks an Android
-/// platform by a total order, the plain platform over its extensions.
+/// and leaves a placeholder for a declared input.
 #[test]
 fn gradle_init_script_reads_protoc_plugins_after_evaluation() {
     let script = bundled_gradle_init_script().unwrap();
@@ -439,8 +467,6 @@ fn gradle_init_script_reads_protoc_plugins_after_evaluation() {
     assert!(text.contains("taskDependencies.getDependencies(next)"));
     assert!(text.contains("file.createNewFile()"));
     assert!(text.contains("file.length() == 0"));
-    assert!(text.contains("installed.max(platformOrder as Comparator)"));
-    assert!(!text.contains("installed.max(apiLevel)"));
 }
 
 /// Every module the init script writes carries the group and artifact

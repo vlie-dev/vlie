@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 reject h=3222dd24d374d2c0 NO_ELSE_IN_WHEN@23:32 NO_ELSE_IN_WHEN@27:28 NO_ELSE_IN_WHEN@32:5
+//! verdict: kotlinc 2.5.0 reject h=3222dd24d374d2c0 NO_ELSE_IN_WHEN@23:32 NO_ELSE_IN_WHEN@27:28 NO_ELSE_IN_WHEN@32:5
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 // ===== file: p/Platform.kt =====

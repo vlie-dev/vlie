@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 accept h=0e567eeffec4e90c
+//! verdict: kotlinc 2.5.0 accept h=0e567eeffec4e90c
 //! tests: K08001 java-raw-supertype-compatible
 //! tests: K08001 java-raw-supertype-keeps-its-clause-arguments
 //! expect: none

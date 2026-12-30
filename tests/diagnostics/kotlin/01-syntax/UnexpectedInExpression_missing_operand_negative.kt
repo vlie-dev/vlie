@@ -6,7 +6,7 @@
 //! tests: K01040 missing-body
 //! tests: K01041 missing-body
 //! tests: K01048 arguments-without-comma
-//! verdict: kotlinc 2.4.20 accept h=a6ecfd8d6e86a4d1
+//! verdict: kotlinc 2.5.0 accept h=a6ecfd8d6e86a4d1
 // Every position holds its expression, some of them on the next line.
 class Spread(vararg val x: Int)
 

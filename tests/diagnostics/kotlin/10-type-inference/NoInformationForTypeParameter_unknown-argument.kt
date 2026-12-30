@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 reject h=05e564dd791cd25f UNRESOLVED_REFERENCE@6:16
+//! verdict: kotlinc 2.5.0 reject h=05e564dd791cd25f UNRESOLVED_REFERENCE@6:16
 //! tests: K10003 unknown-argument
 //! tests: K10004 unknown-argument
 //! tests: K10005 unknown-argument

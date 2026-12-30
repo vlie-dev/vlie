@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 reject h=9e9ebfdf60b5c426 UNSAFE_INFIX_CALL@5:20 INITIALIZER_TYPE_MISMATCH@9:20
+//! verdict: kotlinc 2.5.0 reject h=9e9ebfdf60b5c426 UNSAFE_INFIX_CALL@5:20 INITIALIZER_TYPE_MISMATCH@9:20
 //! tests: K12008 recovery
 infix fun Int.to2(n: Int): Int = n
 

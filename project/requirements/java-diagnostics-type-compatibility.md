@@ -298,11 +298,13 @@ for it.
 - verification: behavioural
 
 When a Java lambda or method reference outside an invocation converts to
-a class, an enum, a record or an annotation interface, the inference
-MUST report J08020 NotAFunctionalInterface at the lambda or reference,
-because only an interface is a functional interface (Java Language
-Specification 9.8) and javac 25 reports `compiler.err.prob.found.req`
-with `compiler.misc.not.a.functional.intf` there.
+a class, an enum, a record, an annotation interface or an interface
+declared `sealed`, the inference MUST report J08020
+NotAFunctionalInterface at the lambda or reference, because only an
+interface that is not declared `sealed` is a functional interface (Java
+Language Specification 9.8) and the reference javac reports
+`compiler.err.prob.found.req` with `compiler.misc.not.a.functional.intf`
+there.
 
 ## REQ-5465
 

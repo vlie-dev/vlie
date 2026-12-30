@@ -1,6 +1,6 @@
 //! tests: K06004 local-class-constructors
 //! expect: none
-//! verdict: kotlinc 2.4.20 accept h=ddafb7998cfeeb50
+//! verdict: kotlinc 2.5.0 accept h=ddafb7998cfeeb50
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 

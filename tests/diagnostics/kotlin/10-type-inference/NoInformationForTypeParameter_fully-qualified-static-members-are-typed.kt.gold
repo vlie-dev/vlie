@@ -1,5 +1,5 @@
 ## Source
-//! verdict: kotlinc 2.4.20 reject h=06de048ea9a3d11a INITIALIZER_TYPE_MISMATCH@15:19
+//! verdict: kotlinc 2.5.0 reject h=06de048ea9a3d11a INITIALIZER_TYPE_MISMATCH@15:39
 //! tests: K10003 fully-qualified-static-members-are-typed
 // A fully qualified class name reaches the class's static members, unless a
 // value named like the package's first segment hides the package.

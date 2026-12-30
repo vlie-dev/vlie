@@ -1,7 +1,7 @@
 ## Source
 //! tests: K11003 generic-call-overloaded-bound-callable-ref
 //! expect: none
-//! verdict: kotlinc 2.4.20 accept h=fd866d7bd1d4afcf
+//! verdict: kotlinc 2.5.0 accept h=fd866d7bd1d4afcf
 import java.lang.reflect.Type
 
 class Adapter<T>

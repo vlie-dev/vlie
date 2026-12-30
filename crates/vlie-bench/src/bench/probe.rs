@@ -1,13 +1,22 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! The five-project probe set, the binary that measures it and the stub
+//! The multilingual probe set, the binary that measures it and the stub
 //! cache a cold run clears.
 
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use anyhow::{Context, Result, bail};
+
+pub(crate) use vlie_corpus::projects::Language as ProbeLanguage;
+
+/// The corpus catalog owns project language classification.
+pub(crate) fn language_for(name: &str) -> Option<ProbeLanguage> {
+    vlie_corpus::projects::all()
+        .find(|project| project.name == name)
+        .map(|project| project.language)
+}
 
 /// A probe project and the question it exists to answer.
 pub(crate) struct Probe {
@@ -47,11 +56,27 @@ pub(crate) const PROBES: &[Probe] = &[
         question: "the tail — one 78,148-line file; makespan lower bound",
         expect_movement: true,
     },
+    Probe {
+        name: "hamkrest",
+        question: "small Kotlin matcher library — generics and higher-order functions",
+        expect_movement: true,
+    },
+    Probe {
+        name: "ktlint",
+        question: "large Kotlin codebase — rule implementations and lambda-heavy traversal",
+        expect_movement: true,
+    },
+    Probe {
+        name: "strikt",
+        question: "mixed assertion DSL — generics, receiver lambdas and Java interop",
+        expect_movement: true,
+    },
 ];
 
 /// A project chosen for a run.
 pub(crate) struct Selected {
     pub name: String,
+    pub language: Option<ProbeLanguage>,
     pub dir: PathBuf,
     pub question: &'static str,
     pub expect_movement: bool,
@@ -61,21 +86,30 @@ pub(crate) struct Selected {
 /// `only` names. A project not downloaded is skipped with a note, since a
 /// partial set is still worth measuring.
 pub(crate) fn select(root: &Path, only: Option<&str>) -> Result<Vec<Selected>> {
+    select_from(root, only, PROBES.iter())
+}
+
+pub(crate) fn select_from<'a>(
+    root: &Path,
+    only: Option<&str>,
+    probes: impl Iterator<Item = &'a Probe>,
+) -> Result<Vec<Selected>> {
     let corpus = root.join("tests/.cache/check-corpus");
     let selected: Vec<Selected> = match only {
         Some(name) => {
             let probe = PROBES.iter().find(|p| p.name == name);
             vec![Selected {
                 name: name.to_string(),
+                language: language_for(name),
                 dir: corpus.join(name),
                 question: probe.map_or("outside the probe set", |p| p.question),
                 expect_movement: probe.is_none_or(|p| p.expect_movement),
             }]
         }
-        None => PROBES
-            .iter()
+        None => probes
             .map(|p| Selected {
                 name: p.name.to_string(),
+                language: language_for(p.name),
                 dir: corpus.join(p.name),
                 question: p.question,
                 expect_movement: p.expect_movement,
@@ -231,6 +265,49 @@ pub(crate) fn format_mb(bytes: Option<f64>) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn selection_includes_kotlin_and_mixed_probes_with_languages() {
+        let root = tempfile::tempdir().unwrap();
+        for probe in PROBES {
+            std::fs::create_dir_all(
+                root.path()
+                    .join("tests/.cache/check-corpus")
+                    .join(probe.name),
+            )
+            .unwrap();
+        }
+        let selected = select(root.path(), None).unwrap();
+        assert_eq!(selected.len(), PROBES.len());
+        for (project, probe) in selected.iter().zip(PROBES) {
+            let catalog = vlie_corpus::projects::all()
+                .find(|entry| entry.name == probe.name)
+                .unwrap_or_else(|| panic!("{} is missing from the corpus catalog", probe.name));
+            assert_eq!(project.name, probe.name);
+            assert_eq!(project.language, Some(catalog.language), "{}", probe.name);
+        }
+        for (name, language) in [
+            ("pmd", ProbeLanguage::Mixed),
+            ("hamkrest", ProbeLanguage::Kotlin),
+            ("disruptor", ProbeLanguage::Java),
+        ] {
+            let single = select(root.path(), Some(name)).unwrap();
+            assert_eq!(single[0].language, Some(language), "{name}");
+        }
+    }
+
+    #[test]
+    fn cache_removal_handles_missing_and_invalid_directories() {
+        let temp = tempfile::tempdir().unwrap();
+        let cache = temp.path().join("stubs");
+        assert!(clear_dir(&cache).is_ok());
+        std::fs::write(&cache, "not a directory").unwrap();
+        assert!(clear_dir(&cache).is_err());
+        std::fs::remove_file(&cache).unwrap();
+        std::fs::create_dir(&cache).unwrap();
+        assert!(clear_dir(&cache).is_ok());
+        assert!(!cache.exists());
+    }
 
     #[test]
     fn peak_rss_reads_bsd_bytes_and_gnu_kbytes() {

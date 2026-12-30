@@ -454,6 +454,8 @@ mod tests {
             label: "test".into(),
             conditions: Conditions::current("release", None, false),
             projects: vec![ProjectRecord {
+                language: None,
+                invalid_reason: None,
                 name: "test (java)".into(),
                 figures,
             }],

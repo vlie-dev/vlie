@@ -1,5 +1,5 @@
 ## Source
-//! verdict: kotlinc 2.4.20 reject h=38b1d05ecfe31758 ASSIGN_OPERATOR_AMBIGUITY@20:14 ASSIGN_OPERATOR_AMBIGUITY@21:12 ASSIGN_OPERATOR_AMBIGUITY@22:10 ASSIGN_OPERATOR_AMBIGUITY@23:14
+//! verdict: kotlinc 2.5.0 reject h=38b1d05ecfe31758 ASSIGN_OPERATOR_AMBIGUITY@20:14 ASSIGN_OPERATOR_AMBIGUITY@21:12 ASSIGN_OPERATOR_AMBIGUITY@22:10 ASSIGN_OPERATOR_AMBIGUITY@23:14
 // `a += b` can call `plusAssign` or write `plus` back. Both apply only when
 // the target can be written a value of the result's type.
 class V {

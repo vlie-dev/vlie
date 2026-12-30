@@ -213,6 +213,7 @@ mod tests {
     #[test]
     fn the_jar_joins_the_classpaths_only_when_given() {
         let stdlib = KotlinStdlib {
+            kotlinc: PathBuf::from("kotlinc"),
             jar: PathBuf::from("kotlin-stdlib.jar"),
             version: "2.4.20".to_string(),
             annotations: None,

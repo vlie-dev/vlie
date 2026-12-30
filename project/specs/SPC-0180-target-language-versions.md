@@ -49,10 +49,12 @@ is specified in SPC-0770.
 | Kotlin   | 2.0 (`KotlinVersion::MIN`) | 2.5, latest stable (`KotlinVersion::LATEST`) | 2.2, 2.3, 2.4, 2.5                                                                                 |
 
 `JavaVersion::MIN` (8) and `KotlinVersion::MIN` (2.0) are the oldest
-supported versions, not hard rejects: a project targeting an older
-release still opens and is analyzed (REQ-1173). Whenever
-`JavaVersion::LATEST` or `KotlinVersion::LATEST` advances, gates sitting
-at `LATEST` must be re-checked for newly eligible features.
+supported versions, as the
+[reference compilers](SPC-0790-gold-test-harness.md#reference-compilers)
+section states, not hard rejects: a project targeting an older release
+still opens and is analyzed (REQ-1173). Whenever `JavaVersion::LATEST`
+or `KotlinVersion::LATEST` advances, gates sitting at `LATEST` must be
+re-checked for newly eligible features.
 
 A `KotlinVersion` never holds a version below 2.0. `KotlinVersion::new`,
 through which every declared version is read (`.vlie.toml`, build

@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 reject h=980e6b3d398cb6e2 OVERLOAD_RESOLUTION_AMBIGUITY@11:42
+//! verdict: kotlinc 2.5.0 reject h=980e6b3d398cb6e2 OVERLOAD_RESOLUTION_AMBIGUITY@11:42
 //! tests: K06008 function-receiver-signature-ambiguity
 class Input
 interface First

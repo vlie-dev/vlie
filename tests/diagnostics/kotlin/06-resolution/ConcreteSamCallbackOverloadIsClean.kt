@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 accept h=eea9beb7cfa5e470
+//! verdict: kotlinc 2.5.0 accept h=eea9beb7cfa5e470
 //! expect: none
 // ===== file: Sam.java =====
 public interface Sam<P, R> {

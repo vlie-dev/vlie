@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 accept h=0e7ab23d1323b595
+//! verdict: kotlinc 2.5.0 accept h=0e7ab23d1323b595
 //! expect: none
 //! tests: K06004 generic-getter-contract
 // SPDX-FileCopyrightText: 2026 Vlie Development Team

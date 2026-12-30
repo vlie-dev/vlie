@@ -1,7 +1,7 @@
 //! tests: K19010 annotated-lambda
 //! tests: K19009 annotated-lambda
 //! expect: none
-//! verdict: kotlinc 2.4.20 accept h=36268027ebb12b03
+//! verdict: kotlinc 2.5.0 accept h=36268027ebb12b03
 @Target(AnnotationTarget.EXPRESSION, AnnotationTarget.FUNCTION)
 @Retention(AnnotationRetention.SOURCE)
 annotation class Mark(val v: Int = 0)

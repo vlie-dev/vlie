@@ -1736,7 +1736,7 @@ impl<'db> SubtypeChecker<'db> {
         };
         if let Some(arity) = src_fn_arity
             && let TypeKind::Applied { base, .. } = &tgt_kind
-            && !((self.sam_rule == SamRule::Kotlin || crate::kotlin_view::is_kotlin(self.view))
+            && !((self.sam_rule.is_kotlin() || crate::kotlin_view::is_kotlin(self.view))
                 && functions::is_function_class(self.db, *base))
         {
             // A method-reference/lambda value's own concrete parameter count

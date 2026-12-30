@@ -314,7 +314,7 @@ fn measure_timings(project_dir: &Path) -> std::io::Result<WorkspaceRun> {
         use std::io::Write as _;
         let _ = writeln!(std::io::stderr(), "warning: {warning}");
     }
-    let edit_reanalysis = measure_edit(&mut db, &files);
+    let edit_reanalysis = measure_edit(&mut db, &files).map_err(std::io::Error::other)?;
     let library_symbols = measure_library_symbols(&db);
 
     let physical_files = report
@@ -375,27 +375,35 @@ fn measure_library_symbols(db: &VlieDatabase) -> Option<LibrarySymbolRun> {
 
 /// Analyze the first file with a method body, insert a space inside that
 /// body as an editor would, and time the second analysis.
-fn measure_edit(db: &mut VlieDatabase, files: &[SourceFile]) -> Option<Duration> {
-    let (file, offset) = files
+fn measure_edit(
+    db: &mut VlieDatabase,
+    files: &[SourceFile],
+) -> Result<Option<Duration>, vlie_analysis::DriverError> {
+    let Some((file, offset)) = files
         .iter()
-        .find_map(|&file| body_offset(db, file).map(|offset| (file, offset)))?;
-    let analyze = |db: &VlieDatabase| {
-        let _ = vlie_analysis::diagnostics_for(
-            db,
-            &[file],
-            &vlie_analysis::Schedule::Given,
-            vlie_analysis::Jobs::Serial,
-        );
+        .find_map(|&file| body_offset(db, file).map(|offset| (file, offset)))
+    else {
+        return Ok(None);
     };
-    analyze(db);
+    vlie_analysis::diagnostics_for(
+        db,
+        &[file],
+        &vlie_analysis::Schedule::Given,
+        vlie_analysis::Jobs::Serial,
+    )?;
     let edit = TextEdit {
         range: TextRange::empty(offset),
         new_text: Arc::from(" "),
     };
     vlie_parser::queries::edit_open_document(db, file, &edit);
     let started = Instant::now();
-    analyze(db);
-    Some(started.elapsed())
+    vlie_analysis::diagnostics_for(
+        db,
+        &[file],
+        &vlie_analysis::Schedule::Given,
+        vlie_analysis::Jobs::Serial,
+    )?;
+    Ok(Some(started.elapsed()))
 }
 
 /// An offset just inside the opening brace of the file's first method,

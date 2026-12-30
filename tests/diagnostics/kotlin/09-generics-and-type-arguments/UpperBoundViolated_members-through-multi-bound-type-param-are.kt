@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 accept h=d4a1e4008552b868
+//! verdict: kotlinc 2.5.0 accept h=d4a1e4008552b868
 //! tests: K09006 members-through-multi-bound-type-param-are
 //! expect: none
 interface A { fun a() }

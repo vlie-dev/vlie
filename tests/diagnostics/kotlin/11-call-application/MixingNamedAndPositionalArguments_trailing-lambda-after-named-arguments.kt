@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 accept h=e27b8d1d630790b7
+//! verdict: kotlinc 2.5.0 accept h=e27b8d1d630790b7
 //! tests: K11007 trailing-lambda-after-named-arguments
 //! expect: none
 // A trailing lambda is written after the parentheses and passed to the last

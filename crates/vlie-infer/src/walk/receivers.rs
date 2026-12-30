@@ -20,7 +20,7 @@ use crate::context::{InferenceContext, LambdaReceiver};
 
 use tower::literals_around_class;
 
-use super::candidate::Candidate;
+use super::candidate::{Candidate, Site};
 use super::resolve::{
     FieldScope, enclosing_class_type_with_identity_args, implicit_receiver_candidates,
     inner_class_type, resolve_type_ref_in_body_scope,
@@ -210,8 +210,8 @@ pub(super) fn member_extensions<'db>(
     ctx: &InferenceContext<'db>,
     expr: ExprId<'db>,
     name: &str,
-    accepts: &dyn Fn(&ResolvedName<'db>) -> bool,
-) -> smallvec::SmallVec<[ResolvedName<'db>; 1]> {
+    accepts: &dyn Fn(&Reached<'db>) -> bool,
+) -> smallvec::SmallVec<[Reached<'db>; 1]> {
     member_call_receivers(ctx, expr)
         .into_iter()
         .map(|receiver| receiver.ty)
@@ -227,22 +227,26 @@ pub(super) fn member_extensions<'db>(
 }
 
 /// The extension functions named `name` that `class` declares and the code
-/// can access through `site`, the class it is reached through.
+/// can access through `site_ty`, the class it is reached through.
 fn declared_extension_functions<'db>(
     ctx: &InferenceContext<'db>,
-    site: Type<'db>,
+    site_ty: Type<'db>,
     class: Type<'db>,
     name: &str,
 ) -> Vec<ResolvedName<'db>> {
     let (TypeKind::Applied { base: site, .. }, TypeKind::Applied { base: owner, .. }) =
-        (site.kind(ctx.db), class.kind(ctx.db))
+        (site_ty.kind(ctx.db), class.kind(ctx.db))
     else {
         return Vec::new();
     };
+    let supers = crate::supertypes::parameterized_supertypes(ctx.db, ctx.view, site_ty);
     let (site, owner) = (*site, *owner);
     super::call::declared_methods_named(ctx, owner, name)
         .into_iter()
-        .filter(|&index| !super::resolve::kotlin_member_hidden(ctx, site, owner, index))
+        .filter(|&index| {
+            !super::resolve::kotlin_member_hidden(ctx, site, owner, index)
+                && !super::call::replaced_by_delegation(ctx, site, &supers, (owner, index))
+        })
         .map(|member_index| ResolvedName::Member {
             owner,
             member_index,
@@ -261,11 +265,12 @@ fn extension_functions_of<'db>(
     ctx: &InferenceContext<'db>,
     receiver: Type<'db>,
     name: &str,
-    accepts: &dyn Fn(&ResolvedName<'db>) -> bool,
-) -> smallvec::SmallVec<[ResolvedName<'db>; 1]> {
+    accepts: &dyn Fn(&Reached<'db>) -> bool,
+) -> smallvec::SmallVec<[Reached<'db>; 1]> {
     let declared = |site: Type<'db>, class: Type<'db>| {
         declared_extension_functions(ctx, site, class, name)
             .into_iter()
+            .map(|function| Reached::through(ctx, function, receiver))
             .filter(|function| accepts(function))
             .collect::<smallvec::SmallVec<[_; 1]>>()
     };
@@ -274,7 +279,9 @@ fn extension_functions_of<'db>(
         .find_map(|class| {
             let supers = crate::supertypes::parameterized_supertypes(ctx.db, ctx.view, class);
             std::iter::once(class)
-                .chain(super::call::overriders_first(ctx, &supers, name))
+                .chain(super::call::overriders_first(ctx, &supers, &|class| {
+                    super::call::declares_method_named(ctx, class, name)
+                }))
                 .map(|declaring| declared(class, declaring))
                 .find(|functions| !functions.is_empty())
         })
@@ -299,7 +306,11 @@ pub(super) fn all_member_extensions<'db>(
             .into_iter()
             .flat_map(|class| {
                 let supers = crate::supertypes::parameterized_supertypes(ctx.db, ctx.view, class);
-                std::iter::once(class).chain(super::call::overriders_first(ctx, &supers, name))
+                std::iter::once(class).chain(super::call::overriders_first(
+                    ctx,
+                    &supers,
+                    &|class| super::call::declares_method_named(ctx, class, name),
+                ))
             })
             .collect();
         let functions = classes.iter().flat_map(|&class| {
@@ -394,6 +405,157 @@ pub(super) fn class_with_members_of<'db>(
                 .iter()
                 .any(is_owner)
     })
+}
+
+/// A declaration that a lookup of a Kotlin call's name found, with how the
+/// call reaches it. A member extension of a generic class takes that class's
+/// type arguments from its dispatch receiver, so one declaration is another
+/// candidate through each implicit receiver that has it for a member.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Reached<'db> {
+    pub(crate) name: ResolvedName<'db>,
+    /// The dispatch receiver, for a member extension of a generic class.
+    dispatch: Option<Type<'db>>,
+}
+
+impl<'db> std::ops::Deref for Reached<'db> {
+    type Target = ResolvedName<'db>;
+
+    fn deref(&self) -> &ResolvedName<'db> {
+        &self.name
+    }
+}
+
+impl<'db> Reached<'db> {
+    /// `name` as it is declared.
+    pub(super) fn declared(name: ResolvedName<'db>) -> Self {
+        Self {
+            name,
+            dispatch: None,
+        }
+    }
+
+    /// The member extension `name` through the dispatch receiver `dispatch`.
+    fn through(ctx: &InferenceContext<'db>, name: ResolvedName<'db>, dispatch: Type<'db>) -> Self {
+        let dispatch = generic_owner(ctx, &name).map(|_| dispatch);
+        Self { name, dispatch }
+    }
+
+    /// `name` through each implicit receiver at `expr` that can dispatch it,
+    /// innermost first. Never empty: a declaration that needs no dispatch
+    /// receiver's type arguments is there once.
+    fn each(
+        ctx: &InferenceContext<'db>,
+        expr: ExprId<'db>,
+        name: &ResolvedName<'db>,
+    ) -> smallvec::SmallVec<[Self; 1]> {
+        let owner =
+            generic_owner(ctx, name).filter(|_| super::call::is_extension_function(ctx, name));
+        let mut each: smallvec::SmallVec<[Self; 1]> = owner
+            .into_iter()
+            .flat_map(|owner| {
+                implicit_receivers(ctx, expr)
+                    .into_iter()
+                    .filter(move |receiver| class_with_members_of(ctx, *receiver, owner).is_some())
+            })
+            .map(|dispatch| Self {
+                name: name.clone(),
+                dispatch: Some(dispatch),
+            })
+            .collect();
+        if each.is_empty() {
+            each.push(Self::declared(name.clone()));
+        }
+        each
+    }
+
+    /// `name` as the call that found `reached` reaches it.
+    pub(super) fn among(reached: &[Self], name: &ResolvedName<'db>) -> Self {
+        let found = reached.iter().find(|found| found.name == *name);
+        found.map_or_else(|| Self::declared(name.clone()), Self::clone)
+    }
+
+    /// `name` through the innermost implicit receiver at `expr` with which
+    /// `accepts` takes it.
+    pub(super) fn find(
+        ctx: &InferenceContext<'db>,
+        expr: ExprId<'db>,
+        name: &ResolvedName<'db>,
+        accepts: &dyn Fn(&Self) -> bool,
+    ) -> Option<Self> {
+        Self::each(ctx, expr, name).into_iter().find(accepts)
+    }
+
+    /// The declarations `names`, which a lookup found for `accepts`, each
+    /// through the receiver with which it takes it.
+    pub(super) fn all(
+        ctx: &InferenceContext<'db>,
+        expr: ExprId<'db>,
+        names: impl IntoIterator<Item = ResolvedName<'db>>,
+        accepts: &dyn Fn(&Self) -> bool,
+    ) -> smallvec::SmallVec<[Self; 1]> {
+        names
+            .into_iter()
+            .map(|name| {
+                let mut each = Self::each(ctx, expr, &name);
+                let taken = match each.len() {
+                    1 => 0,
+                    _ => each.iter().position(accepts).unwrap_or_default(),
+                };
+                each.swap_remove(taken)
+            })
+            .collect()
+    }
+
+    /// The extension `name` as a call at `expr` on a value of type `receiver`
+    /// reaches it: through the innermost implicit receiver with which it takes
+    /// that value, or the innermost of all when it takes it with none.
+    pub(crate) fn on_value(
+        ctx: &InferenceContext<'db>,
+        expr: ExprId<'db>,
+        name: &ResolvedName<'db>,
+        receiver: Type<'db>,
+    ) -> Self {
+        let mut each = Self::each(ctx, expr, name);
+        let taken = each
+            .iter()
+            .position(|name| super::call::takes_receiver(ctx, name, Some(receiver)))
+            .unwrap_or_default();
+        each.swap_remove(taken)
+    }
+
+    /// Where the call reaches the declaration's class's type arguments from.
+    pub(crate) fn site(&self, ctx: &InferenceContext<'db>) -> Site<'db> {
+        match (self.dispatch, generic_owner(ctx, &self.name)) {
+            (Some(dispatch), Some(owner)) => Site::dispatched(ctx, dispatch, owner),
+            _ => Site::Declared,
+        }
+    }
+
+    /// Whether the declaration is reached through a dispatch receiver whose
+    /// type arguments it takes.
+    pub(super) fn is_dispatched(&self) -> bool {
+        self.dispatch.is_some()
+    }
+}
+
+/// The class that declares the member `name`, when it or a class around it
+/// has type parameters. A file's facade has none.
+fn generic_owner<'db>(
+    ctx: &InferenceContext<'db>,
+    name: &ResolvedName<'db>,
+) -> Option<TypeId<'db>> {
+    let (ResolvedName::Member { owner, .. }
+    | ResolvedName::Extension {
+        receiver: owner, ..
+    }) = *name
+    else {
+        return None;
+    };
+    vlie_def::class_and_enclosing(ctx.db, owner)
+        .into_iter()
+        .any(|class| !vlie_hir::class_type_params(ctx.db, ctx.view, class).is_empty())
+        .then_some(owner)
 }
 
 /// Whether `this@label` names the receiver of the function literal

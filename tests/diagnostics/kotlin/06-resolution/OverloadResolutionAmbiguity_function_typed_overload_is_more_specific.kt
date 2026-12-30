@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 accept h=0a39a7398e5d3e4b
+//! verdict: kotlinc 2.5.0 accept h=0a39a7398e5d3e4b
 //! tests: K06008 function-typed-overload-is-more-specific
 //! expect: none
 class Stubbing<T>

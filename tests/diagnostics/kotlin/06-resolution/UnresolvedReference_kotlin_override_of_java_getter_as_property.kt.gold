@@ -1,5 +1,5 @@
 ## Source
-//! verdict: kotlinc 2.4.20 accept h=4d83ad13ba8ac88f
+//! verdict: kotlinc 2.5.0 accept h=4d83ad13ba8ac88f
 //! tests: K06004 kotlin-override-of-java-getter-as-property
 //! expect: none
 // ===== file: j/JBase.java =====

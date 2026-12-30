@@ -1,6 +1,6 @@
 ## Source
 //! expect: none
-//! verdict: kotlinc 2.4.20 accept h=f6d95e5cc58f99ef
+//! verdict: kotlinc 2.5.0 accept h=f6d95e5cc58f99ef
 //! tests: K11003 captured-value-in-nested-class
 open class Base
 class Narrow : Base() { fun label() = "n" }

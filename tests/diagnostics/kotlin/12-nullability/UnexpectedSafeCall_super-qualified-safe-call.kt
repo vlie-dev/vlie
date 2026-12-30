@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 reject h=b6bb564478de0ea2 UNEXPECTED_SAFE_CALL@9:30
+//! verdict: kotlinc 2.5.0 reject h=b6bb564478de0ea2 UNEXPECTED_SAFE_CALL@9:30
 //! tests: K12003 super-qualified-safe-call
 open class Base {
     open val id: Int = 0

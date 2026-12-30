@@ -12,9 +12,9 @@ use vlie_salsa::TypeId;
 /// converts to, that of the language the converted code is written in.
 #[derive(Copy, Clone, Debug, Default, PartialEq, Eq, Hash)]
 pub enum SamRule {
-    /// Java's (JLS 9.8): any interface with exactly one abstract method,
-    /// whichever language declares it, so a Java lambda implements a Kotlin
-    /// interface declared without `fun`.
+    /// Java's (JLS 9.8): any interface with exactly one abstract method that
+    /// isn't declared `sealed`, whichever language declares it, so a Java
+    /// lambda implements a Kotlin interface declared without `fun`.
     #[default]
     Java,
     /// Kotlin's: a Kotlin `fun interface`, or an interface Java declares,
@@ -22,16 +22,30 @@ pub enum SamRule {
     /// a `fun` one (`FirJavaFacade`), and a Kotlin interface declared without
     /// `fun` takes no lambda (`LambdaToKotlinInterfaceWithoutFunIsFlagged`).
     Kotlin,
+    /// Kotlin's from language version 2.2 on, which leaves out a `sealed`
+    /// Java interface, as Java does.
+    Kotlin2_2,
 }
 
 impl SamRule {
-    /// The rule of code written in `language`: Kotlin's for a Kotlin source
-    /// or script, Java's otherwise.
-    pub fn of(language: vlie_salsa::Language) -> Self {
+    /// The rule of code written in `language`: Kotlin's at `kotlin` for a
+    /// Kotlin source or script, Java's otherwise.
+    pub fn of(language: vlie_salsa::Language, kotlin: vlie_common::KotlinVersion) -> Self {
         match language {
-            vlie_salsa::Language::Kotlin | vlie_salsa::Language::KotlinScript => Self::Kotlin,
+            vlie_salsa::Language::Kotlin | vlie_salsa::Language::KotlinScript => {
+                if kotlin >= vlie_common::KotlinVersion::V2_2 {
+                    Self::Kotlin2_2
+                } else {
+                    Self::Kotlin
+                }
+            }
             _ => Self::Java,
         }
+    }
+
+    /// Whether this is the rule of Kotlin code.
+    pub fn is_kotlin(self) -> bool {
+        matches!(self, Self::Kotlin | Self::Kotlin2_2)
     }
 
     /// Whether the interface `base` is one a lambda of this rule's language
@@ -43,13 +57,16 @@ impl SamRule {
         base: TypeId<'db>,
     ) -> bool {
         match self {
-            Self::Java => true,
-            Self::Kotlin => match vlie_def::declaring_language(db, view, base) {
+            Self::Java => !is_sealed_in_java(db, view, base),
+            Self::Kotlin | Self::Kotlin2_2 => match vlie_def::declaring_language(db, view, base) {
                 Some(vlie_salsa::Language::Kotlin | vlie_salsa::Language::KotlinScript) => {
                     admits_kotlin_fun_interface(db, view, base)
                         || is_kotlin_function_class(db, base)
                 }
-                _ => admits_java_sam(db, view, base),
+                _ => {
+                    admits_java_sam(db, view, base)
+                        && (self == Self::Kotlin || !is_sealed_in_java(db, view, base))
+                }
             },
         }
     }
@@ -76,6 +93,19 @@ fn admits_java_sam<'db>(
         vlie_def::type_decl_in(db, view, base).kind(db),
         vlie_def::DeclKind::Interface | vlie_def::DeclKind::FunInterface
     )
+}
+
+/// Whether Java declares `base` as `sealed`. A Kotlin `sealed interface` is
+/// one to a Java reader only from the bytecode target that records it.
+fn is_sealed_in_java<'db>(
+    db: &'db dyn vlie_salsa::Db,
+    view: vlie_def::ClassViewKey<'db>,
+    base: TypeId<'db>,
+) -> bool {
+    vlie_def::declaring_language(db, view, base) == Some(vlie_salsa::Language::Java)
+        && vlie_def::type_decl_in(db, view, base)
+            .modifiers(db)
+            .contains(vlie_def::Modifiers::SEALED)
 }
 
 /// Whether `base` is one of Kotlin's function-type classes, `kotlin.FunctionN`,

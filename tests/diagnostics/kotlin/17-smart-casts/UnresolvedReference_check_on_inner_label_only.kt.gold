@@ -1,5 +1,5 @@
 ## Source
-//! verdict: kotlinc 2.4.20 reject h=f81d4fbc4246136e UNRESOLVED_REFERENCE@73:34 INITIALIZER_TYPE_MISMATCH@83:28
+//! verdict: kotlinc 2.5.0 reject h=f81d4fbc4246136e UNRESOLVED_REFERENCE@73:34 INITIALIZER_TYPE_MISMATCH@83:30
 // A smart cast on an outer receiver keeps its place among the receivers: a
 // nearer one still answers a name it has, and a label casts only its own.
 open class Node

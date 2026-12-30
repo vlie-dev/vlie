@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 reject h=104d239db2bd357f UNRESOLVED_REFERENCE_WRONG_RECEIVER@19:38
+//! verdict: kotlinc 2.5.0 reject h=104d239db2bd357f UNRESOLVED_REFERENCE_WRONG_RECEIVER@19:38
 // ===== file: x/Pad.kt =====
 // MODULE: commonMain ->
 package x

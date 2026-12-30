@@ -1,5 +1,5 @@
 //! tests: K10003 common-supertype-of-branches
-//! verdict: kotlinc 2.4.20 reject h=d488aadd38bf92e1 INITIALIZER_TYPE_MISMATCH@18:17 INITIALIZER_TYPE_MISMATCH@19:17 INITIALIZER_TYPE_MISMATCH@20:29
+//! verdict: kotlinc 2.5.0 reject h=d488aadd38bf92e1 INITIALIZER_TYPE_MISMATCH@18:17 INITIALIZER_TYPE_MISMATCH@19:17 INITIALIZER_TYPE_MISMATCH@20:29
 import java.io.Serializable
 interface I
 interface J

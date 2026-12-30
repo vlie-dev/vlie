@@ -604,7 +604,7 @@ fn raw_generic_constructor_reference<'db>(
         ret,
         throws: Vec::new(),
         exact: Vec::new(),
-        lower: Vec::new(),
+        recorded: Vec::new(),
         pending: Vec::new(),
     })
 }
@@ -1037,7 +1037,7 @@ pub(super) fn infer_generic_invocation<'db>(
             declared_bounds: declared_bounds.clone(),
             pairs: arguments.pairs.clone(),
             return_target: target.map(|t| (ret, t)),
-            lower: Vec::new(),
+            recorded: Vec::new(),
             exact: arguments.exact.clone(),
             mode,
             exceptions,
@@ -1097,7 +1097,7 @@ pub(super) fn infer_generic_invocation<'db>(
                     declared_bounds: declared_bounds.clone(),
                     pairs: arguments.pairs.clone(),
                     return_target: None,
-                    lower: Vec::new(),
+                    recorded: Vec::new(),
                     exact: arguments.exact.clone(),
                     mode: crate::infer::CompletionMode::Full,
                     exceptions: super::solve::Exceptions {
@@ -1117,7 +1117,7 @@ pub(super) fn infer_generic_invocation<'db>(
                     declared_bounds: declared_bounds.clone(),
                     pairs: arguments.pairs.clone(),
                     return_target: None,
-                    lower: Vec::new(),
+                    recorded: Vec::new(),
                     exact: arguments.exact.clone(),
                     mode: crate::infer::CompletionMode::Full,
                     exceptions,
@@ -1140,7 +1140,7 @@ pub(super) fn infer_generic_invocation<'db>(
                         declared_bounds: declared_bounds.clone(),
                         pairs: arguments.pairs.clone(),
                         return_target: None,
-                        lower: Vec::new(),
+                        recorded: Vec::new(),
                         exact: arguments.exact.clone(),
                         mode: crate::infer::CompletionMode::Full,
                         exceptions,
@@ -1186,7 +1186,7 @@ pub(super) fn infer_generic_invocation<'db>(
                     ret,
                     throws: candidate.throws.clone(),
                     exact: arguments.exact.clone(),
-                    lower: Vec::new(),
+                    recorded: Vec::new(),
                     pending: arguments.pending.clone(),
                 },
             );

@@ -1,5 +1,5 @@
 ## Source
-//! verdict: kotlinc 2.4.20 reject h=78b9832c4e38f001 ITERATOR_ON_NULLABLE@4:15 INITIALIZER_TYPE_MISMATCH@20:20
+//! verdict: kotlinc 2.5.0 reject h=78b9832c4e38f001 ITERATOR_ON_NULLABLE@4:15 INITIALIZER_TYPE_MISMATCH@20:20
 //! tests: K12009 recovery
 fun f(xs: IntBox?) {
     for (x in xs) {

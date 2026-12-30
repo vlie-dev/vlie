@@ -1,5 +1,5 @@
 ## Source
-//! verdict: kotlinc 2.4.20 reject h=1b9a0babf3e67649 INITIALIZER_TYPE_MISMATCH@17:16 INITIALIZER_TYPE_MISMATCH@18:16 INITIALIZER_TYPE_MISMATCH@19:16
+//! verdict: kotlinc 2.5.0 reject h=1b9a0babf3e67649 INITIALIZER_TYPE_MISMATCH@17:24 INITIALIZER_TYPE_MISMATCH@18:23 INITIALIZER_TYPE_MISMATCH@19:33
 // Kotlin has no raw type: a Java class below a raw supertype still has the
 // arguments the classes above it give their supertypes.
 // ===== file: Chain.java =====

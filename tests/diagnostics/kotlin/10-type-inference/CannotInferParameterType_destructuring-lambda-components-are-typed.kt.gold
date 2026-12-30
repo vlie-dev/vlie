@@ -1,5 +1,5 @@
 ## Source
-//! verdict: kotlinc 2.4.20 reject h=2dceb8e7555ef882 UNSUPPORTED_FEATURE@22:15 UNSUPPORTED_FEATURE@23:15 UNSUPPORTED_FEATURE@24:10 UNSUPPORTED_FEATURE@25:19 UNSUPPORTED_FEATURE@30:15
+//! verdict: kotlinc 2.5.0 accept h=2dceb8e7555ef882
 //! tests: K10006 destructuring-lambda-components-are-typed
 //! expect: none
 // Names bound by destructuring lambdas, in both the paren and the bracket

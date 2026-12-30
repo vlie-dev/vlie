@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 accept h=bc577ce0f0ec8377
+//! verdict: kotlinc 2.5.0 accept h=bc577ce0f0ec8377
 //! expect: none
 //! tests: K06004 classpath-function-contract
 // SPDX-FileCopyrightText: 2026 Vlie Development Team

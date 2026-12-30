@@ -3,7 +3,7 @@
 //! tests: K10005 safe-call-outside-bound
 //! no-stdlib-modules: commonMain
 //! tests: K10004 safe-call-forwarded-bound
-//! verdict: kotlinc 2.4.20 reject h=d12ff7d215708771 CANNOT_INFER_PARAMETER_TYPE@44:14 ARGUMENT_TYPE_MISMATCH@44:19 ARGUMENT_TYPE_MISMATCH@48:26
+//! verdict: kotlinc 2.5.0 reject h=d12ff7d215708771 CANNOT_INFER_PARAMETER_TYPE@44:14 ARGUMENT_TYPE_MISMATCH@44:19 ARGUMENT_TYPE_MISMATCH@48:26
 // ===== file: p/Session.kt =====
 // MODULE: commonMain
 package p

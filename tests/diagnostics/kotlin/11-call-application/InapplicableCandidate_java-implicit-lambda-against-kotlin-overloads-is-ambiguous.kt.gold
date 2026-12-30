@@ -1,5 +1,5 @@
 ## Source
-//! verdict: kotlinc 2.4.20 accept h=3e0dfa9dbf99aa31
+//! verdict: kotlinc 2.5.0 accept h=3e0dfa9dbf99aa31
 //! tests: K11003 java-implicit-lambda-against-kotlin-overloads-is-ambiguous
 // ===== file: klib/KSeq.kt =====
 package klib

@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 accept h=2c9536b988beaa4c
+//! verdict: kotlinc 2.5.0 accept h=55f6fbd7a3979e7a
 //! language-version: 2.4
 //! expect: none
 package sample

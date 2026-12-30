@@ -1,6 +1,6 @@
 ## Source
 //! tests: K04002 private-member-on-inner-receiver-siblings
-//! verdict: kotlinc 2.4.20 reject h=1c92dc73d924f653 INVISIBLE_REFERENCE@94:25
+//! verdict: kotlinc 2.5.0 reject h=1c92dc73d924f653 INVISIBLE_REFERENCE@94:25
 // ===== file: p/Context.java =====
 package p;
 

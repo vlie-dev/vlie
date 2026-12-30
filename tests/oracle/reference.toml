@@ -1,6 +1,6 @@
-# The compiler version each recorded `//! verdict:` line is captured with
-# (ADR-0401). `cargo xtask verdict` refuses another version, and the
-# diagnostics harness fails a fixture whose verdict names another one.
+# The compiler version each recorded `//! verdict:` line is captured with.
+# `cargo xtask verdict` records with no other version, and the diagnostics
+# harness fails a fixture whose verdict names another one.
 [javac]
 version = "27.0.1.1"
 
@@ -11,8 +11,19 @@ version = "27.0.1.1"
 25 = "25.0.5"
 26 = "26.0.2.1"
 
+# The reference kotlinc: the newest stable Kotlin release, for the verdicts,
+# the oracle and the gold run's standard library. `mise.toml` and CI read it
+# from here, so keep `version` the first key of `[kotlinc]`. The checksum
+# is of the standard library jar of `version`, which CI downloads.
 [kotlinc]
-version = "2.4.20"
+version = "2.5.0"
+stdlib-sha256 = "6163cdd7e635d01bf9f0329f9b4e7f67bb46454497c235e82d129fee470183a7"
+
+# The language versions the default release refuses, each with the newest
+# release that accepts it. Kotlin 2.0 is the oldest supported version.
+[kotlinc.releases]
+"2.0" = "2.4.21"
+"2.1" = "2.4.21"
 
 # The processor each bundled extension stands in for, by extension id, as
 # the Maven coordinate of the archive a fixture's `//! processors:` puts on

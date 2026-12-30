@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 accept h=17d8a85cf3a7c458
+//! verdict: kotlinc 2.5.0 accept h=17d8a85cf3a7c458
 //! tests: K11003 integer-literal-takes-integral-parameter-type
 //! expect: none
 // An integer literal takes the integral type of the parameter it fits:

@@ -1,7 +1,7 @@
 ## Source
 //! tests: K06008 explicit-java-generic-callback
 //! at: K46001@17:5 K46001@17:5
-//! verdict: kotlinc 2.4.20 accept h=11fec9e453d27045
+//! verdict: kotlinc 2.4.21 accept h=4922ee8ac86d7d1d
 //! language-version: 2.0
 // ===== file: Runner.java =====
 import java.util.function.Function;

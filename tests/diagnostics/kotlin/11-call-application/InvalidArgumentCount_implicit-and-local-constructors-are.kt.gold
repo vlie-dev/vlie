@@ -1,6 +1,6 @@
 ## Source
 //! tests: K11002 implicit-and-local-constructors-are
-//! verdict: kotlinc 2.4.20 accept h=252e7556987e5f1e
+//! verdict: kotlinc 2.5.0 accept h=252e7556987e5f1e
 //! expect: none
 package p
 

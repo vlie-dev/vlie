@@ -1,6 +1,6 @@
 //! tests: K07001 anonymous-extension
 //! expect: none
-//! verdict: kotlinc 2.4.20 accept h=1acd47f690fd7299
+//! verdict: kotlinc 2.5.0 accept h=1acd47f690fd7299
 // An anonymous function with a receiver type has `this` and the receiver's
 // members, as a named extension function has.
 val self = fun String.(): String { return this }

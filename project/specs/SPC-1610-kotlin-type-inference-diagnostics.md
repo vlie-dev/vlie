@@ -119,22 +119,24 @@ these builder shapes.
   `K10003`–`K10005` only for erased or incomplete class-file signatures,
   annotated callbacks whose attribution stays provisional, and calls
   that are already ill-formed or reported.
-- Constraint recording and fixup invariant: `lookup_method_as_declared`
-  / `type_selected_member` substitutes a matched method's declared
-  parameter types through the receiver's type arguments, and
-  `extract_postponed_bindings` records `(BoundKind::Lower, lower_bound)`
-  into `InferenceContext::postponed_bindings`, reducing a nullable
-  Kotlin variable occurrence `α?` to the non-null part of the actual
-  type as a bound for `α` (`SPC-0570`, REQ-2412). Reverse expected-type
-  contexts (typed locals, assignments, destructuring components, and
-  typed calls) record directional bounds via
-  `record_postponed_from_expected` (`BoundKind::Upper` in covariant
-  positions, `BoundKind::Lower` in contravariant positions, and
-  `BoundKind::Equal` in invariant positions) and defer statement
-  assignability checks into `InferenceContext::postponed_assignability`
-  so reverse expected-type mismatches report at the inner statement
-  (`K08001`). `resolve_generic_method` feeds those directional bounds
-  into `walk::solve::solve_kotlin_call` and enforces
+- Constraint recording and fixup invariant: `record_builder_bounds`
+  reads the selected candidate of every call in the lambda body, generic
+  or not, member or extension, with its parameters substituted through
+  the receiver's type arguments. `extract_postponed_bindings` and, for
+  an extension of the builder, `extract_invariant_bindings` record the
+  bounds into `InferenceContext::postponed_bindings`, with their
+  direction (`SPC-0560`). A nullable Kotlin variable occurrence `α?`
+  takes the non-null part of the actual type as its bound for `α`
+  (`SPC-0570`, REQ-2412). Reverse expected-type contexts (typed locals,
+  assignments, destructuring components, and the parameters of typed
+  calls) record directional bounds via `record_postponed_from_expected`
+  (`BoundKind::Upper` in covariant positions, `BoundKind::Lower` in
+  contravariant positions, and `BoundKind::Equal` in invariant
+  positions) and defer statement assignability checks into
+  `InferenceContext::postponed_assignability` so reverse expected-type
+  mismatches report at the inner statement (`K08001`).
+  `resolve_generic_method` passes the bounds of both directions into
+  `walk::solve::solve_kotlin_call` and enforces
   `@kotlin.internal.OnlyInputTypes` via `K10004`.
   `InferenceContext::fixup` runs `substitute_solved_infer_vars`
   unconditionally throughout compound types, including definitely
@@ -295,9 +297,12 @@ conflicting constraints (`K10004`), or a declared upper-bound violation
   takes, reports no inference failure. A relation between two uninformed
   variables supplies no information by itself. A postponed
   builder-inference variable that solves to a non-`Error` type does not
-  fire, and neither does a call with an argument of unknown type for a
-  parameter that names a type parameter, a builder lambda excepted. This
-  check covers unconstrained type parameters only and does not check
+  fire, and neither does a call with an argument of unknown type, which
+  fits every overload and so can't tell which one the call means. A
+  value whose function type names an unresolved class is such an
+  argument. A function literal isn't, as its inputs can be unknown only
+  because the call hasn't given them yet. This check covers
+  unconstrained type parameters only and does not check
   `INFERRED_TYPE_VARIABLE_INTO_EMPTY_INTERSECTION`. (REQ-6053)
 - Message:
   `"Cannot infer a type for type parameter '{0}'. Specify it explicitly with a type argument."`
@@ -392,13 +397,15 @@ conflicting constraints (`K10004`), or a declared upper-bound violation
 
 ### Builder inference legacy identities
 
-Kotlinc 2.4.20 in language versions 2.0 and 2.4, and kotlinc 2.5.0,
-accept multiple builder-shaped lambda arguments, postponed values used
-outside the receiver's member set, and anonymous object arguments when
-the ordinary constraint system can solve the call. Vlie applies the same
-constraint solver and reports `K10003` through `K10006` for actual
-inference failures (REQ-6057, REQ-6058, REQ-6059). Codes `K10007`,
-`K10008`, and `K10009` remain reserved for compatibility.
+The
+[reference compilers](SPC-0790-gold-test-harness.md#reference-compilers),
+in every supported language version, accept multiple builder-shaped
+lambda arguments, postponed values used outside the receiver's member
+set, and anonymous object arguments when the ordinary constraint system
+can solve the call. Vlie applies the same constraint solver and reports
+`K10003` through `K10006` for actual inference failures (REQ-6057,
+REQ-6058, REQ-6059). Codes `K10007`, `K10008`, and `K10009` remain
+reserved for compatibility.
 
 ### Conditions
 
@@ -553,6 +560,11 @@ coverage (`REQ-9433`).
 | `K10003` | `invoked-value-parameter`                                         | near-miss | The parameter of a called value's `invoke` or function type informs a generic argument and the branches of one                                                                                                                                |
 | `K10003` | `invoked-value-unconstrained`                                     | fires     | A value's generic `invoke` and its generic argument both report `K10003` when neither says what the other's variable is                                                                                                                       |
 | `K10003` | `supertype-delegate`                                              | near-miss | The interface gives a generic call after `by` its type arguments.                                                                                                                                                                             |
+| `K10003` | `builder-call-names-no-variable`                                  | fires     | a builder lambda whose only call names no type argument of the builder; near miss: a generic member, member extension or builder extension bounds the variable                                                                                |
+| `K10003` | `unknown-argument-beside-overload`                                | near-miss | an argument of unknown type fits an overload whose type parameter nothing names; the same overload with known arguments fires                                                                                                                 |
+| `K10003` | `unknown-function-value-argument`                                 | near-miss | an argument whose function type names an unresolved class; the same call with a known function type or a function literal fires                                                                                                               |
+| `K10003` | `lambda-decides-the-receiver-of-another`                          | near-miss | a named lambda written before the lambda that decides its receiver                                                                                                                                                                            |
+| `K10003` | `non-null-part-of-parameter`                                      | near-miss | a parameter of type `X<T & Any>` is the only evidence for `T`                                                                                                                                                                                 |
 | `K10003` | `branch-pair-empty-list`                                          | near-miss | A sibling Pair branch constrains an empty list element type.                                                                                                                                                                                  |
 | `K10003` | `branch-open-type-argument`                                       | near-miss | The joined branch argument retains the known type.                                                                                                                                                                                            |
 | `K10003` | `receiver-invoked-value`                                          | near-miss | A smart-cast receiver property supplies the generic call argument type.                                                                                                                                                                       |
@@ -592,6 +604,7 @@ coverage (`REQ-9433`).
 | `K10004` | `three-invariant-arguments`                                       | fires     | Three invariant arguments demand inconsistent instantiations.                                                                                                                                                                                 |
 | `K10004` | `unknown-argument`                                                | unknown   | An unresolved input prevents the rule from establishing a violation.                                                                                                                                                                          |
 | `K10004` | `joined-captured-arguments-distinct`                              | fires     | two distinct joined calls capturing identical projected classes mint separate capture identities and contradict an enclosing invariant parameter                                                                                              |
+| `K10004` | `bound-names-type-parameter`                                      | near-miss | a type parameter bounded by a generic class of another one, fixed by a lambda's result                                                                                                                                                        |
 | `K10005` | -                                                                 | gate      | The rule has no language-level gate in the supported Kotlin versions.                                                                                                                                                                         |
 | `K10005` | `argument-outside-class-bound`                                    | fires     | An unrelated class argument violates the class bound.                                                                                                                                                                                         |
 | `K10005` | `argument-within-class-bound`                                     | near-miss | A subclass argument satisfies the class bound.                                                                                                                                                                                                |
@@ -625,6 +638,9 @@ coverage (`REQ-9433`).
 | `K10005` | `recursive-self-bound-lub-violated`                               | fires     | a solved LUB type argument that violates its own recursive covariant self-bound reports `K10005` once                                                                                                                                         |
 | `K10005` | `star-projected-receiver-satisfies-bound`                         | near-miss | near miss: a call through a star-projected receiver, nested contravariant `Key<in Box<V>>`, mixed multi-bound, or binary bound is clean                                                                                                       |
 | `K10005` | `captured-receiver-nullable-projection`                           | near-miss | A captured nullable receiver projection satisfies the non-null extension result bound.                                                                                                                                                        |
+| `K10005` | `non-null-part-of-parameter`                                      | near-miss | a parameter of type `X<T & Any>` fixes `T` for a bound that a following call checks                                                                                                                                                           |
+| `K10005` | `bound-names-type-parameter`                                      | near-miss | a type parameter bounded by a generic class of another one, fixed by a lambda's result                                                                                                                                                        |
+| `K10005` | `nullable-lambda-result`                                          | near-miss | a lambda that returns null, or a nullable or Java value, where `T?` is expected                                                                                                                                                               |
 | `K10006` | -                                                                 | gate      | The rule has no language-level gate in the supported Kotlin versions.                                                                                                                                                                         |
 | `K10006` | `classpath-suspend-lambda-receivers-are`                          | binary    | Classpath Suspend Lambda Receivers Are.                                                                                                                                                                                                       |
 | `K10006` | `constructor-lambda-of-generic-class`                             | near-miss | Constructor Lambda Of Generic Class.                                                                                                                                                                                                          |

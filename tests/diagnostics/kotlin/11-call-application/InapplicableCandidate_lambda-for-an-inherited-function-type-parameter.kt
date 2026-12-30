@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 accept h=f017e57ce7bfbe40
+//! verdict: kotlinc 2.5.0 accept h=f017e57ce7bfbe40
 //! tests: K11003 lambda-for-an-inherited-function-type-parameter
 //! expect: none
 class Box {

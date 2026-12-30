@@ -1,5 +1,5 @@
 ## Source
-//! verdict: kotlinc 2.4.20 reject h=14d0dacad17d1bb8 VAL_REASSIGNMENT@16:15 ASSIGNMENT_TYPE_MISMATCH@16:21
+//! verdict: kotlinc 2.5.0 reject h=14d0dacad17d1bb8 VAL_REASSIGNMENT@16:15 ASSIGNMENT_TYPE_MISMATCH@16:21
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 // Without the plugin the annotation changes nothing.

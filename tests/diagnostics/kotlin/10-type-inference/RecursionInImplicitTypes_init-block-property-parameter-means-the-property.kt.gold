@@ -1,5 +1,5 @@
 ## Source
-//! verdict: kotlinc 2.4.20 accept h=ccfff75ef9affb46
+//! verdict: kotlinc 2.5.0 accept h=ccfff75ef9affb46
 //! tests: K10001 init-block-property-parameter-means-the-property
 //! expect: none
 // In an `init` block the name of a `val`/`var` primary-constructor parameter

@@ -1,5 +1,5 @@
 //! tests: K06011 extension-of-another-file-in-the-package
-//! verdict: kotlinc 2.4.20 accept h=fb0f6078c2cf5138
+//! verdict: kotlinc 2.5.0 accept h=fb0f6078c2cf5138
 //! expect: none
 // ===== file: p/Sheet.kt =====
 // MODULE: app ->

@@ -1,6 +1,6 @@
 ## Source
 //! expect: none
-//! verdict: kotlinc 2.4.20 accept h=0ad8174575083f89
+//! verdict: kotlinc 2.5.0 accept h=0ad8174575083f89
 //! tests: K12004 elvis-exit-operand
 // An elvis whose fallback never completes, `x ?: return`, `x ?: throw e`,
 // `x ?: continue` or a call that returns `Nothing`, leaves only the path where

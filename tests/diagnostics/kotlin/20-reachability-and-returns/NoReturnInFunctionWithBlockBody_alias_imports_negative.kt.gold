@@ -2,7 +2,7 @@
 //! tests: K20001 aliases-in-scope
 //! expect: none
 //! varies: cross-file package, named, renamed, qualified and star alias lookup
-//! verdict: kotlinc 2.4.20 accept h=d9dde9e0aee1cf72
+//! verdict: kotlinc 2.5.0 accept h=d9dde9e0aee1cf72
 // ===== file: p/Aliases.kt =====
 package p
 typealias LocalDone = Unit

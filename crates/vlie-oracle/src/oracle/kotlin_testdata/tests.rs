@@ -7,6 +7,7 @@ use super::*;
 
 fn fake_stdlib(dir: &Path) -> KotlinStdlib {
     KotlinStdlib {
+        kotlinc: PathBuf::from("kotlinc"),
         jar: dir.join("kotlin-stdlib.jar"),
         version: "2.4.20".to_string(),
         annotations: Some(dir.join("annotations-13.0.jar")),

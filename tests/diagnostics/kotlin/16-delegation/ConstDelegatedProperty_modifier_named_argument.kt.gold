@@ -1,6 +1,6 @@
 ## Source
 //! expect: none
-//! verdict: kotlinc 2.4.20 accept h=cc3187ae608d2fd0
+//! verdict: kotlinc 2.5.0 accept h=cc3187ae608d2fd0
 //! tests: K16011 modifier-named-argument
 //! tests: K16008 modifier-named-argument
 //! tests: K16009 modifier-named-argument

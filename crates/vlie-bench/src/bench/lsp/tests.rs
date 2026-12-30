@@ -116,6 +116,8 @@ fn a_failed_private_lookup_leaves_no_private_latency_in_the_record() {
         run.sampled.keep(request, 0.001, &found, uri, &here);
         run.sampled.keep(request, 0.001, answer, uri, &here);
         ProjectRecord {
+            language: None,
+            invalid_reason: None,
             name: "p".to_string(),
             figures: figures(&[run]),
         }
@@ -202,6 +204,8 @@ fn token_samples_aggregate_per_row_and_run() {
             .collect(),
     };
     let record = ProjectRecord {
+        language: None,
+        invalid_reason: None,
         name: "p".to_string(),
         figures: figures(&[run(1.0), run(10.0)]),
     };

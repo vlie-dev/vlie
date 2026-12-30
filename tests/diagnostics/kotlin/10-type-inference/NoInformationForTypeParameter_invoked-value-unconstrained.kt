@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 reject h=b1bfa75f8a53f843 CANNOT_INFER_PARAMETER_TYPE@13:5 CANNOT_INFER_PARAMETER_TYPE@13:10
+//! verdict: kotlinc 2.5.0 reject h=b1bfa75f8a53f843 CANNOT_INFER_PARAMETER_TYPE@13:5 CANNOT_INFER_PARAMETER_TYPE@13:10
 //! tests: K10003 invoked-value-unconstrained
 // An `invoke` with a type parameter of its own takes a box of anything, so
 // neither call says what `box()` is a box of.

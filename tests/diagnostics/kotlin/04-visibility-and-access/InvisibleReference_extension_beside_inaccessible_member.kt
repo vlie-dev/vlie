@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 accept h=26d48d9818450059
+//! verdict: kotlinc 2.5.0 accept h=26d48d9818450059
 //! tests: K04002 extension-beside-inaccessible-member
 //! expect: none
 package p

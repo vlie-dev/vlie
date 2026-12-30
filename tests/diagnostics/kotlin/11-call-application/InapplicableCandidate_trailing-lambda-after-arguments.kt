@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 accept h=3e77830462ce4cad
+//! verdict: kotlinc 2.5.0 accept h=3e77830462ce4cad
 //! tests: K11003 trailing-lambda-after-arguments
 //! expect: none
 // A lambda after a call's parenthesized arguments is the call's last

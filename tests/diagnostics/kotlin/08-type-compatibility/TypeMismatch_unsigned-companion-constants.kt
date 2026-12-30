@@ -1,5 +1,5 @@
 //! tests: K08001 unsigned-companion-constants
-//! verdict: kotlinc 2.4.20 reject h=49b9eb7b9d1c804f INITIALIZER_TYPE_MISMATCH@17:24 INITIALIZER_TYPE_MISMATCH@18:26
+//! verdict: kotlinc 2.5.0 reject h=49b9eb7b9d1c804f INITIALIZER_TYPE_MISMATCH@17:31 INITIALIZER_TYPE_MISMATCH@18:34
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 

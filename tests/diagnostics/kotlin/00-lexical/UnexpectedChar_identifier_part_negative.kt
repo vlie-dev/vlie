@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 accept h=be990bff3399ef86
+//! verdict: kotlinc 2.5.0 accept h=be990bff3399ef86
 //! tests: K00001 unicode-letter
 //! expect: none
 //! varies: an Arabic letter with a digit, and a letter outside the BMP

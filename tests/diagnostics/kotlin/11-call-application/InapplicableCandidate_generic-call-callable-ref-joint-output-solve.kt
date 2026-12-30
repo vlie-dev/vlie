@@ -1,6 +1,6 @@
 //! tests: K11003 generic-call-callable-ref-joint-output-solve
 //! expect: none
-//! verdict: kotlinc 2.4.20 accept h=95b2edc73c6e8bbe
+//! verdict: kotlinc 2.5.0 accept h=95b2edc73c6e8bbe
 fun number(): Int = 1
 fun anyToInt(x: Any): Int = x.hashCode()
 

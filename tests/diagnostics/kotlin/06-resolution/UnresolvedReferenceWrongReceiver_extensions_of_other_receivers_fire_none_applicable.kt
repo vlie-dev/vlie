@@ -1,5 +1,5 @@
 //! tests: K06011 extensions-of-other-receivers-fire-none-applicable
-//! verdict: kotlinc 2.4.20 reject h=aced2626cdc20dba NONE_APPLICABLE@25:11 NONE_APPLICABLE@26:11
+//! verdict: kotlinc 2.5.0 reject h=aced2626cdc20dba NONE_APPLICABLE@26:11 NONE_APPLICABLE@27:11
 // ===== file: q/Rule.kt =====
 package q
 

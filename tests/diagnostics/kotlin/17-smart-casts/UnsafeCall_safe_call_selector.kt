@@ -1,5 +1,5 @@
 //! expect: none
-//! verdict: kotlinc 2.4.20 accept h=da2818a11beab81a
+//! verdict: kotlinc 2.5.0 accept h=da2818a11beab81a
 //! tests: K12004 safe-call-selector
 // The selector of a safe call `x?.f(..)` runs only when `x` isn't null: its
 // arguments and its lambda read `x` as non-null, and `(x as? Sub)?.let` sees

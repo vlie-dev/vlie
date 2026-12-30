@@ -1,5 +1,5 @@
 ## Source
-//! verdict: kotlinc 2.4.20 reject h=5387f83bd4dae00a UNSAFE_CALL@6:10 UNRESOLVED_REFERENCE@7:10 UNRESOLVED_REFERENCE@8:5
+//! verdict: kotlinc 2.5.0 reject h=5387f83bd4dae00a UNSAFE_CALL@6:10 UNRESOLVED_REFERENCE@7:10 UNRESOLVED_REFERENCE@8:5
 class Node { var next: Node? = null; var value: Int = 0 }
 fun use(node: Node, other: Node?, map: MutableMap<String, Int>, array: IntArray) {
     node.value = 1

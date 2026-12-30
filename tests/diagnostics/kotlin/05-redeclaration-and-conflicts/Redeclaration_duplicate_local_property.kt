@@ -1,5 +1,5 @@
 //! options: -Xreturn-value-checker=full
-//! verdict: kotlinc 2.4.20 reject h=9aa3b37efb970d93 REDECLARATION@6:9 REDECLARATION@8:9 REDECLARATION@13:9 REDECLARATION@15:9 REDECLARATION@20:9 REDECLARATION@22:9
+//! verdict: kotlinc 2.5.0 reject h=9aa3b37efb970d93 REDECLARATION@6:9 REDECLARATION@8:9 REDECLARATION@13:9 REDECLARATION@15:9 REDECLARATION@20:9 REDECLARATION@22:9
 // Named locals conflict. Backticks don't change a name, and `_` in them
 // is a name.
 fun named(it: Iterator<Int>) {

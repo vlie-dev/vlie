@@ -97,6 +97,13 @@ javac ref: `compiler.err.cant.resolve.location`,
 `"Cannot resolve import '{0}'. Check the name and spelling, add the dependency that provides it, or remove the import."`,
 where `{0}` is the dotted import path.
 
+A static import finds only the members that every class of the importing
+package can use (JLS §7.5.3, §7.5.4, javac's `Check.importAccessible`):
+never a private one, and a package-private or protected one only from
+the same package, whatever a class in the file inherits. A single-static
+import that finds no other member of the name reports `J03001`, and a
+use of a name that no static import binds is unresolved.
+
 ### J03002 PackageDoesNotExist
 
 While registering an on-demand (`p.*`) import,
@@ -199,6 +206,8 @@ tested by a fixture that names it with `//! tests:` and expects nothing.
 | `J03001` | `missing-type-in-source-package`                         | a single-type import names a type its source package lacks                                                                                                                                                                                               |
 | `J03001` | `missing-package`                                        | a single-type import names a package that doesn't exist                                                                                                                                                                                                  |
 | `J03001` | `instance-only-member`                                   | a single-static import names a method declared only as an instance member                                                                                                                                                                                |
+| `J03001` | `inaccessible-static-member`                             | a single-static import names a package-private or protected static member of a class in another package; a use of the name is unresolved, except where the class inherits the member                                                                     |
+| `J03001` | `static-member-of-the-same-package`                      | near miss: single-static imports and one on demand bring in package-private and protected static members of a class in the same package                                                                                                                  |
 | `J03002` | `missing-package`                                        | an on-demand import names a package that doesn't exist                                                                                                                                                                                                   |
 | `J03002` | `existing-jdk-package`                                   | near miss: an on-demand import names a JDK package                                                                                                                                                                                                       |
 | `J03002` | `existing-source-package`                                | near miss: an on-demand import names a source package                                                                                                                                                                                                    |

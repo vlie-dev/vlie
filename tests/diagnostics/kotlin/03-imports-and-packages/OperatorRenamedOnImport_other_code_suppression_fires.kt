@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 accept h=ad30cb043fd5e3bd OPERATOR_RENAMED_ON_IMPORT@9:16
+//! verdict: kotlinc 2.5.0 accept h=ad30cb043fd5e3bd OPERATOR_RENAMED_ON_IMPORT@9:16
 // ===== file: lib.kt =====
 package a.b
 object Obj {

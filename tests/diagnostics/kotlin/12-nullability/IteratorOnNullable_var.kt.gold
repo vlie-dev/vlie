@@ -1,5 +1,5 @@
 ## Source
-//! verdict: kotlinc 2.4.20 reject h=2725aa5b430e9d15 ITERATOR_ON_NULLABLE@5:15
+//! verdict: kotlinc 2.5.0 reject h=2725aa5b430e9d15 ITERATOR_ON_NULLABLE@5:15
 //! tests: K12009 var
 fun f(xs: IntBox?) {
     var ys: IntBox? = xs

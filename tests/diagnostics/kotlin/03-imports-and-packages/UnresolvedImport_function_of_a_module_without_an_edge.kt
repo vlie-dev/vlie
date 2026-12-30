@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 reject h=30a227a377f0cd1a UNRESOLVED_IMPORT@14:8
+//! verdict: kotlinc 2.5.0 reject h=30a227a377f0cd1a UNRESOLVED_IMPORT@14:8
 // ===== file: lib/Sheet.kt =====
 // MODULE: lib ->
 package lib

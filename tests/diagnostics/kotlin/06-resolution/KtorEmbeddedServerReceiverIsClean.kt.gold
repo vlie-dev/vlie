@@ -1,6 +1,6 @@
 ## Source
 //! expect: none
-//! verdict: kotlinc 2.4.20 accept h=7540808b8eb18d56
+//! verdict: kotlinc 2.5.0 accept h=d06d2accbb5ec650
 //! language-version: 2.3
 // ===== file: classfiles/reduced/Application.class =====
 cafebabe00000034001e010013726564756365642f4170706c6963617469
@@ -354,6 +354,9 @@ b700122a2bb50015b100000002002a00000006000100060006002b000000
 2e000000430001001a0005001b5b000349001c49001d49001e001f490020
 002149002200235b000173002400255b0008730017730026730008730013
 730005730006730018730019
+// ===== file: classfiles/META-INF/reduced.kotlin_module =====
+00000003000000020000000400000000000000000a140a07726564756365
+6412094c6962726172794b7422002a00
 // ===== file: app/Use.kt =====
 // The class files were compiled with kotlinc 2.4.20 -language-version 2.3
 // -jvm-target 1.8 from the reduced library declarations:

@@ -1,6 +1,6 @@
 ## Source
 //! tests: K08001 class-reference-result
-//! verdict: kotlinc 2.4.20 reject h=e677a194b975b1ec INITIALIZER_TYPE_MISMATCH@21:16 INITIALIZER_TYPE_MISMATCH@22:16 INITIALIZER_TYPE_MISMATCH@23:16 INITIALIZER_TYPE_MISMATCH@24:16
+//! verdict: kotlinc 2.5.0 reject h=e677a194b975b1ec INITIALIZER_TYPE_MISMATCH@21:47 INITIALIZER_TYPE_MISMATCH@22:52 INITIALIZER_TYPE_MISMATCH@23:44 INITIALIZER_TYPE_MISMATCH@24:49
 // `X::class` is a `KClass<X>` and `X::class.java` a `Class<X>`, for a nested
 // and a qualified name too.
 import kotlin.reflect.KClass

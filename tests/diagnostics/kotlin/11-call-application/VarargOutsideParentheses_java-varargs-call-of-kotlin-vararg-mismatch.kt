@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 accept h=56cc2ca3bd0bdf89
+//! verdict: kotlinc 2.5.0 accept h=56cc2ca3bd0bdf89
 //! tests: K11011 java-varargs-call-of-kotlin-vararg-mismatch
 // ===== file: k/Util.kt =====
 package k

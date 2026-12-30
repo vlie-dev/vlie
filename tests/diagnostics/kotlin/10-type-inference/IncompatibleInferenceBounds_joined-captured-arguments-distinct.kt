@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 reject h=705077e4a5200928 ARGUMENT_TYPE_MISMATCH@9:32
+//! verdict: kotlinc 2.5.0 reject h=705077e4a5200928 ARGUMENT_TYPE_MISMATCH@9:32
 class OpenBox<E>(val value: E)
 class PairBox<A, B>(val first: A, val second: B)
 

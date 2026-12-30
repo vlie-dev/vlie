@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 accept h=2285ad1675d3213f
+//! verdict: kotlinc 2.5.0 accept h=2285ad1675d3213f
 //! tests: K06004 qualified-call-beside-same-named-value
 //! expect: none
 // A value that can't take the call's receiver neither answers `xs.first()`

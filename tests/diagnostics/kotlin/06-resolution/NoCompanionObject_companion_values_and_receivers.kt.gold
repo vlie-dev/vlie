@@ -1,7 +1,7 @@
 ## Source
 //! tests: K06009 companion-values-and-receivers
 //! expect: none
-//! verdict: kotlinc 2.4.20 accept h=b76b33659e4b722e
+//! verdict: kotlinc 2.5.0 accept h=b76b33659e4b722e
 // A class name with a companion object is that object as a value, through a
 // typealias too, and the companions of a class and its superclasses are implicit
 // receivers in its body. A typealias has type parameters of its own.

@@ -1,5 +1,5 @@
 ## Source
-//! verdict: kotlinc 2.4.20 reject h=f5d5df206cff7f1b NO_VALUE_FOR_PARAMETER@12:17
+//! verdict: kotlinc 2.5.0 reject h=f5d5df206cff7f1b NO_VALUE_FOR_PARAMETER@12:17
 //! tests: K03003 java-static-excludes-instance
 // ===== file: p/Util.java =====
 package p;

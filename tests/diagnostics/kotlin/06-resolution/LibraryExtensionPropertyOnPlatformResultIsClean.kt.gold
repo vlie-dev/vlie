@@ -1,5 +1,5 @@
 ## Source
-//! verdict: kotlinc 2.4.20 accept h=3ee6e6f1aeda4ddd
+//! verdict: kotlinc 2.5.0 accept h=3ee6e6f1aeda4ddd
 import java.nio.file.Path
 import kotlin.io.path.extension
 import kotlin.io.path.name

@@ -1,5 +1,5 @@
 //! tests: K11003 java-inner-class-member-type-arguments
-//! verdict: kotlinc 2.4.20 reject h=8c86a8559dbc2649 INITIALIZER_TYPE_MISMATCH@25:23 INITIALIZER_TYPE_MISMATCH@26:24
+//! verdict: kotlinc 2.5.0 reject h=8c86a8559dbc2649 INITIALIZER_TYPE_MISMATCH@25:27 INITIALIZER_TYPE_MISMATCH@26:28
 // ===== file: lib/Grid.java =====
 package lib;
 

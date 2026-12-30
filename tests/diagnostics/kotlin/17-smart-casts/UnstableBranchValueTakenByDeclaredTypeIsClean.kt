@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 accept h=c6752cce22cf5689 UNUSED_EXPRESSION@43:37
+//! verdict: kotlinc 2.5.0 accept h=c6752cce22cf5689 UNUSED_EXPRESSION@43:37
 //! tests: K17001 branch-takes-declared-type
 //! tests: K17005 branch-takes-declared-type
 //! expect: none

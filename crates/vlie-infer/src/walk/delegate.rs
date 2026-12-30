@@ -94,7 +94,7 @@ pub(super) fn lookup_operator<'db>(
     let mut none_applicable = !members.is_empty() || extensions_named(ctx, at, name) > 1;
     let mut extensions: Vec<Extension<'db>> = Vec::new();
     for name in super::call::extensions_in_scope(ctx, at, name, receiver) {
-        if let ResolvedName::Local(binding) = name {
+        if let ResolvedName::Local(binding) = name.name {
             if let Some(InferTy::Resolved(ty)) = ctx.binding_types.get(&binding)
                 && let TypeKind::Function {
                     receiver: Some(formal),
@@ -117,7 +117,7 @@ pub(super) fn lookup_operator<'db>(
             continue;
         }
         // An extension's receiver is its first parameter here.
-        let Some(extension) = Candidate::operator_function(ctx, &name, None) else {
+        let Some(extension) = Candidate::operator_extension(ctx, &name) else {
             continue;
         };
         let (Some(&formal), Some(result)) = (
@@ -459,7 +459,7 @@ pub(super) fn solve_receiver<'db>(
             declared_bounds: bounds.clone(),
             pairs: vec![(formal, receiver)],
             return_target: None,
-            lower: Vec::new(),
+            recorded: Vec::new(),
             exact: Vec::new(),
             mode: crate::infer::CompletionMode::Kotlin(crate::infer::KotlinCompletionMode::Full),
             exceptions: Default::default(),

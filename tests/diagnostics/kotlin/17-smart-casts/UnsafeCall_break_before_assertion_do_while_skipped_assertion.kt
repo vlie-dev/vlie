@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 reject h=21a05b5bc9235805 UNSAFE_CALL@8:17 UNSAFE_CALL@16:17 UNSAFE_CALL@29:17 UNSAFE_CALL@37:17 UNSAFE_CALL@47:17 UNSAFE_CALL@55:17 UNSAFE_CALL@68:17
+//! verdict: kotlinc 2.5.0 reject h=21a05b5bc9235805 UNSAFE_CALL@8:17 UNSAFE_CALL@16:17 UNSAFE_CALL@29:17 UNSAFE_CALL@37:17 UNSAFE_CALL@47:17 UNSAFE_CALL@55:17 UNSAFE_CALL@68:17
 fun afterConstantBranchBreak(value: String?, stop: Boolean): Int {
     do {
         if (false) break

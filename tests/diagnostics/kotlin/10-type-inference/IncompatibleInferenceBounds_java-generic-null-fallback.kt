@@ -1,5 +1,5 @@
 //! tests: K10004 java-generic-null-fallback
-//! verdict: kotlinc 2.4.20 reject h=c0c12f8ee8fb89b9 ARGUMENT_TYPE_MISMATCH@20:22
+//! verdict: kotlinc 2.5.0 reject h=c0c12f8ee8fb89b9 ARGUMENT_TYPE_MISMATCH@20:22
 // ===== file: zzrepro/G.java =====
 package zzrepro;
 

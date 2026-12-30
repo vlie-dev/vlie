@@ -1,8 +1,8 @@
 # The grammars' tasks, a part of the repository's mise monorepo.
 # CI runs `mise run check`, the same command a contributor runs, so a check
 # can't pass in one place and fail in the other. Node.js, the JDK and Kotlin
-# come from the root mise.toml, whose Kotlin 2.4 pin makes every corpus file
-# valid Kotlin 2.4 before a grammar is asked to read it.
+# come from the root mise.toml, whose reference kotlinc makes every corpus file
+# valid Kotlin before a grammar is asked to read it.
 
 [tasks.install]
 description = "Install the pinned npm tools, tree-sitter-cli included"
@@ -41,7 +41,7 @@ depends = ["install"]
 run = "node scripts/check-editing-rules.mjs"
 
 [tasks."check:corpus-compiles"]
-description = "Every corpus file compiles with javac 25 and kotlinc 2.4"
+description = "Every corpus file compiles with javac 25 and the reference kotlinc"
 run = "bash scripts/compile-corpus.sh"
 
 [tasks."check:corpus"]

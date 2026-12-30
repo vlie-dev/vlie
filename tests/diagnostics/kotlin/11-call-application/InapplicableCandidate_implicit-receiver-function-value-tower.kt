@@ -1,5 +1,5 @@
 //! tests: K11003 implicit-receiver-function-value-tower
-//! verdict: kotlinc 2.4.20 accept h=26ad589f0ef2a0ef
+//! verdict: kotlinc 2.5.0 accept h=26ad589f0ef2a0ef RETURN_VALUE_NOT_USED_COERCION@95:9 RETURN_VALUE_NOT_USED_COERCION@100:9
 //! expect: none
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0

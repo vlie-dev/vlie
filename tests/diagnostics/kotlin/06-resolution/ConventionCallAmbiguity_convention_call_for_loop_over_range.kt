@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 accept h=fc3ad424c602a770
+//! verdict: kotlinc 2.5.0 accept h=fc3ad424c602a770
 //! tests: K06015 convention-call-for-loop-over-range
 //! expect: none
 fun sumRange(): Int {

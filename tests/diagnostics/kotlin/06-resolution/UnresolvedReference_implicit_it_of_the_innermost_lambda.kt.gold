@@ -1,5 +1,5 @@
 ## Source
-//! verdict: kotlinc 2.4.20 accept h=dfcd8368a8bbb22e
+//! verdict: kotlinc 2.5.0 accept h=dfcd8368a8bbb22e RETURN_VALUE_NOT_USED_COERCION@23:56 RETURN_VALUE_NOT_USED_COERCION@32:48 RETURN_VALUE_NOT_USED@36:24 RETURN_VALUE_NOT_USED@37:26 RETURN_VALUE_NOT_USED_COERCION@42:50 RETURN_VALUE_NOT_USED_COERCION@47:35
 //! tests: K06004 implicit-it-of-the-innermost-lambda
 //! expect: none
 class Box {

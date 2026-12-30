@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 accept h=6832e50f954d6e63 REDUNDANT_NULLABLE@3:12 REDUNDANT_NULLABLE@5:12 REDUNDANT_NULLABLE@7:12
+//! verdict: kotlinc 2.5.0 accept h=6832e50f954d6e63 REDUNDANT_NULLABLE@3:12 REDUNDANT_NULLABLE@5:12 REDUNDANT_NULLABLE@7:12
 //! tests: K12012 redundant-nullable-extension-receiver
 fun String??.ext() {}
 //         ^ K12012

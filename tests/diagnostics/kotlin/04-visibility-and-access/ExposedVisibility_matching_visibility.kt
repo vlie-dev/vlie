@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 accept h=4d9c501f8724fa57
+//! verdict: kotlinc 2.5.0 accept h=4d9c501f8724fa57
 //! tests: K04001 matching-visibility
 //! expect: none
 private class Hidden

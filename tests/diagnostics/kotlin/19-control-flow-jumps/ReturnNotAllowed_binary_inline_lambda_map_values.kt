@@ -1,5 +1,5 @@
 //! tests: K19009 binary-inline-lambda
-//! verdict: kotlinc 2.4.20 accept h=35e154194a4b2142
+//! verdict: kotlinc 2.5.0 accept h=35e154194a4b2142
 //! expect: none
 fun f(m: Map<String, Int?>): Map<String, Int>? {
     return m.mapValues { (_, v) ->

@@ -522,6 +522,7 @@ rules of its own release, as javac 27 applies them for that release.
   tests/diagnostics/kotlin/18-operators-and-conventions/InapplicableOperatorModifier_parenthesized_types.kt,
   tests/diagnostics/kotlin/46-nullness/JavaGenericMemberPlatformReads.kt,
   tests/diagnostics/kotlin/06-resolution/MapNotNullInferredElementIsNonNull.kt,
+  tests/diagnostics/kotlin/06-resolution/NestedExtensionReceiverMembersAreClean.kt,
   crates/vlie-service/tests/mapped_member_completion.rs,
   crates/vlie-stubs/src/kotlin_builtins.rs,
   crates/vlie-stubs/src/kotlin_metadata/tests.rs,
@@ -601,12 +602,14 @@ rules of its own release, as javac 27 applies them for that release.
   tests/diagnostics/kotlin/10-type-inference/CannotInferParameterType_qualified-generic-constructor-lambda.kt,
   tests/diagnostics/kotlin/10-type-inference/CannotInferParameterType_star-projected-for-each-untyped-lambda.kt,
   tests/diagnostics/kotlin/10-type-inference/CannotInferParameterType_star-projected-for-each.kt,
+  tests/diagnostics/kotlin/10-type-inference/GuardedExtensionReceiverSatisfiesNonNullBound.kt,
   tests/diagnostics/kotlin/10-type-inference/IncompatibleInferenceBounds_java-generic-binary-overload-fallback.kt,
   tests/diagnostics/kotlin/10-type-inference/IncompatibleInferenceBounds_java-generic-null-fallback.kt,
   tests/diagnostics/kotlin/10-type-inference/IncompatibleInferenceBounds_platform-generic-fallback-java-generic-rigid-and-target-fallback.kt,
   tests/diagnostics/kotlin/10-type-inference/IncompatibleInferenceBounds_platform-generic-fallback.kt,
   tests/diagnostics/kotlin/10-type-inference/IncompatibleInferenceBounds_safe-call-forwarded-bound.kt,
   tests/diagnostics/kotlin/10-type-inference/InferredTypeViolatesBounds_vararg-providers-in-overloaded-call.kt,
+  tests/diagnostics/kotlin/10-type-inference/JavaSamPlatformCallableRefIsClean.kt,
   tests/diagnostics/kotlin/10-type-inference/NoInformationForTypeParameter_invoked-value-parameter-branches.kt,
   tests/diagnostics/kotlin/10-type-inference/NoInformationForTypeParameter_invoked-value-parameter.kt,
   tests/diagnostics/kotlin/06-resolution/CompanionExtensionOnClassName.kt,
@@ -643,11 +646,21 @@ rules of its own release, as javac 27 applies them for that release.
   tests/diagnostics/kotlin/13-overriding-and-inheritance/DelegatedGenericOverrideReturnsWithoutStdlib.kt,
   tests/diagnostics/kotlin/13-overriding-and-inheritance/OverrideReturnsWithUnresolvedHierarchyAreClean.kt,
   tests/diagnostics/kotlin/16-delegation/GenericGetValueOnOtherTypeArgumentIsMissing.kt,
+  tests/diagnostics/kotlin/17-smart-casts/CapturedVarAssignedAndReadInSameLambda.kt,
+  tests/diagnostics/kotlin/17-smart-casts/CompanionEqualityDisjunctionNarrowsLocal.kt,
+  tests/diagnostics/kotlin/17-smart-casts/ContractSmartCastInExpectedTypeLambda.kt,
   tests/diagnostics/kotlin/17-smart-casts/InapplicableCandidate_alternative_type_join.kt,
   tests/diagnostics/kotlin/17-smart-casts/InapplicableCandidate_classpath_getter_contract.kt,
   tests/diagnostics/kotlin/17-smart-casts/InapplicableCandidate_extension_getter_contract_else.kt,
   tests/diagnostics/kotlin/17-smart-casts/InapplicableCandidate_member_getter_contract.kt,
   tests/diagnostics/kotlin/17-smart-casts/InapplicableCandidate_unrelated_types.kt,
+  tests/diagnostics/kotlin/17-smart-casts/JavaBytecodeUnannotatedParamAcceptsNullableVar.kt,
+  tests/diagnostics/kotlin/17-smart-casts/JavaSourceUnannotatedParamAcceptsNullableVar.kt,
+  tests/diagnostics/kotlin/17-smart-casts/KotlinBinaryDefaultAndVarargSmartcastDemand.kt,
+  tests/diagnostics/kotlin/17-smart-casts/LambdaReturnOwnershipSmartcastDemand.kt,
+  tests/diagnostics/kotlin/17-smart-casts/QualifiedStablePropertyCallApplicability.kt,
+  tests/diagnostics/kotlin/17-smart-casts/StoredConditionAndSafeCallValNarrowsIsClean.kt,
+  tests/diagnostics/kotlin/17-smart-casts/StoredConditionValNearMiss.kt,
   tests/diagnostics/kotlin/17-smart-casts/UnreachableCode_unreachable_after_condition.kt,
   tests/diagnostics/kotlin/17-smart-casts/UnresolvedReference_generic_getter_contract.kt,
   tests/diagnostics/kotlin/17-smart-casts/UnresolvedReference_multiplatform_getter_contract.kt,
@@ -665,6 +678,7 @@ rules of its own release, as javac 27 applies them for that release.
   tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_nullable_disjunction.kt,
   tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_safe_call_equality_non_literal.kt,
   tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_while_conjunction_reassignment.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnstableSmartcastNotDemandedByNullableOrPlatformTarget.kt,
   tests/diagnostics/kotlin/18-operators-and-conventions/InapplicableOperatorModifier_step_with_parameter.kt,
   tests/diagnostics/kotlin/18-operators-and-conventions/TypeMismatch_increment_result_smart_cast.kt,
   tests/diagnostics/kotlin/19-control-flow-jumps/ReturnNotAllowed_binary_inline_lambda_android_consumer.kt,
@@ -681,6 +695,7 @@ rules of its own release, as javac 27 applies them for that release.
   tests/diagnostics/kotlin/20-reachability-and-returns/ReturnInFunctionWithExpressionBody_implicit_local_property_before_forbid.kt,
   tests/diagnostics/kotlin/20-reachability-and-returns/ReturnInFunctionWithExpressionBody_implicit_type.kt,
   tests/diagnostics/kotlin/20-reachability-and-returns/ReturnInFunctionWithExpressionBody_local_property_initializer.kt,
+  tests/diagnostics/kotlin/21-definite-assignment-and-finality/CompoundAssignOnSmartCastReceiver.kt,
   tests/diagnostics/kotlin/21-definite-assignment-and-finality/UninitializedVariable_exhaustive_when_assignment.kt,
   tests/diagnostics/kotlin/21-definite-assignment-and-finality/UninitializedVariable_java_exhaustive_when.kt,
   tests/diagnostics/kotlin/21-definite-assignment-and-finality/UninitializedVariable_java_sealed_below_java_17.kt,
@@ -746,6 +761,9 @@ rules of its own release, as javac 27 applies them for that release.
   tests/diagnostics/kotlin/11-call-application/InvalidArgumentCount_inherited-default-override.kt,
   tests/diagnostics/kotlin/11-call-application/InvalidArgumentCount_local-and-invoke-mapping.kt,
   tests/diagnostics/kotlin/11-call-application/InvalidArgumentCount_package-qualified-binary-alias-constructor.kt,
+  tests/diagnostics/kotlin/11-call-application/JavaBytecodePlatformGenericParameterAcceptsNullable.kt,
+  tests/diagnostics/kotlin/11-call-application/JavaPlatformGenericParameterAcceptsNullable.kt,
+  tests/diagnostics/kotlin/11-call-application/JavaSyntheticPropertyNullCheckCallApplicability.kt,
   tests/it/multiplatform.rs, tests/it/multiplatform/inline_callables.rs,
   tests/layers/types/kotlin/SingletonQualifiedCallableReferences.kt,
   crates/vlie-infer/tests/kotlin_constructors.rs,
@@ -897,7 +915,7 @@ rules of its own release, as javac 27 applies them for that release.
 
 - class: functional
 - status: approved
-- revised: 2026-12-27
+- revised: 2026-12-29
 - verification: behavioural
 - tests: [crates/vlie-workspace/src/bootstrap/model/version_tests.rs,
   tests/diagnostics/kotlin/12-nullability/NullabilityMismatchBasedOnExplicitTypeArgumentsForJava_explicit-nullable-type-arg-bytecode-warn.kt,
@@ -906,6 +924,7 @@ rules of its own release, as javac 27 applies them for that release.
   tests/diagnostics/kotlin/12-nullability/NullabilityMismatchBasedOnExplicitTypeArgumentsForJava_explicit-nullable-type-arg-strict-gate.kt,
   tests/diagnostics/kotlin/12-nullability/ReceiverMutabilityMismatchBasedOnJavaAnnotations_mutability-bytecode-warn.kt,
   tests/diagnostics/kotlin/12-nullability/ReceiverMutabilityMismatchBasedOnJavaAnnotations_mutability-ignore-gate.kt,
+  tests/diagnostics/kotlin/12-nullability/ReceiverMutabilityMismatchBasedOnJavaAnnotations_mutability-lv25-default-strict.kt,
   tests/diagnostics/kotlin/12-nullability/ReceiverMutabilityMismatchBasedOnJavaAnnotations_mutability-strict-gate.kt,
   tests/diagnostics/kotlin/12-nullability/TypeMismatchBasedOnJavaAnnotations_android-recently-warn.kt,
   tests/diagnostics/kotlin/12-nullability/TypeMismatchBasedOnJavaAnnotations_bytecode-warn.kt,
@@ -933,13 +952,18 @@ rules of its own release, as javac 27 applies them for that release.
   tests/diagnostics/kotlin/46-nullness/PlatformTypeCoercion_warning_enhancement.kt,
   tests/diagnostics/kotlin/32-suspicious-construct-warnings/TrimMarginBlankPrefix.kt]
 
-When kotlinc reports an in-scope warning on a line of a Kotlin source
-file, Vlie MUST be able to report a warning-level diagnostic on that
-line, enabled by default exactly when kotlinc reports that warning
-without an opt-in compiler flag, and enabled for a module whose compiler
-arguments carry the flag that opts in (`-Wextra`, or
+When the reference kotlinc reports an in-scope warning on a line of a
+Kotlin source file, Vlie MUST be able to report a warning-level
+diagnostic on that line, enabled by default exactly when kotlinc reports
+that warning without an opt-in compiler flag, and enabled for a module
+whose compiler arguments carry the flag that opts in (`-Wextra`, or
 `-Xuse-fir-experimental-checkers` for a warning only kotlinc's
 experimental checkers report).
+
+The
+[reference compilers](../specs/SPC-0790-gold-test-harness.md#reference-compilers)
+are the newest stable releases, and the oldest supported language
+version is Kotlin 2.0.
 
 ## REQ-9722
 

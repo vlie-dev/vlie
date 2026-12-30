@@ -13,8 +13,8 @@ use crate::types::{ImportTarget, Namespace, ResolvedName, StarImport, StarImport
 use super::member_closure::members_over_type_closure_impl;
 use super::shared;
 use super::visibility::{
-    import_target_to_resolved, is_method_member, is_resolved_name_visible,
-    is_static_imported_member,
+    import_target_to_resolved, is_java_static_importable, is_method_member,
+    is_resolved_name_visible, is_static_imported_member,
 };
 use super::{is_kotlin_callable_available_at, kotlin_scopes};
 
@@ -390,7 +390,7 @@ fn star_import_candidates<'db>(
                     from_file,
                     enforce_visibility,
                 );
-                members.retain(|r| is_static_imported_member(db, from_file, r));
+                members.retain(|r| is_java_static_importable(db, from_file, from_package, r));
                 members
             } else {
                 SmallVec::new()

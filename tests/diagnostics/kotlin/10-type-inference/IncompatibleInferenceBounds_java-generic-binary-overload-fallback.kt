@@ -1,5 +1,5 @@
 //! tests: K10004 java-generic-binary-overload-fallback
-//! verdict: kotlinc 2.4.20 accept h=3883e347a853dcb7
+//! verdict: kotlinc 2.5.0 accept h=3883e347a853dcb7
 //! expect: none
 //! tests: K11003 platform-generic-fallback
 // ===== file: classpath/lib/review/Props.java =====

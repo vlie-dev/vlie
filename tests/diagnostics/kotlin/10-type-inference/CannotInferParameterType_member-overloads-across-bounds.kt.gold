@@ -1,6 +1,6 @@
 ## Source
 //! tests: K10006 member-overloads-across-bounds
-//! verdict: kotlinc 2.4.20 accept h=b5b83b63d770b00d
+//! verdict: kotlinc 2.5.0 accept h=b5b83b63d770b00d RETURN_VALUE_NOT_USED_COERCION@30:31 RETURN_VALUE_NOT_USED_COERCION@31:28 RETURN_VALUE_NOT_USED_COERCION@35:31 RETURN_VALUE_NOT_USED_COERCION@36:28 RETURN_VALUE_NOT_USED_COERCION@40:28
 //! expect: none
 // Methods of unrelated bounds whose parameters differ only in type
 // arguments stay overloads, in either bound order, so the plain argument

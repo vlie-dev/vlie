@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 accept h=f11e2603a626aaf0
+//! verdict: kotlinc 2.5.0 accept h=f11e2603a626aaf0
 //! tests: K06009 nested-companion-value
 //! expect: none
 class Outer {

@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 reject h=4a2317d57f08976e UNRESOLVED_REFERENCE@13:16 FUNCTION_CALL_EXPECTED@15:9 UNRESOLVED_REFERENCE@15:14
+//! verdict: kotlinc 2.5.0 reject h=4a2317d57f08976e UNRESOLVED_REFERENCE@13:16 FUNCTION_CALL_EXPECTED@15:9 UNRESOLVED_REFERENCE@15:14
 // ===== file: Bean.java =====
 import java.util.List;
 public class Bean {

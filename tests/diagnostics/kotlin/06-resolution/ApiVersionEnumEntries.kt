@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 reject h=ebfa9278319dd79f UNRESOLVED_REFERENCE@65:23 UNRESOLVED_REFERENCE@70:17
+//! verdict: kotlinc 2.4.21 reject h=27ad2d2a2a2f25ca UNRESOLVED_REFERENCE@65:23 UNRESOLVED_REFERENCE@70:17
 //! language-version: 2.2
 //! api-version: 2.0
 // ===== file: classpath/apilib/META-INF/apilib.kotlin_module =====

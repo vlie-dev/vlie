@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 accept h=1f5583fc35fc1fde
+//! verdict: kotlinc 2.5.0 accept h=1f5583fc35fc1fde
 //! tests: K10001 call-to-an-overload-with-declared-type
 //! expect: none
 // Each implicit return calls an overload of its own name whose return type

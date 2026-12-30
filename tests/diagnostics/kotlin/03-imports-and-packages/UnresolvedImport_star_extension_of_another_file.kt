@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 accept h=8da3208f71cf552f
+//! verdict: kotlinc 2.5.0 accept h=8da3208f71cf552f
 //! tests: K03001 star-extension-of-another-file
 //! expect: none
 // ===== file: p/Sheet.kt =====

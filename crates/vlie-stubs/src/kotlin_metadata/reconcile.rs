@@ -92,6 +92,36 @@ fn is_value_class_impl(member: &MemberStub, func: &KotlinFunction) -> bool {
             .is_some_and(|name| name == func.name)
 }
 
+/// The signature of the instance method `func` of a value class whose static
+/// `-impl` is `implementation`: the same one without the leading receiver.
+fn unboxed_member_signature(
+    implementation: &MemberStub,
+    func: &KotlinFunction,
+) -> Option<JvmMemberSignature> {
+    let parameters = implementation.jvm_descriptor.strip_prefix('(')?;
+    let element = parameters.trim_start_matches('[');
+    let end = if element.starts_with('L') {
+        element.find(';')? + 1
+    } else {
+        1
+    };
+    let rest = element.get(end..)?;
+    Some(JvmMemberSignature {
+        name: func.name.clone(),
+        desc: smol_str::format_smolstr!("({rest}"),
+    })
+}
+
+fn is_instance_method(m: &MemberStub) -> bool {
+    matches!(
+        m.kind,
+        MemberKind::Method {
+            is_static: false,
+            ..
+        }
+    )
+}
+
 fn is_method(m: &MemberStub) -> bool {
     matches!(m.kind, MemberKind::Method { .. })
 }
@@ -120,6 +150,26 @@ fn find_member_exact(
     (0..members.len())
         .filter(|i| !claimed[*i] && kind(&members[*i]))
         .find(|&i| members[i].name == sig.name && members[i].jvm_descriptor == sig.desc)
+}
+
+/// The member that is `func` itself, given the `found` one its metadata
+/// signature names. A value class compiles its member `f` to a static `f-impl`
+/// taking the receiver first. That method is no member Kotlin names `f`. A
+/// member that overrides one, such as `toString`, also has an instance method
+/// `f`, which is the function's own; the class file of any other has none, so
+/// the function is kept as a member typed from its metadata, which a Kotlin
+/// call `result.getOrNull()` finds.
+fn own_method(
+    members: &[MemberStub],
+    claimed: &[bool],
+    func: &KotlinFunction,
+    found: usize,
+) -> Option<usize> {
+    if !is_value_class_impl(&members[found], func) {
+        return Some(found);
+    }
+    let own = unboxed_member_signature(&members[found], func)?;
+    find_member_exact(members, claimed, Some(&own), is_instance_method)
 }
 
 /// Fallback match when an exact `JvmMemberSignature` match did not claim a
@@ -419,9 +469,13 @@ pub(super) fn enrich_members_with_relocations(
         let exact = if hidden {
             None
         } else {
-            find_member_exact(&stub.members, &claimed, func.jvm_signature.as_ref(), |m| {
-                is_method(m) && !is_value_class_impl(m, func)
-            })
+            find_member_exact(
+                &stub.members,
+                &claimed,
+                func.jvm_signature.as_ref(),
+                is_method,
+            )
+            .and_then(|i| own_method(&stub.members, &claimed, func, i))
         };
         if let Some(i) = exact {
             claimed[i] = true;
@@ -456,14 +510,10 @@ pub(super) fn enrich_members_with_relocations(
                         name: &func.name,
                         arity: function_arity(func),
                     };
-                    // A value class compiles its member `f` to a static
-                    // `f-impl` taking the receiver first. That method is no
-                    // member Kotlin names `f`, so the function is kept as a
-                    // member typed from its metadata, which a Kotlin call
-                    // `result.getOrNull()` finds.
-                    find_member_fallback(&stub.members, &claimed, &lookup, relocations, |m| {
-                        is_method(m) && !is_value_class_impl(m, func)
-                    })
+                    find_member_fallback(&stub.members, &claimed, &lookup, relocations, is_method)
+                        .map(|found| {
+                            found.and_then(|i| own_method(&stub.members, &claimed, func, i))
+                        })
                 }
             }
         };

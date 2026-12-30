@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 accept h=df7eb50b6640beb5 REDUNDANT_MODIFIER@14:14 REDUNDANT_MODIFIER@15:12 INLINE_CLASS_DEPRECATED@25:1
+//! verdict: kotlinc 2.5.0 accept h=df7eb50b6640beb5 REDUNDANT_MODIFIER@14:14 REDUNDANT_MODIFIER@15:12 INLINE_CLASS_DEPRECATED@25:1
 //! expect: none
 //! tests: K02010 class-only-exception
 //! tests: K02010 warning-only-pair

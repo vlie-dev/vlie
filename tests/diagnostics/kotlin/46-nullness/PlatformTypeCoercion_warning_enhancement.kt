@@ -1,5 +1,5 @@
 //! tests: K46001 warning-enhancement
-//! verdict: kotlinc 2.4.20 accept h=6dac36a2e967c0df TYPE_MISMATCH_BASED_ON_JAVA_ANNOTATIONS@59:21 RECEIVER_NULLABILITY_MISMATCH_BASED_ON_JAVA_ANNOTATIONS@60:16
+//! verdict: kotlinc 2.5.0 accept h=6dac36a2e967c0df TYPE_MISMATCH_BASED_ON_JAVA_ANNOTATIONS@59:21 RECEIVER_NULLABILITY_MISMATCH_BASED_ON_JAVA_ANNOTATIONS@60:16
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 

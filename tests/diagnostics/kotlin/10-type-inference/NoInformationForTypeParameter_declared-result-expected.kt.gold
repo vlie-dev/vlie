@@ -1,7 +1,7 @@
 ## Source
 //! tests: K10003 declared-result-expected
 //! expect: none
-//! verdict: kotlinc 2.4.20 accept h=d07cdd77ea7ca035 USELESS_ELVIS_LEFT_IS_NULL@14:27
+//! verdict: kotlinc 2.5.0 accept h=d07cdd77ea7ca035 USELESS_ELVIS_LEFT_IS_NULL@14:27
 // The declared result of a function or getter is the expected type of its
 // expression body and of what it returns.
 interface R { fun m(): Int }

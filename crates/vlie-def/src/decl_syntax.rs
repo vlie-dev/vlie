@@ -21,18 +21,30 @@ use vlie_parser::{AstNode, SyntaxNode};
 
 use crate::ClassParameterRole;
 
-/// All Kotlin annotations attached to `node`, whether inside a `KT_MODIFIER_LIST`
-/// (declarations, accessors, parameters) or as direct `KT_ANNOTATION` children
-/// (annotated expressions and statements).
+/// All Kotlin annotations attached to `node`, in source order, whether inside
+/// a `KT_MODIFIER_LIST` (declarations, accessors, parameters) or as direct
+/// `KT_ANNOTATION` children (annotated expressions and statements). A type's
+/// annotations can also be direct children of the declaration, after its
+/// signature begins, and aren't among them.
 pub fn kotlin_node_annotations(node: &SyntaxNode) -> Box<[crate::Annotation]> {
-    let mut annotations = crate::collector::kotlin_annotations(node).into_vec();
-    for child in node
-        .children()
-        .filter(|c| c.kind() == SyntaxKind::KT_ANNOTATION)
-    {
-        annotations.extend(crate::collector::kotlin_annotation_entries(&child));
-    }
-    annotations.into_boxed_slice()
+    node.children_with_tokens()
+        .take_while(|part| {
+            part.kind().is_trivia()
+                || matches!(
+                    part.kind(),
+                    SyntaxKind::KT_ANNOTATION
+                        | SyntaxKind::KT_MODIFIER_LIST
+                        | SyntaxKind::KT_CONTEXT_RECEIVER_LIST
+                )
+        })
+        .filter_map(NodeOrToken::into_node)
+        .flat_map(|part| match part.kind() {
+            SyntaxKind::KT_MODIFIER_LIST => part.children().collect(),
+            _ => vec![part],
+        })
+        .filter(|child| child.kind() == SyntaxKind::KT_ANNOTATION)
+        .flat_map(|group| crate::collector::kotlin_annotation_entries(&group))
+        .collect()
 }
 
 /// The modifier lists in a Kotlin declaration's prefix, including lists
@@ -342,6 +354,26 @@ mod tests {
             assert_eq!(texts(&annotation_nodes(b, Language::Kotlin)), ["Decl"]);
             assert_eq!(texts(&annotation_nodes(f, Language::Kotlin)), ["Decl"]);
         }
+    }
+
+    /// The annotations a node carries itself, in source order. A type's are
+    /// the type's own, also where they are children of the declaration.
+    #[test]
+    fn kotlin_node_annotations_leave_out_those_of_its_type() {
+        let names = |node: &SyntaxNode| -> Vec<String> {
+            (kotlin_node_annotations(node).iter())
+                .map(|annotation| annotation.name.as_str().to_owned())
+                .collect()
+        };
+        let kotlin = "@A context(x: Int) @B val p: @Use Int = 1\n\
+                      fun f(@C q: @Use Int, r: List<out @Use Int>) { @D @E q }";
+        let root = root(kotlin, Language::Kotlin, ParseMode::Full);
+        let find = |kind| root.descendants().filter(move |n| n.kind() == kind);
+        let of = |kind| find(kind).map(|n| names(&n)).collect::<Vec<_>>();
+        assert_eq!(of(SyntaxKind::KT_PROPERTY_DECL), [["A", "B"]]);
+        assert_eq!(of(SyntaxKind::KT_PARAM)[1..], [vec!["C"], vec![]]);
+        assert_eq!(of(SyntaxKind::KT_TYPE_PROJECTION), [["Use"]]);
+        assert_eq!(of(SyntaxKind::KT_ANNOTATED_EXPR), [["D", "E"]]);
     }
 
     /// A diet and a full parse give an expression body one range, so a

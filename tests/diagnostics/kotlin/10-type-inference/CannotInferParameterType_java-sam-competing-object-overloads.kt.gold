@@ -1,6 +1,6 @@
 ## Source
 //! tests: K10006 java-sam-competing-object-overloads
-//! verdict: kotlinc 2.4.20 reject h=c8671bae8168d53b CANNOT_INFER_VALUE_PARAMETER_TYPE@27:38
+//! verdict: kotlinc 2.5.0 reject h=c8671bae8168d53b CANNOT_INFER_VALUE_PARAMETER_TYPE@27:38
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 

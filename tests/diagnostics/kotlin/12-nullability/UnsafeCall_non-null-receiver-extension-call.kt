@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 reject h=d319221262ffe47b UNSAFE_CALL@7:43
+//! verdict: kotlinc 2.5.0 reject h=d319221262ffe47b UNSAFE_CALL@7:43
 //! tests: K12004 non-null-receiver-extension-call
 fun String.measure(): Int = length
 class Bag

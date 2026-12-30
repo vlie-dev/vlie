@@ -1,5 +1,5 @@
 //! tests: K11003 package-qualified-shadowed-by-implicit-receiver
-//! verdict: kotlinc 2.4.20 accept h=447ef1ad46c9e6a4
+//! verdict: kotlinc 2.5.0 accept h=447ef1ad46c9e6a4
 //! expect: none
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0

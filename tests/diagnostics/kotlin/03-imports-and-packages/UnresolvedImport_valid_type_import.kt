@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 accept h=d65ce70b46ec638c
+//! verdict: kotlinc 2.5.0 accept h=d65ce70b46ec638c
 //! tests: K03001 valid-type-import
 //! expect: none
 // ===== file: lib.kt =====

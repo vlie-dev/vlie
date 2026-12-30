@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 accept h=81d806a22d67ae99
+//! verdict: kotlinc 2.5.0 accept h=81d806a22d67ae99
 //! tests: K08001 nested-member-compatible
 //! expect: none
 class C {

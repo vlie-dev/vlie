@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 reject h=6a11ffa02ffdfa77 ARGUMENT_TYPE_MISMATCH@9:43
+//! verdict: kotlinc 2.5.0 reject h=6a11ffa02ffdfa77 ARGUMENT_TYPE_MISMATCH@9:43
 //! tests: K10004 three-invariant-arguments
 class A
 class B

@@ -1,6 +1,6 @@
 //! tests: K06011 explicit-import-extension-falls-back-to-default-import
 //! expect: none
-//! verdict: kotlinc 2.4.20 accept h=9ca11aca6e4f3b57
+//! verdict: kotlinc 2.5.0 accept h=9ca11aca6e4f3b57
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 // ===== file: a/text/Viewer.kt =====

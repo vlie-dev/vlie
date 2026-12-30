@@ -1,5 +1,5 @@
 ## Source
-//! verdict: kotlinc 2.4.20 reject h=94b581cbc0ef8ef2 NO_ELSE_IN_WHEN@12:20 NO_ELSE_IN_WHEN@16:17 NO_ELSE_IN_WHEN@23:17
+//! verdict: kotlinc 2.5.0 reject h=94b581cbc0ef8ef2 NO_ELSE_IN_WHEN@12:20 NO_ELSE_IN_WHEN@16:17 NO_ELSE_IN_WHEN@23:17
 //! from: compiler/testData/diagnostics/tests/whenElse.kt
 enum class Mode {
     FIRST,

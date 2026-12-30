@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 reject h=282fc13ea9c35a14 UNSAFE_CALL@8:9 UNSAFE_CALL@12:9 UNSAFE_CALL@16:9 UNRESOLVED_REFERENCE@30:12 UNSAFE_CALL@35:13 UNRESOLVED_REFERENCE@50:6
+//! verdict: kotlinc 2.5.0 reject h=282fc13ea9c35a14 UNSAFE_CALL@8:9 UNSAFE_CALL@12:9 UNSAFE_CALL@16:9 UNRESOLVED_REFERENCE@30:12 UNSAFE_CALL@35:13 UNRESOLVED_REFERENCE@50:6
 // A local variable is smart cast to the type of the value written last, and
 // an initializer casts none that states its type.
 class V { operator fun inc(): V = this }

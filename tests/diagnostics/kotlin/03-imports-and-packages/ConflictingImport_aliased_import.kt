@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 accept h=96829ed9fda7e35b
+//! verdict: kotlinc 2.5.0 accept h=96829ed9fda7e35b
 //! tests: K03005 aliased-import
 //! expect: none
 // ===== file: a.kt =====

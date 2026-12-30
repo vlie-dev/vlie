@@ -1,6 +1,6 @@
 ## Source
 //! expect: none
-//! verdict: kotlinc 2.4.20 accept h=e5092f7b0f0173c8 CAST_NEVER_SUCCEEDS@7:8 CAST_NEVER_SUCCEEDS@12:8
+//! verdict: kotlinc 2.5.0 accept h=e5092f7b0f0173c8 CAST_NEVER_SUCCEEDS@7:8 CAST_NEVER_SUCCEEDS@12:8
 fun check(value: Boolean): Boolean = value
 
 val less: (Int) -> Any = {

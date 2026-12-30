@@ -1,5 +1,5 @@
 ## Source
-//! verdict: kotlinc 2.4.20 accept h=5b4be10a72a9ad0e REDUNDANT_ELSE_IN_WHEN@12:9
+//! verdict: kotlinc 2.5.0 accept h=5b4be10a72a9ad0e REDUNDANT_ELSE_IN_WHEN@12:9
 //! options: -Xcontext-sensitive-resolution
 //! tests: K06016 qualified
 //! expect: none

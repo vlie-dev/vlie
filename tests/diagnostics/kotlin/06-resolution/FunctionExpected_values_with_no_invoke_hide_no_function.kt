@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 reject h=af2b9a0d524eea9b UNRESOLVED_REFERENCE@22:5
+//! verdict: kotlinc 2.5.0 reject h=af2b9a0d524eea9b UNRESOLVED_REFERENCE@22:5
 //! tests: K06007 recovery-after-non-callable
 //! tests: K06007 values-with-no-invoke-hide-no-function
 // `f()` means a function farther out when the nearer `f` is a value that has

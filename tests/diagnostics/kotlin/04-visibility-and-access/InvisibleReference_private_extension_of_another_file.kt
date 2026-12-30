@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 reject h=8b09f5f25bf2873d INVISIBLE_REFERENCE@13:36
+//! verdict: kotlinc 2.5.0 reject h=8b09f5f25bf2873d INVISIBLE_REFERENCE@13:36
 // ===== file: p/Sheet.kt =====
 package p
 

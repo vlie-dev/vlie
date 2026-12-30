@@ -1,5 +1,5 @@
 ## Source
-//! verdict: kotlinc 2.4.20 reject h=c7b22f9acb1b18de SMARTCAST_IMPOSSIBLE@33:52
+//! verdict: kotlinc 2.5.0 reject h=c7b22f9acb1b18de SMARTCAST_IMPOSSIBLE@33:52
 // Interpolating a captured, reassigned nullable local variable needs no smart
 // cast, while an operation requiring a non-null receiver still reports K17005.
 fun interpolatedAfterNullCheck(): (String?) -> String {

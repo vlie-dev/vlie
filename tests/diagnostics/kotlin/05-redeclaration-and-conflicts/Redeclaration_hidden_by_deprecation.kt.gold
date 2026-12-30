@@ -1,7 +1,7 @@
 ## Source
 //! expect: none
 //! tests: K05001 hidden-by-deprecation
-//! verdict: kotlinc 2.4.20 accept h=7fcfc39566842541
+//! verdict: kotlinc 2.5.0 accept h=7fcfc39566842541
 // ===== file: First.kt =====
 package p
 

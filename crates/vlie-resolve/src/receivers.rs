@@ -152,7 +152,7 @@ fn compute_extension_receivers<'db>(
     file_import_map: &FileImportMap<'db>,
     func: FunctionLoc<'db>,
 ) -> SmallVec<[ImplicitReceiver<'db>; 1]> {
-    let Some((receiver, type_params)) = extension_receiver_of(db, func) else {
+    let Some((receiver, type_params, enclosing_path)) = extension_receiver_of(db, func) else {
         return SmallVec::new();
     };
     let mut types = SmallVec::<[TypeId<'db>; 1]>::new();
@@ -161,6 +161,7 @@ fn compute_extension_receivers<'db>(
         file_import_map,
         &receiver,
         &type_params,
+        &enclosing_path,
         &mut Vec::new(),
         &mut types,
     );
@@ -181,6 +182,7 @@ fn add_receiver_classes<'db>(
     file_import_map: &FileImportMap<'db>,
     receiver: &TypeRef,
     type_params: &[vlie_def::TypeParam],
+    enclosing_path: &[SmolStr],
     visited: &mut Vec<Name>,
     out: &mut SmallVec<[TypeId<'db>; 1]>,
 ) {
@@ -199,11 +201,24 @@ fn add_receiver_classes<'db>(
         }
         visited.push(name.clone());
         for bound in param.bounds.iter() {
-            add_receiver_classes(db, file_import_map, bound, type_params, visited, out);
+            add_receiver_classes(
+                db,
+                file_import_map,
+                bound,
+                type_params,
+                enclosing_path,
+                visited,
+                out,
+            );
         }
         return;
     }
-    if let Some(class) = resolve_type_ref_to_id(db, file_import_map, receiver)
+    let class = if enclosing_path.is_empty() {
+        resolve_type_ref_to_id(db, file_import_map, receiver)
+    } else {
+        resolve_type_ref_to_id_in_class_scope(db, file_import_map, receiver, enclosing_path)
+    };
+    if let Some(class) = class
         && !out.contains(&class)
     {
         out.push(class);
@@ -211,12 +226,12 @@ fn add_receiver_classes<'db>(
 }
 
 /// The receiver type an extension function or property declares, with the
-/// type parameters in scope of it: its own and those of the classes around
-/// it, innermost first.
+/// type parameters in scope of it (its own and those of the classes around
+/// it, innermost first) and the enclosing class path for member-type lookup.
 fn extension_receiver_of<'db>(
     db: &'db dyn Db,
     func: FunctionLoc<'db>,
-) -> Option<(TypeRef, Vec<vlie_def::TypeParam>)> {
+) -> Option<(TypeRef, Vec<vlie_def::TypeParam>, SmallVec<[SmolStr; 4]>)> {
     let loc = func.item_loc(db)?;
     let source_file = db.lookup_file(func.file(db))?;
     let tree = vlie_def::queries::item_tree(db, source_file);
@@ -227,6 +242,18 @@ fn extension_receiver_of<'db>(
         let function = func.function_item(db, tree)?;
         (&function.receiver_type, &function.type_params)
     };
+    let mut enclosing_path = SmallVec::<[SmolStr; 4]>::new();
+    for depth in 0..=loc.nesting.len() {
+        let outer = vlie_def::ItemLoc {
+            top_level: loc.top_level,
+            nesting: loc.nesting[..depth].into(),
+        };
+        if let Some(class) = vlie_def::navigate_class_item(tree, &outer)
+            && let Some(name) = &class.name
+        {
+            enclosing_path.push(SmolStr::new(name.as_str()));
+        }
+    }
     let mut type_params = own.to_vec();
     for depth in (0..=loc.nesting.len()).rev() {
         let outer = vlie_def::ItemLoc {
@@ -237,7 +264,7 @@ fn extension_receiver_of<'db>(
             type_params.extend(class.type_params.iter().cloned());
         }
     }
-    Some((receiver.clone()?, type_params))
+    Some((receiver.clone()?, type_params, enclosing_path))
 }
 
 /// Resolve a `TypeRef` written *inside* a class, honouring JLS 6.4.1 and

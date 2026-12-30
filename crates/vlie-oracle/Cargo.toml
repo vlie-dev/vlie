@@ -28,6 +28,7 @@ vlie-stubs = { path = "../vlie-stubs" }
 anyhow = "1"
 clap = { version = "4", features = ["derive"] }
 flate2 = "1"
+parking_lot = { workspace = true }
 rayon = "1"
 rustc-hash = { workspace = true }
 serde = { version = "1", features = ["derive"] }

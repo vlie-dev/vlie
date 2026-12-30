@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 reject h=2d0c85a379716fb9 AMBIGUOUS_CONTEXT_ARGUMENT@10:5
+//! verdict: kotlinc 2.5.0 reject h=2d0c85a379716fb9 AMBIGUOUS_CONTEXT_ARGUMENT@10:5
 //! tests: K06017 recovery-after-context-call
 class Logger
 

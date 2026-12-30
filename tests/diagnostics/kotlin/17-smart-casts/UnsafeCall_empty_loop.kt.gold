@@ -1,5 +1,5 @@
 ## Source
-//! verdict: kotlinc 2.4.20 reject h=d4b251b3916275b0 UNSAFE_CALL@14:17
+//! verdict: kotlinc 2.5.0 reject h=d4b251b3916275b0 UNSAFE_CALL@14:17
 fun assertedBeforeCondition(value: String?, stop: Boolean, repeat: Boolean): Int {
     do {
         value!!

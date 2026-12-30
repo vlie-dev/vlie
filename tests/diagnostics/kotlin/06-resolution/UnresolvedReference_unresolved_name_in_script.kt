@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 reject h=975aaf8e3dbd8745 UNRESOLVED_REFERENCE@17:20
+//! verdict: kotlinc 2.5.0 reject h=975aaf8e3dbd8745 UNRESOLVED_REFERENCE@17:20
 //! tests: K06004 unresolved-name-in-script
 // ===== file: tool.kts =====
 // A script resolves its own top-level declarations, and an extension

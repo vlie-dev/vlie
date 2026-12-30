@@ -1,5 +1,5 @@
 ## Source
-//! verdict: kotlinc 2.4.20 accept h=b09dd8e5984397c9
+//! verdict: kotlinc 2.5.0 accept h=b09dd8e5984397c9
 //! tests: K12004 java-record-accessor-nullability
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0

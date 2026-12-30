@@ -1,6 +1,6 @@
 //! tests: K10006 constructor-lambda-of-generic-class
 //! expect: none
-//! verdict: kotlinc 2.4.20 accept h=86f74b53b8507678
+//! verdict: kotlinc 2.5.0 accept h=86f74b53b8507678 RETURN_VALUE_NOT_USED_COERCION@17:45 RETURN_VALUE_NOT_USED@25:5
 package constructor.lambda
 
 class Holder<T : Any>(val block: (Holder<T>.() -> Unit)? = null) {

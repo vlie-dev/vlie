@@ -1,6 +1,6 @@
 ## Source
 //! expect: none
-//! verdict: kotlinc 2.4.20 accept h=537dc162e21e828b
+//! verdict: kotlinc 2.5.0 accept h=537dc162e21e828b
 //! tests: K16015 class-type-parameter
 import kotlin.reflect.KProperty
 

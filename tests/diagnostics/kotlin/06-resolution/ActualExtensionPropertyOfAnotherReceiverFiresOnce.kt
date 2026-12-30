@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 reject h=c9656cc3bf92f702 UNRESOLVED_REFERENCE_WRONG_RECEIVER@20:27
+//! verdict: kotlinc 2.5.0 reject h=c9656cc3bf92f702 UNRESOLVED_REFERENCE_WRONG_RECEIVER@20:27
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 

@@ -1,5 +1,5 @@
 ## Source
-//! verdict: kotlinc 2.4.20 accept h=a3af6e821e98918a
+//! verdict: kotlinc 2.5.0 accept h=a3af6e821e98918a
 //! tests: K10003 infer-builder-inference
 //! expect: none
 // Demonstrates builder inference (PCLA) where the type parameter is resolved

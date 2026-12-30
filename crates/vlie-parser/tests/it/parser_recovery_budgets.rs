@@ -183,6 +183,8 @@ fn kotlin_skips_stop_at_the_budget_without_a_second_report() {
         format!("fun <T> f() where T : Any {stray} {{}}\n"),
         format!("class A {{ fun <T {stray}> f() {{}} }}\n"),
         format!("fun f() {{ a[1 {}] }}\n", "2 ".repeat(60)),
+        format!("fun <T {stray}> f() {{}}\n"),
+        format!("class A : B<Int {stray}> {{}}\n"),
         format!("val f: ({stray}) -> Unit = x\n"),
         format!("val x = a[{stray}]\n"),
         format!("val x = a[1 {stray}]\n"),

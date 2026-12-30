@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 accept h=a6983eb441a49e06
+//! verdict: kotlinc 2.5.0 accept h=a6983eb441a49e06
 //! tests: K10003 generic-source-extension-receiver-informs
 //! expect: none
 class Box<T>(val v: T)

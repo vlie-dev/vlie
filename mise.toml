@@ -47,9 +47,10 @@ url_replacements = { 'regex:^https://archive\.apache\.org/dist/maven/maven-3/([^
 # sync` finds a project's pinned JDK among the ones mise installs, so keep
 # older releases installed for corpus projects whose build wants one.
 java = "temurin-27.0.1.1+4"
-# The release of the standard library jar CI's gold run reads, so kotlinc in
-# the oracle and the grammars' corpus compile agrees with the gold verdicts.
-kotlin = { version = "2.4.20", asset_pattern = "kotlin-compiler-*.zip", bin_path = "kotlinc/bin" }
+# The reference kotlinc, read from `tests/oracle/reference.toml`, so the
+# oracle, the gold run and the grammars' corpus compile run the compiler that
+# records the gold verdicts.
+kotlin = { version = "{{ read_file(path=config_root ~ '/tests/oracle/reference.toml') | split(pat='[kotlinc]\n') | last | split(pat='\"') | nth(n=1) }}", asset_pattern = "kotlin-compiler-*.zip", bin_path = "kotlinc/bin" }
 # Pinned for every part: the extension's scripts run as TypeScript, which
 # needs Node.js 22.18 or later, and the grammars and CI run the same version.
 node = "26.14.0"
@@ -273,7 +274,7 @@ description = "Download all corpora and run the unified corpus check"
 
 [tasks.bench-check]
 run = "cargo run --release -p vlie-bench -- bench check"
-description = "Time `vlie check` on the five-project probe set (minimum of N runs) and save the figures under target/bench/"
+description = "Time `vlie check` on the eight-project multilingual probe set (minimum of N runs) and save the figures under target/bench/"
 
 [tasks.bench-keystroke-check]
 run = "cargo run --locked --release -p vlie-bench -- bench keystroke --check"

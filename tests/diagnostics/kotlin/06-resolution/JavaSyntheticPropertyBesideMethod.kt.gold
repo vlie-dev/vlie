@@ -1,5 +1,5 @@
 ## Source
-//! verdict: kotlinc 2.4.20 reject h=f6676550c5aa8b43 UNRESOLVED_REFERENCE@87:23 UNRESOLVED_REFERENCE@89:18
+//! verdict: kotlinc 2.5.0 reject h=f6676550c5aa8b43 UNRESOLVED_REFERENCE@87:23 UNRESOLVED_REFERENCE@89:18
 // ===== file: org/gradle/api/Project.java =====
 package org.gradle.api;
 

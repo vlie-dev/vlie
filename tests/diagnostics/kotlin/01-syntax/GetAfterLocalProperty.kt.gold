@@ -1,5 +1,5 @@
 ## Source
-//! verdict: kotlinc 2.4.20 accept h=34ac9d7c76167c3a
+//! verdict: kotlinc 2.5.0 accept h=34ac9d7c76167c3a
 //! expect: none
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0

@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 reject h=66e5d1e93f998f34 UNRESOLVED_REFERENCE@32:34 UNRESOLVED_REFERENCE@33:53 UNRESOLVED_REFERENCE@34:58
+//! verdict: kotlinc 2.5.0 reject h=66e5d1e93f998f34 UNRESOLVED_REFERENCE@32:34 UNRESOLVED_REFERENCE@33:53 UNRESOLVED_REFERENCE@34:58
 //! tests: K10006 sam-constructor-lambdas-take-the-interfaces-parameters
 //! at: K46001@28:46 K46001@28:60 K46001@29:58 K46001@29:71 K46001@30:64
 import java.util.function.BiFunction

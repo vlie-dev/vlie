@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 reject h=cf8b1073e14b9048 INITIALIZER_TYPE_MISMATCH@10:20 UNSAFE_CALL@12:14 VALUE_PARAMETER_WITHOUT_EXPLICIT_TYPE@18:15
+//! verdict: kotlinc 2.5.0 reject h=cf8b1073e14b9048 INITIALIZER_TYPE_MISMATCH@10:22 UNSAFE_CALL@12:14 VALUE_PARAMETER_WITHOUT_EXPLICIT_TYPE@18:15
 //! tests: K10006 star-projected-for-each-untyped-lambda
 // Near misses for star-projected List forEach: the lambda parameter is typed
 // Any? (not Any or Error), so assigning it to Int reports K08001 and calling a

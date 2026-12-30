@@ -1,5 +1,5 @@
 ## Source
-//! verdict: kotlinc 2.4.20 reject h=9a48810a177580ef INITIALIZER_TYPE_MISMATCH@13:33 INITIALIZER_TYPE_MISMATCH@30:29 SMARTCAST_IMPOSSIBLE@40:13 SMARTCAST_IMPOSSIBLE@49:17 SMARTCAST_IMPOSSIBLE@59:21
+//! verdict: kotlinc 2.5.0 reject h=9a48810a177580ef INITIALIZER_TYPE_MISMATCH@13:35 INITIALIZER_TYPE_MISMATCH@30:31 SMARTCAST_IMPOSSIBLE@40:13 SMARTCAST_IMPOSSIBLE@49:17 SMARTCAST_IMPOSSIBLE@59:21
 // Smart casts on bare and labeled properties of lambda receivers are keyed by
 // receiver identity so nested receivers of one class stay isolated, mutable
 // bare properties report K17001, and loop write prepasses clear bare writes.

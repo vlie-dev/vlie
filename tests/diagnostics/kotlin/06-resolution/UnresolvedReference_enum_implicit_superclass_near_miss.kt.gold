@@ -1,5 +1,5 @@
 ## Source
-//! verdict: kotlinc 2.4.20 reject h=78c5d173d426db54 UNRESOLVED_REFERENCE@10:20 UNRESOLVED_REFERENCE@12:49 UNRESOLVED_REFERENCE@19:20
+//! verdict: kotlinc 2.5.0 reject h=78c5d173d426db54 UNRESOLVED_REFERENCE@10:20 UNRESOLVED_REFERENCE@12:49 UNRESOLVED_REFERENCE@19:20
 //! tests: K06004 enum-implicit-superclass-near-miss
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0

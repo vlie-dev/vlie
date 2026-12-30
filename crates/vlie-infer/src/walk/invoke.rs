@@ -137,7 +137,11 @@ pub(super) fn bare_java_property_call<'db>(
 ) -> Option<InferTy<'db>> {
     let taken = callees.applicable && !callees.names.is_empty();
     let receivers = if taken {
-        super::bare_call::receivers_before(ctx, call.expr_id, &callees.names)
+        super::bare_call::receivers_before(
+            ctx,
+            call.expr_id,
+            &super::bare_call::declarations(&callees.names),
+        )
     } else {
         super::receivers::implicit_receivers(ctx, call.expr_id)
     };
@@ -245,7 +249,7 @@ pub(super) fn invoked_by_scoped_extension<'db>(
         });
     names.iter().any(|name| {
         let scoped = given.contains(name)
-            || match *name {
+            || match name.name {
                 ResolvedName::Local(_) => true,
                 ResolvedName::Member { owner, .. } => {
                     super::narrow_places::dispatch_receiver(ctx, owner).is_some()
@@ -581,6 +585,25 @@ pub(super) fn extension_property_call<'db>(
     Some(result)
 }
 
+/// The type of `call`, `receiver.this(...)`, as a call of the function value
+/// `this`, which takes `receiver`.
+fn this_value_call<'db>(
+    ctx: &mut InferenceContext<'db>,
+    call: &ReceiverCall<'_, 'db>,
+    receiver: Type<'db>,
+) -> Option<InferTy<'db>> {
+    if call.method_name != "this" {
+        return None;
+    }
+    let value = super::receivers::kotlin_this(ctx, call.expr_id, None)?.1;
+    if !takes_receiver(ctx, &InferTy::Resolved(value), receiver) {
+        return None;
+    }
+    let result = value_call(ctx, call, value)?;
+    report_nullable_function(ctx, call, value);
+    Some(result)
+}
+
 /// The type of `call`, `receiver.f(...)`, as a call of a member property `f`
 /// that an implicit receiver has and whose value takes `receiver`:
 /// `"a".handler(1)` in `with(holder) { ... }` for `handler: String.(Int) -> R`.
@@ -589,6 +612,9 @@ pub(super) fn implicit_member_value_call<'db>(
     call: &ReceiverCall<'_, 'db>,
     receiver: Type<'db>,
 ) -> Option<InferTy<'db>> {
+    if let Some(result) = this_value_call(ctx, call, receiver) {
+        return Some(result);
+    }
     let (property, ty) = super::receivers::implicit_receivers(ctx, call.expr_id)
         .into_iter()
         .find_map(|holder| {
@@ -844,6 +870,31 @@ fn extension_value_selection<'db>(
     ))
 }
 
+/// The function type as which a value of the type `value` is called on a
+/// receiver: for a reference to an extension function, the one it is besides
+/// its reflection class, and `value` itself for any other.
+pub(super) fn extension_function_of<'db>(
+    ctx: &InferenceContext<'db>,
+    value: Type<'db>,
+) -> Type<'db> {
+    let TypeKind::Intersection(parts) = value.kind(ctx.db) else {
+        return value;
+    };
+    parts
+        .iter()
+        .copied()
+        .find(|part| {
+            matches!(
+                part.kind(ctx.db),
+                TypeKind::Function {
+                    receiver: Some(_),
+                    ..
+                }
+            )
+        })
+        .unwrap_or(value)
+}
+
 /// Whether a lexical function value is applicable at this extension level.
 pub(super) fn extension_value_applies<'db>(
     ctx: &InferenceContext<'db>,
@@ -854,6 +905,7 @@ pub(super) fn extension_value_applies<'db>(
     let InferTy::Resolved(callee) = *callee else {
         return false;
     };
+    let callee = extension_function_of(ctx, callee);
     callee.nullability(ctx.db) != Nullability::Nullable
         && !super::call::is_infix_call_expr(ctx, call.expr_id)
         && extension_value_selection(ctx, call, callee, receiver)
@@ -877,7 +929,7 @@ pub(super) fn extension_value_call<'db>(
         return None;
     }
     let callee = match callee {
-        Some(InferTy::Resolved(callee)) => *callee,
+        Some(InferTy::Resolved(callee)) => extension_function_of(ctx, *callee),
         None | Some(InferTy::Var(_)) => return recover.then(|| ctx.error_ty()),
         _ => return None,
     };
@@ -1104,6 +1156,8 @@ pub(super) fn function_invocations<'db>(
         ResolvedName::Type,
     );
     let invoke = |params: Vec<Type<'db>>| Candidate {
+        dispatch: None,
+        extended: None,
         name: class.clone(),
         method_name: smol_str::SmolStr::new_static(ConventionName::Invoke.as_str()),
         type_params: None,
@@ -1141,6 +1195,13 @@ pub(super) fn value_call<'db>(
     call: &ReceiverCall<'_, 'db>,
     value: Type<'db>,
 ) -> Option<InferTy<'db>> {
+    // With the receiver among its arguments, the call is one of the
+    // reflection class.
+    let extension = extension_function_of(ctx, value);
+    let value = match extension.kind(ctx.db) {
+        TypeKind::Function { params, .. } if params.len() == call.args.len() => extension,
+        _ => value,
+    };
     if let TypeKind::Function {
         receiver,
         params,

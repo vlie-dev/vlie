@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 reject h=ddf644f3c839b371 CLASSIFIER_REDECLARATION@5:11 CLASSIFIER_REDECLARATION@9:7
+//! verdict: kotlinc 2.5.0 reject h=ddf644f3c839b371 CLASSIFIER_REDECLARATION@5:11 CLASSIFIER_REDECLARATION@9:7
 // ===== file: Alias.kt =====
 package p
 

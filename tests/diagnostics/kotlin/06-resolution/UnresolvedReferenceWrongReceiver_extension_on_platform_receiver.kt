@@ -1,5 +1,5 @@
 //! tests: K06011 extension-on-platform-receiver
-//! verdict: kotlinc 2.4.20 accept h=fbfb7a518ccedc7a
+//! verdict: kotlinc 2.5.0 accept h=fbfb7a518ccedc7a
 // ===== file: Holder.java =====
 import java.util.List;
 

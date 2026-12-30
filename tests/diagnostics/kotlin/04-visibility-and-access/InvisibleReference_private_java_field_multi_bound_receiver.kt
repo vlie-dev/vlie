@@ -1,5 +1,5 @@
 //! tests: K04002 private-java-field-multi-bound-receiver
-//! verdict: kotlinc 2.4.20 reject h=718aa4d6b7a87416 INVISIBLE_REFERENCE@42:15
+//! verdict: kotlinc 2.5.0 reject h=718aa4d6b7a87416 INVISIBLE_REFERENCE@42:15
 // ===== file: p/PrivName.java =====
 package p;
 

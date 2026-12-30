@@ -1,5 +1,5 @@
 //! tests: K08001 definitely-non-null-type-variable
-//! verdict: kotlinc 2.4.20 reject h=3b64ab55d9672614 INITIALIZER_TYPE_MISMATCH@30:23 INITIALIZER_TYPE_MISMATCH@31:31 CANNOT_INFER_PARAMETER_TYPE@34:5 ARGUMENT_TYPE_MISMATCH@34:14
+//! verdict: kotlinc 2.5.0 reject h=3b64ab55d9672614 INITIALIZER_TYPE_MISMATCH@30:25 INITIALIZER_TYPE_MISMATCH@31:31 CANNOT_INFER_PARAMETER_TYPE@34:5 ARGUMENT_TYPE_MISMATCH@34:14
 // `T & Any` leaves null out of a `T` that can hold it, and is the type a
 // null check gives such a `T`.
 interface Named { fun name(): String }

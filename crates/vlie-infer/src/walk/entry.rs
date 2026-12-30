@@ -843,7 +843,59 @@ pub(crate) fn walk_body<'db>(ctx: &mut InferenceContext<'db>) {
         super::func::check_java_lambda_congruence(ctx);
         super::functional::check_java_functional_exprs(ctx);
     } else {
+        settle_kotlin_lambda_returns(ctx);
         crate::java_nullability::check_kotlin_lambda_returns(ctx);
+    }
+}
+
+/// Settle pending unstable smart-cast diagnostics (`K17001`–`K17005`) on each
+/// Kotlin lambda or anonymous function's owned value-producing exits (explicit
+/// returns resolved to that callable and normal-exit tails, including `try`
+/// body and `catch` tails) against that callable's resolved target return type.
+/// A `Unit` lambda ignores its normal-exit tail value, while explicit returns
+/// and non-`Unit` targets settle only when the declared type fits the target.
+fn settle_kotlin_lambda_returns<'db>(ctx: &mut InferenceContext<'db>) {
+    if ctx.lambda_value_exits.is_empty() || super::unstable_smartcast::is_settled(ctx) {
+        return;
+    }
+    let mut lambdas: Vec<vlie_hir::ExprId<'db>> = ctx.lambda_value_exits.keys().copied().collect();
+    // Deterministic order independent of FxHashMap iteration order.
+    lambdas.sort_by_key(|lambda| lambda.into_raw());
+    for lambda in lambdas {
+        let Some(exits) = ctx.lambda_value_exits.get(&lambda).cloned() else {
+            continue;
+        };
+        let target = ctx
+            .lambda_targets
+            .get(&lambda)
+            .copied()
+            .filter(|t| !t.has_error(ctx.db) && !t.has_infer_var(ctx.db))
+            .or_else(|| {
+                exits.frame_target.as_ref().and_then(|t| {
+                    match ctx.table.shallow_resolve(t.clone()) {
+                        InferTy::Resolved(ty)
+                            if !ty.has_error(ctx.db) && !ty.has_infer_var(ctx.db) =>
+                        {
+                            Some(ty)
+                        }
+                        _ => None,
+                    }
+                })
+            });
+        let Some(target) = target else {
+            continue;
+        };
+        let is_unit = crate::kotlin_view::is_unit(ctx.db, ctx.view, target);
+        for ret_expr in exits.returns {
+            super::unstable_smartcast::settle_for_target(ctx, ret_expr, target);
+        }
+        for tail_expr in exits.tails {
+            if is_unit {
+                super::unstable_smartcast::settle_in_any_value(ctx, tail_expr);
+            } else {
+                super::unstable_smartcast::settle_for_target(ctx, tail_expr, target);
+            }
+        }
     }
 }
 

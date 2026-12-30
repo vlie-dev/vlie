@@ -134,6 +134,9 @@ and proxy apply.
 - Prepares task-backed Kotlin classpath providers, preserves Android
   compiler-selected artifacts and test friends, and links custom
   source-set archives to their producing compilations.
+- Reports a missing required Android SDK for each affected compilation.
+- Skips classpath and source JAR resolution for unused modules that have
+  no language roots and no unanalyzed compiler outputs.
 - Exposes compiled Scala, Groovy, and other JVM compiler outputs to
   dependent Java and Kotlin compilations, including modules with no Java
   or Kotlin sources.

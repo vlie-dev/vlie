@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 reject h=a8cc724dc2147052 VALUE_PARAMETER_WITHOUT_EXPLICIT_TYPE@63:21
+//! verdict: kotlinc 2.5.0 reject h=a8cc724dc2147052 VALUE_PARAMETER_WITHOUT_EXPLICIT_TYPE@63:21
 // A receiver of a function type, of a bounded type parameter or of a
 // smart-cast intersection type gives a lambda argument its parameter type,
 // through an extension, a member of a bound or an implicit `invoke`. A

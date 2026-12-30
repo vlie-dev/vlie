@@ -2,7 +2,7 @@
 //! language-version: 2.2
 //! options: -Xnested-type-aliases
 //! expect: none
-//! verdict: kotlinc 2.4.20 accept h=a6780bca89ed0f17
+//! verdict: kotlinc 2.5.0 accept h=96b8269ef21218e5
 class Box {
     typealias Id = Int
 }

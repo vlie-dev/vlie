@@ -1,5 +1,5 @@
 //! tests: K13005 inherited-delegated-map-and-generic-forwarding
-//! verdict: kotlinc 2.4.20 accept h=7f7366dfc0b3f4e6
+//! verdict: kotlinc 2.5.0 accept h=7f7366dfc0b3f4e6
 //! expect: none
 abstract class SortedData(private val contents: MutableMap<String, Any?>) :
     MutableMap<String, Any?> by contents {

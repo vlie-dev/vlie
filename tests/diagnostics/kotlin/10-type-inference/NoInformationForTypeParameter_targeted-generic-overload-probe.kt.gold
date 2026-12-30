@@ -1,5 +1,5 @@
 ## Source
-//! verdict: kotlinc 2.4.20 accept h=cd4aee715d1b9c0a
+//! verdict: kotlinc 2.5.0 accept h=cd4aee715d1b9c0a
 //! tests: K10003 targeted-generic-overload-probe
 //! expect: none
 // The Int target probes a generic candidate before overload selection.

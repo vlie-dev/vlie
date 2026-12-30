@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 accept h=f3d9302fb613ed2c
+//! verdict: kotlinc 2.5.0 accept h=f3d9302fb613ed2c
 //! expect: none
 // ===== file: model/Box.kt =====
 package model

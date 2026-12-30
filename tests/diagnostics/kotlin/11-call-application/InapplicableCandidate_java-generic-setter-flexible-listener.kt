@@ -1,6 +1,6 @@
 //! tests: K11003 java-generic-setter-flexible-listener
 //! expect: none
-//! verdict: kotlinc 2.4.20 accept h=41b35f921d02c399
+//! verdict: kotlinc 2.5.0 accept h=41b35f921d02c399
 // ===== file: j/Label.java =====
 package j;
 public class Label<T> {

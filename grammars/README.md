@@ -15,7 +15,7 @@ on for what this directory holds.
 | `tree-sitter/pins.toml`            | The pinned Tree-sitter grammars, each a repository and a full commit SHA, with the reason for the pin. |
 | `editing-rules.json`               | Comment tokens, brackets, auto-closing and surrounding pairs, and indent triggers, per language.       |
 | `schema/editing-rules.schema.json` | The JSON Schema `editing-rules.json` must validate against.                                            |
-| `corpus/`                          | Java 25 and Kotlin 2.4 files that every grammar must read without an error.                            |
+| `corpus/`                          | Java 25 and Kotlin files that every grammar must read without an error.                                |
 | `third-party/`                     | The licence of each upstream grammar.                                                                  |
 
 The repository holds no Tree-sitter query. Each plugin keeps its own
@@ -38,7 +38,7 @@ an editor that decides itself when to ask.
 ## Working on it
 
 You need [mise](https://mise.jdx.dev). It installs Node.js, a JDK 25 and
-Kotlin 2.4, and runs every check CI runs:
+the reference kotlinc, and runs every check CI runs:
 
 ```sh
 mise install

@@ -26,7 +26,7 @@ states:
 | Theme             | `17` (`smart-casts`, compiler rule)                                                             |
 | Implemented codes | `7` (`K17001`–`K17007`; severity: `7` errors, `0` warnings)                                     |
 | Counterparts      | `7` mapped, `0` unmapped in `kind.rs`                                                           |
-| Gold fixtures     | `188` in `tests/diagnostics/kotlin/17-smart-casts`, the theme's flow-typing fixtures among them |
+| Gold fixtures     | `203` in `tests/diagnostics/kotlin/17-smart-casts`, the theme's flow-typing fixtures among them |
 | Emitting crate    | `vlie-infer` (`crates/vlie-infer/src/walk/resolve.rs`, `flow.rs` and `unstable_smartcast.rs`)   |
 
 ## Scope
@@ -209,6 +209,14 @@ smart cast. The use alone decides the report, in
   that needs no smart cast, as an argument or in such a place, reverts
   to its declared type, so no later use inherits an impossible
   narrowing: after `dst = value` a `var dst: String?` is a `String?`.
+- **Results of a function literal**: A literal's explicit returns and
+  the values its body ends with, the tails of a `try` body and its
+  `catch` blocks among them, are recorded with the literal that owns
+  them (`InferenceContext::lambda_value_exits`). A read there that its
+  own typing left waiting is settled once the body is typed, against the
+  literal's resolved result type
+  (`entry::settle_kotlin_lambda_returns`). A `Unit` literal ignores the
+  value it ends with and still checks its explicit returns.
 - **Untyped variables**: `val s = x` needs no smart cast, and `s` has
   the declared type of `x`. The reads that give an `if` or a `when` its
   value count by their declared types too, and the variable has the type
@@ -527,7 +535,7 @@ nothing. A row with `-` names a kind of condition the code cannot have.
 | `K17001` | `intermediate-chain`                         | fires     | a `val` property read through an unstable `var` intermediate property `c.inner.text`, naming `inner`                                                                            |
 | `K17001` | `non-null-type-test`                         | fires     | a non-null `var` property under `is` demanded by an overloaded call receiver, call argument, or typed initializer                                                               |
 | `K17001` | `implicit-invoke`                            | fires     | a bare, `this`-qualified, or qualified `var` property invoked as a function or `operator fun invoke` value                                                                      |
-| `K17001` | `non-null-parameter`                         | fires     | a guarded nullable `var` property passed to a non-null parameter, including a reordered named argument                                                                          |
+| `K17001` | `non-null-parameter`                         | fires     | a guarded nullable `var` property passed to a non-null parameter, including reordered named, `vararg`, spread, or explicit `.invoke` arguments                                  |
 | `K17001` | `member-call-receiver`                       | fires     | a guarded nullable `var` property dereferenced as a member-call receiver                                                                                                        |
 | `K17001` | `mutable-receiver`                           | fires     | a mutable nullable receiver property dereferenced after a safe-call result equals a non-null operand                                                                            |
 | `K17001` | `before-explicit-write`                      | fires     | a guarded `var` property read before an explicit `this.p = null` write                                                                                                          |
@@ -567,6 +575,7 @@ nothing. A row with `-` names a kind of condition the code cannot have.
 | `K17001` | `superclass-needs-smartcast`                 | fires     | the superclass constructor, with the type arguments the class writes, takes only the narrowed type                                                                              |
 | `K17001` | `receiver-takes-declared-type`               | near-miss | an extension takes the declared type of the receiver, or a `for` loop runs over it                                                                                              |
 | `K17001` | `receiver-needs-smartcast`                   | fires     | neither a member nor an extension takes the declared type of the receiver                                                                                                       |
+| `K17001` | `non-null-lambda-return`                     | fires     | a guarded nullable `var` property returned from a lambda (via labeled return, loop, or `try`/`catch` tail) targeting a non-null return type                                     |
 | `K17002` | `nullable-when-subject`                      | near-miss | a guarded custom-getter property used as the nullable subject of `when`                                                                                                         |
 | `K17002` | `implicit-invoke`                            | fires     | a custom-getter nullable function property invoked directly after a null check                                                                                                  |
 | `K17002` | `unqualified-read`                           | fires     | a `val` with a custom getter read by bare name after a null check, alone or under `&&`                                                                                          |
@@ -590,6 +599,7 @@ nothing. A row with `-` names a kind of condition the code cannot have.
 | `K17003` | `class-delegation-before-2-3`                | gate      | at language version 2.2 a class-delegated property reports no error                                                                                                             |
 | `K17003` | -                                            | binary    | a class file says only that a getter is not the default one, so its delegated property reports `K17002`                                                                         |
 | `K17003` | `reported-once`                              | recovery  | the read has the narrowed type, so a later mismatch reports once                                                                                                                |
+| `K17003` | `non-null-lambda-return`                     | fires     | a guarded nullable delegated property returned from a lambda targeting a non-null Kotlin return type                                                                            |
 | `K17004` | `interface-property`                         | fires     | an implicitly open interface property read through `this` or a qualified receiver under `is`                                                                                    |
 | `K17004` | `override-property`                          | fires     | an `override val` property in an open class read under `is` for field access and method call                                                                                    |
 | `K17004` | `implicit-invoke`                            | fires     | an open nullable function property invoked directly after a null check                                                                                                          |
@@ -605,6 +615,7 @@ nothing. A row with `-` names a kind of condition the code cannot have.
 | `K17004` | `binary-open`                                | binary    | a class-file `open val` read through a receiver that can be subclassed                                                                                                          |
 | `K17004` | `reported-once`                              | recovery  | the read has the narrowed type, so a later mismatch reports once                                                                                                                |
 | `K17004` | `argument-needs-smartcast`                   | fires     | a guarded nullable interface property passed where the member, bound, explicit type argument or invariant argument excludes null                                                |
+| `K17004` | `loop-variable-write`                        | near-miss | a loop variable read from an open property that its class delegates, declared with the variable's type                                                                          |
 | `K17005` | `lambda-write`                               | fires     | a lambda that reassigns the local                                                                                                                                               |
 | `K17005` | `nested-lambda-write`                        | fires     | a lambda nested in another lambda that reassigns the local                                                                                                                      |
 | `K17005` | `local-function-write`                       | fires     | a local function that reassigns the local                                                                                                                                       |

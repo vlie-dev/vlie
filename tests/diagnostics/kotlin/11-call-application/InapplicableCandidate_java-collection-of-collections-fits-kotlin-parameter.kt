@@ -1,5 +1,5 @@
 //! tests: K11003 java-collection-of-collections-fits-kotlin-parameter
-//! verdict: kotlinc 2.4.20 reject h=387469e63074534b ARGUMENT_TYPE_MISMATCH@28:11
+//! verdict: kotlinc 2.5.0 reject h=387469e63074534b ARGUMENT_TYPE_MISMATCH@28:11
 // ===== file: p/Data.java =====
 package p;
 

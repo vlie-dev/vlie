@@ -1,5 +1,5 @@
 //! tests: K11003 implicit-receiver-function-property-bounds
-//! verdict: kotlinc 2.4.20 accept h=f6a16791ffaf5fd8
+//! verdict: kotlinc 2.4.21 accept h=bca3f2cb157e064c
 //! language-version: 2.0
 //! expect: none
 class Top

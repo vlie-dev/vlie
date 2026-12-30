@@ -3,7 +3,7 @@
 //! tests: K18003 annotation-argument-is-no-modifier
 //! tests: K18004 annotation-argument-is-no-modifier
 //! expect: none
-//! verdict: kotlinc 2.4.20 accept h=3d601d36a7a78083
+//! verdict: kotlinc 2.5.0 accept h=3d601d36a7a78083
 const val operator = 1
 const val infix = 2
 

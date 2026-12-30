@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 reject h=f1309cee3dff75fd UNRESOLVED_REFERENCE@59:17 UNRESOLVED_REFERENCE_WRONG_RECEIVER@65:17 UNRESOLVED_REFERENCE@73:12
+//! verdict: kotlinc 2.5.0 reject h=f1309cee3dff75fd UNRESOLVED_REFERENCE@59:17 UNRESOLVED_REFERENCE_WRONG_RECEIVER@65:17 UNRESOLVED_REFERENCE@73:12
 // A type check on `this` smart casts the receiver, both where a name reads it
 // implicitly and where `this` is written. Outside the check it does not.
 open class Node

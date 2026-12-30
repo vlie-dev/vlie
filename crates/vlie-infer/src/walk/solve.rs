@@ -42,10 +42,9 @@ pub(super) struct Problem<'db> {
     /// `(declared return type, target)` when the call has a target; it
     /// becomes `return → target` (§18.5.2.1).
     pub return_target: Option<(Type<'db>, Type<'db>)>,
-    /// Further directional bounds on particular variables: what a Kotlin
-    /// builder lambda's body recorded against its receiver (PCLA), preserving
-    /// `Lower`, `Upper`, and `Equal` direction.
-    pub lower: Vec<(u16, crate::infer::bounds::BoundKind, Type<'db>)>,
+    /// Further bounds on particular variables: what a Kotlin builder lambda's
+    /// body recorded against its receiver (PCLA), each in its direction.
+    pub recorded: Vec<(u16, Bound<'db>)>,
     /// Variables fixed by an explicit type argument (§15.12.2.1), which then
     /// only have to satisfy their declared bounds.
     pub exact: Vec<(u16, Type<'db>)>,
@@ -89,8 +88,8 @@ pub(crate) struct NestedCall<'db> {
     /// attributed one of `pending`, each with its instantiation (JLS
     /// 18.5.2.2).
     pub exact: Vec<(u16, Type<'db>)>,
-    /// Directional bounds gathered from attributed Kotlin builder lambdas.
-    pub lower: Vec<(u16, crate::infer::bounds::BoundKind, Type<'db>)>,
+    /// Bounds gathered from attributed Kotlin builder lambdas.
+    pub recorded: Vec<(u16, Bound<'db>)>,
     /// The nested call's implicitly typed lambdas and inexact method
     /// references not attributed yet, each with its pair in `pairs`: their
     /// input variables are resolved in the enclosing invocation's context,
@@ -971,20 +970,16 @@ fn solve_with<'db>(
     }
 
     // PCLA: what a builder lambda's body did to its receiver bounds the
-    // variable with preserved direction (`Lower` from forward receiver calls,
-    // `Upper`/`Equal`/`Lower` from reverse expected-type contexts). A recorded
+    // variable in the direction it was recorded in: from below or equal by a
+    // call on the receiver, and from above by an expected type. A recorded
     // type that is itself unresolved says nothing.
-    for &(i, kind, t) in &p.lower {
+    for &(i, bound) in &p.recorded {
+        let t = bound.ty;
         if matches!(t.kind(db), TypeKind::Error) || super::call::type_contains_any_postponed(ctx, t)
         {
             continue;
         }
         if let Some(id) = ids.get(usize::from(i)) {
-            let bound = match kind {
-                crate::infer::bounds::BoundKind::Lower => Bound::lower(t, BoundSource::Receiver),
-                crate::infer::bounds::BoundKind::Upper => Bound::upper(t, BoundSource::Receiver),
-                crate::infer::bounds::BoundKind::Equal => Bound::equal(t, BoundSource::Receiver),
-            };
             sess.push_bound(*id, bound);
         }
     }
@@ -1371,7 +1366,9 @@ type JoinedVars<'db> = Vec<(vlie_hir::ExprId<'db>, Vec<InferVarId>)>;
 
 /// Variables whose joint bounds are grounded in actual call evidence before
 /// completion fixes upper-bound-only variables. An equality or subtype edge
-/// between two uninformed variables cannot make either one informed.
+/// between two uninformed variables cannot make either one informed. A
+/// declared bound is no evidence of its own, and one that names another
+/// variable, as `S : T?` does, passes on the evidence of either side.
 fn kotlin_joint_evidence<'db>(
     ctx: &InferenceContext<'db>,
     session: &InferenceSession<'db>,
@@ -1393,7 +1390,7 @@ fn kotlin_joint_evidence<'db>(
             };
             for bound in var.bounds.all() {
                 let dependencies = session.vars_in(db, bound.ty);
-                if bound.source == BoundSource::DeclaredBound
+                if (bound.source == BoundSource::DeclaredBound && dependencies.is_empty())
                     || bound.ty.has_error(db)
                     || (dependencies.is_empty()
                         && super::call::type_contains_any_postponed(ctx, bound.ty))
@@ -1931,17 +1928,12 @@ fn join_call<'db>(
         }
     }
     let to_vars = |t: Type<'db>| super::call::substitute_type_params(ctx, call.owner, t, &var_tys);
-    for &(index, kind, ty) in &call.lower {
+    for &(index, bound) in &call.recorded {
         if let Some(id) = ids.get(usize::from(index))
-            && !ty.has_error(db)
-            && !super::call::type_contains_any_postponed(ctx, ty)
+            && !bound.ty.has_error(db)
+            && !super::call::type_contains_any_postponed(ctx, bound.ty)
         {
-            let bound = match kind {
-                crate::infer::bounds::BoundKind::Lower => Bound::lower(ty, source),
-                crate::infer::bounds::BoundKind::Upper => Bound::upper(ty, source),
-                crate::infer::bounds::BoundKind::Equal => Bound::equal(ty, source),
-            };
-            sess.push_bound(*id, bound);
+            sess.push_bound(*id, Bound { source, ..bound });
         }
     }
     let mut own_deferred: Vec<InferVarId> = Vec::new();

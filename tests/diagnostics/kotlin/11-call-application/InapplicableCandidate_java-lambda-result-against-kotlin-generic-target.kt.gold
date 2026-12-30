@@ -1,5 +1,5 @@
 ## Source
-//! verdict: kotlinc 2.4.20 accept h=c7bca066a7ab68e7
+//! verdict: kotlinc 2.5.0 accept h=c7bca066a7ab68e7
 //! tests: K11003 java-lambda-result-against-kotlin-generic-target
 // ===== file: k/Util.kt =====
 package k

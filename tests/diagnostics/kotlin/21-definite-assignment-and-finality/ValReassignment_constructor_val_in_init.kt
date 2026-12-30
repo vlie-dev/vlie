@@ -1,5 +1,5 @@
 //! tests: K21002 constructor-val-in-init
-//! verdict: kotlinc 2.4.20 reject h=99d038b02a8b76db VAL_REASSIGNMENT@7:9
+//! verdict: kotlinc 2.5.0 reject h=99d038b02a8b76db VAL_REASSIGNMENT@7:9
 // A `var` of the primary constructor can be assigned in an initializer.
 class Some(var foo: Int, val bar: Int) {
     init {

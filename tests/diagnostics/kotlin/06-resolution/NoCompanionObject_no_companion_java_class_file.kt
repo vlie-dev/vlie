@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 reject h=108c0a7065cd8e0e NO_COMPANION_OBJECT@6:9 NO_COMPANION_OBJECT@8:9 NO_COMPANION_OBJECT@10:9
+//! verdict: kotlinc 2.5.0 reject h=108c0a7065cd8e0e NO_COMPANION_OBJECT@6:9 NO_COMPANION_OBJECT@8:9 NO_COMPANION_OBJECT@10:9
 //! tests: K06009 no-companion-java-class-file
 fun any(a: Any) {}
 

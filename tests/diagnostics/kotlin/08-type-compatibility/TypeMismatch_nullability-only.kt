@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 reject h=9762e30abdb4af03 INITIALIZER_TYPE_MISMATCH@5:22 NULL_FOR_NONNULL_TYPE@6:25
+//! verdict: kotlinc 2.5.0 reject h=9762e30abdb4af03 INITIALIZER_TYPE_MISMATCH@5:24 NULL_FOR_NONNULL_TYPE@6:25
 //! tests: K08001 nullability-only
 fun nullable(): String? = null
 fun use() {

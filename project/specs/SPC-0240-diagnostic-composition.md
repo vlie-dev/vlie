@@ -211,17 +211,20 @@ and source-path-only requests before measuring a full parse.
   `Syntax` error is dropped if its position is at or before the mark,
   and every `Lexer` or `Syntax` error, dropped or not, sets the mark to
   its position: `reported_at` for a check on a construct already read,
-  else `range.start`. `Parser` and `Attribution` findings neither read
-  nor move the mark. A finding of any stage is dropped if one kept
-  before it has its `reported_at`, because javac's log keeps one error
-  per offset. In a compilation unit, the end of the file stands past
-  every lexer error before it, so a file that ends after an illegal
-  character, an unclosed comment or an unclosed literal reports `J01053`
-  beside it; after a module declaration, where javac expects nothing but
-  the end, it isn't reported. (In `syntax_diagnostics`, lexer findings
-  default to `JavacStage::Lexer`, parser errors to `JavacStage::Syntax`,
-  and CST checks to `JavacStage::Attribution`, and a token a CST check
-  finds missing yields to a parser error at the same offset.)
+  else `range.start`. The mark holds back `J00017` too, a `Lexer`
+  finding that javac's parser makes, and that finding sets the mark to
+  its `reported_at`, so the parts of `1.2.3.4` are one fault. `Parser`
+  and `Attribution` findings neither read nor move the mark. A finding
+  of any stage is dropped if one kept before it has its `reported_at`,
+  because javac's log keeps one error per offset. In a compilation unit,
+  the end of the file stands past every lexer error before it, so a file
+  that ends after an illegal character, an unclosed comment or an
+  unclosed literal reports `J01053` beside it; after a module
+  declaration, where javac expects nothing but the end, it isn't
+  reported. (In `syntax_diagnostics`, lexer findings default to
+  `JavacStage::Lexer`, parser errors to `JavacStage::Syntax`, and CST
+  checks to `JavacStage::Attribution`, and a token a CST check finds
+  missing yields to a parser error at the same offset.)
 - `keep_first_use_of_each_feature`: keeps only the first occurrence per
   `(code, feature_name)` for single-report Java version gates,
   preferring syntax-stage detections over later stages.

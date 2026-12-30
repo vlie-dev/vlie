@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 accept h=9ba3ca8acbd0b751
+//! verdict: kotlinc 2.5.0 accept h=9ba3ca8acbd0b751
 //! expect: none
 //! tests: K11003 member-getter-contract
 // SPDX-FileCopyrightText: 2026 Vlie Development Team

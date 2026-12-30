@@ -1,6 +1,6 @@
 ## Source
 //! tests: K06004 java-static-field-instance-access-siblings
-//! verdict: kotlinc 2.4.20 reject h=2dd68bb3d0773fa7 UNRESOLVED_REFERENCE@30:42 UNRESOLVED_REFERENCE@45:19 UNRESOLVED_REFERENCE@47:13
+//! verdict: kotlinc 2.5.0 reject h=2dd68bb3d0773fa7 UNRESOLVED_REFERENCE@30:42 UNRESOLVED_REFERENCE@45:19 UNRESOLVED_REFERENCE@47:13
 // ===== file: p/Swatch.java =====
 package p;
 

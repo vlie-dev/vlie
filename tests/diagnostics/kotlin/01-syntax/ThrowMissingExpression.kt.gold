@@ -1,5 +1,5 @@
 ## Source
-//! verdict: kotlinc 2.4.20 reject h=29e9ce9ef9db8e12 TYPE_MISMATCH@3:5 SYNTAX@3:10 TYPE_MISMATCH@8:5 SYNTAX@8:10 TYPE_MISMATCH@15:15 SYNTAX@15:20
+//! verdict: kotlinc 2.5.0 reject h=29e9ce9ef9db8e12 TYPE_MISMATCH@3:5 SYNTAX@3:10 TYPE_MISMATCH@8:5 SYNTAX@8:10 TYPE_MISMATCH@15:15 SYNTAX@15:20
 fun emptyThrowAtBrace() {
     throw
 }

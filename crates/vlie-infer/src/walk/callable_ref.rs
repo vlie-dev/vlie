@@ -228,7 +228,7 @@ pub(super) fn finalize_callable_ref_args<'db>(
     }
 }
 
-fn formal_for_arg<'db>(
+pub(super) fn formal_for_arg<'db>(
     ctx: &InferenceContext<'db>,
     params: &[Type<'db>],
     is_vararg: bool,
@@ -289,7 +289,9 @@ fn property_reflected_class_from_fn<'db>(
 
 /// Lift an unadapted callable-reference `TypeKind::Function` to its reflective
 /// `KFunctionN` / `KSuspendFunctionN` / `KPropertyN` / `KMutablePropertyN`
-/// class when the formal parameter expects a reflective callable type.
+/// class unless the formal parameter converts it to a function type. A type
+/// parameter takes the reference as it is, so `id(::p)` gives back a
+/// `KMutableProperty0`.
 pub(super) fn reflected_type_for_target<'db>(
     ctx: &InferenceContext<'db>,
     arg: ExprId<'db>,
@@ -302,13 +304,18 @@ pub(super) fn reflected_type_for_target<'db>(
         return actual;
     }
     let param = peel_alias(ctx.db, param);
-    let TypeKind::Applied { base, .. } = param.kind(ctx.db) else {
-        return actual;
+    let keeps_reference = match param.kind(ctx.db) {
+        TypeKind::Applied { base, .. } => {
+            crate::subtype_checker::is_kotlin_reflection_callable_class(ctx.db, *base)
+        }
+        TypeKind::TypeParam { .. } => true,
+        _ => false,
     };
-    if !crate::subtype_checker::is_kotlin_reflection_callable_class(ctx.db, *base) {
-        return actual;
+    if keeps_reference {
+        reflected_type_of_reference(ctx, arg, actual)
+    } else {
+        actual
     }
-    reflected_type_of_reference(ctx, arg, actual)
 }
 
 /// Read-only check of whether the Kotlin callable reference `expr_id` fits a

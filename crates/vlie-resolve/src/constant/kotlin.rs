@@ -43,6 +43,17 @@ pub(super) fn value<'db>(
     Evaluator::new(db, func, &bwsm, &fim).eval(expr)
 }
 
+/// The value of `expr` in `bwsm`, a body of `func`.
+pub(super) fn value_in<'db>(
+    db: &'db dyn Db,
+    func: FunctionLoc<'db>,
+    bwsm: &BodyWithSourceMap<'db>,
+    fim: &FileImportMap<'db>,
+    expr: ExprId<'db>,
+) -> Option<Constant> {
+    Evaluator::new(db, func, bwsm, fim).eval(expr)
+}
+
 /// The value of the property at `member_index` of the Kotlin class `owner`,
 /// or of its file when `owner` is the file's facade: that of the constant
 /// expression which initializes a `const val`, as its declared type reads it.

@@ -1,5 +1,5 @@
 //! tests: K11007 named-after-default-and-trailing-lambda
-//! verdict: kotlinc 2.4.20 accept h=3fb86c09d6e0d341
+//! verdict: kotlinc 2.5.0 accept h=3fb86c09d6e0d341
 //! expect: none
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0

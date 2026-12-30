@@ -1,6 +1,6 @@
 //! tests: K11003 literal-and-mapped-arguments
 //! expect: none
-//! verdict: kotlinc 2.4.20 accept h=a46cbdb934d88e85
+//! verdict: kotlinc 2.5.0 accept h=a46cbdb934d88e85
 fun <T : Any> T.index(other: T): Int = 0
 fun use(): Int {
     val total: Double = listOf(1.0).sum()

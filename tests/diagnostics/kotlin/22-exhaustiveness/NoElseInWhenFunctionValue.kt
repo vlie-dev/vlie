@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 reject h=b27042328b1ed24d NO_ELSE_IN_WHEN@11:19 NO_ELSE_IN_WHEN@17:31 NO_ELSE_IN_WHEN@20:28 NO_ELSE_IN_WHEN@27:9
+//! verdict: kotlinc 2.5.0 reject h=b27042328b1ed24d NO_ELSE_IN_WHEN@11:19 NO_ELSE_IN_WHEN@17:31 NO_ELSE_IN_WHEN@20:28 NO_ELSE_IN_WHEN@27:9
 //! tests: K22006 open-subject-lambda-result
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0

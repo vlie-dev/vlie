@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 reject h=0ffe4760779eda80 INITIALIZER_TYPE_MISMATCH@8:19
+//! verdict: kotlinc 2.5.0 reject h=0ffe4760779eda80 INITIALIZER_TYPE_MISMATCH@8:23
 //! tests: K12001 nullable-member-call-to-non-null
 class Repo {
     fun get(): String? = null

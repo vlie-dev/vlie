@@ -1,5 +1,5 @@
 ## Source
-//! verdict: kotlinc 2.4.20 accept h=a55f5be6c0ce060b
+//! verdict: kotlinc 2.5.0 accept h=a55f5be6c0ce060b
 // ===== file: JavaStarProps.java =====
 import java.util.function.Consumer;
 

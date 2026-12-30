@@ -1,7 +1,7 @@
 ---
 artifact: requirements
 topic: kotlin-diagnostics-reachability
-revised: 2026-12-28
+revised: 2026-12-29
 ---
 
 # Kotlin Diagnostics Reachability requirements
@@ -10,10 +10,11 @@ revised: 2026-12-28
 
 - class: functional
 - status: approved
-- revised: 2026-12-27
+- revised: 2026-12-29
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/20-reachability-and-returns/NoReturnInFunctionWithBlockBody_alias_imports_negative.kt,
+  [tests/diagnostics/kotlin/20-reachability-and-returns/NestedInPlaceLambdaNeverCompletes.kt,
+  tests/diagnostics/kotlin/20-reachability-and-returns/NoReturnInFunctionWithBlockBody_alias_imports_negative.kt,
   tests/diagnostics/kotlin/20-reachability-and-returns/NoReturnInFunctionWithBlockBody_if_without_else.kt,
   tests/diagnostics/kotlin/20-reachability-and-returns/NoReturnInFunctionWithBlockBody_labeled_loop_jump.kt,
   tests/diagnostics/kotlin/20-reachability-and-returns/NoReturnInFunctionWithBlockBody_break_in_when.kt,
@@ -62,7 +63,7 @@ local-property returns without an error-level K20002 (REQ-9716).
 
 - class: functional
 - status: approved
-- revised: 2026-12-20
+- revised: 2026-12-29
 - verification: behavioural
 - tests:
   [tests/diagnostics/kotlin/20-reachability-and-returns/UnreachableCode_after_return.kt,
@@ -72,6 +73,7 @@ local-property returns without an error-level K20002 (REQ-9716).
   tests/diagnostics/kotlin/20-reachability-and-returns/UnreachableCode_unresolved_receiver.kt,
   tests/diagnostics/kotlin/20-reachability-and-returns/UnreachableCode_nothing_call_with_non_local_loop_jump.kt,
   tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_inline_loop_exit_after_assertion.kt,
+  tests/diagnostics/kotlin/20-reachability-and-returns/NestedInPlaceLambdaNeverCompletes.kt,
   tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_dead_join.kt]
 
 When a Kotlin function's control-flow graph has expressions with no path

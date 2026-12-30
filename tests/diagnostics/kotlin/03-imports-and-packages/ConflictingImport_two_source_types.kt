@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 reject h=b4e7528aab86ddb2 CONFLICTING_IMPORT@10:10 CONFLICTING_IMPORT@11:10
+//! verdict: kotlinc 2.5.0 reject h=b4e7528aab86ddb2 CONFLICTING_IMPORT@10:10 CONFLICTING_IMPORT@11:10
 //! tests: K50001 conflicting-import
 // ===== file: a.kt =====
 package a

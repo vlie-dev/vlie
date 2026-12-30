@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 reject h=fed4131bfe32cad4 DELEGATION_IN_INTERFACE@6:21 UNRESOLVED_REFERENCE@6:29
+//! verdict: kotlinc 2.5.0 reject h=fed4131bfe32cad4 DELEGATION_IN_INTERFACE@7:21 UNRESOLVED_REFERENCE@7:29
 //! tests: K16002 interface-delegation
 interface Base {
     fun f()

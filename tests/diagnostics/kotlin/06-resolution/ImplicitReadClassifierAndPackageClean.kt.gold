@@ -1,6 +1,6 @@
 ## Source
 //! expect: none
-//! verdict: kotlinc 2.4.20 accept h=87f9cb22b6d4bc6b
+//! verdict: kotlinc 2.5.0 accept h=87f9cb22b6d4bc6b
 // ===== file: kk/sub/Names.kt =====
 package kk.sub
 val prop: String = ""

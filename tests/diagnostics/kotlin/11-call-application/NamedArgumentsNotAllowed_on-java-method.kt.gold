@@ -1,5 +1,5 @@
 ## Source
-//! verdict: kotlinc 2.4.20 reject h=2d1839fd5ebb7b53 NAMED_ARGUMENTS_NOT_ALLOWED@12:11
+//! verdict: kotlinc 2.5.0 reject h=2d1839fd5ebb7b53 NAMED_ARGUMENTS_NOT_ALLOWED@12:11
 //! tests: K11006 on-java-method
 // ===== file: Lib.java =====
 package a;

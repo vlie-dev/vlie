@@ -1,7 +1,7 @@
 ## Source
 //! tests: K07003 any-over-abstract-interfaces
 //! expect: none
-//! verdict: kotlinc 2.4.20 accept h=a9e5a28726776c72
+//! verdict: kotlinc 2.5.0 accept h=a9e5a28726776c72
 // Methods of `Any` (`toString`, `hashCode`, `equals`) ignore abstract
 // interface redeclarations and fall back to `Any`.
 interface A {

@@ -1,6 +1,6 @@
 ## Source
 //! tests: K11003 explicit-type-argument-selects-generic-overload
-//! verdict: kotlinc 2.4.20 reject h=8e01fc715fa3cf9d INITIALIZER_TYPE_MISMATCH@16:27 INITIALIZER_TYPE_MISMATCH@18:27
+//! verdict: kotlinc 2.5.0 reject h=8e01fc715fa3cf9d INITIALIZER_TYPE_MISMATCH@16:52 INITIALIZER_TYPE_MISMATCH@18:29
 //! at: K46001@13:26
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0

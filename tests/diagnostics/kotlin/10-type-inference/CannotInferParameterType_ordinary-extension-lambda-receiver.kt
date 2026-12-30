@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 accept h=64f46cb9ff8fffe2
+//! verdict: kotlinc 2.5.0 accept h=64f46cb9ff8fffe2
 //! tests: K10006 ordinary-extension-lambda-receiver
 //! expect: none
 // Regression / positive case for the lambda-receiver-binding change: an

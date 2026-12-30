@@ -1,6 +1,6 @@
 ## Source
 //! expect: none
-//! verdict: kotlinc 2.4.20 accept h=0d9b1087ed60ccdf
+//! verdict: kotlinc 2.5.0 accept h=0d9b1087ed60ccdf RETURN_VALUE_NOT_USED_COERCION@59:26
 // Reproduction for #3207: local classes extending a generic DSL base with
 // delegated properties and generic nullable-receiver `use` extension.
 import kotlin.reflect.KProperty

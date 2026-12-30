@@ -1,6 +1,6 @@
 ## Source
 //! expect: none
-//! verdict: kotlinc 2.4.20 accept h=05e15c75b983e5b7
+//! verdict: kotlinc 2.5.0 accept h=05e15c75b983e5b7 RETURN_VALUE_NOT_USED@4:53
 open class Base
 fun <T : Base> T.handle(args: Array<String>) { args.size }
 fun <T : Base> T?.use() {

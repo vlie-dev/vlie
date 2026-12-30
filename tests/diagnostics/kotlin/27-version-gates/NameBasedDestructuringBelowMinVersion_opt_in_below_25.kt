@@ -2,7 +2,7 @@
 //! options: -Xname-based-destructuring=only-syntax
 //! expect: none
 //! tests: K27018 opt-in-below-25
-//! verdict: kotlinc 2.4.20 accept h=65d38fa239b10718
+//! verdict: kotlinc 2.5.0 accept h=c6da2d5d8ce537cb
 data class Point(val x: Int, val y: Int)
 
 fun consume(block: (Point) -> Int): Int = block(Point(1, 2))

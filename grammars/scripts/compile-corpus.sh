@@ -2,7 +2,7 @@
 # SPDX-FileCopyrightText: 2026 Vlie Development Team
 # SPDX-License-Identifier: Apache-2.0
 
-# Compiles every corpus file with javac 25 and kotlinc 2.4, so a grammar's
+# Compiles every corpus file with javac 25 and the reference kotlinc, so a grammar's
 # failure on a corpus file is the grammar's and never invalid sample code.
 set -euo pipefail
 

@@ -1,5 +1,5 @@
 ## Source
-//! verdict: kotlinc 2.4.20 reject h=804e787da8db71f1 OPT_IN_USAGE_ERROR@88:9
+//! verdict: kotlinc 2.5.0 reject h=804e787da8db71f1 OPT_IN_USAGE_ERROR@88:9
 //! tests: K15001 classpath-warning-level
 //! tests: K15001 aliased-opt-in
 // Binary fixture compiled with kotlinc 2.4.20 from:

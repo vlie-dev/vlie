@@ -1,5 +1,5 @@
 ## Source
-//! verdict: kotlinc 2.4.20 accept h=be3c686fd512492a
+//! verdict: kotlinc 2.5.0 accept h=be3c686fd512492a
 //! tests: K10003 generic-factory-nested-lambda-targets
 //! tests: K10006 generic-factory-nested-lambda-targets
 //! expect: none

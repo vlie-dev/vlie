@@ -1,5 +1,5 @@
 ## Source
-//! verdict: kotlinc 2.4.20 reject h=09f63dc97952b6e0 UNSAFE_CALL@7:17 UNSAFE_CALL@15:17 UNSAFE_CALL@23:17 UNSAFE_CALL@31:17 UNSAFE_CALL@40:17 UNSAFE_CALL@50:17 UNSAFE_CALL@62:17
+//! verdict: kotlinc 2.5.0 reject h=09f63dc97952b6e0 UNSAFE_CALL@7:17 UNSAFE_CALL@15:17 UNSAFE_CALL@23:17 UNSAFE_CALL@31:17 UNSAFE_CALL@40:17 UNSAFE_CALL@50:17 UNSAFE_CALL@62:17
 fun inlineBreakBeforeAssertion(value: String?, stop: Boolean): Int {
     do {
         run { if (stop) break }

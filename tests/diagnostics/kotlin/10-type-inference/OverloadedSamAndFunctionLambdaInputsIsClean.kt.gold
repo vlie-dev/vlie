@@ -1,5 +1,5 @@
 ## Source
-//! verdict: kotlinc 2.4.20 accept h=f0baf1ae2664f05e
+//! verdict: kotlinc 2.5.0 accept h=f0baf1ae2664f05e FINAL_UPPER_BOUND@29:26 RETURN_VALUE_NOT_USED_COERCION@36:42 RETURN_VALUE_NOT_USED_COERCION@51:67 RETURN_VALUE_NOT_USED_COERCION@53:61 RETURN_VALUE_NOT_USED_COERCION@53:84 RETURN_VALUE_NOT_USED_COERCION@56:59 RETURN_VALUE_NOT_USED_COERCION@57:47
 // ===== file: JavaSamOverloads.java =====
 import java.util.List;
 import java.util.function.Consumer;

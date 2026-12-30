@@ -1,6 +1,6 @@
 ## Source
 //! tests: K10003 receiver-invoked-value
-//! verdict: kotlinc 2.4.20 reject h=a9df09daa42f5e94 FUNCTION_EXPECTED@24:39
+//! verdict: kotlinc 2.5.0 reject h=a9df09daa42f5e94 FUNCTION_EXPECTED@24:39
 // A smart cast of a property holds for the receiver whose property the guard
 // reads, also where a nearer receiver of the same class has one that can't be
 // called.

@@ -1,8 +1,12 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! `cargo xtask verdict` — record javac's verdict in each Java diagnostics
-//! fixture's `//! verdict:` header line (ADR-0401).
+//! `cargo xtask verdict` — record the reference compiler's verdict in each
+//! diagnostics fixture's `//! verdict:` header line (ADR-0401).
+//!
+//! javac judges a Java fixture, and the kotlinc that
+//! `tests/oracle/reference.toml` pins for its language version judges a
+//! Kotlin one (the `kotlin` module).
 //!
 //! Each fixture is compiled alone (REQ-9427), at the release its `//! release:`
 //! line states or the selected javac's own release (REQ-9426), by the JDK whose version
@@ -23,13 +27,16 @@ use anyhow::{Context, Result, bail};
 use clap::Args;
 use rayon::prelude::*;
 use vlie_common::{
-    FixtureFile, FixtureHeaderEncoding, FixtureHeaderSplit, Language, Verdict, VerdictDiagnostic,
-    build_modules, carries_javac_verdict, declared_module, fixture_header_line,
-    fixture_source_hash, is_kotlin_fixture_option, split_multi_file_fixture,
+    FixtureCompiler, FixtureFile, FixtureHeaderEncoding, FixtureHeaderSplit, KotlinVersion,
+    Language, ReferencePins, Verdict, VerdictDiagnostic, build_modules, carries_javac_verdict,
+    declared_module, fixture_header_line, fixture_source_hash, is_kotlin_fixture_option,
+    split_multi_file_fixture,
 };
 use walkdir::WalkDir;
 
 use crate::oracle::{KeyMap, workspace_root};
+
+mod kotlin;
 
 /// The header key this command owns.
 const VERDICT_KEY: &str = "verdict";
@@ -73,16 +80,17 @@ enum Outcome {
         text: Vec<u8>,
         keys: Vec<String>,
     },
-    /// A fixture with no javac verdict requirement.
+    /// A fixture no reference compiler judges alone: Java and Kotlin files
+    /// with no Kotlin module name to compile them in order.
     Skipped,
 }
 
 pub fn run(args: &VerdictArgs) -> Result<()> {
     let root = workspace_root()?;
-    let pins = crate::jdk::javac_pins(&root)?;
+    let pins = crate::jdk::pins(&root)?;
     let java = find_java(args.java.as_deref())?;
     let version = java_version(&java)?;
-    if version != pins.version && !pins.releases.values().any(|pin| pin == &version) {
+    if !pins.javac.pins(&version) {
         bail!(
             "{} is version {version}, and tests/oracle/reference.toml does not pin it; pass the reference JDK's java with --java",
             java.display(),
@@ -99,22 +107,23 @@ pub fn run(args: &VerdictArgs) -> Result<()> {
         for entry in WalkDir::new(path).sort_by_file_name() {
             let entry = entry.with_context(|| format!("reading {}", path.display()))?;
             let ext = entry.path().extension().and_then(|e| e.to_str());
-            if matches!(ext, Some("java" | "kt")) {
+            if matches!(ext, Some("java" | "kt" | "kts")) {
                 fixtures.push(entry.path().to_path_buf());
             }
         }
     }
     if fixtures.is_empty() {
-        bail!("no .java or .kt fixtures under the given paths");
+        bail!("no .java, .kt or .kts fixtures under the given paths");
     }
 
-    let processors = crate::jdk::pinned_processors(&root)?;
+    let kotlin_helper = root.join(kotlin::HELPER);
+    let compilers = kotlin::Compilers::new(&java, &kotlin_helper);
     let tool = Tool {
         java: &java,
         helper: &helper,
         version: &version,
-        processors: &processors,
         pins: &pins,
+        kotlinc: &compilers,
     };
     let outcomes: Vec<(PathBuf, Result<Outcome>)> = fixtures
         .par_iter()
@@ -150,7 +159,7 @@ pub fn run(args: &VerdictArgs) -> Result<()> {
         }
     }
     println!(
-        "verdict: javac {version}; {changed} changed, {unchanged} unchanged, {skipped} Kotlin skipped{}",
+        "verdict: javac {version}; {changed} changed, {unchanged} unchanged, {skipped} skipped{}",
         if args.dry_run {
             " (dry run, nothing written)"
         } else {
@@ -173,14 +182,13 @@ pub fn run(args: &VerdictArgs) -> Result<()> {
     Ok(())
 }
 
-/// The reference JDK and the helper it runs.
+/// The reference compilers and their helpers.
 struct Tool<'a> {
     java: &'a Path,
     helper: &'a Path,
     version: &'a str,
-    /// The processors `reference.toml` pins.
-    processors: &'a crate::jdk::Processors,
-    pins: &'a crate::jdk::Pin,
+    pins: &'a ReferencePins,
+    kotlinc: &'a kotlin::Compilers<'a>,
 }
 
 /// What a fixture's header states about how javac runs on it.
@@ -274,11 +282,10 @@ impl CompilerInputs {
 
 /// Compiles one fixture and returns its text with the new verdict line.
 fn capture(fixture: &Path, dir: &Path, tool: &Tool<'_>) -> Result<Outcome> {
-    let language = if fixture.extension().is_some_and(|ext| ext == "kt") {
-        Language::Kotlin
-    } else {
-        Language::Java
-    };
+    let language = fixture
+        .extension()
+        .and_then(|ext| ext.to_str())
+        .map_or(Language::Java, Language::from_extension);
     let raw = fs::read(fixture).with_context(|| format!("reading {}", fixture.display()))?;
     // ADR-0546: a fixture's body may hold bytes no UTF-8 decoder reads, which
     // javac compiles as they stand. The header is text (ASCII-compatible or
@@ -296,13 +303,18 @@ fn capture(fixture: &Path, dir: &Path, tool: &Tool<'_>) -> Result<Outcome> {
         || std::str::from_utf8(&raw).is_err())
     .then_some(split.body);
     let header_len = header_lines.len();
+    // The verdict line stays where it is, and a new one ends the header.
+    let is_verdict =
+        |line: &str| fixture_header_line(line).is_some_and(|(key, _)| key == VERDICT_KEY);
+    let recorded = header_lines.iter().position(|l| is_verdict(l));
     let kept: Vec<&str> = header_lines
         .iter()
         .copied()
-        .filter(|l| fixture_header_line(l).is_none_or(|(key, _)| key != VERDICT_KEY))
+        .filter(|l| !is_verdict(l))
         .collect();
-    // One verdict line ends the header; when that changes the header's
-    // length, every position below it moves by the difference.
+    let placeholder_index = recorded.unwrap_or(kept.len()).min(kept.len());
+    // When the verdict changes the header's length, every position below it
+    // moves by the difference.
     let delta = (kept.len() + 1) as isize - header_len as isize;
     let mut header: Vec<String> = kept.iter().map(|l| shift_at(l, delta)).collect();
     let CompilerInputs {
@@ -320,8 +332,7 @@ fn capture(fixture: &Path, dir: &Path, tool: &Tool<'_>) -> Result<Outcome> {
         no_module_source_path,
         no_class_output,
     } = CompilerInputs::read(&header)?;
-    let placeholder_index = header.len();
-    header.push(format!("//! {VERDICT_KEY}: pending\n"));
+    header.insert(placeholder_index, format!("//! {VERDICT_KEY}: pending\n"));
     let body: String = match split.encoding {
         FixtureHeaderEncoding::Ascii => String::from_utf8_lossy(split.body).into_owned(),
         FixtureHeaderEncoding::Utf16 { big_endian, .. } => {
@@ -347,16 +358,24 @@ fn capture(fixture: &Path, dir: &Path, tool: &Tool<'_>) -> Result<Outcome> {
         None => draft.as_str(),
     };
     let files = split_multi_file_fixture(analyzed, language);
-    if !carries_javac_verdict(&files, kotlin_module_name.is_some()) {
+    let java = carries_javac_verdict(&files, kotlin_module_name.is_some());
+    if !java && language == Language::Java {
         return Ok(Outcome::Skipped);
     }
-    let target = release.or(source);
-    let pinned = target
-        .and_then(|level| tool.pins.releases.get(&level.to_string()))
-        .unwrap_or(&tool.pins.version);
-    if tool.version != pinned {
-        bail!("fixture requires javac {pinned}; pass that JDK's java with --java");
+    let level = release.or(source).map(vlie_common::JavaVersion);
+    let [language, api]: [Option<Result<KotlinVersion, _>>; 2] =
+        [&language_version, &api_version].map(|v| v.as_deref().map(str::parse));
+    let kotlinc_version = tool.pins.version_for(FixtureCompiler::kotlinc(
+        language.transpose()?,
+        api.transpose()?,
+    ));
+    if java {
+        let pinned = tool.pins.version_for(FixtureCompiler::Javac(level));
+        if tool.version != pinned {
+            bail!("fixture requires javac {pinned}; pass that JDK's java with --java");
+        }
     }
+    let kotlin_release = release;
     let release = release.unwrap_or(
         tool.version
             .split('.')
@@ -371,9 +390,13 @@ fn capture(fixture: &Path, dir: &Path, tool: &Tool<'_>) -> Result<Outcome> {
         let archives = processor_ids
             .iter()
             .map(|id| {
-                let coordinate = tool.processors.coordinate(id, target).with_context(|| {
-                    format!("tests/oracle/reference.toml pins no processor for {id:?}")
-                })?;
+                let coordinate = tool
+                    .pins
+                    .processors
+                    .coordinate(id, level)
+                    .with_context(|| {
+                        format!("tests/oracle/reference.toml pins no processor for {id:?}")
+                    })?;
                 crate::jdk::local_archive(coordinate)
             })
             .collect::<Result<Vec<PathBuf>>>()?;
@@ -451,6 +474,12 @@ fn capture(fixture: &Path, dir: &Path, tool: &Tool<'_>) -> Result<Outcome> {
     fs::create_dir_all(&out)?;
     let jars = build_module_path(&jar_files, dir, tool)?;
     let mut class_path = build_class_path(&jar_files, dir, tool)?;
+    let named_modules: Vec<PathBuf> = vlie_common::class_path_jars(&jar_files)
+        .iter()
+        .zip(&class_path)
+        .filter(|((_, files), _)| files.iter().any(|f| declares_module(f)))
+        .map(|(_, jar)| jar.clone())
+        .collect();
     for (module, jar) in build_patch_archives(&jar_files, dir, tool)? {
         options.push("--patch-module".to_string());
         options.push(format!("{module}={}", jar.display()));
@@ -496,150 +525,190 @@ fn capture(fixture: &Path, dir: &Path, tool: &Tool<'_>) -> Result<Outcome> {
         let path = fs::canonicalize(&path)?;
         written.push((path, file.first_line));
     }
-    // `module-source-path: none` compiles every file in javac's
-    // single-module mode, as the gold harness then reads the fixture.
-    let modular = !no_module_source_path
-        && files.iter().any(|f| {
-            f.name
-                .as_deref()
-                .is_some_and(|n| n.contains('/') && n.ends_with("/module-info.java"))
-        });
+    let verdict = if java {
+        // `module-source-path: none` compiles every file in javac's
+        // single-module mode, as the gold harness then reads the fixture.
+        let modular = !no_module_source_path
+            && files.iter().any(|f| {
+                f.name
+                    .as_deref()
+                    .is_some_and(|n| n.contains('/') && n.ends_with("/module-info.java"))
+            });
 
-    let javac = Javac {
-        tool,
-        release,
-        source,
-        preview,
-        xlint: &xlint,
-        options: &options,
-        class_path: &class_path,
-        root: &src,
-        module_source_path: modular.then_some(src.as_path()),
-        no_class_output,
-        kotlin_module_name: kotlin_module_name.as_deref(),
-        kotlin_args: &kotlin_args,
-        language_version: language_version.as_deref(),
-        api_version: api_version.as_deref(),
-    };
-    let reported = match build_modules(&files) {
-        // A fixture that declares its build-module graph compiles one module
-        // at a time, each against only the modules it depends on, because
-        // that is what keeps a type of an unrelated module out of reach.
-        Some(order) => {
-            let mut reported = String::new();
-            for (module, deps) in order {
-                let module_out = out.join(module_dir(module));
-                fs::create_dir_all(&module_out)?;
-                let classpath: Vec<PathBuf> =
-                    deps.iter().map(|d| out.join(module_dir(d))).collect();
-                let sources: Vec<&Path> = files
-                    .iter()
-                    .zip(&written)
-                    .filter(|(f, _)| f.module_id.as_deref() == Some(module))
-                    .map(|(_, (p, _))| p.as_path())
-                    .collect();
-                // A build module whose descriptor names a module a dependency
-                // declares too is that module's second source root, such as a
-                // test root with its own `module-info.java`, which a build
-                // compiles patched into the dependency's classes.
-                // A dependency compiled from the module source path holds its
-                // classes in a directory named for the module.
-                let patch = declared_module(&files, module).and_then(|name| {
-                    deps.iter()
-                        .find(|d| declared_module(&files, d) == Some(name))
-                        .map(|d| {
-                            let classes = out.join(module_dir(d));
-                            let per_module = classes.join(name);
-                            (
-                                name,
-                                if per_module.is_dir() {
-                                    per_module
-                                } else {
-                                    classes
-                                },
-                            )
-                        })
-                });
-                // A patched compile has no module source path, so each
-                // dependency declaring another module is read from the module
-                // path, where its descriptor's `requires` can name it.
-                let mut module_path: Vec<PathBuf> = match &patch {
-                    Some((name, _)) => deps
+        let javac = Javac {
+            tool,
+            release,
+            source,
+            preview,
+            xlint: &xlint,
+            options: &options,
+            class_path: &class_path,
+            root: &src,
+            module_source_path: modular.then_some(src.as_path()),
+            no_class_output,
+            kotlin_module_name: kotlin_module_name.as_deref(),
+            kotlin_args: &kotlin_args,
+            language_version: language_version.as_deref(),
+            api_version: api_version.as_deref(),
+            kotlinc_version,
+        };
+        let reported = match build_modules(&files) {
+            // A fixture that declares its build-module graph compiles one module
+            // at a time, each against only the modules it depends on, because
+            // that is what keeps a type of an unrelated module out of reach.
+            Some(order) => {
+                let mut reported = String::new();
+                for (module, deps) in order {
+                    let module_out = out.join(module_dir(module));
+                    fs::create_dir_all(&module_out)?;
+                    let classpath: Vec<PathBuf> =
+                        deps.iter().map(|d| out.join(module_dir(d))).collect();
+                    let sources: Vec<&Path> = files
                         .iter()
-                        .filter(|d| declared_module(&files, d).is_some_and(|m| m != *name))
-                        .map(|d| out.join(module_dir(d)))
-                        .collect(),
-                    None => Vec::new(),
-                };
-                module_path.extend(jars.iter().cloned());
-                let patch = patch.as_ref().map(|(name, dir)| (*name, dir.as_path()));
-                let own: &[String] = module_options
-                    .iter()
-                    .find(|(m, _)| m == module)
-                    .map_or(&[], |(_, words)| words.as_slice());
-                reported.push_str(&javac.run(
-                    &module_out,
-                    &classpath,
-                    &module_path,
-                    &sources,
-                    patch,
-                    own,
-                )?);
+                        .zip(&written)
+                        .filter(|(f, _)| f.module_id.as_deref() == Some(module))
+                        .map(|(_, (p, _))| p.as_path())
+                        .collect();
+                    // A build module whose descriptor names a module a dependency
+                    // declares too is that module's second source root, such as a
+                    // test root with its own `module-info.java`, which a build
+                    // compiles patched into the dependency's classes.
+                    // A dependency compiled from the module source path holds its
+                    // classes in a directory named for the module.
+                    let patch = declared_module(&files, module).and_then(|name| {
+                        deps.iter()
+                            .find(|d| declared_module(&files, d) == Some(name))
+                            .map(|d| {
+                                let classes = out.join(module_dir(d));
+                                let per_module = classes.join(name);
+                                (
+                                    name,
+                                    if per_module.is_dir() {
+                                        per_module
+                                    } else {
+                                        classes
+                                    },
+                                )
+                            })
+                    });
+                    // A patched compile has no module source path, so each
+                    // dependency declaring another module is read from the module
+                    // path, where its descriptor's `requires` can name it.
+                    let mut module_path: Vec<PathBuf> = match &patch {
+                        Some((name, _)) => deps
+                            .iter()
+                            .filter(|d| declared_module(&files, d).is_some_and(|m| m != *name))
+                            .map(|d| out.join(module_dir(d)))
+                            .collect(),
+                        None => Vec::new(),
+                    };
+                    module_path.extend(jars.iter().cloned());
+                    let patch = patch.as_ref().map(|(name, dir)| (*name, dir.as_path()));
+                    let own: &[String] = module_options
+                        .iter()
+                        .find(|(m, _)| m == module)
+                        .map_or(&[], |(_, words)| words.as_slice());
+                    reported.push_str(&javac.run(
+                        &module_out,
+                        &classpath,
+                        &module_path,
+                        &sources,
+                        patch,
+                        own,
+                    )?);
+                }
+                reported
             }
-            reported
-        }
-        None => {
-            if !module_options.is_empty() {
-                bail!(
-                    "`module-options:` needs every file to name its build module and the \
+            None => {
+                if !module_options.is_empty() {
+                    bail!(
+                        "`module-options:` needs every file to name its build module and the \
                      modules it depends on, as `// MODULE: :app -> :lib` does"
-                );
+                    );
+                }
+                let sources: Vec<&Path> = written.iter().map(|(p, _)| p.as_path()).collect();
+                javac.run(&out, &[], &jars, &sources, None, &[])?
             }
-            let sources: Vec<&Path> = written.iter().map(|(p, _)| p.as_path()).collect();
-            javac.run(&out, &[], &jars, &sources, None, &[])?
-        }
-    };
+        };
 
-    let mut diagnostics = Vec::new();
-    for line in reported.lines() {
-        let cells: Vec<&str> = line.split('\t').collect();
-        let [source, row, column, kind, key, fragment, symbol] = cells[..] else {
-            bail!("unexpected helper line {line:?}");
-        };
-        if !matches!(kind, "ERROR" | "WARNING" | "MANDATORY_WARNING") {
-            continue;
+        let mut diagnostics = Vec::new();
+        for line in reported.lines() {
+            let cells: Vec<&str> = line.split('\t').collect();
+            let [source, row, column, kind, key, fragment, symbol] = cells[..] else {
+                bail!("unexpected helper line {line:?}");
+            };
+            if !matches!(kind, "ERROR" | "WARNING" | "MANDATORY_WARNING") {
+                continue;
+            }
+            let row: usize = row.parse().unwrap_or(0);
+            let column: usize = column.parse().unwrap_or(0);
+            let first_line = written
+                .iter()
+                .find(|(p, _)| p.as_os_str() == source)
+                .map(|(_, first)| *first);
+            let line = match (first_line, row) {
+                (Some(first), row) if row > 0 => first + row,
+                _ => 0,
+            };
+            let present = |s: &str| (s != "-").then(|| s.to_string());
+            diagnostics.push(VerdictDiagnostic {
+                line,
+                column,
+                key: key.to_string(),
+                fragment: present(fragment),
+                kind: present(symbol),
+            });
         }
-        let row: usize = row.parse().unwrap_or(0);
-        let column: usize = column.parse().unwrap_or(0);
-        let first_line = written
+        diagnostics.sort();
+        let accepts = !diagnostics
             .iter()
-            .find(|(p, _)| p.as_os_str() == source)
-            .map(|(_, first)| *first);
-        let line = match (first_line, row) {
-            (Some(first), row) if row > 0 => first + row,
-            _ => 0,
+            .any(|d| d.key.starts_with("compiler.err."));
+        Verdict {
+            compiler: "javac".to_string(),
+            version: tool.version.to_string(),
+            accepts,
+            source_hash: fixture_source_hash(&draft_bytes),
+            diagnostics,
+        }
+    } else {
+        // javac's `options:` that kotlinc reads too.
+        let mut args = kotlin_args;
+        args.extend(options.iter().filter(|o| *o == "-nowarn").cloned());
+        // The bytecode target of the reference JDK, or the newest one that
+        // this kotlinc knows, so a call inlines from any library the fixture
+        // compiles with it.
+        match kotlin_release {
+            Some(release) => args.push(format!("-Xjdk-release={release}")),
+            None => args.extend(["-jvm-target".to_string(), kotlin::NEWEST_TARGET.to_string()]),
+        }
+        if let Some(module) = &kotlin_module_name {
+            args.extend(["-module-name".to_string(), module.clone()]);
+        }
+        if let Some(version) = &language_version {
+            args.extend(["-language-version".to_string(), version.clone()]);
+        }
+        if let Some(version) = &api_version {
+            args.extend(["-api-version".to_string(), version.clone()]);
+        }
+        let compilation = kotlin::Compilation {
+            version: kotlinc_version,
+            args: &args,
+            class_path: &class_path,
+            module_path: &named_modules,
+            files: &files,
+            written: &written,
+            out: &out,
         };
-        let present = |s: &str| (s != "-").then(|| s.to_string());
-        diagnostics.push(VerdictDiagnostic {
-            line,
-            column,
-            key: key.to_string(),
-            fragment: present(fragment),
-            kind: present(symbol),
-        });
-    }
-    diagnostics.sort();
-    let accepts = !diagnostics
-        .iter()
-        .any(|d| d.key.starts_with("compiler.err."));
-    let keys = diagnostics.iter().map(|d| d.key.clone()).collect();
-    let verdict = Verdict {
-        compiler: "javac".to_string(),
-        version: tool.version.to_string(),
-        accepts,
-        source_hash: fixture_source_hash(&draft_bytes),
-        diagnostics,
+        let (accepts, diagnostics) = compilation.run(tool)?;
+        Verdict {
+            compiler: "kotlinc".to_string(),
+            version: kotlinc_version.to_string(),
+            accepts,
+            source_hash: fixture_source_hash(&draft_bytes),
+            diagnostics,
+        }
     };
+    let keys = verdict.diagnostics.iter().map(|d| d.key.clone()).collect();
     header[placeholder_index] = format!("//! {VERDICT_KEY}: {}\n", verdict.render());
     let new_text: Vec<u8> = match raw_body {
         Some(body) => encode_raw_fixture(&header, body),
@@ -716,6 +785,14 @@ fn build_module_path(files: &[FixtureFile], dir: &Path, tool: &Tool<'_>) -> Resu
         }
     }
     Ok(vec![module_path])
+}
+
+/// Whether a file of a class path JAR makes that JAR a named module.
+fn declares_module(file: &FixtureFile) -> bool {
+    matches!(
+        file.class_path_relative(),
+        Some("module-info.java" | "module-info.class")
+    )
 }
 
 /// Compiles each class path JAR of a fixture, from its `classpath/<jar>/`
@@ -892,6 +969,8 @@ struct Javac<'a> {
     kotlin_args: &'a [String],
     language_version: Option<&'a str>,
     api_version: Option<&'a str>,
+    /// The kotlinc that compiles a mixed fixture's Kotlin sources.
+    kotlinc_version: &'a str,
 }
 
 impl Javac<'_> {
@@ -913,38 +992,33 @@ impl Javac<'_> {
         let mut classpath: Vec<PathBuf> =
             classpath.iter().chain(self.class_path).cloned().collect();
         if let Some(module) = self.kotlin_module_name {
-            let stdlib = vlie_stubs::detect_kotlin_stdlib()
-                .context("finding the Kotlin standard library")?;
-            classpath.push(stdlib);
+            let home = self.tool.kotlinc.home(self.kotlinc_version)?;
+            classpath.push(home.join("lib/kotlin-stdlib.jar"));
             if sources
                 .iter()
                 .any(|p| p.extension().is_some_and(|e| e == "kt"))
             {
-                let mut kotlinc = Command::new("kotlinc");
-                kotlinc
-                    .current_dir(self.root)
-                    .arg("-module-name")
-                    .arg(module)
-                    .arg("-d")
-                    .arg(out)
-                    .arg("-classpath")
-                    .arg(std::env::join_paths(&classpath)?)
-                    .args(self.kotlin_args);
+                let mut args = vec![
+                    "-module-name".into(),
+                    module.to_string(),
+                    "-d".into(),
+                    out.to_string_lossy().into_owned(),
+                    "-classpath".into(),
+                    std::env::join_paths(&classpath)?
+                        .to_string_lossy()
+                        .into_owned(),
+                ];
+                args.extend(self.kotlin_args.iter().cloned());
                 if let Some(version) = self.language_version {
-                    kotlinc.args(["-language-version", version]);
+                    args.extend(["-language-version".into(), version.to_string()]);
                 }
                 if let Some(version) = self.api_version {
-                    kotlinc.args(["-api-version", version]);
+                    args.extend(["-api-version".to_string(), version.to_string()]);
                 }
-                kotlinc.args(sources);
-                let output = kotlinc
-                    .output()
-                    .context("running kotlinc for the Java verdict")?;
-                if !output.status.success() {
-                    bail!(
-                        "compiling Kotlin sources failed: {}",
-                        String::from_utf8_lossy(&output.stderr).trim()
-                    );
+                args.extend(sources.iter().map(|p| p.to_string_lossy().into_owned()));
+                let output = self.tool.kotlinc.compile(self.kotlinc_version, &args)?;
+                if !output.succeeded {
+                    bail!("compiling Kotlin sources failed: {}", output.text.trim());
                 }
                 classpath.push(out.to_path_buf());
             }

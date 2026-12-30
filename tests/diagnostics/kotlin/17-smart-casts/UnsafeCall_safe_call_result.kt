@@ -1,5 +1,5 @@
 //! expect: none
-//! verdict: kotlinc 2.4.20 accept h=b715dae3aa7ed4b8 USELESS_CAST@49:15 USELESS_CAST@54:48 UNNECESSARY_SAFE_CALL@72:35
+//! verdict: kotlinc 2.5.0 accept h=b715dae3aa7ed4b8 RETURN_VALUE_NOT_USED@15:8 USELESS_CAST@50:15 USELESS_CAST@55:48 UNNECESSARY_SAFE_CALL@73:35
 //! tests: K12004 safe-call-result
 // A non-null value of `x?.f()` proves that `x` isn't null, whichever way the
 // code learns that the value isn't null, and one of `x?.y` that `x.y` isn't.

@@ -1,6 +1,6 @@
 ## Source
 //! tests: K07003 class-and-interface
-//! verdict: kotlinc 2.4.20 reject h=b61c6e4165eb3fc5 AMBIGUOUS_SUPER@19:36
+//! verdict: kotlinc 2.5.0 reject h=b61c6e4165eb3fc5 AMBIGUOUS_SUPER@19:36
 // `Base` and `Default` each override `value` concretely, so `super.value()`
 // names neither.
 

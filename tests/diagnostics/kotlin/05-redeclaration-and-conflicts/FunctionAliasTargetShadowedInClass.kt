@@ -1,6 +1,6 @@
 //! expect: none
 //! tests: K05003 distinct-overloads
-//! verdict: kotlinc 2.4.20 accept h=946649e68954284f
+//! verdict: kotlinc 2.5.0 accept h=946649e68954284f
 class Ws
 class Sse
 

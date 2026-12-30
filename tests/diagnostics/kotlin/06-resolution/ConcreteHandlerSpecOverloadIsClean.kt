@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 accept h=280d9d4e49d89278
+//! verdict: kotlinc 2.5.0 accept h=280d9d4e49d89278
 //! expect: none
 // ===== file: MessageHandler.java =====
 public interface MessageHandler {

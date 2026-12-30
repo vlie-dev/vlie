@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 reject h=0b4367afe22046b0 SMARTCAST_IMPOSSIBLE@15:34 SMARTCAST_IMPOSSIBLE@26:35 SMARTCAST_IMPOSSIBLE@37:21 UNSAFE_CALL@50:24 UNSAFE_CALL@67:25 UNSAFE_CALL@69:31 UNSAFE_CALL@71:29 SMARTCAST_IMPOSSIBLE@80:30 UNSAFE_CALL@86:20
+//! verdict: kotlinc 2.5.0 reject h=0b4367afe22046b0 SMARTCAST_IMPOSSIBLE@15:34 SMARTCAST_IMPOSSIBLE@26:35 SMARTCAST_IMPOSSIBLE@37:21 UNSAFE_CALL@50:24 UNSAFE_CALL@67:25 UNSAFE_CALL@69:31 UNSAFE_CALL@71:29 SMARTCAST_IMPOSSIBLE@80:30 UNSAFE_CALL@86:20
 // Captured mutable locals and mutable member properties keep K17005/K17001
 // when the consumer demands the narrowed type, and accepted unstable reads
 // propagate their declared nullable type to downstream assignments and untyped

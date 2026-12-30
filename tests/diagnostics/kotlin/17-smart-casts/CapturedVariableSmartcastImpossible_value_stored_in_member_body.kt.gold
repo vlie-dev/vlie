@@ -1,5 +1,5 @@
 ## Source
-//! verdict: kotlinc 2.4.20 accept h=e3f7cfc7ff72cb51
+//! verdict: kotlinc 2.5.0 accept h=e3f7cfc7ff72cb51
 //! tests: K17005 value-stored-in-member-body
 //! tests: K17006 type-preserving-write
 //! expect: none

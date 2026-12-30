@@ -1,5 +1,5 @@
 ## Source
-//! verdict: kotlinc 2.4.20 reject h=0d0d20aec80be611 INITIALIZER_TYPE_MISMATCH@30:16 INITIALIZER_TYPE_MISMATCH@32:19 INITIALIZER_TYPE_MISMATCH@34:16
+//! verdict: kotlinc 2.5.0 reject h=0d0d20aec80be611 INITIALIZER_TYPE_MISMATCH@30:16 INITIALIZER_TYPE_MISMATCH@32:19 INITIALIZER_TYPE_MISMATCH@34:16
 //! tests: K10003 scalar-operands-take-extension-operators
 // An operator a built-in class doesn't declare for its operand is the
 // extension in scope, a literal's as well as a variable's.

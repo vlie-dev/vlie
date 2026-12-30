@@ -1,5 +1,5 @@
 ## Source
-//! verdict: kotlinc 2.4.20 reject h=d4b808b473a4f162 UNRESOLVED_REFERENCE@5:23 UNRESOLVED_REFERENCE@14:15 UNRESOLVED_REFERENCE@19:11
+//! verdict: kotlinc 2.5.0 reject h=d4b808b473a4f162 UNRESOLVED_REFERENCE@5:23 UNRESOLVED_REFERENCE@14:15 UNRESOLVED_REFERENCE@19:11
 //! tests: K11002 unknown-receiver-ignores-plain-function
 package p
 

@@ -1,7 +1,7 @@
 ## Source
 //! options: -Xcontext-sensitive-resolution
 //! tests: K06001 context-sensitive-tested-type
-//! verdict: kotlinc 2.4.20 reject h=dab43dc26868a13c UNRESOLVED_REFERENCE@17:8 UNRESOLVED_REFERENCE@20:39 UNRESOLVED_REFERENCE@21:43
+//! verdict: kotlinc 2.5.0 reject h=dab43dc26868a13c UNRESOLVED_REFERENCE@17:8 UNRESOLVED_REFERENCE@20:39 UNRESOLVED_REFERENCE@21:43
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 sealed class Shape {

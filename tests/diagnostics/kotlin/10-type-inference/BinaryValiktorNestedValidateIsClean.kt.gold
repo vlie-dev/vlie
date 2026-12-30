@@ -1,6 +1,6 @@
 ## Source
 //! expect: none
-//! verdict: kotlinc 2.4.20 accept h=aa2a8688e2110010
+//! verdict: kotlinc 2.5.0 accept h=aa2a8688e2110010
 // Regression for #2963: nested bytecode Validator<E>.Property<T?>.validate
 // extension calls infer cleanly across multi-file / compiled library boundaries.
 // ===== file: classpath/valiktorlib/META-INF/valiktorlib.kotlin_module =====

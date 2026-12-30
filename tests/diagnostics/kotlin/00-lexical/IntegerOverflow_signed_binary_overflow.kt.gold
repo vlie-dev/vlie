@@ -1,5 +1,5 @@
 ## Source
-//! verdict: kotlinc 2.4.20 reject h=511576eafcdd1bd5 INT_LITERAL_OUT_OF_RANGE@3:9
+//! verdict: kotlinc 2.5.0 reject h=511576eafcdd1bd5 INT_LITERAL_OUT_OF_RANGE@3:9
 //! tests: K00016 signed-binary-overflow
 val a = 0b1000000000000000000000000000000000000000000000000000000000000000L //~ K00016
 

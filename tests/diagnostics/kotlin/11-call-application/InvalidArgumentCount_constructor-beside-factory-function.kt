@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 accept h=8f83e8feb0eb70e2
+//! verdict: kotlinc 2.5.0 accept h=8f83e8feb0eb70e2
 //! tests: K11002 constructor-beside-factory-function
 //! expect: none
 package p

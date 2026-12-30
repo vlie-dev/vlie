@@ -1,5 +1,5 @@
 ## Source
-//! verdict: kotlinc 2.4.20 reject h=38f2478dec66bf92 CANNOT_INFER_PARAMETER_TYPE@17:13
+//! verdict: kotlinc 2.5.0 reject h=38f2478dec66bf92 CANNOT_INFER_PARAMETER_TYPE@17:13
 //! tests: K10003 builder-inference-multi-lambda-002
 // Supported K2 builder inference uses the ordinary constraint solver.
 class Box<T> {

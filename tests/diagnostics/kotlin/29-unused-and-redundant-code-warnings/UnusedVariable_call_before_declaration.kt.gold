@@ -1,6 +1,6 @@
 ## Source
 //! options: -Wextra
-//! verdict: kotlinc 2.4.20 accept h=d49fae7da97a9b69 UNUSED_VARIABLE@6:9 VARIABLE_INITIALIZER_IS_REDUNDANT@11:13
+//! verdict: kotlinc 2.5.0 accept h=d49fae7da97a9b69 UNUSED_VARIABLE@6:9 VARIABLE_INITIALIZER_IS_REDUNDANT@11:13 RETURN_VALUE_NOT_USED@14:5
 fun make() = 1
 
 fun shadowed() {

@@ -98,31 +98,33 @@ constraint solving and overload applicability policies live in
   satisfy a non-null target in those comparisons, including the
   parameter and return components of a function type.
 - **SAM rule (`subtype_checker/functional.rs`)**:
-  `SamRule::{Java, Kotlin}` names the language whose rule decides which
-  interfaces a lambda or method reference converts to.
-  `SamRule::of(language)` gives `Kotlin` for a Kotlin source or script
-  and `Java` otherwise. `functional_shape` and `sam_arity` take the
-  rule. `SamRule::Java` admits every `DeclKind::Interface` and
-  `DeclKind::FunInterface` (JLS 9.8). `SamRule::Kotlin` selects the
-  applicability rule using `vlie_def::declaring_language`. A Kotlin
+  `SamRule::{Java, Kotlin, Kotlin2_2}` names the language whose rule
+  decides which interfaces a lambda or method reference converts to.
+  `SamRule::of(language, kotlin)` gives `Kotlin2_2` for a Kotlin source
+  or script from language version 2.2 on, `Kotlin` for an older one and
+  `Java` otherwise. `functional_shape` and `sam_arity` take the rule.
+  `SamRule::Java` admits every `DeclKind::Interface` and
+  `DeclKind::FunInterface` (JLS 9.8) that Java doesn't declare `sealed`,
+  and `Kotlin2_2` leaves that one out as well. The Kotlin rules select
+  the applicability rule using `vlie_def::declaring_language`. A Kotlin
   target must have `DeclKind::FunInterface`
   (`admits_kotlin_fun_interface`). A Java target (Java source, or a
-  class file without `@kotlin.Metadata`, sealed or not) is eligible as
-  an interface (`admits_java_sam`), as is a target of unknown or
-  non-Kotlin origin. The rules share abstract-method classification.
-  Every superinterface that `vlie_resolve::resolved_interfaces_in` gives
-  contributes abstract methods, which for a Kotlin source interface
-  includes the first supertype it writes. Member parameter erasure on
-  the JVM maps a Kotlin non-null primitive to its JVM primitive, a
-  nullable primitive to its boxed class, and a specialized array to the
-  JVM primitive array. Erasure preserves the substituted nullability of
-  a type variable, applies a nullable occurrence or definitely non-null
-  intersection to its argument or bound, and expands Kotlin aliases
-  before choosing the canonical name. A Kotlin declaration can also
-  override a Java platform wrapper parameter with its non-null primitive
-  type. That comparison applies to a declaration and the method it
-  overrides; distinct inherited JVM signatures remain distinct. Kotlin
-  also admits its function-type classes `kotlin.FunctionN` and
+  class file without `@kotlin.Metadata`) is eligible as an interface
+  (`admits_java_sam`), as is a target of unknown or non-Kotlin origin.
+  The rules share abstract-method classification. Every superinterface
+  that `vlie_resolve::resolved_interfaces_in` gives contributes abstract
+  methods, which for a Kotlin source interface includes the first
+  supertype it writes. Member parameter erasure on the JVM maps a Kotlin
+  non-null primitive to its JVM primitive, a nullable primitive to its
+  boxed class, and a specialized array to the JVM primitive array.
+  Erasure preserves the substituted nullability of a type variable,
+  applies a nullable occurrence or definitely non-null intersection to
+  its argument or bound, and expands Kotlin aliases before choosing the
+  canonical name. A Kotlin declaration can also override a Java platform
+  wrapper parameter with its non-null primitive type. That comparison
+  applies to a declaration and the method it overrides; distinct
+  inherited JVM signatures remain distinct. Kotlin also admits its
+  function-type classes `kotlin.FunctionN` and
   `kotlin.jvm.functions.FunctionN`, which Kotlin reads as function
   types. Any other Kotlin-declared interface has the shape
   `FunctionalShape::NotFunInterface`. `is_functional_interface` and the

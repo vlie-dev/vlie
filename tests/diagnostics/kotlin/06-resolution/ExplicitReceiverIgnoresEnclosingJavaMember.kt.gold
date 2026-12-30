@@ -1,5 +1,5 @@
 ## Source
-//! verdict: kotlinc 2.4.20 reject h=abe6e9fe0920aeb1 INITIALIZER_TYPE_MISMATCH@13:33
+//! verdict: kotlinc 2.5.0 reject h=abe6e9fe0920aeb1 INITIALIZER_TYPE_MISMATCH@13:40
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 import java.util.Properties

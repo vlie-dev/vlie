@@ -56,9 +56,31 @@ impl PostponedAtoms {
         })
     }
 
-    /// The first remaining atom for recovery when completion cannot progress.
-    pub(in crate::walk) fn first(&self) -> Option<usize> {
-        self.0.first().copied()
+    /// The atom to attribute when none has known input types: a function
+    /// literal passed where a type variable stands, which needs none, or else
+    /// the first. kotlinc gives such a literal a function type of its own
+    /// before it forces another atom
+    /// (`transformToAtomWithNewFunctionExpectedType`), so in
+    /// `with(block = {}, receiver = { 1 })` the second literal decides the
+    /// receiver of the first.
+    pub(in crate::walk) fn forced<'db>(
+        &self,
+        ctx: &InferenceContext<'db>,
+        args: &[ExprId<'db>],
+        targets: &[Expected<'db>],
+    ) -> Option<usize> {
+        let stands_for_variable = |&&i: &&usize| {
+            matches!(ctx.bwsm.body.exprs[args[i]], Expr::Lambda { .. })
+                && targets.get(i).is_some_and(|target| {
+                    matches!(target, Expected::Type(InferTy::Resolved(ty))
+                        if matches!(ty.kind(ctx.db), TypeKind::InferVar { .. }))
+                })
+        };
+        self.0
+            .iter()
+            .find(stands_for_variable)
+            .or_else(|| self.0.first())
+            .copied()
     }
 }
 
@@ -348,6 +370,31 @@ pub(in crate::walk) fn joint_argument<'db>(
         _ => None,
     };
     Some(JoinedKind::Lambda(JoinedLambda { params, results }))
+}
+
+/// Whether a result of `lambda` is a call left incomplete for the enclosing
+/// call to complete ([`joint_argument`]).
+pub(in crate::walk) fn has_incomplete_result<'db>(
+    ctx: &InferenceContext<'db>,
+    lambda: ExprId<'db>,
+) -> bool {
+    ctx.kotlin_joined_lambda_results
+        .get(&lambda)
+        .is_some_and(|results| {
+            results
+                .iter()
+                .flatten()
+                .any(|&result| is_incomplete_result(ctx, result))
+        })
+}
+
+/// Whether the result `expr` of a lambda is an incomplete call or a branching
+/// expression with one.
+pub(in crate::walk) fn is_incomplete_result<'db>(
+    ctx: &InferenceContext<'db>,
+    expr: ExprId<'db>,
+) -> bool {
+    ctx.nested_calls.contains_key(&expr) || has_nested_branch_call(ctx, expr)
 }
 
 /// Record the nested invocations' instantiations and any containing lambda
@@ -755,7 +802,7 @@ pub(in crate::walk) fn complete_kotlin_call<'db>(
             .first()
             .copied()
             .into_iter()
-            .chain(targets.postponed.first())
+            .chain(targets.postponed.forced(ctx, args, &agreed))
             .min(),
     };
     let Some(i) = selected else {

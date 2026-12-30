@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 accept h=9a2962ce685b34bd
+//! verdict: kotlinc 2.5.0 accept h=9a2962ce685b34bd
 //! tests: K10003 sibling-methods-resolve-nested-type
 //! expect: none
 // SPDX-FileCopyrightText: 2026 Vlie Development Team

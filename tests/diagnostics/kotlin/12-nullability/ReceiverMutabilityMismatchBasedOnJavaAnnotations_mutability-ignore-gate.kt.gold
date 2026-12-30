@@ -1,5 +1,5 @@
 ## Source
-//! verdict: kotlinc 2.4.20 accept h=2706eaed2480d96c
+//! verdict: kotlinc 2.5.0 accept h=2706eaed2480d96c
 //! expect: none
 //! options: -Xnullability-annotations=@org.jetbrains.annotations.Unmodifiable:ignore
 //! tests: K12015 mutability-ignore-gate

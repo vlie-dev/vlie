@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 accept h=ef7538e7d7fa4b46 NOTHING_TO_INLINE@25:1 NOTHING_TO_INLINE@50:1
+//! verdict: kotlinc 2.5.0 accept h=ef7538e7d7fa4b46 RETURN_VALUE_NOT_USED@21:5 RETURN_VALUE_NOT_USED@22:5 NOTHING_TO_INLINE@25:1 NOTHING_TO_INLINE@50:1 RETURN_VALUE_NOT_USED@51:5
 //! expect: none
 //! tests: K19009 invoke-in-inline-context
 inline fun runInline(block: () -> Unit) = block()

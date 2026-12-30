@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 accept h=0785a60f1470f5d6
+//! verdict: kotlinc 2.5.0 accept h=0785a60f1470f5d6
 //! expect: none
 //! tests: K20001 exhaustive-when-return
 sealed interface Source {
