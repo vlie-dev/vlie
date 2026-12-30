@@ -84,6 +84,115 @@ fn run_check_indexes_files_and_reports_syntax_errors() {
     );
 }
 
+/// REQ-9897: reporting after a between-wave rebuild reads the current
+/// database's inputs, including the diagnostic baseline.
+#[test]
+fn run_check_reports_with_rebuilt_inputs() {
+    use std::panic::{AssertUnwindSafe, catch_unwind};
+
+    use salsa::Setter as _;
+    use vlie_salsa::{CompletionStats, ExternalDiagnostics, ProjectConfig, ProjectModel};
+
+    use crate::load::load;
+
+    let tmp = tempfile::TempDir::new().unwrap();
+    let root = tmp.path();
+    let file_count = Waves::CHECK_SIZE.get() + 1;
+    for i in 0..file_count {
+        let (extension, text) = if i % 2 == 0 {
+            ("java", format!("class C{i} {{}}"))
+        } else {
+            ("kt", format!("class C{i}"))
+        };
+        std::fs::write(root.join(format!("C{i}.{extension}")), text).unwrap();
+    }
+    let (mut loaded, load_timings) = load(root, None, Some(2), None, &mut |_| {}).unwrap();
+    assert_eq!(loaded.files_indexed.len(), file_count);
+    loaded.pending_persist.join();
+    loaded.store = None;
+
+    let baseline = Arc::new(vlie_salsa::Baseline::new(root, root));
+    let db = &mut loaded.db;
+    loaded.config.set_baseline(db).to(Some(baseline.clone()));
+    // Install the inputs that an ordinary check need not populate, too.
+    db.set_project_config(ProjectConfig::new(
+        db,
+        ProjectModel {
+            name: "rebuild-test".into(),
+            ..Default::default()
+        },
+    ));
+    db.set_completion_stats(CompletionStats::new(db, Arc::default()));
+    db.set_external_diagnostics(ExternalDiagnostics::new(db, Arc::from([]), Arc::from([])));
+
+    // Read a value from every singleton using handles obtained from the
+    // database being read. The snapshot contains only owned data.
+    let inputs = |db: &vlie_salsa::VlieDatabase| {
+        (
+            (
+                db.classpath().unwrap().jars(db).clone(),
+                db.project_config().unwrap().config(db).name.clone(),
+                db.workspace_handle().unwrap().files(db).clone(),
+                db.language_versions().unwrap().default(db),
+                db.module_assignments().unwrap().by_file(db).clone(),
+                db.file_compilations().unwrap().by_file(db).clone(),
+                db.completion_stats().unwrap().counts(db).clone(),
+                db.classpath_completeness().unwrap().incomplete(db).clone(),
+            ),
+            (
+                db.default_build().unwrap().unbuilt(db).clone(),
+                db.module_placements().unwrap().by_file(db).clone(),
+                db.source_paths().unwrap().by_module(db).clone(),
+                db.compiler_options().unwrap().default(db).clone(),
+                db.external_diagnostics().unwrap().entries(db).clone(),
+                db.diagnostics_config().unwrap().baseline(db),
+                db.active_extensions().clone(),
+                db.extension_config_files().unwrap().root(db).clone(),
+                db.rename_options(),
+                db.extract_local_options(),
+            ),
+        )
+    };
+    let before = inputs(db);
+
+    // Simulate the retained interned data of a large check to cross the
+    // real rebuild ceiling with only two waves of small sources.
+    for i in 0..=u32::try_from(RebuildCeiling::CHECK.structs).unwrap() {
+        vlie_salsa::ScopeId::new(db, loaded.files_indexed[0], vec![i].into_boxed_slice());
+    }
+
+    let result = catch_unwind(AssertUnwindSafe(|| {
+        run_loaded_check(
+            &mut loaded,
+            LoadedCheckContext {
+                project_dir: root,
+                config_path: None,
+                scope: CheckScope::WorkingSet,
+                reporting: CheckReporting {
+                    strict: false,
+                    measure: Measure::default(),
+                    format: OutputFormat::Compact,
+                },
+                load_timings: &load_timings,
+                warm: false,
+                cancellation: None,
+                work_before: &vlie_analysis::counters::work_counts(),
+                checks_before: &check_snapshot(),
+                fallback_sources: Vec::new(),
+                selected: None,
+            },
+        )
+    }));
+    assert!(result.is_ok(), "reporting after rebuilding the database panicked");
+    let outcome = result.unwrap().unwrap();
+    assert_eq!(outcome.file_timings.len(), file_count);
+    assert_eq!(outcome.baseline, Some(baseline));
+    assert_eq!(inputs(&loaded.db), before);
+    assert!(loaded.files_indexed.iter().all(|&id| {
+        loaded.db.lookup_file(id).unwrap().persisted(&loaded.db).is_some()
+    }), "the check must have carried the item trees across a rebuild");
+}
+
 /// A large shared index raises the next rebuild threshold independently
 /// for structs and memos (REQ-9897).
 
