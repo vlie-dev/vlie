@@ -2,7 +2,7 @@
 id: SPC-0150
 artifact: spec
 status: live
-revised: 2026-12-29
+revised: 2026-12-30
 states:
   [
     REQ-8875,
@@ -447,9 +447,9 @@ compiled root:
   workspace roots and is recomputed on re-index, so files claimed by a
   complete synced compilation, including a merged nested build
   (REQ-9762), regain full classpath diagnostics. At the shared
-  diagnostic emission boundary in
-  `vlie_analysis::all_diagnostics_inner`, only the 12 unresolved-symbol
-  and import diagnostics (`UnresolvedImport`, `PackageDoesNotExist`,
+  diagnostic emission boundary in `vlie_analysis::process_diagnostics`,
+  only the 12 unresolved-symbol and import diagnostics
+  (`UnresolvedImport`, `PackageDoesNotExist`,
   `StaticImportNotFromClassOrInterface`, `UnresolvedQualifierSegment`,
   `UnresolvedName`, `UnresolvedMethod`, `UnresolvedField`,
   `UnresolvedTypeRef`, `KUnresolvedImport`, `KUnresolvedTypeRef`,

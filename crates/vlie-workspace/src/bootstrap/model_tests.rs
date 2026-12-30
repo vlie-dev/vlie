@@ -1692,15 +1692,9 @@ fn common_metadata_resolves_classpath_only_model_without_dependency_refs() {
     );
 }
 
-/// REQ-9760, REQ-5802: nested modules of an inactive Maven profile stay
-/// indexed for navigation. Their same-named Kotlin classifiers cannot
-/// produce errors or collide with a classifier in the default build.
-/// Kotlinc 2.4.20 at language level 2.0 accepts the independent
-/// main and test compilations and rejects the two Collision declarations.
-#[test]
-fn inactive_nested_kotlin_examples_do_not_redeclare_classifiers() {
-    let tmp = tempfile::TempDir::new().unwrap();
-    let root = tmp.path().canonicalize().unwrap();
+/// A synced Maven model claims the core module but leaves the nested
+/// examples listed only in its inactive profile outside the build.
+fn write_inactive_examples_model(root: &Path) {
     let write = |relative: &str, text: &str| {
         let path = root.join(relative);
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
@@ -1720,6 +1714,34 @@ fn inactive_nested_kotlin_examples_do_not_redeclare_classifiers() {
     );
     write("examples/first/pom.xml", "<project/>");
     write("examples/second/pom.xml", "<project/>");
+    write(
+        ".vlie/project.json",
+        r#"{"version": 4, "build_system": "maven", "modules": [{
+            "id": ":core", "path": "core",
+            "compiler": {"kotlin_language_version": "2.0"},
+            "source_roots": [
+                {"path": "core/src/main/kotlin", "kind": "source", "language": "kotlin"},
+                {"path": "core/src/test/kotlin", "kind": "test", "language": "kotlin"}
+            ],
+            "compilations": [
+                {"name": "main", "source_roots": ["core/src/main/kotlin"], "scopes": ["compile"]},
+                {"name": "test", "source_roots": ["core/src/test/kotlin"], "scopes": ["test"]}
+            ]
+        }]}"#,
+    );
+}
+
+/// REQ-9760, REQ-5802: nested modules of an inactive Maven profile stay
+/// indexed for navigation. Their same-named Kotlin classifiers cannot
+/// produce errors or collide with a classifier in the default build.
+/// Kotlinc 2.4.20 at language level 2.0 accepts the independent
+/// main and test compilations, including the same-named Record classes,
+/// and rejects each pair of colliding declarations compiled together.
+#[test]
+fn inactive_nested_kotlin_examples_do_not_redeclare_classifiers() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let root = tmp.path().canonicalize().unwrap();
+    write_inactive_examples_model(&root);
 
     let files = [
         (
@@ -1730,6 +1752,11 @@ fn inactive_nested_kotlin_examples_do_not_redeclare_classifiers() {
         (
             "core/src/test/kotlin/demo/RecordTest.kt",
             "package demo\nclass RecordTest { fun value() = 0 }",
+            true,
+        ),
+        (
+            "core/src/test/kotlin/demo/Record.kt",
+            "package demo\ndata class Record(val label: String)",
             true,
         ),
         (
@@ -1753,38 +1780,44 @@ fn inactive_nested_kotlin_examples_do_not_redeclare_classifiers() {
             false,
         ),
     ];
-    for (path, text, _) in files {
-        write(path, text);
-    }
-    // A real collision in a compiled module remains an error.
+    // Both pairs are genuine redeclarations within their own scope.
+    // Only the default build's pair contributes errors to the report.
     let collisions = [
-        "core/src/main/kotlin/demo/First.kt",
-        "core/src/main/kotlin/demo/Second.kt",
+        (
+            "core/src/main/kotlin/demo/First.kt",
+            "package demo\nclass Collision",
+            true,
+        ),
+        (
+            "core/src/main/kotlin/demo/Second.kt",
+            "package demo\nclass Collision(val number: Int)",
+            true,
+        ),
+        (
+            "examples/first/src/main/kotlin/demo/First.kt",
+            "package demo\nclass DormantCollision",
+            false,
+        ),
+        (
+            "examples/first/src/main/kotlin/demo/Second.kt",
+            "package demo\nclass DormantCollision(val number: Int)",
+            false,
+        ),
     ];
-    write(collisions[0], "package demo\nclass Collision");
-    write(
-        collisions[1],
-        "package demo\nclass Collision(val number: Int)",
-    );
-    write(
-        ".vlie/project.json",
-        r#"{"version": 4, "build_system": "maven", "modules": [{
-            "id": ":core", "path": "core",
-            "compiler": {"kotlin_language_version": "2.0"},
-            "source_roots": [
-                {"path": "core/src/main/kotlin", "kind": "source", "language": "kotlin"},
-                {"path": "core/src/test/kotlin", "kind": "test", "language": "kotlin"}
-            ],
-            "compilations": [
-                {"name": "main", "source_roots": ["core/src/main/kotlin"], "scopes": ["compile"]},
-                {"name": "test", "source_roots": ["core/src/test/kotlin"], "scopes": ["test"]}
-            ]
-        }]}"#,
-    );
+    for (relative, text, _) in files.into_iter().chain(collisions) {
+        let path = root.join(relative);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    }
 
     let mut db = VlieDatabase::default();
     let mut vfs = Vfs::new();
-    bootstrap_workspace(&mut db, &mut vfs, &root);
+    let report = bootstrap_workspace(&mut db, &mut vfs, &root);
+    assert!(
+        report.model_warning.is_none(),
+        "unexpected model warning: {:?}",
+        report.model_warning
+    );
     db.set_availability(vlie_salsa::AvailabilityLevel::FullSemantic);
     let build = db.default_build().expect("default build recorded");
     for (path, _, built) in files {
@@ -1800,16 +1833,32 @@ fn inactive_nested_kotlin_examples_do_not_redeclare_classifiers() {
             "{path}: {diagnostics:?}"
         );
     }
-    for path in collisions {
+    for (path, _, built) in collisions {
         let id = vfs.lookup(&root.join(path)).expect("source indexed");
         let source = db.lookup_file(id).expect("source registered");
-        let diagnostics = vlie_analysis::all_diagnostics(&db, source);
-        assert!(build.builds(&db, id), "{path}");
+        assert_eq!(build.builds(&db, id), built, "{path}");
+        let semantic = vlie_analysis::semantic_diagnostics(&db, source);
         assert!(
+            semantic
+                .iter()
+                .any(|d| d.kind == vlie_common::DiagnosticKind::KClassifierRedeclaration),
+            "{path}: {semantic:?}"
+        );
+        let diagnostics = vlie_analysis::all_diagnostics(&db, source);
+        assert_eq!(
             diagnostics
                 .iter()
                 .any(|d| d.kind == vlie_common::DiagnosticKind::KClassifierRedeclaration),
+            built,
             "{path}: {diagnostics:?}"
         );
+        if !built {
+            assert!(
+                !diagnostics
+                    .iter()
+                    .any(|d| d.kind.default_severity() == vlie_common::Severity::Error),
+                "{path}: {diagnostics:?}"
+            );
+        }
     }
 }

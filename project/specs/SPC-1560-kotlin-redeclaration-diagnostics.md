@@ -2,7 +2,7 @@
 id: SPC-1560
 artifact: spec
 status: live
-revised: 2026-12-29
+revised: 2026-12-30
 states: [REQ-5801, REQ-5802, REQ-5803]
 ---
 
@@ -41,9 +41,11 @@ signatures. The whole-catalog contract lives in `SPC-1500`.
   `expect`/`actual` pairs are excluded from top-level redeclaration
   checks. A file's compilation scope is its recorded compilation, its
   known build module when no compilation is recorded, or the workspace
-  when neither is known (`SPC-0150`). The diagnostic composition stage
-  drops errors in files outside the default build, including nested
-  inactive-profile modules (`SPC-0240`, REQ-9760).
+  when neither is known (`SPC-0150`). Separate main and test
+  compilations of one module may declare the same classifier name. The
+  diagnostic composition stage drops errors in files outside the default
+  build, including actual redeclarations within nested inactive-profile
+  modules (`SPC-0240`, REQ-9760).
 - Member-level, local, and Kotlin script (`.kts`) declarations for
   `K05001` and `K05002`, as well as all `K05003` checks, run as
   single-file semantic analysis checks in
