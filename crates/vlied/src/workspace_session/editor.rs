@@ -102,7 +102,12 @@ impl WorkspaceSession {
         let decode_before = vlie_stubs::stub_decode_elapsed();
         let waves = crate::Waves {
             formats: vlie_project::FormatConfigs::new(request.config_path)?,
-            fixes: format == vlie::cli::OutputFormat::Json,
+            fixes: matches!(
+                format,
+                vlie::cli::OutputFormat::Text
+                    | vlie::cli::OutputFormat::Json
+                    | vlie::cli::OutputFormat::Agent
+            ),
             size: crate::Waves::CHECK_SIZE,
             store: None,
             costs: None,

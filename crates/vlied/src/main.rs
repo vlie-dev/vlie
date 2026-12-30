@@ -396,4 +396,38 @@ mod tests {
             2
         );
     }
+
+    #[test]
+    fn check_failure_exit_prints_baseline_error_chain() {
+        let dir = tempfile::tempdir().unwrap();
+        let missing = dir.path().join("missing-baseline.jsonl");
+        let baseline_err = vlie_workspace::read_baseline(&missing, dir.path()).unwrap_err();
+        let error = vlied::CheckError::Baseline(baseline_err);
+        let mut stderr = Vec::new();
+        assert_eq!(check_failure_exit(&error, &mut stderr), 2);
+        let stderr = String::from_utf8(stderr).unwrap();
+        assert!(stderr.starts_with("Error: "), "{stderr}");
+        assert!(stderr.contains("missing-baseline.jsonl"), "{stderr}");
+    }
+
+    #[test]
+    fn terminal_state_applies_handoff_overrides() {
+        let handoff = Handoff {
+            stdout_terminal: Some(true),
+            stderr_terminal: Some(false),
+            ..Handoff::default()
+        };
+        let state = terminal_state(&handoff);
+        assert!(state.stdout_tty);
+        assert!(!state.stderr_tty);
+
+        let flipped = Handoff {
+            stdout_terminal: Some(false),
+            stderr_terminal: Some(true),
+            ..Handoff::default()
+        };
+        let state = terminal_state(&flipped);
+        assert!(!state.stdout_tty);
+        assert!(state.stderr_tty);
+    }
 }

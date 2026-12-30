@@ -26,6 +26,7 @@
 //! | Every shared long option has one value shape across commands apart from documented exceptions | configuration, project-model or command-line parsing | REQ-0731 | `cli::tests::every_long_option_has_consistent_shape_across_commands` |
 //! | Help and usage output are width-independent and top-level help fits within 1,200 characters and 80 columns | configuration, project-model or command-line parsing | REQ-0721 | `cli::tests::help_and_usage_do_not_depend_on_terminal_width` |
 //! | Global conflicts and per-command format limits are enforced by validation | configuration, project-model or command-line parsing | REQ-0731 | `cli::tests::validate_enforces_global_conflicts_and_command_format_limits` |
+//! | `--base` is accepted on script commands and rejected on navigation and rename commands | configuration, project-model or command-line parsing | REQ-0731 | `cli::tests::base_flag_is_rejected_on_navigation_and_rename_but_accepted_on_scripts` |
 //! | CLI value parsers reject malformed build systems, overlays, and key-value pairs | configuration, project-model or command-line parsing | REQ-0731 | `cli::tests::value_parsers_reject_malformed_inputs` |
 //! | CLI value parsers never panic on arbitrary strings and preserve syntax invariants | generated-input property | REQ-0731 | `cli::tests::value_parsers_never_panic_and_enforce_syntax_invariants` |
 //! | Usage errors render each clap error kind from structured context | configuration, project-model or command-line parsing | REQ-0731 | `usage::tests::every_kind_vlie_can_hit_renders_whole` |

@@ -155,3 +155,105 @@ fn the_summary_counts_what_was_left_out() {
         Some("vlie: 1 more diagnostic in 1 file not shown; pass --limit 0 or narrow the paths")
     );
 }
+
+#[test]
+fn cut_handles_empty_none_boundaries_and_end_and_module_tie_breakers() {
+    // Empty input and None limit never omit anything.
+    let mut empty: Vec<FileDiagnostic> = Vec::new();
+    assert_eq!(cut(&mut empty, NonZeroUsize::new(1)), None);
+    assert!(empty.is_empty());
+
+    let kind = DiagnosticKind::UnresolvedName;
+    let mut one = vec![diag("A.java", 0, kind, Severity::Error)];
+    assert_eq!(cut(&mut one, None), None);
+    assert_eq!(one.len(), 1);
+    assert_eq!(cut(&mut one, NonZeroUsize::new(1)), None);
+    assert_eq!(one.len(), 1);
+
+    // Tie-break by end offset when path, start, and code match.
+    let mut short_end = diag("A.java", 12, kind, Severity::Error);
+    short_end.diagnostic = Diagnostic::new(kind, rowan::TextRange::new(12.into(), 13.into()));
+    let mut long_end = diag("A.java", 12, kind, Severity::Error);
+    long_end.diagnostic = Diagnostic::new(kind, rowan::TextRange::new(12.into(), 16.into()));
+    let (kept, omitted) = cut_to(vec![long_end, short_end], 1);
+    assert_eq!(omitted, Some(Omitted { diagnostics: 1, files: 1 }));
+    assert_eq!(u32::from(kept[0].diagnostic.range.end()), 13);
+
+    // Tie-break by module when path, range, code, and message match.
+    let mut mod_b = diag("pom.xml", 0, kind, Severity::Error);
+    mod_b.module = Some(":b".to_string());
+    let mut mod_a = diag("pom.xml", 0, kind, Severity::Error);
+    mod_a.module = Some(":a".to_string());
+    let (kept, omitted) = cut_to(vec![mod_b, mod_a], 1);
+    assert_eq!(omitted, Some(Omitted { diagnostics: 1, files: 1 }));
+    assert_eq!(kept[0].module.as_deref(), Some(":a"));
+}
+
+#[test]
+fn cut_property_keeps_exact_top_k_in_original_relative_order() {
+    let paths = ["A.java", "B.java", "C.java", "D.java"];
+    let kinds = [
+        DiagnosticKind::JUnexpectedChar,
+        DiagnosticKind::DuplicateClass,
+        DiagnosticKind::UnresolvedName,
+    ];
+    let severities = [
+        Severity::Error,
+        Severity::Warning,
+        Severity::Information,
+        Severity::Hint,
+    ];
+    let mut state: u64 = 0xDEAD_BEEF_1020_3040;
+    let mut next = || {
+        state ^= state << 13;
+        state ^= state >> 7;
+        state ^= state << 17;
+        state
+    };
+    for _ in 0..100 {
+        let n = (next() % 25) as usize;
+        let mut all = Vec::with_capacity(n);
+        for _ in 0..n {
+            let path = paths[(next() as usize) % paths.len()];
+            let start = (next() as u32) % 25;
+            let kind = kinds[(next() as usize) % kinds.len()];
+            let severity = severities[(next() as usize) % severities.len()];
+            all.push(diag(path, start, kind, severity));
+        }
+        let limit = (next() % 28) as usize;
+        let mut expected_ranked: Vec<usize> = (0..n).collect();
+        expected_ranked.sort_by(|&a, &b| {
+            let (da, db) = (&all[a], &all[b]);
+            da.severity.cmp(&db.severity).then_with(|| report_order(da, db))
+        });
+
+        let (kept, omitted) = cut_to(all.clone(), limit);
+        if limit == 0 || n <= limit {
+            assert_eq!(omitted, None);
+            assert_eq!(kept.len(), n);
+        } else {
+            let dropped_indices = &expected_ranked[limit..];
+            let expected_files: FxHashSet<&Path> = dropped_indices
+                .iter()
+                .map(|&i| all[i].path.as_path())
+                .collect();
+            assert_eq!(
+                omitted,
+                Some(Omitted {
+                    diagnostics: n - limit,
+                    files: expected_files.len(),
+                })
+            );
+            assert_eq!(kept.len(), limit);
+            // Every kept diagnostic must be <= the boundary diagnostic in rank order.
+            let boundary = &all[expected_ranked[limit]];
+            for d in &kept {
+                let ord = d
+                    .severity
+                    .cmp(&boundary.severity)
+                    .then_with(|| report_order(d, boundary));
+                assert!(ord != Ordering::Greater, "kept diagnostic outranked boundary");
+            }
+        }
+    }
+}

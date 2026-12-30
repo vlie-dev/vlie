@@ -1127,3 +1127,393 @@ fn text_format_prints_fix_lines_with_overflow_and_shell_quoting_while_compact_om
         "expected --project-dir and ./- prefix, got:\n{out}"
     );
 }
+
+#[test]
+fn text_format_with_color_emits_ansi_for_all_severities_and_compilation_diagnostics() {
+    let source = "class Foo {\n  bad\n}\n";
+    let cases = [
+        (Severity::Error, "\x1b[1;31merror\x1b[0m"),
+        (Severity::Warning, "\x1b[1;33mwarning\x1b[0m"),
+        (Severity::Information, "\x1b[1;36minformation\x1b[0m"),
+        (Severity::Hint, "\x1b[1;34mhint\x1b[0m"),
+    ];
+    for (severity, expected_label) in cases {
+        let d = diag_with_severity(
+            "src/Foo.java",
+            source,
+            DiagnosticKind::UnresolvedName,
+            (14, 17),
+            severity,
+        );
+        let out = format_text(std::slice::from_ref(&d), true);
+        assert!(
+            out.starts_with(&format!(
+                "src/Foo.java:2:3: {expected_label}[\x1b[1mJ06004\x1b[0m]: "
+            )),
+            "severity {severity:?}: {out:?}"
+        );
+    }
+    let comp = compilation_diag("pom.xml", ":app", DiagnosticKind::WarningsWithWerror);
+    let comp_out = format_text(std::slice::from_ref(&comp), true);
+    assert!(
+        comp_out.starts_with("pom.xml: \x1b[1;31merror\x1b[0m[\x1b[1mJ33002\x1b[0m]: ")
+            && comp_out.ends_with(" [module :app]\n"),
+        "{comp_out:?}"
+    );
+}
+
+#[test]
+fn empty_diagnostics_render_cleanly_across_all_formats() {
+    assert_eq!(render(OutputFormat::Text, &[], false, "0.1.0"), "");
+    assert_eq!(render(OutputFormat::Text, &[], true, "0.1.0"), "");
+    assert_eq!(render(OutputFormat::Compact, &[], false, "0.1.0"), "");
+    assert_eq!(render(OutputFormat::Json, &[], false, "0.1.0"), "");
+    assert_eq!(render(OutputFormat::Agent, &[], false, "0.1.0"), "");
+    assert_eq!(render(OutputFormat::Github, &[], false, "0.1.0"), "");
+    assert_eq!(render(OutputFormat::Gitlab, &[], false, "0.1.0"), "[]");
+    let sarif: serde_json::Value =
+        serde_json::from_str(&render(OutputFormat::Sarif, &[], false, "0.1.0")).unwrap();
+    assert_eq!(sarif["runs"][0]["tool"]["driver"]["rules"], serde_json::json!([]));
+    assert_eq!(sarif["runs"][0]["results"], serde_json::json!([]));
+}
+
+#[test]
+fn all_four_severities_map_correctly_in_text_compact_json_and_sarif() {
+    let source = "class Foo {\n  bad\n}\n";
+    let cases = [
+        (Severity::Error, "error", "error"),
+        (Severity::Warning, "warning", "warning"),
+        (Severity::Information, "information", "note"),
+        (Severity::Hint, "hint", "note"),
+    ];
+    for (severity, plain_word, sarif_level) in cases {
+        let d = diag_with_severity(
+            "src/Foo.java",
+            source,
+            DiagnosticKind::UnresolvedName,
+            (14, 17),
+            severity,
+        );
+        let slice = std::slice::from_ref(&d);
+        assert!(format_text(slice, false).contains(&format!(": {plain_word}[J06004]: ")));
+        assert!(format_compact(slice).contains(&format!(": {plain_word}: J06004: ")));
+        let json: serde_json::Value = serde_json::from_str(format_json(slice).trim()).unwrap();
+        assert_eq!(json["severity"], plain_word);
+        let sarif: serde_json::Value =
+            serde_json::from_str(&format_sarif(slice, "0.1.0")).unwrap();
+        assert_eq!(sarif["runs"][0]["results"][0]["level"], sarif_level);
+        // Rule defaultConfiguration reflects the rule's own default severity (`Error` for J06004).
+        assert_eq!(
+            sarif["runs"][0]["tool"]["driver"]["rules"][0]["defaultConfiguration"]["level"],
+            "error"
+        );
+    }
+}
+
+#[test]
+fn deprecated_tag_and_non_null_rule_are_emitted_in_json_and_sarif() {
+    let source = "class Foo {\n  old();\n}\n";
+    let mut d = diag(
+        "src/Foo.java",
+        source,
+        DiagnosticKind::DeprecatedApiUse,
+        (14, 17),
+    );
+    d.diagnostic = Diagnostic::with_args(
+        DiagnosticKind::DeprecatedApiUse,
+        rowan::TextRange::new(14.into(), 17.into()),
+        ["old".into(), "Foo".into()],
+    );
+    let json: serde_json::Value =
+        serde_json::from_str(format_json(std::slice::from_ref(&d)).trim()).unwrap();
+    assert_eq!(json["tags"], serde_json::json!(["deprecated"]));
+    assert_eq!(json["rule"], "deprecation");
+
+    let sarif: serde_json::Value =
+        serde_json::from_str(&format_sarif(std::slice::from_ref(&d), "0.1.0")).unwrap();
+    assert_eq!(
+        sarif["runs"][0]["results"][0]["properties"]["tags"],
+        serde_json::json!(["deprecated"])
+    );
+}
+
+#[test]
+fn crlf_sources_resolve_accurate_lines_and_columns() {
+    let source = "class Foo {\r\n  bad\r\n}\r\n";
+    let start = source.find("bad").unwrap() as u32;
+    let d = diag(
+        "src/Foo.java",
+        source,
+        DiagnosticKind::UnresolvedName,
+        (start, start + 3),
+    );
+    assert!(
+        format_compact(std::slice::from_ref(&d)).starts_with("src/Foo.java:2:3:2:6: "),
+        "{}",
+        format_compact(std::slice::from_ref(&d))
+    );
+    assert!(
+        format_text(std::slice::from_ref(&d), false).starts_with("src/Foo.java:2:3: "),
+        "{}",
+        format_text(std::slice::from_ref(&d), false)
+    );
+}
+
+#[test]
+fn compact_sanitizes_multiline_messages_and_pins_compilation_position_to_ones() {
+    let source = "class Foo {\n  bad\n}\n";
+    let mut multiline = diag(
+        "src/Foo.java",
+        source,
+        DiagnosticKind::UnresolvedName,
+        (14, 17),
+    );
+    multiline.diagnostic = Diagnostic::with_args(
+        DiagnosticKind::UnresolvedName,
+        rowan::TextRange::new(14.into(), 17.into()),
+        ["a\r\nb\rc\nd".into()],
+    );
+    let compact = format_compact(std::slice::from_ref(&multiline));
+    assert_eq!(compact.lines().count(), 1, "must stay one line: {compact:?}");
+    assert!(!compact.contains('\r'));
+    assert!(compact.contains("a b c d"), "{compact:?}");
+
+    // Compilation-level diagnostic with a non-zero range still emits 1:1:1:1.
+    let mut comp = diag("pom.xml", source, DiagnosticKind::WarningsWithWerror, (14, 17));
+    comp.module = Some(":app".to_string());
+    let comp_out = format_compact(std::slice::from_ref(&comp));
+    assert!(
+        comp_out.starts_with("pom.xml:1:1:1:1: error: J33002: ")
+            && comp_out.ends_with(" [module :app]\n"),
+        "{comp_out:?}"
+    );
+}
+
+#[test]
+fn multi_compilation_views_label_messages_across_formats() {
+    let mut d = diag(
+        "src/Shared.java",
+        "class Shared {\n  bad\n}\n",
+        DiagnosticKind::UnresolvedName,
+        (17, 20),
+    );
+    d.compilations = vec!["android".to_string(), "jvm".to_string()];
+    let slice = std::slice::from_ref(&d);
+    for fmt in [
+        OutputFormat::Text,
+        OutputFormat::Compact,
+        OutputFormat::Json,
+        OutputFormat::Sarif,
+        OutputFormat::Agent,
+        OutputFormat::Github,
+        OutputFormat::Gitlab,
+    ] {
+        let rendered = render(fmt, slice, false, "0.1.0");
+        assert!(
+            rendered.contains("[only in android, jvm]"),
+            "format {fmt:?} missing compilation label:\n{rendered}"
+        );
+    }
+}
+
+#[test]
+fn text_of_json_handles_non_numeric_negative_and_overflow_positions() {
+    let non_numeric = serde_json::json!({
+        "file": "A.java",
+        "severity": "error",
+        "code": "J06004",
+        "message": "m",
+        "range": {"start": {"line": "not-a-number", "character": true}},
+    });
+    assert_eq!(text_of_json(&non_numeric), "A.java:1:1: error[J06004]: m");
+
+    let negative = serde_json::json!({
+        "file": "A.java",
+        "severity": "warning",
+        "code": "J06004",
+        "message": "m",
+        "range": {"start": {"line": -1, "character": -5}},
+    });
+    assert_eq!(text_of_json(&negative), "A.java:1:1: warning[J06004]: m");
+
+    let overflow = serde_json::json!({
+        "file": "A.java",
+        "severity": "hint",
+        "code": "J06004",
+        "message": "m",
+        "range": {"start": {"line": u64::MAX, "character": u64::MAX}},
+    });
+    assert_eq!(
+        text_of_json(&overflow),
+        "A.java:18446744073709551616:18446744073709551616: hint[J06004]: m"
+    );
+}
+
+#[test]
+fn duplicate_and_conflicting_text_sources_are_deduplicated_keeping_last() {
+    use vlie_lsp::session::TextSource;
+
+    let d = diag(
+        "src/A.java",
+        "class A {}",
+        DiagnosticKind::DuplicateClass,
+        (0, 5),
+    );
+    let sources = [
+        (PathBuf::from("src\\A.java"), TextSource::Disk),
+        (PathBuf::from("src/A.java"), TextSource::Overlay),
+        (PathBuf::from("src/B.java"), TextSource::Overlay),
+        (PathBuf::from("src/B.java"), TextSource::Disk),
+    ];
+
+    for fmt in [OutputFormat::Json, OutputFormat::Agent] {
+        let rendered = render_check(fmt, std::slice::from_ref(&d), false, "0.1.0", &[], &sources);
+        let records: Vec<serde_json::Value> = rendered
+            .lines()
+            .map(|line| serde_json::from_str(line).unwrap())
+            .collect();
+        assert_eq!(records.len(), 3, "1 diag + 2 deduplicated sources: {rendered}");
+        assert_eq!(records[0]["text_source"], "overlay");
+        assert_eq!(
+            records[1],
+            serde_json::json!({"file": "src/A.java", "text_source": "overlay"})
+        );
+        assert_eq!(
+            records[2],
+            serde_json::json!({"file": "src/B.java", "text_source": "disk"})
+        );
+    }
+
+    let sarif: serde_json::Value = serde_json::from_str(&render_check(
+        OutputFormat::Sarif,
+        std::slice::from_ref(&d),
+        false,
+        "0.1.0",
+        &[],
+        &sources,
+    ))
+    .unwrap();
+    assert_eq!(
+        sarif["runs"][0]["properties"]["textSources"],
+        serde_json::json!([
+            {"file": "src/A.java", "text_source": "overlay"},
+            {"file": "src/B.java", "text_source": "disk"},
+        ])
+    );
+
+    let gitlab_raw = render_check(
+        OutputFormat::Gitlab,
+        std::slice::from_ref(&d),
+        false,
+        "0.1.0",
+        &[],
+        &sources,
+    );
+    assert!(
+        !gitlab_raw.ends_with('\n'),
+        "pretty-printed GitLab document matches SARIF trailing-newline convention"
+    );
+    let gitlab: Vec<serde_json::Value> = serde_json::from_str(&gitlab_raw).unwrap();
+    assert_eq!(gitlab.len(), 3);
+    assert_eq!(gitlab[0]["text_source"], "overlay");
+    assert_eq!(gitlab[1]["text_source"], "overlay");
+    assert_eq!(gitlab[2]["text_source"], "disk");
+
+    let skipped_json = render_with_skipped_extensions(
+        OutputFormat::Json,
+        &[],
+        false,
+        "0.1.0",
+        &[PathBuf::from("ext\\plugin.star")],
+    );
+    let notice: serde_json::Value = serde_json::from_str(skipped_json.trim()).unwrap();
+    assert_eq!(
+        notice["skipped_extensions"],
+        serde_json::json!(["ext/plugin.star"])
+    );
+}
+
+#[test]
+fn github_escaping_property_eliminates_control_and_delimiter_characters() {
+    let chars = [
+        'a', 'Z', '0', '/', '\\', '%', '\r', '\n', ':', ',', ' ', '\t', ';', '=', 'é',
+    ];
+    let mut state: u64 = 0xCAFE_BABE_DEAD_BEEF;
+    let mut next = || {
+        state ^= state << 13;
+        state ^= state >> 7;
+        state ^= state << 17;
+        state
+    };
+    for _ in 0..400 {
+        let len = (next() % 24) as usize;
+        let mut input = String::new();
+        for _ in 0..len {
+            input.push(chars[(next() as usize) % chars.len()]);
+        }
+        let prop = escape_github_property(&input);
+        assert!(!prop.contains(['\r', '\n', ':', ',']), "prop={prop:?}");
+        let mut rest = prop.as_str();
+        while let Some(idx) = rest.find('%') {
+            let tail = &rest[idx..];
+            assert!(
+                tail.starts_with("%25")
+                    || tail.starts_with("%0D")
+                    || tail.starts_with("%0A")
+                    || tail.starts_with("%3A")
+                    || tail.starts_with("%2C"),
+                "unescaped percent in property: {prop:?}"
+            );
+            rest = &tail[3..];
+        }
+
+        let data = escape_github_data(&input);
+        assert!(!data.contains(['\r', '\n']), "data={data:?}");
+        let mut rest = data.as_str();
+        while let Some(idx) = rest.find('%') {
+            let tail = &rest[idx..];
+            assert!(
+                tail.starts_with("%25") || tail.starts_with("%0D") || tail.starts_with("%0A"),
+                "unescaped percent in data: {data:?}"
+            );
+            rest = &tail[3..];
+        }
+    }
+}
+
+#[test]
+fn diagnostic_fingerprint_property_is_16_hex_and_separator_invariant() {
+    let source = "class A {\n  int a;\n  int b;\n}\n";
+    let mut state: u64 = 0x0BAD_F00D_1357_2468;
+    let mut next = || {
+        state ^= state << 13;
+        state ^= state >> 7;
+        state ^= state << 17;
+        state
+    };
+    let kinds = [
+        DiagnosticKind::UnresolvedName,
+        DiagnosticKind::DuplicateClass,
+        DiagnosticKind::UnreachableStatement,
+        DiagnosticKind::DeprecatedApiUse,
+    ];
+    for _ in 0..100 {
+        let dir = format!("d{}", next() % 10);
+        let file = format!("F{}.java", next() % 10);
+        let start = (next() as u32) % (source.len() as u32 - 1);
+        let end = start + 1;
+        let kind = kinds[(next() as usize) % kinds.len()];
+        let d_unix = diag(&format!("{dir}/{file}"), source, kind, (start, end));
+        let d_win = diag(&format!("{dir}\\{file}"), source, kind, (start, end));
+        let fp_unix = diagnostic_fingerprint(&locate_all(&[d_unix])[0]);
+        let fp_win = diagnostic_fingerprint(&locate_all(&[d_win])[0]);
+        assert_eq!(fp_unix.len(), 16);
+        assert!(
+            fp_unix
+                .bytes()
+                .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)),
+            "not lowercase hex: {fp_unix}"
+        );
+        assert_eq!(fp_unix, fp_win);
+    }
+}

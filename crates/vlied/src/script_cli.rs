@@ -171,14 +171,18 @@ fn check_root(root: &Path) -> Result<(), i32> {
 /// The script file at `path`. One that lies in an untrusted workspace came
 /// with it, so it doesn't run (REQ-0792).
 fn script_file(root: &Path, path: &Path, directory: &Path) -> Result<Script, i32> {
-    let unreadable = |e: std::io::Error| {
+    let file = directory.join(path).canonicalize().map_err(|e| {
         report_failure(format_args!(
             "can't read the script {}: {e}",
             path.display()
         ))
-    };
-    let file = directory.join(path).canonicalize().map_err(unreadable)?;
-    let workspace = root.canonicalize().map_err(unreadable)?;
+    })?;
+    let workspace = root.canonicalize().map_err(|e| {
+        report_failure(format_args!(
+            "cannot resolve workspace directory {}: {e}",
+            root.display()
+        ))
+    })?;
     if file.starts_with(&workspace) && !vlie_project::is_workspace_trusted(root) {
         return Err(report_failure(format_args!(
             "{} is in this workspace, which isn't trusted, so it doesn't run; run 'vlie sync \
@@ -285,10 +289,11 @@ pub(crate) fn evaluate_workspace(
         .is_some_and(|(mode, _)| mode == EvalMode::Commit)
     {
         options.editor.map_or_else(Vec::new, |editor| {
+            let canonical_root = vlie_vfs::Vfs::canonical_path(root);
             editor
                 .unsaved_buffers()
                 .into_iter()
-                .filter(|(path, _)| path.starts_with(vlie_vfs::Vfs::canonical_path(root)))
+                .filter(|(path, _)| path.starts_with(&canonical_root))
                 .collect()
         })
     } else {
@@ -422,10 +427,13 @@ fn writer_error(error: &WriteError) -> ScriptError {
 /// Report the divergent files read from editor buffers.
 fn report_overlay_sources<'a>(root: &Path, paths: impl IntoIterator<Item = &'a Path>) {
     let root = vlie_vfs::Vfs::canonical_path(root);
-    for path in paths {
-        if let Ok(relative) = path.strip_prefix(&root) {
-            report(format_args!("{}: text_source=overlay", relative.display()));
-        }
+    let mut relative: Vec<&Path> = paths
+        .into_iter()
+        .filter_map(|path| path.strip_prefix(&root).ok())
+        .collect();
+    relative.sort_unstable();
+    for path in relative {
+        report(format_args!("{}: text_source=overlay", path.display()));
     }
 }
 
@@ -564,5 +572,153 @@ mod tests {
             message.contains("the daemon did not answer in time"),
             "{message}"
         );
+    }
+
+    fn test_eval_options(mode: TransactionMode, allow_dirty: bool) -> EvaluationOptions {
+        EvaluationOptions {
+            mode,
+            verify: TransactionVerify::ParseOk,
+            allow_dirty,
+            max_output_bytes: 262_144,
+        }
+    }
+
+    #[test]
+    fn configure_refuses_invalid_flag_and_trust_combinations() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let base_target = Target {
+            root: root.to_path_buf(),
+            no_sync: true,
+            base: None,
+        };
+        let apply_transform = TransformOptions {
+            apply: true,
+            diff: None,
+        };
+        let diff_transform = TransformOptions {
+            apply: false,
+            diff: Some(root.join("out.diff")),
+        };
+
+        // 1. --apply / --diff cannot be combined with a staging --mode.
+        for transform in [&apply_transform, &diff_transform] {
+            let options = Options {
+                config: None,
+                quiet: true,
+                format: OutputFormat::Text,
+                stderr_terminal: false,
+                evaluation: test_eval_options(TransactionMode::DryRun, false),
+                transform: Some(transform),
+                editor: None,
+            };
+            assert_eq!(
+                configure(Script::text("t", "1"), root, &base_target, options).unwrap_err(),
+                2
+            );
+        }
+
+        // 2. --allow-dirty requires --apply or --mode commit.
+        let options = Options {
+            config: None,
+            quiet: true,
+            format: OutputFormat::Text,
+            stderr_terminal: false,
+            evaluation: test_eval_options(TransactionMode::ReadOnly, true),
+            transform: None,
+            editor: None,
+        };
+        assert_eq!(
+            configure(Script::text("t", "1"), root, &base_target, options).unwrap_err(),
+            2
+        );
+
+        // 3. --base cannot be combined with a non-read-only --mode.
+        let with_base = Target {
+            root: root.to_path_buf(),
+            no_sync: true,
+            base: Some("HEAD".into()),
+        };
+        let options = Options {
+            config: None,
+            quiet: true,
+            format: OutputFormat::Text,
+            stderr_terminal: false,
+            evaluation: test_eval_options(TransactionMode::DryRun, false),
+            transform: None,
+            editor: None,
+        };
+        assert_eq!(
+            configure(Script::text("t", "1"), root, &with_base, options).unwrap_err(),
+            2
+        );
+
+        // 4. --mode commit refuses an untrusted workspace.
+        let options = Options {
+            config: None,
+            quiet: true,
+            format: OutputFormat::Text,
+            stderr_terminal: false,
+            evaluation: test_eval_options(TransactionMode::Commit, false),
+            transform: None,
+            editor: None,
+        };
+        assert_eq!(
+            configure(Script::text("t", "1"), root, &base_target, options).unwrap_err(),
+            2
+        );
+
+        // Valid read-only configuration succeeds.
+        let options = Options {
+            config: None,
+            quiet: true,
+            format: OutputFormat::Text,
+            stderr_terminal: false,
+            evaluation: test_eval_options(TransactionMode::ReadOnly, false),
+            transform: None,
+            editor: None,
+        };
+        assert!(configure(Script::text("t", "1"), root, &base_target, options).is_ok());
+    }
+
+    #[test]
+    fn report_output_maps_target_miss_to_exit_3_and_enforces_output_cap() {
+        let base_options = Options {
+            config: None,
+            quiet: true,
+            format: OutputFormat::Text,
+            stderr_terminal: false,
+            evaluation: EvaluationOptions {
+                mode: TransactionMode::ReadOnly,
+                verify: TransactionVerify::ParseOk,
+                allow_dirty: false,
+                max_output_bytes: 256,
+            },
+            transform: None,
+            editor: None,
+        };
+
+        let target_miss = || RunOutput {
+            log: String::new(),
+            result: Err(ScriptError::Target {
+                name: "target".into(),
+                reason: "not found".into(),
+            }),
+        };
+        assert_eq!(report_output(target_miss(), None, base_options), TARGET_MISS);
+        let json_options = Options {
+            format: OutputFormat::Json,
+            ..base_options
+        };
+        assert_eq!(report_output(target_miss(), None, json_options), TARGET_MISS);
+
+        let oversized = RunOutput {
+            log: String::new(),
+            result: Ok(vlie_script::RunResult {
+                text: "x".repeat(256),
+                ..vlie_script::RunResult::default()
+            }),
+        };
+        assert_eq!(report_output(oversized, None, base_options), 2);
     }
 }

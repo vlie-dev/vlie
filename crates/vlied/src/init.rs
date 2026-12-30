@@ -46,19 +46,18 @@ pub fn render(options: InitOptions) -> String {
     }
     let select = options.java_version.is_some() || options.kotlin;
     for line in TEMPLATE.lines() {
-        let rewritten = match line {
-            "# [project]" if select => Some("[project]".to_owned()),
-            "# java_version = 27" => options
-                .java_version
-                .map(|version| format!("java_version = {version}")),
-            "# kotlin_version = \"2.5\"" if options.kotlin => {
-                let latest = vlie_common::KotlinVersion::LATEST;
-                Some(format!("kotlin_version = \"{latest}\""))
-            }
-            _ => None,
-        };
-        out.push_str(rewritten.as_deref().unwrap_or(line));
-        out.push('\n');
+        if line == "# [project]" && select {
+            let _ = writeln!(out, "[project]");
+        } else if line.starts_with("# java_version = ")
+            && let Some(version) = options.java_version
+        {
+            let _ = writeln!(out, "java_version = {version}");
+        } else if line.starts_with("# kotlin_version = ") && options.kotlin {
+            let latest = vlie_common::KotlinVersion::LATEST;
+            let _ = writeln!(out, "kotlin_version = \"{latest}\"");
+        } else {
+            let _ = writeln!(out, "{line}");
+        }
     }
     out
 }
@@ -339,5 +338,46 @@ mod tests {
 
         assert_eq!(err.kind(), io::ErrorKind::AlreadyExists);
         assert_eq!(std::fs::read_to_string(path).unwrap(), "# mine\n");
+    }
+
+    #[test]
+    fn java_version_alone_opens_the_project_table() {
+        let config = parse_text(&render(InitOptions {
+            java_version: Some(17),
+            ..InitOptions::default()
+        }));
+        assert_eq!(config.project.java_version, Some(JavaVersion(17)));
+        assert_eq!(config.project.kotlin_version, None);
+    }
+
+    #[test]
+    fn build_system_override_renders_gradle_and_bazel_headers() {
+        let gradle = render(InitOptions {
+            build_system: Some(BuildSystemOverride::Gradle),
+            ..InitOptions::default()
+        });
+        assert!(
+            gradle.starts_with("## Build system: gradle (vlie sync --build-system gradle)."),
+            "{gradle}"
+        );
+        assert_eq!(parse_text(&gradle), Config::default());
+
+        let bazel = render(InitOptions {
+            build_system: Some(BuildSystemOverride::Bazel),
+            ..InitOptions::default()
+        });
+        assert!(
+            bazel.starts_with("## Build system: bazel (vlie sync --build-system bazel)."),
+            "{bazel}"
+        );
+        assert_eq!(parse_text(&bazel), Config::default());
+    }
+
+    #[test]
+    fn write_into_missing_directory_returns_not_found() {
+        let dir = tempfile::tempdir().unwrap();
+        let missing = dir.path().join("does-not-exist");
+        let err = write(&missing, InitOptions::default()).unwrap_err();
+        assert_eq!(err.kind(), io::ErrorKind::NotFound);
     }
 }

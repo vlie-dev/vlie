@@ -36,65 +36,65 @@ const STARTUP_TARGET_FILES: usize = 50_000;
 const COLD_START_TARGET_SECS: u64 = 10;
 const WARM_START_TARGET_SECS: u64 = 2;
 
-/// The four workspace numbers of one timing run.
+/// Startup, memory, edit-reanalysis, and library-symbol measurements of one timing run.
 #[derive(Clone, Debug, Serialize, Deserialize)]
-pub struct WorkspaceRun {
+pub(crate) struct WorkspaceRun {
     /// Physical source files indexed, excluding additional compilation views.
-    pub files: usize,
+    pub(crate) files: usize,
     /// Time from an empty database until the workspace type index is built.
     /// A persisted type entry leaves its file's item tree unloaded.
-    pub fully_parsed: Duration,
+    pub(crate) fully_parsed: Duration,
     /// Peak resident memory once the workspace is indexed, in bytes.
-    pub peak_rss_after_indexing: Option<u64>,
+    pub(crate) peak_rss_after_indexing: Option<u64>,
     /// Resident memory once the workspace is indexed, with every file closed,
     /// in bytes.
-    pub rss_after_indexing: Option<u64>,
+    pub(crate) rss_after_indexing: Option<u64>,
     /// Peak resident memory once the cold run's content indexes are written
     /// to the store too, in bytes: the high-water mark of a first start.
-    pub peak_rss_after_persisting: Option<u64>,
+    pub(crate) peak_rss_after_persisting: Option<u64>,
     /// Resident memory once the content indexes are written, in bytes; it
     /// counts the store's mapped pages the run touched.
-    pub rss_after_persisting: Option<u64>,
+    pub(crate) rss_after_persisting: Option<u64>,
     /// Private memory after persistence, excluding reclaimable mapped pages.
-    pub private_after_persisting: Option<u64>,
+    pub(crate) private_after_persisting: Option<u64>,
     /// Time to re-analyze one file after an edit inside one method body, or
     /// `None` when no file has a method body to edit.
-    pub edit_reanalysis: Option<Duration>,
+    pub(crate) edit_reanalysis: Option<Duration>,
     /// What searching the classpath's types and members cost, or `None` when
     /// the workspace has no classpath archive.
     #[serde(default)]
-    pub library_symbols: Option<LibrarySymbolRun>,
+    pub(crate) library_symbols: Option<LibrarySymbolRun>,
 }
 
 /// The `workspace/symbol` search of the classpath's archives in one timing
 /// run: the cold run builds each archive's symbol index and stores it, and
 /// every later run reads them from the library cache (SPC-0270).
 #[derive(Clone, Debug, Serialize, Deserialize)]
-pub struct LibrarySymbolRun {
+pub(crate) struct LibrarySymbolRun {
     /// Archives on the classpath.
-    pub archives: usize,
+    pub(crate) archives: usize,
     /// Time of the first search with dependencies, which brings every
     /// archive's symbol index in.
-    pub first_search: Duration,
+    pub(crate) first_search: Duration,
     /// The fastest of the following searches, each for a new query.
-    pub repeat_search: Duration,
+    pub(crate) repeat_search: Duration,
     /// Class indexes this run built from archives rather than the cache.
-    pub class_indexes_built: usize,
+    pub(crate) class_indexes_built: usize,
     /// Symbol indexes this run built from archives rather than the cache.
-    pub symbol_indexes_built: usize,
+    pub(crate) symbol_indexes_built: usize,
 }
 
 /// Bytes one never-evicted query retains per file, over a sample.
 #[derive(Clone, Debug, Serialize, Deserialize)]
-pub struct QueryRetained {
+pub(crate) struct QueryRetained {
     /// The query's name.
-    pub query: String,
+    pub(crate) query: String,
     /// Files sampled.
-    pub files: usize,
+    pub(crate) files: usize,
     /// Mean bytes retained per file.
-    pub mean_bytes: f64,
+    pub(crate) mean_bytes: f64,
     /// Bytes retained per KiB of source text.
-    pub bytes_per_source_kib: f64,
+    pub(crate) bytes_per_source_kib: f64,
 }
 
 /// What a child reports on its one line of output.
@@ -111,7 +111,7 @@ enum ChildReport {
 /// # Errors
 ///
 /// Returns `Err` when cache setup, re-execution, or a child fails.
-pub fn run_workspace(
+pub(crate) fn run_workspace(
     project_dir: &Path,
     runs: usize,
     sample: usize,
@@ -125,6 +125,15 @@ pub fn run_workspace(
     }
     let exe = std::env::current_exe()?;
     let project_dir = std::path::absolute(project_dir)?;
+    if !project_dir.is_dir() {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::NotFound,
+            format!(
+                "project directory {} is not a directory",
+                project_dir.display()
+            ),
+        ));
+    }
     let cache_dir = project_dir.join(".vlie/cache");
     std::fs::create_dir_all(&cache_dir)?;
     // Hold the lock through all children so overlapping benchmarks on the same
@@ -194,7 +203,7 @@ fn reset_caches(cache: &Path) -> std::io::Result<()> {
 /// # Errors
 ///
 /// Returns `Err` for an unknown mode or a failed measurement or report.
-pub fn run_child(project_dir: &Path, mode: &str, sample: usize) -> std::io::Result<()> {
+pub(crate) fn run_child(project_dir: &Path, mode: &str, sample: usize) -> std::io::Result<()> {
     let report = match mode {
         "timings" => ChildReport::Timings(Box::new(measure_timings(project_dir)?)),
         "retained" => ChildReport::Retained {
@@ -255,7 +264,9 @@ fn spawn_child(
     }
     let stdout = String::from_utf8_lossy(&output.stdout);
     let line = stdout.lines().last().unwrap_or_default();
-    serde_json::from_str(line).map_err(std::io::Error::other)
+    serde_json::from_str(line).map_err(|error| {
+        std::io::Error::other(format!("parsing bench child '{mode}' output: {error}"))
+    })
 }
 
 fn unexpected_child() -> std::io::Error {
@@ -329,6 +340,9 @@ fn measure_timings(project_dir: &Path) -> std::io::Result<WorkspaceRun> {
 fn measure_library_symbols(db: &VlieDatabase) -> Option<LibrarySymbolRun> {
     use vlie_service::{SearchScope, workspace_symbols};
     let archives = db.classpath()?.jars(db).len();
+    if archives == 0 {
+        return None;
+    }
     let search = |query: &str| {
         let started = Instant::now();
         std::hint::black_box(workspace_symbols(db, query, &SearchScope::WorkspaceAndDeps));
@@ -747,5 +761,44 @@ mod tests {
         assert!(report.contains("RSS, every file closed     n/a"));
         assert!(report.contains("peak RSS after persisting  2.0 MiB"));
         assert!(report.contains("--features alloc-stats"));
+    }
+
+    #[test]
+    fn run_workspace_rejects_missing_project_dir_without_creating_cache() {
+        let dir = tempfile::tempdir().unwrap();
+        let missing = dir.path().join("missing-project");
+        let err = run_workspace(&missing, 1, 10, false, vlie::cli::LogFormat::Human).unwrap_err();
+        assert_eq!(err.kind(), std::io::ErrorKind::NotFound);
+        assert!(!missing.exists());
+        assert!(!missing.join(".vlie/cache").exists());
+    }
+
+    #[test]
+    fn run_child_rejects_unknown_mode() {
+        let dir = tempfile::tempdir().unwrap();
+        let err = run_child(dir.path(), "bogus", 10).unwrap_err();
+        assert!(err.to_string().contains("unknown bench mode 'bogus'"), "{err}");
+    }
+
+    #[test]
+    fn render_report_handles_empty_runs_and_retained_queries() {
+        let retained = [QueryRetained {
+            query: "item_tree".into(),
+            files: 4,
+            mean_bytes: 128.0,
+            bytes_per_source_kib: 64.0,
+        }];
+        let report = render_report(&[], Some(&retained));
+        assert!(report.contains("Workspace of 0 file(s), 0 run(s)"), "{report}");
+        assert!(
+            report.contains("time to FullyParsed, cold  n/a"),
+            "{report}"
+        );
+        assert!(
+            report.contains("Retained per file by never-evicted queries:"),
+            "{report}"
+        );
+        assert!(report.contains("item_tree"), "{report}");
+        assert!(report.contains("over 4 file(s)"), "{report}");
     }
 }

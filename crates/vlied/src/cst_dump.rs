@@ -49,6 +49,13 @@ pub enum DumpCstError {
 /// nor Kotlin, and [`DumpCstError::Write`] when `out` fails.
 pub fn dump_cst(path: &Path, out: &mut impl Write) -> Result<(), DumpCstError> {
     let shown = path.display().to_string();
+    let language = path
+        .extension()
+        .and_then(|ext| ext.to_str())
+        .map_or(Language::Unknown, Language::from_extension);
+    if language != Language::Java && !language.is_kotlin() {
+        return Err(DumpCstError::UnsupportedLanguage(shown));
+    }
     let bytes = std::fs::read(path).map_err(|source| DumpCstError::Read {
         path: shown.clone(),
         source,
@@ -59,17 +66,10 @@ pub fn dump_cst(path: &Path, out: &mut impl Write) -> Result<(), DumpCstError> {
     if decoded.undecodable.is_some() || (decoded.text.is_empty() && has_content) {
         return Err(DumpCstError::Undecodable(shown));
     }
-    let language = path
-        .extension()
-        .and_then(|ext| ext.to_str())
-        .map_or(Language::Unknown, Language::from_extension);
     let file_name = path
         .file_name()
         .and_then(|name| name.to_str())
         .unwrap_or_default();
-    if language != Language::Java && !language.is_kotlin() {
-        return Err(DumpCstError::UnsupportedLanguage(shown));
-    }
     let root = parse_text(file_name, &decoded.text, language, ParseMode::Full).cst();
     write_json(&root, out).map_err(DumpCstError::Write)
 }
@@ -178,5 +178,78 @@ mod tests {
     fn an_empty_file_dumps_an_empty_tree() {
         let tree = dump("A.java", b"").expect("dump");
         assert_eq!(tree["end"], 0);
+    }
+
+    #[test]
+    fn missing_file_returns_read_error() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let missing = dir.path().join("Missing.java");
+        let mut out = Vec::new();
+        let err = dump_cst(&missing, &mut out).expect_err("missing");
+        assert!(matches!(err, DumpCstError::Read { .. }), "{err}");
+        assert!(out.is_empty());
+    }
+
+    #[test]
+    fn unsupported_extension_returns_unsupported_language_without_reading() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let missing_txt = dir.path().join("notes.txt");
+        let mut out = Vec::new();
+        let err = dump_cst(&missing_txt, &mut out).expect_err("unsupported");
+        assert!(matches!(err, DumpCstError::UnsupportedLanguage(_)), "{err}");
+        assert!(out.is_empty());
+    }
+
+    #[test]
+    fn failing_writer_returns_write_error() {
+        struct FailingWriter;
+        impl Write for FailingWriter {
+            fn write(&mut self, _: &[u8]) -> std::io::Result<usize> {
+                Err(std::io::Error::from(std::io::ErrorKind::BrokenPipe))
+            }
+            fn flush(&mut self) -> std::io::Result<()> {
+                Ok(())
+            }
+        }
+
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("A.java");
+        std::fs::write(&path, "class A {}\n").expect("write");
+        let err = dump_cst(&path, &mut FailingWriter).expect_err("write error");
+        assert!(matches!(err, DumpCstError::Write(_)), "{err}");
+    }
+
+    #[test]
+    fn invalid_utf8_is_undecodable() {
+        let err = dump("A.java", b"class A { \xff }").expect_err("invalid utf-8");
+        assert!(matches!(err, DumpCstError::Undecodable(_)), "{err}");
+    }
+
+    #[test]
+    fn varied_java_and_kotlin_inputs_produce_valid_lossless_json_trees() {
+        let cases = [
+            ("Empty.java", ""),
+            ("Simple.java", "package p;\nclass A { int x = 1 + 2; }\n"),
+            ("Broken.java", "class Broken { void f( { }\n"),
+            ("Unicode.java", "class U { String s = \"héllo 🚀\"; }\n"),
+            ("Simple.kt", "package p\nfun f(x: Int) = x + 1\n"),
+            ("Broken.kt", "fun broken( = )\n"),
+            ("build.gradle.kts", "plugins { id(\"java\") }\n"),
+        ];
+        for (name, text) in cases {
+            let tree = dump(name, text.as_bytes()).expect(name);
+            let len = text.len() as u64;
+            assert_eq!(tree["start"].as_u64(), Some(0), "{name}");
+            assert_eq!(tree["end"].as_u64(), Some(len), "{name}");
+            if len > 0 {
+                let leaves = leaf_ranges(&tree);
+                assert_eq!(leaves.first().map(|l| l.0), Some(0), "{name}: {leaves:?}");
+                assert!(
+                    leaves.windows(2).all(|w| w[0].1 == w[1].0),
+                    "{name}: {leaves:?}"
+                );
+                assert_eq!(leaves.last().map(|l| l.1), Some(len), "{name}: {leaves:?}");
+            }
+        }
     }
 }
