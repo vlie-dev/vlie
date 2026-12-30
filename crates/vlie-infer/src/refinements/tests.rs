@@ -985,6 +985,28 @@ fn receiver_copy_preserves_its_property_value_after_source_write() {
         NarrowTarget::qualified(receiver.clone(), [smol_str::SmolStr::new("value")]);
     map.alias(&receiver, &source);
     map.alias(&copied_property, &receiver_property);
+    let unrelated = NarrowTarget::qualified(
+        NarrowTarget::Local(binding_id(3)),
+        [
+            smol_str::SmolStr::new("other"),
+            smol_str::SmolStr::new("deep"),
+        ],
+    );
+    map.alias(&NarrowTarget::Local(binding_id(4)), &unrelated);
+    let places: FxHashSet<_> = map
+        .graph
+        .current()
+        .aliases
+        .places_for(&source_property)
+        .collect();
+    let expected: FxHashSet<_> = [
+        source_property.clone(),
+        receiver_property.clone(),
+        copied_property.clone(),
+    ]
+    .into_iter()
+    .collect();
+    assert_eq!(places, expected);
     map.narrow_target(copied_property.clone(), Narrowing::NotNull);
     assert_eq!(map.representative(&copied_property), source_property);
     map.clear_target(&source);

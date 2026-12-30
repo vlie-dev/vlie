@@ -23,8 +23,18 @@ pub(super) struct Aliases<'db> {
 
 impl<'db> Aliases<'db> {
     pub(super) fn representative(&self, place: &NarrowTarget<'db>) -> NarrowTarget<'db> {
+        self.aliased_representative(place)
+            .unwrap_or_else(|| place.clone())
+    }
+
+    /// The representative of a copy, including a qualified read of a copy.
+    /// A place already representing its value can be used as it stands.
+    pub(super) fn aliased_representative(
+        &self,
+        place: &NarrowTarget<'db>,
+    ) -> Option<NarrowTarget<'db>> {
         if let Some(alias) = self.links.get(place) {
-            return alias.representative.clone();
+            return Some(alias.representative.clone());
         }
         if let NarrowTarget::Qualified { root, segments } = place {
             let root = NarrowTarget::from_root((**root).clone());
@@ -33,14 +43,14 @@ impl<'db> Aliases<'db> {
             for len in (0..segments.len()).rev() {
                 let prefix = NarrowTarget::qualified(root.clone(), segments[..len].iter().cloned());
                 if let Some(alias) = self.links.get(&prefix) {
-                    return NarrowTarget::qualified(
+                    return Some(NarrowTarget::qualified(
                         alias.representative.clone(),
                         segments[len..].iter().cloned(),
-                    );
+                    ));
                 }
             }
         }
-        place.clone()
+        None
     }
 
     pub(super) fn is_alias(&self, place: &NarrowTarget<'db>) -> bool {
@@ -98,14 +108,15 @@ impl<'db> Aliases<'db> {
     ) -> impl Iterator<Item = NarrowTarget<'db>> + '_ {
         let value = self.representative(value);
         std::iter::once(value.clone()).chain(self.links.iter().filter_map(move |(place, alias)| {
-            value.is_within(&alias.representative).then(|| {
-                NarrowTarget::qualified(
-                    place.clone(),
-                    value.segments()[alias.representative.segments().len()..]
-                        .iter()
-                        .cloned(),
-                )
-            })
+            if !value.is_within(&alias.representative) {
+                return None;
+            }
+            Some(NarrowTarget::qualified(
+                place.clone(),
+                value.segments()[alias.representative.segments().len()..]
+                    .iter()
+                    .cloned(),
+            ))
         }))
     }
 

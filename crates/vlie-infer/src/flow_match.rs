@@ -30,7 +30,7 @@ pub(crate) fn kotlin_when_coverage<'db>(
                 value_case: &|expr| when_literal_case(db, from, &bwsm.body, infer, expr),
                 ruled_out: infer.ruled_out(id),
             };
-            coverage_at(db, from, bwsm, id, inputs).map(|coverage| (id, coverage))
+            coverage_at(db, from, bwsm, id, &inputs).map(|coverage| (id, coverage))
         })
         .collect()
 }
@@ -59,7 +59,7 @@ pub(crate) fn in_progress_when_coverage<'db>(
             ctx.ruled_out.get(&id).map_or(&[], Box::as_ref)
         },
     };
-    coverage_at(ctx.db, ctx.file, &ctx.bwsm, id, inputs)
+    coverage_at(ctx.db, ctx.file, &ctx.bwsm, id, &inputs)
 }
 
 struct WhenInputs<'a, 'db> {
@@ -74,7 +74,7 @@ fn coverage_at<'db>(
     from: vlie_salsa::FileId,
     bwsm: &BodyWithSourceMap<'db>,
     id: ExprId<'db>,
-    inputs: WhenInputs<'_, 'db>,
+    inputs: &WhenInputs<'_, 'db>,
 ) -> Option<WhenCoverage> {
     let Expr::Match {
         scrutinee, arms, ..
@@ -104,7 +104,7 @@ fn coverage_at<'db>(
             Pat::Literal(expr) => match (inputs.value_case)(*expr) {
                 Some(case) => conditions.push(WhenCondition::Value(case)),
                 None => {
-                    unresolved |= (inputs.expression_type)(*expr).is_none_or(|ty| ty.has_error(db))
+                    unresolved |= (inputs.expression_type)(*expr).is_none_or(|ty| ty.has_error(db));
                 }
             },
             Pat::TypeTest { negated, .. } => match (inputs.pattern_type)(pat) {

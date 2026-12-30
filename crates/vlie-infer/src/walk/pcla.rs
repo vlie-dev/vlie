@@ -325,9 +325,7 @@ impl<'db> Pcla<'db> {
     /// site. K2 semi-fixes only a variable with a proper constraint, not the
     /// type arguments of an already nominal receiver.
     fn receiver_type(&self, db: &'db dyn vlie_salsa::Db, id: InferVarId) -> Option<Type<'db>> {
-        if self.session.var(id).is_none() {
-            return None;
-        }
+        self.session.var(id)?;
         let mut candidate = self.component(db, id);
         candidate.solve(
             db,

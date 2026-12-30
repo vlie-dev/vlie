@@ -213,7 +213,10 @@ impl<'db> RefinementLayer<'db> {
     }
 
     fn push_fact(&mut self, target: NarrowTarget<'db>, fact: Narrowing<'db>) {
-        let target = self.aliases.representative(&target);
+        let target = self
+            .aliases
+            .aliased_representative(&target)
+            .unwrap_or(target);
         let facts = Arc::make_mut(&mut self.narrowings)
             .entry(target)
             .or_default();
