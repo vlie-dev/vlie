@@ -651,3 +651,108 @@ fn android_library_view_preserves_partial_and_empty_classpaths() {
     }
     assert!(format!("{:?}", model.failed_builds).contains("org.fixture:missing:1"));
 }
+
+/// REQ-9995: `vliePrepareClasspath` must still schedule direct non-compile
+/// KMP library producers (such as metadata archives and transformations) even
+/// when they transitively depend on a metadata compile task.
+#[test]
+fn kmp_metadata_transformation_depending_on_compile_still_runs() {
+    if lacks("gradle on PATH", which::which("gradle").is_ok()) {
+        return;
+    }
+    let tmp = tempfile::TempDir::new().unwrap();
+    let root = tmp.path().canonicalize().unwrap();
+    std::fs::create_dir_all(root.join("src/nativeMain/kotlin")).unwrap();
+    std::fs::write(root.join("src/nativeMain/kotlin/A.kt"), "class A").unwrap();
+    std::fs::create_dir_all(root.join("producer/src/commonMain/kotlin")).unwrap();
+    std::fs::write(root.join("producer/src/commonMain/kotlin/B.kt"), "class B").unwrap();
+    std::fs::write(
+        root.join("settings.gradle"),
+        "rootProject.name = 'kmp-meta'\ninclude 'producer'\n",
+    )
+    .unwrap();
+    std::fs::write(
+        root.join("producer/build.gradle"),
+        r#"
+        def compileMeta = tasks.register('compileCommonMainKotlinMetadata') {
+            def out = layout.buildDirectory.file('classes/kotlin/metadata/commonMain/meta.klib')
+            outputs.file(out)
+            doLast {
+                out.get().asFile.parentFile.mkdirs()
+                out.get().asFile.text = 'meta'
+            }
+        }
+        def metadata = tasks.register('allMetadataJar', Jar) {
+            dependsOn compileMeta
+            archiveFileName = 'metadata.jar'
+            destinationDirectory = layout.buildDirectory.dir('libs')
+            from compileMeta.map { it.outputs.files.singleFile }
+        }
+        configurations.create('commonMainResolvableDependenciesMetadata')
+        def main = new Expando(name:'commonMain', dependsOn:[],
+            kotlin:new Expando(srcDirs:[file('src/commonMain/kotlin')]))
+        def comp = new Expando(name:'main', defaultSourceSet:main,
+            compileDependencyConfigurationName:'commonMainResolvableDependenciesMetadata',
+            output:new Expando(classesDirs:files()))
+        extensions.add('kotlin', new Expando(kotlinPluginVersion:'2.4.20',
+            targets:[new Expando(platformType:'common', compilations:[comp],
+                artifactsTaskName:'allMetadataJar')],
+            sourceSets:[main]))
+    "#,
+    )
+    .unwrap();
+    std::fs::write(
+        root.join("build.gradle"),
+        r#"
+        evaluationDependsOn(':producer')
+        def metadata = project(':producer').tasks.named('allMetadataJar')
+        def transformed = tasks.register('transformMetadata') {
+            def output = layout.buildDirectory.file('transformed.klib')
+            inputs.file(metadata.flatMap { it.archiveFile })
+            outputs.file(output)
+            doLast {
+                output.get().asFile.parentFile.mkdirs()
+                output.get().asFile.text = 'transformed'
+            }
+        }
+        configurations.create('nativeCompileClasspath')
+        def compile = tasks.register('compileKotlinNative') {
+            ext.libraries = files(transformed.map { it.outputs.files.singleFile })
+        }
+        def nativeMain = new Expando(name:'nativeMain', dependsOn:[],
+            kotlin:new Expando(srcDirs:[file('src/nativeMain/kotlin')]))
+        def comp = new Expando(name:'main', defaultSourceSet:nativeMain,
+            compileDependencyConfigurationName:'nativeCompileClasspath',
+            compileTaskProvider:compile, output:new Expando(classesDirs:files()))
+        extensions.add('kotlin', new Expando(kotlinPluginVersion:'2.4.20',
+            targets:[new Expando(platformType:'native', compilations:[comp])],
+            sourceSets:[nativeMain]))
+    "#,
+    )
+    .unwrap();
+    let mut options = SyncOptions::new(root.clone());
+    options.offline = true;
+    let model = sync_gradle(&root, &options).unwrap();
+    assert!(
+        model.is_complete(),
+        "sync must be complete: {:?}",
+        model.failed_builds
+    );
+    let transformed = root.join("build/transformed.klib");
+    assert!(
+        transformed.is_file(),
+        "KMP metadata transformation depending on compileCommonMainKotlinMetadata must run"
+    );
+    let root_module = model.modules.iter().find(|m| m.id == ":").unwrap();
+    let native = root_module
+        .compilations
+        .iter()
+        .find(|c| c.name == "nativeMain")
+        .unwrap();
+    assert!(
+        root_module
+            .compilation_archives(&model, native)
+            .contains(&transformed),
+        "transformed metadata klib must be on nativeMain classpath"
+    );
+}

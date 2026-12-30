@@ -195,6 +195,19 @@ fn remove_if_present(path: &Path) -> Result<(), SyncError> {
     }
 }
 
+/// Returns `true` when every failed task in `output` was a user-source Java or
+/// Kotlin compilation error (with no non-compile producer or generator failures).
+pub(super) fn is_only_user_compile_failure(output: &std::process::Output) -> bool {
+    let mut outcome = GenerationOutcome::default();
+    let summary = collect_failed_generator_tasks(
+        output,
+        &FxHashMap::default(),
+        &FxHashMap::default(),
+        &mut outcome,
+    );
+    summary.generator_failures == 0 && summary.ignored_compile_failures > 0
+}
+
 /// Remove `output_path` and its companion generation-state sidecar.
 pub(crate) fn remove_raw_files(output_path: &Path) {
     let _ = std::fs::remove_file(output_path);
