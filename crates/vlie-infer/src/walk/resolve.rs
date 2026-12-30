@@ -5874,7 +5874,8 @@ pub(super) fn infer_field_access<'db>(
         ctx.fim().language,
         vlie_common::Language::Kotlin | vlie_common::Language::KotlinScript
     ) && (known_top
-        || ((flow_refuses_member || (!receiver_is_any && every_class_is_declared(ctx, receiver_t)))
+        || ((flow_refuses_member
+            || (!receiver_is_any && every_class_is_declared(ctx, receiver_t)))
             && supertypes_fully_resolved(ctx, receiver_t)))
         && report_missing_kotlin_field(ctx, expr_id, field_name, receiver_t, use_site)
     {

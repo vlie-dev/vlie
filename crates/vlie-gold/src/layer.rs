@@ -490,7 +490,7 @@ fn run_one(fixture: &Path, suffix: &str, render: fn(&GoldWriter) -> String) -> R
         Vec::new()
     };
     finish_gold_check(problems, || {
-        assert_sidecar(&sidecar(fixture, suffix), &output)
+        assert_sidecar(&sidecar(fixture, suffix), &output);
     })
 }
 
