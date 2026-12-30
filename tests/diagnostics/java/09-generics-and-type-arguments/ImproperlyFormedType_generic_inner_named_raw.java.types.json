@@ -1,0 +1,14 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"bd8d58c6a7ac191c",
+"files":["ImproperlyFormedType_generic_inner_named_raw.java"],
+"records":[
+["9:16-37","e","Shapes.Outer.Inner{Shapes.Outer{Shapes}}"],
+["9:16-37","x","java.lang.Object"],
+["9:33-37","e",":bottom?"]
+],
+"known_differences":[
+["9:16-37","e",["Shapes.Outer.Inner{Shapes.Outer{Shapes}}"],["Shapes.Outer.Inner{Shapes.Outer<*>}"],3799,"Both structural type sets agree after excluding the differing lexical enclosing-instance type; preserve the attributed outer type and local declaration identity."]
+]
+}

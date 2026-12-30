@@ -1,0 +1,10 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"d0e18dae8d144c22",
+"files":["PatternDominated.java"],
+"records":[
+["4:37-40","e","Animal"],
+["4:38-39","e","Animal"]
+]
+}

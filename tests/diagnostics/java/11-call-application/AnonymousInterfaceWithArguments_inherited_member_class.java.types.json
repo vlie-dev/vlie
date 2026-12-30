@@ -1,0 +1,28 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"476886e77f89b1ca",
+"files":["rules/Rule.java","rules/Use.java"],
+"records":[
+[0,"10:20-22","e","java.lang.String"],
+[0,"10:20-22","x","java.lang.String"],
+[1,"7:26-22:10","e","a(rules.Rule)"],
+[1,"7:26-22:10","s","f(;;:void)"],
+[1,"7:26-22:10","x","rules.Rule"],
+[1,"10:40-14:18","e","a(java.lang.Object,server.Handler)"],
+[1,"10:40-14:18","s","f(;;:void)"],
+[1,"10:40-14:18","x","server.Handler"],
+[1,"10:59-64","e","rules.Rule.Handler"],
+[1,"15:24-20:18","e","a(rules.Rule.Handler)"],
+[1,"15:24-20:18","s","f(;rules.Rule.Handler;:void)"],
+[1,"15:24-20:18","x","rules.Rule.Handler"],
+[1,"15:36-41","e","rules.Rule.Handler"],
+[1,"15:36-41","x","rules.Rule.Handler"],
+[1,"18:32-41","e","java.lang.String"],
+[1,"18:32-41","x","java.lang.String"]
+],
+"known_differences":[
+[1,"7:26-22:10","s",["f(;;:void)"],[],3773,"The selected constructor signature is not published at the same written invocation site; default, delegated, qualified and anonymous constructors use special selection paths."],
+[1,"10:40-14:18","s",["f(;;:void)"],[],3773,"The selected constructor signature is not published at the same written invocation site; default, delegated, qualified and anonymous constructors use special selection paths."]
+]
+}

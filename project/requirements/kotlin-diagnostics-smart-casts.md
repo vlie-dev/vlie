@@ -168,6 +168,7 @@ interface is open, and an `override` property is open unless it is
   tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_alias_of_alias.kt,
   tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_alias_of_mutable_source.kt,
   tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_alias_written_by_closure.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_alias_written_by_closure_nullable_property.kt,
   tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_captured_inferred_alias.kt,
   tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_safe_read_alias.kt,
   tests/diagnostics/kotlin/17-smart-casts/WriteOffTheClosurePathIsClean.kt,

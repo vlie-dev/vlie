@@ -1,0 +1,19 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"2ecde051307d1d6d",
+"files":["ArrayCreationDimensionAndInitializer_syntax_error_in_initializer.java"],
+"records":[
+["7:19-39","e",":error"],
+["7:19-39","x",":int[]"]
+],
+"known_differences":[
+["7:19-39","e",[":error"],[":int[]"],3778,"The pinned javac lexical/syntax recovery attributes a different recovered subtree or error type; Vlie retains its recovered HIR and associated best-effort value type."],
+["7:27-28","e",[],[":int"],3778,"The pinned javac lexical/syntax recovery attributes a different recovered subtree or error type; Vlie retains its recovered HIR and associated best-effort value type."],
+["7:31-32","e",[],[":int"],3778,"The pinned javac lexical/syntax recovery attributes a different recovered subtree or error type; Vlie retains its recovered HIR and associated best-effort value type."],
+["7:31-34","e",[],[":error"],3778,"The pinned javac lexical/syntax recovery attributes a different recovered subtree or error type; Vlie retains its recovered HIR and associated best-effort value type."],
+["7:31-34","x",[],[":int"],3778,"The pinned javac lexical/syntax recovery attributes a different recovered subtree or error type; Vlie retains its recovered HIR and associated best-effort value type."],
+["7:37-38","e",[],[":int"],3778,"The pinned javac lexical/syntax recovery attributes a different recovered subtree or error type; Vlie retains its recovered HIR and associated best-effort value type."],
+["7:37-38","x",[],[":int"],3778,"The pinned javac lexical/syntax recovery attributes a different recovered subtree or error type; Vlie retains its recovered HIR and associated best-effort value type."]
+]
+}

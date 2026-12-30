@@ -1,0 +1,20 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"b2ac8aa1b524beee",
+"files":["LocalTypeAlias.kt"],
+"records":[
+["1:5-9","d","kotlin.Unit!"],
+["1:12-5:2","e","kotlin.Unit!"],
+["3:22-30","e","kotlin.String!"],
+["3:22-30","x","kotlin.String!"],
+["4:5-18","e","kotlin.Unit!"],
+["4:5-18","s","f(;kotlin.Any?;kotlin.Unit!)"],
+["4:13-17","e","kotlin.String!"],
+["4:13-17","x","kotlin.Any?"]
+],
+"known_differences":[
+["3:22-30","x",["kotlin.String!"],[":error"],3790,"Resolution exposes a different attributed value or an extra erroneous qualifier observation; use resolved real value/qualifier classification and selected member types."],
+["4:13-17","e",["kotlin.String!"],[":error"],3790,"Resolution exposes a different attributed value or an extra erroneous qualifier observation; use resolved real value/qualifier classification and selected member types."]
+]
+}

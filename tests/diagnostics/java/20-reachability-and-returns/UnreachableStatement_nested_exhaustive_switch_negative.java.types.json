@@ -1,0 +1,37 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"4b85a97a8258423c",
+"files":["UnreachableStatement_nested_exhaustive_switch_negative.java"],
+"records":[
+["13:16-22","e","StackSize"],
+["13:17-21","e","StackSize"],
+["14:18-22","e","StackSize"],
+["15:24-33","e","StackSize"],
+["15:24-33","x","StackSize"],
+["16:18-24","e","StackSize"],
+["17:24-35","e","StackSize"],
+["17:25-34","e","StackSize"],
+["18:26-32","e","StackSize"],
+["19:32-41","e","StackSize"],
+["19:32-41","x","StackSize"],
+["20:26-32","e","StackSize"],
+["21:26-30","e","StackSize"],
+["22:32-36","e","StackSize"],
+["22:32-36","x","StackSize"],
+["24:31-51","e","java.lang.AssertionError"],
+["24:31-51","s","f(;;:void)"],
+["24:31-51","x","java.lang.Throwable"],
+["26:18-24","e","StackSize"],
+["27:24-28","e","StackSize"],
+["27:24-28","x","StackSize"],
+["29:23-43","e","java.lang.AssertionError"],
+["29:23-43","s","f(;;:void)"],
+["29:23-43","x","java.lang.Throwable"]
+],
+"known_differences":[
+["10:5-9","e",[],["StackSize"],3801,"Vlie’s enum initializer lowers an implicit synthetic creation at the constant name; javac has no written expression there or associates the actual creation elsewhere."],
+["10:11-17","e",[],["StackSize"],3801,"Vlie’s enum initializer lowers an implicit synthetic creation at the constant name; javac has no written expression there or associates the actual creation elsewhere."],
+["10:19-25","e",[],["StackSize"],3801,"Vlie’s enum initializer lowers an implicit synthetic creation at the constant name; javac has no written expression there or associates the actual creation elsewhere."]
+]
+}

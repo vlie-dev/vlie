@@ -1,0 +1,12 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"4a2dca2c08912b81",
+"files":["InaccessibleOuterClassReceiver_local-shadow.kt"],
+"records":[
+["5:18-19","e","kotlin.Int!"],
+["5:18-19","x","kotlin.Int!"],
+["7:30-31","e","kotlin.Int!"],
+["7:30-31","x","kotlin.Int!"]
+]
+}

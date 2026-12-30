@@ -1,0 +1,16 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"c8d5cb2c40be87db",
+"files":["AmbiguousSuper_class-and-interface.kt"],
+"records":[
+["11:36-42","e","kotlin.String!"],
+["11:36-42","x","kotlin.String!"],
+["15:36-43","e","kotlin.String!"],
+["15:36-43","x","kotlin.String!"],
+["18:17-23","e","kotlin.Unit!"],
+["19:36-41","e",":error"],
+["19:36-49","e",":error"],
+["19:36-49","x","kotlin.String!"]
+]
+}

@@ -1,0 +1,15 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"0931c26b8405ac59",
+"files":["ValWithSetter_val_property_with_setter.kt"],
+"records":[
+["4:17-18","e","kotlin.Int!"],
+["4:17-18","x","kotlin.Int!"],
+["5:13-14","d","kotlin.Int!"],
+["5:16-18","e","kotlin.Unit!"]
+],
+"known_differences":[
+["5:13-14","d",["kotlin.Int!"],[],3791,"The inferred binding or declaration type is present on only one side; retain its actual declaration source mapping and final inference result."]
+]
+}

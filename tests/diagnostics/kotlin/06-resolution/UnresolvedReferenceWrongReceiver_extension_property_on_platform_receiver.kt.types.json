@@ -1,0 +1,18 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"f727b5085520ba48",
+"files":["UnresolvedReferenceWrongReceiver_extension_property_on_platform_receiver.kt"],
+"records":[
+["7:64-68","e",":bottom?"],
+["7:64-68","x","kotlin.Float?"],
+["9:17-22","e","x(javax.swing.BoundedRangeModel!,javax.swing.BoundedRangeModel?)"],
+["9:17-35","e","kotlin.Float?"],
+["9:17-35","x","kotlin.Float?"],
+["10:13-18","d","kotlin.Float?"],
+["10:20-22","e","kotlin.Unit!"]
+],
+"known_differences":[
+["10:13-18","d",["kotlin.Float?"],[],3791,"The inferred binding or declaration type is present on only one side; retain its actual declaration source mapping and final inference result."]
+]
+}

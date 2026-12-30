@@ -1,0 +1,16 @@
+{
+"schema":2,
+"compilers":{"javac":"25.0.5"},
+"source_hash":"b71db352883e0ea8",
+"files":["TrailingWhitespaceInTextBlock_vertical_tab_or_form_feed_ends_line.java"],
+"records":[
+["7:16-9:16","e","java.lang.String"],
+["7:16-9:16","x","java.lang.String"],
+["10:16-12:16","e","java.lang.String"],
+["10:16-12:16","x","java.lang.String"],
+["13:16-15:16","e","java.lang.String"],
+["13:16-15:16","x","java.lang.String"],
+["16:16-18:16","e","java.lang.String"],
+["16:16-18:16","x","java.lang.String"]
+]
+}

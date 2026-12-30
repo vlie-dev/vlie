@@ -1,0 +1,10 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"ff4d6518c6c101e2",
+"files":["ImplicitNothingType_normal-expression-body.kt"],
+"records":[
+["4:5-11","d","kotlin.Int!"],
+["4:16-18","e","kotlin.Int!"]
+]
+}

@@ -1,0 +1,19 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"17b6a966b9fa7b25",
+"files":["PatternDominated_negative.java"],
+"records":[
+["4:37-40","e","java.lang.Object"],
+["4:38-39","e","java.lang.Object"],
+["4:68-69","e","java.lang.CharSequence"],
+["4:68-78","e",":int"],
+["4:68-78","s","f(;;:int)"],
+["4:68-82","e",":boolean"],
+["4:68-82","x",":boolean"],
+["4:81-82","e",":int"]
+],
+"known_differences":[
+["4:68-82","x",[":boolean"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."]
+]
+}

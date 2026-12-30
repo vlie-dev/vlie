@@ -1,0 +1,26 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"95868c236fbb0292",
+"files":["NotAFunctionalInterface_sealed_interface_target.java"],
+"records":[
+["9:39-42","e",":double"],
+["9:39-42","x",":double"],
+["14:26-29","e",":double"],
+["17:35-38","e",":double"],
+["17:35-38","x",":double"],
+["19:23-36","e",":error"],
+["19:23-36","x","Targets.Shape"],
+["22:17-26","e","Targets.Open"],
+["22:17-26","s","f(;;:double)"],
+["22:17-26","x","Targets.Open"],
+["22:23-26","e",":double"],
+["22:23-26","x",":double"]
+],
+"known_differences":[
+["14:20-29","e",[],["f(;;:double)"],3775,"The Java functional expression publishes a natural function type, an ungrounded wildcard target, or a differently adapted descriptor instead of javac’s ground target attribution."],
+["14:20-29","x",[],["Targets.Shape"],3775,"The Java functional expression publishes a natural function type, an ungrounded wildcard target, or a differently adapted descriptor instead of javac’s ground target attribution."],
+["19:23-36","e",[":error"],["f(;;:double)"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["22:17-26","e",["Targets.Open"],["f(;;:double)"],3775,"The Java functional expression publishes a natural function type, an ungrounded wildcard target, or a differently adapted descriptor instead of javac’s ground target attribution."]
+]
+}

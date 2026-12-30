@@ -1,0 +1,10 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.4.21"},
+"source_hash":"d9314b0d4677e4b2",
+"files":["ContextReceiverBelowMinVersion_language_switch.kt"],
+"records":[
+["7:5-12","d","kotlin.Unit!"],
+["7:15-17","e","kotlin.Unit!"]
+]
+}

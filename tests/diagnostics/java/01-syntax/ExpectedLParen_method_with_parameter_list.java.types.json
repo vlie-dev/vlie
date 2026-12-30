@@ -1,0 +1,10 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"695aea457f172917",
+"files":["ExpectedLParen_method_with_parameter_list.java"],
+"records":[
+["4:47-48","e",":int"],
+["4:47-48","x",":int"]
+]
+}

@@ -1,0 +1,38 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"38ddcce0936d045c",
+"files":["ImplicitNothingType_object-expression-member-nothing-body.kt"],
+"records":[
+["7:22-25","d","Source<'R>!"],
+["7:49-12:2","e","a(Source<'R>!)!"],
+["8:42-11:6","e",":bottom"],
+["9:13-18","d","i(kotlin.Any!,'T)!"],
+["9:21-29","e","Source<'T>!"],
+["9:21-41","e","'T?"],
+["9:21-41","s","f(;kotlin.String!;'T?)"],
+["9:21-56","e","i(kotlin.Any!,'T)!"],
+["9:35-40","e","kotlin.String!"],
+["9:35-40","x","kotlin.String!"],
+["9:45-56","e",":bottom"],
+["9:52-56","e",":bottom?"],
+["9:52-56","x","'R?"],
+["10:9-32","e",":bottom"],
+["10:16-32","e","'R"],
+["10:16-32","s","f(;'T;'R)"],
+["10:16-32","x","'R?"],
+["10:26-31","e","i(kotlin.Any!,'T)!"],
+["10:26-31","x","'T"],
+["13:5-10","d","kotlin.Any!"],
+["13:15-70","e","a(kotlin.Any!)!"],
+["13:39-68","e",":bottom"],
+["13:39-68","x","kotlin.Int!"],
+["13:45-68","e","java.lang.IllegalStateException!"],
+["13:45-68","s","f(;;java.lang.IllegalStateException!)"]
+],
+"known_differences":[
+["7:49-12:2","e",["a(Source<'R>!)!"],["a(Source<'R>!,kotlin.Any!)!"],3792,"Anonymous/local classifier attribution differs in identity, supertypes, approximation or corresponding source value; retain the actual classifier/value type."],
+["9:52-56","x",["'R?"],[],662,"Kotlin contextual target publication differs from FIR at this expression; the owning expected-type framing of assignments, operands, returns and blocks needs to supply the attributed target."],
+["10:16-32","x",["'R?"],[],662,"Kotlin contextual target publication differs from FIR at this expression; the owning expected-type framing of assignments, operands, returns and blocks needs to supply the attributed target."]
+]
+}

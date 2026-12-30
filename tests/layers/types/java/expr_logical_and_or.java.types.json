@@ -1,0 +1,14 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"48d79f07531de007",
+"files":["expr_logical_and_or.java"],
+"records":[
+["5:13-14","d",":boolean"],
+["5:17-18","e",":boolean"],
+["5:17-28","e",":boolean"],
+["5:22-23","e",":boolean"],
+["5:22-28","e",":boolean"],
+["5:27-28","e",":boolean"]
+]
+}

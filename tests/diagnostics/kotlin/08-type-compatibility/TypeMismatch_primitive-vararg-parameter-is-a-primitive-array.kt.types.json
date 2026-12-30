@@ -1,0 +1,16 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"3c05b8d51a02ec74",
+"files":["TypeMismatch_primitive-vararg-parameter-is-a-primitive-array.kt"],
+"records":[
+["2:5-14","d","kotlin.Unit!"],
+["2:31-5:2","e","kotlin.Unit!"],
+["3:18-20","e","kotlin.IntArray!"],
+["3:18-20","x","kotlin.Int!"],
+["8:9-14","d","kotlin.Unit!"],
+["8:17-11:6","e","kotlin.Unit!"],
+["9:23-28","e","kotlin.CharArray!"],
+["9:23-28","x","kotlin.Char!"]
+]
+}

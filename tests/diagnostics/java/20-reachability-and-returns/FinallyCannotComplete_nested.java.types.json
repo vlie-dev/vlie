@@ -1,0 +1,11 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"7116b0e0d6d8ed0e",
+"files":["FinallyCannotComplete_nested.java"],
+"records":[
+["6:15-26","e","java.lang.Error"],
+["6:15-26","s","f(;;:void)"],
+["6:15-26","x","java.lang.Throwable"]
+]
+}

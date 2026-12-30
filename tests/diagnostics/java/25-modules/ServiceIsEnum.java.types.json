@@ -1,0 +1,13 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"3ec62fafc0799204",
+"files":["m/e/Mode.java","m/module-info.java"],
+"records":[
+[1,"1:8-9","e",":error"]
+],
+"known_differences":[
+[0,"1:31-33","e",[],["e.Mode"],3801,"Vlie’s enum initializer lowers an implicit synthetic creation at the constant name; javac has no written expression there or associates the actual creation elsewhere."],
+[1,"1:8-9","e",[":error"],[],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."]
+]
+}

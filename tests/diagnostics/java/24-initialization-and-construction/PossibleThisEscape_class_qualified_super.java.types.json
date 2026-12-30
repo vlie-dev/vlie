@@ -1,0 +1,28 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"344ba45267306e4f",
+"files":["p/ClassQualifiedSuper.java"],
+"records":[
+["12:13-22","e","p.ClassQualifiedSuper.Base"],
+["12:13-29","e",":void"],
+["12:13-29","s","f(;;:void)"],
+["17:13-22","e","p.ClassQualifiedSuper.Base"],
+["17:13-30","e",":void"],
+["17:13-30","s","f(;;:void)"],
+["21:13-28","e","p.ClassQualifiedSuper.Sub.DeepSuper{p.ClassQualifiedSuper.Sub}"],
+["21:13-28","s","f(;;:void)"],
+["25:13-27","e","p.ClassQualifiedSuper.Sub.DeepThis{p.ClassQualifiedSuper.Sub}"],
+["25:13-27","s","f(;;:void)"],
+["31:17-26","e","p.ClassQualifiedSuper.Base"],
+["31:17-33","e",":void"],
+["31:17-33","s","f(;;:void)"],
+["37:17-25","e","p.ClassQualifiedSuper.Sub"],
+["37:17-32","e",":void"],
+["37:17-32","s","f(;;:void)"]
+],
+"known_differences":[
+["21:13-28","e",["p.ClassQualifiedSuper.Sub.DeepSuper{p.ClassQualifiedSuper.Sub}"],["p.ClassQualifiedSuper.Sub.DeepSuper"],3799,"Both structural type sets agree after excluding the differing lexical enclosing-instance type; preserve the attributed outer type and local declaration identity."],
+["25:13-27","e",["p.ClassQualifiedSuper.Sub.DeepThis{p.ClassQualifiedSuper.Sub}"],["p.ClassQualifiedSuper.Sub.DeepThis"],3799,"Both structural type sets agree after excluding the differing lexical enclosing-instance type; preserve the attributed outer type and local declaration identity."]
+]
+}

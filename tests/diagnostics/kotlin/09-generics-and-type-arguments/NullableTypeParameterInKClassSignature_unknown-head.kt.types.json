@@ -1,0 +1,10 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"6a9f9f9c82438062",
+"files":["NullableTypeParameterInKClassSignature_unknown-head.kt"],
+"records":[
+["3:5-6","d","kotlin.Unit!"],
+["3:28-30","e","kotlin.Unit!"]
+]
+}

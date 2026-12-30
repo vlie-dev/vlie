@@ -1,0 +1,14 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"c368a3304faa232d",
+"files":["StaticMemberOfUnnamedClassThroughInstance_instance_method_negative.java"],
+"records":[
+["7:13-19","d","a(java.lang.Object)"],
+["7:22-9:10","e","a(java.lang.Object)"],
+["7:22-9:10","s","f(;;:void)"],
+["10:9-15","e","a(java.lang.Object)"],
+["10:9-23","e",":void"],
+["10:9-23","s","f(;;:void)"]
+]
+}

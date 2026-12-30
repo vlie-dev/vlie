@@ -1,0 +1,9 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"96dcd981e1d8a42b",
+"files":[],
+"records":[
+],
+"capture_notes":{"javac":["javac analysis: com.sun.tools.javac.util.Abort at jdk.compiler/com.sun.tools.javac.comp.TypeEnter$ImportsPhase.implicitImports(TypeEnter.java:325)"]}
+}

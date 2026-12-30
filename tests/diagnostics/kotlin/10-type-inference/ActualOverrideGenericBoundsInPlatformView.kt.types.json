@@ -1,0 +1,38 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"3550cbfc3ed5875d",
+"files":["delegate/DelegateActual.kt"],
+"records":[
+["4:43-49","e",":bottom"],
+["4:43-49","s","f(;;:bottom)"],
+["4:43-49","x","probe.delegate.MathOps!"],
+["5:73-81","e","probe.delegate.MathOps!"],
+["5:73-88","e","'T"],
+["5:73-88","t","t('T,'D)"],
+["5:73-88","s","f(;probe.delegate.Tensor<'T,'D>!;'T)"],
+["5:73-88","x","'T"],
+["5:86-87","e","probe.delegate.Tensor<'T,'D>!"],
+["5:86-87","x","probe.delegate.Tensor<'T,'D>!"],
+["6:89-97","e","probe.delegate.MathOps!"],
+["6:89-104","e","probe.delegate.Tensor<kotlin.Double!,'D>!"],
+["6:89-104","t","t('T,'D)"],
+["6:89-104","s","f(;probe.delegate.Tensor<'T,'D>!;probe.delegate.Tensor<kotlin.Double!,'D>!)"],
+["6:89-104","x","probe.delegate.Tensor<kotlin.Double!,'D>!"],
+["6:102-103","e","probe.delegate.Tensor<'T,'D>!"],
+["6:102-103","x","probe.delegate.Tensor<'T,'D>!"],
+["8:51-59","e","probe.delegate.MathOps!"],
+["8:51-66","e","i(kotlin.Number!,i(kotlin.Any!,'T)!)!"],
+["8:51-66","t","t(i(kotlin.Number!,i(kotlin.Any!,'T)!)!,:error)"],
+["8:51-66","s","f(;probe.delegate.Tensor<i(kotlin.Number!,i(kotlin.Any!,'T)!)!,:error>!;i(kotlin.Number!,i(kotlin.Any!,'T)!)!)"],
+["8:51-66","x","'T"],
+["8:64-65","e","probe.delegate.Tensor<'T,'D>!"],
+["8:64-65","x","probe.delegate.Tensor<i(kotlin.Number!,i(kotlin.Any!,'T)!)!,:error>!"]
+],
+"known_differences":[
+["8:51-66","e",["i(kotlin.Number!,i(kotlin.Any!,'T)!)!"],["'T"],3793,"The definitely non-null type parameter/intersection or its substituted use differs; retain the non-null bound through flow and generic attribution."],
+["8:51-66","t",["t(i(kotlin.Number!,i(kotlin.Any!,'T)!)!,:error)"],[],3793,"The definitely non-null type parameter/intersection or its substituted use differs; retain the non-null bound through flow and generic attribution."],
+["8:51-66","s",["f(;probe.delegate.Tensor<i(kotlin.Number!,i(kotlin.Any!,'T)!)!,:error>!;i(kotlin.Number!,i(kotlin.Any!,'T)!)!)"],[],3793,"The definitely non-null type parameter/intersection or its substituted use differs; retain the non-null bound through flow and generic attribution."],
+["8:64-65","x",["probe.delegate.Tensor<i(kotlin.Number!,i(kotlin.Any!,'T)!)!,:error>!"],[],3793,"The definitely non-null type parameter/intersection or its substituted use differs; retain the non-null bound through flow and generic attribution."]
+]
+}

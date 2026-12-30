@@ -1,0 +1,20 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"a83f8376ca4fdc3f",
+"files":["BinaryEnumEntries.kt"],
+"records":[
+["4:5-12","d","kotlin.enums.EnumEntries<kotlin.LazyThreadSafetyMode!>!"],
+["4:15-43","e","kotlin.enums.EnumEntries<kotlin.LazyThreadSafetyMode!>!"],
+["5:5-11","d","kotlin.Array<kotlin.LazyThreadSafetyMode!>!"],
+["5:14-43","e","kotlin.Array<kotlin.LazyThreadSafetyMode!>!"],
+["5:14-43","s","f(;;kotlin.Array<kotlin.LazyThreadSafetyMode!>!)"],
+["7:5-12","d",":error"],
+["7:15-43","e",":error"]
+],
+"known_differences":[
+["5:5-11","d",["kotlin.Array<kotlin.LazyThreadSafetyMode!>!"],["x(kotlin.Array<x(kotlin.LazyThreadSafetyMode!,kotlin.LazyThreadSafetyMode?)>!,kotlin.Array<+x(kotlin.LazyThreadSafetyMode!,kotlin.LazyThreadSafetyMode?)>?)"],3782,"The published platform bounds, nested projections or Kotlin/Java mapped type differ from FIR; preserve the actual flexible lower and upper bounds through member substitution and contextual conversion."],
+["5:14-43","e",["kotlin.Array<kotlin.LazyThreadSafetyMode!>!"],["x(kotlin.Array<x(kotlin.LazyThreadSafetyMode!,kotlin.LazyThreadSafetyMode?)>!,kotlin.Array<+x(kotlin.LazyThreadSafetyMode!,kotlin.LazyThreadSafetyMode?)>?)"],3782,"The published platform bounds, nested projections or Kotlin/Java mapped type differ from FIR; preserve the actual flexible lower and upper bounds through member substitution and contextual conversion."],
+["5:14-43","s",["f(;;kotlin.Array<kotlin.LazyThreadSafetyMode!>!)"],["f(;;x(kotlin.Array<x(kotlin.LazyThreadSafetyMode!,kotlin.LazyThreadSafetyMode?)>!,kotlin.Array<+x(kotlin.LazyThreadSafetyMode!,kotlin.LazyThreadSafetyMode?)>?))"],3782,"The published platform bounds, nested projections or Kotlin/Java mapped type differ from FIR; preserve the actual flexible lower and upper bounds through member substitution and contextual conversion."]
+]
+}

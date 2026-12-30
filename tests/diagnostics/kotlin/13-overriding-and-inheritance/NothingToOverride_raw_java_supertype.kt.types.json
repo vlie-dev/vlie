@@ -1,0 +1,11 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1","kotlinc":"2.5.0"},
+"source_hash":"faa6011872cd42d9",
+"files":["Use.kt"],
+"records":[
+["1:17-24","e","kotlin.Unit!"],
+["2:48-49","e","kotlin.Int!"],
+["2:48-49","x","kotlin.Int!"]
+]
+}

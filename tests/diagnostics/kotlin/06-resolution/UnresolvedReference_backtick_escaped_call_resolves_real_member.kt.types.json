@@ -1,0 +1,17 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"83a23df41abc23bc",
+"files":["UnresolvedReference_backtick_escaped_call_resolves_real_member.kt"],
+"records":[
+["11:27-28","e","kotlin.Int!"],
+["11:27-28","x","kotlin.Int!"],
+["13:5-9","d","kotlin.Unit!"],
+["13:12-15:2","e","kotlin.Unit!"],
+["14:9-15","d","kotlin.Int!"],
+["14:18-27","e","kotlin.Int!"],
+["14:18-27","s","f(;kotlin.Int!;kotlin.Int!)"],
+["14:25-26","e","kotlin.Int!"],
+["14:25-26","x","kotlin.Int!"]
+]
+}

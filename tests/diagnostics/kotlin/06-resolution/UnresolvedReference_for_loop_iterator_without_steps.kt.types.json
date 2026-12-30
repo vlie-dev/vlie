@@ -1,0 +1,16 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"0f734aea23975f74",
+"files":["UnresolvedReference_for_loop_iterator_without_steps.kt"],
+"records":[
+["9:39-47","e","Cursor!"],
+["9:39-47","s","f(;;Cursor!)"],
+["9:39-47","x","Cursor!"],
+["12:5-10","d","kotlin.Unit!"],
+["12:27-17:2","e","kotlin.Unit!"],
+["13:10-14","d",":error"],
+["13:18-24","e","Source!"],
+["13:26-16:6","e","kotlin.Unit!"]
+]
+}

@@ -546,7 +546,10 @@ fixture's verdict from its reference compiler:
   Kotlin flags do not reach javac. The `--java` launcher (or
   `$JAVA_HOME/bin/java` / `java` on `PATH`) has to be the javac of the
   fixture's release. A processor is the one `[processors]` pins, or the
-  one `[processors.releases.<release>]` pins for that release.
+  one `[processors.releases.<release>]` pins for that release. A Java
+  fixture whose embedded class files or prebuilt JAR contain Kotlin
+  metadata reads the pinned default Kotlin standard library, as the gold
+  harness's classpath does.
 - kotlinc judges a `.kt` or `.kts` fixture that holds no javac verdict,
   with the fixture's Kotlin `options:`, `-nowarn`, `language-version:`,
   `api-version:`, `release:` as `-Xjdk-release`, and
@@ -554,15 +557,19 @@ fixture's verdict from its reference compiler:
   the newest one before it that the compiler knows. It reads the Java
   sources too, a `module-info.java` by its source root and a class path
   JAR that is a named module from the module path as well, since kotlinc
-  reads a module's annotations in no other way. An option of a compiler
-  plugin that the distribution holds loads that plugin. Each error and
-  warning kotlinc names at a source position is recorded under its
-  diagnostic name. A compiler that refuses its arguments gives no
-  verdict, and the command fails for the fixture. The compilations run
-  through `tools/kotlinc-verdict/KotlinVerdict.java` in JVMs that stay
-  up between fixtures (`crates/vlie-oracle/src/verdict/kotlin.rs`),
-  which state Java 24 to a kotlinc that refuses the reference JDK's
-  version.
+  reads a module's annotations in no other way. For loose embedded
+  Kotlin class files without a supplied module index, the recorder
+  materializes a scratch `.kotlin_module` from the class files' actual
+  package-part metadata using the pinned compiler's serialization. The
+  binary classes supply the declarations and any supplied module index
+  is read as written. An option of a compiler plugin that the
+  distribution holds loads that plugin. Each error and warning kotlinc
+  names at a source position is recorded under its diagnostic name. A
+  compiler that refuses its arguments gives no verdict, and the command
+  fails for the fixture. The compilations run through
+  `tools/kotlinc-verdict/KotlinVerdict.java` in JVMs that stay up
+  between fixtures (`crates/vlie-oracle/src/verdict/kotlin.rs`), which
+  state Java 24 to a kotlinc that refuses the reference JDK's version.
 - Java fixtures with Kotlin files and no module name get no verdict and
   rely on their gold sidecars.
 - Each fixture compiles alone in an isolated scratch directory
@@ -570,7 +577,15 @@ fixture's verdict from its reference compiler:
   `xlint:` / `options:` / `module-options:` / `processors:` level
   (`REQ-9426`). javac runs through
   `tools/javac-verdict/JavacVerdict.java` so diagnostics retain full
-  paths across identically named embedded files.
+  paths across identically named embedded files. The recorder reuses
+  JVMs for the selected pinned javac when all compiler paths are
+  tool-controlled and absolute. Each request creates a fresh compiler
+  task and file manager, reads its own fixture classpath and publishes
+  its own result. The pool bounds the number of requests per JVM.
+  Explicit compiler options that may depend on the fixture's working
+  directory, annotation processors and other configurations that need
+  that directory run in an isolated JVM with the fixture's own working
+  directory.
 - A fixture's build modules (`// MODULE: :a -> :b`) compile in
   dependency order. javac patches a module whose `module-info.java`
   declares the same module name as a dependency with `--patch-module`.
@@ -581,8 +596,12 @@ fixture's verdict from its reference compiler:
 - Only the `//! verdict:` line is rewritten, where it stands, or added
   at the end of the header with the `//! at:` line numbers moved. A
   UTF-16 header encoding, a byte order mark and non-UTF-8 raw body bytes
-  are preserved. The command reports changed fixtures and each recorded
-  key no descriptor maps.
+  are preserved. A types-layer fixture without a diagnostic verdict
+  receives its type sidecar with its existing header. The command
+  reports changed fixtures and each recorded key no descriptor maps.
+  `--completed <path>` appends each successful fixture's path after
+  publishing its sidecar and any changed header, allowing a concurrent
+  consumer to process completed records.
 
 The gold loader uses the compiler feature version in a recorded `javac`
 verdict as the implicit Java source and compiler level. A `kotlinc`
@@ -611,19 +630,85 @@ Kotlin diagnostics fixtures also record direct kotlinc runs in the same
 header grammar, with the compiler version, outcome, fixture hash and
 source-positioned diagnostics.
 
-Compiler type records use the sibling `<fixture>.types.json`. The
-`types: recorded` header requires the file, and the harness also checks
-any type sidecar already present. The snapshot contains a schema
-version, the pinned compiler versions for the Java and Kotlin sources,
-the fixture-input hash, normalized compiler observations, and any
-tracked exact differences. The type record hash incorporates the
-diagnostic verdict input hash and header line count, so inserting
-metadata that shifts source positions also invalidates the record.
-`vlie_gold::type_records` validates that metadata before comparison; a
-malformed, missing or stale record names the
-`cargo xtask verdict <path>` command. Type comparisons read the
+Compiler type records use the sibling `<fixture>.types.json`. Every
+diagnostics fixture with a reference verdict and every types-layer
+fixture requires the sidecar. The `types: recorded` header also requires
+the sidecar, and the harness checks any type sidecar already present.
+The compact JSON snapshot uses schema 2, the pinned compiler versions
+for the Java and Kotlin sources, the fixture-input hash, normalized
+compiler observations, any compiler attribution failures reported during
+capture, and tracked exact differences. Attribution failures retain the
+available observations and supply capture provenance. They do not excuse
+missing or differing types. A compiler that rejects its arguments before
+attribution supplies no type observations. An attribution abort records
+its concrete failure and retains actual rows available on the rejected
+source. A crashed kotlinc worker is retired and the recorder keeps an
+existing valid verdict if it has no new complete verdict from that run.
+The type record hash incorporates the diagnostic verdict input hash and
+header line count, so inserting metadata that shifts source positions
+also invalidates the record. `vlie_gold::type_records` validates that
+metadata before comparison; a malformed, missing or stale record names
+the `cargo xtask verdict <path>` command. Type comparisons read the
 committed compiler observations, and `UPDATE_EXPECT` does not change
-type records.
+type records. Schema 1 is readable only by the explicit compiler-free
+migration `cargo xtask verdict --compact-types <path>`, which preserves
+the decoded model and validates the fixture hash and pinned compilers
+before writing. The committed snapshot is generated data; its
+observations and known differences each occupy one JSON row per line. A
+sorted `files` array stores every logical file name once. Single-file
+rows omit the index, and multi-file rows prefix a zero-based file index.
+The observation row then holds the source range, role and canonical type
+text. A same-line range uses `line:column-end` and a cross-line range
+uses `line:column-line:column`. Roles `e`, `d`, `t`, `s` and `x`
+designate expression, inferred declaration, invocation arguments,
+substituted signature and expected type. Known-difference rows hold the
+same position and role, both exact type sets, the issue number and
+reason. Empty capture notes and known differences are omitted.
+
+Canonical type text retains full structural meaning. A nominal type uses
+its qualified name, optional `<arguments>` with `+` and `-` for variance
+and `*` for star, and `{outer}` for the enclosing type. Java primitives,
+void, bottom, error and capture references use the `:` prefix, and type
+parameters use `'`. Arrays append `[]` to the element type. Functions
+use `f(receiver;parameters;result)` or `s(...)` for suspend, with an
+empty receiver slot when absent. Other structural types use `i(...)` for
+intersections, `u(...)` for unions, `a(...)` for anonymous supertypes,
+`t(...)` for tuples, `x(lower,upper)` for flexible bounds, and
+`c(lower,upper)` for captures, with an empty lower slot when absent.
+Lists separate components by commas. Nullability suffixes `!`, `?` and
+`~` denote non-null, nullable and unknown. Primitive, void, bottom and
+error default to non-null, and other shapes default to unknown. Names
+with punctuation outside ASCII letters, digits, dot, underscore or `$`
+use backtick quotes and escaped backticks or backslashes. Invalid or
+noncanonical type text, duplicate source rows, bad file indices and
+invalid tracked disagreements fail decoding. Structural compiler-row and
+legacy JSON decoding bounds nesting at 512 containers, and compact type
+parsing similarly bounds nested types. Deep records use a larger
+decoding stack, including compiler types from Java fixtures beyond the
+JVM's 255 array-dimension limit. Very long expression chains are
+represented by a flat observation table. Every attributed operand and
+prefix result retains its exact range and type, but the file name is
+written once and no expression tree or source text is repeated. The
+record grows with the number of observations. The long left-associative
+Java chain therefore fits within one megabyte without discarding its
+compiler observations.
+
+javac type attribution uses a separate task, with parser-only string
+literal folding disabled, so the diagnostic verdict remains independent
+of type extraction and the written concatenation operands retain their
+source ranges. When annotation processors run, the recorder identifies
+the parsed source nodes before attribution. It visits generated wrappers
+to reach original descendants and records observations on those original
+nodes. Call sites in the written source retain their attributed results
+and signatures even when a processor generated their selected members.
+Annotation member/value pairs are annotation syntax. Their
+value-expression observations use the annotation member's return type as
+the expected type, or its component type for a single value of an
+array-valued member. The expected role includes the actual contextual
+targets of a poly switch or conditional expression's results, boolean
+conditions and guards, and integer array indices and dimensions. It also
+includes javac's compatibility check of a throw operand against
+`Throwable`.
 
 `vlie_infer::type_records` visits the file's declared and nested bodies,
 including Java field initializers, using opt-in inference facts. Each
@@ -637,13 +722,29 @@ trivia from real block source ranges using its light-tree tokens. HIR
 nodes with no source pointer, synthetic class initialization bodies, and
 statement nodes that do not produce expressions are excluded, as are
 type and package qualifiers. Kotlin singleton object names remain value
-expressions. The record includes the converted `Unit` result of a lambda
-body and the natural reflective type of an unadapted callable reference,
-using the corresponding inference facts. Invocation signatures include
-the retained declaration formals before call-argument projection and
+expressions. Raw FIR flattens a plus tree whose leaves are all string
+templates into one concatenation. Its top-level expression, template
+leaves, interpolation expressions and contextual expected type remain
+observations. The intermediate plus expressions, selected plus
+signatures, and intrinsic operand targets have no corresponding compiler
+observations. FIR folds signs on an unsuffixed integer literal into the
+outer literal, and types delegated constructor calls on an object under
+construction as `Unit`. These observations preserve the remaining
+written operand values and actual constructor metadata where available.
+Kotlin named local classes use the `<local>.` qualification of their
+local declaration path. The record includes the converted `Unit` result
+of a lambda body and the natural reflective type of an unadapted
+callable reference, using the corresponding inference facts. Invocation
+signatures include the retained declaration formals before call-argument
+projection, the selected arithmetic member's numeric promotion
+signature, the selected Kotlin function value's `invoke` signature, and
 `String.plus(Any?): String` when inference uses that intrinsic. Java
 reference nullability is unknown because javac's attributed trees do not
-encode the Kotlin distinction. Error types, flexible bounds, use-site
+encode the Kotlin distinction, and Java's null expression is nullable
+bottom. In a Kotlin view, a nominal Java platform type with unknown
+nullability is written as the flexible pair of its non-null and nullable
+bounds. A flexible type with different constructors or projections
+retains those differences. Error types, flexible bounds, use-site
 projections, capture bounds, and intersections are represented
 structurally, rather than read from the type printer. Intersections and
 union alternatives are sorted and deduplicated. Nominal names retain
@@ -658,6 +759,14 @@ tracked difference in the sidecar needs a nonempty reason, issue number
 and the exact disagreement. New or disappeared differences fail the
 fixture. Changing an attributed type without changing diagnostics
 therefore still fails a recorded fixture.
+
+The named `type_records_full_comparison` trial emits one JSONL report
+row per required fixture, containing the compared and equal site counts,
+the exact differences, and any capture or analysis error. Its optional
+`VLIE_TYPES_MANIFEST` selects an explicit set of source fixtures for a
+renewal check. `VLIE_TYPES_STRICT=1` also fails the trial for a missing,
+stale, invalid or changed tracked observation, using the same snapshot
+agreement check as each individual gold fixture.
 
 `vlie_gold::compare_with_verdict` (`crates/vlie-gold/src/agreement.rs`)
 compares a recorded verdict with Vlie's diagnostics, each placed in the

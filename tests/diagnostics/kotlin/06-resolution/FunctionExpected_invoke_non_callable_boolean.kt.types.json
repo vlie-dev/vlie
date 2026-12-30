@@ -1,0 +1,11 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"a079e2d770cdff07",
+"files":["FunctionExpected_invoke_non_callable_boolean.kt"],
+"records":[
+["3:5-6","d","kotlin.Unit!"],
+["3:22-6:2","e",":error"],
+["4:5-11","e",":error"]
+]
+}

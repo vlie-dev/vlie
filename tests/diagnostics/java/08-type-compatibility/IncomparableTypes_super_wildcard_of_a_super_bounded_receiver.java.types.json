@@ -1,0 +1,19 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"8217597b07492446",
+"files":["IncomparableTypes_super_wildcard_of_a_super_bounded_receiver.java"],
+"records":[
+["4:16-20","e",":bottom?"],
+["4:16-20","x","java.lang.Class<-'T>"],
+["10:16-22","e","Holder<-java.lang.Integer>"],
+["10:16-28","e","java.lang.Class<c(c(java.lang.Integer,java.lang.Object),java.lang.Object)>"],
+["10:16-28","s","f(;;java.lang.Class<-c(java.lang.Integer,java.lang.Object)>)"],
+["10:16-44","e",":boolean"],
+["10:16-44","x",":boolean"],
+["10:32-44","e","java.lang.Class<java.lang.String>"]
+],
+"known_differences":[
+["10:16-22","e",["Holder<-java.lang.Integer>"],["Holder<c(java.lang.Integer,java.lang.Object)>"],3777,"Capture conversion, wildcard projection or generic substitution leaves a different attributed structural type or retained solved type-argument vector."]
+]
+}

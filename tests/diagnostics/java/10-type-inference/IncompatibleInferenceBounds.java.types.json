@@ -1,0 +1,16 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"7c18291cacebe464",
+"files":["IncompatibleInferenceBounds.java"],
+"records":[
+["2:112-113","e",":error"],
+["2:112-119","e",":error"],
+["2:114-115","e","Box<A>"],
+["2:117-118","e","Box<B>"]
+],
+"known_differences":[
+["2:112-113","e",[":error"],[],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["2:112-119","e",[":error"],[":void"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."]
+]
+}

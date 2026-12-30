@@ -1,0 +1,40 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"1afc9690af4f6745",
+"files":["FunctionAliasTargetShadowedInClass.kt"],
+"records":[
+["13:5-30","e","kotlin.jvm.JvmName!"],
+["13:14-29","e","kotlin.String!"],
+["14:20-28","d","kotlin.Unit!"],
+["14:31-33","e","kotlin.Unit!"],
+["15:5-30","e","kotlin.jvm.JvmName!"],
+["15:14-29","e","kotlin.String!"],
+["16:24-32","d","kotlin.Unit!"],
+["16:35-37","e","kotlin.Unit!"],
+["18:5-30","e","kotlin.jvm.JvmName!"],
+["18:14-29","e","kotlin.String!"],
+["19:20-27","d","kotlin.Unit!"],
+["19:30-32","e","kotlin.Unit!"],
+["20:5-30","e","kotlin.jvm.JvmName!"],
+["20:14-29","e","kotlin.String!"],
+["21:22-29","d","kotlin.Unit!"],
+["21:32-34","e","kotlin.Unit!"],
+["27:5-33","e","kotlin.jvm.JvmName!"],
+["27:14-32","e","kotlin.String!"],
+["28:20-28","d","kotlin.Unit!"],
+["28:31-33","e","kotlin.Unit!"],
+["29:5-33","e","kotlin.jvm.JvmName!"],
+["29:14-32","e","kotlin.String!"],
+["30:24-32","d","kotlin.Unit!"],
+["30:35-37","e","kotlin.Unit!"]
+],
+"known_differences":[
+["13:5-30","e",["kotlin.jvm.JvmName!"],[],3787,"FIR annotation constructor/value attribution differs from the HIR annotation observations; retain the resolved annotation owner, element mapping and contextual target type."],
+["15:5-30","e",["kotlin.jvm.JvmName!"],[],3787,"FIR annotation constructor/value attribution differs from the HIR annotation observations; retain the resolved annotation owner, element mapping and contextual target type."],
+["18:5-30","e",["kotlin.jvm.JvmName!"],[],3787,"FIR annotation constructor/value attribution differs from the HIR annotation observations; retain the resolved annotation owner, element mapping and contextual target type."],
+["20:5-30","e",["kotlin.jvm.JvmName!"],[],3787,"FIR annotation constructor/value attribution differs from the HIR annotation observations; retain the resolved annotation owner, element mapping and contextual target type."],
+["27:5-33","e",["kotlin.jvm.JvmName!"],[],3787,"FIR annotation constructor/value attribution differs from the HIR annotation observations; retain the resolved annotation owner, element mapping and contextual target type."],
+["29:5-33","e",["kotlin.jvm.JvmName!"],[],3787,"FIR annotation constructor/value attribution differs from the HIR annotation observations; retain the resolved annotation owner, element mapping and contextual target type."]
+]
+}

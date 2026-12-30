@@ -1,0 +1,15 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"765e294fc2d7f855",
+"files":["UnderscoreNotAllowed_modified_unnamed_patterns_negative.java"],
+"records":[
+["10:16-17","e","java.lang.Object"],
+["10:16-53","e",":boolean"],
+["10:16-53","x",":boolean"],
+["14:16-19","e","java.lang.Object"],
+["14:17-18","e","java.lang.Object"],
+["20:16-19","e","java.lang.Object"],
+["20:17-18","e","java.lang.Object"]
+]
+}

@@ -1,0 +1,26 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"321337730f6f2403",
+"files":["ArgumentTypeMismatch_exact_method_ref_parameters_verbose.java"],
+"records":[
+["14:20-21","e",":int"],
+["14:20-21","x",":int"],
+["25:9-12","e",":error"],
+["25:9-23","e",":error"],
+["25:13-22","e",":error"],
+["27:9-13","e",":error"],
+["27:9-24","e",":error"],
+["27:14-23","e",":error"]
+],
+"known_differences":[
+["25:9-12","e",[":error"],[],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["25:9-23","e",[":error"],[":void"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["25:13-22","e",[":error"],["VerboseReferences.F"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["25:13-22","x",[],["VerboseReferences.F"],3775,"The Java functional expression publishes a natural function type, an ungrounded wildcard target, or a differently adapted descriptor instead of javac’s ground target attribution."],
+["27:9-13","e",[":error"],[],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["27:9-24","e",[":error"],[":void"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["27:14-23","e",[":error"],["VerboseReferences.F"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["27:14-23","x",[],["VerboseReferences.F"],3775,"The Java functional expression publishes a natural function type, an ungrounded wildcard target, or a differently adapted descriptor instead of javac’s ground target attribution."]
+]
+}

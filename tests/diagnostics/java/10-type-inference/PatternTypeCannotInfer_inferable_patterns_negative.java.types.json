@@ -1,0 +1,32 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"a114ba957ca0e960",
+"files":["PatternTypeCannotInfer_inferable_patterns_negative.java"],
+"records":[
+["12:12-42","e",":boolean"],
+["12:12-42","x",":boolean"],
+["12:13-20","e","Patterns.Shape<java.lang.Integer>"],
+["12:13-41","e",":boolean"],
+["13:12-38","e",":boolean"],
+["13:12-38","x",":boolean"],
+["13:13-16","e","Patterns.Shape<c(,java.lang.Object)>"],
+["13:13-37","e",":boolean"],
+["14:12-36","e",":boolean"],
+["14:12-36","x",":boolean"],
+["14:13-14","e","java.lang.Object"],
+["14:13-35","e",":boolean"],
+["15:12-49","e",":boolean"],
+["15:12-49","x",":boolean"],
+["15:13-20","e","Patterns.Shape<java.lang.String>"],
+["15:13-48","e",":boolean"],
+["15:40-47","d","java.lang.String"]
+],
+"known_differences":[
+["12:12-42","x",[":boolean"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."],
+["13:12-38","x",[":boolean"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."],
+["14:12-36","x",[":boolean"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."],
+["15:12-49","x",[":boolean"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."],
+["15:40-47","d",["java.lang.String"],[],3798,"The inferred declaration or lambda parameter type differs or is observed only on one side at its written name."]
+]
+}

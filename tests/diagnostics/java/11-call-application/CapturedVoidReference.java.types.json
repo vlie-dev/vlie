@@ -1,0 +1,33 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"d027a7a3b03cced0",
+"files":["CapturedVoidReference.java"],
+"records":[
+["13:9-13","e","CapturedVoidReference"],
+["13:9-15:11","e",":void"],
+["13:9-15:11","t","t(java.lang.String)"],
+["13:9-15:11","s","f(;java.util.function.Function<CapturedVoidReference.Listener<-java.lang.String>,CapturedVoidReference.Listener<java.lang.String>>;:void)"],
+["13:30-38","d","CapturedVoidReference.Listener<-java.lang.String>"],
+["13:30-15:10","e","java.util.function.Function<CapturedVoidReference.Listener<-java.lang.String>,CapturedVoidReference.Listener<java.lang.String>>"],
+["13:30-15:10","s","f(;CapturedVoidReference.Listener<-java.lang.String>;CapturedVoidReference.Listener<java.lang.String>)"],
+["13:30-15:10","x","java.util.function.Function<CapturedVoidReference.Listener<-java.lang.String>,CapturedVoidReference.Listener<java.lang.String>>"],
+["13:42-15:10","e","a(CapturedVoidReference.Listener<java.lang.String>,java.lang.Object)"],
+["13:42-15:10","t","t(java.lang.String)"],
+["13:42-15:10","s","f(;;:void)"],
+["13:42-15:10","x","CapturedVoidReference.Listener<java.lang.String>"],
+["14:34-38","e","java.util.concurrent.ExecutorService"],
+["14:34-61","e","java.util.concurrent.Future<c(,java.lang.Object)>"],
+["14:34-61","s","f(;java.lang.Runnable;java.util.concurrent.Future<*>)"],
+["14:46-54","e","CapturedVoidReference.Listener<-java.lang.String>"],
+["14:46-60","e","java.lang.Runnable"],
+["14:46-60","s","f(;;:void)"],
+["14:46-60","x","java.lang.Runnable"]
+],
+"known_differences":[
+["13:42-15:10","t",["t(java.lang.String)"],[],3777,"The attributed call’s class/method type-argument vector is retained on only one side at the written invocation site."],
+["13:42-15:10","s",["f(;;:void)"],[],3773,"The selected constructor signature is not published at the same written invocation site; default, delegated, qualified and anonymous constructors use special selection paths."],
+["14:46-54","e",["CapturedVoidReference.Listener<-java.lang.String>"],["CapturedVoidReference.Listener<c(java.lang.String,java.lang.Object)>"],3777,"Capture conversion, wildcard projection or generic substitution leaves a different attributed structural type or retained solved type-argument vector."],
+["14:46-60","s",["f(;;:void)"],[],3774,"The selected Java method-reference member/adapted signature is not published as an invocation fact at its written site."]
+]
+}

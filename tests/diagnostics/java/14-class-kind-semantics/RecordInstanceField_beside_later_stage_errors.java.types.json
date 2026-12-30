@@ -1,0 +1,15 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"49cbd0e0b28eadfb",
+"files":["RecordInstanceField_beside_later_stage_errors.java"],
+"records":[
+["3:9-14","e",":error"],
+["5:24-27","e",":error"],
+["5:24-27","x",":int"]
+],
+"known_differences":[
+["3:9-14","e",[":error"],[],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["5:24-27","e",[":error"],["java.lang.String"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."]
+]
+}

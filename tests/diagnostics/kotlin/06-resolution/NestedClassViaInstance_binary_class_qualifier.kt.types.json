@@ -1,0 +1,23 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"3ef4d37e8a95f795",
+"files":["NestedClassViaInstance_binary_class_qualifier.kt"],
+"records":[
+["5:5-46","e","java.util.AbstractMap.SimpleEntry<kotlin.String!,kotlin.Int!>!"],
+["5:5-46","t","t(kotlin.String!,kotlin.Int!)"],
+["5:5-46","s","f(;x(kotlin.String!,kotlin.String?),x(kotlin.Int!,kotlin.Int?);java.util.AbstractMap.SimpleEntry<kotlin.String!,kotlin.Int!>!)"],
+["5:5-46","x","java.util.AbstractMap.SimpleEntry<kotlin.String!,kotlin.Int!>!"],
+["5:39-42","e","kotlin.String!"],
+["5:39-42","x","x(kotlin.String!,kotlin.String?)"],
+["5:44-45","e","kotlin.Int!"],
+["5:44-45","x","x(kotlin.Int!,kotlin.Int?)"]
+],
+"known_differences":[
+["5:5-9","e",[],[":error"],3790,"Resolution exposes a different attributed value or an extra erroneous qualifier observation; use resolved real value/qualifier classification and selected member types."],
+["5:5-14","e",[],[":error"],3790,"Resolution exposes a different attributed value or an extra erroneous qualifier observation; use resolved real value/qualifier classification and selected member types."],
+["5:5-46","s",["f(;x(kotlin.String!,kotlin.String?),x(kotlin.Int!,kotlin.Int?);java.util.AbstractMap.SimpleEntry<kotlin.String!,kotlin.Int!>!)"],[],3782,"The published platform bounds, nested projections or Kotlin/Java mapped type differ from FIR; preserve the actual flexible lower and upper bounds through member substitution and contextual conversion."],
+["5:39-42","x",["x(kotlin.String!,kotlin.String?)"],[],3782,"The published platform bounds, nested projections or Kotlin/Java mapped type differ from FIR; preserve the actual flexible lower and upper bounds through member substitution and contextual conversion."],
+["5:44-45","x",["x(kotlin.Int!,kotlin.Int?)"],[],3782,"The published platform bounds, nested projections or Kotlin/Java mapped type differ from FIR; preserve the actual flexible lower and upper bounds through member substitution and contextual conversion."]
+]
+}

@@ -1,0 +1,11 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"d07866717fcc9a3d",
+"files":["FunctionExpected_invoke_user_class_no_invoke.kt"],
+"records":[
+["5:5-6","d","kotlin.Unit!"],
+["5:17-8:2","e",":error"],
+["6:5-8","e",":error"]
+]
+}

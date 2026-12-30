@@ -1,0 +1,12 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"c5fc9c92b9dc4c84",
+"files":["SimpleClass.java"],
+"records":[
+["3:16-17","e",":int"],
+["3:16-21","e",":int"],
+["3:16-21","x",":int"],
+["3:20-21","e",":int"]
+]
+}

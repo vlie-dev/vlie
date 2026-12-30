@@ -1,0 +1,33 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"44f30e2749e4a938",
+"files":["TypeMismatch_unchecked_nested_argument_erases_return_negative.java"],
+"records":[
+["4:102-106","e",":bottom?"],
+["4:102-106","x","java.util.stream.Stream<'K>"],
+["4:155-191","e","java.util.stream.Stream"],
+["4:155-191","t","t(java.lang.Object,java.lang.Object)"],
+["4:155-191","s","f(;java.util.List<T2<java.lang.Object,java.lang.Object>>;java.util.stream.Stream)"],
+["4:155-200","e","java.util.stream.Stream"],
+["4:155-200","s","f(;;java.util.stream.Stream)"],
+["4:155-200","x","java.util.stream.Stream<java.lang.String>"],
+["4:157-190","e","java.util.List<T2<java.lang.Object,java.lang.Object>>"],
+["4:157-190","t","t(T2<java.lang.Object,java.lang.Object>)"],
+["4:157-190","s","f(;T2<java.lang.Object,java.lang.Object>[];java.util.List<T2<java.lang.Object,java.lang.Object>>)"],
+["4:157-190","x","java.util.List<T2<java.lang.Object,java.lang.Object>>"],
+["4:181-189","e","T2"],
+["4:181-189","s","f(;;:void)"],
+["4:181-189","x","T2<java.lang.Object,java.lang.Object>"]
+],
+"known_differences":[
+["4:155-191","s",["f(;java.util.List<T2<java.lang.Object,java.lang.Object>>;java.util.stream.Stream)"],["f(;java.util.List<T2<java.lang.Object,java.lang.Object>>;java.util.stream.Stream<java.lang.Object>)"],3773,"Constructor signature facts differ in substituted parameter/result types or enclosing-instance adaptation."],
+["4:157-161","e",[],[":error"],3779,"Vlie retains an error-bearing recovery type or observation while javac’s attributed value or absence differs."],
+["4:157-166","e",[],[":error"],3779,"Vlie retains an error-bearing recovery type or observation while javac’s attributed value or absence differs."],
+["4:157-190","e",["java.util.List<T2<java.lang.Object,java.lang.Object>>"],["java.util.List"],3777,"The instantiated nominal constructor or retained type arguments differ at an attributed site; reconcile inference, raw/erasure and substitution results."],
+["4:157-190","t",["t(T2<java.lang.Object,java.lang.Object>)"],["t(T2)"],3777,"Capture conversion, wildcard projection or generic substitution leaves a different attributed structural type or retained solved type-argument vector."],
+["4:157-190","s",["f(;T2<java.lang.Object,java.lang.Object>[];java.util.List<T2<java.lang.Object,java.lang.Object>>)"],["f(;T2[];java.util.List<T2>)"],3773,"Constructor signature facts differ in substituted parameter/result types or enclosing-instance adaptation."],
+["4:181-189","s",["f(;;:void)"],[],3773,"The selected constructor signature is not published at the same written invocation site; default, delegated, qualified and anonymous constructors use special selection paths."],
+["4:181-189","x",["T2<java.lang.Object,java.lang.Object>"],["T2"],3777,"The instantiated nominal constructor or retained type arguments differ at an attributed site; reconcile inference, raw/erasure and substitution results."]
+]
+}

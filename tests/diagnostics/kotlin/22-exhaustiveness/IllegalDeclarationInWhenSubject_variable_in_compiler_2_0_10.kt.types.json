@@ -1,0 +1,16 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.0.10"},
+"source_hash":"a12f6faf879572f7",
+"files":["IllegalDeclarationInWhenSubject_variable_in_compiler_2_0_10.kt"],
+"records":[
+["5:30-7:2","e","kotlin.Int!"],
+["5:30-7:2","x","kotlin.Int!"],
+["5:40-41","d","kotlin.Int!"],
+["5:44-49","e","kotlin.Int!"],
+["6:13-14","e","kotlin.Int!"]
+],
+"known_differences":[
+["5:30-7:2","x",["kotlin.Int!"],[],662,"Kotlin contextual target publication differs from FIR at this expression; the owning expected-type framing of assignments, operands, returns and blocks needs to supply the attributed target."]
+]
+}

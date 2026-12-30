@@ -1,0 +1,15 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"601c244d9bbe60d8",
+"files":["ElseWithoutIf_else_after_non_if_statement.java"],
+"records":[
+["2:32-33","e",":int"],
+["2:32-33","x",":int"],
+["2:40-46","e",":error"]
+],
+"known_differences":[
+["2:35-46","e",[],[":error"],3780,"The same attributed type occurs at a neighboring overlapping source range; javac and Vlie associate its written expression with different boundaries."],
+["2:40-46","e",[":error"],[],3780,"The same attributed type occurs at a neighboring overlapping source range; javac and Vlie associate its written expression with different boundaries."]
+]
+}

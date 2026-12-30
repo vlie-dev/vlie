@@ -1,0 +1,24 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"ea0c620934432101",
+"files":["PatternMatchingSwitch_ok_002.java"],
+"records":[
+["3:36-114","e",":int"],
+["3:36-114","x",":int"],
+["3:43-46","e","java.lang.Object"],
+["3:44-45","e","java.lang.Object"],
+["3:67-68","e","java.lang.Integer"],
+["3:67-68","x",":int"],
+["3:87-88","e","java.lang.String"],
+["3:87-97","e",":int"],
+["3:87-97","s","f(;;:int)"],
+["3:87-97","x",":int"],
+["3:110-111","e",":int"],
+["3:110-111","x",":int"]
+],
+"known_differences":[
+["3:36-114","e",[":int"],["java.lang.Integer"],3797,"The Java switch expression value type differs from javac’s result attribution; distinguish statement and expression yields."],
+["3:36-114","x",[":int"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."]
+]
+}

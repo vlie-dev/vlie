@@ -1,0 +1,22 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"13573e4ee61a972d",
+"files":["InferredTypeViolatesBounds_argument-outside-class-bound.kt"],
+"records":[
+["7:22-26","d","kotlin.Unit!"],
+["7:33-35","e","kotlin.Unit!"],
+["8:9-10","d","kotlin.Unit!"],
+["8:20-31","e","kotlin.Unit!"],
+["8:22-29","e","kotlin.Unit!"],
+["8:22-29","t","t(:error)"],
+["8:22-29","s","f(;:error;kotlin.Unit!)"],
+["8:27-28","e","Rock!"],
+["8:27-28","x",":error"]
+],
+"known_differences":[
+["8:22-29","t",["t(:error)"],[],3789,"The rejected invocation has a different recovery candidate/result or attributable signature; preserve K2-compatible rejected-call attribution independently of its diagnostic."],
+["8:22-29","s",["f(;:error;kotlin.Unit!)"],[],3789,"The rejected invocation has a different recovery candidate/result or attributable signature; preserve K2-compatible rejected-call attribution independently of its diagnostic."],
+["8:27-28","x",[":error"],[],3790,"The erroneous or partially resolved value has a different recovery observation; preserve real value attribution and distinguish it from non-value qualifiers."]
+]
+}

@@ -1,0 +1,13 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"78394c8dfc39d4b5",
+"files":["CannotSelectFromTypeVariable_002.java"],
+"records":[
+["2:36-43","e",":error"],
+["2:36-43","x","java.lang.Object"]
+],
+"known_differences":[
+["2:36-37","e",[],[":error"],3779,"Vlie retains an error-bearing recovery type or observation while javac’s attributed value or absence differs."]
+]
+}

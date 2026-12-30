@@ -1,0 +1,41 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"ad99828e22c85c50",
+"files":["CollectionLiteralNotEnabled_feature_enabled.kt"],
+"records":[
+["6:46-49","e","kotlin.IntArray!"],
+["6:46-49","s","f(;kotlin.IntArray!;kotlin.IntArray!)"],
+["6:47-48","e","kotlin.Int!"],
+["6:47-48","x","kotlin.Int!"],
+["8:1-14","e","Tags!"],
+["8:7-13","e","kotlin.IntArray!"],
+["8:7-13","s","f(;kotlin.IntArray!;kotlin.IntArray!)"],
+["8:8-9","e","kotlin.Int!"],
+["8:8-9","x","kotlin.Int!"],
+["8:11-12","e","kotlin.Int!"],
+["8:11-12","x","kotlin.Int!"],
+["9:5-11","d","kotlin.Unit!"],
+["9:14-16","e","kotlin.Unit!"],
+["11:26-32","e","kotlin.IntArray!"],
+["11:26-32","s","f(;kotlin.IntArray!;kotlin.IntArray!)"],
+["11:26-32","x","kotlin.IntArray!"],
+["11:27-28","e","kotlin.Int!"],
+["11:27-28","x","kotlin.Int!"],
+["11:30-31","e","kotlin.Int!"],
+["11:30-31","x","kotlin.Int!"]
+],
+"known_differences":[
+["6:46-49","s",["f(;kotlin.IntArray!;kotlin.IntArray!)"],[],3785,"The selected invocation signature is present on only one side at the written call; preserve the selected member and its complete substituted signature in lowering facts."],
+["6:46-49","x",[],["kotlin.IntArray!"],662,"Kotlin contextual target publication differs from FIR at this expression; the owning expected-type framing of assignments, operands, returns and blocks needs to supply the attributed target."],
+["6:47-48","x",["kotlin.Int!"],[],662,"Kotlin contextual target publication differs from FIR at this expression; the owning expected-type framing of assignments, operands, returns and blocks needs to supply the attributed target."],
+["8:1-14","e",["Tags!"],[],3787,"FIR annotation constructor/value attribution differs from the HIR annotation observations; retain the resolved annotation owner, element mapping and contextual target type."],
+["8:7-13","e",["kotlin.IntArray!"],["kotlin.Array<kotlin.Int!>!"],3790,"The resolved value type differs at this written source expression; preserve the actual selected receiver/member and its attributed result."],
+["8:7-13","s",["f(;kotlin.IntArray!;kotlin.IntArray!)"],[],3785,"The selected invocation signature is present on only one side at the written call; preserve the selected member and its complete substituted signature in lowering facts."],
+["8:8-9","x",["kotlin.Int!"],[],662,"Kotlin contextual target publication differs from FIR at this expression; the owning expected-type framing of assignments, operands, returns and blocks needs to supply the attributed target."],
+["8:11-12","x",["kotlin.Int!"],[],662,"Kotlin contextual target publication differs from FIR at this expression; the owning expected-type framing of assignments, operands, returns and blocks needs to supply the attributed target."],
+["11:26-32","s",["f(;kotlin.IntArray!;kotlin.IntArray!)"],[],3785,"The selected invocation signature is present on only one side at the written call; preserve the selected member and its complete substituted signature in lowering facts."],
+["11:27-28","x",["kotlin.Int!"],[],662,"Kotlin contextual target publication differs from FIR at this expression; the owning expected-type framing of assignments, operands, returns and blocks needs to supply the attributed target."],
+["11:30-31","x",["kotlin.Int!"],[],662,"Kotlin contextual target publication differs from FIR at this expression; the owning expected-type framing of assignments, operands, returns and blocks needs to supply the attributed target."]
+]
+}

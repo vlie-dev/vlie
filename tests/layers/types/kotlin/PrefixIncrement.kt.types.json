@@ -1,0 +1,28 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"4d2b0f66f28a6194",
+"files":["PrefixIncrement.kt"],
+"records":[
+["1:38-7:2","e",":bottom"],
+["2:9-10","d","kotlin.Int!"],
+["2:13-14","e","kotlin.Int!"],
+["3:5-7","e","kotlin.Int!"],
+["3:5-7","s","f(;;kotlin.Int!)"],
+["3:5-7","x","kotlin.Int!"],
+["4:5-7","e","kotlin.Int!"],
+["4:5-7","s","f(;;kotlin.Int!)"],
+["4:5-7","x","kotlin.Int!"],
+["5:9-10","d","kotlin.Float!"],
+["5:13-15","e","kotlin.Float!"],
+["5:13-15","s","f(;;kotlin.Float!)"],
+["5:14-15","e","kotlin.Float!"],
+["6:5-13","e",":bottom"],
+["6:12-13","e","kotlin.Int!"],
+["6:12-13","x","kotlin.Int!"]
+],
+"known_differences":[
+["3:5-7","x",["kotlin.Int!"],[],662,"Kotlin contextual target publication differs from FIR at this expression; the owning expected-type framing of assignments, operands, returns and blocks needs to supply the attributed target."],
+["4:5-7","x",["kotlin.Int!"],[],662,"Kotlin contextual target publication differs from FIR at this expression; the owning expected-type framing of assignments, operands, returns and blocks needs to supply the attributed target."]
+]
+}

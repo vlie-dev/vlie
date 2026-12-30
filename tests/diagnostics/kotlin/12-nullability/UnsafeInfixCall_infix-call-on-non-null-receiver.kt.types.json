@@ -1,0 +1,16 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"8dcb831d6d218fd2",
+"files":["UnsafeInfixCall_infix-call-on-non-null-receiver.kt"],
+"records":[
+["4:34-35","e","kotlin.Int!"],
+["4:34-35","x","kotlin.Int!"],
+["6:5-6","d","kotlin.Int!"],
+["6:17-18","e","kotlin.Int!"],
+["6:17-24","e","kotlin.Int!"],
+["6:17-24","s","f(kotlin.Int!;kotlin.Int!;kotlin.Int!)"],
+["6:23-24","e","kotlin.Int!"],
+["6:23-24","x","kotlin.Int!"]
+]
+}

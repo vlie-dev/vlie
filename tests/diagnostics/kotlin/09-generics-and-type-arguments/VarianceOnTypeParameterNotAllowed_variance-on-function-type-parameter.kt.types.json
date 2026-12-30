@@ -1,0 +1,12 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"b066a6c4770453a9",
+"files":["VarianceOnTypeParameterNotAllowed_variance-on-function-type-parameter.kt"],
+"records":[
+["3:29-30","e","'T"],
+["3:29-30","x","'T"],
+["6:12-19","d","kotlin.Unit!"],
+["6:26-28","e","kotlin.Unit!"]
+]
+}

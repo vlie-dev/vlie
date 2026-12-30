@@ -135,10 +135,21 @@ fn approximation_direction<'db>(
         return ApproxDirection::ToSupertype;
     }
     if super::resolved_from_upper_bounds(db, sess, var) {
-        ApproxDirection::ToSubtype
-    } else {
-        ApproxDirection::ToSupertype
+        // A proper upper type inherited through another variable's declared
+        // bound is also a result witness. When the result is not solely
+        // contravariant, preserve that bound through the usual contradiction
+        // check instead of discarding its captured shape into Nothing.
+        let dependent_upper = var.bounds.upper.iter().any(|bound| {
+            bound.source.is_from_declared_bound()
+                && matches!(bound.ty.kind(db), TypeKind::Captured { .. })
+        });
+        let contravariant = super::direction::resolve_direction(db, sess, var.id)
+            == super::direction::ResolveDirection::ToSupertype;
+        if contravariant || !dependent_upper {
+            return ApproxDirection::ToSubtype;
+        }
     }
+    ApproxDirection::ToSupertype
 }
 
 /// Whether `ty` is or contains a [`TypeKind::Captured`] at any depth, checked
@@ -536,6 +547,10 @@ fn approximate_type_with_targets<'db>(
                 }
                 if !any_touched {
                     values.push((orig, false));
+                } else if parts.iter().any(|part| part.is_nothing(db)) {
+                    // Intersecting with bottom is bottom, even if several
+                    // independently approximated components collapse to it.
+                    values.push((nothing_with_nullability(db, nullability), true));
                 } else if nullability == Nullability::NotNull
                     && let [first, second] = parts.as_slice()
                     && second.is_bare(db, WellKnownType::KotlinAny)

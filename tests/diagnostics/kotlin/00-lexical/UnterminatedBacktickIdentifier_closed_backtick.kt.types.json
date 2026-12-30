@@ -1,0 +1,10 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"3fde45b26fc5a6f0",
+"files":["UnterminatedBacktickIdentifier_closed_backtick.kt"],
+"records":[
+["4:5-16","d","kotlin.Int!"],
+["4:19-20","e","kotlin.Int!"]
+]
+}

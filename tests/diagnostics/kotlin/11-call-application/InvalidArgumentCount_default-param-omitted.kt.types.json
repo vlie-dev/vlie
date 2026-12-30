@@ -1,0 +1,18 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"477487175ebdff0b",
+"files":["InvalidArgumentCount_default-param-omitted.kt"],
+"records":[
+["5:9-10","d","kotlin.Unit!"],
+["5:20-21","e","kotlin.Int!"],
+["5:23-25","e","kotlin.Unit!"],
+["6:9-10","d","kotlin.Unit!"],
+["6:13-20","e","kotlin.Unit!"],
+["6:15-18","e","kotlin.Unit!"],
+["6:15-18","s","f(;kotlin.Int!;kotlin.Unit!)"]
+],
+"known_differences":[
+["5:20-21","x",[],["kotlin.Int!"],662,"Kotlin contextual target publication differs from FIR at this expression; the owning expected-type framing of assignments, operands, returns and blocks needs to supply the attributed target."]
+]
+}

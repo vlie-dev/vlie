@@ -1,0 +1,26 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"654dabb13e88cc7c",
+"files":["AnnotatedTypeRef_context_parameter.kt"],
+"records":[
+["3:1-42","e","kotlin.annotation.Target!"],
+["3:9-41","e","kotlin.annotation.AnnotationTarget!"],
+["6:1-31","e","kotlin.annotation.Target!"],
+["6:9-30","e","kotlin.annotation.AnnotationTarget!"],
+["9:9-11","e","P!"],
+["10:5-22","d","kotlin.Unit!"],
+["10:25-27","e","kotlin.Unit!"],
+["12:9-11","e","P!"],
+["12:15-17","e","A!"],
+["13:5-31","d","kotlin.Unit!"],
+["13:34-36","e","kotlin.Unit!"]
+],
+"known_differences":[
+["3:1-42","e",["kotlin.annotation.Target!"],[],3787,"FIR annotation constructor/value attribution differs from the HIR annotation observations; retain the resolved annotation owner, element mapping and contextual target type."],
+["6:1-31","e",["kotlin.annotation.Target!"],[],3787,"FIR annotation constructor/value attribution differs from the HIR annotation observations; retain the resolved annotation owner, element mapping and contextual target type."],
+["9:9-11","e",["P!"],[],3787,"FIR annotation constructor/value attribution differs from the HIR annotation observations; retain the resolved annotation owner, element mapping and contextual target type."],
+["12:9-11","e",["P!"],[],3787,"FIR annotation constructor/value attribution differs from the HIR annotation observations; retain the resolved annotation owner, element mapping and contextual target type."],
+["12:15-17","e",["A!"],[],3787,"FIR annotation constructor/value attribution differs from the HIR annotation observations; retain the resolved annotation owner, element mapping and contextual target type."]
+]
+}

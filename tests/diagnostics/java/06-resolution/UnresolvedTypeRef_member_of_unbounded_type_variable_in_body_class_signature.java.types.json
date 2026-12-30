@@ -1,0 +1,11 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"420238f1fe02efc7",
+"files":["UnresolvedTypeRef_member_of_unbounded_type_variable_in_body_class_signature.java"],
+"records":[
+["12:28-15:10","e","a(java.lang.Object)"],
+["12:28-15:10","s","f(;;:void)"],
+["12:28-15:10","x","java.lang.Object"]
+]
+}

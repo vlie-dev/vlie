@@ -1,0 +1,13 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"77137a73ad9a69da",
+"files":["AbstractMemberAccessedDirectly_binary-abstract-member.kt"],
+"records":[
+["3:17-38","e","kotlin.Unit!"],
+["4:32-37","e","java.io.InputStream!"],
+["4:32-44","e","kotlin.Int!"],
+["4:32-44","s","f(;;kotlin.Int!)"],
+["4:32-44","x","kotlin.Int!"]
+]
+}

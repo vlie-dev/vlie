@@ -1,0 +1,15 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"2ef5378ceda77d77",
+"files":["AmbiguousSuper_abstract-base-concrete-interface.kt"],
+"records":[
+["8:71-78","e","kotlin.String!"],
+["8:71-78","x","kotlin.String!"],
+["9:17-31","e","kotlin.Unit!"],
+["10:36-41","e","ConcreteDefault!"],
+["10:36-49","e","kotlin.String!"],
+["10:36-49","s","f(;;kotlin.String!)"],
+["10:36-49","x","kotlin.String!"]
+]
+}

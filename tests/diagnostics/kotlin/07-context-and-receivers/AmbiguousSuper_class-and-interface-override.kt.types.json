@@ -1,0 +1,17 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"17ddaa262b44e5ca",
+"files":["AmbiguousSuper_class-and-interface-override.kt"],
+"records":[
+["5:22-29","d","kotlin.Unit!"],
+["5:32-34","e","kotlin.Unit!"],
+["6:45-52","d","kotlin.Unit!"],
+["6:55-57","e","kotlin.Unit!"],
+["7:16-25","e","kotlin.Unit!"],
+["8:25-32","d","kotlin.Unit!"],
+["8:35-54","e",":error"],
+["8:37-42","e",":error"],
+["8:37-52","e",":error"]
+]
+}

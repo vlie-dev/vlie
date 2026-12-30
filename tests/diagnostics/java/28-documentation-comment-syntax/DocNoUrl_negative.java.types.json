@@ -1,0 +1,10 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"9042766208d761f7",
+"files":["DocNoUrl_negative.java"],
+"records":[
+["14:13-14","e",":int"],
+["14:13-14","x",":int"]
+]
+}

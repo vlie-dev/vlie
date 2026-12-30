@@ -1,0 +1,15 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"9917de4924a1c22d",
+"files":["GenericArrayCreation_003.java"],
+"records":[
+["2:34-42","e","'E[]"],
+["2:34-42","x","java.lang.Object"],
+["2:40-41","e",":int"],
+["2:40-41","x",":int"]
+],
+"known_differences":[
+["2:40-41","x",[":int"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."]
+]
+}

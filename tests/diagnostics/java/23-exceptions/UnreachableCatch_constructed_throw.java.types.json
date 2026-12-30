@@ -1,0 +1,23 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"14fb40a34fb24546",
+"files":["UnreachableCatch_constructed_throw.java"],
+"records":[
+["6:19-46","e","java.io.FileNotFoundException"],
+["6:19-46","s","f(;;:void)"],
+["6:19-46","x","java.lang.Throwable"],
+["14:16-22","e",":boolean"],
+["14:16-22","x",":boolean"],
+["14:17-21","e",":boolean"],
+["15:23-50","e","java.io.FileNotFoundException"],
+["15:23-50","s","f(;;:void)"],
+["15:23-50","x","java.lang.Throwable"],
+["17:23-41","e","java.io.EOFException"],
+["17:23-41","s","f(;;:void)"],
+["17:23-41","x","java.lang.Throwable"]
+],
+"known_differences":[
+["14:16-22","x",[":boolean"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."]
+]
+}

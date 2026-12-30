@@ -1,0 +1,43 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"20f9d2c33fa88277",
+"files":["ExpectedExpr_missing_operand.java"],
+"records":[
+["3:39-40","e",":boolean"],
+["3:39-40","x",":boolean"],
+["3:39-47","e",":int"],
+["3:39-47","x",":int"],
+["3:43-44","e",":int"],
+["3:43-44","x",":int"],
+["4:36-42","e",":int"],
+["4:36-42","x",":int"],
+["5:38-44","e","java.lang.Runnable"],
+["5:38-44","s","f(;;:void)"],
+["5:38-44","x","java.lang.Runnable"],
+["6:31-32","e",":error"],
+["6:31-37","e",":error"],
+["6:33-34","e",":int"],
+["7:35-38","e","java.lang.Object"],
+["7:36-37","e","java.lang.Object"]
+],
+"known_differences":[
+["3:39-40","x",[":boolean"],[],3778,"The pinned javac lexical/syntax recovery attributes a different recovered subtree or error type; Vlie retains its recovered HIR and associated best-effort value type."],
+["3:39-46","e",[],[":error"],3778,"The pinned javac lexical/syntax recovery attributes a different recovered subtree or error type; Vlie retains its recovered HIR and associated best-effort value type."],
+["3:39-47","e",[":int"],[],3778,"The pinned javac lexical/syntax recovery attributes a different recovered subtree or error type; Vlie retains its recovered HIR and associated best-effort value type."],
+["3:39-47","x",[":int"],[],3778,"The pinned javac lexical/syntax recovery attributes a different recovered subtree or error type; Vlie retains its recovered HIR and associated best-effort value type."],
+["4:36-41","e",[],[":int"],3780,"The same attributed type occurs at a neighboring overlapping source range; javac and Vlie associate its written expression with different boundaries."],
+["4:36-41","x",[],[":int"],3780,"The same attributed type occurs at a neighboring overlapping source range; javac and Vlie associate its written expression with different boundaries."],
+["4:36-42","e",[":int"],[],3780,"The same attributed type occurs at a neighboring overlapping source range; javac and Vlie associate its written expression with different boundaries."],
+["4:36-42","x",[":int"],[],3780,"The same attributed type occurs at a neighboring overlapping source range; javac and Vlie associate its written expression with different boundaries."],
+["5:38-43","e",[],["f(;;:error)"],3778,"The pinned javac lexical/syntax recovery attributes a different recovered subtree or error type; Vlie retains its recovered HIR and associated best-effort value type."],
+["5:38-43","s",[],["f(;;:void)"],3780,"The same attributed type occurs at a neighboring overlapping source range; javac and Vlie associate its written expression with different boundaries."],
+["5:38-43","x",[],["java.lang.Runnable"],3780,"The same attributed type occurs at a neighboring overlapping source range; javac and Vlie associate its written expression with different boundaries."],
+["5:38-44","e",["java.lang.Runnable"],[],3778,"The pinned javac lexical/syntax recovery attributes a different recovered subtree or error type; Vlie retains its recovered HIR and associated best-effort value type."],
+["5:38-44","s",["f(;;:void)"],[],3780,"The same attributed type occurs at a neighboring overlapping source range; javac and Vlie associate its written expression with different boundaries."],
+["5:38-44","x",["java.lang.Runnable"],[],3780,"The same attributed type occurs at a neighboring overlapping source range; javac and Vlie associate its written expression with different boundaries."],
+["6:31-32","e",[":error"],[],3778,"The pinned javac lexical/syntax recovery attributes a different recovered subtree or error type; Vlie retains its recovered HIR and associated best-effort value type."],
+["6:31-37","e",[":error"],[":void"],3778,"The pinned javac lexical/syntax recovery attributes a different recovered subtree or error type; Vlie retains its recovered HIR and associated best-effort value type."],
+["6:33-34","x",[],[":int"],3778,"The pinned javac lexical/syntax recovery attributes a different recovered subtree or error type; Vlie retains its recovered HIR and associated best-effort value type."]
+]
+}

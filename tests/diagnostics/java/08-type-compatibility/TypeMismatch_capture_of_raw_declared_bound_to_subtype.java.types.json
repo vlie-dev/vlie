@@ -1,0 +1,21 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"681635353adc4c1c",
+"files":["TypeMismatch_capture_of_raw_declared_bound_to_subtype.java"],
+"records":[
+["8:19-29","e","java.lang.String"],
+["8:19-29","x","java.lang.String"],
+["11:16-20","e",":bottom?"],
+["11:16-20","x","'T"],
+["17:29-38","e","Converter<*>"],
+["17:29-45","e",":error"],
+["17:29-45","s","f(;;c(,java.util.Collection))"],
+["17:29-45","x","java.util.List<java.lang.String>"]
+],
+"known_differences":[
+["8:19-29","x",["java.lang.String"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
+["17:29-38","e",["Converter<*>"],["Converter<c(,java.util.Collection)>"],3777,"Capture conversion, wildcard projection or generic substitution leaves a different attributed structural type or retained solved type-argument vector."],
+["17:29-45","e",[":error"],["c(,java.util.Collection)"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."]
+]
+}

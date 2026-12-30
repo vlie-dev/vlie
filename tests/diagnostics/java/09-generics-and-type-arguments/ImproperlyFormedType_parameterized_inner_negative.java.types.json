@@ -1,0 +1,18 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"2bed60b7f060f374",
+"files":["ImproperlyFormedType_parameterized_inner_negative.java"],
+"records":[
+["12:20-44","e","Shapes.Outer.Inner<c(,java.lang.Object)>{Shapes.Outer<c(,java.lang.Object)>{Shapes}}"],
+["12:20-44","x","java.lang.Object"],
+["12:40-44","e",":bottom?"],
+["13:16-42","e","Shapes.Outer.Plain{Shapes.Outer<java.lang.String>{Shapes}}"],
+["13:16-42","x","java.lang.Object"],
+["13:38-42","e",":bottom?"]
+],
+"known_differences":[
+["12:20-44","e",["Shapes.Outer.Inner<c(,java.lang.Object)>{Shapes.Outer<c(,java.lang.Object)>{Shapes}}"],["Shapes.Outer.Inner<c(,java.lang.Object)>{Shapes.Outer<*>}"],3799,"Both structural type sets agree after excluding the differing lexical enclosing-instance type; preserve the attributed outer type and local declaration identity."],
+["13:16-42","e",["Shapes.Outer.Plain{Shapes.Outer<java.lang.String>{Shapes}}"],["Shapes.Outer.Plain{Shapes.Outer<java.lang.String>}"],3799,"Both structural type sets agree after excluding the differing lexical enclosing-instance type; preserve the attributed outer type and local declaration identity."]
+]
+}

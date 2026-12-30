@@ -1,0 +1,27 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"dae8f9a5c8e6c195",
+"files":["AbstractMemberAccessedDirectly_abstract-properties.kt"],
+"records":[
+["8:22-28","e","kotlin.Unit!"],
+["10:26-31","e","kotlin.Unit!"],
+["11:33-38","e","Mid!"],
+["11:33-40","e","kotlin.Int!"],
+["11:33-40","x","kotlin.Int!"],
+["13:17-18","e","kotlin.Int!"],
+["13:17-18","x","kotlin.Int!"],
+["14:13-18","d","kotlin.Int!"],
+["14:20-39","e","kotlin.Unit!"],
+["14:22-27","e","Mid!"],
+["14:22-29","e","kotlin.Int!"],
+["14:32-37","e","kotlin.Int!"],
+["14:32-37","x","kotlin.Int!"],
+["15:33-48","e","Contract!"],
+["15:33-50","e","kotlin.Int!"],
+["15:33-50","x","kotlin.Int!"]
+],
+"known_differences":[
+["14:13-18","d",["kotlin.Int!"],[],3791,"The inferred binding or declaration type is present on only one side; retain its actual declaration source mapping and final inference result."]
+]
+}

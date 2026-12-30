@@ -1,0 +1,38 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"ac650794c47b98be",
+"files":["NoApplicableOverload_record_and_object_receivers.java"],
+"records":[
+["3:21-25","e","Choice"],
+["3:21-27","e",":int"],
+["3:21-31","e",":int"],
+["3:30-31","e",":int"],
+["3:30-31","x",":int"],
+["4:24-40","e",":void"],
+["4:24-40","s","f(;:int;:void)"],
+["4:29-30","e","java.lang.String"],
+["4:29-39","e",":int"],
+["4:29-39","s","f(;;:int)"],
+["4:29-39","x",":int"],
+["8:9-26","e",":error"],
+["8:20-25","e",":boolean"],
+["9:9-12","e",":int[]"],
+["9:9-17","e",":error"],
+["9:9-26","e",":error"],
+["9:18-19","e",":int"],
+["9:21-22","e",":int"],
+["9:24-25","e",":int"],
+["10:9-12","e",":int[]"],
+["10:9-17","e",":error"],
+["10:9-24","e",":error"],
+["10:18-23","e","java.lang.String"]
+],
+"known_differences":[
+["8:9-26","e",[":error"],["Choice"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["9:9-17","e",[":error"],[],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["10:9-17","e",[":error"],[],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["10:9-24","e",[":error"],[":void"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["10:18-23","x",[],[":long"],3776,"Vlie retains a contextual or compatibility target at this written expression that has no corresponding javac target observation; the extraction of actual parent attribution and conversion checks differs."]
+]
+}

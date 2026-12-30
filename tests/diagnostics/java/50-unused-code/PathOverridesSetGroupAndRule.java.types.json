@@ -1,0 +1,10 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"2254c6a45e8ff1bb",
+"files":["src/test/java/q/Overridden.java"],
+"records":[
+["7:21-22","e",":int"],
+["7:21-22","x",":int"]
+]
+}

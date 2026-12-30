@@ -1,0 +1,17 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"ed7e4fd27f8fca39",
+"files":["UnresolvedReferenceWrongReceiver_library_extension_regex_split.kt"],
+"records":[
+["4:5-17","d","kotlin.collections.List<kotlin.String!>!"],
+["4:22-27","e","kotlin.String!"],
+["4:22-45","e","kotlin.collections.List<kotlin.String!>!"],
+["4:22-45","s","f(kotlin.CharSequence!;kotlin.text.Regex!,kotlin.Int!;kotlin.collections.List<kotlin.String!>!)"],
+["4:34-44","e","kotlin.text.Regex!"],
+["4:34-44","s","f(;kotlin.String!;kotlin.text.Regex!)"],
+["4:34-44","x","kotlin.text.Regex!"],
+["4:40-43","e","kotlin.String!"],
+["4:40-43","x","kotlin.String!"]
+]
+}

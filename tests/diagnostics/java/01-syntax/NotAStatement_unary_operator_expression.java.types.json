@@ -1,0 +1,16 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"194f3fae4a44ff92",
+"files":["NotAStatement_unary_operator_expression.java"],
+"records":[
+["4:9-11","e",":error"],
+["5:9-11","e",":error"]
+],
+"known_differences":[
+["4:9-11","e",[":error"],[":int"],3778,"The pinned javac lexical/syntax recovery attributes a different recovered subtree or error type; Vlie retains its recovered HIR and associated best-effort value type."],
+["4:10-11","e",[],[":int"],3778,"The pinned javac lexical/syntax recovery attributes a different recovered subtree or error type; Vlie retains its recovered HIR and associated best-effort value type."],
+["5:9-11","e",[":error"],[":boolean"],3778,"The pinned javac lexical/syntax recovery attributes a different recovered subtree or error type; Vlie retains its recovered HIR and associated best-effort value type."],
+["5:10-11","e",[],[":boolean"],3778,"The pinned javac lexical/syntax recovery attributes a different recovered subtree or error type; Vlie retains its recovered HIR and associated best-effort value type."]
+]
+}

@@ -1,0 +1,22 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"7924a0f7d8e2fcbe",
+"files":["QualifiedEnumCaseLabel_force_preview.java"],
+"records":[
+["7:16-19","e","QualifiedLabel.Color"],
+["7:17-18","e","QualifiedLabel.Color"],
+["8:18-23","e",":error"],
+["8:18-27","e",":error"],
+["8:36-37","e",":int"],
+["8:36-37","x",":int"],
+["10:29-30","e",":int"],
+["10:29-30","x",":int"]
+],
+"known_differences":[
+["5:18-21","e",[],["QualifiedLabel.Color"],3801,"Vlie’s enum initializer lowers an implicit synthetic creation at the constant name; javac has no written expression there or associates the actual creation elsewhere."],
+["5:23-28","e",[],["QualifiedLabel.Color"],3801,"Vlie’s enum initializer lowers an implicit synthetic creation at the constant name; javac has no written expression there or associates the actual creation elsewhere."],
+["8:18-23","e",[":error"],[],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["8:18-27","e",[":error"],["QualifiedLabel.Color"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."]
+]
+}

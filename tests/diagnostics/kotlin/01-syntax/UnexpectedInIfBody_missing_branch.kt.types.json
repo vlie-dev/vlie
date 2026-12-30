@@ -1,0 +1,29 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"7deae4b49fe4886c",
+"files":["UnexpectedInIfBody_missing_branch.kt"],
+"records":[
+["2:5-13","d","kotlin.Unit!"],
+["2:26-4:2","e","kotlin.Unit!"],
+["3:5-4:1","e","kotlin.Unit!"],
+["3:9-10","e","kotlin.Boolean!"],
+["3:12-14","e","kotlin.Unit!"],
+["6:28-10:2","e",":bottom"],
+["7:9-10","d","kotlin.Int!"],
+["7:13-8:5","e","kotlin.Int!"],
+["7:17-18","e","kotlin.Boolean!"],
+["7:20-21","e","kotlin.Int!"],
+["8:9-10","d","kotlin.Int!"],
+["8:13-14","e","kotlin.Int!"],
+["9:5-13","e",":bottom"],
+["9:12-13","e","kotlin.Int!"],
+["9:12-13","x","kotlin.Int!"]
+],
+"known_differences":[
+["3:5-19","e",[],["kotlin.Unit!"],3783,"The opposite-only observation has the same semantic type and role at an overlapping source range; align the real attributed source ranges in the HIR/FIR collectors."],
+["3:5-4:1","e",["kotlin.Unit!"],[],3783,"The opposite-only observation has the same semantic type and role at an overlapping source range; align the real attributed source ranges in the HIR/FIR collectors."],
+["7:13-26","e",[],["kotlin.Int!"],3783,"The opposite-only observation has the same semantic type and role at an overlapping source range; align the real attributed source ranges in the HIR/FIR collectors."],
+["7:13-8:5","e",["kotlin.Int!"],[],3783,"The opposite-only observation has the same semantic type and role at an overlapping source range; align the real attributed source ranges in the HIR/FIR collectors."]
+]
+}

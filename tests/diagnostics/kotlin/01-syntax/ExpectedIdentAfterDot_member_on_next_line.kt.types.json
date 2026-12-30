@@ -1,0 +1,12 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"51c42f19e6a819b7",
+"files":["ExpectedIdentAfterDot_member_on_next_line.kt"],
+"records":[
+["4:5-6","d","kotlin.Unit!"],
+["4:18-7:2","e","kotlin.Int!"],
+["5:5-6","e","kotlin.String!"],
+["5:5-6:15","e","kotlin.Int!"]
+]
+}

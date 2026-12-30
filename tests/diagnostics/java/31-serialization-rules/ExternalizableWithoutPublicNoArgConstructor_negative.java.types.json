@@ -1,0 +1,10 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"f06494f58e064b2b",
+"files":["ExternalizableWithoutPublicNoArgConstructor_negative.java"],
+"records":[
+["7:50-52","e",":int"],
+["7:50-52","x",":long"]
+]
+}

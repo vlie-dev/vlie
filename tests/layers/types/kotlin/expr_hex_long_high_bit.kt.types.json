@@ -1,0 +1,21 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"82a3d82724e009aa",
+"files":["expr_hex_long_high_bit.kt"],
+"records":[
+["1:5-6","d","kotlin.Unit!"],
+["1:9-4:2","e","kotlin.Unit!"],
+["2:17-18","d",":error"],
+["2:21-40","e",":error"],
+["3:5-6","d",":error"],
+["3:9-28","e",":error"]
+],
+"known_differences":[
+["2:9-10","d",[],[":error"],3790,"Resolution exposes a different attributed value or an extra erroneous qualifier observation; use resolved real value/qualifier classification and selected member types."],
+["2:17-18","d",[":error"],["kotlin.Long!"],3790,"Resolution exposes a different attributed value or an extra erroneous qualifier observation; use resolved real value/qualifier classification and selected member types."],
+["2:21-40","e",[":error"],["kotlin.Long!"],3790,"Resolution exposes a different attributed value or an extra erroneous qualifier observation; use resolved real value/qualifier classification and selected member types."],
+["3:5-6","d",[":error"],["kotlin.Long!"],3790,"Resolution exposes a different attributed value or an extra erroneous qualifier observation; use resolved real value/qualifier classification and selected member types."],
+["3:9-28","e",[":error"],["kotlin.Long!"],3790,"Resolution exposes a different attributed value or an extra erroneous qualifier observation; use resolved real value/qualifier classification and selected member types."]
+]
+}

@@ -1,0 +1,10 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"67be2489b4c2cab0",
+"files":["BoundedByTypeParameterWithAdditionalBounds_bounded-by-type-parameter-with-additional-bound.kt"],
+"records":[
+["5:16-17","d","kotlin.Unit!"],
+["5:34-38","e","kotlin.Unit!"]
+]
+}

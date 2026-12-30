@@ -1,0 +1,12 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"645e8d6ca9936508",
+"files":["NullabilityMismatch_non-null-value-for-non-null-type.kt"],
+"records":[
+["4:5-6","d","kotlin.Unit!"],
+["4:9-6:2","e","kotlin.Unit!"],
+["5:21-24","e","kotlin.String!"],
+["5:21-24","x","kotlin.String!"]
+]
+}

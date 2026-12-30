@@ -1,0 +1,29 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"56fe5b80b313f906",
+"files":["EnumWithConstructor.java"],
+"records":[
+["5:10-21","e","Planet"],
+["5:10-21","s","f(;:double;:void)"],
+["5:10-21","x","Planet"],
+["5:11-20","e",":double"],
+["5:11-20","x",":double"],
+["5:27-38","e","Planet"],
+["5:27-38","s","f(;:double;:void)"],
+["5:27-38","x","Planet"],
+["5:28-37","e",":double"],
+["5:28-37","x",":double"],
+["10:9-13","e","Planet"],
+["10:9-18","e",":double"],
+["10:9-25","e",":double"],
+["10:21-25","e",":double"],
+["10:21-25","x",":double"],
+["14:16-20","e",":double"],
+["14:16-20","x",":double"]
+],
+"known_differences":[
+["5:10-21","x",["Planet"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."],
+["5:27-38","x",["Planet"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."]
+]
+}

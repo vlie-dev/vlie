@@ -1,0 +1,10 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"c24d36a4ba61a54f",
+"files":["CompanionExtensionReceiverIsTypeParameter_unrelated-own-type-param.kt"],
+"records":[
+["4:19-25","d","kotlin.Unit!"],
+["4:32-34","e","kotlin.Unit!"]
+]
+}

@@ -1,0 +1,36 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"77de15ce6f8d09b0",
+"files":["ReturnOutsideFunction_parameter_default.kt"],
+"records":[
+["5:5-6","d","kotlin.Unit!"],
+["5:16-30","e",":bottom"],
+["5:16-30","t","t(:bottom)"],
+["5:16-30","s","f(;f(;;:bottom)!;:bottom)"],
+["5:20-30","e","f(;;:bottom)!"],
+["5:20-30","x","f(;;:bottom)!"],
+["5:22-28","e",":bottom"],
+["5:32-34","e","kotlin.Unit!"],
+["7:5-6","d","kotlin.Unit!"],
+["7:9-9:2","e","kotlin.Unit!"],
+["8:9-10","d","kotlin.Unit!"],
+["8:20-26","e",":bottom"],
+["8:28-30","e","kotlin.Unit!"],
+["11:22-36","e",":bottom"],
+["11:22-36","t","t(:bottom)"],
+["11:22-36","s","f(;f(;;:bottom)!;:bottom)"],
+["11:26-36","e","f(;;:bottom)!"],
+["11:26-36","x","f(;;:bottom)!"],
+["11:28-34","e",":bottom"]
+],
+"known_differences":[
+["5:16-30","x",[],["kotlin.Int!"],662,"Kotlin contextual target publication differs from FIR at this expression; the owning expected-type framing of assignments, operands, returns and blocks needs to supply the attributed target."],
+["8:20-26","x",[],["kotlin.Int!"],662,"Kotlin contextual target publication differs from FIR at this expression; the owning expected-type framing of assignments, operands, returns and blocks needs to supply the attributed target."],
+["11:22-36","t",["t(:bottom)"],["t(C!,:bottom)"],3786,"The actual inferred type-argument tuple differs or is absent; publish the final solved arguments in declaration order at the selected invocation."],
+["11:22-36","s",["f(;f(;;:bottom)!;:bottom)"],["f(C!;f(C!;;:bottom)!;:bottom)"],3785,"The selected callable signature differs in its declaration formals/result; retain the complete declaration-order parameter and receiver mapping after selection."],
+["11:22-36","x",[],["kotlin.Int!"],662,"Kotlin contextual target publication differs from FIR at this expression; the owning expected-type framing of assignments, operands, returns and blocks needs to supply the attributed target."],
+["11:26-36","e",["f(;;:bottom)!"],["f(C!;;:bottom)!"],3763,"The attributed function/SAM callback descriptor differs from the selected target/body type publication; publish the selected descriptor with its actual parameters, receiver, nullability and result."],
+["11:26-36","x",["f(;;:bottom)!"],["f(C!;;:bottom)!"],3763,"The attributed function/SAM callback descriptor differs from the selected target/body type publication; publish the selected descriptor with its actual parameters, receiver, nullability and result."]
+]
+}

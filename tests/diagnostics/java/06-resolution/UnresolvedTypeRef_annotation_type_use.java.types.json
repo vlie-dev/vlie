@@ -1,0 +1,17 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"49f69ac03b31b07f",
+"files":["UnresolvedTypeRef_annotation_type_use.java"],
+"records":[
+["17:23-36","e","java.lang.String"],
+["17:23-36","x","java.lang.Object"],
+["17:35-36","e","java.lang.Object"],
+["19:26-41","e","java.lang.Object"],
+["19:26-41","s","f(;;:void)"],
+["19:26-41","x","java.lang.Object"],
+["21:24-25","e","java.lang.Object"],
+["21:24-46","e",":boolean"],
+["21:24-46","x",":boolean"]
+]
+}

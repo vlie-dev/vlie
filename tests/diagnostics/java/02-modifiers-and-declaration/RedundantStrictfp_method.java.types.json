@@ -1,0 +1,14 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"fd299d30a3af764e",
+"files":["RedundantStrictfp_method.java"],
+"records":[
+["6:16-17","e",":double"],
+["6:16-21","e",":double"],
+["6:16-21","x",":double"],
+["6:20-21","e",":int"],
+["12:20-21","e",":int"],
+["12:20-21","x",":double"]
+]
+}

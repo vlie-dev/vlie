@@ -1,0 +1,30 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.4.21"},
+"source_hash":"c04021a0fb57433b",
+"files":["SrcOb.kt","Use.kt"],
+"records":[
+[0,"4:5-24","e","kotlin.SinceKotlin!"],
+[0,"4:18-23","e","kotlin.String!"],
+[0,"5:27-28","e","kotlin.Int!"],
+[0,"5:27-28","x","kotlin.Int!"],
+[0,"7:5-24","e","kotlin.SinceKotlin!"],
+[0,"7:18-23","e","kotlin.String!"],
+[0,"8:29-30","e","kotlin.Int!"],
+[0,"8:29-30","x","kotlin.Int!"],
+[1,"6:5-10","d","kotlin.Unit!"],
+[1,"6:13-11:2","e","kotlin.Unit!"],
+[1,"7:9-10","d",":error"],
+[1,"7:13-20","e",":error"],
+[1,"8:9-10","d",":error"],
+[1,"8:13-22","e",":error"],
+[1,"9:9-10","d",":error"],
+[1,"9:13-23","e",":error"],
+[1,"10:9-10","d",":error"],
+[1,"10:13-25","e",":error"]
+],
+"known_differences":[
+[0,"4:5-24","e",["kotlin.SinceKotlin!"],[],3787,"FIR annotation constructor/value attribution differs from the HIR annotation observations; retain the resolved annotation owner, element mapping and contextual target type."],
+[0,"7:5-24","e",["kotlin.SinceKotlin!"],[],3787,"FIR annotation constructor/value attribution differs from the HIR annotation observations; retain the resolved annotation owner, element mapping and contextual target type."]
+]
+}

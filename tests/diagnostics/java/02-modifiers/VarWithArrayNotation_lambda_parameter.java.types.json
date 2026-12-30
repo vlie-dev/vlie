@@ -1,0 +1,19 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"17556dc4a889e010",
+"files":["VarWithArrayNotation_lambda_parameter.java"],
+"records":[
+["6:49-84","e","java.util.function.BiFunction<java.lang.String[],java.lang.String,java.lang.String>"],
+["6:49-84","s","f(;java.lang.String[],java.lang.String;java.lang.String)"],
+["6:49-84","x","java.util.function.BiFunction<java.lang.String[],java.lang.String,java.lang.String>"],
+["6:54-59","d","java.lang.String[]"],
+["6:67-73","d","java.lang.String"],
+["6:78-84","e","java.lang.String"],
+["6:78-84","x","java.lang.String"]
+],
+"known_differences":[
+["6:49-84","s",["f(;java.lang.String[],java.lang.String;java.lang.String)"],["f(;:error[],java.lang.String;java.lang.String)"],3779,"Vlie retains an error-bearing recovery type or observation while javac’s attributed value or absence differs."],
+["6:54-59","d",["java.lang.String[]"],[],3798,"The inferred declaration or lambda parameter type differs or is observed only on one side at its written name."]
+]
+}

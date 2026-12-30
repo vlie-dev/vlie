@@ -1,0 +1,10 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"91317caf09259067",
+"files":["MissingTypeInDeclaration_final_var.java"],
+"records":[
+["4:36-37","d",":int"],
+["4:40-41","e",":int"]
+]
+}

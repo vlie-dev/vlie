@@ -1,0 +1,38 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"03c2bdd1c0e55c6b",
+"files":["LambdaReturnsValueForVoid_value_returned_to_void_target.java"],
+"records":[
+["6:22-41","e","java.lang.Runnable"],
+["6:22-41","s","f(;;:void)"],
+["6:22-41","x","java.lang.Runnable"],
+["6:37-38","e",":error"],
+["6:37-38","x",":void"],
+["8:31-48","e","java.util.function.Supplier<java.lang.Integer>"],
+["8:31-48","s","f(;;java.lang.Integer)"],
+["8:31-48","x","java.util.function.Supplier<java.lang.Integer>"],
+["10:22-29","e","java.lang.Runnable"],
+["10:22-29","s","f(;;:void)"],
+["10:22-29","x","java.lang.Runnable"],
+["10:28-29","e",":error"],
+["10:28-29","x",":void"],
+["12:31-57","e","java.util.function.Supplier<java.lang.Integer>"],
+["12:31-57","s","f(;;java.lang.Integer)"],
+["12:31-57","x","java.util.function.Supplier<java.lang.Integer>"],
+["12:37-47","e","java.io.PrintStream"],
+["12:37-57","e",":error"],
+["12:37-57","s","f(;;:void)"],
+["12:37-57","x","java.lang.Integer"]
+],
+"known_differences":[
+["6:22-41","e",["java.lang.Runnable"],["f(;;:int)"],3775,"The Java functional expression publishes a natural function type, an ungrounded wildcard target, or a differently adapted descriptor instead of javac’s ground target attribution."],
+["6:37-38","e",[":error"],[":int"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["6:37-38","x",[":void"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."],
+["8:31-48","e",["java.util.function.Supplier<java.lang.Integer>"],["f(;;:void)"],3775,"The Java functional expression publishes a natural function type, an ungrounded wildcard target, or a differently adapted descriptor instead of javac’s ground target attribution."],
+["10:22-29","e",["java.lang.Runnable"],["f(;;:int)"],3775,"The Java functional expression publishes a natural function type, an ungrounded wildcard target, or a differently adapted descriptor instead of javac’s ground target attribution."],
+["10:28-29","e",[":error"],[":int"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["12:31-57","e",["java.util.function.Supplier<java.lang.Integer>"],["f(;;:void)"],3775,"The Java functional expression publishes a natural function type, an ungrounded wildcard target, or a differently adapted descriptor instead of javac’s ground target attribution."],
+["12:37-57","e",[":error"],[":void"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."]
+]
+}

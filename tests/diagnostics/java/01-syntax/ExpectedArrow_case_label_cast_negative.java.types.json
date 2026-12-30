@@ -1,0 +1,14 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"09660373e3b4fbb1",
+"files":["ExpectedArrow_case_label_cast_negative.java"],
+"records":[
+["6:27-28","e",":int"],
+["6:27-28","x",":byte"],
+["9:16-19","e",":int"],
+["9:17-18","e",":int"],
+["10:18-25","e",":int"],
+["10:24-25","e",":byte"]
+]
+}

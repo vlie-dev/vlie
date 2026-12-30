@@ -1,0 +1,14 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"761d584e599209c9",
+"files":["ValOrVarOnParameter_continues_after_val_param.kt"],
+"records":[
+["2:26-27","e","kotlin.Int!"],
+["2:26-31","e","kotlin.Int!"],
+["2:26-31","s","f(;kotlin.Int!;kotlin.Int!)"],
+["2:26-31","x","kotlin.Int!"],
+["2:30-31","e","kotlin.Int!"],
+["2:30-31","x","kotlin.Int!"]
+]
+}

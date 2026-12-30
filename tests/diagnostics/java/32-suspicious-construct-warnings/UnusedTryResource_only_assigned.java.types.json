@@ -1,0 +1,15 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"6d62a7e642d4ff72",
+"files":["UnusedTryResource_only_assigned.java"],
+"records":[
+["9:27-45","e","java.io.StringWriter"],
+["9:27-45","s","f(;;:void)"],
+["9:27-45","x","java.io.Writer"],
+["11:13-16","e","java.io.Writer"],
+["11:13-23","e","java.io.Writer"],
+["11:19-23","e",":bottom?"],
+["11:19-23","x","java.io.Writer"]
+]
+}

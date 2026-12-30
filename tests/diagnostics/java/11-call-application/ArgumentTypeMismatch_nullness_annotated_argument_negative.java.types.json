@@ -1,0 +1,35 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"ab89bbab9d5583fb",
+"files":["ArgumentTypeMismatch_nullness_annotated_argument_negative.java"],
+"records":[
+["7:9-29","e","java.lang.annotation.ElementType"],
+["7:9-29","x","java.lang.annotation.ElementType"],
+["15:9-26","e","Deque.Linked{Deque<'E>}"],
+["15:9-26","s","f(;'E;:void)"],
+["15:20-25","e","'E"],
+["15:20-25","x","'E"],
+["16:9-26","e","Deque.Linked{Deque<'E>}"],
+["16:9-26","s","f(;'E;:void)"],
+["16:20-25","e","'E"],
+["16:20-25","x","'E"],
+["17:9-20","e",":void"],
+["17:9-20","s","f(;'E;:void)"],
+["17:14-19","e","'E"],
+["17:14-19","x","'E"],
+["18:9-29","e","a(Deque.Linked{Deque<'E>})"],
+["18:9-29","s","f(;'E;:void)"],
+["18:20-25","e","'E"],
+["18:20-25","x","'E"],
+["19:9-32","e","a(Deque.Static<'E>)"],
+["19:9-32","t","t('E)"],
+["19:9-32","s","f(;'E;:void)"],
+["19:23-28","e","'E"],
+["19:23-28","x","'E"]
+],
+"known_differences":[
+["7:9-29","x",["java.lang.annotation.ElementType"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
+["19:9-32","t",["t('E)"],[],3777,"The attributed call’s class/method type-argument vector is retained on only one side at the written invocation site."]
+]
+}

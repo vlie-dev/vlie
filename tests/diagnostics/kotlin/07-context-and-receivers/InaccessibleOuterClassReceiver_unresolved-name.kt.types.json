@@ -1,0 +1,10 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"c52fde49520864d5",
+"files":["InaccessibleOuterClassReceiver_unresolved-name.kt"],
+"records":[
+["5:13-17","d",":error"],
+["5:22-29","e",":error"]
+]
+}

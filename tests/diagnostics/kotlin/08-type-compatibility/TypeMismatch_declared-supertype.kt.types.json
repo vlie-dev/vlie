@@ -1,0 +1,14 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"3811c9bcfd77f263",
+"files":["TypeMismatch_declared-supertype.kt"],
+"records":[
+["4:5-6","d","kotlin.Unit!"],
+["4:9-7:2","e","kotlin.Unit!"],
+["5:18-38","e","kotlin.String!"],
+["5:18-38","x","kotlin.Any!"],
+["6:27-47","e","kotlin.String!"],
+["6:27-47","x","kotlin.CharSequence!"]
+]
+}

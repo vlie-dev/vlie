@@ -1,0 +1,21 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"54bb46f93b334619",
+"files":["PatternExpected_type_pattern_with_binding.java"],
+"records":[
+["4:39-96","e",":int"],
+["4:39-96","x",":int"],
+["4:46-49","e","java.lang.Object"],
+["4:47-48","e","java.lang.Object"],
+["4:69-70","e","java.lang.String"],
+["4:69-79","e",":int"],
+["4:69-79","s","f(;;:int)"],
+["4:69-79","x",":int"],
+["4:92-93","e",":int"],
+["4:92-93","x",":int"]
+],
+"known_differences":[
+["4:39-96","x",[":int"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."]
+]
+}

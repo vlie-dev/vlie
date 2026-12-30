@@ -1,0 +1,12 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"e2f8ef54337f4293",
+"files":["ExternalFunctionWithBody_continues_after_body.kt"],
+"records":[
+["2:14-19","d","kotlin.Unit!"],
+["2:22-24","e","kotlin.Unit!"],
+["3:17-18","e","kotlin.Int!"],
+["3:17-18","x","kotlin.Int!"]
+]
+}

@@ -1,0 +1,19 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"0a72d65facf4358a",
+"files":["main.kt"],
+"records":[
+["1:5-9","d","kotlin.Unit!"],
+["1:18-20","e","kotlin.Unit!"],
+["3:5-9","d","kotlin.Unit!"],
+["3:12-6:2","e","kotlin.Unit!"],
+["4:5-19","e","kotlin.Unit!"],
+["4:5-19","s","f(;kotlin.Any!;kotlin.Unit!)"],
+["4:10-18","x","kotlin.Any!"]
+],
+"known_differences":[
+["4:10-13","e",[],[":error"],3790,"The erroneous or partially resolved value has a different recovery observation; preserve real value attribution and distinguish it from non-value qualifiers."],
+["4:10-18","e",[],[":error"],3790,"The erroneous or partially resolved value has a different recovery observation; preserve real value attribution and distinguish it from non-value qualifiers."]
+]
+}

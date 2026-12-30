@@ -1,0 +1,10 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"518fdae5bfc31c9d",
+"files":["OverrideIncompatibleReturn_ok_002.java"],
+"records":[
+["4:215-219","e",":bottom?"],
+["4:215-219","x","MethodDelegationBinder.Record"]
+]
+}

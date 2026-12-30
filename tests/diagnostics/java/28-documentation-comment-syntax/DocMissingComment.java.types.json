@@ -1,0 +1,14 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"4dd88c0ee875b12a",
+"files":["DocMissingComment.java"],
+"records":[
+["6:13-14","e",":int"],
+["6:13-14","x",":int"]
+],
+"known_differences":[
+["13:9-15","e",[],["Checks.Shape"],3801,"Vlie’s enum initializer lowers an implicit synthetic creation at the constant name; javac has no written expression there or associates the actual creation elsewhere."],
+["16:9-15","e",[],["Checks.Shape"],3801,"Vlie’s enum initializer lowers an implicit synthetic creation at the constant name; javac has no written expression there or associates the actual creation elsewhere."]
+]
+}

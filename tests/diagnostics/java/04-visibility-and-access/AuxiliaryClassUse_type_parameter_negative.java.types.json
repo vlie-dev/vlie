@@ -1,0 +1,16 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"1df1197fb5fa39fb",
+"files":["p/U.java"],
+"records":[
+["7:16-21","e","java.util.List<'Item>"],
+["7:16-28","e","'Item"],
+["7:16-28","s","f(;:int;'Item)"],
+["7:16-28","x","'Item"],
+["7:26-27","e",":int"],
+["7:26-27","x",":int"],
+["12:16-20","e","'Input"],
+["12:16-20","x","'Input"]
+]
+}

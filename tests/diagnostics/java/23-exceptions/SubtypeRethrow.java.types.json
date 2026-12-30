@@ -1,0 +1,12 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"e371481ea5d38454",
+"files":["SubtypeRethrow.java"],
+"records":[
+["12:19-25","e",":void"],
+["12:19-25","s","f(;;:void)"],
+["13:41-46","e","SubtypeRethrow.Retry"],
+["13:41-46","x","java.lang.Throwable"]
+]
+}

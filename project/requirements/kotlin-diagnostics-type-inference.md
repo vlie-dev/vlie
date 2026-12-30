@@ -131,7 +131,17 @@ ImplicitNothingType.
   tests/diagnostics/kotlin/10-type-inference/NoInformationForTypeParameter_unknown-argument.kt,
   tests/diagnostics/kotlin/10-type-inference/NoInformationForTypeParameter_unknown-types-report-no-missing-information.kt,
   tests/diagnostics/kotlin/10-type-inference/PclaBuildeeSupertypeInPropertiesIsClean.kt,
+  tests/diagnostics/kotlin/10-type-inference/PclaTypedWildcardAndExtensionProperty.kt,
+  tests/diagnostics/kotlin/10-type-inference/PclaCompoundCallbackInputs.kt,
+  tests/diagnostics/kotlin/10-type-inference/PclaBoundCallableReferenceInBuilder.kt,
+  tests/diagnostics/kotlin/10-type-inference/PclaUninformedGenericBase.kt,
+  tests/diagnostics/kotlin/10-type-inference/ProjectedSelfBoundMemberInference.kt,
+  tests/diagnostics/kotlin/10-type-inference/NoInformationForTypeParameter_projected_nonrecursive_receiver_bound.kt,
+  tests/diagnostics/kotlin/10-type-inference/RecursiveConstructorExtensionReceiver.kt,
+  tests/diagnostics/kotlin/10-type-inference/NoInformationForTypeParameter_non-recursive-comparable-bound.kt,
+  tests/diagnostics/kotlin/10-type-inference/DependentCapturedEnumExtension.kt,
   tests/diagnostics/kotlin/10-type-inference/PclaConstructorArgumentsConstrainBuilder.kt,
+  tests/diagnostics/kotlin/10-type-inference/PclaCrossBodyDelegation.kt,
   tests/diagnostics/kotlin/10-type-inference/PclaImplicitFunctionReceiverConstrainBuilder.kt,
   tests/diagnostics/kotlin/10-type-inference/PclaDelegateConventionConstraints.kt,
   tests/diagnostics/kotlin/10-type-inference/PclaRelatedBuilderVariablesUninformed.kt,
@@ -157,6 +167,9 @@ ImplicitNothingType.
   tests/diagnostics/kotlin/10-type-inference/GenericConstructorUnconstrainedTypeArgFires.kt,
   tests/diagnostics/kotlin/10-type-inference/CannotInferParameterType_mapped-overloaded-trailing-lambda.kt,
   tests/diagnostics/kotlin/10-type-inference/BranchArgumentsElvisLabeledLazyAndGenericCastIsClean.kt,
+  tests/diagnostics/kotlin/10-type-inference/UnitContextualCompletion.kt,
+  tests/diagnostics/kotlin/10-type-inference/StandaloneBranchCompletion.kt,
+  tests/diagnostics/kotlin/10-type-inference/OperatorAssignmentValueTargets.kt,
   tests/diagnostics/kotlin/10-type-inference/BuilderCallsBoundTypeVariable.kt,
   tests/diagnostics/kotlin/10-type-inference/BuilderInferenceOfCallReceiverIsClean.kt,
   crates/vlie-infer/src/walk/tests.rs,
@@ -170,10 +183,15 @@ between two otherwise uninformed variables of joined Kotlin calls MUST
 leave both variables eligible for this diagnostic after joint
 completion. A nontrivial enclosing declared upper bound passed to a
 nested argument through a lower or equality constraint MUST inform the
-linked variables. An otherwise unconstrained or contravariant relation
-MUST NOT supply that information. Fixing an informed common type from
-call-site bounds MUST propagate its constraints to all nested variables
-it determines, including compound generic vararg element types.
+linked variables. A recursive receiver capture supplied as a dependent
+method type parameter's bound MUST also inform that parameter. A
+recursive invariant class parameter whose own declared upper bound names
+that class and itself MUST supply a captured argument during full
+completion where no ordinary argument or target supplies a constraint.
+An otherwise unconstrained or contravariant relation MUST NOT supply
+that information. Fixing an informed common type from call-site bounds
+MUST propagate its constraints to all nested variables it determines,
+including compound generic vararg element types.
 
 ## REQ-6054
 
@@ -210,6 +228,9 @@ it determines, including compound generic vararg element types.
   tests/diagnostics/kotlin/10-type-inference/IncompatibleInferenceBounds_chained-bounds-consistent.kt,
   tests/diagnostics/kotlin/10-type-inference/ForkhandlesReceiverInferenceBounds.kt,
   tests/diagnostics/kotlin/10-type-inference/ForkhandlesReceiverInferenceOverloadedInfix.kt,
+  tests/diagnostics/kotlin/10-type-inference/PclaUpperUnitCallbackResult.kt,
+  tests/diagnostics/kotlin/10-type-inference/LambdaReturnOverloadIntegerContext.kt,
+  tests/diagnostics/kotlin/10-type-inference/PclaNestedRevisableCallbackResult.kt,
   crates/vlie-infer/src/walk/tests.rs]
 
 When the bounds on a Kotlin inference variable for a call with only
@@ -308,6 +329,13 @@ K10007 restriction is no longer emitted in supported language versions.
   tests/diagnostics/kotlin/10-type-inference/PclaNestedCallbackReceiverIsClean.kt,
   tests/diagnostics/kotlin/10-type-inference/PclaNestedCallbackReceiverReject.kt,
   tests/diagnostics/kotlin/10-type-inference/PclaNestedCollectionCallbacks.kt,
+  tests/diagnostics/kotlin/10-type-inference/PclaNestedCollectionCallbacksReject.kt,
+  tests/diagnostics/kotlin/10-type-inference/PclaForwardedCallbackInputReject.kt,
+  tests/diagnostics/kotlin/10-type-inference/PclaCompoundCallbackInputs.kt,
+  tests/diagnostics/kotlin/10-type-inference/PclaBoundCallableReferenceInBuilder.kt,
+  tests/diagnostics/kotlin/10-type-inference/PclaNestedRevisableCallbackResult.kt,
+  tests/diagnostics/kotlin/10-type-inference/PclaTypedWildcardAndExtensionProperty.kt,
+  tests/diagnostics/kotlin/10-type-inference/PclaUpperUnitCallbackResult.kt,
   tests/diagnostics/kotlin/10-type-inference/PclaExplicitStubReceiver.kt,
   tests/diagnostics/kotlin/10-type-inference/PclaExplicitStubReceiverNearMiss.kt,
   tests/diagnostics/kotlin/10-type-inference/PclaExplicitStubReceiverUnknown.kt]
@@ -328,11 +356,16 @@ variable MUST use the proper input type available at the time its body
 is attributed. A matching lower-grounded solution fixes the enclosing
 variable for subsequent body calls. A proper upper-only solution
 supplies the callback's input while permitting later lower bounds on the
-enclosing variable. The partial solve MUST incorporate a nested
-builder's return target containing an enclosing inference variable and
-its accumulated bounds. A sole open dependency supplies a callback input
-as an open variable, so forwarding it through further calls preserves
-the relation.
+enclosing variable. The attributed lookup type MUST preserve the open
+variable in callback input value types, including forwarded local reads,
+until the enclosing solution is published. The partial solve MUST
+incorporate a nested builder's return target containing an enclosing
+inference variable and its accumulated bounds. A sole open dependency
+supplies a callback input as an open variable, so forwarding it through
+further calls preserves the relation. A nominal input or function-shaped
+result may carry open enclosing variables into a nested callback. Its
+expected shape MUST remain available through attribution and joint
+completion.
 
 ## REQ-6059
 

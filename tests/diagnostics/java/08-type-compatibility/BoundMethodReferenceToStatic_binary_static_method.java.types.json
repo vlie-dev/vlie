@@ -1,0 +1,15 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"76a2e54e7423d29b",
+"files":["BoundMethodReferenceToStatic_binary_static_method.java"],
+"records":[
+["5:34-36","e","java.lang.String"],
+["5:34-45","e",":error"],
+["5:34-45","x","java.util.function.Function<java.lang.Object,java.lang.String>"]
+],
+"known_differences":[
+["5:34-45","e",[":error"],["java.util.function.Function<java.lang.Object,java.lang.String>"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["5:34-45","s",[],["f(;java.lang.Object;java.lang.String)"],3774,"The selected Java method-reference member/adapted signature is not published as an invocation fact at its written site."]
+]
+}

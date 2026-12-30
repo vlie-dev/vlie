@@ -1,0 +1,35 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"bdc49c447cb9d77d",
+"files":["AnnotationNotApplicable_variable_contexts_negative.java"],
+"records":[
+["11:9-26","e","java.lang.annotation.ElementType"],
+["11:9-26","x","java.lang.annotation.ElementType"],
+["14:9-35","e","java.lang.annotation.ElementType"],
+["14:9-35","x","java.lang.annotation.ElementType"],
+["17:9-30","e","java.lang.annotation.ElementType"],
+["17:9-30","x","java.lang.annotation.ElementType"],
+["20:9-27","e","java.lang.annotation.ElementType"],
+["20:9-27","x","java.lang.annotation.ElementType"],
+["33:31-37","e",":int[]"],
+["37:33-58","e","java.util.function.IntUnaryOperator"],
+["37:33-58","s","f(;:int;:int)"],
+["37:33-58","x","java.util.function.IntUnaryOperator"],
+["37:57-58","e",":int"],
+["37:57-58","x",":int"],
+["38:33-58","e","java.util.function.IntUnaryOperator"],
+["38:33-58","s","f(;:int;:int)"],
+["38:33-58","x","java.util.function.IntUnaryOperator"],
+["38:51-52","d",":int"],
+["38:57-58","e",":int"],
+["38:57-58","x",":int"]
+],
+"known_differences":[
+["11:9-26","x",["java.lang.annotation.ElementType"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
+["14:9-35","x",["java.lang.annotation.ElementType"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
+["17:9-30","x",["java.lang.annotation.ElementType"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
+["20:9-27","x",["java.lang.annotation.ElementType"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
+["37:33-58","e",["java.util.function.IntUnaryOperator"],["f(;:int;:int)"],3775,"The Java functional expression publishes a natural function type, an ungrounded wildcard target, or a differently adapted descriptor instead of javac’s ground target attribution."]
+]
+}

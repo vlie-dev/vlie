@@ -1,0 +1,15 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"e8fd6595d310a392",
+"files":["VarWithArrayNotation_several_declarators.java"],
+"records":[
+["5:19-22","e",":error[]"],
+["5:19-22","x",":error[]"],
+["5:20-21","e",":int"],
+["5:20-21","x",":error"],
+["5:24-25","d",":int"],
+["5:28-29","e",":int"],
+["7:18-19","d",":error"]
+]
+}

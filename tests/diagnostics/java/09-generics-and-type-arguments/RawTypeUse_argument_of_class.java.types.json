@@ -1,0 +1,12 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"8925a6fd819f00bb",
+"files":["RawTypeUse_argument_of_class.java"],
+"records":[
+["15:16-25","e","java.lang.Class<Job>"],
+["15:16-25","x","java.lang.Class<Job>"],
+["26:28-37","e","java.lang.Class<Job>"],
+["26:28-37","x","java.lang.Class<Job>"]
+]
+}

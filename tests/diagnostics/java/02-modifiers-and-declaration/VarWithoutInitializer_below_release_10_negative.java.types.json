@@ -1,0 +1,11 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"57670fc1cdb723d5",
+"files":["VarWithoutInitializer_below_release_10_negative.java"],
+"records":[
+],
+"known_differences":[
+["9:13-14","d",[],["var"],3798,"The inferred declaration or lambda parameter type differs or is observed only on one side at its written name."]
+]
+}

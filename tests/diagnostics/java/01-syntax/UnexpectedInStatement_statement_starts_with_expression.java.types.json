@@ -1,0 +1,13 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"bf3b47464b75b7a0",
+"files":["UnexpectedInStatement_statement_starts_with_expression.java"],
+"records":[
+["4:33-34","e",":int"],
+["4:33-34","x",":int"],
+["4:36-37","e",":int"],
+["4:36-43","e",":int"],
+["4:42-43","e",":int"]
+]
+}

@@ -1,0 +1,30 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"495e730266966926",
+"files":["UnresolvedTypeRef_var_class_below_release_10_negative.java"],
+"records":[
+["15:20-29","e","var"],
+["15:20-29","s","f(;;:void)"],
+["15:20-29","x","var"],
+["17:20-24","e",":bottom?"],
+["17:20-24","x","var"],
+["21:23-29","e","var[]"],
+["21:23-29","x","var[]"],
+["21:24-28","e","var"],
+["21:24-28","x","var"],
+["23:25-28","e","java.util.List<var>"],
+["25:29-38","e","var"],
+["25:29-38","s","f(;;:void)"],
+["25:29-38","x","var"]
+],
+"known_differences":[
+["15:13-17","d",[],["var"],3798,"The inferred declaration or lambda parameter type differs or is observed only on one side at its written name."],
+["15:20-29","s",["f(;;:void)"],[],3773,"The selected constructor signature is not published at the same written invocation site; default, delegated, qualified and anonymous constructors use special selection paths."],
+["17:13-17","d",[],["var"],3798,"The inferred declaration or lambda parameter type differs or is observed only on one side at its written name."],
+["19:13-18","d",[],["var"],3798,"The inferred declaration or lambda parameter type differs or is observed only on one side at its written name."],
+["23:18-22","d",[],["var"],3798,"The inferred declaration or lambda parameter type differs or is observed only on one side at its written name."],
+["25:18-26","d",[],["var"],3798,"The inferred declaration or lambda parameter type differs or is observed only on one side at its written name."],
+["25:29-38","s",["f(;;:void)"],[],3773,"The selected constructor signature is not published at the same written invocation site; default, delegated, qualified and anonymous constructors use special selection paths."]
+]
+}

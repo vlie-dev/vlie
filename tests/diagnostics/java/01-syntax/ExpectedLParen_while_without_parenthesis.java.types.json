@@ -1,0 +1,17 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"30088b91997444ef",
+"files":["ExpectedLParen_while_without_parenthesis.java"],
+"records":[
+["2:32-33","e",":error"],
+["2:32-37","e",":error"],
+["2:32-38","e",":error"],
+["2:32-38","x",":boolean"],
+["2:36-37","e",":int"]
+],
+"known_differences":[
+["2:32-38","e",[":error"],[],3778,"The pinned javac lexical/syntax recovery attributes a different recovered subtree or error type; Vlie retains its recovered HIR and associated best-effort value type."],
+["2:32-38","x",[":boolean"],[],3778,"The pinned javac lexical/syntax recovery attributes a different recovered subtree or error type; Vlie retains its recovered HIR and associated best-effort value type."]
+]
+}

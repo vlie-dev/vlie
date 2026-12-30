@@ -1,0 +1,23 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"8986adc7ed6213a6",
+"files":["app/use/Use.java","lib/api/Api.java"],
+"records":[
+[0,"5:16-32","e",":error"],
+[0,"5:16-32","s","f(;;:error)"],
+[0,"5:16-39","e",":error"],
+[0,"5:16-41","e",":error"],
+[0,"5:16-41","x",":int"],
+[1,"10:16-20","e",":bottom?"],
+[1,"10:16-20","x","jdk.incubator.vector.IntVector"]
+],
+"known_differences":[
+[0,"5:16-19","e",[],[":error"],3780,"The same attributed type occurs at a neighboring overlapping source range; javac and Vlie associate its written expression with different boundaries."],
+[0,"5:16-32","e",[":error"],["jdk.incubator.vector.IntVector"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+[0,"5:16-32","s",["f(;;:error)"],["f(;;jdk.incubator.vector.IntVector)"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+[0,"5:16-39","e",[":error"],[],3780,"The same attributed type occurs at a neighboring overlapping source range; javac and Vlie associate its written expression with different boundaries."],
+[0,"5:16-41","e",[":error"],[":int"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+[0,"5:16-41","s",[],["f(;;:int)"],3781,"The invocation-selection facts do not contain the attributed executable signature at this written call site."]
+]
+}

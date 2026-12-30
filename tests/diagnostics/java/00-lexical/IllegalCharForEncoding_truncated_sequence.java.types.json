@@ -1,0 +1,10 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"dd008c4152e2934c",
+"files":["IllegalCharForEncoding_truncated_sequence.java"],
+"records":[
+["3:16-21","e","java.lang.String"],
+["3:16-21","x","java.lang.String"]
+]
+}

@@ -1,0 +1,11 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"24c9d0882ff16647",
+"files":["ContinueOutsideLoop_no_loop.kt"],
+"records":[
+["2:5-6","d","kotlin.Unit!"],
+["2:9-5:2","e",":bottom"],
+["3:5-13","e",":bottom"]
+]
+}

@@ -1,0 +1,14 @@
+{
+"schema":2,
+"compilers":{"javac":"25.0.5"},
+"source_hash":"d657991797f2a055",
+"files":["TrailingWhitespaceInTextBlock_form_feed_or_separator_splits_line.java"],
+"records":[
+["6:16-8:16","e","java.lang.String"],
+["6:16-8:16","x","java.lang.String"],
+["10:16-12:16","e","java.lang.String"],
+["10:16-12:16","x","java.lang.String"],
+["14:16-16:16","e","java.lang.String"],
+["14:16-16:16","x","java.lang.String"]
+]
+}

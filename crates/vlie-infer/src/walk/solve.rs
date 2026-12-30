@@ -788,7 +788,7 @@ fn solve_with<'db>(
     }
 
     let ids: Vec<InferVarId> = (0..p.declared_bounds.len())
-        .map(|index| super::pcla::candidate_var(&mut sess, p.call, index))
+        .map(|index| super::pcla::candidate_var(ctx, &mut sess, p.call, index))
         .collect();
     if !super::flow::is_java(ctx)
         && let Some(call) = p.call
@@ -1318,17 +1318,26 @@ fn solve_with<'db>(
         informed.push(var.is_some_and(|v| {
             v.bounds.all().any(|b| {
                 !matches!(b.ty.kind(db), TypeKind::Error)
-                    && matches!(
+                    && (matches!(
                         b.source,
                         BoundSource::Argument(_)
                             | BoundSource::ExpectedType
                             | BoundSource::Incorporated
                             | BoundSource::IncorporatedFromDeclaredBound
-                    )
+                    ) || (!super::flow::is_java(ctx)
+                        && b.source == BoundSource::DeclaredBound
+                        && crate::infer::kotlin::recursive_receiver_capture(db, b.ty)))
             })
         }));
         if let Some(evidence) = &kotlin_evidence {
             informed[j] = evidence.contains(id);
+        }
+        if !super::flow::is_java(ctx)
+            && var
+                .and_then(|v| v.instantiation)
+                .is_some_and(|ty| crate::infer::kotlin::recursive_receiver_capture(db, ty))
+        {
+            informed[j] = true;
         }
         // What a builder lambda's body recorded is exactly the information a
         // postponed argument could not give yet, so it lifts the blindness.
@@ -1490,6 +1499,13 @@ fn kotlin_joint_evidence<'db>(
             };
             for bound in var.bounds.all() {
                 let dependencies = session.vars_in(db, bound.ty);
+                if bound.source == BoundSource::DeclaredBound
+                    && dependencies.is_empty()
+                    && crate::infer::kotlin::recursive_receiver_capture(db, bound.ty)
+                {
+                    informed.insert(id);
+                    continue;
+                }
                 if (bound.source == BoundSource::DeclaredBound && dependencies.is_empty())
                     || bound.ty.has_error(db)
                     || (dependencies.is_empty()
@@ -1968,7 +1984,7 @@ fn fresh_vars<'db>(
 ) -> Vec<Type<'db>> {
     let db = ctx.db;
     let ids: Vec<InferVarId> = (0..declared_bounds.len())
-        .map(|index| super::pcla::candidate_var(sess, call, index))
+        .map(|index| super::pcla::candidate_var(ctx, sess, call, index))
         .collect();
     let var_tys: Vec<Type<'db>> = ids.iter().map(|id| sess.var_type(db, *id)).collect();
     let to_vars = |t: Type<'db>| super::call::substitute_type_params(ctx, owner, t, &var_tys);
@@ -3047,18 +3063,21 @@ fn as_function_type<'db>(
     arg: Type<'db>,
 ) -> Type<'db> {
     let db = ctx.db;
+    if !matches!(param.kind(db), TypeKind::Applied { .. }) {
+        return param;
+    }
     let (arg_has_receiver, arg_params_len) = match arg.kind(db) {
         TypeKind::Function {
             receiver, params, ..
         } => (receiver.is_some(), params.len()),
-        _ => match crate::subtype_checker::function_value_signature(db, arg, false) {
-            Some((params, _, _)) => (false, params.len()),
-            None => return param,
-        },
+        _ => {
+            match crate::subtype_checker::function_value_signature_in_view(db, ctx.view, arg, false)
+            {
+                Some((params, _, _)) => (false, params.len()),
+                None => return param,
+            }
+        }
     };
-    if !matches!(param.kind(db), TypeKind::Applied { .. }) {
-        return param;
-    }
     match super::func::function_type(param, ctx) {
         Some(sam)
             if sam.receiver.is_some() == arg_has_receiver && sam.params.len() == arg_params_len =>
@@ -3094,7 +3113,7 @@ fn lift_function_arg<'db>(
         return arg;
     }
     let Some((params, ret, suspend)) =
-        crate::subtype_checker::function_value_signature(db, arg, false)
+        crate::subtype_checker::function_value_signature_in_view(db, ctx.view, arg, false)
     else {
         return arg;
     };

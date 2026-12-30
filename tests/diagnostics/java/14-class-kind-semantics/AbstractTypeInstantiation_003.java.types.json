@@ -1,0 +1,15 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"be6e4d1a3921a7a0",
+"files":["AbstractTypeInstantiation_003.java"],
+"records":[
+["2:52-63","e","Color"],
+["2:52-63","s","f(;;:void)"],
+["2:52-63","x","java.lang.Object"]
+],
+"known_differences":[
+["2:14-17","e",[],["Color"],3801,"Vlie’s enum initializer lowers an implicit synthetic creation at the constant name; javac has no written expression there or associates the actual creation elsewhere."],
+["2:52-63","s",["f(;;:void)"],[],3773,"The selected constructor signature is not published at the same written invocation site; default, delegated, qualified and anonymous constructors use special selection paths."]
+]
+}

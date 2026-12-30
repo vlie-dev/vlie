@@ -1,0 +1,12 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"90db7f8f8829ce2c",
+"files":["InvalidNumericLiteral_populated_radix.kt"],
+"records":[
+["4:5-6","d","kotlin.Int!"],
+["4:9-12","e","kotlin.Int!"],
+["5:5-6","d","kotlin.Int!"],
+["5:9-12","e","kotlin.Int!"]
+]
+}

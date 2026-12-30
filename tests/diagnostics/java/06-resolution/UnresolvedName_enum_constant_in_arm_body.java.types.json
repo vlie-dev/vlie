@@ -1,0 +1,30 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"71eb511fe58b3f8a",
+"files":["UnresolvedName_enum_constant_in_arm_body.java"],
+"records":[
+["9:16-13:10","e","Mirror.E"],
+["9:16-13:10","x","Mirror.E"],
+["9:23-26","e","Mirror.E"],
+["9:24-25","e","Mirror.E"],
+["10:18-19","e","Mirror.E"],
+["10:23-24","e",":error"],
+["10:23-24","x","Mirror.E"],
+["12:24-27","e","Mirror.E"],
+["12:24-27","x","Mirror.E"],
+["17:16-19","e","Mirror.E"],
+["17:17-18","e","Mirror.E"],
+["18:18-19","e","Mirror.E"],
+["19:24-25","e",":error"],
+["19:24-25","x","Mirror.E"],
+["22:24-27","e","Mirror.E"],
+["22:24-27","x","Mirror.E"]
+],
+"known_differences":[
+["6:14-15","e",[],["Mirror.E"],3801,"Vlie’s enum initializer lowers an implicit synthetic creation at the constant name; javac has no written expression there or associates the actual creation elsewhere."],
+["6:17-18","e",[],["Mirror.E"],3801,"Vlie’s enum initializer lowers an implicit synthetic creation at the constant name; javac has no written expression there or associates the actual creation elsewhere."],
+["9:16-13:10","e",["Mirror.E"],[":error"],3779,"Vlie retains an error-bearing recovery type or observation while javac’s attributed value or absence differs."],
+["9:16-13:10","x",["Mirror.E"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."]
+]
+}

@@ -1,0 +1,20 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"69ad3075eebc7ad3",
+"files":["AmbiguousOverload_rigidEnclosingTypeParamLambda_negative.java"],
+"records":[
+["9:9-28","e",":void"],
+["9:9-28","s","f(;:int,Scalar<+'T>;:void)"],
+["9:14-15","e",":int"],
+["9:14-15","x",":int"],
+["9:17-27","e","Scalar<'T>"],
+["9:17-27","s","f(;;'T)"],
+["9:17-27","x","Scalar<+'T>"],
+["9:23-27","e","'T"],
+["9:23-27","x","'T"]
+],
+"known_differences":[
+["9:17-27","e",["Scalar<'T>"],["f(;;'T)"],3775,"The Java functional expression publishes a natural function type, an ungrounded wildcard target, or a differently adapted descriptor instead of javac’s ground target attribution."]
+]
+}

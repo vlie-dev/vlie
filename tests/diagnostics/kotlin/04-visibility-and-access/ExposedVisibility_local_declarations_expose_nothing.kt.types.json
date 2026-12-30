@@ -1,0 +1,36 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"f14de170fd888177",
+"files":["ExposedVisibility_local_declarations_expose_nothing.kt"],
+"records":[
+["6:28-29","d","kotlin.Int!"],
+["6:32-33","e","kotlin.Int!"],
+["7:16-12:2","e",":bottom"],
+["8:25-33","e","Hidden!"],
+["8:25-33","s","f(;;Hidden!)"],
+["8:25-33","x","Hidden!"],
+["9:36-37","e","Hidden!"],
+["9:36-37","x","Hidden!"],
+["11:5-45","e",":bottom"],
+["11:12-24","e","Hidden!"],
+["11:12-24","s","f(;Hidden!;Hidden!)"],
+["11:12-26","e","kotlin.Int!"],
+["11:12-45","e","kotlin.Int!"],
+["11:12-45","s","f(;kotlin.Int!;kotlin.Int!)"],
+["11:12-45","x","kotlin.Int!"],
+["11:18-23","e","Hidden!"],
+["11:18-23","x","Hidden!"],
+["11:29-41","e","`<local>.Local`!"],
+["11:29-41","s","f(;Hidden!;`<local>.Local`!)"],
+["11:29-43","e","Hidden!"],
+["11:29-45","e","kotlin.Int!"],
+["11:29-45","x","kotlin.Int!"],
+["11:35-40","e","Hidden!"],
+["11:35-40","x","Hidden!"]
+],
+"known_differences":[
+["8:25-33","s",["f(;;Hidden!)"],[],3785,"The selected invocation signature is present on only one side at the written call; preserve the selected member and its complete substituted signature in lowering facts."],
+["9:36-37","x",["Hidden!"],[],662,"Kotlin contextual target publication differs from FIR at this expression; the owning expected-type framing of assignments, operands, returns and blocks needs to supply the attributed target."]
+]
+}

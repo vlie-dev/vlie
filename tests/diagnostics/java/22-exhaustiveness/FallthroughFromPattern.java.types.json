@@ -1,0 +1,13 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"a3500be53e9cbfdd",
+"files":["FallthroughFromPattern.java"],
+"records":[
+["4:16-19","e","java.lang.Object"],
+["4:17-18","e","java.lang.Object"],
+["11:16-19","e","java.lang.Integer"],
+["11:17-18","e","java.lang.Integer"],
+["12:29-33","e",":bottom?"]
+]
+}

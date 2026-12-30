@@ -1,0 +1,18 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"d7ede86fb40f6598",
+"files":["ArgumentTypeMismatch_diamond_concrete_parameter.java"],
+"records":[
+["9:24-43","e",":error"],
+["9:24-43","x","Boxes.Labeled<*>"],
+["9:38-39","e",":int"],
+["9:41-42","e",":int"]
+],
+"known_differences":[
+["9:24-43","e",[":error"],["Boxes.Labeled<java.lang.Integer>"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["9:24-43","t",[],["t(java.lang.Integer)"],3777,"The attributed call’s class/method type-argument vector is retained on only one side at the written invocation site."],
+["9:38-39","x",[],["java.lang.Integer"],3776,"Vlie retains a contextual or compatibility target at this written expression that has no corresponding javac target observation; the extraction of actual parent attribution and conversion checks differs."],
+["9:41-42","x",[],["java.lang.String"],3776,"Vlie retains a contextual or compatibility target at this written expression that has no corresponding javac target observation; the extraction of actual parent attribution and conversion checks differs."]
+]
+}

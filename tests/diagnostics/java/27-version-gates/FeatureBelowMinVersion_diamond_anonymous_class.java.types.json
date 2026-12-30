@@ -1,0 +1,24 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"9ea5513e0cbc06c1",
+"files":["FeatureBelowMinVersion_diamond_anonymous_class.java"],
+"records":[
+["9:16-14:10","e","a(java.lang.Object,java.util.Comparator<java.lang.String>)"],
+["9:16-14:10","t","t(java.lang.String)"],
+["9:16-14:10","s","f(;;:void)"],
+["9:16-14:10","x","java.util.Comparator<java.lang.String>"],
+["12:24-25","e","java.lang.String"],
+["12:24-34","e",":int"],
+["12:24-34","s","f(;;:int)"],
+["12:24-47","e",":int"],
+["12:24-47","x",":int"],
+["12:37-38","e","java.lang.String"],
+["12:37-47","e",":int"],
+["12:37-47","s","f(;;:int)"]
+],
+"known_differences":[
+["9:16-14:10","t",["t(java.lang.String)"],[],3777,"The attributed call’s class/method type-argument vector is retained on only one side at the written invocation site."],
+["9:16-14:10","s",["f(;;:void)"],[],3773,"The selected constructor signature is not published at the same written invocation site; default, delegated, qualified and anonymous constructors use special selection paths."]
+]
+}

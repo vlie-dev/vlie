@@ -1,0 +1,23 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"4c51a13a36e42f92",
+"files":["NonEffectivelyFinalCapture_ok.java"],
+"records":[
+["4:72-73","e",":int"],
+["4:72-73","x",":int"],
+["4:81-91","e","R"],
+["4:81-91","s","f(;;:void)"],
+["4:81-91","x","R"],
+["4:87-91","e",":void"],
+["4:87-91","s","f(;:int;:void)"],
+["4:87-91","x",":void"],
+["4:89-90","e",":int"],
+["4:89-90","x",":int"],
+["4:100-101","e","R"],
+["4:100-101","x","R"]
+],
+"known_differences":[
+["4:81-91","e",["R"],["f(;;:void)"],3775,"The Java functional expression publishes a natural function type, an ungrounded wildcard target, or a differently adapted descriptor instead of javac’s ground target attribution."]
+]
+}

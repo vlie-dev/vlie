@@ -1,0 +1,18 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"f2092c060c38ea92",
+"files":["ThisAsIdentifier_this_after_primary_selector.java"],
+"records":[
+["4:31-35","e","Selectors"],
+["4:31-35","x","Selectors"],
+["8:9-15","e","Selectors"],
+["8:9-15","s","f(;;Selectors)"],
+["8:9-9:13","e",":error"],
+["8:9-9:19","e",":error"],
+["8:9-9:21","e",":error"]
+],
+"known_differences":[
+["8:9-9:19","e",[":error"],[],3778,"The pinned javac lexical/syntax recovery attributes a different recovered subtree or error type; Vlie retains its recovered HIR and associated best-effort value type."]
+]
+}

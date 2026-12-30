@@ -1,0 +1,16 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"bc7a6f9b7f4c30fd",
+"files":["AmbiguousMethodInvocation_diamond_selects_its_generic_constructors_negative.java"],
+"records":[
+["16:29-44","e","Pair<java.lang.String>"],
+["16:29-44","t","t(java.lang.String)"],
+["16:29-44","s","f(;java.lang.String;:void)"],
+["16:29-44","x","Pair<java.lang.String>"],
+["16:40-43","e","java.lang.String"],
+["16:40-43","x","java.lang.String"],
+["17:16-20","e","Pair<java.lang.String>"],
+["17:16-20","x","Pair<java.lang.String>"]
+]
+}

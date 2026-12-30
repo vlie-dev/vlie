@@ -1,0 +1,12 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"5bc30e5e4930d1fb",
+"files":["IncomparableTypes_negative.java"],
+"records":[
+["4:58-59","e","A"],
+["4:58-64","e",":boolean"],
+["4:58-64","x",":boolean"],
+["4:63-64","e","java.lang.Runnable"]
+]
+}

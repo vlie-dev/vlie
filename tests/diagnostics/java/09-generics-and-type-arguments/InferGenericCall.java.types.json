@@ -1,0 +1,22 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"df9d417262657dd1",
+"files":["InferGenericCall.java"],
+"records":[
+["10:16-17","e","'T"],
+["10:16-17","x","'T"],
+["14:17-26","e","test.Box"],
+["14:17-26","s","f(;;:void)"],
+["14:17-26","x","test.Box"],
+["15:17-22","e","test.Box"],
+["15:17-22","t","t(test.Box)"],
+["15:17-22","s","f(;test.Box;test.Box)"],
+["15:17-22","x","test.Box"],
+["15:20-21","e","test.Box"],
+["15:20-21","x","test.Box"]
+],
+"known_differences":[
+["14:17-26","s",["f(;;:void)"],[],3773,"The selected constructor signature is not published at the same written invocation site; default, delegated, qualified and anonymous constructors use special selection paths."]
+]
+}

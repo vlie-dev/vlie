@@ -1,0 +1,14 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"2e338a7e904e2703",
+"files":["ConflictingUpperBounds_recovery.kt"],
+"records":[
+["6:9-10","d","kotlin.Unit!"],
+["6:34-38","e","kotlin.Unit!"],
+["9:5-25","d","kotlin.Unit!"],
+["9:28-11:2","e","kotlin.Unit!"],
+["10:22-28","e","kotlin.String!"],
+["10:22-28","x","kotlin.Int!"]
+]
+}

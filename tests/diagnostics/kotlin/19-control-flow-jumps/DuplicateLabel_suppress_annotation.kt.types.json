@@ -1,0 +1,27 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"cf0a53b5ec3d0adf",
+"files":["DuplicateLabel_suppress_annotation.kt"],
+"records":[
+["6:1-30","e","kotlin.Suppress!"],
+["6:11-29","e","kotlin.String!"],
+["7:5-11","d","kotlin.Unit!"],
+["7:24-11:2","e","kotlin.Unit!"],
+["8:15-16","e","kotlin.Boolean!"],
+["8:18-10:6","e","kotlin.Unit!"],
+["9:19-20","e","kotlin.Boolean!"],
+["9:22-33","e",":bottom"],
+["9:24-31","e",":bottom"],
+["13:5-13","d","kotlin.Unit!"],
+["13:26-17:2","e","kotlin.Unit!"],
+["14:15-16","e","kotlin.Boolean!"],
+["14:18-16:6","e","kotlin.Unit!"],
+["15:19-20","e","kotlin.Boolean!"],
+["15:22-33","e",":bottom"],
+["15:24-31","e",":bottom"]
+],
+"known_differences":[
+["6:1-30","e",["kotlin.Suppress!"],[],3787,"FIR annotation constructor/value attribution differs from the HIR annotation observations; retain the resolved annotation owner, element mapping and contextual target type."]
+]
+}

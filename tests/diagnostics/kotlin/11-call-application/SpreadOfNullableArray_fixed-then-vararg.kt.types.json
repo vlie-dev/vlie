@@ -1,0 +1,21 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"e2cbc0ffbc62eeeb",
+"files":["SpreadOfNullableArray_fixed-then-vararg.kt"],
+"records":[
+["3:5-6","d","kotlin.Unit!"],
+["3:30-32","e","kotlin.Unit!"],
+["4:5-6","d","kotlin.Unit!"],
+["4:24-33","e","kotlin.Unit!"],
+["4:24-33","s","f(;kotlin.Int!,kotlin.IntArray!;kotlin.Unit!)"],
+["4:26-27","e","kotlin.Int!"],
+["4:26-27","x","kotlin.Int!"],
+["4:30-32","e","kotlin.IntArray?"],
+["4:30-32","x","kotlin.IntArray!"]
+],
+"known_differences":[
+["4:24-33","s",["f(;kotlin.Int!,kotlin.IntArray!;kotlin.Unit!)"],["f(;kotlin.Int!,kotlin.Int!;kotlin.Unit!)"],3785,"The selected callable signature differs in its declaration formals/result; retain the complete declaration-order parameter and receiver mapping after selection."],
+["4:30-32","x",["kotlin.IntArray!"],["kotlin.Int!"],662,"Kotlin contextual target publication differs from FIR at this expression; the owning expected-type framing of assignments, operands, returns and blocks needs to supply the attributed target."]
+]
+}

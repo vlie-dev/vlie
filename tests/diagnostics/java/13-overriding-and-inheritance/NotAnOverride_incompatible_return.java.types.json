@@ -1,0 +1,12 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"77b0d349a998388b",
+"files":["NotAnOverride_incompatible_return.java"],
+"records":[
+["4:25-26","e",":int"],
+["4:25-26","x",":int"],
+["8:38-40","e","java.lang.String"],
+["8:38-40","x","java.lang.String"]
+]
+}

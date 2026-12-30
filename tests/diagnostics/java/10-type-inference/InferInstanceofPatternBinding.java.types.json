@@ -1,0 +1,18 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"4ccc68ed1d9915a8",
+"files":["InferInstanceofPatternBinding.java"],
+"records":[
+["15:12-32","e",":boolean"],
+["15:12-32","x",":boolean"],
+["15:13-14","e","test.Animal"],
+["15:13-31","e",":boolean"],
+["16:13-14","e","test.Dog"],
+["16:13-21","e",":void"],
+["16:13-21","s","f(;;:void)"]
+],
+"known_differences":[
+["15:12-32","x",[":boolean"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."]
+]
+}

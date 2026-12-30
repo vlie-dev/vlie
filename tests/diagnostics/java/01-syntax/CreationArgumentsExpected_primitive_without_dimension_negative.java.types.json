@@ -1,0 +1,19 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"17b15f503a8002a5",
+"files":["CreationArgumentsExpected_primitive_without_dimension_negative.java"],
+"records":[
+["5:20-30","e",":int[]"],
+["5:20-30","x","java.lang.Object"],
+["5:28-29","e",":int"],
+["5:28-29","x",":int"],
+["6:26-39","e",":int[]"],
+["6:26-39","x","java.lang.Object"],
+["6:37-38","e",":int"],
+["6:37-38","x",":int"]
+],
+"known_differences":[
+["5:28-29","x",[":int"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."]
+]
+}

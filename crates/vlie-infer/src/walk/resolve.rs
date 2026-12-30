@@ -6945,7 +6945,19 @@ pub(super) fn resolve_when_shorthand<'db>(
 /// Unlike a recovery expression typed as the top class, these three lexical
 /// receiver forms retain the parameter or receiver type given to the body.
 fn known_callback_top<'db>(ctx: &InferenceContext<'db>, expr: ExprId<'db>) -> bool {
-    let top = |ty: Type<'db>| ty.is_bare(ctx.db, vlie_salsa::WellKnownType::KotlinAny);
+    let top = |ty: Type<'db>| {
+        ctx.pcla
+            .receiver_lookup_type(ctx.db, ty)
+            .is_bare(ctx.db, vlie_salsa::WellKnownType::KotlinAny)
+    };
+    // A read of a local initialized from the callback input retains the
+    // same open variable and its attributed lookup view.
+    if let InferTy::Resolved(raw) = ctx.expr_ty(expr)
+        && ctx.pcla.receiver_lookup_type(ctx.db, raw) != raw
+        && top(raw)
+    {
+        return true;
+    }
     if let Some(it) = super::implicit_it::implicit_it(ctx, expr) {
         return it.ty.is_some_and(top);
     }
@@ -8058,7 +8070,7 @@ fn invocation_capture(site: CaptureSite) -> bool {
 /// Upward projection with respect to invocation-local captures. Use this
 /// for a lambda body's final target and types recorded from a joint solve:
 /// a separate attribution cannot name the enclosing invocation's captures.
-pub(super) fn project_invocation_captures<'db>(
+pub(crate) fn project_invocation_captures<'db>(
     db: &'db dyn vlie_salsa::Db,
     view: vlie_def::ClassViewKey<'db>,
     ty: Type<'db>,

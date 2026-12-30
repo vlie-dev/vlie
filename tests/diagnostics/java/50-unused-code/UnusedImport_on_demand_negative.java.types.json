@@ -1,0 +1,10 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"ae7a57ab4018303d",
+"files":["UnusedImport_on_demand_negative.java"],
+"records":[
+["10:16-17","e",":int"],
+["10:16-17","x",":int"]
+]
+}

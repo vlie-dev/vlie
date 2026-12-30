@@ -1,0 +1,24 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"58fa4d34d538d74f",
+"files":["CallbackProjection_generic_method_reference.java"],
+"records":[
+["7:16-26","e",":void"],
+["7:16-26","t","t(java.util.Map<java.lang.Object,c(,java.lang.Object)>)"],
+["7:16-26","s","f(;java.util.function.Supplier<java.util.Map<java.lang.Object,c(,java.lang.Object)>>;:void)"],
+["7:18-22","e","A"],
+["7:18-25","e","java.util.function.Supplier<java.util.Map<java.lang.Object,c(,java.lang.Object)>>"],
+["7:18-25","t","t(java.lang.Object)"],
+["7:18-25","s","f(;;java.util.Map<java.lang.Object,c(,java.lang.Object)>)"],
+["7:18-25","x","java.util.function.Supplier<java.util.Map<java.lang.Object,c(,java.lang.Object)>>"]
+],
+"known_differences":[
+["7:16-26","t",["t(java.util.Map<java.lang.Object,c(,java.lang.Object)>)"],["t(java.util.Map<java.lang.Object,*>)"],3777,"Capture conversion, wildcard projection or generic substitution leaves a different attributed structural type or retained solved type-argument vector."],
+["7:16-26","s",["f(;java.util.function.Supplier<java.util.Map<java.lang.Object,c(,java.lang.Object)>>;:void)"],["f(;java.util.function.Supplier<java.util.Map<java.lang.Object,*>>;:void)"],3777,"Capture conversion, wildcard projection or generic substitution leaves a different attributed structural type or retained solved type-argument vector."],
+["7:18-25","e",["java.util.function.Supplier<java.util.Map<java.lang.Object,c(,java.lang.Object)>>"],["java.util.function.Supplier<java.util.Map<java.lang.Object,*>>"],3775,"The Java functional expression publishes a natural function type, an ungrounded wildcard target, or a differently adapted descriptor instead of javac’s ground target attribution."],
+["7:18-25","t",["t(java.lang.Object)"],[],3777,"The attributed call’s class/method type-argument vector is retained on only one side at the written invocation site."],
+["7:18-25","s",["f(;;java.util.Map<java.lang.Object,c(,java.lang.Object)>)"],[],3774,"The selected Java method-reference member/adapted signature is not published as an invocation fact at its written site."],
+["7:18-25","x",["java.util.function.Supplier<java.util.Map<java.lang.Object,c(,java.lang.Object)>>"],["java.util.function.Supplier<java.util.Map<java.lang.Object,*>>","java.util.function.Supplier<+java.util.Map<java.lang.Object,*>>"],3775,"The Java functional expression publishes a natural function type, an ungrounded wildcard target, or a differently adapted descriptor instead of javac’s ground target attribution."]
+]
+}

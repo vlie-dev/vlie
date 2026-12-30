@@ -1,0 +1,26 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"f174176760a854ea",
+"files":["UnterminatedString_newline_in_string.kt"],
+"records":[
+["5:5-6","d","kotlin.String!"],
+["5:9-13","e","kotlin.String!"],
+["5:10-13","e","kotlin.String!"],
+["7:5-6","d",":error"],
+["7:9-11","e",":error"],
+["8:5-9","d","kotlin.String!"],
+["8:12-16","e","kotlin.String!"],
+["8:13-16","e","kotlin.String!"]
+],
+"known_differences":[
+["5:9-13","e",["kotlin.String!"],[],3783,"The opposite-only observation has the same semantic type and role at an overlapping source range; align the real attributed source ranges in the HIR/FIR collectors."],
+["5:9-6:1","e",[],["kotlin.String!"],3783,"The opposite-only observation has the same semantic type and role at an overlapping source range; align the real attributed source ranges in the HIR/FIR collectors."],
+["5:10-13","e",["kotlin.String!"],[],3783,"The opposite-only observation has the same semantic type and role at an overlapping source range; align the real attributed source ranges in the HIR/FIR collectors."],
+["7:5-6","d",[":error"],["kotlin.Int!"],3788,"The compiler and Vlie recover malformed source with different attributed error/value nodes or source ranges; align recovery attribution at the written construct."],
+["7:9-11","e",[":error"],["kotlin.Int!"],3788,"The compiler and Vlie recover malformed source with different attributed error/value nodes or source ranges; align recovery attribution at the written construct."],
+["8:12-16","e",["kotlin.String!"],[],3783,"The opposite-only observation has the same semantic type and role at an overlapping source range; align the real attributed source ranges in the HIR/FIR collectors."],
+["8:12-9:1","e",[],["kotlin.String!"],3783,"The opposite-only observation has the same semantic type and role at an overlapping source range; align the real attributed source ranges in the HIR/FIR collectors."],
+["8:13-16","e",["kotlin.String!"],[],3783,"The opposite-only observation has the same semantic type and role at an overlapping source range; align the real attributed source ranges in the HIR/FIR collectors."]
+]
+}

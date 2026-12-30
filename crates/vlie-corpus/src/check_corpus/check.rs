@@ -4,6 +4,7 @@
 //! Building the `vlie` binary, running `vlie check` on one project, and turning
 //! its result into that project's buffered report and artifact.
 
+use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -101,11 +102,17 @@ fn check_arguments() -> [&'static str; 7] {
     ]
 }
 
-fn run_vlie_check(binary: &Path, dir: &Path, workers: usize) -> Result<CheckRun> {
+fn run_vlie_check(
+    binary: &Path,
+    dir: &Path,
+    workers: usize,
+    type_output: Option<&Path>,
+) -> Result<CheckRun> {
     // Under a peak-RSS reporter when this machine has one — see [`vlie_corpus::rusage`]
     // for why `getrusage(RUSAGE_CHILDREN)` cannot serve here, and why the
     // reporter is optional.
-    let output = vlie_corpus::rusage::command_reporting_peak_rss(binary)
+    let mut command = vlie_corpus::rusage::command_reporting_peak_rss(binary);
+    command
         .args(check_arguments())
         // Only errors are counted, so anything else is produced, serialized,
         // piped and parsed purely to be dropped — and warnings outnumber errors
@@ -116,11 +123,34 @@ fn run_vlie_check(binary: &Path, dir: &Path, workers: usize) -> Result<CheckRun>
         .arg("--jobs")
         .arg(workers.to_string())
         .arg("--project")
-        .arg(dir)
+        .arg(dir);
+    if let Some(path) = type_output {
+        command
+            .env("VLIE_NO_DAEMON", "1")
+            .env("VLIE_ORACLE_TYPE_RECORDS", path);
+    }
+    let output = command
         .output()
         .with_context(|| format!("failed to run {}", binary.display()))?;
 
     let exit_code = output.status.code().unwrap_or(-1);
+    if matches!(exit_code, 0 | 1)
+        && let Some(path) = type_output
+    {
+        let input = std::fs::read(path)
+            .with_context(|| format!("reading corpus type records {}", path.display()))?;
+        let mut records: Vec<vlie_common::inferred_types::TypeRecord> =
+            vlie_common::inferred_types::decode_type_json(&input)
+                .context("decoding corpus type records")?;
+        let prefix = dir.canonicalize().unwrap_or_else(|_| dir.to_path_buf());
+        for record in &mut records {
+            record.range.file = relativize(&record.range.file, &prefix);
+        }
+        let output = std::fs::File::create(path)?;
+        let mut output = std::io::BufWriter::new(output);
+        serde_json::to_writer(&mut output, &records)?;
+        output.flush()?;
+    }
     #[cfg(unix)]
     let own_signal = std::os::unix::process::ExitStatusExt::signal(&output.status);
     #[cfg(not(unix))]
@@ -294,7 +324,21 @@ pub(super) fn check_one(
     // `com.google.common.collect`) is otherwise never indexed into the
     // workspace at all, showing as a false-positive unresolved import even with
     // every real dependency correctly resolved.
-    let cache_key = (!args.no_cache && !args.verify_determinism)
+    let type_output = if args.record_types {
+        let directory = root.join("tests/.cache/check-corpus/.types");
+        std::fs::create_dir_all(&directory)?;
+        let output = directory.join(format!("{}.json", project.name));
+        // A prior night's capture must not stand in for the current run.
+        match std::fs::remove_file(&output) {
+            Ok(()) => {}
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(error) => return Err(error.into()),
+        }
+        Some(output)
+    } else {
+        None
+    };
+    let cache_key = (!args.no_cache && !args.verify_determinism && !args.record_types)
         .then(|| cache::key(binary, dir, path, project.name, environment))
         .flatten();
     let cached = cache_key.as_deref().and_then(|k| cache::load(root, k));
@@ -309,7 +353,7 @@ pub(super) fn check_one(
             stderr: String::new(),
         },
         None => {
-            let run = run_vlie_check(binary, dir, workers)?;
+            let run = run_vlie_check(binary, dir, workers, type_output.as_deref())?;
             if let Some(key) = &cache_key {
                 cache::store(
                     root,
@@ -342,7 +386,7 @@ pub(super) fn check_one(
     }
 
     if args.verify_determinism {
-        let again = run_vlie_check(binary, dir, workers)?;
+        let again = run_vlie_check(binary, dir, workers, None)?;
         let differs = again.diagnostics.len() != run.diagnostics.len()
             || std::iter::zip(&again.diagnostics, &run.diagnostics)
                 .any(|(a, b)| BaselineEntry::of(a) != BaselineEntry::of(b));

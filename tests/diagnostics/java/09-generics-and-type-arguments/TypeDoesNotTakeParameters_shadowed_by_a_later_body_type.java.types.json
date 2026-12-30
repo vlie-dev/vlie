@@ -1,0 +1,10 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"fcded3ae7877f91e",
+"files":["TypeDoesNotTakeParameters_shadowed_by_a_later_body_type.java"],
+"records":[
+["19:9-25:10","e","a(java.lang.Object)"],
+["19:9-25:10","s","f(;;:void)"]
+]
+}

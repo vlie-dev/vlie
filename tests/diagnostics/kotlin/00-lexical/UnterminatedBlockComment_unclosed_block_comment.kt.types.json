@@ -1,0 +1,10 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"4ace3a41687394d9",
+"files":["UnterminatedBlockComment_unclosed_block_comment.kt"],
+"records":[
+["4:5-6","d","kotlin.Unit!"],
+["4:9-10","e","kotlin.Unit!"]
+]
+}

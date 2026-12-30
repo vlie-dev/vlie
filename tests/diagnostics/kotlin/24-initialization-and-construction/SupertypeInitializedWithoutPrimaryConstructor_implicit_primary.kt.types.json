@@ -1,0 +1,10 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"1efb5ee3e07f59ab",
+"files":["SupertypeInitializedWithoutPrimaryConstructor_implicit_primary.kt"],
+"records":[
+["6:11-18","e","kotlin.Unit!"],
+["6:16-17","e","kotlin.Int!"]
+]
+}

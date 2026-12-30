@@ -1,0 +1,27 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"6d00f3e9fcd9b572",
+"files":["DuplicateModifier_lambda_param.java"],
+"records":[
+["6:51-11:15","e","java.util.function.BiFunction<java.lang.Integer,java.lang.Integer,java.lang.Integer>"],
+["6:51-11:15","s","f(;java.lang.Integer,java.lang.Integer;java.lang.Integer)"],
+["6:51-11:15","x","java.util.function.BiFunction<java.lang.Integer,java.lang.Integer,java.lang.Integer>"],
+["11:10-11","e","java.lang.Integer"],
+["11:10-15","e",":int"],
+["11:10-15","x","java.lang.Integer"],
+["11:14-15","e","java.lang.Integer"],
+["13:54-18:15","e","java.util.function.BiFunction<java.lang.Integer,java.lang.Integer,java.lang.Integer>"],
+["13:54-18:15","s","f(;java.lang.Integer,java.lang.Integer;java.lang.Integer)"],
+["13:54-18:15","x","java.util.function.BiFunction<java.lang.Integer,java.lang.Integer,java.lang.Integer>"],
+["14:25-26","d","java.lang.Integer"],
+["16:25-26","d","java.lang.Integer"],
+["18:10-11","e","java.lang.Integer"],
+["18:10-15","e",":int"],
+["18:10-15","x","java.lang.Integer"],
+["18:14-15","e","java.lang.Integer"]
+],
+"known_differences":[
+["6:51-11:15","e",["java.util.function.BiFunction<java.lang.Integer,java.lang.Integer,java.lang.Integer>"],["f(;java.lang.Integer,java.lang.Integer;:int)"],3775,"The Java functional expression publishes a natural function type, an ungrounded wildcard target, or a differently adapted descriptor instead of javac’s ground target attribution."]
+]
+}

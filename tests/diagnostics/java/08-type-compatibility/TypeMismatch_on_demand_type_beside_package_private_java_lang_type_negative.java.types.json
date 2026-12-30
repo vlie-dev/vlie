@@ -1,0 +1,26 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"f74f05ba7e0616e0",
+"files":["app/ByMemberType.java","app/ByPackage.java","app/ByStaticImport.java"],
+"records":[
+[0,"6:25-43","e","app.ByMemberType"],
+[0,"6:25-43","s","f(;;:void)"],
+[0,"6:25-43","x","lib.Holder.StringCoding"],
+[1,"12:24-39","e","app.ByPackage"],
+[1,"12:24-39","s","f(;;:void)"],
+[1,"12:24-39","x","lib.Terminator"],
+[1,"13:16-17","e","lib.Terminator"],
+[1,"13:16-17","x","lib.Terminator"],
+[2,"8:16-17","e",":int"],
+[2,"8:16-17","x",":int"],
+[2,"11:26-46","e","app.ByStaticImport"],
+[2,"11:26-46","s","f(;;:void)"],
+[2,"11:26-46","x","lib.Holder.CharacterData"]
+],
+"known_differences":[
+[0,"6:25-43","s",["f(;;:void)"],[],3773,"The selected constructor signature is not published at the same written invocation site; default, delegated, qualified and anonymous constructors use special selection paths."],
+[1,"12:24-39","s",["f(;;:void)"],[],3773,"The selected constructor signature is not published at the same written invocation site; default, delegated, qualified and anonymous constructors use special selection paths."],
+[2,"11:26-46","s",["f(;;:void)"],[],3773,"The selected constructor signature is not published at the same written invocation site; default, delegated, qualified and anonymous constructors use special selection paths."]
+]
+}

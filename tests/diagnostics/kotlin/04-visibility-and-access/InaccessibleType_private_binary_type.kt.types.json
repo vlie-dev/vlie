@@ -1,0 +1,10 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"61b9e3128c0b1334",
+"files":["InaccessibleType_private_binary_type.kt"],
+"records":[
+["3:13-19","d","kotlin.Unit!"],
+["3:63-65","e","kotlin.Unit!"]
+]
+}

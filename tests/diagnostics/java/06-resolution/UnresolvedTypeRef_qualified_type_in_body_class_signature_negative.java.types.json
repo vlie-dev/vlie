@@ -1,0 +1,16 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"937127ee24ec55f6",
+"files":["UnresolvedTypeRef_qualified_type_in_body_class_signature_negative.java"],
+"records":[
+["31:24-28","e",":bottom?"],
+["31:24-28","x","Holder.Base.Nested"],
+["34:28-37:10","e","a(java.lang.Object)"],
+["34:28-37:10","s","f(;;:void)"],
+["34:28-37:10","x","java.lang.Object"]
+],
+"known_differences":[
+["31:24-28","x",["Holder.Base.Nested"],[":error"],3776,"The retained contextual/compatibility targets differ at this written site, despite both sides observing a target; compare the conversion context rather than the independently attributed operand type."]
+]
+}

@@ -1,0 +1,18 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"2dc290a159b5bf5d",
+"files":["ModifiersWithoutDeclaration.kt"],
+"records":[
+["7:8-13","e","Mark!"],
+["9:12-17","e","Mark!"],
+["10:9-13","d","kotlin.Int!"],
+["10:16-17","e","kotlin.Int!"],
+["12:5-10","d","kotlin.Int!"],
+["12:13-14","e","kotlin.Int!"]
+],
+"known_differences":[
+["7:8-13","e",["Mark!"],[],3788,"The compiler and Vlie recover malformed source with different attributed error/value nodes or source ranges; align recovery attribution at the written construct."],
+["9:12-17","e",["Mark!"],[],3788,"The compiler and Vlie recover malformed source with different attributed error/value nodes or source ranges; align recovery attribution at the written construct."]
+]
+}

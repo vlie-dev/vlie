@@ -1,0 +1,12 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"4688b50d478edf83",
+"files":["InlineParameterModifierWithoutInline_crossinline_without_inline.kt"],
+"records":[
+["3:9-17","d","kotlin.Unit!"],
+["3:48-6:6","e","kotlin.Unit!"],
+["5:9-15","e","kotlin.Unit!"],
+["5:9-15","s","f(;;kotlin.Unit!)"]
+]
+}

@@ -1,0 +1,16 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"9498df855305128b",
+"files":["TypeMismatch_error_not_suppressible.java"],
+"records":[
+["3:23-31","e","java.lang.String"],
+["3:23-31","x","java.lang.String"],
+["5:17-23","e",":error"],
+["5:17-23","x",":int"]
+],
+"known_differences":[
+["3:23-31","x",["java.lang.String"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
+["5:17-23","e",[":error"],["java.lang.String"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."]
+]
+}

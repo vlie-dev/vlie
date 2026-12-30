@@ -1,0 +1,12 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"18dfc656d6a7ef0c",
+"files":["IncorrectConstructorReceiver_same_simple_name_from_class_file.java"],
+"records":[
+["3:45-56","e","String"]
+],
+"known_differences":[
+["3:45-56","e",["String"],[],3801,"javac visits the declared receiver parameter name as a value node while HIR retains the receiver declaration without a written expression."]
+]
+}

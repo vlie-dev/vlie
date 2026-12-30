@@ -1,0 +1,24 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"d09ab7fb5d342cb5",
+"files":["InvalidArgumentCount_004.java"],
+"records":[
+["6:11-16","e",":error"],
+["6:11-18","e",":void"],
+["11:9-10","e","B"],
+["11:9-12","e",":error"],
+["11:9-14","e",":error"],
+["13:9-23","e",":error"],
+["13:16-17","e",":int"],
+["13:19-22","e","java.lang.String"],
+["15:9-19","e",":error"],
+["15:17-18","e",":int"]
+],
+"known_differences":[
+["6:11-16","e",[":error"],[],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["11:9-12","e",[":error"],[],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["13:9-23","e",[":error"],["C2"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["15:9-19","e",[":error"],["Box"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."]
+]
+}

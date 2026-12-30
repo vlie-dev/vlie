@@ -1,0 +1,11 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"8e4db17cd5315b61",
+"files":["ExpectedRBraceAfterUnicode.kt"],
+"records":[
+["4:5-6","d","kotlin.Unit!"],
+["4:15-18","e","kotlin.Int!"],
+["4:17-18","e","kotlin.Int!"]
+]
+}

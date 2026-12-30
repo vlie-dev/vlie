@@ -1,0 +1,29 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"1fb6ddd6a900c2d3",
+"files":["ArgumentTypeMismatch_reference_checked_against_the_instantiated_parameter.java"],
+"records":[
+["13:9-13","e",":error"],
+["13:9-29","e",":error"],
+["13:27-28","e",":int"],
+["14:9-34","e",":void"],
+["14:9-34","t","t(java.lang.String)"],
+["14:9-34","s","f(;java.util.function.Consumer<java.lang.String>,java.lang.String;:void)"],
+["14:14-25","e","java.util.function.Consumer<java.lang.String>"],
+["14:14-25","s","f(;java.lang.String;:void)"],
+["14:14-25","x","java.util.function.Consumer<java.lang.String>"],
+["14:27-33","e","java.lang.String"],
+["14:27-33","x","java.lang.String"]
+],
+"known_differences":[
+["13:9-13","e",[":error"],[],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["13:9-29","e",[":error"],[":void"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["13:9-29","t",[],["t(java.lang.Integer)"],3777,"The attributed call’s class/method type-argument vector is retained on only one side at the written invocation site."],
+["13:9-29","s",[],["f(;java.util.function.Consumer<java.lang.Integer>,java.lang.Integer;:void)"],3774,"The selected Java method-reference member/adapted signature is not published as an invocation fact at its written site."],
+["13:14-25","e",[],["java.util.function.Consumer<java.lang.Integer>"],3775,"The Java functional expression publishes a natural function type, an ungrounded wildcard target, or a differently adapted descriptor instead of javac’s ground target attribution."],
+["13:14-25","x",[],["java.util.function.Consumer<java.lang.Integer>"],3775,"The Java functional expression publishes a natural function type, an ungrounded wildcard target, or a differently adapted descriptor instead of javac’s ground target attribution."],
+["13:27-28","x",[],["java.lang.Integer"],3776,"Vlie retains a contextual or compatibility target at this written expression that has no corresponding javac target observation; the extraction of actual parent attribution and conversion checks differs."],
+["14:14-25","s",["f(;java.lang.String;:void)"],[],3774,"The selected Java method-reference member/adapted signature is not published as an invocation fact at its written site."]
+]
+}

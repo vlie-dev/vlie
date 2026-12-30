@@ -1,0 +1,10 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"4270a2a2a0618874",
+"files":["IllegalTextBlockOpen_spaces_then_line_break.java"],
+"records":[
+["4:22-6:8","e","java.lang.String"],
+["4:22-6:8","x","java.lang.String"]
+]
+}

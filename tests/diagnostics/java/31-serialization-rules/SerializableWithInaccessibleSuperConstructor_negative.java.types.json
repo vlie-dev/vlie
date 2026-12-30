@@ -1,0 +1,12 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"d1e63c082fad5384",
+"files":["SerializableWithInaccessibleSuperConstructor_negative.java"],
+"records":[
+["11:50-52","e",":int"],
+["11:50-52","x",":long"],
+["14:50-52","e",":int"],
+["14:50-52","x",":long"]
+]
+}

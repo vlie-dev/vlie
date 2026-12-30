@@ -1,0 +1,10 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"e7cd040fd1e655a2",
+"files":["DocBadInlineTag.java"],
+"records":[
+["10:13-14","e",":int"],
+["10:13-14","x",":int"]
+]
+}

@@ -1,0 +1,19 @@
+{
+"schema":2,
+"compilers":{"javac":"25.0.5"},
+"source_hash":"7333411b0e435cec",
+"files":["ForRemovalApiUse_negative.java"],
+"records":[
+["6:23-32","e","java.lang.String"],
+["6:23-32","x","java.lang.String"],
+["8:9-15","e","java.lang.Thread"],
+["8:9-22","e",":void"],
+["8:9-22","s","f(;;:void)"],
+["12:9-15","e","java.lang.Thread"],
+["12:9-27","e",":void"],
+["12:9-27","s","f(;;:void)"]
+],
+"known_differences":[
+["6:23-32","x",["java.lang.String"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."]
+]
+}

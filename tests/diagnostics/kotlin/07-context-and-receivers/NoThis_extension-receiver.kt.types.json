@@ -1,0 +1,10 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"c677124b2a31055b",
+"files":["NoThis_extension-receiver.kt"],
+"records":[
+["4:12-15","d","kotlin.String!"],
+["4:20-24","e","kotlin.String!"]
+]
+}

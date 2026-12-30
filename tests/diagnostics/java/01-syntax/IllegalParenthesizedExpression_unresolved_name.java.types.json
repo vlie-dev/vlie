@@ -1,0 +1,11 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"dfafd30f5d61d5c9",
+"files":["IllegalParenthesizedExpression_unresolved_name.java"],
+"records":[
+["4:20-29","e",":error"],
+["4:20-29","x","java.lang.Object"],
+["4:21-28","e",":error"]
+]
+}

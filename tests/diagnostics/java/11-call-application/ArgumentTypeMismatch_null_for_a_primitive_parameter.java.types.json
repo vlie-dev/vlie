@@ -1,0 +1,18 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"ca9ae62bf287189a",
+"files":["ArgumentTypeMismatch_null_for_a_primitive_parameter.java"],
+"records":[
+["8:9-12","e",":error"],
+["8:9-23","e",":error"],
+["8:13-17","e",":bottom?"],
+["8:19-22","e","java.lang.String"]
+],
+"known_differences":[
+["8:9-12","e",[":error"],[],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["8:9-23","e",[":error"],[":void"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["8:13-17","x",[],[":boolean"],3776,"Vlie retains a contextual or compatibility target at this written expression that has no corresponding javac target observation; the extraction of actual parent attribution and conversion checks differs."],
+["8:19-22","x",[],["java.lang.Object"],3776,"Vlie retains a contextual or compatibility target at this written expression that has no corresponding javac target observation; the extraction of actual parent attribution and conversion checks differs."]
+]
+}

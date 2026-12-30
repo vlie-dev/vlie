@@ -1,0 +1,15 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"2dafba4ad97a2564",
+"files":["IllegalReferenceToRestrictedType.java"],
+"records":[
+["8:16-20","e",":error"],
+["8:16-20","x",":error"],
+["18:29-33","e",":bottom?"],
+["18:29-33","x",":error"]
+],
+"known_differences":[
+["8:16-20","e",[":error"],[":bottom?"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."]
+]
+}

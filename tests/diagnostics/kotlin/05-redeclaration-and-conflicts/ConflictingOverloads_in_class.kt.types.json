@@ -1,0 +1,12 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"08272f58588a463c",
+"files":["ConflictingOverloads_in_class.kt"],
+"records":[
+["5:29-30","e","kotlin.Int!"],
+["5:29-30","x","kotlin.Int!"],
+["6:29-30","e","kotlin.Int!"],
+["6:29-30","x","kotlin.Int!"]
+]
+}

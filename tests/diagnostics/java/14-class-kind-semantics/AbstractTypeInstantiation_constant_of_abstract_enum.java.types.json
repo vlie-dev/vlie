@@ -1,0 +1,39 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"647f71b99000e6a7",
+"files":["AbstractTypeInstantiation_constant_of_abstract_enum.java"],
+"records":[
+["10:12-14:6","e","a(Shape)"],
+["10:12-14:6","s","f(;;:void)"],
+["10:12-14:6","x","Shape"],
+["12:20-21","e",":int"],
+["12:20-21","x",":double"],
+["20:10-13","e",":error"],
+["20:10-13","x","Size"],
+["20:11-12","e",":int"],
+["22:10-26:6","e","a(Size)"],
+["22:10-26:6","s","f(;:int;:void)"],
+["22:10-26:6","x","Size"],
+["22:11-12","e",":int"],
+["22:11-12","x",":int"],
+["24:20-21","e",":int"],
+["24:20-21","x",":int"]
+],
+"known_differences":[
+["8:5-11","e",[],["Shape"],3801,"Vlie’s enum initializer lowers an implicit synthetic creation at the constant name; javac has no written expression there or associates the actual creation elsewhere."],
+["10:5-11","e",[],["a(Shape)"],3801,"The compiler and HIR associate a specialized enum constant’s implicit anonymous creation with different written parts of its declaration."],
+["10:12-14:6","e",["a(Shape)"],[],3799,"A written anonymous-class creation or its body association is attributed only on one side; reconcile the actual anonymous type identity and source site."],
+["10:12-14:6","s",["f(;;:void)"],[],3781,"The invocation-selection facts do not contain the attributed executable signature at this written call site."],
+["10:12-14:6","x",["Shape"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."],
+["20:10-13","e",[":error"],["Size"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["20:10-13","s",[],["f(;:int;:void)"],3781,"The invocation-selection facts do not contain the attributed executable signature at this written call site."],
+["20:10-13","x",["Size"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."],
+["20:11-12","x",[],[":int"],3776,"Vlie retains a contextual or compatibility target at this written expression that has no corresponding javac target observation; the extraction of actual parent attribution and conversion checks differs."],
+["22:10-13","e",[],["a(Size)"],3780,"The same attributed type occurs at a neighboring overlapping source range; javac and Vlie associate its written expression with different boundaries."],
+["22:10-13","s",[],["f(;:int;:void)"],3780,"The same attributed type occurs at a neighboring overlapping source range; javac and Vlie associate its written expression with different boundaries."],
+["22:10-26:6","e",["a(Size)"],[],3780,"The same attributed type occurs at a neighboring overlapping source range; javac and Vlie associate its written expression with different boundaries."],
+["22:10-26:6","s",["f(;:int;:void)"],[],3780,"The same attributed type occurs at a neighboring overlapping source range; javac and Vlie associate its written expression with different boundaries."],
+["22:10-26:6","x",["Size"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."]
+]
+}

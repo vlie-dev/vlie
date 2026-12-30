@@ -1,0 +1,16 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"d3f0bad014622cd6",
+"files":["ExpectedRBrace_array_initializer.java"],
+"records":[
+["2:25-34","e",":int[]"],
+["2:25-34","x",":int[]"],
+["2:27-28","e",":int"],
+["2:27-28","x",":int"],
+["2:30-31","e",":int"],
+["2:30-31","x",":int"],
+["2:33-34","e",":int"],
+["2:33-34","x",":int"]
+]
+}

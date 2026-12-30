@@ -1,0 +1,13 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"6231688f23b7d545",
+"files":["InvisibleReference_same_compilation_internal_member.kt"],
+"records":[
+["5:32-33","e","kotlin.Int!"],
+["5:32-33","x","kotlin.Int!"],
+["8:5-8","d","kotlin.Int!"],
+["8:17-18","e","A!"],
+["8:17-25","e","kotlin.Int!"]
+]
+}

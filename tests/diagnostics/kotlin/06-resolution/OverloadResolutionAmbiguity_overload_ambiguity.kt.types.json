@@ -1,0 +1,22 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"8223bd87ea56a043",
+"files":["OverloadResolutionAmbiguity_overload_ambiguity.kt"],
+"records":[
+["7:5-6","d","kotlin.Unit!"],
+["7:13-15","e","kotlin.Unit!"],
+["8:5-6","d","kotlin.Unit!"],
+["8:13-15","e","kotlin.Unit!"],
+["10:5-9","d","kotlin.Unit!"],
+["10:16-13:2","e",":error"],
+["11:5-9","e",":error"],
+["11:7-8","e","C!"]
+],
+"known_differences":[
+["10:16-13:2","e",[":error"],["kotlin.Unit!"],3789,"The rejected invocation has a different recovery candidate/result or attributable signature; preserve K2-compatible rejected-call attribution independently of its diagnostic."],
+["11:5-9","e",[":error"],["kotlin.Unit!"],3789,"The rejected invocation has a different recovery candidate/result or attributable signature; preserve K2-compatible rejected-call attribution independently of its diagnostic."],
+["11:5-9","s",[],["f(;A!;kotlin.Unit!)"],3785,"The selected invocation signature is present on only one side at the written call; preserve the selected member and its complete substituted signature in lowering facts."],
+["11:7-8","x",[],["A!"],662,"Kotlin contextual target publication differs from FIR at this expression; the owning expected-type framing of assignments, operands, returns and blocks needs to supply the attributed target."]
+]
+}

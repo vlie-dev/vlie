@@ -1,0 +1,12 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"ed8292f0fde6249c",
+"files":["ExpectedSemicolon_next_token_on_a_later_line.java"],
+"records":[
+["4:17-18","e",":int"],
+["4:17-18","x",":int"],
+["7:17-18","e",":int"],
+["7:17-18","x",":int"]
+]
+}

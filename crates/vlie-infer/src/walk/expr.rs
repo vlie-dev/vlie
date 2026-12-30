@@ -159,8 +159,13 @@ fn eval_one_counted<'db>(
                 // first so its type supplies the expected type of `value`.
                 match &hir.body.exprs[*target] {
                     Expr::Index { base, index } => {
-                        let expected = super::property::assigned_type(ctx, *target);
-                        sched_child_with_expected(stack, *value, Expected::Type(expected));
+                        push_post(
+                            stack,
+                            PostStep::IndexedAssignmentValue {
+                                target: *target,
+                                value: *value,
+                            },
+                        );
                         super::drive::sched_operand(stack, *index, true);
                         super::drive::sched_operand(stack, *base, true);
                     }
@@ -169,8 +174,13 @@ fn eval_one_counted<'db>(
                         args,
                         ..
                     } if super::call::is_index_call(ctx, *target) => {
-                        let expected = super::property::assigned_type(ctx, *target);
-                        sched_child_with_expected(stack, *value, Expected::Type(expected));
+                        push_post(
+                            stack,
+                            PostStep::IndexedAssignmentValue {
+                                target: *target,
+                                value: *value,
+                            },
+                        );
                         for &index in args.iter().rev() {
                             super::drive::sched_operand(stack, index, true);
                         }
@@ -518,7 +528,7 @@ fn eval_one_counted<'db>(
         Expr::Cast {
             expr: operand,
             target_type,
-            ..
+            safe,
         } => {
             let operand = *operand;
             push_post(stack, PostStep::Expr(expr_id));
@@ -550,12 +560,32 @@ fn eval_one_counted<'db>(
                     ))
                 });
                 sched_child_with_expected(stack, operand, expected.into());
-            } else if operand_is_function {
-                // `{ it } as (Int) -> Int` has no target to take `it` from:
-                // kotlinc types a literal under a cast on its own.
-                sched_child_with_expected(stack, operand, Expected::Nothing);
             } else {
-                sched_child(stack, operand);
+                // K2's cast-target feature applies only to a direct invocation
+                // (including the selector of a safe call). The selected method
+                // checks the signature before it takes this as a constraint.
+                let call = match hir.body.exprs[operand] {
+                    Expr::SafeCall { call, .. } => call,
+                    _ => operand,
+                };
+                if matches!(hir.body.exprs[call], Expr::Call { .. }) {
+                    let mut target = super::resolve::resolve_type_ref_in_body_scope(
+                        ctx,
+                        target_type,
+                        ctx.expr_position(expr_id),
+                    );
+                    let bare = matches!(target.kind(ctx.db), TypeKind::Applied { base, args, .. }
+                        if args.is_empty() && !vlie_hir::class_type_params(ctx.db, ctx.view, *base).is_empty());
+                    if !bare && !target.has_error(ctx.db) {
+                        if *safe {
+                            target = crate::context::nullable_type(ctx.db, target);
+                        }
+                        ctx.kotlin_cast_targets.insert(call, target);
+                    }
+                }
+                // A lambda or any other operand stands on its own, even when
+                // the enclosing cast occurs in an expected-type context.
+                sched_child_with_expected(stack, operand, Expected::Nothing);
             }
         }
 
@@ -869,7 +899,8 @@ pub(super) fn post_expr<'db>(
                 super::flow::check_java_assignment(ctx, value, &value_ty, &target_ty);
                 clear_narrowings_for_target(ctx, target);
             } else {
-                let calls_set = super::operator_call::record_indexed_assignment(ctx, target, value);
+                let calls_set =
+                    super::operator_call::record_indexed_assignment(ctx, expr_id, target, value);
                 let target_ty = ctx.expr_ty(target);
                 let mut stored = ctx.expr_ty(value);
                 if !calls_set
@@ -1518,7 +1549,8 @@ pub(super) fn post_expr<'db>(
                 ctx.refinements.join_continuation();
             }
             let lhs_nonnull = strip_nullable_infer(ctx, lhs);
-            let ty = lub_infer(ctx, lhs_nonnull, rhs);
+            let joined = lub_infer(ctx, lhs_nonnull, rhs);
+            let ty = super::branch_join::complete_nested(ctx, expr_id, joined);
             super::branch_join::inform_calls(ctx, [*lhs_e, *fallback], &ty);
             if !super::flow::is_java(ctx) && super::flow::is_never(ctx, &ty) {
                 // Completion can establish a bottom result even when a
@@ -1586,6 +1618,7 @@ pub(super) fn post_expr<'db>(
                             _ => ty,
                         });
                 ty = InferTy::Resolved(completed);
+                ty = super::branch_join::complete_nested(ctx, expr_id, ty);
                 let branches = std::iter::once(*body).chain(catches.iter().map(|c| c.body));
                 super::branch_join::inform_calls(ctx, branches, &ty);
             }

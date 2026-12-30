@@ -1,0 +1,17 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"10952112b1ebad9b",
+"files":["RedundantProjection_kotlinc-name-for-file.kt"],
+"records":[
+["4:1-39","e","kotlin.Suppress!"],
+["4:16-38","e","kotlin.String!"],
+["8:37-41","e",":bottom?"],
+["8:37-41","x","Consumer<-kotlin.String!>?"],
+["10:38-42","e",":bottom?"],
+["10:38-42","x","Consumer<-kotlin.String!>?"]
+],
+"known_differences":[
+["4:1-39","e",["kotlin.Suppress!"],[],3787,"FIR annotation constructor/value attribution differs from the HIR annotation observations; retain the resolved annotation owner, element mapping and contextual target type."]
+]
+}

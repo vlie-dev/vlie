@@ -1,0 +1,10 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"ecedb126b59e81d7",
+"files":["InaccessibleMember_implicit_super_call.java"],
+"records":[
+["17:17-18","e",":int"],
+["17:17-18","x",":int"]
+]
+}

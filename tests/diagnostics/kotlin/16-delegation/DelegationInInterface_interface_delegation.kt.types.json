@@ -1,0 +1,11 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"a09dbffb65e89704",
+"files":["DelegationInInterface_interface_delegation.kt"],
+"records":[
+["4:9-10","d","kotlin.Unit!"],
+["7:29-33","e",":error"],
+["7:29-33","x","Base!"]
+]
+}

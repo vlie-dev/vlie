@@ -1,0 +1,12 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"f75f69cc992966e5",
+"files":["UnexpectedInEnumBody_operator_after_constants.java"],
+"records":[
+],
+"known_differences":[
+["2:12-13","e",[],["Foo"],3778,"The pinned javac lexical/syntax recovery attributes a different recovered subtree or error type; Vlie retains its recovered HIR and associated best-effort value type."],
+["2:15-16","e",[],["Foo"],3778,"The pinned javac lexical/syntax recovery attributes a different recovered subtree or error type; Vlie retains its recovered HIR and associated best-effort value type."]
+]
+}

@@ -1,0 +1,14 @@
+{
+"schema":2,
+"compilers":{"javac":"25.0.5"},
+"source_hash":"41f3cf2f311dd62c",
+"files":["TryResourceCloseMayBeInterrupted_inherited_close.java"],
+"records":[
+["15:20-84","e","a(java.lang.AutoCloseable,java.lang.Object)"],
+["15:20-84","s","f(;;:void)"],
+["15:20-84","x","java.lang.Object"]
+],
+"known_differences":[
+["15:20-84","s",["f(;;:void)"],[],3773,"The selected constructor signature is not published at the same written invocation site; default, delegated, qualified and anonymous constructors use special selection paths."]
+]
+}

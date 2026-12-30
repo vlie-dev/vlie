@@ -1,0 +1,11 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"59ae0073f25792cd",
+"files":["MethodReferenceInaccessible_accessible_method.java"],
+"records":[
+["7:34-50","e","java.util.function.Function<java.lang.Object,java.lang.String>"],
+["7:34-50","s","f(;;java.lang.String)"],
+["7:34-50","x","java.util.function.Function<java.lang.Object,java.lang.String>"]
+]
+}

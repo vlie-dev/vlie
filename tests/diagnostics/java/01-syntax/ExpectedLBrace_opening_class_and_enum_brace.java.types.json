@@ -1,0 +1,11 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"1d6cd14fc1a62b83",
+"files":["ExpectedLBrace_opening_class_and_enum_brace.java"],
+"records":[
+],
+"known_differences":[
+["4:37-40","e",[],["Choice"],3801,"Vlie’s enum initializer lowers an implicit synthetic creation at the constant name; javac has no written expression there or associates the actual creation elsewhere."]
+]
+}

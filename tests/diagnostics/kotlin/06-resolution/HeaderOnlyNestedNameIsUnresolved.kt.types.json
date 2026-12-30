@@ -1,0 +1,15 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"c178c718952fe8fc",
+"files":["HeaderOnlyNestedNameIsUnresolved.kt"],
+"records":[
+["7:25-29","e",":bottom?"],
+["7:25-29","x","example.Implements.Nested?"],
+["13:24-28","e",":bottom?"],
+["13:24-28","x","example.Bounded.Limit?"],
+["22:15-23","e","kotlin.Unit!"],
+["23:27-31","e",":bottom?"],
+["23:27-31","x",":error"]
+]
+}

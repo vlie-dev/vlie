@@ -1,0 +1,22 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"2311dd9ce3be03b8",
+"files":["RecursionInImplicitTypes_indirect-recursion-indirect-recursive-implicit-returns-are-flagged.kt"],
+"records":[
+["3:5-6","d",":error"],
+["3:11-14","e",":error"],
+["3:11-14","s","f(;;:error)"],
+["5:5-6","d",":error"],
+["5:11-14","e",":error"],
+["5:11-14","s","f(;;:error)"],
+["7:5-6","d",":error"],
+["7:11-14","e",":error"],
+["7:11-14","s","f(;;:error)"]
+],
+"known_differences":[
+["3:5-6","d",[":error"],[],3788,"An erroneous or recovered declaration retains a different attributed type or lacks a source observation; publish the recovered declaration type and preserve later valid attribution."],
+["5:5-6","d",[":error"],[],3788,"An erroneous or recovered declaration retains a different attributed type or lacks a source observation; publish the recovered declaration type and preserve later valid attribution."],
+["7:5-6","d",[":error"],[],3788,"An erroneous or recovered declaration retains a different attributed type or lacks a source observation; publish the recovered declaration type and preserve later valid attribution."]
+]
+}

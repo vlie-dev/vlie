@@ -1,0 +1,22 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"cc6b4011f1b742d5",
+"files":["FeatureBelowMinVersion_attribution_features_after_failed_parse.java"],
+"records":[
+["15:22-42","e","a(java.util.ArrayList<java.lang.String>)"],
+["15:22-42","t","t(java.lang.String)"],
+["15:22-42","s","f(;;:void)"],
+["15:22-42","x","java.util.List<java.lang.String>"],
+["17:13-14","e",":int"],
+["17:13-17","e",":error"],
+["17:13-17","x",":int"]
+],
+"known_differences":[
+["15:22-42","t",["t(java.lang.String)"],[],3777,"The attributed call’s class/method type-argument vector is retained on only one side at the written invocation site."],
+["17:13-16","e",[],[":error"],3780,"The same attributed type occurs at a neighboring overlapping source range; javac and Vlie associate its written expression with different boundaries."],
+["17:13-16","x",[],[":int"],3780,"The same attributed type occurs at a neighboring overlapping source range; javac and Vlie associate its written expression with different boundaries."],
+["17:13-17","e",[":error"],[],3780,"The same attributed type occurs at a neighboring overlapping source range; javac and Vlie associate its written expression with different boundaries."],
+["17:13-17","x",[":int"],[],3780,"The same attributed type occurs at a neighboring overlapping source range; javac and Vlie associate its written expression with different boundaries."]
+]
+}

@@ -1,0 +1,13 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"2efbee4705e024b5",
+"files":["TypeParameterInCatchClause_on-class-method.kt"],
+"records":[
+["4:9-12","d","kotlin.Unit!"],
+["4:15-9:6","e","kotlin.Unit!"],
+["5:9-8:10","e","kotlin.Unit!"],
+["5:13-6:10","e","kotlin.Unit!"],
+["6:24-8:10","e","kotlin.Unit!"]
+]
+}

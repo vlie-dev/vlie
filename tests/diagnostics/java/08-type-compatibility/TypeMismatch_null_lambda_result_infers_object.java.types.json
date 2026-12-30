@@ -1,0 +1,37 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"2ba835a8cc734bb9",
+"files":["TypeMismatch_null_lambda_result_infers_object.java"],
+"records":[
+["7:16-24","e","java.util.function.Supplier<'T>"],
+["7:16-30","e","'T"],
+["7:16-30","s","f(;;'T)"],
+["7:16-30","x","'T"],
+["11:13-18","d","java.lang.Object"],
+["11:21-36","e","java.lang.Object"],
+["11:21-36","t","t(java.lang.Object)"],
+["11:21-36","s","f(;java.util.function.Supplier<java.lang.Object>;java.lang.Object)"],
+["11:25-35","e","java.util.function.Supplier<java.lang.Object>"],
+["11:25-35","s","f(;;java.lang.Object)"],
+["11:25-35","x","java.util.function.Supplier<java.lang.Object>"],
+["11:31-35","e",":bottom?"],
+["11:31-35","x","java.lang.Object"],
+["12:25-30","e",":error"],
+["12:25-30","x","java.lang.Thread"],
+["14:27-42","e","java.lang.Thread"],
+["14:27-42","t","t(java.lang.Thread)"],
+["14:27-42","s","f(;java.util.function.Supplier<java.lang.Thread>;java.lang.Thread)"],
+["14:27-42","x","java.lang.Thread"],
+["14:31-41","e","java.util.function.Supplier<java.lang.Thread>"],
+["14:31-41","s","f(;;java.lang.Thread)"],
+["14:31-41","x","java.util.function.Supplier<java.lang.Thread>"],
+["14:37-41","e",":bottom?"],
+["14:37-41","x","java.lang.Thread"]
+],
+"known_differences":[
+["11:25-35","e",["java.util.function.Supplier<java.lang.Object>"],["f(;;java.lang.Object)"],3775,"The Java functional expression publishes a natural function type, an ungrounded wildcard target, or a differently adapted descriptor instead of javac’s ground target attribution."],
+["12:25-30","e",[":error"],["java.lang.Object"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["14:31-41","e",["java.util.function.Supplier<java.lang.Thread>"],["f(;;java.lang.Thread)"],3775,"The Java functional expression publishes a natural function type, an ungrounded wildcard target, or a differently adapted descriptor instead of javac’s ground target attribution."]
+]
+}

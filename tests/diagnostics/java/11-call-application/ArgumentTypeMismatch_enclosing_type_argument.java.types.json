@@ -1,0 +1,17 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"9154e8d0f745bf8d",
+"files":["ArgumentTypeMismatch_enclosing_type_argument.java"],
+"records":[
+["10:9-10","e","Outer.Inner<java.lang.Integer>{Outer<java.lang.String>}"],
+["10:9-19","e",":error"],
+["10:9-22","e",":error"],
+["10:20-21","e",":int"]
+],
+"known_differences":[
+["10:9-19","e",[":error"],[],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["10:9-22","e",[":error"],[":void"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["10:20-21","x",[],["java.lang.String"],3776,"Vlie retains a contextual or compatibility target at this written expression that has no corresponding javac target observation; the extraction of actual parent attribution and conversion checks differs."]
+]
+}

@@ -1,0 +1,15 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"66a6cdb0447c41eb",
+"files":["NotAStatement_method_reference.java"],
+"records":[
+["6:9-18","e",":error"],
+["11:9-13:23","e",":error"]
+],
+"known_differences":[
+["6:9-18","e",[":error"],["f(;;Main)"],3778,"The pinned javac lexical/syntax recovery attributes a different recovered subtree or error type; Vlie retains its recovered HIR and associated best-effort value type."],
+["11:9-14","e",[],["Main"],3778,"The pinned javac lexical/syntax recovery attributes a different recovered subtree or error type; Vlie retains its recovered HIR and associated best-effort value type."],
+["11:9-13:23","e",[":error"],["f(;;java.lang.String)"],3778,"The pinned javac lexical/syntax recovery attributes a different recovered subtree or error type; Vlie retains its recovered HIR and associated best-effort value type."]
+]
+}

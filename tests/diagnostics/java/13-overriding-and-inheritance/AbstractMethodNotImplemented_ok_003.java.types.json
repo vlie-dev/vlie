@@ -1,0 +1,10 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"ed9de39305d2f509",
+"files":["AbstractMethodNotImplemented_ok_003.java"],
+"records":[
+["4:174-177","e","java.lang.String"],
+["4:174-177","x","java.lang.String"]
+]
+}

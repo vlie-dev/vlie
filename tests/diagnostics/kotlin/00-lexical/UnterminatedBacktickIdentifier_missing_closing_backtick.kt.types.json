@@ -1,0 +1,16 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"5ff4ba89fbb5b05b",
+"files":["UnterminatedBacktickIdentifier_missing_closing_backtick.kt"],
+"records":[
+["4:12-13","e","kotlin.Int!"],
+["11:5-13","d",":error"],
+["11:16-18","e",":error"]
+],
+"known_differences":[
+["4:12-13","e",["kotlin.Int!"],[],3788,"The compiler and Vlie recover malformed source with different attributed error/value nodes or source ranges; align recovery attribution at the written construct."],
+["11:5-13","d",[":error"],["kotlin.Int!"],3788,"The compiler and Vlie recover malformed source with different attributed error/value nodes or source ranges; align recovery attribution at the written construct."],
+["11:16-18","e",[":error"],["kotlin.Int!"],3788,"The compiler and Vlie recover malformed source with different attributed error/value nodes or source ranges; align recovery attribution at the written construct."]
+]
+}

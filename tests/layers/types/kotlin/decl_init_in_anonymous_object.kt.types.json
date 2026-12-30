@@ -1,0 +1,22 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"e6d764c84c1d10ce",
+"files":["decl_init_in_anonymous_object.kt"],
+"records":[
+["1:17-9:2","e",":bottom"],
+["2:9-10","d","a(kotlin.Any!)!"],
+["2:13-7:6","e","a(kotlin.Any!)!"],
+["4:14-6:10","e","kotlin.Unit!"],
+["5:13-14","e","kotlin.String!"],
+["5:17-21","e","kotlin.String!"],
+["5:17-21","x","kotlin.String!"],
+["8:5-15","e",":bottom"],
+["8:12-13","e","a(kotlin.Any!)!"],
+["8:12-15","e","kotlin.String!"],
+["8:12-15","x","kotlin.String!"]
+],
+"known_differences":[
+["2:13-7:6","e",["a(kotlin.Any!)!"],["kotlin.Unit!","a(kotlin.Any!)!"],3792,"Anonymous/local classifier attribution differs in identity, supertypes, approximation or corresponding source value; retain the actual classifier/value type."]
+]
+}

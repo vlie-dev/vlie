@@ -1,0 +1,14 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"c6b4180d2c02b260",
+"files":["UnexpectedInPrimaryExpression_annotation_as_argument.java"],
+"records":[
+["2:22-25","e",":error"],
+["2:22-29","e",":error"],
+["2:26-28","e",":error"]
+],
+"known_differences":[
+["2:22-25","e",[":error"],[],3778,"The pinned javac lexical/syntax recovery attributes a different recovered subtree or error type; Vlie retains its recovered HIR and associated best-effort value type."]
+]
+}

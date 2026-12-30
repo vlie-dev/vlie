@@ -1,0 +1,10 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"42b6f89823c6bb34",
+"files":["EmptyCharLiteral_one_character.kt"],
+"records":[
+["4:5-6","d","kotlin.Char!"],
+["4:9-12","e","kotlin.Char!"]
+]
+}

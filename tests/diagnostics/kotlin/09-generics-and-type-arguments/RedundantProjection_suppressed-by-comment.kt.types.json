@@ -1,0 +1,12 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"38c397bffab1464c",
+"files":["RedundantProjection_suppressed-by-comment.kt"],
+"records":[
+["6:33-37","e",":bottom?"],
+["6:33-37","x","Consumer<-kotlin.String!>?"],
+["8:33-37","e",":bottom?"],
+["8:33-37","x","Consumer<-kotlin.String!>?"]
+]
+}

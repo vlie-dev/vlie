@@ -1,0 +1,13 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"4cce55acea570737",
+"files":["TypeMismatch_inner_class_enclosing_type_mismatch.java"],
+"records":[
+["8:42-43","e",":error"],
+["8:42-43","x","Outer.Inner<java.lang.Integer>{Outer<java.lang.Object>}"]
+],
+"known_differences":[
+["8:42-43","e",[":error"],["Outer.Inner<java.lang.Integer>{Outer<java.lang.String>}"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."]
+]
+}

@@ -1,0 +1,10 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"50285be02662362b",
+"files":["CyclicUpperBound_unbounded-type-param.kt"],
+"records":[
+["6:25-29","e",":bottom?"],
+["6:25-29","x","Box<kotlin.String!>?"]
+]
+}

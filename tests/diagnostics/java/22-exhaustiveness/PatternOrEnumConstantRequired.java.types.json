@@ -1,0 +1,16 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"9a461530e40129c7",
+"files":["PatternOrEnumConstantRequired.java"],
+"records":[
+["4:25-28","e","T.E"],
+["4:25-28","x","T.E"],
+["6:16-19","e","java.lang.Object"],
+["6:17-18","e","java.lang.Object"],
+["7:18-20","e","T.E"]
+],
+"known_differences":[
+["3:14-15","e",[],["T.E"],3801,"Vlie’s enum initializer lowers an implicit synthetic creation at the constant name; javac has no written expression there or associates the actual creation elsewhere."]
+]
+}

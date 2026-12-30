@@ -1,0 +1,14 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"fc9a3c74cf08ba24",
+"files":["TypeMismatch_negative.java"],
+"records":[
+["4:31-32","e",":int"],
+["4:31-32","x","java.lang.Byte"],
+["4:44-45","e",":int"],
+["4:44-45","x","java.lang.Short"],
+["4:61-63","e",":int"],
+["4:61-63","x","java.lang.Character"]
+]
+}

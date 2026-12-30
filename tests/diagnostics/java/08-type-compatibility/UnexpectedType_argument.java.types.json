@@ -1,0 +1,16 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"9ba9aeb75e54642c",
+"files":["UnexpectedType_argument.java"],
+"records":[
+["3:42-43","e",":error"],
+["3:42-48","e",":error"],
+["3:44-47","e",":error"]
+],
+"known_differences":[
+["3:42-43","e",[":error"],[],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["3:42-48","e",[":error"],[":void"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["3:44-47","e",[":error"],[],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."]
+]
+}

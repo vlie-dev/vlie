@@ -1,0 +1,12 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"9f64720308879f33",
+"files":["YieldOutsideSwitchExpr_004.java"],
+"records":[
+["2:36-39","e",":int"],
+["2:37-38","e",":int"],
+["2:47-48","e",":int"],
+["2:56-57","e",":int"]
+]
+}

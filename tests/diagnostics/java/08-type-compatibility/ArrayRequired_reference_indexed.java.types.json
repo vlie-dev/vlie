@@ -1,0 +1,16 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"e5d99c93ddf527b7",
+"files":["ArrayRequired_reference_indexed.java"],
+"records":[
+["2:39-40","e","java.lang.String"],
+["2:39-43","e",":error"],
+["2:39-43","x",":char"],
+["2:41-42","e",":int"],
+["2:41-42","x",":int"]
+],
+"known_differences":[
+["2:41-42","x",[":int"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."]
+]
+}

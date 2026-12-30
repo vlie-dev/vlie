@@ -1,0 +1,9 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"4ec2d5ff97bca905",
+"files":["ExpansiveInheritance_identity-supertype-substitution.kt"],
+"records":[
+["5:20-29","e","kotlin.Unit!"]
+]
+}

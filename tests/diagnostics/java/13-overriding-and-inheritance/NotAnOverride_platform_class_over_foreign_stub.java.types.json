@@ -1,0 +1,16 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"3a5fa151a036a6d7",
+"files":["app/Info.java"],
+"records":[
+["8:16-20","e",":bottom?"],
+["8:16-20","x","java.net.SocketAddress"],
+["13:16-20","e",":bottom?"],
+["13:16-20","x","com.sun.nio.sctp.Association"],
+["18:16-20","e","Info"],
+["18:16-20","x","com.sun.nio.sctp.MessageInfo"],
+["23:16-20","e","Info"],
+["23:16-20","x","com.sun.nio.sctp.MessageInfo"]
+]
+}

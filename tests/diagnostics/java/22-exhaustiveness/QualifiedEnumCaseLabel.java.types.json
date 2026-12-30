@@ -1,0 +1,23 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"45bdff93b38f03c7",
+"files":["QualifiedEnumCaseLabel.java"],
+"records":[
+["6:16-19","e","T.E"],
+["6:17-18","e","T.E"],
+["7:18-19","e",":error"],
+["7:18-21","e",":error"],
+["9:17-27","e","java.io.PrintStream"],
+["9:17-40","e",":void"],
+["9:17-40","s","f(;java.lang.String;:void)"],
+["9:36-39","e","java.lang.String"],
+["9:36-39","x","java.lang.String"]
+],
+"known_differences":[
+["4:14-15","e",[],["T.E"],3801,"Vlie’s enum initializer lowers an implicit synthetic creation at the constant name; javac has no written expression there or associates the actual creation elsewhere."],
+["4:17-18","e",[],["T.E"],3801,"Vlie’s enum initializer lowers an implicit synthetic creation at the constant name; javac has no written expression there or associates the actual creation elsewhere."],
+["7:18-19","e",[":error"],[],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["7:18-21","e",[":error"],["T.E"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."]
+]
+}

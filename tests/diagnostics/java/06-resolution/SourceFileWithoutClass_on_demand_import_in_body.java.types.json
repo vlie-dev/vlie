@@ -1,0 +1,10 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"d26e52c7c8696542",
+"files":["Main.java"],
+"records":[
+["5:20-27","e",":error"],
+["5:20-27","x","java.lang.Object"]
+]
+}

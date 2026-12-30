@@ -1,0 +1,12 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"7acb8737b33ec370",
+"files":["NullForNonNullType_null-literal-for-non-null-primitive.kt"],
+"records":[
+["3:5-6","d","kotlin.Unit!"],
+["3:9-6:2","e","kotlin.Unit!"],
+["4:18-22","e",":bottom?"],
+["4:18-22","x","kotlin.Int!"]
+]
+}

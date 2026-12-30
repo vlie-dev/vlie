@@ -1,0 +1,18 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"a6b844244b24acea",
+"files":["NoFunctionalInterfaceInstance_within_bound_negative.java"],
+"records":[
+["9:20-38","e","Targets.Sink<java.lang.Integer>"],
+["9:20-38","s","f(;java.lang.Integer;:void)"],
+["9:20-38","x","Targets.Sink<*>"],
+["10:38-53","e","Targets.Sink<java.lang.Long>"],
+["10:38-53","s","f(;java.lang.Long;:void)"],
+["10:38-53","x","Targets.Sink<+java.lang.Number>"]
+],
+"known_differences":[
+["9:20-38","e",["Targets.Sink<java.lang.Integer>"],["f(;java.lang.Integer;:void)"],3775,"The Java functional expression publishes a natural function type, an ungrounded wildcard target, or a differently adapted descriptor instead of javac’s ground target attribution."],
+["10:38-53","e",["Targets.Sink<java.lang.Long>"],["f(;java.lang.Long;:void)"],3775,"The Java functional expression publishes a natural function type, an ungrounded wildcard target, or a differently adapted descriptor instead of javac’s ground target attribution."]
+]
+}

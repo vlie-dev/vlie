@@ -1,0 +1,24 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"189103be80053aa9",
+"files":["Main.java","a/Checks.java","a/MoreChecks.java"],
+"records":[
+[0,"10:9-20","e","a.Checks.BooleanCheck"],
+[0,"10:9-20","s","f(;:boolean;a.Checks.BooleanCheck)"],
+[0,"10:9-29","e",":void"],
+[0,"10:9-29","s","f(;;:void)"],
+[0,"10:15-19","e",":boolean"],
+[0,"10:15-19","x",":boolean"],
+[1,"9:16-34","e","a.Checks.BooleanCheck"],
+[1,"9:16-34","s","f(;;:void)"],
+[1,"9:16-34","x","a.Checks.BooleanCheck"],
+[2,"7:16-37","e","a.MoreChecks.ComparableCheck"],
+[2,"7:16-37","s","f(;;:void)"],
+[2,"7:16-37","x","a.MoreChecks.ComparableCheck"]
+],
+"known_differences":[
+[1,"9:16-34","s",["f(;;:void)"],[],3773,"The selected constructor signature is not published at the same written invocation site; default, delegated, qualified and anonymous constructors use special selection paths."],
+[2,"7:16-37","s",["f(;;:void)"],[],3773,"The selected constructor signature is not published at the same written invocation site; default, delegated, qualified and anonymous constructors use special selection paths."]
+]
+}

@@ -1,0 +1,10 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"1cb7dcc907f4c861",
+"files":["ExposedVisibility_public_binary_type.kt"],
+"records":[
+["4:61-66","e","java.time.Instant!"],
+["4:61-66","x","java.time.Instant!"]
+]
+}

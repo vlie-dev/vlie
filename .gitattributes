@@ -18,3 +18,6 @@ tests/diagnostics/java/00-lexical/IllegalCharForEncoding*.java binary
 tests/diagnostics/java/00-lexical/IllegalCharForEncoding*.java.gold binary
 
 crates/vlie-stubs/tests/fixtures/*.jar binary
+
+# Compiler-attributed type snapshots are generated reference data.
+*.types.json linguist-generated=true

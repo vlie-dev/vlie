@@ -1,0 +1,40 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"229e7947200e1b77",
+"files":["ArgumentTypeMismatch_poly_argument_takes_receiver_capture_negative.java"],
+"records":[
+["9:16-20","e",":bottom?"],
+["9:16-20","x","'T"],
+["13:16-20","e",":bottom?"],
+["13:16-20","x","java.util.List<'T>"],
+["17:9-15","e","java.util.concurrent.CompletableFuture<*>"],
+["17:9-35","e",":boolean"],
+["17:9-35","s","f(;c(,java.lang.Object);:boolean)"],
+["17:25-34","e","c(,java.lang.Object)"],
+["17:25-34","t","t(c(,java.lang.Object))"],
+["17:25-34","s","f(;;c(,java.lang.Object))"],
+["17:25-34","x","c(,java.lang.Object)"],
+["21:9-16","e","java.util.List<-java.lang.Integer>"],
+["21:9-31","e",":boolean"],
+["21:9-31","s","f(;c(java.lang.Integer,java.lang.Object);:boolean)"],
+["21:21-30","e","c(java.lang.Integer,java.lang.Object)"],
+["21:21-30","t","t(c(java.lang.Integer,java.lang.Object))"],
+["21:21-30","s","f(;;c(java.lang.Integer,java.lang.Object))"],
+["21:21-30","x","c(java.lang.Integer,java.lang.Object)"],
+["22:9-15","e","java.util.List<java.util.List<*>>"],
+["22:9-27","e",":boolean"],
+["22:9-27","s","f(;java.util.List<*>;:boolean)"],
+["22:20-26","e","java.util.List<java.lang.Object>"],
+["22:20-26","t","t(java.lang.Object)"],
+["22:20-26","s","f(;;java.util.List<java.lang.Object>)"],
+["22:20-26","x","java.util.List<*>"]
+],
+"known_differences":[
+["17:9-15","e",["java.util.concurrent.CompletableFuture<*>"],["java.util.concurrent.CompletableFuture<c(,java.lang.Object)>"],3777,"Capture conversion, wildcard projection or generic substitution leaves a different attributed structural type or retained solved type-argument vector."],
+["17:25-34","s",["f(;;c(,java.lang.Object))"],["f(;;'T)"],3777,"Capture conversion, wildcard projection or generic substitution leaves a different attributed structural type or retained solved type-argument vector."],
+["21:9-16","e",["java.util.List<-java.lang.Integer>"],["java.util.List<c(java.lang.Integer,java.lang.Object)>"],3777,"Capture conversion, wildcard projection or generic substitution leaves a different attributed structural type or retained solved type-argument vector."],
+["21:21-30","s",["f(;;c(java.lang.Integer,java.lang.Object))"],["f(;;'T)"],3777,"Capture conversion, wildcard projection or generic substitution leaves a different attributed structural type or retained solved type-argument vector."],
+["22:20-26","s",["f(;;java.util.List<java.lang.Object>)"],["f(;;java.util.List<'T>)"],3777,"Capture conversion, wildcard projection or generic substitution leaves a different attributed structural type or retained solved type-argument vector."]
+]
+}

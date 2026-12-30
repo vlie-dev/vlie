@@ -1,0 +1,31 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"8207358b27cd9aba",
+"files":["OverloadResolutionAmbiguity_collection_bound_receiver_ambiguity.kt"],
+"records":[
+["7:53-54","e","kotlin.Int!"],
+["7:53-54","x","kotlin.Int!"],
+["8:47-48","e","kotlin.Int!"],
+["8:47-48","x","kotlin.Int!"],
+["10:30-36","d",":error"],
+["10:51-59","e",":error"],
+["10:56-58","e","kotlin.collections.Set<'T>!"],
+["11:30-44","d",":error"],
+["11:59-63","e","'C"],
+["11:59-72","e",":error"],
+["11:69-71","e","kotlin.collections.Set<'T>!"]
+],
+"known_differences":[
+["10:30-36","d",[":error"],["kotlin.Int!"],3788,"An erroneous or recovered declaration retains a different attributed type or lacks a source observation; publish the recovered declaration type and preserve later valid attribution."],
+["10:51-59","e",[":error"],["kotlin.Int!"],3789,"The rejected invocation has a different recovery candidate/result or attributable signature; preserve K2-compatible rejected-call attribution independently of its diagnostic."],
+["10:51-59","t",[],["t('T)"],3786,"The actual inferred type-argument tuple differs or is absent; publish the final solved arguments in declaration order at the selected invocation."],
+["10:51-59","s",[],["f(kotlin.collections.Iterable<'T>!;kotlin.collections.Iterable<'T>!;kotlin.Int!)"],3785,"The selected invocation signature is present on only one side at the written call; preserve the selected member and its complete substituted signature in lowering facts."],
+["10:56-58","x",[],["kotlin.collections.Iterable<'T>!"],662,"Kotlin contextual target publication differs from FIR at this expression; the owning expected-type framing of assignments, operands, returns and blocks needs to supply the attributed target."],
+["11:30-44","d",[":error"],["kotlin.Int!"],3788,"An erroneous or recovered declaration retains a different attributed type or lacks a source observation; publish the recovered declaration type and preserve later valid attribution."],
+["11:59-72","e",[":error"],["kotlin.Int!"],3789,"The rejected invocation has a different recovery candidate/result or attributable signature; preserve K2-compatible rejected-call attribution independently of its diagnostic."],
+["11:59-72","t",[],["t('T)"],3786,"The actual inferred type-argument tuple differs or is absent; publish the final solved arguments in declaration order at the selected invocation."],
+["11:59-72","s",[],["f(kotlin.collections.Iterable<'T>!;kotlin.collections.Iterable<'T>!;kotlin.Int!)"],3785,"The selected invocation signature is present on only one side at the written call; preserve the selected member and its complete substituted signature in lowering facts."],
+["11:69-71","x",[],["kotlin.collections.Iterable<'T>!"],662,"Kotlin contextual target publication differs from FIR at this expression; the owning expected-type framing of assignments, operands, returns and blocks needs to supply the attributed target."]
+]
+}

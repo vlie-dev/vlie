@@ -139,6 +139,8 @@ pub(in crate::walk) struct Targets<'db> {
     pub(in crate::walk) types: Vec<Expected<'db>>,
     /// Body variables fixed by attribution of the corresponding callback.
     pub(in crate::walk) input_fixations: Vec<(ExprId<'db>, InferVarId, Type<'db>)>,
+    /// Callback inputs whose lookup representative is known but whose final type remains open.
+    pub(in crate::walk) input_views: Vec<crate::walk::func::CallbackInputView<'db>>,
     /// Atoms whose bodies have yet to be attributed.
     pub(in crate::walk) postponed: PostponedAtoms,
     /// A unique generic candidate can propagate its pending atoms to an enclosing call.
@@ -155,6 +157,7 @@ impl<'db> Targets<'db> {
         Self {
             types,
             input_fixations: Vec::new(),
+            input_views: Vec::new(),
             postponed: PostponedAtoms::of(ctx, args),
             can_suspend: false,
         }
@@ -830,6 +833,27 @@ pub(in crate::walk) fn complete_kotlin_call<'db>(
             resumed,
         },
     );
+    if let Some(view) = targets
+        .input_views
+        .into_iter()
+        .find(|view| view.arg == args[i])
+        && inputs_ready(ctx, args[i], &agreed[i])
+    {
+        agreed[i] = if matches!(agreed[i], Expected::CallbackInputs(_))
+            && let Some((receiver, params, suspend)) =
+                crate::walk::func::callback_input_shape(ctx, &view.target)
+        {
+            Expected::CallbackInputs(Arc::new(crate::context::CallbackInputs {
+                receiver,
+                params: params.into_boxed_slice(),
+                suspend,
+            }))
+        } else {
+            view.target
+        };
+        ctx.pcla.push_input_view(view.representatives);
+        push_post(stack, PostStep::EndCallbackInputView);
+    }
     if let Some(facts) = ctx.kotlin_suspended.remove(&args[i]) {
         ctx.kotlin_nested_no_information.remove(&args[i]);
         ctx.open_calls.remove(&args[i]);
@@ -898,6 +922,7 @@ impl<'db> super::KotlinCandidate<'db> {
             return super::Targets {
                 types: instantiated.types,
                 input_fixations: instantiated.input_fixations,
+                input_views: instantiated.input_views,
                 postponed: super::PostponedAtoms::default(),
                 can_suspend: signature.is_generic(),
             };
@@ -913,6 +938,7 @@ impl<'db> super::KotlinCandidate<'db> {
         super::Targets {
             types: instantiated.types,
             input_fixations: instantiated.input_fixations,
+            input_views: instantiated.input_views,
             postponed: candidate.postponed,
             can_suspend: candidate.signature.is_generic(),
         }

@@ -29,7 +29,7 @@ pub(crate) use self::functional::{
     FunctionalShape, SamArity, functional_shape, is_kotlin_function_class, sam_arity,
 };
 pub use self::functional::{SamRule, is_functional_interface, is_kotlin_function_type};
-pub(crate) use self::functions::function_value_signature;
+pub(crate) use self::functions::{function_value_signature, function_value_signature_in_view};
 
 use rustc_hash::{FxHashMap, FxHashSet};
 use vlie_def::Variance;
@@ -553,6 +553,16 @@ impl<'db> SubtypeChecker<'db> {
             // stands for one unknown type. Null reached it through Rule 3.
             // A capture below another capture's lower bound lies below that
             // capture too, whichever its own upper bound reaches.
+            // The intersection is below each of its components, including
+            // a capture with no lower bound. Conversely a captured value
+            // reaches an intersection by satisfying every component.
+            (TypeKind::Intersection(parts), TypeKind::Captured { lower, .. }) => {
+                lower.is_some_and(|lower| self.check_subtype(sub, lower))
+                    || self.check_intersection_subtype(sub, sub_null, parts, sup)
+            }
+            (TypeKind::Captured { .. }, TypeKind::Intersection(parts)) => {
+                parts.iter().all(|part| self.check_subtype(sub, *part))
+            }
             (TypeKind::Captured { upper, .. }, _) => {
                 let upper = sub.captured_upper(self.db).unwrap_or(*upper);
                 self.check_subtype(upper, sup)
@@ -904,6 +914,14 @@ impl<'db> SubtypeChecker<'db> {
             let sup_owned = promote_by_declared_variance(decl_variance, sup_raw);
             let sub = &sub_owned;
             let sup = &sup_owned;
+            // A Kotlin `in Nothing` projection has the least possible lower
+            // bound: every type argument, including an out or star projection,
+            // supplies at least that bound.
+            if crate::kotlin_view::is_kotlin(self.view)
+                && matches!(sup, TypeArg::Contravariant(ty) if ty.is_nothing(self.db))
+            {
+                return true;
+            }
             // Error absorption (Rule 2) inside a type-argument position: an
             // `Error` argument is transparent. This notably covers a
             // genuinely unresolvable type-argument name.
@@ -1743,8 +1761,10 @@ impl<'db> SubtypeChecker<'db> {
         // a normal functional interface that Java lambdas SAM-convert to.
         let src_fn_arity = match &src_kind {
             TypeKind::Function { params, .. } => Some(params.len()),
-            TypeKind::Applied { .. } if crate::kotlin_view::is_kotlin(self.view) => {
-                functions::function_value_signature(self.db, source, true)
+            TypeKind::Applied { .. } | TypeKind::TypeParam { .. }
+                if crate::kotlin_view::is_kotlin(self.view) =>
+            {
+                functions::function_value_signature_in_view(self.db, self.view, source, true)
                     .map(|(params, _, _)| params.len())
             }
             _ => None,

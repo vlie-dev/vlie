@@ -1,0 +1,14 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"a079784f1a3020a7",
+"files":["OverrideIncompatibleReturn_void_and_generic_returns.java"],
+"records":[
+["10:16-20","e",":bottom?"],
+["10:16-20","x","java.util.List<java.lang.String>"],
+["17:16-17","e",":int"],
+["17:16-17","x",":int"],
+["22:16-20","e",":bottom?"],
+["22:16-20","x","java.util.List<java.lang.Integer>"]
+]
+}

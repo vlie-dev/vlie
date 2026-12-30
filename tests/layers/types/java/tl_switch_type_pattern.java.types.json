@@ -1,0 +1,14 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"ef6763aeda93590a",
+"files":["tl_switch_type_pattern.java"],
+"records":[
+["1:37-40","e","java.lang.Object"],
+["1:38-39","e","java.lang.Object"],
+["1:60-70","e",":void"],
+["1:60-70","s","f(;java.lang.String;:void)"],
+["1:68-69","e","java.lang.String"],
+["1:68-69","x","java.lang.String"]
+]
+}

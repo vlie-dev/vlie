@@ -1,0 +1,42 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"2b0d8ae0af0cd646",
+"files":["TypeMismatch_method_reference_bounds_no_bare_variable_negative.java"],
+"records":[
+["18:16-18","e","java.lang.String"],
+["18:16-18","x","java.lang.String"],
+["22:16-18","e","java.lang.String"],
+["22:16-18","x","java.lang.String"],
+["25:57-94","e","java.util.concurrent.atomic.AtomicReference<ConfigSource>"],
+["25:57-94","t","t(ConfigSource)"],
+["25:57-94","s","f(;ConfigSource;:void)"],
+["25:57-94","x","java.util.concurrent.atomic.AtomicReference<ConfigSource>"],
+["25:79-93","e","ConfigSource"],
+["25:79-93","s","f(;java.net.URI,java.lang.ClassLoader;java.lang.String)"],
+["25:79-93","x","ConfigSource"],
+["26:63-97","e","java.util.concurrent.atomic.AtomicReference<java.util.function.Supplier<java.lang.String>>"],
+["26:63-97","t","t(java.util.function.Supplier<java.lang.String>)"],
+["26:63-97","s","f(;java.util.function.Supplier<java.lang.String>;:void)"],
+["26:63-97","x","java.util.concurrent.atomic.AtomicReference<java.util.function.Supplier<java.lang.String>>"],
+["26:85-96","e","java.util.function.Supplier<java.lang.String>"],
+["26:85-96","s","f(;;java.lang.String)"],
+["26:85-96","x","java.util.function.Supplier<java.lang.String>"],
+["27:57-99","e","java.util.concurrent.atomic.AtomicReference<ConfigSource>"],
+["27:57-99","t","t(ConfigSource)"],
+["27:57-99","s","f(;ConfigSource;:void)"],
+["27:57-99","x","java.util.concurrent.atomic.AtomicReference<ConfigSource>"],
+["27:79-98","e","ConfigSource"],
+["27:79-98","s","f(;java.net.URI,java.lang.ClassLoader;java.lang.String)"],
+["27:79-98","x","ConfigSource"],
+["27:80-83","d","java.net.URI"],
+["27:85-91","d","java.lang.ClassLoader"],
+["27:96-98","e","java.lang.String"],
+["27:96-98","x","java.lang.String"]
+],
+"known_differences":[
+["25:79-93","x",["ConfigSource"],["ConfigSource","'V"],3775,"The Java functional expression publishes a natural function type, an ungrounded wildcard target, or a differently adapted descriptor instead of javac’s ground target attribution."],
+["26:85-96","x",["java.util.function.Supplier<java.lang.String>"],["java.util.function.Supplier<java.lang.String>","'V"],3775,"The Java functional expression publishes a natural function type, an ungrounded wildcard target, or a differently adapted descriptor instead of javac’s ground target attribution."],
+["27:79-98","x",["ConfigSource"],["ConfigSource","'V"],3775,"The Java functional expression publishes a natural function type, an ungrounded wildcard target, or a differently adapted descriptor instead of javac’s ground target attribution."]
+]
+}

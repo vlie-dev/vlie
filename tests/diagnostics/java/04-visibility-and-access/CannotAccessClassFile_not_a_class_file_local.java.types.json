@@ -1,0 +1,13 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"12642ba4931b2745",
+"files":["QualifiedLocal.java"],
+"records":[
+["3:33-37","e",":bottom?"],
+["3:33-37","x",":error"]
+],
+"known_differences":[
+["3:33-37","x",[":error"],["com.example.Bad"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."]
+]
+}

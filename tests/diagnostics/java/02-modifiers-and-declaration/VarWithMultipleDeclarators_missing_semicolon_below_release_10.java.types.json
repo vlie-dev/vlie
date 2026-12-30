@@ -1,0 +1,22 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"49e704206fb83f80",
+"files":["VarWithMultipleDeclarators_missing_semicolon_below_release_10.java"],
+"records":[
+["10:17-18","e","var"],
+["10:17-18","x","var"],
+["10:24-25","e",":int"],
+["10:24-28","e",":error"],
+["10:24-28","x","var"]
+],
+"known_differences":[
+["10:13-14","d",[],["var"],3798,"The inferred declaration or lambda parameter type differs or is observed only on one side at its written name."],
+["10:20-21","d",[],["var"],3798,"The inferred declaration or lambda parameter type differs or is observed only on one side at its written name."],
+["10:24-27","e",[],[":error"],3780,"The same attributed type occurs at a neighboring overlapping source range; javac and Vlie associate its written expression with different boundaries."],
+["10:24-27","x",[],["var"],3780,"The same attributed type occurs at a neighboring overlapping source range; javac and Vlie associate its written expression with different boundaries."],
+["10:24-28","e",[":error"],[],3780,"The same attributed type occurs at a neighboring overlapping source range; javac and Vlie associate its written expression with different boundaries."],
+["10:24-28","x",["var"],[],3780,"The same attributed type occurs at a neighboring overlapping source range; javac and Vlie associate its written expression with different boundaries."],
+["10:28-30","e",[],[":error"],3779,"Vlie retains an error-bearing recovery type or observation while javac’s attributed value or absence differs."]
+]
+}

@@ -1,0 +1,16 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"e9c27289bdeaed0b",
+"files":["lib.kt","main.kt"],
+"records":[
+[0,"3:49-53","e","kotlin.Int!"],
+[0,"3:49-53","x","kotlin.Int!"],
+[1,"3:18-19","e","kotlin.Int!"],
+[1,"3:18-28","e","kotlin.Int!"],
+[1,"3:18-28","s","f(kotlin.Int!;kotlin.String!;kotlin.Int!)"],
+[1,"3:18-28","x","kotlin.Int!"],
+[1,"3:24-27","e","kotlin.String!"],
+[1,"3:24-27","x","kotlin.String!"]
+]
+}

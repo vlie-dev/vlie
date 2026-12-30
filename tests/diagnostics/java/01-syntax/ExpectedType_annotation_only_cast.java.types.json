@@ -1,0 +1,11 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"abab7de462ac4d6c",
+"files":["ExpectedType_annotation_only_cast.java"],
+"records":[
+["5:20-36","e",":error"],
+["5:20-36","x","java.lang.Object"],
+["5:34-36","e","java.lang.String"]
+]
+}

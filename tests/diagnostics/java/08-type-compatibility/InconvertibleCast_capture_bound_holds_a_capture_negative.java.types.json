@@ -1,0 +1,21 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"5a0474416accfc8a",
+"files":["InconvertibleCast_capture_bound_holds_a_capture_negative.java"],
+"records":[
+["24:12-46","e",":boolean"],
+["24:12-46","x",":boolean"],
+["24:13-20","e","CaptureInBound.AbstractProject<c(,CaptureInBound.AbstractProject<:ref,c(,CaptureInBound.AbstractBuild<:ref,:ref>)>),c(,CaptureInBound.AbstractBuild<c(,CaptureInBound.AbstractProject<:ref,:ref>),:ref>)>"],
+["24:13-45","e",":boolean"],
+["25:36-59","e","CaptureInBound.MatrixProject"],
+["25:36-59","x","CaptureInBound.MatrixProject"],
+["25:52-59","e","CaptureInBound.AbstractProject<c(,CaptureInBound.AbstractProject<:ref,c(,CaptureInBound.AbstractBuild<:ref,:ref>)>),c(,CaptureInBound.AbstractBuild<c(,CaptureInBound.AbstractProject<:ref,:ref>),:ref>)>"],
+["27:37-63","e","CaptureInBound.FreeStyleProject"],
+["27:37-63","x","CaptureInBound.FreeStyleProject"],
+["27:56-63","e","CaptureInBound.AbstractProject<c(,CaptureInBound.AbstractProject<:ref,c(,CaptureInBound.AbstractBuild<:ref,:ref>)>),c(,CaptureInBound.AbstractBuild<c(,CaptureInBound.AbstractProject<:ref,:ref>),:ref>)>"]
+],
+"known_differences":[
+["24:12-46","x",[":boolean"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."]
+]
+}

@@ -1,0 +1,37 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"c5bd831f99364bc1",
+"files":["UnreportedCheckedException_field_named_as_out_of_scope_pattern.java"],
+"records":[
+["7:19-34","e","java.lang.Exception"],
+["7:19-34","s","f(;;:void)"],
+["7:19-34","x","java.lang.Exception"],
+["10:12-48","e",":boolean"],
+["10:12-48","x",":boolean"],
+["10:13-47","e",":boolean"],
+["10:14-47","e",":boolean"],
+["10:15-16","e","java.lang.Object"],
+["10:15-46","e",":boolean"],
+["11:15-26","e",":boolean"],
+["11:15-26","x",":boolean"],
+["11:16-17","e","java.lang.Object"],
+["11:16-25","e",":boolean"],
+["11:21-25","e",":bottom?"],
+["12:13-14","e","java.lang.Exception"],
+["12:13-32","e","java.lang.Exception"],
+["12:17-32","e","java.lang.Exception"],
+["12:17-32","s","f(;;:void)"],
+["12:17-32","x","java.lang.Exception"],
+["13:13-14","e","java.lang.Object"],
+["13:13-21","e","java.lang.Object"],
+["13:17-21","e",":bottom?"],
+["13:17-21","x","java.lang.Object"],
+["15:15-16","e","java.lang.Exception"],
+["15:15-16","x","java.lang.Throwable"]
+],
+"known_differences":[
+["10:12-48","x",[":boolean"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."],
+["11:15-26","x",[":boolean"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."]
+]
+}

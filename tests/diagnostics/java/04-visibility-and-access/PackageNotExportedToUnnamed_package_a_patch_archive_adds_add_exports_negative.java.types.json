@@ -1,0 +1,14 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"c95a62dd3f2907ad",
+"files":["Use.java"],
+"records":[
+["5:20-38","e","newpkg.Extra"],
+["5:20-38","s","f(;;newpkg.Extra)"],
+["5:20-38","x","java.lang.Object"]
+],
+"known_differences":[
+["5:20-26","e",[],[":error"],3779,"Vlie retains an error-bearing recovery type or observation while javac’s attributed value or absence differs."]
+]
+}

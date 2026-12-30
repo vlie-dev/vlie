@@ -1,0 +1,16 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"afcaa3099ff736db",
+"files":["FallthroughToPattern.java"],
+"records":[
+["4:16-19","e","java.lang.Object"],
+["4:17-18","e","java.lang.Object"],
+["6:17-27","e","java.io.PrintStream"],
+["6:17-37","e",":void"],
+["6:17-37","s","f(;;:void)"],
+["14:16-19","e","java.lang.Object"],
+["14:17-18","e","java.lang.Object"],
+["15:18-22","e",":bottom?"]
+]
+}

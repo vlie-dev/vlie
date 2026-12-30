@@ -1,0 +1,15 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"91301f337aec2951",
+"files":["CyclicConstructorDelegation_two_constructor_cycle.kt"],
+"records":[
+["4:21-28","e","kotlin.Unit!"],
+["4:26-27","e","kotlin.Int!"],
+["6:27-33","e","kotlin.Unit!"]
+],
+"known_differences":[
+["4:5-28","e",[],["kotlin.Unit!"],3784,"The attributed result or source role of a statement/lowered control-flow expression differs; retain the real Unit/bottom/value observation according to its source construct."],
+["6:5-33","e",[],["kotlin.Unit!"],3784,"The attributed result or source role of a statement/lowered control-flow expression differs; retain the real Unit/bottom/value observation according to its source construct."]
+]
+}

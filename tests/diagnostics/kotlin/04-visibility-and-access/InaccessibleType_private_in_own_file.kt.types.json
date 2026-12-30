@@ -1,0 +1,11 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"2358c4c47ff44844",
+"files":["InaccessibleType_private_in_own_file.kt"],
+"records":[
+["6:30-38","e","Hidden!"],
+["6:30-38","s","f(;;Hidden!)"],
+["6:30-38","x","Hidden!"]
+]
+}

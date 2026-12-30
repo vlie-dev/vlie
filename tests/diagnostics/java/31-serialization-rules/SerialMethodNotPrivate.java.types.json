@@ -1,0 +1,10 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"1dc093fa36d5fd7c",
+"files":["SerialMethodNotPrivate.java"],
+"records":[
+["8:50-52","e",":long"],
+["8:50-52","x",":long"]
+]
+}

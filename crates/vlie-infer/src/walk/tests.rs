@@ -12,8 +12,7 @@ use crate::context::InferenceContext;
 use crate::infer::{Bound, BoundSource};
 
 use super::call::{
-    extract_postponed_bindings, mint_postponed_var_id, record_lambda_return_postponed_bindings,
-    type_arg_inner,
+    extract_postponed_bindings, record_lambda_return_postponed_bindings, type_arg_inner,
 };
 use super::func::refine_sam_return_type_arg;
 
@@ -3337,7 +3336,7 @@ fn completed_builder_without_body_bounds_publishes_its_type_arguments() {
     ctx.in_progress
         .method_type_args
         .insert(call, (owner, vec![ty]));
-    let id = InferVarId::new(mint_postponed_var_id(call, 0));
+    let id = ctx.pcla.variable(call, 0);
     assert!(ctx.pcla.is_empty());
     assert_eq!(super::complete_body_variables(&ctx).get(&id), Some(&ty));
 }
@@ -3369,8 +3368,8 @@ fn rejected_pcla_trial_restores_body_state() {
         .get(&body)
         .and_then(|&scope| ctx.bwsm.scopes.lambda_scopes(scope).next())
         .expect("lambda scope");
-    let id = InferVarId::new(mint_postponed_var_id(call, 0));
-    let new_id = InferVarId::new(mint_postponed_var_id(call, 1));
+    let id = ctx.pcla.variable(call, 0);
+    let new_id = ctx.pcla.variable(call, 1);
     let unit = Type::new_unit(ctx.db);
     let never = Type::new(ctx.db, TypeKind::Never, Nullability::NotNull);
     let variable = Type::new(
@@ -3946,34 +3945,40 @@ fn settled_unstable_captured_local_clears_smart_cast_marker() {
 }
 
 #[test]
-fn mint_postponed_var_id_is_deterministic_and_index_sensitive() {
-    let (mut db, sf) = TestDb::single_kotlin("fun f() { g(1) }\nfun g(x: Int) {}");
+fn postponed_variable_identity_is_body_qualified_and_index_sensitive() {
+    let (mut db, sf) = TestDb::single_kotlin("fun f() { g() }\nfun g() { f() }");
     db.seal_workspace();
-    let func = FunctionLoc::of_member(
-        db.db(),
-        sf.file_id(db.db()),
-        vlie_def::ItemLoc::top_level(0),
-        0,
-    );
-    let bwsm = vlie_hir::function_body(db.db(), func);
-    let expr_id: ExprId = bwsm
+    let mut ctx = ctx_for(db.db(), sf);
+    let call = ctx
+        .bwsm
         .body
         .exprs
         .iter()
-        .find(|(_, e)| matches!(e, vlie_hir::Expr::Call { .. }))
-        .map(|(id, _)| id)
-        .expect("body has one call expression");
+        .find_map(|(id, expr)| matches!(expr, vlie_hir::Expr::Call { .. }).then_some(id))
+        .expect("parent call");
+    let id = ctx.pcla.variable(call, 0);
+    assert_eq!(id, ctx.pcla.variable(call, 0));
+    assert_ne!(id, ctx.pcla.variable(call, 1));
 
-    assert_eq!(
-        mint_postponed_var_id(expr_id, 0),
-        mint_postponed_var_id(expr_id, 0),
-        "the same (expr_id, type_param_index) must always mint the same id"
+    let child_func = FunctionLoc::of_member(
+        db.db(),
+        sf.file_id(db.db()),
+        vlie_def::ItemLoc::top_level(1),
+        0,
     );
-    assert_ne!(
-        mint_postponed_var_id(expr_id, 0),
-        mint_postponed_var_id(expr_id, 1),
-        "different type_param_index values for the same call must mint distinct ids"
-    );
+    let child_body = vlie_hir::function_body(db.db(), child_func);
+    let child_call = child_body
+        .body
+        .exprs
+        .iter()
+        .find_map(|(id, expr)| matches!(expr, vlie_hir::Expr::Call { .. }).then_some(id))
+        .expect("child call");
+    let child = ctx.pcla.fork_body(child_func, child_body.body.exprs.len());
+    let child_id = child.variable(child_call, 0);
+    assert_ne!(id, child_id);
+    assert_eq!(child.local_call(child_id), Some(child_call));
+    assert!(child.ancestor_variable(id));
+    assert_eq!(ctx.pcla.local_call(id), Some(call));
 }
 
 #[test]

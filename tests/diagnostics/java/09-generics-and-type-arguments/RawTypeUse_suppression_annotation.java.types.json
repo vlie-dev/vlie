@@ -1,0 +1,19 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"22f21240a1a100dd",
+"files":["Adjacent.java"],
+"records":[
+["4:23-33","e","java.lang.String"],
+["4:23-33","x","java.lang.String"],
+["6:33-43","e","java.lang.String"],
+["6:33-43","x","java.lang.String"],
+["7:26-36","e","java.lang.String"],
+["7:26-36","x","java.lang.String"]
+],
+"known_differences":[
+["4:23-33","x",["java.lang.String"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
+["6:33-43","x",["java.lang.String"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
+["7:26-36","x",["java.lang.String"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."]
+]
+}

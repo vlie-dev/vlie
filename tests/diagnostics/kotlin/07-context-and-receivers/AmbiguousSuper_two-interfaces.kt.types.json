@@ -1,0 +1,16 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"636ebc033c8be91e",
+"files":["AmbiguousSuper_two-interfaces.kt"],
+"records":[
+["3:19-20","d","kotlin.Unit!"],
+["3:23-25","e","kotlin.Unit!"],
+["4:19-20","d","kotlin.Unit!"],
+["4:23-25","e","kotlin.Unit!"],
+["6:18-19","d","kotlin.Unit!"],
+["6:22-35","e",":error"],
+["6:24-29","e",":error"],
+["6:24-33","e",":error"]
+]
+}

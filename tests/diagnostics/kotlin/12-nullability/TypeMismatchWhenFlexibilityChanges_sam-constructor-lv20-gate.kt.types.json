@@ -1,0 +1,31 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.4.21"},
+"source_hash":"9808fe90ecd20630",
+"files":["usage.kt"],
+"records":[
+["3:24-28","e",":bottom?"],
+["3:24-28","x","kotlin.String?"],
+["5:31-8:2","e",":bottom"],
+["6:31-51","e","java.util.function.Supplier<kotlin.String!>!"],
+["6:31-51","t","t(kotlin.String!)"],
+["6:31-51","s","f(;f(;;kotlin.String!)!;java.util.function.Supplier<kotlin.String!>!)"],
+["6:31-51","x","java.util.function.Supplier<kotlin.String!>!"],
+["6:40-51","e","f(;;kotlin.String!)!"],
+["6:40-51","x","f(;;kotlin.String!)!"],
+["6:42-49","e","kotlin.String?"],
+["6:42-49","s","f(;;kotlin.String?)"],
+["7:5-26","e",":bottom"],
+["7:12-13","e","java.util.function.Supplier<kotlin.String!>!"],
+["7:12-19","e","kotlin.String!"],
+["7:12-19","s","f(;;kotlin.String!)"],
+["7:12-26","e","kotlin.Int!"],
+["7:12-26","x","kotlin.Int!"]
+],
+"known_differences":[
+["6:31-51","t",["t(kotlin.String!)"],[],3786,"The actual inferred type-argument tuple differs or is absent; publish the final solved arguments in declaration order at the selected invocation."],
+["6:31-51","s",["f(;f(;;kotlin.String!)!;java.util.function.Supplier<kotlin.String!>!)"],[],3785,"The selected invocation signature is present on only one side at the written call; preserve the selected member and its complete substituted signature in lowering facts."],
+["6:40-51","e",["f(;;kotlin.String!)!"],["f(;;kotlin.String?)!"],3793,"The otherwise matching type has a different effective nullability at this attributed value; retain final stable flow refinement or declared fallback."],
+["6:40-51","x",["f(;;kotlin.String!)!"],["java.util.function.Supplier<kotlin.String!>!"],3763,"The attributed function/SAM callback descriptor differs from the selected target/body type publication; publish the selected descriptor with its actual parameters, receiver, nullability and result."]
+]
+}

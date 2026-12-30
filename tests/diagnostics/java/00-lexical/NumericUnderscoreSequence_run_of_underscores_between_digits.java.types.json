@@ -1,0 +1,10 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"37ea2ae67f4a8db9",
+"files":["NumericUnderscoreSequence_run_of_underscores_between_digits.java"],
+"records":[
+["4:19-23","e",":int"],
+["4:19-23","x",":int"]
+]
+}

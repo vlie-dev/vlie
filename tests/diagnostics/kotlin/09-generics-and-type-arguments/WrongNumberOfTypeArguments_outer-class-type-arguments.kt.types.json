@@ -1,0 +1,36 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"081642af7e252c0d",
+"files":["WrongNumberOfTypeArguments_outer-class-type-arguments.kt"],
+"records":[
+["6:31-36","e","'T"],
+["6:31-36","x","'T"],
+["14:43-48","e","Outer.Inner<kotlin.Int!>!"],
+["14:43-61","e","kotlin.Int!"],
+["14:43-61","s","f(;;kotlin.Int!)"],
+["14:43-61","x","kotlin.Int!"],
+["15:51-55","e","Outer.Pair<kotlin.String!,kotlin.Int!>!"],
+["15:51-61","e","kotlin.String!"],
+["15:51-61","x","kotlin.String!"],
+["16:5-11","d","kotlin.Unit!"],
+["16:42-44","e","kotlin.Unit!"],
+["17:5-14","d","kotlin.Unit!"],
+["17:50-52","e","kotlin.Unit!"],
+["18:5-12","d","kotlin.Unit!"],
+["18:49-51","e","kotlin.Unit!"],
+["20:17-34","e","kotlin.Unit!"],
+["20:31-33","e","kotlin.String!"],
+["21:24-45","e","kotlin.Unit!"],
+["24:31-48","d","kotlin.Unit!"],
+["24:51-53","e","kotlin.Unit!"],
+["25:34-49","d","kotlin.Unit!"],
+["25:52-54","e","kotlin.Unit!"],
+["26:62-63","e","kotlin.Int!"],
+["26:62-63","x","kotlin.Int!"]
+],
+"known_differences":[
+["14:43-48","e",["Outer.Inner<kotlin.Int!>!"],["Outer.Inner{Outer<kotlin.Int!>!}!"],3794,"The numeric specialization differs; publish the selected concrete literal width/argument conversion and resulting contextual type."],
+["15:51-55","e",["Outer.Pair<kotlin.String!,kotlin.Int!>!"],["Outer.Pair<kotlin.String!>{Outer<kotlin.Int!>!}!"],3794,"The numeric specialization differs; publish the selected concrete literal width/argument conversion and resulting contextual type."]
+]
+}

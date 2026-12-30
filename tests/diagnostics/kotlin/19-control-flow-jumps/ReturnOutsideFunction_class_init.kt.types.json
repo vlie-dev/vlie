@@ -1,0 +1,17 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"7ef2c2ccbf3a2299",
+"files":["ReturnOutsideFunction_class_init.kt"],
+"records":[
+["3:9-10","d","kotlin.Int!"],
+["3:13-22","e","kotlin.Int!"],
+["3:13-22","t","t(C!,kotlin.Int!)"],
+["3:13-22","s","f(C!;f(C!;;kotlin.Int!)!;kotlin.Int!)"],
+["3:17-22","e","f(C!;;kotlin.Int!)!"],
+["3:17-22","x","f(C!;;kotlin.Int!)!"],
+["3:19-20","e","kotlin.Int!"],
+["4:10-20","e",":bottom"],
+["4:12-18","e",":bottom"]
+]
+}

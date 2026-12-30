@@ -1,0 +1,34 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"dbc32724fa37244e",
+"files":["TypeMismatch_explicit_lambda_parameterization_outside_wildcard_target.java"],
+"records":[
+["11:38-57","e","java.util.function.Predicate<java.lang.Integer>"],
+["11:38-57","s","f(;java.lang.Integer;:boolean)"],
+["11:38-57","x","java.util.function.Predicate<+java.lang.Number>"],
+["11:53-57","e",":boolean"],
+["11:53-57","x",":boolean"],
+["12:37-56","e",":error"],
+["12:37-56","s","f(;java.lang.Integer;:boolean)"],
+["12:37-56","x","java.util.function.Predicate<-java.lang.Number>"],
+["12:52-56","e",":boolean"],
+["12:52-56","x",":boolean"],
+["13:24-39","e","java.util.function.Function<java.lang.String,java.lang.Object>"],
+["13:24-39","s","f(;java.lang.String;java.lang.Object)"],
+["13:24-39","x","java.util.function.Function<*,*>"],
+["13:38-39","e",":int"],
+["13:38-39","x","java.lang.Object"],
+["14:37-53","e",":error"],
+["14:37-53","s","f(;java.lang.Integer;java.lang.Object)"],
+["14:37-53","x","java.util.function.Function<-java.lang.String,*>"],
+["14:52-53","e",":int"],
+["14:52-53","x","java.lang.Object"]
+],
+"known_differences":[
+["11:38-57","e",["java.util.function.Predicate<java.lang.Integer>"],["f(;java.lang.Integer;:boolean)"],3775,"The Java functional expression publishes a natural function type, an ungrounded wildcard target, or a differently adapted descriptor instead of javac’s ground target attribution."],
+["12:37-56","e",[":error"],["f(;java.lang.Integer;:boolean)"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["13:24-39","e",["java.util.function.Function<java.lang.String,java.lang.Object>"],["f(;java.lang.String;:int)"],3775,"The Java functional expression publishes a natural function type, an ungrounded wildcard target, or a differently adapted descriptor instead of javac’s ground target attribution."],
+["14:37-53","e",[":error"],["f(;java.lang.Integer;:int)"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."]
+]
+}

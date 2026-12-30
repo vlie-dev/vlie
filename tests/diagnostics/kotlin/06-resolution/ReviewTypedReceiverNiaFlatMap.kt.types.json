@@ -1,0 +1,40 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1","kotlinc":"2.5.0"},
+"source_hash":"dcb38d403646f514",
+"files":["Use.kt","library/Api.java"],
+"records":[
+[0,"3:5-10","d","kotlin.Unit!"],
+[0,"3:41-6:2","e",":error"],
+[0,"4:40-44","e","library.Api.TaskProvider<Task!>!"],
+[0,"4:40-66","e","x(library.Api.Provider<x(kotlin.String!,kotlin.String?)>!,library.Api.Provider<x(kotlin.String!,kotlin.String?)>?)"],
+[0,"4:40-66","t","t(x(kotlin.String!,kotlin.String?))"],
+[0,"4:40-66","s","f(;x(library.Api.Transformer<+x(library.Api.Provider<+x(kotlin.String!,kotlin.String?)>!,library.Api.Provider<+x(kotlin.String!,kotlin.String?)>?),-x(Task!,Task?)>!,library.Api.Transformer<+x(library.Api.Provider<+x(kotlin.String!,kotlin.String?)>!,library.Api.Provider<+x(kotlin.String!,kotlin.String?)>?),-x(Task!,Task?)>?);x(library.Api.Provider<x(kotlin.String!,kotlin.String?)>!,library.Api.Provider<x(kotlin.String!,kotlin.String?)>?))"],
+[0,"4:40-66","x","library.Api.Provider<kotlin.String!>!"],
+[0,"4:53-66","e","f(;x(Task!,Task?);x(library.Api.Provider<+x(kotlin.String!,kotlin.String?)>!,library.Api.Provider<+x(kotlin.String!,kotlin.String?)>?))!"],
+[0,"4:55-57","e","x(Task!,Task?)"],
+[0,"4:55-64","e","library.Api.Provider<kotlin.String!>!"],
+[0,"5:5-9","e","library.Api.TaskProvider<Task!>!"],
+[0,"5:5-31","e","x(library.Api.Provider<x(kotlin.String!,kotlin.String?)>!,library.Api.Provider<x(kotlin.String!,kotlin.String?)>?)"],
+[0,"5:5-31","t","t(x(kotlin.String!,kotlin.String?))"],
+[0,"5:5-31","s","f(;x(library.Api.Transformer<+x(library.Api.Provider<+x(kotlin.String!,kotlin.String?)>!,library.Api.Provider<+x(kotlin.String!,kotlin.String?)>?),-x(Task!,Task?)>!,library.Api.Transformer<+x(library.Api.Provider<+x(kotlin.String!,kotlin.String?)>!,library.Api.Provider<+x(kotlin.String!,kotlin.String?)>?),-x(Task!,Task?)>?);x(library.Api.Provider<x(kotlin.String!,kotlin.String?)>!,library.Api.Provider<x(kotlin.String!,kotlin.String?)>?))"],
+[0,"5:5-41","e",":error"],
+[0,"5:18-31","e","f(;x(Task!,Task?);x(library.Api.Provider<+x(kotlin.String!,kotlin.String?)>!,library.Api.Provider<+x(kotlin.String!,kotlin.String?)>?))!"],
+[0,"5:20-22","e","x(Task!,Task?)"],
+[0,"5:20-29","e","library.Api.Provider<kotlin.String!>!"],
+[1,"7:68-73","e","library.Api.Provider<library.Api.Item>"],
+[1,"7:68-73","x","library.Api.Provider<library.Api.Item>"],
+[1,"8:71-76","e","library.Api.Convertible<library.Api.Item>"],
+[1,"8:71-89","e","library.Api.Provider<library.Api.Item>"],
+[1,"8:71-89","s","f(;;library.Api.Provider<library.Api.Item>)"],
+[1,"8:71-89","x","library.Api.Provider<library.Api.Item>"]
+],
+"known_differences":[
+[0,"4:40-66","t",["t(x(kotlin.String!,kotlin.String?))"],["t(kotlin.String!)"],3782,"The published platform bounds, nested projections or Kotlin/Java mapped type differ from FIR; preserve the actual flexible lower and upper bounds through member substitution and contextual conversion."],
+[0,"4:53-66","e",["f(;x(Task!,Task?);x(library.Api.Provider<+x(kotlin.String!,kotlin.String?)>!,library.Api.Provider<+x(kotlin.String!,kotlin.String?)>?))!"],["x(library.Api.Transformer<+x(library.Api.Provider<+x(kotlin.String!,kotlin.String?)>!,library.Api.Provider<+x(kotlin.String!,kotlin.String?)>?),-x(Task!,Task?)>!,library.Api.Transformer<+x(library.Api.Provider<+x(kotlin.String!,kotlin.String?)>!,library.Api.Provider<+x(kotlin.String!,kotlin.String?)>?),-x(Task!,Task?)>?)"],3782,"The published platform bounds, nested projections or Kotlin/Java mapped type differ from FIR; preserve the actual flexible lower and upper bounds through member substitution and contextual conversion."],
+[0,"4:53-66","x",[],["x(library.Api.Transformer<+x(library.Api.Provider<+x(kotlin.String!,kotlin.String?)>!,library.Api.Provider<+x(kotlin.String!,kotlin.String?)>?),-x(Task!,Task?)>!,library.Api.Transformer<+x(library.Api.Provider<+x(kotlin.String!,kotlin.String?)>!,library.Api.Provider<+x(kotlin.String!,kotlin.String?)>?),-x(Task!,Task?)>?)"],3782,"The published platform bounds, nested projections or Kotlin/Java mapped type differ from FIR; preserve the actual flexible lower and upper bounds through member substitution and contextual conversion."],
+[0,"5:5-31","t",["t(x(kotlin.String!,kotlin.String?))"],["t(kotlin.String!)"],3782,"The published platform bounds, nested projections or Kotlin/Java mapped type differ from FIR; preserve the actual flexible lower and upper bounds through member substitution and contextual conversion."],
+[0,"5:18-31","e",["f(;x(Task!,Task?);x(library.Api.Provider<+x(kotlin.String!,kotlin.String?)>!,library.Api.Provider<+x(kotlin.String!,kotlin.String?)>?))!"],["x(library.Api.Transformer<library.Api.Provider<kotlin.String!>!,-x(Task!,Task?)>!,library.Api.Transformer<library.Api.Provider<kotlin.String!>!,-x(Task!,Task?)>?)"],3782,"The published platform bounds, nested projections or Kotlin/Java mapped type differ from FIR; preserve the actual flexible lower and upper bounds through member substitution and contextual conversion."],
+[0,"5:18-31","x",[],["x(library.Api.Transformer<+x(library.Api.Provider<+x(kotlin.String!,kotlin.String?)>!,library.Api.Provider<+x(kotlin.String!,kotlin.String?)>?),-x(Task!,Task?)>!,library.Api.Transformer<+x(library.Api.Provider<+x(kotlin.String!,kotlin.String?)>!,library.Api.Provider<+x(kotlin.String!,kotlin.String?)>?),-x(Task!,Task?)>?)"],3782,"The published platform bounds, nested projections or Kotlin/Java mapped type differ from FIR; preserve the actual flexible lower and upper bounds through member substitution and contextual conversion."]
+]
+}

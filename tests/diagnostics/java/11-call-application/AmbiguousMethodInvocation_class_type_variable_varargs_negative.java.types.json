@@ -1,0 +1,17 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"911d50be6e2a8fd0",
+"files":["AmbiguousMethodInvocation_class_type_variable_varargs_negative.java"],
+"records":[
+["22:9-29","e",":void"],
+["22:9-29","s","f(;:int,'E[];:void)"],
+["22:21-22","e",":int"],
+["22:21-22","x",":int"],
+["22:24-28","e","'E"],
+["22:24-28","s","f(;;'E)"],
+["22:24-28","x","'E"],
+["27:16-20","e",":bottom?"],
+["27:16-20","x","'E"]
+]
+}

@@ -1,0 +1,28 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"c19099646e95f6df",
+"files":["UnreportedCheckedException_enum_constant.java"],
+"records":[
+["10:9-12","e","Mode"],
+["10:9-12","s","f(;:int;:void)"],
+["10:9-12","x","Mode"],
+["10:10-11","e",":int"],
+["10:10-11","x",":int"],
+["12:9-14:6","e","a(Mode)"],
+["12:9-14:6","s","f(;:int;:void)"],
+["12:9-14:6","x","Mode"],
+["12:10-11","e",":int"],
+["12:10-11","x",":int"]
+],
+"known_differences":[
+["7:5-9","e",[],["Mode"],3801,"Vlie’s enum initializer lowers an implicit synthetic creation at the constant name; javac has no written expression there or associates the actual creation elsewhere."],
+["7:5-9","s",[],["f(;;:void)"],3801,"Vlie’s synthetic constructor call uses a bare written enum constant name, whereas javac has no corresponding written invocation signature at that name."],
+["10:9-12","x",["Mode"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."],
+["12:9-12","e",[],["a(Mode)"],3780,"The same attributed type occurs at a neighboring overlapping source range; javac and Vlie associate its written expression with different boundaries."],
+["12:9-12","s",[],["f(;:int;:void)"],3780,"The same attributed type occurs at a neighboring overlapping source range; javac and Vlie associate its written expression with different boundaries."],
+["12:9-14:6","e",["a(Mode)"],[],3780,"The same attributed type occurs at a neighboring overlapping source range; javac and Vlie associate its written expression with different boundaries."],
+["12:9-14:6","s",["f(;:int;:void)"],[],3780,"The same attributed type occurs at a neighboring overlapping source range; javac and Vlie associate its written expression with different boundaries."],
+["12:9-14:6","x",["Mode"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."]
+]
+}

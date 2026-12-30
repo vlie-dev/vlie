@@ -1,0 +1,11 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"24760d5c206c7da3",
+"files":["FinalFieldNotInitializedInDefaultConstructor_local_and_anonymous_class.java"],
+"records":[
+["10:16-13:10","e","a(java.lang.Object)"],
+["10:16-13:10","s","f(;;:void)"],
+["10:16-13:10","x","java.lang.Object"]
+]
+}

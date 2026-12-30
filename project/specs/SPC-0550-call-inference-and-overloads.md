@@ -478,26 +478,39 @@ formal types once to the check phase:
    parameters; partially solved types are substituted only into
    callable-reference input positions (leaving output/return type
    parameters open so return constraints still participate in the joint
-   solve), and `object` or companion object qualifiers in `Obj::member`
-   are bound to their singleton instances. Literal argument inference
-   reads the callable inputs of both function and reflective reference
-   types. Generic applicability and completion share the type evidence
-   of a successful target match, including an adapted signature before
-   literal arguments are constrained. Applicable candidates that accept
-   callable references without adaptation take priority over candidates
-   requiring callable-reference adaptation (omitted defaults, `vararg`
-   expansion, `Unit` coercion, or `suspend` conversion) before
-   specificity comparison. Before that, applicable declarations
-   annotated `kotlin.internal.LowPriorityInOverloadResolution`, in
-   source or in a class file, give way to every other applicable one, in
-   their own scope level or in a farther one: a member to an extension,
-   a member of an implicit receiver to one of an outer receiver or to a
-   top-level function, a near extension or bare name to a farther one.
-   The search for the parameters of a callback argument passes them over
-   in the same way. They are chosen only where no other applies.
-   Callable references share signature-type specificity solving with
-   calls, including a declaration's extension receiver. After selection
-   chooses a winner (both non-generic calls and completed
+   solve). For a bare shared method type parameter whose inferred
+   callable type comes from a sibling's lower bound, a later reference
+   also uses the callable's input-only target while its result can widen
+   the final type. Written explicit type arguments, contextual return
+   constraints, informative declared upper bounds and invariant compound
+   constraints retain their complete target evidence. A partially
+   unresolved callable target does not establish a definitive overload
+   ambiguity merely because its incompatible input/result constraints
+   are still open. A contextual nullable `Unit` upper bound on the
+   result of the left operand of Elvis reaches its nested callable
+   result even while the callable's input variables remain open. The
+   bound is an expected result, not a non-null `Unit` coercion or a
+   final type fixation. `object` or companion object qualifiers in
+   `Obj::member` are bound to their singleton instances. Literal
+   argument inference reads the callable inputs of both function and
+   reflective reference types. Generic applicability and completion
+   share the type evidence of a successful target match, including an
+   adapted signature before literal arguments are constrained.
+   Applicable candidates that accept callable references without
+   adaptation take priority over candidates requiring callable-reference
+   adaptation (omitted defaults, `vararg` expansion, `Unit` coercion, or
+   `suspend` conversion) before specificity comparison. Before that,
+   applicable declarations annotated
+   `kotlin.internal.LowPriorityInOverloadResolution`, in source or in a
+   class file, give way to every other applicable one, in their own
+   scope level or in a farther one: a member to an extension, a member
+   of an implicit receiver to one of an outer receiver or to a top-level
+   function, a near extension or bare name to a farther one. The search
+   for the parameters of a callback argument passes them over in the
+   same way. They are chosen only where no other applies. Callable
+   references share signature-type specificity solving with calls,
+   including a declaration's extension receiver. After selection chooses
+   a winner (both non-generic calls and completed
    `resolve_generic_method` invocations), callable-reference arguments
    targeted by reflection or SAM types, missing a member resolution, or
    not yet assignable to the winning formal finalize against the winning
@@ -1321,11 +1334,15 @@ compiled declarations.
   the scope tower to continue past candidates with the wrong count.
   Constructor attribution uses the class type parameters. The written
   arguments substitute into their parameters and result before
-  specificity comparison. A candidate with the wrong count can supply a
-  recovery type when none matches. The selected Java generic method's
-  parameterized result carries the written arguments into subsequent
-  member calls, including the language level's flexible nullability and
-  warning enhancement for an explicit nullable Java argument.
+  specificity comparison. An underscore type argument leaves that
+  parameter in the constraint system while the remaining written
+  arguments constrain their respective parameters exactly. Callback
+  attribution and final completion use the same partial instantiation. A
+  candidate with the wrong count can supply a recovery type when none
+  matches. The selected Java generic method's parameterized result
+  carries the written arguments into subsequent member calls, including
+  the language level's flexible nullability and warning enhancement for
+  an explicit nullable Java argument.
 - `bare_call::callees` searches lexical declarations (local functions of
   a lexical block, callable values and local classifiers) and implicit
   receiver levels, then named imports, the same package, the default
@@ -1344,32 +1361,34 @@ compiled declarations.
   extension-function type offers an implicit-receiver shape where a
   receiver fits and a shape accepting the receiver as the first written
   argument. Expected-type propagation for ordinary bare calls uses the
-  same scope lookup. A callable value of a class type is eligible in its
-  scope when an accessible member `invoke` takes the arguments and the
-  number of written type arguments, and its `invoke` candidates come
-  before outer declarations in both callback attribution and call
-  selection. A value whose type or whose class's members aren't all
-  known, as those of a compiled class, doesn't end the search when no
-  known `invoke` takes the arguments. It remains available for recovery
-  if no outer declaration applies, and gives no expected types. The
-  scope resolver includes source and binary callable declarations in the
-  corresponding package levels only when available at the caller's
-  Kotlin API version (`SPC-0720`). Receiver member and extension
-  candidates use the same availability rule before overload selection.
-  The argument-applicability predicate allows a level with no applicable
-  candidate to fall through. The value of a Java getter's property on an
-  implicit receiver competes with the level `callees` selects, functions
-  and constructors alike (`invoke::bare_java_property_call`).
-  Constructors of a classifier participate in the call lookup alongside
-  callable declarations of its name, including package-qualified calls,
-  local classifiers, and nested classifiers declared or inherited by an
-  enclosing class. A classifier with an applicable functional-interface
-  constructor or object or companion `invoke` makes its scope
-  applicable. Functions and ordinary constructors at that level have
-  priority, followed by the functional-interface constructor and then
-  `invoke`. Kotlin annotation classes are constructible, including the
-  implicit zero-argument constructor of an annotation without an
-  explicit primary constructor.
+  same scope lookup. A callable generic extension property is
+  instantiated with its implicit receiver before the selected invoke
+  supplies targets for its callback arguments. A callable value of a
+  class type is eligible in its scope when an accessible member `invoke`
+  takes the arguments and the number of written type arguments, and its
+  `invoke` candidates come before outer declarations in both callback
+  attribution and call selection. A value whose type or whose class's
+  members aren't all known, as those of a compiled class, doesn't end
+  the search when no known `invoke` takes the arguments. It remains
+  available for recovery if no outer declaration applies, and gives no
+  expected types. The scope resolver includes source and binary callable
+  declarations in the corresponding package levels only when available
+  at the caller's Kotlin API version (`SPC-0720`). Receiver member and
+  extension candidates use the same availability rule before overload
+  selection. The argument-applicability predicate allows a level with no
+  applicable candidate to fall through. The value of a Java getter's
+  property on an implicit receiver competes with the level `callees`
+  selects, functions and constructors alike
+  (`invoke::bare_java_property_call`). Constructors of a classifier
+  participate in the call lookup alongside callable declarations of its
+  name, including package-qualified calls, local classifiers, and nested
+  classifiers declared or inherited by an enclosing class. A classifier
+  with an applicable functional-interface constructor or object or
+  companion `invoke` makes its scope applicable. Functions and ordinary
+  constructors at that level have priority, followed by the
+  functional-interface constructor and then `invoke`. Kotlin annotation
+  classes are constructible, including the implicit zero-argument
+  constructor of an annotation without an explicit primary constructor.
 - An explicit receiver's own and inherited members form one level
   (`receiver_members`), excluding member extensions (which require an
   extension receiver of their own) and dropping an overridden supertype

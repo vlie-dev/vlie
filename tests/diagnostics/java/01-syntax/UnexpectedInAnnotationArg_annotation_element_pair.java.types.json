@@ -1,0 +1,13 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"a7fade483f4d01c8",
+"files":["UnexpectedInAnnotationArg_annotation_element_pair.java"],
+"records":[
+["4:50-51","e",":int"],
+["4:50-51","x",":int"]
+],
+"known_differences":[
+["4:50-51","x",[":int"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."]
+]
+}

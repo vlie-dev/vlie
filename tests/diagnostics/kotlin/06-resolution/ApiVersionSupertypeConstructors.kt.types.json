@@ -1,0 +1,35 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.4.21"},
+"source_hash":"286b5cae2ec72ef9",
+"files":["Use.kt"],
+"records":[
+["3:20-39","e","kotlin.SinceKotlin!"],
+["3:33-38","e","kotlin.String!"],
+["5:16-26","e","kotlin.Unit!"],
+["5:24-25","e","kotlin.Int!"],
+["8:21-29","e","kotlin.Unit!"],
+["8:27-28","e","kotlin.Int!"],
+["11:16-30","e","kotlin.Unit!"],
+["11:28-29","e","kotlin.Int!"],
+["14:21-29","e","kotlin.Unit!"],
+["14:27-28","e","kotlin.Int!"],
+["17:5-10","d","kotlin.Unit!"],
+["17:13-20:2","e","kotlin.Unit!"],
+["18:9-10","d","a(SrcBase!)!"],
+["18:13-35","e","a(SrcBase!)!"],
+["18:22-32","e","kotlin.Unit!"],
+["18:30-31","e","kotlin.Int!"],
+["19:9-10","d","a(lib.OnlyNewCtor!)!"],
+["19:13-39","e","a(lib.OnlyNewCtor!)!"],
+["19:22-36","e","kotlin.Unit!"],
+["19:34-35","e","kotlin.Int!"]
+],
+"known_differences":[
+["3:20-39","e",["kotlin.SinceKotlin!"],[],3787,"FIR annotation constructor/value attribution differs from the HIR annotation observations; retain the resolved annotation owner, element mapping and contextual target type."],
+["8:5-29","e",[],["kotlin.Unit!"],3784,"The attributed result or source role of a statement/lowered control-flow expression differs; retain the real Unit/bottom/value observation according to its source construct."],
+["14:5-29","e",[],["kotlin.Unit!"],3784,"The attributed result or source role of a statement/lowered control-flow expression differs; retain the real Unit/bottom/value observation according to its source construct."],
+["18:22-32","e",["kotlin.Unit!"],[],3784,"The attributed result or source role of a statement/lowered control-flow expression differs; retain the real Unit/bottom/value observation according to its source construct."],
+["19:22-36","e",["kotlin.Unit!"],[],3784,"The attributed result or source role of a statement/lowered control-flow expression differs; retain the real Unit/bottom/value observation according to its source construct."]
+]
+}

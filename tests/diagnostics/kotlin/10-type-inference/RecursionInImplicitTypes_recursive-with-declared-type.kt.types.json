@@ -1,0 +1,11 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"cc8e90ac215ba74e",
+"files":["RecursionInImplicitTypes_recursive-with-declared-type.kt"],
+"records":[
+["4:16-19","e","kotlin.Int!"],
+["4:16-19","s","f(;;kotlin.Int!)"],
+["4:16-19","x","kotlin.Int!"]
+]
+}

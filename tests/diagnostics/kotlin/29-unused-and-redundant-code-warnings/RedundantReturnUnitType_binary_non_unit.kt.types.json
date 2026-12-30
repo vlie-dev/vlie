@@ -1,0 +1,17 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"86d8ba9ec5c4423c",
+"files":["RedundantReturnUnitType_binary_non_unit.kt"],
+"records":[
+["5:34-70","e",":bottom"],
+["5:36-68","e",":bottom"],
+["5:43-68","e","java.lang.StringBuilder!"],
+["5:43-68","s","f(;;java.lang.StringBuilder!)"],
+["5:43-68","x","java.lang.StringBuilder!"]
+],
+"known_differences":[
+["5:43-47","e",[],[":error"],3790,"Resolution exposes a different attributed value or an extra erroneous qualifier observation; use resolved real value/qualifier classification and selected member types."],
+["5:43-52","e",[],[":error"],3790,"Resolution exposes a different attributed value or an extra erroneous qualifier observation; use resolved real value/qualifier classification and selected member types."]
+]
+}

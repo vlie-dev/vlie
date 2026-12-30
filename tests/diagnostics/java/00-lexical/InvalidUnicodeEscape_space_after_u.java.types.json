@@ -1,0 +1,10 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"db8190fdb896790c",
+"files":["InvalidUnicodeEscape_space_after_u.java"],
+"records":[
+["2:22-31","e","java.lang.String"],
+["2:22-31","x","java.lang.String"]
+]
+}

@@ -1,0 +1,32 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"5c5043bf520bbdff",
+"files":["Use.kt"],
+"records":[
+["3:19-23","d","Mode!"],
+["5:22-49","e","x(kotlin.String!,kotlin.String?)"],
+["5:22-49","t","t(x(Mode!,Mode?))"],
+["5:22-49","s","f(;x(Mode!,Mode?),x(kotlin.String!,kotlin.String?);x(kotlin.String!,kotlin.String?))"],
+["5:22-49","x","kotlin.String?"],
+["5:31-40","e","Mode!"],
+["5:31-40","x","x(Mode!,Mode?)"],
+["5:42-48","e","kotlin.String!"],
+["5:42-48","x","x(kotlin.String!,kotlin.String?)"],
+["6:40-56","e","x(kotlin.String!,kotlin.String?)"],
+["6:40-56","t","t(x(bounds.Tags.Token!,bounds.Tags.Token?))"],
+["6:40-56","s","f(;x(bounds.Tags.Token!,bounds.Tags.Token?);x(kotlin.String!,kotlin.String?))"],
+["6:40-56","x","kotlin.String?"],
+["6:50-55","e","bounds.Tags.Token!"],
+["6:50-55","x","x(bounds.Tags.Token!,bounds.Tags.Token?)"]
+],
+"known_differences":[
+["3:19-23","e",[],["kotlin.Unit!"],3784,"The attributed result or source role of a statement/lowered control-flow expression differs; retain the real Unit/bottom/value observation according to its source construct."],
+["3:19-23","d",["Mode!"],[],3791,"The inferred binding or declaration type is present on only one side; retain its actual declaration source mapping and final inference result."],
+["5:22-49","s",["f(;x(Mode!,Mode?),x(kotlin.String!,kotlin.String?);x(kotlin.String!,kotlin.String?))"],[],3782,"The published platform bounds, nested projections or Kotlin/Java mapped type differ from FIR; preserve the actual flexible lower and upper bounds through member substitution and contextual conversion."],
+["5:31-40","x",["x(Mode!,Mode?)"],[],3782,"The published platform bounds, nested projections or Kotlin/Java mapped type differ from FIR; preserve the actual flexible lower and upper bounds through member substitution and contextual conversion."],
+["5:42-48","x",["x(kotlin.String!,kotlin.String?)"],[],3782,"The published platform bounds, nested projections or Kotlin/Java mapped type differ from FIR; preserve the actual flexible lower and upper bounds through member substitution and contextual conversion."],
+["6:40-56","s",["f(;x(bounds.Tags.Token!,bounds.Tags.Token?);x(kotlin.String!,kotlin.String?))"],[],3782,"The published platform bounds, nested projections or Kotlin/Java mapped type differ from FIR; preserve the actual flexible lower and upper bounds through member substitution and contextual conversion."],
+["6:50-55","x",["x(bounds.Tags.Token!,bounds.Tags.Token?)"],[],3782,"The published platform bounds, nested projections or Kotlin/Java mapped type differ from FIR; preserve the actual flexible lower and upper bounds through member substitution and contextual conversion."]
+]
+}

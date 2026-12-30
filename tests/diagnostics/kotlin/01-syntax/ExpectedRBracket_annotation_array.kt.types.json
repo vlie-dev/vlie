@@ -1,0 +1,22 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"b1a68c36209a972f",
+"files":["ExpectedRBracket_annotation_array.kt"],
+"records":[
+["3:1-10","e","A!"],
+["3:4-9","e","kotlin.IntArray!"],
+["3:5-6","e","kotlin.Int!"],
+["3:8-9","e","kotlin.Int!"],
+["5:5-6","d","kotlin.Unit!"],
+["5:9-11","e","kotlin.Unit!"],
+["7:5-10","d","kotlin.Unit!"],
+["7:13-32","e","kotlin.Unit!"],
+["7:28-30","e","kotlin.String!"],
+["7:28-30","x","kotlin.Int!"]
+],
+"known_differences":[
+["3:1-10","e",["A!"],[],3788,"The compiler and Vlie recover malformed source with different attributed error/value nodes or source ranges; align recovery attribution at the written construct."],
+["3:4-9","e",["kotlin.IntArray!"],["kotlin.Array<kotlin.Int!>!"],3790,"The resolved value type differs at this written source expression; preserve the actual selected receiver/member and its attributed result."]
+]
+}

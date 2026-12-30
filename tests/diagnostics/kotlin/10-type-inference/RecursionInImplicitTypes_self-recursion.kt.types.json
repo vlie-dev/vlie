@@ -1,0 +1,14 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"bf063c92cfbcb557",
+"files":["RecursionInImplicitTypes_self-recursion.kt"],
+"records":[
+["3:5-6","d",":error"],
+["3:11-14","e",":error"],
+["3:11-14","s","f(;;:error)"]
+],
+"known_differences":[
+["3:5-6","d",[":error"],[],3788,"An erroneous or recovered declaration retains a different attributed type or lacks a source observation; publish the recovered declaration type and preserve later valid attribution."]
+]
+}

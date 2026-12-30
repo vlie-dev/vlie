@@ -1,0 +1,16 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"ca9ae2c22adfa259",
+"files":["OverrideIncompatibleReturn_renamed.java"],
+"records":[
+["3:28-29","e","'T"],
+["3:28-29","x","'T"],
+["4:52-53","e","'T"],
+["4:52-53","x","'T"],
+["7:33-34","e","'S"],
+["7:33-34","x","java.lang.Object"],
+["8:52-53","e","'S"],
+["8:52-53","x","'S"]
+]
+}

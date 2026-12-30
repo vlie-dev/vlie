@@ -1,0 +1,18 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"2cd2b83203d65671",
+"files":["a/Owner.java","b/User.java"],
+"records":[
+[0,"2:41-42","e",":int"],
+[0,"2:41-42","x",":int"],
+[1,"2:31-38","e",":error"],
+[1,"2:31-44","e",":error"],
+[1,"2:31-44","x",":int"]
+],
+"known_differences":[
+[1,"2:31-32","e",[],[":error"],3780,"The same attributed type occurs at a neighboring overlapping source range; javac and Vlie associate its written expression with different boundaries."],
+[1,"2:31-38","e",[":error"],[],3780,"The same attributed type occurs at a neighboring overlapping source range; javac and Vlie associate its written expression with different boundaries."],
+[1,"2:31-44","e",[":error"],[":int"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."]
+]
+}

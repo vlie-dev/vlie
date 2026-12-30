@@ -1,0 +1,15 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"7308dd4fc40164ad",
+"files":["PackageNotReadFromUnnamed_002.java"],
+"records":[
+["10:18-37","e",":error"],
+["10:18-43","e",":error"],
+["10:18-43","x","java.lang.Class<*>"]
+],
+"known_differences":[
+["10:18-37","e",[":error"],[],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["10:18-43","e",[":error"],["java.lang.Class<java.sql.Connection>"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."]
+]
+}

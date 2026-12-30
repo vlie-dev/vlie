@@ -1,0 +1,17 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"e58e7df19a90525a",
+"files":["AmbiguousMethodInvocation_variable_arity_crossed_widening.java"],
+"records":[
+["8:9-19","e",":void"],
+["8:9-19","s","f(;:int,:long[];:void)"],
+["8:14-15","e",":int"],
+["8:14-15","x",":int"],
+["8:17-18","e",":int"],
+["8:17-18","x",":long"]
+],
+"known_differences":[
+["8:9-19","s",["f(;:int,:long[];:void)"],[],3781,"The invocation-selection facts do not contain the attributed executable signature at this written call site."]
+]
+}

@@ -1,0 +1,12 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"fd0b7beae81c07c4",
+"files":["VarWithoutInitializer_after_failed_parse.java"],
+"records":[
+["7:13-14","d",":int"],
+["7:17-18","e",":int"],
+["7:20-21","d",":error"],
+["10:13-14","d",":error"]
+]
+}

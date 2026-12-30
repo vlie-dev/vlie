@@ -65,7 +65,7 @@ revised: 2026-12-29
   tests/diagnostics/kotlin/17-smart-casts/TypeMismatch_cast_exception_flow.kt,
   tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_elvis_boolean_and_safe_call_boundaries.kt,
   tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_qualified_and_unstable_flow.kt,
-  tests/diagnostics/kotlin/10-type-inference/PclaCommittedCallsReject.kt]
+  tests/diagnostics/kotlin/10-type-inference/PclaClasspathEmptyBuilderFires.kt]
 
 When a Kotlin initializer's resolved type is not assignable to the
 property's resolved declared type for a reason other than nullability,

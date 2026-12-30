@@ -1,0 +1,27 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"a0fb3a5a22514e29",
+"files":["ExpectedSemicolon_parenthesized_operand_before_arrow.java"],
+"records":[
+["3:18-23","e",":error"],
+["3:18-23","x","java.lang.Runnable"],
+["3:19-22","e",":error"],
+["7:22-27","e",":error"],
+["7:22-27","x","java.lang.Runnable"],
+["7:23-26","e",":error"],
+["10:22-29","e",":error"],
+["10:22-29","x","java.lang.Runnable"],
+["10:23-24","e",":error"],
+["10:23-28","e",":error"],
+["10:27-28","e",":int"]
+],
+"known_differences":[
+["3:18-23","e",[":error"],[":int"],3778,"The pinned javac lexical/syntax recovery attributes a different recovered subtree or error type; Vlie retains its recovered HIR and associated best-effort value type."],
+["3:19-22","e",[":error"],[":int"],3778,"The pinned javac lexical/syntax recovery attributes a different recovered subtree or error type; Vlie retains its recovered HIR and associated best-effort value type."],
+["7:22-27","e",[":error"],["java.lang.String"],3778,"The pinned javac lexical/syntax recovery attributes a different recovered subtree or error type; Vlie retains its recovered HIR and associated best-effort value type."],
+["7:23-26","e",[":error"],["java.lang.String"],3778,"The pinned javac lexical/syntax recovery attributes a different recovered subtree or error type; Vlie retains its recovered HIR and associated best-effort value type."],
+["7:28-33","e",[],[":error"],3778,"The pinned javac lexical/syntax recovery attributes a different recovered subtree or error type; Vlie retains its recovered HIR and associated best-effort value type."],
+["10:30-32","e",[],[":error"],3778,"The pinned javac lexical/syntax recovery attributes a different recovered subtree or error type; Vlie retains its recovered HIR and associated best-effort value type."]
+]
+}

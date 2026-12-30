@@ -1,0 +1,16 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"0338a13b43a22e44",
+"files":["NoFunctionalInterfaceInstance_recovery_continues_analysis.java"],
+"records":[
+["7:21-26","e",":error"],
+["7:21-26","x",":int"]
+],
+"known_differences":[
+["5:21-37","e",[],["f(;java.lang.String;:void)"],3775,"The Java functional expression publishes a natural function type, an ungrounded wildcard target, or a differently adapted descriptor instead of javac’s ground target attribution."],
+["5:21-37","s",[],["f(;java.lang.String;:void)"],3775,"The Java lambda descriptor target is retained on only one side of the observed source site."],
+["5:21-37","x",[],["NoFunctionalInterfaceInstanceRecovery.Sink<*>"],3775,"The Java functional expression publishes a natural function type, an ungrounded wildcard target, or a differently adapted descriptor instead of javac’s ground target attribution."],
+["7:21-26","e",[":error"],["java.lang.String"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."]
+]
+}

@@ -57,7 +57,15 @@ impl<'db> KotlinCandidate<'db> {
                 && !witnesses.is_empty()
                 && own.names.len() == witnesses.len()
             {
-                crate::walk::call::substitute_type_params(ctx, own.owner, receiver, witnesses)
+                let witnesses = call.map_or_else(
+                    || witnesses.to_vec(),
+                    |call| {
+                        crate::walk::overload::kotlin_witness_substitution(
+                            ctx, call, own, witnesses,
+                        )
+                    },
+                );
+                crate::walk::call::substitute_type_params(ctx, own.owner, receiver, &witnesses)
             } else {
                 receiver
             }

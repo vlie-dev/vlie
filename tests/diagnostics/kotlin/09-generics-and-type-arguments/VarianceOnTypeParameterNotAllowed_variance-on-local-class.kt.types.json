@@ -1,0 +1,10 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"9cd2daff8e05a364",
+"files":["VarianceOnTypeParameterNotAllowed_variance-on-local-class.kt"],
+"records":[
+["4:5-9","d","kotlin.Unit!"],
+["4:12-6:2","e","kotlin.Unit!"]
+]
+}

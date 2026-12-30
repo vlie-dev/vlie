@@ -1,0 +1,26 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"5a04a5c8887b3567",
+"files":["ExpectedRBracket_closed_brackets.kt"],
+"records":[
+["5:1-11","e","A!"],
+["5:4-10","e","kotlin.IntArray!"],
+["5:5-6","e","kotlin.Int!"],
+["5:8-9","e","kotlin.Int!"],
+["6:5-6","d","kotlin.Unit!"],
+["6:20-9:2","e","kotlin.Unit!"],
+["7:9-10","d","kotlin.Int!"],
+["7:13-14","e","kotlin.IntArray!"],
+["7:13-8:6","e","kotlin.Int!"],
+["7:13-8:6","s","f(;kotlin.Int!;kotlin.Int!)"],
+["7:15-16","e","kotlin.Int!"],
+["7:15-16","x","kotlin.Int!"]
+],
+"known_differences":[
+["5:1-11","e",["A!"],[],3787,"FIR annotation constructor/value attribution differs from the HIR annotation observations; retain the resolved annotation owner, element mapping and contextual target type."],
+["5:4-10","e",["kotlin.IntArray!"],["kotlin.Array<kotlin.Int!>!"],3790,"The resolved value type differs at this written source expression; preserve the actual selected receiver/member and its attributed result."],
+["7:13-8:6","s",["f(;kotlin.Int!;kotlin.Int!)"],[],3785,"The selected invocation signature is present on only one side at the written call; preserve the selected member and its complete substituted signature in lowering facts."],
+["7:15-16","x",["kotlin.Int!"],[],662,"Kotlin contextual target publication differs from FIR at this expression; the owning expected-type framing of assignments, operands, returns and blocks needs to supply the attributed target."]
+]
+}

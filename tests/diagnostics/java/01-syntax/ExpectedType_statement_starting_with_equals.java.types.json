@@ -1,0 +1,11 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"21af487f32caac07",
+"files":["ExpectedType_statement_starting_with_equals.java"],
+"records":[
+["2:26-29","e",":error"],
+["2:28-29","e",":int"],
+["2:28-29","x",":error"]
+]
+}

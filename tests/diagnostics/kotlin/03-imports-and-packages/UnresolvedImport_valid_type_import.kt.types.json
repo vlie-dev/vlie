@@ -1,0 +1,10 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"d98ac6e3441a6489",
+"files":["main.kt"],
+"records":[
+["3:5-6","d","a.b.C!"],
+["3:15-16","e","a.b.C!"]
+]
+}

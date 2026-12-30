@@ -1,0 +1,29 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"a1f2ce6d08a25f22",
+"files":["lombok/experimental/SuperBuilder.java","p/S.java"],
+"records":[
+[0,"2:69-78","e","java.lang.String"],
+[0,"2:69-78","x","java.lang.String"],
+[0,"2:113-120","e","java.lang.String"],
+[0,"2:113-120","x","java.lang.String"],
+[0,"2:150-155","e",":boolean"],
+[0,"2:150-155","x",":boolean"],
+[0,"2:187-189","e","java.lang.String"],
+[0,"2:187-189","x","java.lang.String"],
+[1,"19:16-42","e",":error"],
+[1,"19:16-42","x","java.lang.Object"],
+[1,"24:16-27","e",":error"],
+[1,"24:16-29","e",":error"],
+[1,"24:16-29","x","java.lang.Object"]
+],
+"known_differences":[
+[0,"2:69-78","x",["java.lang.String"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
+[0,"2:113-120","x",["java.lang.String"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
+[0,"2:150-155","x",[":boolean"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
+[0,"2:187-189","x",["java.lang.String"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
+[1,"19:16-42","e",[":error"],["p.Base.BaseBuilderImpl"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+[1,"24:16-27","e",[":error"],[],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."]
+]
+}

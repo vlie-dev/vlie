@@ -1,0 +1,10 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"0e253036b8268f85",
+"files":["TrailingWhitespaceInTextBlock_escaped_trailing_space.java"],
+"records":[
+["9:16-12:8","e","java.lang.String"],
+["9:16-12:8","x","java.lang.String"]
+]
+}

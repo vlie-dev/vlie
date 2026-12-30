@@ -1,0 +1,17 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"990fadb1c1ccf293",
+"files":["MethodReferenceReturnIncompatible_value_not_converted.java"],
+"records":[
+["8:16-19","e","java.lang.String"],
+["8:16-19","x","java.lang.String"],
+["13:31-44","e","java.util.function.Supplier<java.lang.Integer>"],
+["13:31-44","x","java.util.function.Supplier<java.lang.Integer>"],
+["16:32-44","e","java.util.function.Supplier<java.lang.String>"],
+["16:32-44","x","java.util.function.Supplier<java.lang.String>"]
+],
+"known_differences":[
+["13:31-44","s",[],["f(;;java.lang.String)"],3774,"The selected Java method-reference member/adapted signature is not published as an invocation fact at its written site."]
+]
+}

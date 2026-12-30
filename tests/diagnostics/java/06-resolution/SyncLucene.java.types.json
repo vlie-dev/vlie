@@ -1,0 +1,10 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"ac9363c9b08dd2de",
+"files":["app/SyncLucene.java"],
+"records":[
+["5:26-39","e",":error"],
+["5:26-39","x","java.lang.Object"]
+]
+}

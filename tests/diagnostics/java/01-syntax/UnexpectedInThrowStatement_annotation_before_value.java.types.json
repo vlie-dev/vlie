@@ -1,0 +1,16 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"db8a9ecd2d1ada10",
+"files":["UnexpectedInThrowStatement_annotation_before_value.java"],
+"records":[
+["2:32-57","e",":error"],
+["2:32-57","x","java.lang.Throwable"]
+],
+"known_differences":[
+["2:32-41","e",[],[":error"],3780,"The same attributed type occurs at a neighboring overlapping source range; javac and Vlie associate its written expression with different boundaries."],
+["2:32-41","x",[],["java.lang.Throwable"],3780,"The same attributed type occurs at a neighboring overlapping source range; javac and Vlie associate its written expression with different boundaries."],
+["2:32-57","e",[":error"],[],3780,"The same attributed type occurs at a neighboring overlapping source range; javac and Vlie associate its written expression with different boundaries."],
+["2:32-57","x",["java.lang.Throwable"],[],3780,"The same attributed type occurs at a neighboring overlapping source range; javac and Vlie associate its written expression with different boundaries."]
+]
+}

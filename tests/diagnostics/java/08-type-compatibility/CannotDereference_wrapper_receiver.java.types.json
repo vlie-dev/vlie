@@ -1,0 +1,12 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"2084379199de0f2e",
+"files":["CannotDereference_wrapper_receiver.java"],
+"records":[
+["6:16-17","e","java.lang.Integer"],
+["6:16-28","e","java.lang.String"],
+["6:16-28","s","f(;;java.lang.String)"],
+["6:16-28","x","java.lang.String"]
+]
+}

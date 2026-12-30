@@ -1,0 +1,11 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"44bf36244bcafbeb",
+"files":["AbstractSuperCallBesideInterfaceIsFlagged.java"],
+"records":[
+["13:9-14","e","Base"],
+["13:9-18","e",":void"],
+["13:9-18","s","f(;;:void)"]
+]
+}

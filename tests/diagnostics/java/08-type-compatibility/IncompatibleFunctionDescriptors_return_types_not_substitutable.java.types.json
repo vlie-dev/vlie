@@ -1,0 +1,15 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"b733c0532e044841",
+"files":["IncompatibleFunctionDescriptors_return_types_not_substitutable.java"],
+"records":[
+["16:17-18","d",":error"],
+["16:22-26","e",":bottom?"]
+],
+"known_differences":[
+["16:17-26","e",[],[":error"],3779,"Vlie retains an error-bearing recovery type or observation while javac’s attributed value or absence differs."],
+["16:17-26","x",[],["Targets.Both"],3775,"The Java functional expression publishes a natural function type, an ungrounded wildcard target, or a differently adapted descriptor instead of javac’s ground target attribution."],
+["16:22-26","e",[":bottom?"],[],3806,"The deferred/failed functional argument’s body is attributed to a different extent after candidate selection and rejection, leaving this real written callback subexpression on one side only."]
+]
+}

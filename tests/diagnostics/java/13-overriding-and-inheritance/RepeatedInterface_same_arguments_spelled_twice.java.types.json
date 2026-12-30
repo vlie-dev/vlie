@@ -1,0 +1,10 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"dafdc36ce3387729",
+"files":["RepeatedInterface_same_arguments_spelled_twice.java"],
+"records":[
+["6:16-17","e",":int"],
+["6:16-17","x",":int"]
+]
+}

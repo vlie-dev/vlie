@@ -1,0 +1,13 @@
+{
+"schema":2,
+"compilers":{"javac":"25.0.5"},
+"source_hash":"792350fda90b7b4c",
+"files":["TryResourceCloseMayBeInterrupted_intersection.java"],
+"records":[
+["12:16-25","e","'C"],
+["12:16-25","x","'C"],
+["15:16-45","e","i(java.lang.AutoCloseable,java.lang.Object)"],
+["15:16-45","x","java.lang.Object"],
+["15:41-45","e",":bottom?"]
+]
+}

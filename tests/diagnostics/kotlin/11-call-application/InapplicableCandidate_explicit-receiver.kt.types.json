@@ -1,0 +1,17 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"afc3fadbfebdf119",
+"files":["InapplicableCandidate_explicit-receiver.kt"],
+"records":[
+["3:20-24","d","kotlin.Unit!"],
+["3:33-35","e","kotlin.Unit!"],
+["4:5-8","d","kotlin.Unit!"],
+["4:25-6:2","e","kotlin.Unit!"],
+["5:5-11","e","Target!"],
+["5:5-24","e","kotlin.Unit!"],
+["5:5-24","s","f(;kotlin.Int!;kotlin.Unit!)"],
+["5:17-23","e","kotlin.String!"],
+["5:17-23","x","kotlin.Int!"]
+]
+}

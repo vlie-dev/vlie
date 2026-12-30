@@ -1,0 +1,16 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"325a7acfe6444a6f",
+"files":["NestedClassViaInstance_nested_class_via_instance.kt"],
+"records":[
+["7:5-9","d","kotlin.Unit!"],
+["7:20-10:2","e",":error"],
+["8:5-6","e","Outer!"],
+["8:5-13","e",":error"]
+],
+"known_differences":[
+["7:20-10:2","e",[":error"],["Outer.Nested!"],3790,"The erroneous or partially resolved value has a different recovery observation; preserve real value attribution and distinguish it from non-value qualifiers."],
+["8:5-13","e",[":error"],[],3790,"The erroneous or partially resolved value has a different recovery observation; preserve real value attribution and distinguish it from non-value qualifiers."]
+]
+}

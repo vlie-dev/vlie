@@ -1,0 +1,12 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"1e06797209cccd8c",
+"files":["UnexpectedAfterMethodRef_named_method_reference.java"],
+"records":[
+["4:54-57","e","java.lang.String"],
+["4:54-67","e","java.util.function.Supplier<java.lang.String>"],
+["4:54-67","s","f(;;java.lang.String)"],
+["4:54-67","x","java.util.function.Supplier<java.lang.String>"]
+]
+}

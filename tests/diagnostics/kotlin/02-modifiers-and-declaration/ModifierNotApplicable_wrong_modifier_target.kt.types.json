@@ -1,0 +1,14 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"2da56f52cbd81124",
+"files":["ModifierNotApplicable_wrong_modifier_target.kt"],
+"records":[
+["5:22-26","e","kotlin.Int!"],
+["5:22-33","e","kotlin.Int!"],
+["5:22-33","s","f(;kotlin.Int!;kotlin.Int!)"],
+["5:22-33","x","kotlin.Int!"],
+["5:29-33","e","kotlin.Int!"],
+["5:29-33","x","kotlin.Int!"]
+]
+}

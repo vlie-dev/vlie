@@ -1,0 +1,12 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"edb34c2cf92b58e7",
+"files":["QualifiedForwardReference_no_compiler_argument_negative.java"],
+"records":[
+["6:24-39","e",":int"],
+["6:24-39","x",":int"],
+["7:25-26","e",":int"],
+["7:25-26","x",":int"]
+]
+}

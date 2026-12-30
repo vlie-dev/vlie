@@ -1,0 +1,16 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"50f0f8bf7f2b882b",
+"files":["FeatureBelowMinVersion_006.java"],
+"records":[
+["9:17-18","e",":int"],
+["9:17-22","e",":int"],
+["9:17-22","x",":int"],
+["9:21-22","e",":int"],
+["10:9-17","e",":void"],
+["10:9-17","s","f(;:int;:void)"],
+["10:15-16","e",":int"],
+["10:15-16","x",":int"]
+]
+}

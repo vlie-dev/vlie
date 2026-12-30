@@ -1,0 +1,36 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"5f5008d8875ce43e",
+"files":["JavaUse.java"],
+"records":[
+["4:19-44","e","java.lang.String[]"],
+["4:19-44","x","java.lang.String[]"],
+["4:20-30","e","java.lang.String"],
+["4:20-30","x","java.lang.String"],
+["4:32-43","e","java.lang.String"],
+["4:32-43","x","java.lang.String"],
+["6:67-72","e","binary.Result.Failure"],
+["6:67-72","x","binary.Result<java.lang.String>"],
+["7:79-84","e","binary.Partial<java.lang.String>"],
+["7:79-84","x","binary.PairResult<java.lang.Integer,java.lang.String>"],
+["8:54-59","e","binary.Bad"],
+["8:54-59","x","binary.NestedResult<java.util.List>"],
+["9:78-83","e","binary.Deep<'T>"],
+["9:78-83","x","binary.NestedResult<java.util.Map<'T,+java.util.List>>"],
+["10:60-65","e","binary.ArrayBad"],
+["10:60-65","x","binary.NestedResult<java.util.List[]>"],
+["11:73-78","e","binary.Wild"],
+["11:73-78","x","binary.NestedResult<java.util.List<+java.util.List>>"],
+["12:64-69","e","binary.NullableBad"],
+["12:64-69","x","binary.NestedResult<java.util.List>"],
+["13:79-84","e","binary.InnerBad"],
+["13:79-84","x","binary.NestedResult<binary.Outer.Inner<java.lang.String>{binary.Outer<java.util.List>}>"]
+],
+"known_differences":[
+["4:19-44","e",["java.lang.String[]"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
+["4:19-44","x",["java.lang.String[]"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
+["4:20-30","x",["java.lang.String"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
+["4:32-43","x",["java.lang.String"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."]
+]
+}

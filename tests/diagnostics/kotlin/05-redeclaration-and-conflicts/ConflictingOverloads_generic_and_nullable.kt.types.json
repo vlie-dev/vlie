@@ -1,0 +1,16 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"847c076a6f999720",
+"files":["ConflictingOverloads_generic_and_nullable.kt"],
+"records":[
+["5:5-6","d","kotlin.Unit!"],
+["5:23-25","e","kotlin.Unit!"],
+["7:5-6","d","kotlin.Unit!"],
+["7:23-25","e","kotlin.Unit!"],
+["10:5-6","d","kotlin.Unit!"],
+["10:17-19","e","kotlin.Unit!"],
+["12:5-6","d","kotlin.Unit!"],
+["12:17-19","e","kotlin.Unit!"]
+]
+}

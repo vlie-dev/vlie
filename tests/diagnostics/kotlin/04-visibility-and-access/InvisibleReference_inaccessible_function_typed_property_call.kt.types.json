@@ -1,0 +1,23 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"233aed90b1d04e40",
+"files":["InvisibleReference_inaccessible_function_typed_property_call.kt"],
+"records":[
+["6:37-39","e","f(;;kotlin.Unit!)!"],
+["6:37-39","x","f(;;kotlin.Unit!)!"],
+["7:31-32","e","kotlin.Int!"],
+["7:31-32","x","kotlin.Int!"],
+["10:5-6","d","kotlin.Unit!"],
+["10:17-15:2","e","kotlin.Int!"],
+["11:5-6","e","p.Table!"],
+["11:5-14","e",":error"],
+["13:5-6","e","p.Table!"],
+["13:5-13","e","kotlin.Int!"],
+["13:5-13","s","f(;;kotlin.Int!)"]
+],
+"known_differences":[
+["11:5-14","e",[":error"],["kotlin.Unit!"],3789,"The rejected invocation has a different recovery candidate/result or attributable signature; preserve K2-compatible rejected-call attribution independently of its diagnostic."],
+["11:5-14","s",[],["f(;;kotlin.Unit!)"],3785,"The selected invocation signature is present on only one side at the written call; preserve the selected member and its complete substituted signature in lowering facts."]
+]
+}

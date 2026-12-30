@@ -1,0 +1,43 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"44564ef39496c5f4",
+"files":["VariableRequired_literal_assigned.java"],
+"records":[
+["7:16-17","e",":int"],
+["7:16-17","x",":int"],
+["11:9-10","e",":error"],
+["11:9-14","e",":error"],
+["11:13-14","e",":int"],
+["11:13-14","x",":error"],
+["13:9-15","e",":error"],
+["13:9-15","s","f(;;:int)"],
+["13:9-19","e",":error"],
+["13:18-19","e",":int"],
+["13:18-19","x",":error"],
+["15:9-16","e",":error"],
+["15:9-18","e",":error"],
+["15:10-11","e",":int"],
+["15:10-15","e",":error"],
+["15:14-15","e",":int"],
+["17:9-18","e",":error"],
+["17:11-18","e",":error"],
+["17:12-13","e",":int"],
+["17:12-17","e",":error"],
+["17:16-17","e",":int"]
+],
+"known_differences":[
+["11:9-10","e",[":error"],[":int"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["11:9-14","e",[":error"],[":int"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["11:13-14","x",[":error"],[],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["13:9-15","e",[":error"],[":int"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["13:9-19","e",[":error"],[":int"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["13:18-19","x",[":error"],[":int"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["15:9-16","e",[":error"],[":int"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["15:9-18","e",[":error"],[":int"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["15:10-15","e",[":error"],[":int"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["17:9-18","e",[":error"],[":int"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["17:11-18","e",[":error"],[":int"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["17:12-17","e",[":error"],[":int"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."]
+]
+}

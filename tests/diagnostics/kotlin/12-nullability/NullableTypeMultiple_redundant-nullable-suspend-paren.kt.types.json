@@ -1,0 +1,10 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"783664f75a6bc82a",
+"files":["NullableTypeMultiple_redundant-nullable-suspend-paren.kt"],
+"records":[
+["3:5-6","d","kotlin.Unit!"],
+["3:34-36","e","kotlin.Unit!"]
+]
+}

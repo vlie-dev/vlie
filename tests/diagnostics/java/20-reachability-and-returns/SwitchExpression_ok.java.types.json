@@ -1,0 +1,31 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"10314a5e1e9a5206",
+"files":["SwitchExpression_ok.java"],
+"records":[
+["5:25-67","e",":int"],
+["5:25-67","x",":int"],
+["5:32-35","e",":int"],
+["5:33-34","e",":int"],
+["5:43-44","e",":int"],
+["5:48-50","e",":int"],
+["5:48-50","x",":int"],
+["5:63-64","e",":int"],
+["5:63-64","x",":int"],
+["6:25-87","e",":int"],
+["6:25-87","x",":int"],
+["6:32-35","e",":int"],
+["6:33-34","e",":int"],
+["6:43-44","e",":int"],
+["6:56-58","e",":int"],
+["6:56-58","x",":int"],
+["6:81-82","e",":int"],
+["6:81-82","x",":int"]
+],
+"known_differences":[
+["5:25-67","x",[":int"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."],
+["6:25-87","e",[":int"],[":void"],3797,"The Java switch expression value type differs from javac’s result attribution; distinguish statement and expression yields."],
+["6:25-87","x",[":int"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."]
+]
+}

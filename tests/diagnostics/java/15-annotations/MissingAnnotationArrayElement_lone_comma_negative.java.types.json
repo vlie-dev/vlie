@@ -1,0 +1,14 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"8f0d977834e6c5bd",
+"files":["MissingAnnotationArrayElement_lone_comma_negative.java"],
+"records":[
+["4:19-22","e","java.lang.String[]"],
+["4:19-22","x","java.lang.String[]"]
+],
+"known_differences":[
+["4:19-22","e",["java.lang.String[]"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
+["4:19-22","x",["java.lang.String[]"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."]
+]
+}

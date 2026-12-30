@@ -1194,6 +1194,7 @@ report `Dog` as a subtype of `Animal`.
 - tests:
   [tests/diagnostics/kotlin/10-type-inference/NoInformationForTypeParameter_nullable-postponed-receiver-sam-bounds.kt,
   tests/diagnostics/kotlin/10-type-inference/PclaConstructorArgumentsConstrainBuilder.kt,
+  tests/diagnostics/kotlin/10-type-inference/PclaCrossBodyDelegation.kt,
   tests/diagnostics/kotlin/10-type-inference/PclaConstructorArgumentsRejectWrongMember.kt,
   tests/diagnostics/kotlin/10-type-inference/PclaImplicitFunctionReceiverConstrainBuilder.kt,
   tests/diagnostics/kotlin/10-type-inference/PclaDelegateConventionConstraints.kt,

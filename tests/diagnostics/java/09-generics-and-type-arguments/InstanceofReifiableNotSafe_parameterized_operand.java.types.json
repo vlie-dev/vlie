@@ -1,0 +1,14 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"6e7d118980ed65ac",
+"files":["InstanceofReifiableNotSafe_parameterized_operand.java"],
+"records":[
+["7:16-20","e","java.util.List<'T>"],
+["7:16-49","e",":boolean"],
+["7:16-49","x",":boolean"],
+["12:16-20","e","java.util.List<'T>"],
+["12:16-44","e",":boolean"],
+["12:16-44","x",":boolean"]
+]
+}

@@ -1,0 +1,10 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"dec5d7ce40559859",
+"files":["UnreachableStatement_memberClass.java"],
+"records":[
+["8:13-26","e",":void"],
+["8:13-26","s","f(;;:void)"]
+]
+}

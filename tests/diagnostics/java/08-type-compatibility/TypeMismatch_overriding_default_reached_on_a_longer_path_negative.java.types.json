@@ -1,0 +1,27 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"cd8cc6885d9af421",
+"files":["TypeMismatch_overriding_default_reached_on_a_longer_path_negative.java"],
+"records":[
+["11:16-20","e",":bottom?"],
+["11:16-20","x","NodeStream<+Node>"],
+["17:23-34","e","java.lang.String"],
+["17:23-34","x","java.lang.String"],
+["19:16-54","e","NodeStream<'N>"],
+["19:16-54","x","NodeStream<'N>"],
+["19:32-42","e","Node"],
+["19:32-54","e","NodeStream<c(,Node)>"],
+["19:32-54","s","f(;;NodeStream<+Node>)"],
+["37:16-27","e","NodeStream<ApexNode<*>>"],
+["37:16-27","s","f(;;NodeStream<ApexNode<*>>)"],
+["37:16-34","e","ApexNode<c(,java.lang.Object)>"],
+["37:16-34","s","f(;:int;ApexNode<*>)"],
+["37:16-34","x","ApexNode<*>"],
+["37:32-33","e",":int"],
+["37:32-33","x",":int"]
+],
+"known_differences":[
+["17:23-34","x",["java.lang.String"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."]
+]
+}

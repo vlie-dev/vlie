@@ -1,0 +1,14 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"bf0d9190f64926b3",
+"files":["InconvertibleCast_jdk_classes.java"],
+"records":[
+["2:40-50","e",":error"],
+["2:40-50","x","java.lang.String"],
+["2:49-50","e","java.lang.Integer"]
+],
+"known_differences":[
+["2:40-50","e",[":error"],["java.lang.String"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."]
+]
+}

@@ -1,0 +1,14 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"d68414ca272f05e8",
+"files":["UncheckedCast_side_cast_through_shared_interface.java"],
+"records":[
+["16:16-46","e","SideCastsUnchecked.UnsafeExec<java.lang.String,'R>"],
+["16:16-46","x","SideCastsUnchecked.UnsafeExec<java.lang.String,'R>"],
+["16:40-46","e","SideCastsUnchecked.MethodExec<'T,'R>"],
+["21:16-33","e","SideCastsUnchecked.Other<'T>"],
+["21:16-33","x","SideCastsUnchecked.Other<'T>"],
+["21:27-33","e","SideCastsUnchecked.MethodExec<'T,'R>"]
+]
+}

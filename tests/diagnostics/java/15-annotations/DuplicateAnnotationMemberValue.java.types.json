@@ -1,0 +1,19 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"cd66fd378a89beae",
+"files":["DuplicateAnnotationMemberValue.java"],
+"records":[
+["8:14-15","e",":int"],
+["8:14-15","x",":int"],
+["8:23-24","e",":int"],
+["8:23-24","x",":int"],
+["8:32-33","e",":int"],
+["8:32-33","x",":int"]
+],
+"known_differences":[
+["8:14-15","x",[":int"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
+["8:23-24","x",[":int"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
+["8:32-33","x",[":int"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."]
+]
+}

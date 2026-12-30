@@ -1,0 +1,26 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"97aa7412a3165f05",
+"files":["UncheckedCast_intersection_bound.java"],
+"records":[
+["18:16-26","e","'N"],
+["18:16-26","x","'N"],
+["18:20-26","e","'B"],
+["23:16-31","e","'N"],
+["23:16-31","x","'N"],
+["23:20-28","e","Node[]"],
+["23:20-31","e","Node"],
+["23:29-30","e",":int"],
+["23:29-30","x",":int"],
+["28:16-21","e","'N"],
+["28:16-21","x","'N"],
+["28:20-21","e","java.lang.Object"],
+["35:16-21","e","'N"],
+["35:16-21","x","'N"],
+["35:20-21","e","Node"]
+],
+"known_differences":[
+["23:29-30","x",[":int"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."]
+]
+}

@@ -1,0 +1,14 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"ad3bfbf5bffd49cd",
+"files":["p/Base.java","q/Outer.java"],
+"records":[
+[0,"6:31-37","e","java.lang.String"],
+[0,"6:31-37","x","java.lang.String"],
+[1,"6:42-49","e","java.lang.String"],
+[1,"6:42-49","x","java.lang.String"],
+[1,"10:20-26","e","java.lang.String"],
+[1,"10:20-26","x","java.lang.String"]
+]
+}

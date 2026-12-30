@@ -1,0 +1,41 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"485fa70ab08903f3",
+"files":["Use.java","lib/Body.java"],
+"records":[
+[0,"9:9-10","e","lib.Body<java.lang.String>"],
+[0,"9:9-53","e","lib.Body<java.lang.String>"],
+[0,"9:9-53","t","t(java.lang.Integer)"],
+[0,"9:9-53","s","f(;java.util.function.Function<java.lang.String,java.lang.Integer>,java.util.function.Consumer<-java.lang.Integer>;lib.Body<java.lang.String>)"],
+[0,"9:17-31","e","java.util.function.Function<java.lang.String,java.lang.Integer>"],
+[0,"9:17-31","s","f(;;:int)"],
+[0,"9:17-31","x","java.util.function.Function<java.lang.String,java.lang.Integer>"],
+[0,"9:33-34","d","java.lang.Integer"],
+[0,"9:33-52","e","java.util.function.Consumer<java.lang.Integer>"],
+[0,"9:33-52","s","f(;java.lang.Integer;:void)"],
+[0,"9:33-52","x","java.util.function.Consumer<-java.lang.Integer>"],
+[0,"9:48-49","e","java.lang.Integer"],
+[0,"9:48-49","x",":int"],
+[0,"10:9-10","e","lib.Body<java.lang.String>"],
+[0,"10:9-46","e","lib.Body<java.lang.String>"],
+[0,"10:9-46","s","f(;java.util.function.Consumer<java.lang.String>;lib.Body<java.lang.String>)"],
+[0,"10:17-18","d","java.lang.String"],
+[0,"10:17-45","e","java.util.function.Consumer<java.lang.String>"],
+[0,"10:17-45","s","f(;java.lang.String;:void)"],
+[0,"10:17-45","x","java.util.function.Consumer<java.lang.String>"],
+[0,"10:32-33","e","java.lang.String"],
+[0,"10:32-42","e",":int"],
+[0,"10:32-42","s","f(;;:int)"],
+[0,"10:32-42","x",":int"],
+[1,"13:30-34","e",":boolean"],
+[1,"13:30-34","x",":boolean"],
+[1,"18:30-34","e",":boolean"],
+[1,"18:30-34","x",":boolean"]
+],
+"known_differences":[
+[0,"9:33-52","e",["java.util.function.Consumer<java.lang.Integer>"],["java.util.function.Consumer<-java.lang.Integer>"],3775,"The Java functional expression publishes a natural function type, an ungrounded wildcard target, or a differently adapted descriptor instead of javac’s ground target attribution."],
+[1,"13:30-34","x",[":boolean"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
+[1,"18:30-34","x",[":boolean"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."]
+]
+}

@@ -1,0 +1,14 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"07179c179b2e56d7",
+"files":["InlineClassPropertyWithInitializerAndDelegateAreFlagged.kt"],
+"records":[
+["3:65-66","e","kotlin.Int!"],
+["3:65-66","x","kotlin.Int!"],
+["7:9-10","d","kotlin.Int!"],
+["7:13-14","e","kotlin.Int!"],
+["9:19-25","e","Cell!"],
+["9:19-25","s","f(;;Cell!)"]
+]
+}

@@ -1,0 +1,26 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"c5d70b82e0030c23",
+"files":["SwitchExpressionNoResultExpressions_003.java"],
+"records":[
+["3:42-107","e",":int"],
+["3:42-107","x",":int"],
+["3:49-60","e",":int"],
+["3:50-51","e",":boolean"],
+["3:50-51","x",":boolean"],
+["3:50-59","e",":int"],
+["3:54-55","e",":int"],
+["3:58-59","e",":int"],
+["3:68-69","e",":int"],
+["3:81-82","e","E"],
+["3:81-82","x","java.lang.Throwable"],
+["3:103-104","e","E"],
+["3:103-104","x","java.lang.Throwable"]
+],
+"known_differences":[
+["3:42-107","e",[":int"],[":void"],3797,"The Java switch expression value type differs from javac’s result attribution; distinguish statement and expression yields."],
+["3:42-107","x",[":int"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."],
+["3:50-51","x",[":boolean"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."]
+]
+}

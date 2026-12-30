@@ -1,0 +1,18 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"c950b16971419e9f",
+"files":["GetterWithExplicitParameters.kt"],
+"records":[
+["8:31-32","e","kotlin.Int!"],
+["8:31-32","x","kotlin.Int!"],
+["9:45-46","e","kotlin.Int!"],
+["9:45-46","x","kotlin.Int!"],
+["10:28-29","e","kotlin.Int!"],
+["10:28-29","x","kotlin.Int!"]
+],
+"known_differences":[
+["7:38-39","e",[],["kotlin.Int!"],3783,"One source attribution path omits this written value observation; provide its real source-range mapping from the corresponding attributed expression."],
+["7:38-39","x",[],["kotlin.Int!"],662,"Kotlin contextual target publication differs from FIR at this expression; the owning expected-type framing of assignments, operands, returns and blocks needs to supply the attributed target."]
+]
+}

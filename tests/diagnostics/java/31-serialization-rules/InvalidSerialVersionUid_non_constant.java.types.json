@@ -1,0 +1,13 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"604b1d8be6a4d06b",
+"files":["InvalidSerialVersionUid_non_constant.java"],
+"records":[
+["5:50-71","e",":int"],
+["5:50-71","s","f(;java.lang.String;:int)"],
+["5:50-71","x",":long"],
+["5:67-70","e","java.lang.String"],
+["5:67-70","x","java.lang.String"]
+]
+}

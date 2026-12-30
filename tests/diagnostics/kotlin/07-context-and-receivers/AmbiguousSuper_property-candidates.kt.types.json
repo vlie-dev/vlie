@@ -1,0 +1,15 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"e8e78bbf16187654",
+"files":["AmbiguousSuper_property-candidates.kt"],
+"records":[
+["3:34-35","e","kotlin.Int!"],
+["3:34-35","x","kotlin.Int!"],
+["4:34-35","e","kotlin.Int!"],
+["4:34-35","x","kotlin.Int!"],
+["6:33-38","e",":error"],
+["6:33-40","e",":error"],
+["6:33-40","x","kotlin.Int!"]
+]
+}

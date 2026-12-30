@@ -1,0 +1,18 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"3f46340858bbf8d9",
+"files":["EnumEntryAsType_in_param.kt"],
+"records":[
+["3:20-23","d","Color!"],
+["3:25-30","d","Color!"],
+["5:5-10","d","kotlin.Unit!"],
+["5:25-27","e","kotlin.Unit!"]
+],
+"known_differences":[
+["3:20-23","d",["Color!"],[],3791,"The inferred binding or declaration type is present on only one side; retain its actual declaration source mapping and final inference result."],
+["3:20-24","e",[],["kotlin.Unit!"],3784,"The attributed result or source role of a statement/lowered control-flow expression differs; retain the real Unit/bottom/value observation according to its source construct."],
+["3:25-30","e",[],["kotlin.Unit!"],3784,"The attributed result or source role of a statement/lowered control-flow expression differs; retain the real Unit/bottom/value observation according to its source construct."],
+["3:25-30","d",["Color!"],[],3791,"The inferred binding or declaration type is present on only one side; retain its actual declaration source mapping and final inference result."]
+]
+}

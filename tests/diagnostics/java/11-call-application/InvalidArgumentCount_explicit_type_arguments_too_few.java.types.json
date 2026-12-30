@@ -1,0 +1,14 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"199e09bdb60d5665",
+"files":["InvalidArgumentCount_explicit_type_arguments_too_few.java"],
+"records":[
+["3:41-45","e","A"],
+["3:41-55","e",":error"],
+["3:41-57","e",":error"]
+],
+"known_differences":[
+["3:41-55","e",[":error"],[],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."]
+]
+}

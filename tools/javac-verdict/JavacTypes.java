@@ -33,9 +33,11 @@ import com.sun.source.util.JavacTask;
 import com.sun.source.util.SourcePositions;
 import com.sun.source.util.TreePath;
 import com.sun.source.util.TreePathScanner;
+import com.sun.source.util.TreeScanner;
 import com.sun.source.util.Trees;
 import com.sun.tools.javac.api.BasicJavacTask;
 import com.sun.tools.javac.code.Symbol;
+import com.sun.tools.javac.code.Symtab;
 import com.sun.tools.javac.code.Type;
 import com.sun.tools.javac.code.Types;
 import com.sun.tools.javac.tree.JCTree;
@@ -51,34 +53,74 @@ final class JavacTypes {
     private JavacTypes() {}
 
     /** The diagnostics run is independent, so attribution for comparison cannot change its verdict. */
-    static void extract(JavacTask task) throws IOException {
+    static void extract(JavacTask task, boolean annotationProcessing) throws IOException {
         Set<CompilationUnitTree> units = new LinkedHashSet<>();
         task.parse().forEach(units::add);
-        Trees trees = Trees.instance(task);
-        for (Element element : task.analyze()) {
-            TreePath path = trees.getPath(element);
-            if (path != null) units.add(path.getCompilationUnit());
+        // Processors such as Lombok create attributed nodes with positions
+        // borrowed from source annotations and fields. They have no written
+        // counterpart. Track the parsed node identities before processors
+        // run; still traverse new wrappers to reach original descendants.
+        Set<Tree> written = annotationProcessing
+            ? Collections.newSetFromMap(new IdentityHashMap<>()) : null;
+        if (written != null) {
+            TreeScanner<Void, Void> collector = new TreeScanner<>() {
+                @Override public Void scan(Tree tree, Void ignored) {
+                    if (tree != null) written.add(tree);
+                    return super.scan(tree, ignored);
+                }
+            };
+            for (CompilationUnitTree unit : units) collector.scan(unit, null);
         }
-        Types types = Types.instance(((BasicJavacTask) task).getContext());
+        Trees trees = Trees.instance(task);
+        try {
+            for (Element element : task.analyze()) {
+                TreePath path = trees.getPath(element);
+                if (path != null) units.add(path.getCompilationUnit());
+            }
+        } catch (RuntimeException | AssertionError failure) {
+            // Some rejected syntax trees abort attribution in javac itself.
+            // Its parsed trees still contain any types established before that
+            // failure. Record only those and retain the actual compiler cause.
+            partial("javac analysis", failure);
+        }
+        var context = ((BasicJavacTask) task).getContext();
+        Types types = Types.instance(context);
+        Symtab symbols = Symtab.instance(context);
         for (CompilationUnitTree unit : units) {
             if (unit.getSourceFile() == null) continue;
-            new Scanner(unit, trees, types).scan(unit, null);
+            try {
+                new Scanner(unit, trees, types, symbols, written).scan(unit, null);
+            } catch (RuntimeException | AssertionError failure) {
+                partial("javac attributed-tree scan", failure);
+            }
         }
+    }
+
+    private static void partial(String phase, Throwable failure) {
+        Throwable cause = failure;
+        while (cause.getCause() != null && cause.getCause() != cause) cause = cause.getCause();
+        String location = cause.getStackTrace().length == 0 ? "" : " at " + cause.getStackTrace()[0];
+        String message = (phase + ": " + cause + location).replace('\n', ' ').replace('\r', ' ').replace('\t', ' ');
+        System.out.println("VLIE_TYPES_PARTIAL\t" + message);
     }
 
     private static final class Scanner extends TreePathScanner<Void, Void> {
         private final CompilationUnitTree unit;
         private final SourcePositions positions;
         private final Types types;
+        private final Symtab symbols;
+        private final Set<Tree> written;
         private final String path;
         private final CharSequence source;
         private final List<Integer> lineStarts = new ArrayList<>();
         private final Set<String> rows = new LinkedHashSet<>();
 
-        Scanner(CompilationUnitTree unit, Trees trees, Types types) throws IOException {
+        Scanner(CompilationUnitTree unit, Trees trees, Types types, Symtab symbols, Set<Tree> written) throws IOException {
             this.unit = unit;
             this.positions = trees.getSourcePositions();
             this.types = types;
+            this.symbols = symbols;
+            this.written = written;
             this.path = new File(unit.getSourceFile().toUri()).getAbsolutePath();
             this.source = unit.getSourceFile().getCharContent(true);
             lineStarts.add(0);
@@ -91,7 +133,7 @@ final class JavacTypes {
 
         @Override
         public Void scan(Tree tree, Void ignored) {
-            if (tree instanceof JCTree jc) {
+            if (tree instanceof JCTree jc && (written == null || written.contains(tree))) {
                 long start = positions.getStartPosition(unit, tree);
                 long end = positions.getEndPosition(unit, tree);
                 if (start >= 0 && end > start && end <= source.length()) {
@@ -104,7 +146,7 @@ final class JavacTypes {
                         && variable.isImplicitlyTyped() && variable.sym != null) {
                         long nameStart = variable.pos;
                         long nameEnd = nameStart + variable.name.length();
-                        if (nameStart >= start && nameEnd <= end
+                        if (nameStart >= start && nameEnd > nameStart && nameEnd <= end
                             && source.subSequence((int) nameStart, (int) nameEnd).toString()
                                 .contentEquals(variable.name)) {
                             emit(nameStart, nameEnd, "declaration", type(variable.sym.type));
@@ -135,6 +177,11 @@ final class JavacTypes {
         private boolean isValueExpression(JCTree expression) {
             if (!usable(expression.type) || expression.type.getKind() == TypeKind.EXECUTABLE
                 || inTypeSyntax(expression)) return false;
+            // javac represents an annotation's member/value pair as a
+            // JCAssign. The written pair is annotation syntax, not a value
+            // expression; the member's actual value is visited separately.
+            if (expression instanceof JCTree.JCAssign && getCurrentPath() != null
+                && getCurrentPath().getLeaf() instanceof JCTree.JCAnnotation) return false;
             if (expression instanceof JCTree.JCPrimitiveTypeTree
                 || expression instanceof JCTree.JCArrayTypeTree
                 || expression instanceof JCTree.JCTypeApply
@@ -179,11 +226,39 @@ final class JavacTypes {
             TreePath parentPath = getCurrentPath();
             if (parentPath == null) return null;
             Tree parent = parentPath.getLeaf();
+            // These fixed targets are the types javac Attr supplies when it
+            // attributes a condition, guard, array index, or dimension.
+            if (parent instanceof JCTree.JCIf branch && branch.cond == expression
+                || parent instanceof JCTree.JCWhileLoop loop && loop.cond == expression
+                || parent instanceof JCTree.JCDoWhileLoop loop && loop.cond == expression
+                || parent instanceof JCTree.JCForLoop loop && loop.cond == expression
+                || parent instanceof JCTree.JCConditional conditional && conditional.cond == expression
+                || parent instanceof JCTree.JCAssert assertion && assertion.cond == expression
+                || parent instanceof JCTree.JCCase arm && arm.guard == expression) return symbols.booleanType;
+            if (parent instanceof JCTree.JCArrayAccess access && access.index == expression
+                || parent instanceof JCTree.JCNewArray array && array.dims.contains(expression)) return symbols.intType;
+            // Attr first attributes a throw operand without a target and then
+            // checks its compatibility with Throwable. Expected records both
+            // attribution contexts and the compiler's compatibility targets.
+            if (parent instanceof JCTree.JCThrow thrown && thrown.expr == expression) return symbols.throwableType;
             if (parent instanceof VariableTree variable && variable.getInitializer() == expression
                 && parent instanceof JCTree.JCVariableDecl decl && !decl.isImplicitlyTyped()
                 && decl.sym != null) return decl.sym.type;
             if (parent instanceof AssignmentTree assignment && assignment.getExpression() == expression
-                && assignment.getVariable() instanceof JCTree lhs) return lhs.type;
+                && assignment.getVariable() instanceof JCTree lhs) {
+                if (lhs.type instanceof ExecutableType member) {
+                    TreePath container = parentPath.getParentPath();
+                    // The annotation-member symbol is a zero-argument method.
+                    // Its return type, not the executable signature, is the
+                    // target of the annotation value (JLS 9.7.1).
+                    if (container != null && container.getLeaf() instanceof JCTree.JCAnnotation)
+                        return annotationValueType(member.getReturnType(), expression);
+                    return null;
+                }
+                return lhs.type;
+            }
+            if (parent instanceof JCTree.JCMethodDecl method && method.defaultValue == expression
+                && method.sym != null) return annotationValueType(method.sym.getReturnType(), expression);
             if (parent instanceof ReturnTree returned && returned.getExpression() == expression) {
                 for (TreePath cursor = parentPath.getParentPath(); cursor != null; cursor = cursor.getParentPath()) {
                     if (cursor.getLeaf() instanceof JCTree.JCMethodDecl method && method.sym != null)
@@ -199,7 +274,28 @@ final class JavacTypes {
                 return formalType(call.args, expression, call.constructorType, call.varargsElement);
             if (parent instanceof JCTree.JCNewArray array && array.elems != null && array.elems.contains(expression)
                 && array.type instanceof ArrayType type) return type.getComponentType();
+            if (parent instanceof JCTree.JCConditional conditional
+                && (conditional.truepart == expression || conditional.falsepart == expression)
+                && conditional.isPoly()) return conditional.type;
+            if (parent instanceof JCTree.JCYield yield && yield.value == expression
+                && yield.target instanceof JCTree.JCSwitchExpression target && target.isPoly()) return target.type;
+            if (parent instanceof JCTree.JCCase arm && arm.body == expression) {
+                for (TreePath cursor = parentPath.getParentPath(); cursor != null; cursor = cursor.getParentPath()) {
+                    if (cursor.getLeaf() instanceof JCTree.JCSwitchExpression target)
+                        return target.isPoly() ? target.type : null;
+                    if (cursor.getLeaf() instanceof JCTree.JCSwitch) return null;
+                }
+            }
             return null;
+        }
+
+        private TypeMirror annotationValueType(TypeMirror declared, JCTree expression) {
+            // An array-valued annotation member permits a single element in
+            // place of an array initializer; that element has the component
+            // type as its expected type.
+            if (declared instanceof ArrayType array && !(expression instanceof JCTree.JCNewArray))
+                return array.getComponentType();
+            return declared;
         }
 
         private TypeMirror lambdaResult(JCTree.JCLambda lambda) {
@@ -275,6 +371,7 @@ final class JavacTypes {
         }
 
         private void emit(long start, long end, String role, String value) {
+            if (start < 0 || end <= start || end > source.length()) return;
             String row = PREFIX + "{\"path\":" + quote(path) + ",\"start\":" + start
                 + ",\"end\":" + end + ",\"start_position\":" + position(start) + ",\"end_position\":" + position(end)
                 + ",\"role\":" + quote(role) + ",\"type\":" + value + "}";

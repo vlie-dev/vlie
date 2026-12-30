@@ -1,0 +1,16 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"2b97787873018886",
+"files":["UnreportedCheckedException_receiver_type_argument.java"],
+"records":[
+["11:13-20","e",":void"],
+["11:13-20","s","f(;;:void)"],
+["17:9-10","e","Closers.Generic<java.io.IOException>"],
+["17:9-18","e",":void"],
+["17:9-18","s","f(;;:void)"],
+["19:9-11","e","Closers.Io"],
+["19:9-19","e",":void"],
+["19:9-19","s","f(;;:void)"]
+]
+}

@@ -1,0 +1,10 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"8b2425266e582b8c",
+"files":["LambdaWithOnlyAFunctionTypeArrow.kt"],
+"records":[
+["3:5-6","d","f(;f(;kotlin.Int!;kotlin.Unit!)!;kotlin.Unit!)!"],
+["3:9-29","e","f(;f(;kotlin.Int!;kotlin.Unit!)!;kotlin.Unit!)!"]
+]
+}

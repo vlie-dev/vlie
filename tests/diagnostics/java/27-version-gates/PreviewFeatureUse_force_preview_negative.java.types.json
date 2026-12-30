@@ -1,0 +1,17 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"594bdb74dc25fc04",
+"files":["PreviewFeatureUse_force_preview_negative.java"],
+"records":[
+["10:38-50","e","java.util.function.Function<java.lang.String,java.lang.String>"],
+["10:38-50","s","f(;java.lang.String;java.lang.String)"],
+["10:38-50","x","java.util.function.Function<java.lang.String,java.lang.String>"],
+["10:43-44","d","java.lang.String"],
+["10:49-50","e","java.lang.String"],
+["10:49-50","x","java.lang.String"],
+["12:16-19","e","java.lang.String"],
+["12:17-18","e","java.lang.String"],
+["13:18-22","e",":bottom?"]
+]
+}

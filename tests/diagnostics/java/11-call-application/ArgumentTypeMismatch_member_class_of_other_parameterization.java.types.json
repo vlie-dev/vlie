@@ -1,0 +1,20 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"fc6c3767dec0d8cc",
+"files":["ArgumentTypeMismatch_member_class_of_other_parameterization.java"],
+"records":[
+["14:9-13","e",":error"],
+["14:9-23","e",":error"],
+["14:14-22","e","java.util.List<Outer.Inner{Outer<java.lang.Integer>}>"],
+["16:9-22","e",":void"],
+["16:9-22","s","f(;java.util.List<Outer.Inner{Outer<java.lang.String>}>;:void)"],
+["16:14-21","e","java.util.List<Outer.Inner{Outer<java.lang.String>}>"],
+["16:14-21","x","java.util.List<Outer.Inner{Outer<java.lang.String>}>"]
+],
+"known_differences":[
+["14:9-13","e",[":error"],[],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["14:9-23","e",[":error"],[":void"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["14:14-22","x",[],["java.util.List<Outer.Inner{Outer<java.lang.String>}>"],3776,"Vlie retains a contextual or compatibility target at this written expression that has no corresponding javac target observation; the extraction of actual parent attribution and conversion checks differs."]
+]
+}

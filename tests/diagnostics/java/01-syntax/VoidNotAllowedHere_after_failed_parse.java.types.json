@@ -1,0 +1,21 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"f76e9471f84c440f",
+"files":["VoidNotAllowedHere_after_failed_parse.java"],
+"records":[
+["8:20-31","e",":error"],
+["8:20-31","x","java.lang.Object"],
+["8:27-31","e",":bottom?"],
+["11:17-18","e",":int"],
+["11:17-21","e",":error"],
+["11:17-21","x",":int"]
+],
+"known_differences":[
+["8:20-31","e",[":error"],[":void"],3778,"The pinned javac lexical/syntax recovery attributes a different recovered subtree or error type; Vlie retains its recovered HIR and associated best-effort value type."],
+["11:17-20","e",[],[":error"],3780,"The same attributed type occurs at a neighboring overlapping source range; javac and Vlie associate its written expression with different boundaries."],
+["11:17-20","x",[],[":int"],3780,"The same attributed type occurs at a neighboring overlapping source range; javac and Vlie associate its written expression with different boundaries."],
+["11:17-21","e",[":error"],[],3780,"The same attributed type occurs at a neighboring overlapping source range; javac and Vlie associate its written expression with different boundaries."],
+["11:17-21","x",[":int"],[],3780,"The same attributed type occurs at a neighboring overlapping source range; javac and Vlie associate its written expression with different boundaries."]
+]
+}

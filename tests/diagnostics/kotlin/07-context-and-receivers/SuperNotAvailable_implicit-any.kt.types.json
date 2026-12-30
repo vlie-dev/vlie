@@ -1,0 +1,12 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"8eca8ad4671b55cf",
+"files":["SuperNotAvailable_implicit-any.kt"],
+"records":[
+["5:9-10","d","kotlin.String!"],
+["5:13-18","e","kotlin.Any!"],
+["5:13-29","e","kotlin.String!"],
+["5:13-29","s","f(;;kotlin.String!)"]
+]
+}

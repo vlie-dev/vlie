@@ -1,0 +1,14 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"186fd3a15fedf77c",
+"files":["AnnotationValueWrongType.java"],
+"records":[
+["3:10-13","e",":error"],
+["3:10-13","x",":int"]
+],
+"known_differences":[
+["3:10-13","e",[":error"],["java.lang.String"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["3:10-13","x",[":int"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."]
+]
+}

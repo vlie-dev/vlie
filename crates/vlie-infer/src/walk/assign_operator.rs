@@ -323,7 +323,7 @@ impl<'db> Assignment<'db> {
                 selection => selection,
             };
             let at = Reported::at(operator_call::operator_range(ctx, self.expr_id));
-            write.settle(ctx, selection, at, WriteKind::WriteBack);
+            write.settle(ctx, selection, at, WriteKind::WriteBack, None);
         }
     }
 

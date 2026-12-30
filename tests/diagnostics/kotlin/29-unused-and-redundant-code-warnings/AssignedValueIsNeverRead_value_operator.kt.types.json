@@ -1,0 +1,22 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"b178dfe8c620ff5d",
+"files":["AssignedValueIsNeverRead_value_operator.kt"],
+"records":[
+["4:18-28","d","kotlin.Unit!"],
+["4:40-42","e","kotlin.Unit!"],
+["5:38-42","e","Num!"],
+["5:38-42","x","Num!"],
+["8:5-11","d","kotlin.Unit!"],
+["8:14-12:2","e","kotlin.Unit!"],
+["9:9-10","d","Num!"],
+["9:13-18","e","Num!"],
+["9:13-18","s","f(;;Num!)"],
+["10:10-11","e","kotlin.Int!"],
+["10:10-11","x","kotlin.Int!"]
+],
+"known_differences":[
+["8:14-12:2","e",["kotlin.Unit!"],["Num!"],3784,"The attributed result or source role of a statement/lowered control-flow expression differs; retain the real Unit/bottom/value observation according to its source construct."]
+]
+}

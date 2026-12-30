@@ -1,0 +1,10 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"7b5c26a094376cd9",
+"files":["UnreportedCheckedException.java"],
+"records":[
+["3:44-47","e",":void"],
+["3:44-47","s","f(;;:void)"]
+]
+}

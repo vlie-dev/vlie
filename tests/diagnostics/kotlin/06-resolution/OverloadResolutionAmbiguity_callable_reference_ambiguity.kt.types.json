@@ -1,0 +1,16 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"df19eebc7cf1912a",
+"files":["OverloadResolutionAmbiguity_callable_reference_ambiguity.kt"],
+"records":[
+["3:5-8","d","kotlin.Unit!"],
+["3:26-28","e","kotlin.Unit!"],
+["4:5-8","d","kotlin.Unit!"],
+["4:32-34","e","kotlin.Unit!"],
+["6:5-9","d","kotlin.Unit!"],
+["6:12-9:2","e","kotlin.Unit!"],
+["7:31-36","e",":error"],
+["7:31-36","x","f(;kotlin.String!;kotlin.Unit!)!"]
+]
+}

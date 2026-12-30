@@ -1,0 +1,16 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"aff443fa53b3cca7",
+"files":["IntegerOverflow_unsigned_promotion.kt"],
+"records":[
+["4:5-10","d","kotlin.UInt!"],
+["4:13-16","e","kotlin.UInt!"],
+["5:23-34","e","kotlin.ULong!"],
+["5:23-34","x","kotlin.ULong!"],
+["6:5-11","d","kotlin.ULong!"],
+["6:14-35","e","kotlin.ULong!"],
+["7:5-8","d","kotlin.ULong!"],
+["7:11-34","e","kotlin.ULong!"]
+]
+}

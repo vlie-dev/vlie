@@ -1,0 +1,26 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"9fd8a917236ddca8",
+"files":["ExpectedType_diamond_outside_creation.java"],
+"records":[
+["7:20-37","e",":error"],
+["7:20-37","x","java.util.List<:error>"],
+["10:16-20","e",":bottom?"],
+["10:16-20","x","java.util.List<:error>"],
+["14:24-28","e",":bottom?"],
+["14:24-28","x","java.util.List<:error>"],
+["15:23-33","e","java.util.List<:error>"],
+["15:23-33","x","java.lang.Object"],
+["15:32-33","e","java.lang.Object"]
+],
+"known_differences":[
+["7:20-37","e",[":error"],["java.util.ArrayList<java.lang.Object>"],3778,"The pinned javac lexical/syntax recovery attributes a different recovered subtree or error type; Vlie retains its recovered HIR and associated best-effort value type."],
+["7:20-37","t",[],["t(java.lang.Object)"],3778,"The pinned javac lexical/syntax recovery attributes a different recovered subtree or error type; Vlie retains its recovered HIR and associated best-effort value type."],
+["7:20-37","s",[],["f(;;:void)"],3778,"The pinned javac lexical/syntax recovery attributes a different recovered subtree or error type; Vlie retains its recovered HIR and associated best-effort value type."],
+["7:20-37","x",["java.util.List<:error>"],["java.util.List"],3778,"The pinned javac lexical/syntax recovery attributes a different recovered subtree or error type; Vlie retains its recovered HIR and associated best-effort value type."],
+["10:16-20","x",["java.util.List<:error>"],["java.util.List"],3778,"The pinned javac lexical/syntax recovery attributes a different recovered subtree or error type; Vlie retains its recovered HIR and associated best-effort value type."],
+["14:24-28","x",["java.util.List<:error>"],["java.util.List"],3778,"The pinned javac lexical/syntax recovery attributes a different recovered subtree or error type; Vlie retains its recovered HIR and associated best-effort value type."],
+["15:23-33","e",["java.util.List<:error>"],["java.util.List"],3778,"The pinned javac lexical/syntax recovery attributes a different recovered subtree or error type; Vlie retains its recovered HIR and associated best-effort value type."]
+]
+}

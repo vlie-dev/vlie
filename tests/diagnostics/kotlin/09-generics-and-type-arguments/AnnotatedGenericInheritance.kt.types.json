@@ -1,0 +1,15 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"1dffc61dca7e46c5",
+"files":["AnnotatedGenericInheritance.kt"],
+"records":[
+["3:1-31","e","kotlin.annotation.Target!"],
+["3:9-30","e","kotlin.annotation.AnnotationTarget!"],
+["7:26-28","e","A!"]
+],
+"known_differences":[
+["3:1-31","e",["kotlin.annotation.Target!"],[],3787,"FIR annotation constructor/value attribution differs from the HIR annotation observations; retain the resolved annotation owner, element mapping and contextual target type."],
+["7:26-28","e",["A!"],[],3787,"FIR annotation constructor/value attribution differs from the HIR annotation observations; retain the resolved annotation owner, element mapping and contextual target type."]
+]
+}

@@ -1,0 +1,43 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1","kotlinc":"2.4.21"},
+"source_hash":"5b181806d8029ba9",
+"files":["Runner.java","Use.kt"],
+"records":[
+[0,"5:71-75","e",":bottom?"],
+[0,"5:71-75","x","java.lang.Object"],
+[0,"6:62-66","e",":bottom?"],
+[0,"6:62-66","x","'T"],
+[1,"4:5-40","e","x(java.util.concurrent.ExecutorService!,java.util.concurrent.ExecutorService?)"],
+[1,"4:5-40","s","f(;;x(java.util.concurrent.ExecutorService!,java.util.concurrent.ExecutorService?))"],
+[1,"4:5-84","e","x(java.util.concurrent.Future<x(kotlin.collections.Map<kotlin.String!,kotlin.String!>!,kotlin.collections.Map<kotlin.String!,kotlin.String!>?)>!,java.util.concurrent.Future<x(kotlin.collections.Map<kotlin.String!,kotlin.String!>!,kotlin.collections.Map<kotlin.String!,kotlin.String!>?)>?)"],
+[1,"4:5-84","t","t(x(kotlin.collections.Map<kotlin.String!,kotlin.String!>!,kotlin.collections.Map<kotlin.String!,kotlin.String!>?))"],
+[1,"4:5-84","s","f(;x(java.util.concurrent.Callable<x(kotlin.collections.Map<kotlin.String!,kotlin.String!>!,kotlin.collections.Map<kotlin.String!,kotlin.String!>?)>!,java.util.concurrent.Callable<x(kotlin.collections.Map<kotlin.String!,kotlin.String!>!,kotlin.collections.Map<kotlin.String!,kotlin.String!>?)>?);x(java.util.concurrent.Future<x(kotlin.collections.Map<kotlin.String!,kotlin.String!>!,kotlin.collections.Map<kotlin.String!,kotlin.String!>?)>!,java.util.concurrent.Future<x(kotlin.collections.Map<kotlin.String!,kotlin.String!>!,kotlin.collections.Map<kotlin.String!,kotlin.String!>?)>?))"],
+[1,"4:5-90","e","x(kotlin.collections.Map<kotlin.String!,kotlin.String!>!,kotlin.collections.Map<kotlin.String!,kotlin.String!>?)"],
+[1,"4:5-90","s","f(;;x(kotlin.collections.Map<kotlin.String!,kotlin.String!>!,kotlin.collections.Map<kotlin.String!,kotlin.String!>?))"],
+[1,"4:5-100","e","kotlin.collections.Map<kotlin.String!,kotlin.String!>!"],
+[1,"4:5-100","t","t(kotlin.String!,kotlin.String!)"],
+[1,"4:5-100","s","f(kotlin.collections.Map<kotlin.String!,kotlin.String!>?;;kotlin.collections.Map<kotlin.String!,kotlin.String!>!)"],
+[1,"4:5-100","x","kotlin.collections.Map<kotlin.String!,kotlin.String!>!"],
+[1,"4:70-84","e","f(;;x(kotlin.collections.Map<kotlin.String!,kotlin.String!>!,kotlin.collections.Map<kotlin.String!,kotlin.String!>?))!"],
+[1,"4:72-82","e","kotlin.collections.Map<kotlin.String!,kotlin.String!>!"],
+[1,"4:72-82","t","t(kotlin.String!,kotlin.String!)"],
+[1,"4:72-82","s","f(;;kotlin.collections.Map<kotlin.String!,kotlin.String!>!)"],
+[1,"7:5-47","e","x(kotlin.collections.List<kotlin.String!>!,kotlin.collections.List<kotlin.String!>?)"],
+[1,"7:5-47","t","t(x(kotlin.collections.List<kotlin.String!>!,kotlin.collections.List<kotlin.String!>?))"],
+[1,"7:5-47","s","f(;x(java.util.function.UnaryOperator<x(kotlin.collections.List<kotlin.String!>!,kotlin.collections.List<kotlin.String!>?)>!,java.util.function.UnaryOperator<x(kotlin.collections.List<kotlin.String!>!,kotlin.collections.List<kotlin.String!>?)>?);x(kotlin.collections.List<kotlin.String!>!,kotlin.collections.List<kotlin.String!>?))"],
+[1,"7:5-57","e","kotlin.collections.List<kotlin.String!>!"],
+[1,"7:5-57","t","t(kotlin.String!)"],
+[1,"7:5-57","s","f(kotlin.collections.List<kotlin.String!>?;;kotlin.collections.List<kotlin.String!>!)"],
+[1,"7:5-57","x","kotlin.collections.List<kotlin.String!>!"],
+[1,"7:31-47","e","f(;x(kotlin.collections.List<kotlin.String!>!,kotlin.collections.List<kotlin.String!>?);x(kotlin.collections.List<kotlin.String!>!,kotlin.collections.List<kotlin.String!>?))!"],
+[1,"7:33-35","e","x(kotlin.collections.List<kotlin.String!>!,kotlin.collections.List<kotlin.String!>?)"],
+[1,"7:33-45","e","kotlin.collections.List<kotlin.String!>?"]
+],
+"known_differences":[
+[1,"4:70-84","e",["f(;;x(kotlin.collections.Map<kotlin.String!,kotlin.String!>!,kotlin.collections.Map<kotlin.String!,kotlin.String!>?))!"],["x(java.util.concurrent.Callable<x(kotlin.collections.Map<kotlin.String!,kotlin.String!>!,kotlin.collections.Map<kotlin.String!,kotlin.String!>?)>!,java.util.concurrent.Callable<x(kotlin.collections.Map<kotlin.String!,kotlin.String!>!,kotlin.collections.Map<kotlin.String!,kotlin.String!>?)>?)"],3782,"The published platform bounds, nested projections or Kotlin/Java mapped type differ from FIR; preserve the actual flexible lower and upper bounds through member substitution and contextual conversion."],
+[1,"4:70-84","x",[],["x(java.util.concurrent.Callable<x(kotlin.collections.Map<kotlin.String!,kotlin.String!>!,kotlin.collections.Map<kotlin.String!,kotlin.String!>?)>!,java.util.concurrent.Callable<x(kotlin.collections.Map<kotlin.String!,kotlin.String!>!,kotlin.collections.Map<kotlin.String!,kotlin.String!>?)>?)"],3782,"The published platform bounds, nested projections or Kotlin/Java mapped type differ from FIR; preserve the actual flexible lower and upper bounds through member substitution and contextual conversion."],
+[1,"7:31-47","e",["f(;x(kotlin.collections.List<kotlin.String!>!,kotlin.collections.List<kotlin.String!>?);x(kotlin.collections.List<kotlin.String!>!,kotlin.collections.List<kotlin.String!>?))!"],["x(java.util.function.UnaryOperator<x(kotlin.collections.List<kotlin.String!>!,kotlin.collections.List<kotlin.String!>?)>!,java.util.function.UnaryOperator<x(kotlin.collections.List<kotlin.String!>!,kotlin.collections.List<kotlin.String!>?)>?)"],3782,"The published platform bounds, nested projections or Kotlin/Java mapped type differ from FIR; preserve the actual flexible lower and upper bounds through member substitution and contextual conversion."],
+[1,"7:31-47","x",[],["x(java.util.function.UnaryOperator<x(kotlin.collections.List<kotlin.String!>!,kotlin.collections.List<kotlin.String!>?)>!,java.util.function.UnaryOperator<x(kotlin.collections.List<kotlin.String!>!,kotlin.collections.List<kotlin.String!>?)>?)"],3782,"The published platform bounds, nested projections or Kotlin/Java mapped type differ from FIR; preserve the actual flexible lower and upper bounds through member substitution and contextual conversion."]
+]
+}

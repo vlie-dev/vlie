@@ -1,0 +1,22 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"c47743758585ce48",
+"files":["TypeMismatch_cast_to_method_type_variable_negative.java"],
+"records":[
+["5:33-45","e","java.lang.Object"],
+["5:33-45","s","f(;;:void)"],
+["5:33-45","x","java.lang.Object"],
+["7:23-34","e","java.lang.String"],
+["7:23-34","x","java.lang.String"],
+["8:35-44","e","'K"],
+["8:35-44","x","'K"],
+["8:39-44","e","java.lang.Object"],
+["10:49-50","e","java.lang.Object"],
+["10:49-68","e",":boolean"],
+["10:49-68","x",":boolean"]
+],
+"known_differences":[
+["7:23-34","x",["java.lang.String"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."]
+]
+}

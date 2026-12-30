@@ -1,0 +1,21 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"8249b6896473c230",
+"files":["ImplicitNothingType_override-throw-body-takes-the-overridden-return-type.kt"],
+"records":[
+["7:40-47","d",":bottom"],
+["7:52-81","e",":bottom"],
+["7:58-81","e","java.lang.IllegalStateException!"],
+["7:58-81","s","f(;;java.lang.IllegalStateException!)"],
+["10:13-17","d","Failing!"],
+["10:20-95","e","a(Failing!)!"],
+["10:52-59","d",":bottom"],
+["10:64-93","e",":bottom"],
+["10:70-93","e","java.lang.IllegalStateException!"],
+["10:70-93","s","f(;;java.lang.IllegalStateException!)"]
+],
+"known_differences":[
+["10:20-95","e",["a(Failing!)!"],["a(Failing!,kotlin.Any!)!"],3792,"Anonymous/local classifier attribution differs in identity, supertypes, approximation or corresponding source value; retain the actual classifier/value type."]
+]
+}

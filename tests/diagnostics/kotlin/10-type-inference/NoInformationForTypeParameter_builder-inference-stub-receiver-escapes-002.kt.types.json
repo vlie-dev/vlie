@@ -1,0 +1,40 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"8c34a7a68e23fb14",
+"files":["NoInformationForTypeParameter_builder-inference-stub-receiver-escapes-002.kt"],
+"records":[
+["5:9-12","d","kotlin.Unit!"],
+["5:22-24","e","kotlin.Unit!"],
+["6:20-26","e",":bottom"],
+["6:20-26","s","f(;;:bottom)"],
+["6:20-26","x","'T"],
+["9:41-12:2","e",":bottom"],
+["10:9-10","d","Box<'T>!"],
+["10:13-21","e","Box<'T>!"],
+["10:13-21","t","t('T)"],
+["10:13-21","s","f(;;Box<'T>!)"],
+["11:5-21","e",":bottom"],
+["11:12-13","e","Box<'T>!"],
+["11:12-13","x","Box<'T>!"],
+["11:12-21","e","'T"],
+["11:12-21","s","f(;Box<'T>!;'T)"],
+["11:12-21","x","'T"],
+["14:5-8","d","kotlin.Unit!"],
+["14:11-19:2","e","kotlin.Unit!"],
+["15:9-15","d",":error"],
+["15:18-18:6","e",":error"],
+["15:18-18:6","t","t(:error)"],
+["15:18-18:6","s","f(;f(Box<:error>!;;:error)!;:error)"],
+["15:24-18:6","e","f(Box<:error>!;;:error)!"],
+["15:24-18:6","x","f(Box<:error>!;;:error)!"],
+["16:15-17:14","e",":error"],
+["17:9-14","e",":error"],
+["17:9-14","s","f(;;:error)"]
+],
+"known_differences":[
+["11:12-13","x",["Box<'T>!"],[],662,"Kotlin contextual target publication differs from FIR at this expression; the owning expected-type framing of assignments, operands, returns and blocks needs to supply the attributed target."],
+["11:12-21","x",["'T"],[],662,"Kotlin contextual target publication differs from FIR at this expression; the owning expected-type framing of assignments, operands, returns and blocks needs to supply the attributed target."],
+["16:15-17:14","e",[":error"],[],3789,"The rejected invocation has a different recovery candidate/result or attributable signature; preserve K2-compatible rejected-call attribution independently of its diagnostic."]
+]
+}

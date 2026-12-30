@@ -1,0 +1,21 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"68ad70953a063bfa",
+"files":["expr_suspend_anonymous_function.kt"],
+"records":[
+["1:5-6","d","kotlin.Unit!"],
+["1:9-3:2","e","f(;;kotlin.Unit!)!"],
+["2:9-10","d","s(;;:error)!"],
+["2:13-20","e","s(;;:error)!"],
+["2:21-29","e","f(;;kotlin.Unit!)!"],
+["2:27-29","e","kotlin.Unit!"]
+],
+"known_differences":[
+["1:9-3:2","e",["f(;;kotlin.Unit!)!"],["kotlin.Unit!"],3763,"The attributed function/SAM callback descriptor differs from the selected target/body type publication; publish the selected descriptor with its actual parameters, receiver, nullability and result."],
+["2:9-10","d",["s(;;:error)!"],["f(;;kotlin.Unit!)!"],3760,"The selected callable kind, suspend adaptation or SAM conversion yields a different attributed type; preserve the selected callable descriptor and conversion."],
+["2:13-20","e",["s(;;:error)!"],[],3760,"The selected callable kind, suspend adaptation or SAM conversion yields a different attributed type; preserve the selected callable descriptor and conversion."],
+["2:13-29","e",[],["f(;;kotlin.Unit!)!"],3783,"The opposite-only observation has the same semantic type and role at an overlapping source range; align the real attributed source ranges in the HIR/FIR collectors."],
+["2:21-29","e",["f(;;kotlin.Unit!)!"],[],3783,"The opposite-only observation has the same semantic type and role at an overlapping source range; align the real attributed source ranges in the HIR/FIR collectors."]
+]
+}

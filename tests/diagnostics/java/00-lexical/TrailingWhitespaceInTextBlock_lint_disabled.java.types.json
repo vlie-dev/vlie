@@ -1,0 +1,10 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"c26461561da89e52",
+"files":["TrailingWhitespaceInTextBlock_lint_disabled.java"],
+"records":[
+["6:20-9:12","e","java.lang.String"],
+["6:20-9:12","x","java.lang.String"]
+]
+}

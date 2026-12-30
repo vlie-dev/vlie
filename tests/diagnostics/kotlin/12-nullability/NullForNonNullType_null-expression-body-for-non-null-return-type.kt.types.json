@@ -1,0 +1,10 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"b42511807d783068",
+"files":["NullForNonNullType_null-expression-body-for-non-null-return-type.kt"],
+"records":[
+["3:16-20","e",":bottom?"],
+["3:16-20","x","kotlin.Int!"]
+]
+}

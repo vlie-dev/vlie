@@ -1,0 +1,10 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"202dab7f5e99fb0f",
+"files":["RedundantProjection_nowarn.kt"],
+"records":[
+["6:5-6","d","kotlin.Unit!"],
+["6:27-29","e","kotlin.Unit!"]
+]
+}

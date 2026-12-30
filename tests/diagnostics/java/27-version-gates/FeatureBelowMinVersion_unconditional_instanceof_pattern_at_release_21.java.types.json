@@ -1,0 +1,32 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"0415c61f8db250c6",
+"files":["FeatureBelowMinVersion_unconditional_instanceof_pattern_at_release_21.java"],
+"records":[
+["10:12-41","e",":boolean"],
+["10:12-41","x",":boolean"],
+["10:13-17","e","java.lang.String"],
+["10:13-40","e",":boolean"],
+["11:20-24","e","java.lang.String"],
+["11:20-33","e",":int"],
+["11:20-33","s","f(;;:int)"],
+["11:20-33","x",":int"],
+["13:16-17","e",":int"],
+["13:16-17","x",":int"],
+["17:12-48","e",":boolean"],
+["17:12-48","x",":boolean"],
+["17:13-18","e","java.util.ArrayList<java.lang.String>"],
+["17:13-47","e",":boolean"],
+["18:20-24","e","java.util.List<java.lang.String>"],
+["18:20-31","e",":int"],
+["18:20-31","s","f(;;:int)"],
+["18:20-31","x",":int"],
+["20:16-17","e",":int"],
+["20:16-17","x",":int"]
+],
+"known_differences":[
+["10:12-41","x",[":boolean"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."],
+["17:12-48","x",[":boolean"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."]
+]
+}

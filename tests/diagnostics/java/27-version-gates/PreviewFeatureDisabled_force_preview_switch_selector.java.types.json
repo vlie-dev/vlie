@@ -1,0 +1,12 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"fd46e5ba44dbf4ea",
+"files":["PreviewFeatureDisabled_force_preview_switch_selector.java"],
+"records":[
+["6:16-19","e","java.lang.Object"],
+["6:17-18","e","java.lang.Object"],
+["10:16-19","e","java.lang.Object"],
+["10:17-18","e","java.lang.Object"]
+]
+}

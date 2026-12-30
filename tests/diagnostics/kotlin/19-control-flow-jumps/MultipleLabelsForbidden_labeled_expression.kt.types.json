@@ -1,0 +1,14 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"cd682227087a7bd4",
+"files":["MultipleLabelsForbidden_labeled_expression.kt"],
+"records":[
+["5:14-8:2","e",":bottom"],
+["6:9-10","d","kotlin.Int!"],
+["6:19-20","e","kotlin.Int!"],
+["7:5-13","e",":bottom"],
+["7:12-13","e","kotlin.Int!"],
+["7:12-13","x","kotlin.Int!"]
+]
+}

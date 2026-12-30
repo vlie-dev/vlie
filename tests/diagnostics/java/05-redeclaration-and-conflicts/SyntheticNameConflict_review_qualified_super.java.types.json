@@ -1,0 +1,12 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"2e6ff955c03a6244",
+"files":["SyntheticNameConflict_review_qualified_super.java"],
+"records":[
+["7:30-41","e","java.lang.Object"],
+["7:30-52","e",":int"],
+["7:30-52","s","f(;;:int)"],
+["7:30-52","x",":int"]
+]
+}

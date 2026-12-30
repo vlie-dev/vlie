@@ -1,0 +1,12 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"66fe7a84ef122e8e",
+"files":["DiamondInferenceFailure.java"],
+"records":[
+["3:22-33","e",":error"]
+],
+"known_differences":[
+["3:22-33","e",[":error"],["Foo"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."]
+]
+}

@@ -1,0 +1,19 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"cfa7c75d1a0e2e64",
+"files":["NullForNonNullType_null-for-unresolved-type.kt"],
+"records":[
+["4:36-40","e",":bottom?"],
+["5:25-29","e",":bottom?"],
+["5:25-29","x",":error"],
+["6:24-39","e",":bottom"],
+["6:26-37","e",":bottom"],
+["6:33-37","e",":bottom?"],
+["6:33-37","x",":error"]
+],
+"known_differences":[
+["4:36-40","x",[],[":error"],3790,"The erroneous or partially resolved value has a different recovery observation; preserve real value attribution and distinguish it from non-value qualifiers."],
+["6:33-37","x",[":error"],[],3790,"The erroneous or partially resolved value has a different recovery observation; preserve real value attribution and distinguish it from non-value qualifiers."]
+]
+}

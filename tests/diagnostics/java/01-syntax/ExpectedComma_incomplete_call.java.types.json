@@ -1,0 +1,32 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"81f7938e4a116fb6",
+"files":["ExpectedComma_incomplete_call.java"],
+"records":[
+["4:35-40","e",":int"],
+["4:35-40","x",":int"],
+["7:9-14","e",":error"],
+["7:9-8:16","e",":error"],
+["7:15-16","e",":int"],
+["8:9-15","e",":error"],
+["8:16-21","e",":error"],
+["8:16-25","e",":error"],
+["8:24-25","e",":int"],
+["8:24-25","x",":error"],
+["12:9-14","e",":error"],
+["12:9-15","e",":error"],
+["14:21-27","e",":error"],
+["14:21-27","x",":int"]
+],
+"known_differences":[
+["7:9-14","e",[":error"],[],3778,"The pinned javac lexical/syntax recovery attributes a different recovered subtree or error type; Vlie retains its recovered HIR and associated best-effort value type."],
+["7:9-8:15","e",[],[":int"],3778,"The pinned javac lexical/syntax recovery attributes a different recovered subtree or error type; Vlie retains its recovered HIR and associated best-effort value type."],
+["7:9-8:16","e",[":error"],[],3778,"The pinned javac lexical/syntax recovery attributes a different recovered subtree or error type; Vlie retains its recovered HIR and associated best-effort value type."],
+["7:15-16","x",[],[":int"],3778,"The pinned javac lexical/syntax recovery attributes a different recovered subtree or error type; Vlie retains its recovered HIR and associated best-effort value type."],
+["8:9-15","e",[":error"],[],3778,"The pinned javac lexical/syntax recovery attributes a different recovered subtree or error type; Vlie retains its recovered HIR and associated best-effort value type."],
+["12:9-14","e",[":error"],[],3778,"The pinned javac lexical/syntax recovery attributes a different recovered subtree or error type; Vlie retains its recovered HIR and associated best-effort value type."],
+["12:9-15","e",[":error"],[":int"],3778,"The pinned javac lexical/syntax recovery attributes a different recovered subtree or error type; Vlie retains its recovered HIR and associated best-effort value type."],
+["14:21-27","e",[":error"],["java.lang.String"],3778,"The pinned javac lexical/syntax recovery attributes a different recovered subtree or error type; Vlie retains its recovered HIR and associated best-effort value type."]
+]
+}

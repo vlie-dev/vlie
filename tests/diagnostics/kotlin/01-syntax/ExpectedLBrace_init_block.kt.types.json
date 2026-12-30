@@ -1,0 +1,14 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"9d23c40692fa21ea",
+"files":["ExpectedLBrace_init_block.kt"],
+"records":[
+["3:14-15","d","kotlin.Int!"],
+["3:18-19","e","kotlin.Int!"],
+["7:5-10","d","kotlin.Unit!"],
+["7:13-32","e","kotlin.Unit!"],
+["7:28-30","e","kotlin.String!"],
+["7:28-30","x","kotlin.Int!"]
+]
+}

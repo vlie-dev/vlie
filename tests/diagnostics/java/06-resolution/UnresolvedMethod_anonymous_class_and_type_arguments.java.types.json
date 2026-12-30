@@ -1,0 +1,28 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"a4a867bb16555d29",
+"files":["UnresolvedMethod_anonymous_class_and_type_arguments.java"],
+"records":[
+["9:24-14:10","e","a(java.lang.Object)"],
+["9:24-14:10","s","f(;;:void)"],
+["9:24-14:10","x","java.lang.Object"],
+["11:17-25","e",":error"],
+["11:17-27","e",":error"],
+["15:25-20:10","e","a(java.lang.Object)"],
+["15:25-20:10","s","f(;;:void)"],
+["15:25-20:10","x","java.lang.Object"],
+["17:17-21","e","a(java.lang.Object)"],
+["17:17-41","e",":error"],
+["17:17-44","e",":error"],
+["17:42-43","e",":int"],
+["21:24-45","e",":error"],
+["21:24-47","e",":error"],
+["21:24-47","x","java.lang.Object"]
+],
+"known_differences":[
+["11:17-25","e",[":error"],[],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["17:17-41","e",[":error"],[],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["21:24-45","e",[":error"],[],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."]
+]
+}

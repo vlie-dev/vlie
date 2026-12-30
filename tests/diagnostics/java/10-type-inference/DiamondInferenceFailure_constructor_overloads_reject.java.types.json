@@ -1,0 +1,28 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"2c5a5c118dc8ad60",
+"files":["DiamondInferenceFailure_constructor_overloads_reject.java"],
+"records":[
+["23:22-35","e",":error"],
+["23:22-35","x","Boxes.Box<*>"],
+["23:32-34","e","java.lang.String"],
+["25:24-41","e",":error"],
+["25:24-41","x","Boxes.Pair<*>"],
+["25:35-36","e",":int"],
+["25:38-40","e","java.lang.String"],
+["27:29-50","e",":error"],
+["27:29-50","x","java.util.List<java.lang.String>"],
+["27:45-46","e",":int"],
+["27:48-49","e",":int"]
+],
+"known_differences":[
+["23:22-35","e",[":error"],["Boxes.Box<java.lang.String>"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["23:22-35","t",[],["t(java.lang.String)"],3777,"The attributed call’s class/method type-argument vector is retained on only one side at the written invocation site."],
+["25:24-41","e",[":error"],["Boxes.Pair<java.lang.Integer>"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["25:24-41","t",[],["t(java.lang.Integer)"],3777,"The attributed call’s class/method type-argument vector is retained on only one side at the written invocation site."],
+["25:35-36","x",[],["java.lang.Integer"],3776,"Vlie retains a contextual or compatibility target at this written expression that has no corresponding javac target observation; the extraction of actual parent attribution and conversion checks differs."],
+["25:38-40","x",[],[":int"],3776,"Vlie retains a contextual or compatibility target at this written expression that has no corresponding javac target observation; the extraction of actual parent attribution and conversion checks differs."],
+["27:29-50","e",[":error"],["java.util.ArrayList"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."]
+]
+}

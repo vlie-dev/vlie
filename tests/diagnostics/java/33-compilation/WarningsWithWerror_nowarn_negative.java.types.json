@@ -1,0 +1,11 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"5b994451089fe757",
+"files":["WarningsWithWerror_nowarn_negative.java"],
+"records":[
+["15:16-26","e","java.lang.String"],
+["15:16-26","x","java.lang.String"],
+["15:25-26","e","java.lang.String"]
+]
+}

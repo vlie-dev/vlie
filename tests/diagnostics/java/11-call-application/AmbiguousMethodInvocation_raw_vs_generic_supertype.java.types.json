@@ -1,0 +1,23 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"222f92fbe38434cb",
+"files":["AmbiguousMethodInvocation_raw_vs_generic_supertype.java"],
+"records":[
+["6:19-29","e","java.lang.String"],
+["6:19-29","x","java.lang.String"],
+["15:9-20","e",":void"],
+["15:9-20","s","f(;java.util.ArrayList;:void)"],
+["15:14-19","e","java.util.ArrayList<java.lang.String>"],
+["15:14-19","x","java.util.ArrayList"],
+["17:9-18","e",":void"],
+["17:9-18","s","f(;java.util.ArrayList;:void)"],
+["17:14-17","e","java.util.ArrayList"],
+["17:14-17","x","java.util.ArrayList"]
+],
+"known_differences":[
+["6:19-29","x",["java.lang.String"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
+["15:9-20","s",["f(;java.util.ArrayList;:void)"],[],3781,"The invocation-selection facts do not contain the attributed executable signature at this written call site."],
+["17:9-18","s",["f(;java.util.ArrayList;:void)"],[],3781,"The invocation-selection facts do not contain the attributed executable signature at this written call site."]
+]
+}

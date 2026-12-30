@@ -1,0 +1,42 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"b0a82268bc798451",
+"files":["NoApplicableOverload_generic_receiver_recovery.java"],
+"records":[
+["8:16-22","e","java.util.List<'T>"],
+["8:16-22","x","java.util.List<'T>"],
+["12:16-22","e","java.util.Set<'T>"],
+["12:16-22","x","java.util.Set<'T>"],
+["16:16-21","e","'T"],
+["16:16-21","x","'T"],
+["20:16-21","e","'T"],
+["20:16-21","x","'T"],
+["24:16-22","e","java.util.List<'T>"],
+["24:16-22","x","java.util.List<'T>"],
+["30:9-16","e","Library"],
+["30:9-21","e",":error"],
+["30:9-26","e",":error"],
+["30:22-25","e","java.lang.String"],
+["31:23-30","e","Library"],
+["31:23-34","e",":error"],
+["31:23-37","e",":error"],
+["31:23-37","x","java.lang.String"],
+["31:35-36","e",":int"],
+["32:9-16","e","Library"],
+["32:9-23","e",":error"],
+["32:9-26","e",":error"],
+["32:24-25","e",":int"]
+],
+"known_differences":[
+["30:9-21","e",[":error"],[],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["31:23-34","e",[":error"],[],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["31:23-37","t",[],["t(java.lang.Integer)"],3777,"The attributed call’s class/method type-argument vector is retained on only one side at the written invocation site."],
+["31:23-37","s",[],["f(;java.lang.Integer;java.lang.Integer)"],3781,"The invocation-selection facts do not contain the attributed executable signature at this written call site."],
+["31:35-36","x",[],["java.lang.Integer"],3776,"Vlie retains a contextual or compatibility target at this written expression that has no corresponding javac target observation; the extraction of actual parent attribution and conversion checks differs."],
+["32:9-23","e",[":error"],[],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["32:9-26","e",[":error"],["java.lang.Integer"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["32:9-26","t",[],["t(java.lang.Integer)"],3777,"The attributed call’s class/method type-argument vector is retained on only one side at the written invocation site."],
+["32:24-25","x",[],["java.lang.Integer"],3776,"Vlie retains a contextual or compatibility target at this written expression that has no corresponding javac target observation; the extraction of actual parent attribution and conversion checks differs."]
+]
+}

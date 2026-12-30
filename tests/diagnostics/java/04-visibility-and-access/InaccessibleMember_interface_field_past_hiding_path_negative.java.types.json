@@ -1,0 +1,17 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"0c76506366cdcd74",
+"files":["p/J.java","p/Mid.java","q/C.java"],
+"records":[
+[0,"4:16-19","e","java.lang.String"],
+[0,"4:16-19","x","java.lang.String"],
+[1,"4:37-49","e","java.lang.Object"],
+[1,"4:37-49","s","f(;;:void)"],
+[1,"4:37-49","x","java.lang.Object"],
+[2,"5:16-17","e","java.lang.String"],
+[2,"5:16-26","e",":int"],
+[2,"5:16-26","s","f(;;:int)"],
+[2,"5:16-26","x",":int"]
+]
+}

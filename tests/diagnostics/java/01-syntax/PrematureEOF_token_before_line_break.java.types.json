@@ -1,0 +1,10 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"f31802b912fae9df",
+"files":["PrematureEOF_token_before_line_break.java"],
+"records":[
+["6:16-17","e",":int"],
+["6:16-17","x",":int"]
+]
+}

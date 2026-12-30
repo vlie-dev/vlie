@@ -1,0 +1,13 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"4107f465b3987667",
+"files":["ModifierNotApplicable_continues_after_inapplicable.kt"],
+"records":[
+["2:29-30","e","kotlin.Int!"],
+["2:29-30","x","kotlin.Int!"],
+["3:15-25","e","kotlin.Int!"],
+["3:15-25","s","f(;;kotlin.Int!)"],
+["3:15-25","x","kotlin.Int!"]
+]
+}

@@ -1,0 +1,17 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"0c08749d428e0c70",
+"files":["RedundantSuperInterfaceQualifier.java"],
+"records":[
+["12:9-18","e",":error"],
+["12:9-22","e",":error"],
+["12:9-24","e",":error"]
+],
+"known_differences":[
+["12:9-18","e",[":error"],["Top"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["12:9-22","e",[":error"],[],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["12:9-24","e",[":error"],[":void"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["12:9-24","s",[],["f(;;:void)"],3781,"The invocation-selection facts do not contain the attributed executable signature at this written call site."]
+]
+}

@@ -1,0 +1,25 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"2f8c568e30f576d5",
+"files":["TypeMismatch_inner_class_supertype_enclosing_argument.java"],
+"records":[
+["4:29-33","e",":bottom?"],
+["4:29-33","x","'U"],
+["12:48-49","e",":int"],
+["12:48-49","x",":int"],
+["18:40-41","e",":error"],
+["18:40-41","x","Outer.Inner<java.lang.Long>{Outer<java.lang.Object>}"],
+["20:21-22","e","Outer.Echo{Outer<java.lang.String>}"],
+["20:21-31","e",":error"],
+["20:21-31","s","f(;;java.lang.String)"],
+["20:21-31","x","java.lang.Integer"],
+["22:35-36","e",":error"],
+["22:35-36","x","java.lang.Comparable<java.lang.Integer>"]
+],
+"known_differences":[
+["18:40-41","e",[":error"],["Outer.Sub{Outer<java.lang.String>}"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["20:21-31","e",[":error"],["java.lang.String"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["22:35-36","e",[":error"],["Outer.Box{Outer<java.lang.String>}"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."]
+]
+}

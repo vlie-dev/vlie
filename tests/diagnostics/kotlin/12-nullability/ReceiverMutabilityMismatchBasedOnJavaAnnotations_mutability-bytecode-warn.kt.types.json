@@ -1,0 +1,21 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"4a2572e5844091cf",
+"files":["usage.kt"],
+"records":[
+["3:5-27","d","kotlin.Unit!"],
+["3:49-5:2","e","kotlin.Boolean!"],
+["4:5-8","e","a.BinCollections!"],
+["4:5-15","e","x(kotlin.collections.MutableList<x(kotlin.String!,kotlin.String?)>!,kotlin.collections.List<x(kotlin.String!,kotlin.String?)>?)"],
+["4:5-15","s","f(;;x(kotlin.collections.MutableList<x(kotlin.String!,kotlin.String?)>!,kotlin.collections.List<x(kotlin.String!,kotlin.String?)>?))"],
+["4:5-24","e","kotlin.Boolean!"],
+["4:5-24","s","f(;x(kotlin.String!,kotlin.String?);kotlin.Boolean!)"],
+["4:20-23","e","kotlin.String!"],
+["4:20-23","x","x(kotlin.String!,kotlin.String?)"]
+],
+"known_differences":[
+["4:5-15","e",["x(kotlin.collections.MutableList<x(kotlin.String!,kotlin.String?)>!,kotlin.collections.List<x(kotlin.String!,kotlin.String?)>?)"],["x(kotlin.collections.List<x(kotlin.String!,kotlin.String?)>!,kotlin.collections.List<x(kotlin.String!,kotlin.String?)>?)"],3782,"The published platform bounds, nested projections or Kotlin/Java mapped type differ from FIR; preserve the actual flexible lower and upper bounds through member substitution and contextual conversion."],
+["4:5-15","s",["f(;;x(kotlin.collections.MutableList<x(kotlin.String!,kotlin.String?)>!,kotlin.collections.List<x(kotlin.String!,kotlin.String?)>?))"],["f(;;x(kotlin.collections.List<x(kotlin.String!,kotlin.String?)>!,kotlin.collections.List<x(kotlin.String!,kotlin.String?)>?))"],3782,"The published platform bounds, nested projections or Kotlin/Java mapped type differ from FIR; preserve the actual flexible lower and upper bounds through member substitution and contextual conversion."]
+]
+}

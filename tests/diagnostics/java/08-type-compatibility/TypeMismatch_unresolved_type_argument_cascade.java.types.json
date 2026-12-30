@@ -1,0 +1,12 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"a5390e9c36012aaf",
+"files":["TypeMismatch_unresolved_type_argument_cascade.java"],
+"records":[
+["10:31-54","e","java.util.ArrayList<java.lang.String>"],
+["10:31-54","t","t(java.lang.String)"],
+["10:31-54","s","f(;;:void)"],
+["10:31-54","x","java.util.List<:error>"]
+]
+}

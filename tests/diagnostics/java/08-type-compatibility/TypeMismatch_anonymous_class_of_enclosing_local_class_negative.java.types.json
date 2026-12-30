@@ -1,0 +1,29 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"0e2a4b06226f3605",
+"files":["TypeMismatch_anonymous_class_of_enclosing_local_class_negative.java"],
+"records":[
+["12:20-22","e",":int"],
+["12:20-22","x",":int"],
+["15:24-20:18","e","a(Task{Factory})"],
+["15:24-20:18","s","f(;;:void)"],
+["15:24-20:18","x","Task{Factory}"],
+["16:48-52","e",":int"],
+["16:48-52","x",":int"],
+["26:16-26","e","Task{Factory}"],
+["26:16-26","s","f(;;:void)"],
+["26:16-33","e","Task{Factory}"],
+["26:16-33","s","f(;;Task{Factory})"],
+["26:16-33","x","Parent"]
+],
+"known_differences":[
+["15:24-20:18","e",["a(Task{Factory})"],["a(Task)"],3799,"Both structural type sets agree after excluding the differing lexical enclosing-instance type; preserve the attributed outer type and local declaration identity."],
+["15:24-20:18","s",["f(;;:void)"],[],3773,"The selected constructor signature is not published at the same written invocation site; default, delegated, qualified and anonymous constructors use special selection paths."],
+["15:24-20:18","x",["Task{Factory}"],["Task"],3799,"Both structural type sets agree after excluding the differing lexical enclosing-instance type; preserve the attributed outer type and local declaration identity."],
+["26:16-26","e",["Task{Factory}"],["Task"],3799,"Both structural type sets agree after excluding the differing lexical enclosing-instance type; preserve the attributed outer type and local declaration identity."],
+["26:16-26","s",["f(;;:void)"],[],3773,"The selected constructor signature is not published at the same written invocation site; default, delegated, qualified and anonymous constructors use special selection paths."],
+["26:16-33","e",["Task{Factory}"],["Task"],3799,"Both structural type sets agree after excluding the differing lexical enclosing-instance type; preserve the attributed outer type and local declaration identity."],
+["26:16-33","s",["f(;;Task{Factory})"],["f(;;Task)"],3799,"Both structural type sets agree after excluding the differing lexical enclosing-instance type; preserve the attributed outer type and local declaration identity."]
+]
+}

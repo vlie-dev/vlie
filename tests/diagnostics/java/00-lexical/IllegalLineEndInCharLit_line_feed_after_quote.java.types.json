@@ -1,0 +1,12 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"c5f4ef0f0dfe66bd",
+"files":["IllegalLineEndInCharLit_line_feed_after_quote.java"],
+"records":[
+],
+"known_differences":[
+["4:20-5:2","e",[],[":char"],3778,"The pinned javac lexical/syntax recovery attributes a different recovered subtree or error type; Vlie retains its recovered HIR and associated best-effort value type."],
+["4:20-5:2","x",[],[":char"],3778,"The pinned javac lexical/syntax recovery attributes a different recovered subtree or error type; Vlie retains its recovered HIR and associated best-effort value type."]
+]
+}

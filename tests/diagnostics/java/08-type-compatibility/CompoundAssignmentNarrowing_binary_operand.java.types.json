@@ -1,0 +1,12 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"a6c2bd8f49f3f967",
+"files":["CompoundAssignmentNarrowing_binary_operand.java"],
+"records":[
+["5:9-10","e",":byte"],
+["5:9-31","e",":byte"],
+["5:14-31","e",":long"],
+["5:14-31","s","f(;;:long)"]
+]
+}

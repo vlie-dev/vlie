@@ -1,0 +1,17 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"9598d19ee68116a3",
+"files":["WrongNumberOfTypeArguments_negative.java"],
+"records":[
+["7:29-39","e","java.lang.String"],
+["7:29-39","x","java.lang.String"],
+["7:68-85","e","java.util.ArrayList<java.lang.String>"],
+["7:68-85","t","t(java.lang.String)"],
+["7:68-85","s","f(;;:void)"],
+["7:68-85","x","java.util.List<java.lang.String>"]
+],
+"known_differences":[
+["7:29-39","x",["java.lang.String"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."]
+]
+}

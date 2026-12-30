@@ -1,0 +1,12 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"5afd8e9d5ae56e93",
+"files":["IncorrectReceiverType_outer_class_receiver_in_local_class.java"],
+"records":[
+["3:49-53","e","L{Outer}"]
+],
+"known_differences":[
+["3:49-53","e",["L{Outer}"],[],3778,"The pinned javac lexical/syntax recovery attributes a different recovered subtree or error type; Vlie retains its recovered HIR and associated best-effort value type."]
+]
+}

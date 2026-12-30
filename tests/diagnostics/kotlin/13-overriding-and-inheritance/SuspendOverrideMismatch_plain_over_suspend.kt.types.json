@@ -1,0 +1,10 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"1befcb051036571b",
+"files":["SuspendOverrideMismatch_plain_over_suspend.kt"],
+"records":[
+["4:17-20","d","kotlin.Unit!"],
+["8:27-30","d","kotlin.Unit!"]
+]
+}

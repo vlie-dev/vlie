@@ -1,0 +1,14 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"92c4426589dbc1ce",
+"files":["NotAnEnclosingClass_002.java"],
+"records":[
+["2:49-57","e",":error"],
+["2:49-62","e",":error"],
+["2:49-62","x","java.lang.Object"]
+],
+"known_differences":[
+["2:49-57","e",[":error"],[],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."]
+]
+}

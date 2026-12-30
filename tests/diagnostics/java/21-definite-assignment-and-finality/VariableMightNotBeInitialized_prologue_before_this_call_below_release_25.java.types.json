@@ -1,0 +1,25 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"23db26b8d2ded7f7",
+"files":["VariableMightNotBeInitialized_prologue_before_this_call_below_release_25.java"],
+"records":[
+["8:12-19","e",":boolean"],
+["8:12-19","x",":boolean"],
+["8:13-14","e",":int"],
+["8:13-18","e",":boolean"],
+["8:17-18","e",":int"],
+["8:26-56","e","java.lang.IllegalArgumentException"],
+["8:26-56","s","f(;;:void)"],
+["8:26-56","x","java.lang.Throwable"],
+["9:9-15","e",":void"],
+["9:9-15","s","f(;;:void)"],
+["14:9-10","e",":int"],
+["14:9-14","e",":int"],
+["14:13-14","e",":int"],
+["14:13-14","x",":int"]
+],
+"known_differences":[
+["8:12-19","x",[":boolean"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."]
+]
+}

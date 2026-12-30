@@ -1,0 +1,20 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"47d6b3afef62daa2",
+"files":["m/m/api/Doc.java","m/m/api/Generic.java"],
+"records":[
+[0,"8:9-30","e","java.lang.annotation.ElementType"],
+[0,"8:9-30","x","java.lang.annotation.ElementType"],
+[1,"6:9-23","e",":void"],
+[1,"6:9-23","s","f(;'T;:void)"],
+[1,"6:14-22","e","'U"],
+[1,"6:14-22","x","'T"],
+[1,"6:18-22","e",":bottom?"]
+],
+"known_differences":[
+[0,"8:9-30","x",["java.lang.annotation.ElementType"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
+[1,"6:9-23","s",["f(;'T;:void)"],[],3773,"The selected constructor signature is not published at the same written invocation site; default, delegated, qualified and anonymous constructors use special selection paths."],
+[1,"6:14-22","x",["'T"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."]
+]
+}

@@ -1,0 +1,10 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"64d31477345cfcc1",
+"files":["ExposedVisibility_unknown_signature_type.kt"],
+"records":[
+["4:35-36","e","kotlin.Int!"],
+["4:35-36","x","kotlin.Int!"]
+]
+}

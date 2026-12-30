@@ -1,0 +1,25 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"d23ad2ef053397a7",
+"files":["SwitchExpressionCompletesNormally_003.java"],
+"records":[
+["3:44-109","e",":int"],
+["3:44-109","x",":int"],
+["3:51-54","e",":int"],
+["3:52-53","e",":int"],
+["3:62-63","e",":int"],
+["3:75-78","e",":boolean"],
+["3:75-78","x",":boolean"],
+["3:76-77","e",":boolean"],
+["3:87-88","e",":int"],
+["3:87-88","x",":int"],
+["3:105-106","e",":int"],
+["3:105-106","x",":int"]
+],
+"known_differences":[
+["3:44-109","e",[":int"],[":void"],3797,"The Java switch expression value type differs from javac’s result attribution; distinguish statement and expression yields."],
+["3:44-109","x",[":int"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."],
+["3:75-78","x",[":boolean"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."]
+]
+}

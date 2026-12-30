@@ -1,0 +1,16 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"634f7ed1acc3c6e1",
+"files":["FeatureBelowMinVersion_repeated.java"],
+"records":[
+["5:34-35","e",":int"],
+["5:34-35","x",":int"],
+["7:35-36","e",":int"],
+["7:35-36","x",":int"],
+["11:14-20","e","java.io.StringReader"],
+["11:24-30","e","java.io.StringReader"],
+["11:24-37","e",":int"],
+["11:24-37","s","f(;;:int)"]
+]
+}

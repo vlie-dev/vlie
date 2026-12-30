@@ -1,0 +1,10 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"4e57457ce7622fc0",
+"files":["ReturnOutsideFunction_object_declaration.kt"],
+"records":[
+["3:10-20","e",":bottom"],
+["3:12-18","e",":bottom"]
+]
+}

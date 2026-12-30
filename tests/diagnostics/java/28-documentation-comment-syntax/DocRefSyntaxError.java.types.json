@@ -1,0 +1,10 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"c8996f5dd13c9dac",
+"files":["DocRefSyntaxError.java"],
+"records":[
+["9:13-14","e",":int"],
+["9:13-14","x",":int"]
+]
+}

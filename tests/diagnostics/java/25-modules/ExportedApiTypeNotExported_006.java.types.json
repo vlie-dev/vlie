@@ -1,0 +1,17 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"d2f31163651255a8",
+"files":["m/m/api/Members.java"],
+"records":[
+["11:22-26","e",":bottom?"],
+["11:22-26","x","m.internal.I"],
+["13:39-43","e",":bottom?"],
+["13:39-43","x","m.internal.I"],
+["18:35-39","e",":bottom?"],
+["18:35-39","x","m.internal.I"]
+],
+"known_differences":[
+["17:9-12","e",[],["m.api.Members.Kind"],3801,"Vlie’s enum initializer lowers an implicit synthetic creation at the constant name; javac has no written expression there or associates the actual creation elsewhere."]
+]
+}

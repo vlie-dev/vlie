@@ -1,0 +1,37 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"b65aeb77c8bc7c2a",
+"files":["p/Vals.java"],
+"records":[
+["8:13-14","d","java.lang.String"],
+["8:17-20","e","java.lang.String"],
+["9:13-14","d","java.util.ArrayList<java.lang.String>"],
+["9:17-40","e","java.util.ArrayList<java.lang.String>"],
+["9:17-40","t","t(java.lang.String)"],
+["9:17-40","s","f(;;:void)"],
+["10:9-10","e","java.util.ArrayList<java.lang.String>"],
+["10:9-24","e",":boolean"],
+["10:9-24","s","f(;java.lang.String;:boolean)"],
+["10:15-16","e","java.lang.String"],
+["10:15-23","e","java.lang.String"],
+["10:15-23","s","f(;;java.lang.String)"],
+["10:15-23","x","java.lang.String"],
+["11:21-22","e",":int"],
+["11:21-22","x",":int"],
+["12:18-19","d","java.lang.String"],
+["12:22-23","e","java.util.ArrayList<java.lang.String>"],
+["13:13-18","e",":int"],
+["13:13-32","e",":int"],
+["13:22-23","e","java.lang.String"],
+["13:22-32","e",":int"],
+["13:22-32","s","f(;;:int)"],
+["15:16-21","e",":int"],
+["15:16-21","x",":int"]
+],
+"known_differences":[
+["8:13-14","d",["java.lang.String"],[],3798,"The inferred declaration or lambda parameter type differs or is observed only on one side at its written name."],
+["9:13-14","d",["java.util.ArrayList<java.lang.String>"],[],3798,"The inferred declaration or lambda parameter type differs or is observed only on one side at its written name."],
+["12:18-19","d",["java.lang.String"],[],3798,"The inferred declaration or lambda parameter type differs or is observed only on one side at its written name."]
+]
+}

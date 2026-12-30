@@ -1,0 +1,19 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"6c8947b4fd73fdbb",
+"files":["MixedLambdaParameterTypes_var_with_explicit_var_first.java"],
+"records":[
+["3:82-105","e","java.util.function.BiFunction<java.lang.Integer,java.lang.Integer,java.lang.Integer>"],
+["3:82-105","s","f(;java.lang.Integer,java.lang.Integer;java.lang.Integer)"],
+["3:82-105","x","java.util.function.BiFunction<java.lang.Integer,java.lang.Integer,java.lang.Integer>"],
+["3:87-88","d","java.lang.Integer"],
+["3:100-101","e","java.lang.Integer"],
+["3:100-105","e",":int"],
+["3:100-105","x","java.lang.Integer"],
+["3:104-105","e",":int"]
+],
+"known_differences":[
+["3:82-105","s",["f(;java.lang.Integer,java.lang.Integer;java.lang.Integer)"],["f(;java.lang.Integer,:int;java.lang.Integer)"],3775,"The Java functional expression publishes a natural function type, an ungrounded wildcard target, or a differently adapted descriptor instead of javac’s ground target attribution."]
+]
+}

@@ -1,0 +1,21 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"de3b96a77c334242",
+"files":["tl_when_subject_var_keyword.kt"],
+"records":[
+["1:5-6","d","kotlin.Unit!"],
+["1:9-52","e","kotlin.Unit!"],
+["1:11-50","e","kotlin.Unit!"],
+["1:21-22","d",":error"],
+["1:25-30","e",":error"],
+["1:34-43","e","kotlin.Boolean!"],
+["1:34-43","e",":error"],
+["1:47-48","e","kotlin.String!"]
+],
+"known_differences":[
+["1:9-52","e",["kotlin.Unit!"],["kotlin.String!"],3784,"The attributed result or source role of a statement/lowered control-flow expression differs; retain the real Unit/bottom/value observation according to its source construct."],
+["1:11-50","e",["kotlin.Unit!"],["kotlin.String!"],3757,"The common or joined type differs after branch, ordinary nested call or contextual constraint completion; preserve the actual jointly inferred result."],
+["1:34-43","e",["kotlin.Boolean!",":error"],[],3790,"Resolution exposes a different attributed value or an extra erroneous qualifier observation; use resolved real value/qualifier classification and selected member types."]
+]
+}

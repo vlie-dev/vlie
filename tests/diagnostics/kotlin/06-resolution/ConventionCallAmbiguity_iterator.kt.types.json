@@ -1,0 +1,22 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"d3a4c2f681e06c96",
+"files":["ConventionCallAmbiguity_iterator.kt"],
+"records":[
+["7:47-53","e",":bottom"],
+["7:47-53","s","f(;;:bottom)"],
+["7:47-53","x","kotlin.collections.Iterator<kotlin.Int!>!"],
+["8:51-57","e",":bottom"],
+["8:51-57","s","f(;;:bottom)"],
+["8:51-57","x","kotlin.collections.Iterator<kotlin.String!>!"],
+["10:5-8","d","kotlin.Unit!"],
+["10:18-14:2","e","kotlin.Unit!"],
+["11:10-11","d",":error"],
+["11:15-16","e","Both!"],
+["11:18-13:6","e","kotlin.Unit!"]
+],
+"known_differences":[
+["11:10-11","d",[":error"],["kotlin.Int!"],3788,"An erroneous or recovered declaration retains a different attributed type or lacks a source observation; publish the recovered declaration type and preserve later valid attribution."]
+]
+}

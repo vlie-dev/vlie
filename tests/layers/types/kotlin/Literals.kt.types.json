@@ -1,85 +1,12 @@
 {
-  "schema": 1,
-  "compilers": {
-    "kotlinc": "2.5.0"
-  },
-  "source_hash": "b9731cce6eb7f9ca",
-  "records": [
-    {
-      "range": {
-        "file": "Literals.kt",
-        "start": {
-          "line": 2,
-          "column": 21
-        },
-        "end": {
-          "line": 2,
-          "column": 23
-        }
-      },
-      "role": "expression",
-      "type": {
-        "kind": "nominal",
-        "name": "kotlin.Int",
-        "nullability": "not_null"
-      }
-    },
-    {
-      "range": {
-        "file": "Literals.kt",
-        "start": {
-          "line": 2,
-          "column": 21
-        },
-        "end": {
-          "line": 2,
-          "column": 23
-        }
-      },
-      "role": "expected",
-      "type": {
-        "kind": "nominal",
-        "name": "kotlin.Int",
-        "nullability": "not_null"
-      }
-    },
-    {
-      "range": {
-        "file": "Literals.kt",
-        "start": {
-          "line": 3,
-          "column": 26
-        },
-        "end": {
-          "line": 3,
-          "column": 30
-        }
-      },
-      "role": "expression",
-      "type": {
-        "kind": "bottom",
-        "nullability": "nullable"
-      }
-    },
-    {
-      "range": {
-        "file": "Literals.kt",
-        "start": {
-          "line": 3,
-          "column": 26
-        },
-        "end": {
-          "line": 3,
-          "column": 30
-        }
-      },
-      "role": "expected",
-      "type": {
-        "kind": "nominal",
-        "name": "kotlin.String",
-        "nullability": "nullable"
-      }
-    }
-  ],
-  "known_differences": []
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"b9731cce6eb7f9ca",
+"files":["Literals.kt"],
+"records":[
+["2:21-23","e","kotlin.Int!"],
+["2:21-23","x","kotlin.Int!"],
+["3:26-30","e",":bottom?"],
+["3:26-30","x","kotlin.String?"]
+]
 }

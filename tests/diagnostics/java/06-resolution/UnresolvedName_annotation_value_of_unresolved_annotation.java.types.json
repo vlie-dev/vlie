@@ -1,0 +1,37 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"405110840789b681",
+"files":["UnresolvedName_annotation_value_of_unresolved_annotation.java"],
+"records":[
+["4:30-31","e",":int"],
+["4:30-31","x",":int"],
+["6:6-12","e",":error"],
+["6:13-24","e",":error"],
+["6:13-33","e",":error"],
+["6:13-33","x",":error"],
+["11:6-13","e",":error"],
+["11:14-19","e",":error"],
+["11:22-29","e",":error"],
+["11:22-29","x",":error"],
+["11:31-36","e",":error"],
+["11:39-44","e",":int"],
+["11:39-44","x",":error"],
+["16:6-13","e",":error"],
+["16:14-26","e",":int"],
+["16:14-34","e",":int"],
+["16:14-34","x",":error"],
+["16:29-34","e",":int"]
+],
+"known_differences":[
+["6:6-12","e",[":error"],[],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["6:13-33","x",[":error"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
+["11:6-13","e",[":error"],[],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["11:14-19","e",[":error"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
+["11:22-29","x",[":error"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
+["11:31-36","e",[":error"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
+["11:39-44","x",[":error"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
+["16:6-13","e",[":error"],[],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["16:14-34","x",[":error"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."]
+]
+}

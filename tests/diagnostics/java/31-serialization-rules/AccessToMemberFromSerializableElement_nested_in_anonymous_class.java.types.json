@@ -1,0 +1,30 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"f1dae1baa4d564af",
+"files":["AccessToMemberFromSerializableElement_nested_in_anonymous_class.java"],
+"records":[
+["7:15-26","e","Owner"],
+["7:15-26","s","f(;;:void)"],
+["7:15-26","x","Owner"],
+["9:9-18:10","e","a(java.io.Serializable,java.lang.Object)"],
+["9:9-18:10","s","f(;;:void)"],
+["11:17-53","e","a(java.lang.Object)"],
+["11:17-53","s","f(;;:void)"],
+["11:43-44","e","Owner"],
+["11:43-48","e",":void"],
+["11:43-48","s","f(;;:void)"],
+["14:38-39","e","Owner"],
+["14:38-43","e",":void"],
+["14:38-43","s","f(;;:void)"],
+["21:9-45","e","a(java.lang.Object)"],
+["21:9-45","s","f(;;:void)"],
+["21:35-36","e","Owner"],
+["21:35-40","e",":void"],
+["21:35-40","s","f(;;:void)"]
+],
+"known_differences":[
+["7:15-26","s",["f(;;:void)"],[],3773,"The selected constructor signature is not published at the same written invocation site; default, delegated, qualified and anonymous constructors use special selection paths."],
+["9:9-18:10","s",["f(;;:void)"],[],3773,"The selected constructor signature is not published at the same written invocation site; default, delegated, qualified and anonymous constructors use special selection paths."]
+]
+}

@@ -1,0 +1,30 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"d72850867d9460e5",
+"files":["TypeMismatch_capture_of_raw_declared_bound_negative.java"],
+"records":[
+["10:19-29","e","java.lang.String"],
+["10:19-29","x","java.lang.String"],
+["13:16-20","e",":bottom?"],
+["13:16-20","x","'T"],
+["18:23-34","e","java.lang.String"],
+["18:23-34","x","java.lang.String"],
+["20:37-46","e","Converter<*>"],
+["20:37-53","e","c(,java.util.Collection)"],
+["20:37-53","s","f(;;c(,java.util.Collection))"],
+["20:37-53","x","java.util.Collection<java.lang.String>"],
+["21:37-38","e","'T"],
+["21:37-38","x","java.util.Collection<java.lang.String>"],
+["22:24-33","e","Converter<*>"],
+["22:24-40","e","c(,java.util.Collection)"],
+["22:24-40","s","f(;;c(,java.util.Collection))"],
+["22:24-40","x","java.lang.Object"]
+],
+"known_differences":[
+["10:19-29","x",["java.lang.String"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
+["18:23-34","x",["java.lang.String"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
+["20:37-46","e",["Converter<*>"],["Converter<c(,java.util.Collection)>"],3777,"Capture conversion, wildcard projection or generic substitution leaves a different attributed structural type or retained solved type-argument vector."],
+["22:24-33","e",["Converter<*>"],["Converter<c(,java.util.Collection)>"],3777,"Capture conversion, wildcard projection or generic substitution leaves a different attributed structural type or retained solved type-argument vector."]
+]
+}

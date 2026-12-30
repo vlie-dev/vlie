@@ -1,0 +1,18 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"5a951726af0847bc",
+"files":["FunctionalInterfaceWithSeveralAbstractMethods_two_signatures.java"],
+"records":[
+["17:29-30","d",":error"],
+["23:19-58","e","i(java.lang.Runnable,java.util.function.Consumer<java.lang.String>)"],
+["23:19-58","x","java.lang.Object"]
+],
+"known_differences":[
+["17:29-37","e",[],[":error"],3779,"Vlie retains an error-bearing recovery type or observation while javac’s attributed value or absence differs."],
+["17:29-37","x",[],["Targets.Overloaded"],3775,"The Java functional expression publishes a natural function type, an ungrounded wildcard target, or a differently adapted descriptor instead of javac’s ground target attribution."],
+["20:25-34","e",[],["f(;;:void)"],3775,"The Java functional expression publishes a natural function type, an ungrounded wildcard target, or a differently adapted descriptor instead of javac’s ground target attribution."],
+["20:25-34","x",[],["Targets.Extended"],3775,"The Java functional expression publishes a natural function type, an ungrounded wildcard target, or a differently adapted descriptor instead of javac’s ground target attribution."],
+["23:49-58","e",[],["f(;;:void)"],3775,"The Java functional expression publishes a natural function type, an ungrounded wildcard target, or a differently adapted descriptor instead of javac’s ground target attribution."]
+]
+}

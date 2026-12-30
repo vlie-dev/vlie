@@ -1,0 +1,18 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"f93e9ccf2f587ad1",
+"files":["InvalidFunctionalInterfaceAnnotation_single_abstract_method_negative.java"],
+"records":[
+["11:9-14","e",":void"],
+["11:9-14","s","f(;;:void)"],
+["12:9-14","e",":void"],
+["12:9-14","s","f(;;:void)"],
+["15:35-43","e","Single"],
+["15:35-43","s","f(;;:void)"],
+["15:35-43","x","Single"]
+],
+"known_differences":[
+["15:35-43","e",["Single"],["f(;;:void)"],3775,"The Java functional expression publishes a natural function type, an ungrounded wildcard target, or a differently adapted descriptor instead of javac’s ground target attribution."]
+]
+}

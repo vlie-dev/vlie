@@ -1,0 +1,11 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"558692b86bcc0acf",
+"files":["TryResourceNotEffectivelyFinal_unresolved.java"],
+"records":[
+["7:14-21","e",":error"],
+["8:14-19","e","Unknown"],
+["8:14-27","e",":error"]
+]
+}

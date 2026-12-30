@@ -1,0 +1,10 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"581f1fbe632a597c",
+"files":["ProjectionConflict_projection-on-invariant-param.kt"],
+"records":[
+["7:29-33","e",":bottom?"],
+["7:29-33","x","Box<+kotlin.String!>?"]
+]
+}

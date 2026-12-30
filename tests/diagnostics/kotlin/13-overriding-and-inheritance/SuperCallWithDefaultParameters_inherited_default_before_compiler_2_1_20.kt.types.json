@@ -1,0 +1,34 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.1.10"},
+"source_hash":"b183739a6c46e7a7",
+"files":["SuperCallWithDefaultParameters_inherited_default_before_compiler_2_1_20.kt"],
+"records":[
+["8:24-25","e","kotlin.Int!"],
+["12:42-51","e","kotlin.String!"],
+["12:42-51","x","kotlin.String!"],
+["17:19-25","e","kotlin.Unit!"],
+["18:42-47","e","Default!"],
+["18:42-55","e","kotlin.String!"],
+["18:42-55","s","f(;kotlin.Int!;kotlin.String!)"],
+["18:42-55","x","kotlin.String!"],
+["21:19-25","e","kotlin.Unit!"],
+["22:42-56","e","Default!"],
+["22:42-64","e","kotlin.String!"],
+["22:42-64","s","f(;kotlin.Int!;kotlin.String!)"],
+["22:42-64","x","kotlin.String!"],
+["26:29-30","e","kotlin.Int!"],
+["26:42-44","e","kotlin.String!"],
+["26:42-44","x","kotlin.String!"],
+["29:26-31","e","kotlin.Unit!"],
+["31:18-27","e","kotlin.Unit!"],
+["32:42-47","e","Between!"],
+["32:42-55","e","kotlin.String!"],
+["32:42-55","s","f(;kotlin.Int!;kotlin.String!)"],
+["32:42-55","x","kotlin.String!"]
+],
+"known_differences":[
+["8:24-25","x",[],["kotlin.Int!"],662,"Kotlin contextual target publication differs from FIR at this expression; the owning expected-type framing of assignments, operands, returns and blocks needs to supply the attributed target."],
+["26:29-30","x",[],["kotlin.Int!"],662,"Kotlin contextual target publication differs from FIR at this expression; the owning expected-type framing of assignments, operands, returns and blocks needs to supply the attributed target."]
+]
+}

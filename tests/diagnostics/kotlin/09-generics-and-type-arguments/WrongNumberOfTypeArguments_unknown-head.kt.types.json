@@ -1,0 +1,10 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"c661e2f75347fe7e",
+"files":["WrongNumberOfTypeArguments_unknown-head.kt"],
+"records":[
+["7:5-6","d","kotlin.Unit!"],
+["7:28-30","e","kotlin.Unit!"]
+]
+}

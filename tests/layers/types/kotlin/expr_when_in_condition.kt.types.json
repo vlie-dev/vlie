@@ -1,0 +1,28 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"f9b8b383058f83a0",
+"files":["expr_when_in_condition.kt"],
+"records":[
+["1:5-6","d","kotlin.Unit!"],
+["1:9-3:2","e","kotlin.Unit!"],
+["2:9-10","d",":error"],
+["2:13-38","e",":error"],
+["2:19-20","e",":error"],
+["2:24-31","e","kotlin.Boolean!"],
+["2:24-31","e",":error"],
+["2:24-31","s","f(;kotlin.Int!;kotlin.Boolean!)"],
+["2:24-31","x","kotlin.Int!"],
+["2:27-28","e","kotlin.Int!"],
+["2:27-31","e","kotlin.ranges.IntRange!"],
+["2:27-31","s","f(;kotlin.Int!;kotlin.ranges.IntRange!)"],
+["2:30-31","e","kotlin.Int!"],
+["2:30-31","x","kotlin.Int!"],
+["2:35-36","e",":error"]
+],
+"known_differences":[
+["2:24-31","e",["kotlin.Boolean!",":error"],["kotlin.Boolean!"],3796,"The tools retain distinct sets of contextual/when-source observations at this range; preserve each genuine attributed value and its role."],
+["2:24-31","s",["f(;kotlin.Int!;kotlin.Boolean!)"],[],3785,"The selected invocation signature is present on only one side at the written call; preserve the selected member and its complete substituted signature in lowering facts."],
+["2:24-31","x",["kotlin.Int!"],[],662,"Kotlin contextual target publication differs from FIR at this expression; the owning expected-type framing of assignments, operands, returns and blocks needs to supply the attributed target."]
+]
+}

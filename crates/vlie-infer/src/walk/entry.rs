@@ -553,8 +553,9 @@ pub(super) fn in_scope_type_param_names<'db>(
 }
 
 /// The type the Kotlin function or getter under inference declares for its
-/// result, which its expression body and each `return` meet: `None` when it
-/// declares none, or `Unit`, which asks nothing of a body.
+/// result, which its expression body and each `return` meet. A Unit-valued
+/// expression body gives nested calls a real contextual target; a block
+/// body has statements whose values are discarded.
 fn kotlin_result_target<'db>(
     ctx: &InferenceContext<'db>,
     property: Option<&vlie_def::PropertyItem>,
@@ -572,8 +573,16 @@ fn kotlin_result_target<'db>(
             super::resolve::resolve_type_ref_in_body_scope(ctx, &written, None)
         }
     };
-    (!crate::kotlin_view::is_unit(ctx.db, ctx.view, declared) && !declared.has_error(ctx.db))
-        .then_some(declared)
+    let block = ctx.bwsm.body.body_expr.is_some_and(|body| {
+        ctx.bwsm
+            .source_map
+            .expr_source(body)
+            .and_then(|ptr| ptr.as_ref())
+            .is_some_and(|ptr| ptr.kind() == vlie_common::SyntaxKind::KT_BLOCK)
+    });
+    (!declared.has_error(ctx.db)
+        && (!block || !crate::kotlin_view::is_unit(ctx.db, ctx.view, declared)))
+    .then_some(declared)
 }
 
 /// The result type the Kotlin function under inference writes.

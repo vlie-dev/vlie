@@ -1,0 +1,35 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"25b59d0baf0516a5",
+"files":["InstanceAccessBeforeSuperCall_destructuring_shadow.kt"],
+"records":[
+["7:38-39","e","kotlin.Int!"],
+["7:38-39","x","kotlin.Int!"],
+["8:38-39","e","kotlin.Int!"],
+["8:38-39","x","kotlin.Int!"],
+["11:26-14:3","e","kotlin.Unit!"],
+["11:31-14:2","e","kotlin.Int!"],
+["11:31-14:2","t","t(kotlin.Int!)"],
+["11:31-14:2","s","f(;f(;;kotlin.Int!)!;kotlin.Int!)"],
+["11:35-14:2","e","f(;;kotlin.Int!)!"],
+["11:35-14:2","x","f(;;kotlin.Int!)!"],
+["12:5-13:17","e","kotlin.Int!"],
+["12:10-14","d","kotlin.Int!"],
+["12:16-21","d","kotlin.Int!"],
+["12:25-26","e","Pair2!"],
+["13:5-9","e","kotlin.Int!"],
+["13:5-17","e","kotlin.Int!"],
+["13:5-17","s","f(;kotlin.Int!;kotlin.Int!)"],
+["13:12-17","e","kotlin.Int!"],
+["13:12-17","x","kotlin.Int!"],
+["15:21-22","e","kotlin.Int!"],
+["15:21-22","x","kotlin.Int!"]
+],
+"known_differences":[
+["11:31-14:2","t",["t(kotlin.Int!)"],["t(Holder!,kotlin.Int!)"],3786,"The actual inferred type-argument tuple differs or is absent; publish the final solved arguments in declaration order at the selected invocation."],
+["11:31-14:2","s",["f(;f(;;kotlin.Int!)!;kotlin.Int!)"],["f(Holder!;f(Holder!;;kotlin.Int!)!;kotlin.Int!)"],3785,"The selected callable signature differs in its declaration formals/result; retain the complete declaration-order parameter and receiver mapping after selection."],
+["11:35-14:2","e",["f(;;kotlin.Int!)!"],["f(Holder!;;kotlin.Int!)!"],3763,"The attributed function/SAM callback descriptor differs from the selected target/body type publication; publish the selected descriptor with its actual parameters, receiver, nullability and result."],
+["11:35-14:2","x",["f(;;kotlin.Int!)!"],["f(Holder!;;kotlin.Int!)!"],3763,"The attributed function/SAM callback descriptor differs from the selected target/body type publication; publish the selected descriptor with its actual parameters, receiver, nullability and result."]
+]
+}

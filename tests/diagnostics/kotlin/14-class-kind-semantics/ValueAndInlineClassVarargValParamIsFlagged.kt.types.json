@@ -1,0 +1,12 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"8fd764a0731165aa",
+"files":["ValueAndInlineClassVarargValParamIsFlagged.kt"],
+"records":[
+["5:1-11","e","kotlin.jvm.JvmInline!"]
+],
+"known_differences":[
+["5:1-11","e",["kotlin.jvm.JvmInline!"],[],3787,"FIR annotation constructor/value attribution differs from the HIR annotation observations; retain the resolved annotation owner, element mapping and contextual target type."]
+]
+}

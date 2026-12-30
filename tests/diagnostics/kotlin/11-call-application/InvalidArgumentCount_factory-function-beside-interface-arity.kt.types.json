@@ -1,0 +1,19 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"65b1b89a9ea8ba8b",
+"files":["InvalidArgumentCount_factory-function-beside-interface-arity.kt"],
+"records":[
+["7:31-48","e","a(p.Shape!)!"],
+["7:31-48","x","p.Shape!"],
+["9:22-33","e","p.Shape!"],
+["9:22-33","s","f(;kotlin.Int!;p.Shape!)"],
+["9:22-33","x","p.Shape!"],
+["9:28-29","e","kotlin.Int!"],
+["9:28-29","x","kotlin.Int!"],
+["9:31-32","e","kotlin.Int!"]
+],
+"known_differences":[
+["7:31-48","e",["a(p.Shape!)!"],["a(kotlin.Any!,p.Shape!)!"],3792,"Anonymous/local classifier attribution differs in identity, supertypes, approximation or corresponding source value; retain the actual classifier/value type."]
+]
+}

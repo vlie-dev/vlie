@@ -1,0 +1,20 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"cebcf2059e3655ea",
+"files":["TypeMismatch_unconstrained_variable_result.java"],
+"records":[
+["4:34-38","e",":bottom?"],
+["4:34-38","x","'X"],
+["7:13-14","d","java.lang.Object"],
+["7:17-23","e","java.lang.Object"],
+["7:17-23","t","t(java.lang.Object)"],
+["7:17-23","s","f(;;java.lang.Object)"],
+["8:20-21","e",":error"],
+["8:20-21","x","java.lang.String"]
+],
+"known_differences":[
+["7:17-23","s",["f(;;java.lang.Object)"],["f(;;'X)"],3777,"Capture conversion, wildcard projection or generic substitution leaves a different attributed structural type or retained solved type-argument vector."],
+["8:20-21","e",[":error"],["java.lang.Object"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."]
+]
+}

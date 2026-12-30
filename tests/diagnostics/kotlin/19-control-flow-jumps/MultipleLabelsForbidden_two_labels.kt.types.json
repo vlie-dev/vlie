@@ -1,0 +1,18 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"3d8ca9add2212b63",
+"files":["MultipleLabelsForbidden_two_labels.kt"],
+"records":[
+["2:5-6","d","kotlin.Unit!"],
+["2:9-4:2","e",":error"],
+["3:11-33","e",":error"],
+["3:18-22","e","kotlin.Boolean!"],
+["3:24-33","e",":bottom"],
+["3:26-31","e",":bottom"]
+],
+"known_differences":[
+["2:9-4:2","e",[":error"],["kotlin.Unit!"],3789,"The rejected invocation has a different recovery candidate/result or attributable signature; preserve K2-compatible rejected-call attribution independently of its diagnostic."],
+["3:11-33","e",[":error"],[],3789,"The rejected invocation has a different recovery candidate/result or attributable signature; preserve K2-compatible rejected-call attribution independently of its diagnostic."]
+]
+}

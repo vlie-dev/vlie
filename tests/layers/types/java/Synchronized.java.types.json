@@ -1,0 +1,12 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"04014bd761a86c56",
+"files":["Synchronized.java"],
+"records":[
+["2:44-50","e","java.lang.Object"],
+["2:45-49","e","java.lang.Object"],
+["2:60-61","e",":int"],
+["2:60-61","x",":int"]
+]
+}

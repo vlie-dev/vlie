@@ -1,0 +1,21 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"2479be87091d2fad",
+"files":["FinalFieldNotInitializedInDefaultConstructor_initializerBlock.java"],
+"records":[
+["5:10-31","e",":boolean"],
+["5:10-31","x",":boolean"],
+["5:11-24","e",":double"],
+["5:11-24","s","f(;;:double)"],
+["5:11-30","e",":boolean"],
+["5:27-30","e",":double"],
+["5:32-33","e",":int"],
+["5:32-37","e",":int"],
+["5:36-37","e",":int"],
+["5:36-37","x",":int"]
+],
+"known_differences":[
+["5:10-31","x",[":boolean"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."]
+]
+}

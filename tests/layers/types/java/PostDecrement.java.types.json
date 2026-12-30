@@ -1,0 +1,11 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"dec3f611f3b9b5da",
+"files":["PostDecrement.java"],
+"records":[
+["3:16-17","e",":int"],
+["3:16-19","e",":int"],
+["3:16-19","x",":int"]
+]
+}

@@ -1,0 +1,20 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"16fb878ebe115847",
+"files":["WrongNumberOfMethodTypeArguments.java"],
+"records":[
+["3:40-45","e","'T"],
+["3:40-45","x","'T"],
+["6:20-48","e",":error"],
+["6:20-53","e",":error"],
+["6:20-53","x","java.lang.String"],
+["6:49-52","e","java.lang.String"]
+],
+"known_differences":[
+["6:20-48","e",[":error"],[],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["6:20-53","e",[":error"],["java.lang.String"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["6:20-53","t",[],["t(java.lang.String)"],3777,"The attributed call’s class/method type-argument vector is retained on only one side at the written invocation site."],
+["6:49-52","x",[],["java.lang.String"],3776,"Vlie retains a contextual or compatibility target at this written expression that has no corresponding javac target observation; the extraction of actual parent attribution and conversion checks differs."]
+]
+}

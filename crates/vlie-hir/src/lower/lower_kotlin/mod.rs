@@ -464,8 +464,10 @@ pub(super) fn lower_kt_destructuring_component<'db>(
         return;
     };
 
-    // `_` suppresses both the binding and the corresponding component access.
-    if binding_name == "_" {
+    // A typed wildcard still constrains the component's type. Only an
+    // untyped wildcard suppresses the synthetic access completely.
+    let type_ref = kind::kt_type_after_colon(component);
+    if binding_name == "_" && type_ref.is_none() {
         return;
     }
 
@@ -474,22 +476,24 @@ pub(super) fn lower_kt_destructuring_component<'db>(
         || component.descendants_with_tokens().any(|child| {
             matches!(child, rowan::NodeOrToken::Token(token) if token.kind() == SyntaxKind::KT_VAR_KW)
         });
-    let binding = ctx.alloc_binding(
-        Binding {
-            name: binding_name,
-            is_mutable,
-            annotations: Box::new([]),
-        },
-        Some(ptr_of(component)),
-        node_ident_range(component),
-    );
-    let pat = ctx.alloc_pat_with_ptr(
+    let pattern = if binding_name == "_" {
+        Pat::Wild
+    } else {
+        let binding = ctx.alloc_binding(
+            Binding {
+                name: binding_name,
+                is_mutable,
+                annotations: Box::new([]),
+            },
+            Some(ptr_of(component)),
+            node_ident_range(component),
+        );
         Pat::Bind {
             binding,
             subpat: None,
-        },
-        component,
-    );
+        }
+    };
+    let pat = ctx.alloc_pat_with_ptr(pattern, component);
     // `destructured` is `None` for a destructuring declaration with no `= expr` at all
     // (e.g. `val (a, b)`, missing INITIALIZER_REQUIRED_FOR_DESTRUCTURING_DECLARATION).
     // The CST is structurally complete — a syntax-analysis diagnostic owns that error, not
@@ -504,7 +508,7 @@ pub(super) fn lower_kt_destructuring_component<'db>(
     stmts.push(ctx.alloc_stmt_with_ptr(
         Stmt::Let {
             pat,
-            type_ref: kind::kt_type_after_colon(component),
+            type_ref,
             initializer: value,
             delegate: None,
             is_mutable,

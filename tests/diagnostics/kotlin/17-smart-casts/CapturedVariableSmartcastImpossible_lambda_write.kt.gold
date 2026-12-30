@@ -1,10 +1,11 @@
 ## Source
+//! verdict: kotlinc 2.5.0 reject h=e99272c146b9cb8d SMARTCAST_IMPOSSIBLE@10:16
 class Box {
     val size: Int = 0
 }
 
 fun f(p: Box?): Int {
-    var x = p
+    var x: Box? = p
     val reset = { x = null }
     if (x != null) {
         return x.size
@@ -16,4 +17,4 @@ fun f(p: Box?): Int {
 
 ## Diagnostics
   (count: 1)
-K17005    KCapturedVariableSmartcastImpossible  Smart cast to 'Box' is impossible because 'x' is a local 'var' captured and reassigned by a closure. Copy it to a local 'val' before the closure, then use that.  9:16..9:17    "x"
+K17005    KCapturedVariableSmartcastImpossible  Smart cast to 'Box' is impossible because 'x' is a local 'var' captured and reassigned by a closure. Copy it to a local 'val' before the closure, then use that.  10:16..10:17  "x"

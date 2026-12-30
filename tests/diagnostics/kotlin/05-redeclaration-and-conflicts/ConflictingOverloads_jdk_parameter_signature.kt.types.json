@@ -1,0 +1,16 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"82368b78226e22dd",
+"files":["ConflictingOverloads_jdk_parameter_signature.kt"],
+"records":[
+["4:35-36","e","kotlin.Int!"],
+["4:35-36","x","kotlin.Int!"],
+["5:35-36","e","kotlin.Int!"],
+["5:35-36","x","kotlin.Int!"],
+["7:5-9","d","kotlin.Unit!"],
+["7:36-38","e","kotlin.Unit!"],
+["8:5-9","d","kotlin.Unit!"],
+["8:36-38","e","kotlin.Unit!"]
+]
+}

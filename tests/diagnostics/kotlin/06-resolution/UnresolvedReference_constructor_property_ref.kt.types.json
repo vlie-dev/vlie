@@ -1,0 +1,14 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"026981d9e68c6512",
+"files":["UnresolvedReference_constructor_property_ref.kt"],
+"records":[
+["5:22-23","e","kotlin.Int!"],
+["5:22-27","e","kotlin.Int!"],
+["5:22-27","s","f(;kotlin.Int!;kotlin.Int!)"],
+["5:22-27","x","kotlin.Int!"],
+["5:26-27","e","kotlin.Int!"],
+["5:26-27","x","kotlin.Int!"]
+]
+}

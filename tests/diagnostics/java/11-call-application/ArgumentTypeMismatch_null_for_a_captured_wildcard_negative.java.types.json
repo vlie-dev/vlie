@@ -1,0 +1,31 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"ff6a92c30564795d",
+"files":["ArgumentTypeMismatch_null_for_a_captured_wildcard_negative.java"],
+"records":[
+["7:61-65","e","Sink<'T>"],
+["7:61-65","x","Sink<'T>"],
+["10:9-13","e","Sink<*>"],
+["10:9-36","e","Sink<c(,java.lang.Object)>"],
+["10:9-36","s","f(;Sink<-c(,java.lang.Object)>;Sink<c(,java.lang.Object)>)"],
+["10:9-49","e",":void"],
+["10:9-49","s","f(;c(,java.lang.Object);:void)"],
+["10:22-29","d","c(,java.lang.Object)"],
+["10:22-35","e","Sink<c(,java.lang.Object)>"],
+["10:22-35","s","f(;c(,java.lang.Object);:void)"],
+["10:22-35","x","Sink<-c(,java.lang.Object)>"],
+["10:44-48","e",":bottom?"],
+["10:44-48","x","c(,java.lang.Object)"],
+["11:9-16","e","Sink<+java.lang.Number>"],
+["11:9-29","e",":void"],
+["11:9-29","s","f(;c(,java.lang.Number);:void)"],
+["11:24-28","e",":bottom?"],
+["11:24-28","x","c(,java.lang.Number)"]
+],
+"known_differences":[
+["10:9-13","e",["Sink<*>"],["Sink<c(,java.lang.Object)>"],3777,"Capture conversion, wildcard projection or generic substitution leaves a different attributed structural type or retained solved type-argument vector."],
+["10:22-35","e",["Sink<c(,java.lang.Object)>"],["Sink<-c(,java.lang.Object)>"],3775,"The Java functional expression publishes a natural function type, an ungrounded wildcard target, or a differently adapted descriptor instead of javac’s ground target attribution."],
+["11:9-16","e",["Sink<+java.lang.Number>"],["Sink<c(,java.lang.Number)>"],3777,"Capture conversion, wildcard projection or generic substitution leaves a different attributed structural type or retained solved type-argument vector."]
+]
+}

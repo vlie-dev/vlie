@@ -1,0 +1,13 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"333744862be5607d",
+"files":["UnreachableStatement_catch_block_negative.java"],
+"records":[
+["6:45-55","e","java.io.PrintStream"],
+["6:45-66","e",":void"],
+["6:45-66","s","f(;java.lang.Object;:void)"],
+["6:64-65","e","java.lang.RuntimeException"],
+["6:64-65","x","java.lang.Object"]
+]
+}

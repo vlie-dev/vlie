@@ -1,0 +1,14 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"337f060178341e94",
+"files":["LocalClassExtendsSealed.java"],
+"records":[
+["10:19-33","e","a(Shape,java.lang.Object)"],
+["10:19-33","s","f(;;:void)"],
+["10:19-33","x","Shape"]
+],
+"known_differences":[
+["10:19-33","s",["f(;;:void)"],[],3773,"The selected constructor signature is not published at the same written invocation site; default, delegated, qualified and anonymous constructors use special selection paths."]
+]
+}

@@ -1,0 +1,10 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"b4b7b59359afb256",
+"files":["ConcreteFunctionWithoutBody_continues_after_missing_body.kt"],
+"records":[
+["3:17-18","e","kotlin.Int!"],
+["3:17-18","x","kotlin.Int!"]
+]
+}

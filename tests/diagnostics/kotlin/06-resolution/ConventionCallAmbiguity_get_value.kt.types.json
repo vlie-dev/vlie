@@ -1,0 +1,10 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"83cb0c7e0b7865fc",
+"files":["ConventionCallAmbiguity_get_value.kt"],
+"records":[
+["15:9-10","d",":error"],
+["15:14-15","e","BothGetters!"]
+]
+}

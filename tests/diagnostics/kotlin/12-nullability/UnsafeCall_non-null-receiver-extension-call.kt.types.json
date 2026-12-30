@@ -1,0 +1,16 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"ac7919e81cea6ebf",
+"files":["UnsafeCall_non-null-receiver-extension-call.kt"],
+"records":[
+["3:29-35","e","kotlin.Int!"],
+["3:29-35","x","kotlin.Int!"],
+["5:27-28","e","kotlin.Int!"],
+["5:27-28","x","kotlin.Int!"],
+["7:5-21","d","kotlin.Int!"],
+["7:39-43","e","kotlin.String?"],
+["7:39-53","e","kotlin.Int!"],
+["7:39-53","s","f(kotlin.String!;;kotlin.Int!)"]
+]
+}

@@ -1,0 +1,10 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"48aa1256d265f7e2",
+"files":["ExposedVisibility_property_and_parameter.kt"],
+"records":[
+["7:27-32","e","Secret!"],
+["7:27-32","x","Secret!"]
+]
+}

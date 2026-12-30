@@ -1,0 +1,15 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"e80428b4b3530e69",
+"files":["ExposedVisibility_class_in_a_private_class.kt"],
+"records":[
+["9:17-30","e","kotlin.Unit!"],
+["11:5-11","d","kotlin.Unit!"],
+["11:37-39","e","kotlin.Unit!"],
+["13:22-15:2","e","a(kotlin.Any!)!"],
+["13:22-15:2","x","kotlin.Any!"],
+["14:9-13","d","kotlin.Unit!"],
+["14:34-36","e","kotlin.Unit!"]
+]
+}

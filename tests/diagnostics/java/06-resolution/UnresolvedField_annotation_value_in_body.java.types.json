@@ -1,0 +1,15 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"cf6e10edd058376a",
+"files":["UnresolvedField_annotation_value_in_body.java"],
+"records":[
+["6:15-24","e",":error"],
+["6:15-24","x",":int"],
+["6:34-35","e",":int"],
+["6:34-35","x",":int"]
+],
+"known_differences":[
+["6:15-24","x",[":int"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."]
+]
+}

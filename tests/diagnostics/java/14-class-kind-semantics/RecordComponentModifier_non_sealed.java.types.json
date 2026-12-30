@@ -1,0 +1,12 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"1d60b0d9132d8fe1",
+"files":["RecordComponentModifier_non_sealed.java"],
+"records":[
+["5:16-17","e",":int"],
+["5:16-21","e",":int"],
+["5:16-21","x",":int"],
+["5:20-21","e",":int"]
+]
+}

@@ -1,0 +1,31 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"374ee02a20ae88ca",
+"files":["UnresolvedField_class_file_fields_negative.java"],
+"records":[
+["9:17-22","e","java.awt.Point"],
+["9:17-24","e",":int"],
+["9:17-34","e",":int"],
+["9:17-50","e",":int"],
+["9:17-70","e",":int"],
+["9:17-70","x",":int"],
+["9:27-32","e","java.awt.Point"],
+["9:27-34","e",":int"],
+["9:37-43","e",":int[]"],
+["9:37-50","e",":int"],
+["9:53-70","e",":int"],
+["10:36-65","e","java.util.Comparator<java.lang.String>"],
+["10:36-65","x","java.util.Comparator<java.lang.String>"],
+["11:22-32","e","java.io.PrintStream"],
+["11:22-32","x","java.lang.Object"],
+["12:30-46","e","java.lang.Thread.State"],
+["12:30-46","x","java.lang.Thread.State"],
+["13:28-50","e","java.lang.String"],
+["13:28-50","x","java.lang.String"]
+],
+"known_differences":[
+["13:28-32","e",[],[":error"],3779,"Vlie retains an error-bearing recovery type or observation while javac’s attributed value or absence differs."],
+["13:28-35","e",[],[":error"],3779,"Vlie retains an error-bearing recovery type or observation while javac’s attributed value or absence differs."]
+]
+}

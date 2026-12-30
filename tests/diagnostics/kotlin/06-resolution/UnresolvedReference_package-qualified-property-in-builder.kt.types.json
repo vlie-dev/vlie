@@ -1,0 +1,34 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"081210aaa627d885",
+"files":["UnresolvedReference_package-qualified-property-in-builder.kt"],
+"records":[
+["3:17-21","d","kotlin.Unit!"],
+["6:69-75","e",":bottom"],
+["6:69-75","s","f(;;:bottom)"],
+["6:69-75","x","kotlin.collections.List<'T>!"],
+["8:13-20","d","kotlin.Unit!"],
+["8:23-11:2","e",":error"],
+["9:5-37","e",":error"],
+["13:5-11","d","kotlin.Unit!"],
+["13:14-19:2","e","kotlin.collections.List<kotlin.Int!>!"],
+["14:5-18:6","e","kotlin.collections.List<kotlin.Int!>!"],
+["14:5-18:6","t","t(kotlin.Int!)"],
+["14:5-18:6","s","f(;s(FlowCollector<kotlin.Int!>!;;kotlin.Unit!)!;kotlin.collections.List<kotlin.Int!>!)"],
+["14:10-18:6","e","s(FlowCollector<kotlin.Int!>!;;kotlin.Unit!)!"],
+["14:10-18:6","x","s(FlowCollector<kotlin.Int!>!;;kotlin.Unit!)!"],
+["15:9-17","e","kotlin.Unit!"],
+["15:9-17","s","s(;kotlin.Int!;kotlin.Unit!)"],
+["15:9-16:41","e","kotlin.Unit!"],
+["15:14-16","e","kotlin.Int!"],
+["15:14-16","x","kotlin.Int!"],
+["16:9-41","e",":error"]
+],
+"known_differences":[
+["9:5-11","e",[],[":error"],3790,"The erroneous or partially resolved value has a different recovery observation; preserve real value attribution and distinguish it from non-value qualifiers."],
+["9:5-22","e",[],[":error"],3790,"The erroneous or partially resolved value has a different recovery observation; preserve real value attribution and distinguish it from non-value qualifiers."],
+["16:9-15","e",[],[":error"],3790,"The erroneous or partially resolved value has a different recovery observation; preserve real value attribution and distinguish it from non-value qualifiers."],
+["16:9-26","e",[],[":error"],3790,"The erroneous or partially resolved value has a different recovery observation; preserve real value attribution and distinguish it from non-value qualifiers."]
+]
+}

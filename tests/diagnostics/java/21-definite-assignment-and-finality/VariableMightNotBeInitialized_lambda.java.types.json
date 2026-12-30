@@ -1,0 +1,40 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"bf411be537198223",
+"files":["VariableMightNotBeInitialized_lambda.java"],
+"records":[
+["7:22-34","e","java.lang.Runnable"],
+["7:22-34","s","f(;;:void)"],
+["7:22-34","x","java.lang.Runnable"],
+["7:28-34","e",":void"],
+["7:28-34","s","f(;:int;:void)"],
+["7:28-34","x",":void"],
+["7:32-33","e",":int"],
+["7:32-33","x",":int"],
+["12:22-46","e","java.lang.Runnable"],
+["12:22-46","s","f(;;:void)"],
+["12:22-46","x","java.lang.Runnable"],
+["12:37-43","e",":void"],
+["12:37-43","s","f(;:int;:void)"],
+["12:41-42","e",":int"],
+["12:41-42","x",":int"],
+["18:22-58","e","java.lang.Runnable"],
+["18:22-58","s","f(;;:void)"],
+["18:22-58","x","java.lang.Runnable"],
+["18:43-55","e","java.lang.Runnable"],
+["18:43-55","s","f(;;:void)"],
+["18:43-55","x","java.lang.Runnable"],
+["18:49-55","e",":void"],
+["18:49-55","s","f(;:int;:void)"],
+["18:49-55","x",":void"],
+["18:53-54","e",":int"],
+["18:53-54","x",":int"]
+],
+"known_differences":[
+["7:22-34","e",["java.lang.Runnable"],["f(;;:void)"],3775,"The Java functional expression publishes a natural function type, an ungrounded wildcard target, or a differently adapted descriptor instead of javac’s ground target attribution."],
+["12:22-46","e",["java.lang.Runnable"],["f(;;:void)"],3775,"The Java functional expression publishes a natural function type, an ungrounded wildcard target, or a differently adapted descriptor instead of javac’s ground target attribution."],
+["18:22-58","e",["java.lang.Runnable"],["f(;;:void)"],3775,"The Java functional expression publishes a natural function type, an ungrounded wildcard target, or a differently adapted descriptor instead of javac’s ground target attribution."],
+["18:43-55","e",["java.lang.Runnable"],["f(;;:void)"],3775,"The Java functional expression publishes a natural function type, an ungrounded wildcard target, or a differently adapted descriptor instead of javac’s ground target attribution."]
+]
+}

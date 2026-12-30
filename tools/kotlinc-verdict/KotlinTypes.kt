@@ -261,6 +261,12 @@ private class FileCollector(
 
     override fun visitElement(element: FirElement) {
         when (element) {
+            is FirVariableAssignment -> {
+                val expected = element.lValue.coneTypeOrNull
+                if (expected != null) {
+                    add(valueSource(element.rValue), "expected", encoder.type(expected))
+                }
+            }
             is FirSmartCastExpression -> {
                 val original = element.originalExpression
                 if (element.isStable) add(original.source, "expression", encoder.type(element.coneTypeOrNull), 2)

@@ -1,0 +1,17 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"aa7f06e80bc40513",
+"files":["DanglingDocComment.java"],
+"records":[
+["23:32-33","e",":int"],
+["23:32-33","x",":int"],
+["32:16-37:6","e","a(java.lang.Object)"],
+["32:16-37:6","s","f(;;:void)"],
+["32:16-37:6","x","java.lang.Object"]
+],
+"known_differences":[
+["26:19-20","e",[],["p.Docs.E"],3801,"Vlie’s enum initializer lowers an implicit synthetic creation at the constant name; javac has no written expression there or associates the actual creation elsewhere."],
+["27:29-30","e",[],["p.Docs.E"],3801,"Vlie’s enum initializer lowers an implicit synthetic creation at the constant name; javac has no written expression there or associates the actual creation elsewhere."]
+]
+}

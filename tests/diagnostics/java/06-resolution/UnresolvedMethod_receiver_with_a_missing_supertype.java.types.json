@@ -1,0 +1,21 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"4978d6828d09c7d9",
+"files":["UnresolvedMethod_receiver_with_a_missing_supertype.java"],
+"records":[
+["4:28-31","e","java.lang.String"],
+["4:28-31","x","java.lang.String"],
+["9:9-15","e","Tester"],
+["9:9-19","e",":error"],
+["9:9-21","e",":error"],
+["11:16-22","e","Tester"],
+["11:16-31","e",":error"],
+["11:16-33","e",":error"],
+["11:16-33","x","java.lang.Object"]
+],
+"known_differences":[
+["9:9-19","e",[":error"],[],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["11:16-31","e",[":error"],[],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."]
+]
+}

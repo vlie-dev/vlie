@@ -1,0 +1,16 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"e29ffb118b4f7681",
+"files":["ExplicitJavaObjectMonitorReceiverInvalid.kt"],
+"records":[
+["6:5-10","d","kotlin.Unit!"],
+["6:23-39","e",":error"],
+["6:25-30","e","kotlin.Any!"],
+["6:25-37","e",":error"],
+["7:5-9","d","kotlin.Unit!"],
+["7:25-46","e",":error"],
+["7:27-32","e","kotlin.String!"],
+["7:27-44","e",":error"]
+]
+}

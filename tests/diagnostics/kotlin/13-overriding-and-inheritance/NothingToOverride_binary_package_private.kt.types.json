@@ -1,0 +1,14 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"89686f8c31f36f19",
+"files":["NothingToOverride_binary_package_private.kt"],
+"records":[
+["3:17-25","e","kotlin.Unit!"],
+["4:9-24","d","kotlin.Unit!"],
+["4:27-29","e","kotlin.Unit!"],
+["7:18-26","e","kotlin.Unit!"],
+["8:18-33","d","kotlin.Unit!"],
+["8:36-38","e","kotlin.Unit!"]
+]
+}

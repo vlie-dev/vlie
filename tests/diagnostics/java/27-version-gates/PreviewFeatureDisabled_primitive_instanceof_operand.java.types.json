@@ -1,0 +1,11 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"4ec37f9242207df9",
+"files":["PreviewFeatureDisabled_primitive_instanceof_operand.java"],
+"records":[
+["4:16-17","e",":int"],
+["4:16-36","e",":boolean"],
+["4:16-36","x",":boolean"]
+]
+}

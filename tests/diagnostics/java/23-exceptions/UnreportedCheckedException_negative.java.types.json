@@ -1,0 +1,27 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"c04670a6a048f745",
+"files":["UnreportedCheckedException_negative.java"],
+"records":[
+["11:25-28","e",":void"],
+["11:25-28","s","f(;;:void)"],
+["12:31-34","e",":void"],
+["12:31-34","s","f(;;:void)"],
+["13:28-38","e","MyRE"],
+["13:28-38","s","f(;;:void)"],
+["13:28-38","x","java.lang.Throwable"],
+["19:7-10","e",":void"],
+["19:7-10","s","f(;;:void)"],
+["21:13-14","e","java.lang.Throwable"],
+["21:13-14","x","java.lang.Throwable"],
+["28:7-10","e",":void"],
+["28:7-10","s","f(;;:void)"],
+["30:13-14","e","u(Ex,MyRE)"],
+["30:13-14","x","java.lang.Throwable"]
+],
+"known_differences":[
+["13:28-38","s",["f(;;:void)"],[],3773,"The selected constructor signature is not published at the same written invocation site; default, delegated, qualified and anonymous constructors use special selection paths."],
+["30:13-14","e",["u(Ex,MyRE)"],["java.lang.Exception"],3803,"javac retains the attributed multi-catch union while Vlie publishes the common nominal type; preserve the union alternatives and common member type."]
+]
+}

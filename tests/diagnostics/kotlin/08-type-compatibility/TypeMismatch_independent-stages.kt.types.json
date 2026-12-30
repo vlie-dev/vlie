@@ -1,0 +1,12 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"e0383d44eedfbaab",
+"files":["TypeMismatch_independent-stages.kt"],
+"records":[
+["3:18-24","e","kotlin.String!"],
+["3:18-24","x","kotlin.Int!"],
+["5:5-11","d",":error"],
+["5:14-21","e",":error"]
+]
+}

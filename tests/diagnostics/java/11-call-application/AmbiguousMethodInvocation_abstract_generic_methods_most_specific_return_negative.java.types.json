@@ -1,0 +1,23 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"bb188242912e7601",
+"files":["AmbiguousMethodInvocation_abstract_generic_methods_most_specific_return_negative.java"],
+"records":[
+["35:29-30","e","AbstractGenericMethodsMostSpecificReturn.K"],
+["35:29-37","e","java.util.List<java.lang.String>"],
+["35:29-37","t","t(java.lang.String)"],
+["35:29-37","s","f(;java.lang.String;java.util.List<java.lang.String>)"],
+["35:29-37","x","java.util.List<java.lang.String>"],
+["35:33-36","e","java.lang.String"],
+["35:33-36","x","java.lang.String"],
+["36:20-21","e","AbstractGenericMethodsMostSpecificReturn.R"],
+["36:20-25","e","java.lang.String"],
+["36:20-25","t","t(java.lang.String)"],
+["36:20-25","s","f(;;java.lang.String)"],
+["36:20-25","x","java.lang.String"]
+],
+"known_differences":[
+["36:20-25","s",["f(;;java.lang.String)"],["f(;;'T)"],3777,"Capture conversion, wildcard projection or generic substitution leaves a different attributed structural type or retained solved type-argument vector."]
+]
+}

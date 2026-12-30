@@ -1,0 +1,14 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"89f5d1e95654e123",
+"files":["ExposedVisibility_matching_visibility.kt"],
+"records":[
+["6:45-46","e","Hidden!"],
+["6:45-46","x","Hidden!"],
+["10:54-55","e","ModuleType!"],
+["10:54-55","x","ModuleType!"],
+["14:37-38","e","Public!"],
+["14:37-38","x","Public!"]
+]
+}

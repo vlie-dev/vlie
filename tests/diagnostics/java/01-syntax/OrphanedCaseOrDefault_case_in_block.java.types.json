@@ -1,0 +1,11 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"ad9a28b699e790d9",
+"files":["OrphanedCaseOrDefault_case_in_block.java"],
+"records":[
+],
+"known_differences":[
+["2:24-31","e",[],[":error"],3778,"The pinned javac lexical/syntax recovery attributes a different recovered subtree or error type; Vlie retains its recovered HIR and associated best-effort value type."]
+]
+}

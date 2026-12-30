@@ -1,0 +1,13 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"e6a190991d393d4c",
+"files":["UnresolvedField_kotlin_enum_entries.java"],
+"records":[
+["7:44-77","e","kotlin.enums.EnumEntries<kotlin.LazyThreadSafetyMode>"],
+["7:44-77","s","f(;;kotlin.enums.EnumEntries<kotlin.LazyThreadSafetyMode>)"],
+["7:44-77","x","kotlin.enums.EnumEntries<kotlin.LazyThreadSafetyMode>"],
+["8:22-50","e",":error"],
+["8:22-50","x","java.lang.Object"]
+]
+}

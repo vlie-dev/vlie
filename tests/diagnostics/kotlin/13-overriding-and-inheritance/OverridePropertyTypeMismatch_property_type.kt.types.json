@@ -1,0 +1,11 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"edd90c8cbcf875c3",
+"files":["OverridePropertyTypeMismatch_property_type.kt"],
+"records":[
+["4:18-26","e","kotlin.Unit!"],
+["5:18-26","e","kotlin.Unit!"],
+["11:29-38","e","kotlin.Unit!"]
+]
+}

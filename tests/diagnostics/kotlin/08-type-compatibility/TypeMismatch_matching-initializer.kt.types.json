@@ -1,86 +1,12 @@
 {
-  "schema": 1,
-  "compilers": {
-    "kotlinc": "2.5.0"
-  },
-  "source_hash": "5a7dffffcf2a07f9",
-  "records": [
-    {
-      "range": {
-        "file": "TypeMismatch_matching-initializer.kt",
-        "start": {
-          "line": 5,
-          "column": 5
-        },
-        "end": {
-          "line": 5,
-          "column": 6
-        }
-      },
-      "role": "declaration",
-      "type": {
-        "kind": "nominal",
-        "name": "kotlin.Unit",
-        "nullability": "not_null"
-      }
-    },
-    {
-      "range": {
-        "file": "TypeMismatch_matching-initializer.kt",
-        "start": {
-          "line": 5,
-          "column": 9
-        },
-        "end": {
-          "line": 7,
-          "column": 2
-        }
-      },
-      "role": "expression",
-      "type": {
-        "kind": "nominal",
-        "name": "kotlin.Unit",
-        "nullability": "not_null"
-      }
-    },
-    {
-      "range": {
-        "file": "TypeMismatch_matching-initializer.kt",
-        "start": {
-          "line": 6,
-          "column": 21
-        },
-        "end": {
-          "line": 6,
-          "column": 28
-        }
-      },
-      "role": "expression",
-      "type": {
-        "kind": "nominal",
-        "name": "kotlin.String",
-        "nullability": "not_null"
-      }
-    },
-    {
-      "range": {
-        "file": "TypeMismatch_matching-initializer.kt",
-        "start": {
-          "line": 6,
-          "column": 21
-        },
-        "end": {
-          "line": 6,
-          "column": 28
-        }
-      },
-      "role": "expected",
-      "type": {
-        "kind": "nominal",
-        "name": "kotlin.String",
-        "nullability": "not_null"
-      }
-    }
-  ],
-  "known_differences": []
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"5a7dffffcf2a07f9",
+"files":["TypeMismatch_matching-initializer.kt"],
+"records":[
+["5:5-6","d","kotlin.Unit!"],
+["5:9-7:2","e","kotlin.Unit!"],
+["6:21-28","e","kotlin.String!"],
+["6:21-28","x","kotlin.String!"]
+]
 }

@@ -1,0 +1,11 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"9825468f201155a9",
+"files":["UnexpectedInIntersectionType_intersection_cast_with_types.java"],
+"records":[
+["4:42-77","e","i(java.io.Serializable,java.lang.Runnable)"],
+["4:42-77","x","java.lang.Object"],
+["4:76-77","e","java.lang.Object"]
+]
+}

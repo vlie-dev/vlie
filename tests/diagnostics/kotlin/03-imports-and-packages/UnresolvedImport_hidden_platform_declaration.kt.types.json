@@ -1,0 +1,10 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"65de2fe82073f251",
+"files":["commonMain/UseHidden.kt"],
+"records":[
+["6:17-18","e","kotlin.Int!"],
+["6:17-18","x","kotlin.Int!"]
+]
+}

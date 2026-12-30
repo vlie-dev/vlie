@@ -1,0 +1,10 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"b53ce549bfd7a38a",
+"files":["CyclicUpperBound_indirect-cyclic-type-parameter-bound.kt"],
+"records":[
+["3:15-16","d","kotlin.Unit!"],
+["3:47-51","e","kotlin.Unit!"]
+]
+}

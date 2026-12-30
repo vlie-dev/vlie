@@ -1,0 +1,17 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"43d720504556d5f0",
+"files":["InvalidYield_qualified_call.java"],
+"records":[
+["11:9-13","e","Steps"],
+["11:9-25","e",":void"],
+["11:9-25","s","f(;:int,:int;:void)"],
+["11:20-21","e",":int"],
+["11:20-21","x",":int"],
+["11:23-24","e",":int"],
+["11:23-24","x",":int"],
+["12:9-22","e",":void"],
+["12:9-22","s","f(;;:void)"]
+]
+}

@@ -1,0 +1,13 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"aa7fb6c4219fb0cd",
+"files":["RecordWithInstanceInitializer_002.java"],
+"records":[
+["2:30-38","e",":error"],
+["2:30-40","e",":error"]
+],
+"known_differences":[
+["2:30-38","e",[":error"],[],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."]
+]
+}

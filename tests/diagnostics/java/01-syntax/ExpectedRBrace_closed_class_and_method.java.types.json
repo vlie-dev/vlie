@@ -1,0 +1,12 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"f34f3f2d7252bf54",
+"files":["ExpectedRBrace_closed_class_and_method.java"],
+"records":[
+["4:36-39","e",":int[]"],
+["4:36-39","x",":int[]"],
+["4:37-38","e",":int"],
+["4:37-38","x",":int"]
+]
+}

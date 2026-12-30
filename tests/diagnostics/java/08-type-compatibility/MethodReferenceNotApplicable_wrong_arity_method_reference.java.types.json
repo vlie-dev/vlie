@@ -1,0 +1,15 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"e7e0d142679a5ece",
+"files":["MethodReferenceNotApplicable_wrong_arity_method_reference.java"],
+"records":[
+["5:36-37","e",":int"],
+["5:36-37","x",":int"],
+["8:51-57","e",":error"],
+["8:51-57","x","java.util.function.BiFunction<java.lang.Integer,java.lang.Integer,java.lang.Integer>"]
+],
+"known_differences":[
+["8:51-57","e",[":error"],["java.util.function.BiFunction<java.lang.Integer,java.lang.Integer,java.lang.Integer>"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."]
+]
+}

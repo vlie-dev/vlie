@@ -1,0 +1,19 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"3ef83fe92f685d06",
+"files":["UnreportedCheckedException_throws_variable_negative.java"],
+"records":[
+["6:63-67","e",":bottom?"],
+["6:63-67","x","'E"],
+["9:9-15","e",":void"],
+["9:9-15","t","t(java.lang.RuntimeException)"],
+["9:9-15","s","f(;;:void)"],
+["10:9-17","e","java.lang.RuntimeException"],
+["10:9-17","t","t(java.lang.RuntimeException)"],
+["10:9-17","s","f(;;java.lang.RuntimeException)"]
+],
+"known_differences":[
+["10:9-17","s",["f(;;java.lang.RuntimeException)"],["f(;;'E)"],3777,"Capture conversion, wildcard projection or generic substitution leaves a different attributed structural type or retained solved type-argument vector."]
+]
+}

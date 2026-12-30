@@ -1,0 +1,9 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"02dac6ba6e40af4f",
+"files":["ExpectedIn_enhanced_for_with_colon.java"],
+"records":[
+["4:45-46","e",":int[]"]
+]
+}

@@ -1,0 +1,22 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"b89d63d9cfe2a8e1",
+"files":["UnresolvedTypeRef_unresolved_type_in_safe_cast.kt"],
+"records":[
+["6:21-12:2","e",":bottom"],
+["7:9-10","d",":error"],
+["7:13-14","e","kotlin.Any!"],
+["7:13-26","e",":error"],
+["9:27-31","e",":bottom?"],
+["9:27-31","x",":error"],
+["11:5-18","e",":bottom"],
+["11:12-13","e",":error"],
+["11:12-18","e","kotlin.Any?"],
+["11:12-18","x","kotlin.Any?"],
+["11:17-18","e",":error"]
+],
+"known_differences":[
+["11:12-18","e",["kotlin.Any?"],[":error"],3790,"The erroneous or partially resolved value has a different recovery observation; preserve real value attribution and distinguish it from non-value qualifiers."]
+]
+}

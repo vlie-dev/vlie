@@ -1,0 +1,22 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"5515584952143654",
+"files":["ExpectedIdent_component_pattern_without_name.java"],
+"records":[
+["8:16-17","e","java.lang.Object"],
+["8:16-51","e",":boolean"],
+["8:16-51","x",":boolean"],
+["12:16-15:10","e",":int"],
+["12:16-15:10","x",":int"],
+["12:23-26","e","java.lang.Object"],
+["12:24-25","e","java.lang.Object"],
+["13:44-45","e",":int"],
+["13:44-45","x",":int"],
+["14:24-25","e",":int"],
+["14:24-25","x",":int"]
+],
+"known_differences":[
+["12:16-15:10","x",[":int"],[],3778,"The pinned javac lexical/syntax recovery attributes a different recovered subtree or error type; Vlie retains its recovered HIR and associated best-effort value type."]
+]
+}

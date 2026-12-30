@@ -1,0 +1,26 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"159ed179a72afffb",
+"files":["TryResourceCloseMayBeInterrupted_type_argument_close_negative.java"],
+"records":[
+["13:39-54","e","Resources.Generic<java.io.IOException>"],
+["13:39-54","t","t(java.io.IOException)"],
+["13:39-54","s","f(;;:void)"],
+["13:39-54","x","Resources.Generic<java.io.IOException>"],
+["14:13-14","e","Resources.Generic<java.io.IOException>"],
+["14:13-25","e",":int"],
+["14:13-25","s","f(;;:int)"],
+["16:44-59","e","Resources.Generic<java.lang.RuntimeException>"],
+["16:44-59","t","t(java.lang.RuntimeException)"],
+["16:44-59","s","f(;;:void)"],
+["16:44-59","x","Resources.Generic<java.lang.RuntimeException>"],
+["17:13-14","e","Resources.Generic<java.lang.RuntimeException>"],
+["17:13-25","e",":int"],
+["17:13-25","s","f(;;:int)"]
+],
+"known_differences":[
+["13:39-54","s",["f(;;:void)"],[],3773,"The selected constructor signature is not published at the same written invocation site; default, delegated, qualified and anonymous constructors use special selection paths."],
+["16:44-59","s",["f(;;:void)"],[],3773,"The selected constructor signature is not published at the same written invocation site; default, delegated, qualified and anonymous constructors use special selection paths."]
+]
+}

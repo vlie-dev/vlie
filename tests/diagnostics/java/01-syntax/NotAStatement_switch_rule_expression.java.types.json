@@ -1,0 +1,22 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"b5de349e18035c6e",
+"files":["NotAStatement_switch_rule_expression.java"],
+"records":[
+["6:16-19","e",":int"],
+["6:17-18","e",":int"],
+["7:18-19","e",":int"],
+["7:23-24","e",":error"],
+["8:18-19","e",":int"],
+["8:23-28","e",":error"],
+["9:24-25","e",":error"]
+],
+"known_differences":[
+["7:23-24","e",[":error"],[":int"],3778,"The pinned javac lexical/syntax recovery attributes a different recovered subtree or error type; Vlie retains its recovered HIR and associated best-effort value type."],
+["8:23-24","e",[],[":int"],3778,"The pinned javac lexical/syntax recovery attributes a different recovered subtree or error type; Vlie retains its recovered HIR and associated best-effort value type."],
+["8:23-28","e",[":error"],[":int"],3778,"The pinned javac lexical/syntax recovery attributes a different recovered subtree or error type; Vlie retains its recovered HIR and associated best-effort value type."],
+["8:27-28","e",[],[":int"],3778,"The pinned javac lexical/syntax recovery attributes a different recovered subtree or error type; Vlie retains its recovered HIR and associated best-effort value type."],
+["9:24-25","e",[":error"],[":int"],3778,"The pinned javac lexical/syntax recovery attributes a different recovered subtree or error type; Vlie retains its recovered HIR and associated best-effort value type."]
+]
+}

@@ -1,0 +1,14 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"037d20053cd18699",
+"files":["RedundantSuperInterfaceQualifier_direct_supertype_negative.java"],
+"records":[
+["14:9-18","e","Top"],
+["14:9-24","e",":void"],
+["14:9-24","s","f(;;:void)"],
+["15:9-19","e","Side"],
+["15:9-25","e",":void"],
+["15:9-25","s","f(;;:void)"]
+]
+}

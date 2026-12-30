@@ -1,0 +1,22 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"c9115c59163533bc",
+"files":["InferredTypeViolatesBounds-implicit-lambda.java"],
+"records":[
+["8:9-12","e",":error"],
+["8:9-24","e",":error"],
+["8:13-14","d","java.lang.Object"],
+["8:13-23","e","java.util.function.Function<java.lang.Object,'B>"],
+["8:18-23","e","java.lang.String"]
+],
+"known_differences":[
+["8:9-12","e",[":error"],[],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["8:9-24","e",[":error"],[":void"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["8:9-24","s",[],["f(;java.util.function.Function<'A,'B>;:void)"],3775,"The Java lambda descriptor target is retained on only one side of the observed source site."],
+["8:13-23","e",["java.util.function.Function<java.lang.Object,'B>"],["java.util.function.Function<java.lang.Object,java.lang.String>"],3775,"The Java functional expression publishes a natural function type, an ungrounded wildcard target, or a differently adapted descriptor instead of javac’s ground target attribution."],
+["8:13-23","s",[],["f(;java.lang.Object;'B)"],3775,"The Java lambda descriptor target is retained on only one side of the observed source site."],
+["8:13-23","x",[],["java.util.function.Function<'A,'B>"],3775,"The Java functional expression publishes a natural function type, an ungrounded wildcard target, or a differently adapted descriptor instead of javac’s ground target attribution."],
+["8:18-23","x",[],["'B"],3776,"Vlie retains a contextual or compatibility target at this written expression that has no corresponding javac target observation; the extraction of actual parent attribution and conversion checks differs."]
+]
+}

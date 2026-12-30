@@ -1,0 +1,15 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"a59e760ca04b54bf",
+"files":["tl_do_while_with_lambda_body.kt"],
+"records":[
+["1:5-6","d","kotlin.Unit!"],
+["1:9-44","e","kotlin.Unit!"],
+["1:13-29","e","f(;;kotlin.Unit!)!"],
+["1:18-27","e","kotlin.Unit!"],
+["1:22-23","d","kotlin.Int!"],
+["1:26-27","e","kotlin.Int!"],
+["1:36-41","e","kotlin.Boolean!"]
+]
+}

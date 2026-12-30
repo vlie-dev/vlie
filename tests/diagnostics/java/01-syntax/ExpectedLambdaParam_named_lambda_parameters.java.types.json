@@ -1,0 +1,17 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"b4bf2f4e3b966bef",
+"files":["ExpectedLambdaParam_named_lambda_parameters.java"],
+"records":[
+["4:55-70","e","java.util.function.IntBinaryOperator"],
+["4:55-70","s","f(;:int,:int;:int)"],
+["4:55-70","x","java.util.function.IntBinaryOperator"],
+["4:56-57","d",":int"],
+["4:59-60","d",":int"],
+["4:65-66","e",":int"],
+["4:65-70","e",":int"],
+["4:65-70","x",":int"],
+["4:69-70","e",":int"]
+]
+}

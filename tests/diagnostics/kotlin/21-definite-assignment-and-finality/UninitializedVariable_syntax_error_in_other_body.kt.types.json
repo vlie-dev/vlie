@@ -1,0 +1,42 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"c157f77c5cf49e38",
+"files":["UninitializedVariable_syntax_error_in_other_body.kt"],
+"records":[
+["5:5-11","d","kotlin.Unit!"],
+["5:14-7:2","e","kotlin.Unit!"],
+["9:5-15","d","kotlin.Unit!"],
+["9:18-13:2","e","kotlin.Unit!"],
+["10:9-14","d","kotlin.Int!"],
+["10:17-18","e","kotlin.Int!"],
+["11:5-10","e","kotlin.Int!"],
+["11:13-14","e","kotlin.Int!"],
+["11:13-14","x","kotlin.Int!"],
+["15:5-18","d","kotlin.Unit!"],
+["15:21-19:2","e","kotlin.Unit!"],
+["17:5-19","e","kotlin.Unit!"],
+["17:5-19","s","f(;kotlin.Int!;kotlin.Unit!)"],
+["17:13-18","e","kotlin.Int!"],
+["17:13-18","x","kotlin.Int!"],
+["21:5-13","d","kotlin.Unit!"],
+["21:16-29:2","e","kotlin.Unit!"],
+["22:9-14","d","kotlin.Int!"],
+["22:17-18","e","kotlin.Int!"],
+["23:5-21","e",":error"],
+["23:13-18","e","kotlin.Int!"],
+["23:13-20","e",":error"],
+["24:5-10","e","kotlin.Int!"],
+["24:13-14","e","kotlin.Int!"],
+["24:13-14","x","kotlin.Int!"],
+["27:5-18","e","kotlin.Unit!"],
+["27:5-18","s","f(;kotlin.Int!;kotlin.Unit!)"],
+["27:13-17","e","kotlin.Int!"],
+["27:13-17","x","kotlin.Int!"]
+],
+"known_differences":[
+["23:5-21","e",[":error"],["kotlin.Unit!"],3789,"The rejected invocation has a different recovery candidate/result or attributable signature; preserve K2-compatible rejected-call attribution independently of its diagnostic."],
+["23:5-21","s",[],["f(;kotlin.Any?;kotlin.Unit!)"],3785,"The selected invocation signature is present on only one side at the written call; preserve the selected member and its complete substituted signature in lowering facts."],
+["23:13-20","x",[],["kotlin.Any?"],662,"Kotlin contextual target publication differs from FIR at this expression; the owning expected-type framing of assignments, operands, returns and blocks needs to supply the attributed target."]
+]
+}

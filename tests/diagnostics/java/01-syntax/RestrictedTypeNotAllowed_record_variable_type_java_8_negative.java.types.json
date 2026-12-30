@@ -1,0 +1,36 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"46de0337e44fc715",
+"files":["RestrictedTypeNotAllowed_record_variable_type_java_8_negative.java"],
+"records":[
+["9:27-31","e",":bottom?"],
+["9:27-31","x","record"],
+["9:41-45","e",":bottom?"],
+["9:41-45","x","record"],
+["14:23-35","e","record"],
+["14:23-35","s","f(;;:void)"],
+["14:23-35","x","record"],
+["14:45-49","e",":bottom?"],
+["14:45-49","x","record"],
+["15:30-34","e","record"],
+["15:30-34","x","record"],
+["16:26-39","e","record[]"],
+["16:26-39","x","record[]"],
+["16:37-38","e",":int"],
+["16:37-38","x",":int"],
+["17:28-33","e","record[]"],
+["18:13-18","e","record"],
+["18:13-25","e","record"],
+["18:21-25","e","record"],
+["18:21-25","x","record"],
+["20:9-14","e","record"],
+["20:9-21","e","record"],
+["20:17-21","e","record"],
+["20:17-21","x","record"]
+],
+"known_differences":[
+["14:23-35","s",["f(;;:void)"],[],3778,"The pinned javac lexical/syntax recovery attributes a different recovered subtree or error type; Vlie retains its recovered HIR and associated best-effort value type."],
+["16:37-38","x",[":int"],[],3778,"The pinned javac lexical/syntax recovery attributes a different recovered subtree or error type; Vlie retains its recovered HIR and associated best-effort value type."]
+]
+}

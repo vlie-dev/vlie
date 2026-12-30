@@ -1,0 +1,10 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"d48c7786dad66b6b",
+"files":["VarOverriddenByVal_constructor_property.kt"],
+"records":[
+["19:33-35","e","kotlin.String!"],
+["19:33-35","x","kotlin.String!"]
+]
+}

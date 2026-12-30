@@ -1,0 +1,12 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"190ceca13536a539",
+"files":["MixedSwitchStyles_colon_then_arrow.java"],
+"records":[
+["2:37-40","e",":int"],
+["2:38-39","e",":int"],
+["2:48-49","e",":int"],
+["2:63-64","e",":int"]
+]
+}

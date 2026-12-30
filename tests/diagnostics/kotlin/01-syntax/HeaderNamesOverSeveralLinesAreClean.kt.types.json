@@ -1,0 +1,17 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"1a57c5ec0a418063",
+"files":["HeaderNamesOverSeveralLinesAreClean.kt"],
+"records":[
+["13:40-59","e","kotlin.collections.Set<kotlin.Int!>!"],
+["13:40-59","t","t(kotlin.Int!)"],
+["13:40-59","s","f(;kotlin.Int!;kotlin.collections.Set<kotlin.Int!>!)"],
+["13:40-59","x","kotlin.collections.Set<kotlin.Int!>!"],
+["13:46-50","e","kotlin.collections.List<kotlin.Int!>!"],
+["13:46-58","e","kotlin.Int!"],
+["13:46-58","t","t(kotlin.Int!)"],
+["13:46-58","s","f(kotlin.collections.List<kotlin.Int!>!;;kotlin.Int!)"],
+["13:46-58","x","kotlin.Int!"]
+]
+}

@@ -1,0 +1,13 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"dd7f26a97bc72eba",
+"files":["IllegalBinaryDigit_digit_above_one_after_prefix.java"],
+"records":[
+["2:19-22","e",":error"],
+["2:19-22","x",":int"]
+],
+"known_differences":[
+["2:19-22","e",[":error"],[":int"],3778,"The pinned javac lexical/syntax recovery attributes a different recovered subtree or error type; Vlie retains its recovered HIR and associated best-effort value type."]
+]
+}

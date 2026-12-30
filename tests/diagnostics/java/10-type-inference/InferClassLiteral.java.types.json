@@ -1,0 +1,10 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"6283b76ab5968f4e",
+"files":["InferClassLiteral.java"],
+"records":[
+["11:27-39","e","java.lang.Class<test.MyType>"],
+["11:27-39","x","java.lang.Class<test.MyType>"]
+]
+}

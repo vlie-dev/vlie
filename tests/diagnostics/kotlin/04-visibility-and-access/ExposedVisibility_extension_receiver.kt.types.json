@@ -1,0 +1,12 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"4e175a7884a0d7f5",
+"files":["ExposedVisibility_extension_receiver.kt"],
+"records":[
+["7:28-29","e","kotlin.Int!"],
+["7:28-29","x","kotlin.Int!"],
+["9:18-23","d","kotlin.Unit!"],
+["9:34-36","e","kotlin.Unit!"]
+]
+}

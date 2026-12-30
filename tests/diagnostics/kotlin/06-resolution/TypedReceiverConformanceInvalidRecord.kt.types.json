@@ -1,0 +1,17 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1","kotlinc":"2.5.0"},
+"source_hash":"51ba24f80502f3b6",
+"files":["Bad.kt"],
+"records":[
+["3:34-39","e","binary.Hidden!"],
+["3:34-45","e","kotlin.Int!"],
+["3:34-45","x","kotlin.Int!"],
+["4:5-10","d","kotlin.Unit!"],
+["4:22-39","e","kotlin.Unit!"],
+["4:24-30","e","binary.R!"],
+["4:24-33","e","kotlin.Int!"],
+["4:36-37","e","kotlin.Int!"],
+["4:36-37","x","kotlin.Int!"]
+]
+}

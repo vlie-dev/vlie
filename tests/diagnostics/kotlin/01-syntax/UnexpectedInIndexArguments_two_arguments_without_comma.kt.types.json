@@ -1,0 +1,33 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"60f901c940a4cc64",
+"files":["UnexpectedInIndexArguments_two_arguments_without_comma.kt"],
+"records":[
+["2:5-10","d","kotlin.Unit!"],
+["2:26-4:2","e","kotlin.Unit!"],
+["3:5-15","e","kotlin.Unit!"],
+["3:5-15","s","f(;kotlin.Any!;kotlin.Unit!)"],
+["3:9-11","e","kotlin.collections.List<kotlin.Int!>!"],
+["3:9-13","e","kotlin.Int!"],
+["3:9-13","s","f(;kotlin.Int!;kotlin.Int!)"],
+["3:9-13","x","kotlin.Any!"],
+["3:12-13","e","kotlin.Int!"],
+["3:12-13","x","kotlin.Int!"],
+["3:14-15","e","kotlin.Int!"],
+["6:5-8","d","kotlin.Unit!"],
+["6:17-19","e","kotlin.Unit!"]
+],
+"known_differences":[
+["3:5-15","e",["kotlin.Unit!"],[],3783,"The opposite-only observation has the same semantic type and role at an overlapping source range; align the real attributed source ranges in the HIR/FIR collectors."],
+["3:5-15","s",["f(;kotlin.Any!;kotlin.Unit!)"],[],3783,"The opposite-only observation has the same semantic type and role at an overlapping source range; align the real attributed source ranges in the HIR/FIR collectors."],
+["3:5-17","e",[],["kotlin.Unit!"],3783,"The opposite-only observation has the same semantic type and role at an overlapping source range; align the real attributed source ranges in the HIR/FIR collectors."],
+["3:5-17","s",[],["f(;kotlin.Any!;kotlin.Unit!)"],3783,"The opposite-only observation has the same semantic type and role at an overlapping source range; align the real attributed source ranges in the HIR/FIR collectors."],
+["3:9-13","e",["kotlin.Int!"],[],3788,"The compiler and Vlie recover malformed source with different attributed error/value nodes or source ranges; align recovery attribution at the written construct."],
+["3:9-13","s",["f(;kotlin.Int!;kotlin.Int!)"],[],3788,"The compiler and Vlie recover malformed source with different attributed error/value nodes or source ranges; align recovery attribution at the written construct."],
+["3:9-13","x",["kotlin.Any!"],[],3783,"The opposite-only observation has the same semantic type and role at an overlapping source range; align the real attributed source ranges in the HIR/FIR collectors."],
+["3:9-16","e",[],[":error"],3788,"The compiler and Vlie recover malformed source with different attributed error/value nodes or source ranges; align recovery attribution at the written construct."],
+["3:9-16","x",[],["kotlin.Any!"],3783,"The opposite-only observation has the same semantic type and role at an overlapping source range; align the real attributed source ranges in the HIR/FIR collectors."],
+["3:12-13","x",["kotlin.Int!"],[],3788,"The compiler and Vlie recover malformed source with different attributed error/value nodes or source ranges; align recovery attribution at the written construct."]
+]
+}

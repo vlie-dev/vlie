@@ -1,0 +1,15 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"9c4c9117d3eba715",
+"files":["QualifiedNewOfStaticClass_negative.java"],
+"records":[
+["4:49-50","e","Outer"],
+["4:49-61","e","Outer.Node{Outer}"],
+["4:49-61","s","f(;;:void)"]
+],
+"known_differences":[
+["4:49-61","e",["Outer.Node{Outer}"],["Outer.Node"],3799,"Both structural type sets agree after excluding the differing lexical enclosing-instance type; preserve the attributed outer type and local declaration identity."],
+["4:49-61","s",["f(;;:void)"],[],3773,"The selected constructor signature is not published at the same written invocation site; default, delegated, qualified and anonymous constructors use special selection paths."]
+]
+}

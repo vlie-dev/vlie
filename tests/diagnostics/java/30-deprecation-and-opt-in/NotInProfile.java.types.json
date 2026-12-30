@@ -1,0 +1,25 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"7bb771570f514cc3",
+"files":["NotInProfile.java"],
+"records":[
+["10:18-38","e","java.lang.Class<java.awt.Frame>"],
+["10:18-38","x","java.lang.Class<*>"],
+["16:16-36","e","java.awt.Frame"],
+["16:16-36","s","f(;;:void)"],
+["16:16-36","x","java.lang.Object"],
+["20:19-23","e",":bottom?"],
+["20:19-23","x","java.awt.Frame"],
+["22:17-38","e",":int"],
+["22:17-38","x",":int"],
+["24:9-35","e","java.awt.Frame[]"],
+["24:9-35","s","f(;;java.awt.Frame[])"]
+],
+"known_differences":[
+["22:17-21","e",[],[":error"],3779,"Vlie retains an error-bearing recovery type or observation while javac’s attributed value or absence differs."],
+["22:17-25","e",[],[":error"],3779,"Vlie retains an error-bearing recovery type or observation while javac’s attributed value or absence differs."],
+["24:9-13","e",[],[":error"],3779,"Vlie retains an error-bearing recovery type or observation while javac’s attributed value or absence differs."],
+["24:9-17","e",[],[":error"],3779,"Vlie retains an error-bearing recovery type or observation while javac’s attributed value or absence differs."]
+]
+}

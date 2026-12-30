@@ -1,0 +1,10 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"6c9073c9e9511176",
+"files":["VarianceOnTypeParameterNotAllowed_invariant-function-type-parameter.kt"],
+"records":[
+["4:29-30","e","'T"],
+["4:29-30","x","'T"]
+]
+}

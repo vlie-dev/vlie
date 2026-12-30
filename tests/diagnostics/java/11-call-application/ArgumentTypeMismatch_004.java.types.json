@@ -1,0 +1,25 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"e6fe733e03476ff8",
+"files":["ArgumentTypeMismatch_004.java"],
+"records":[
+["6:9-10","e","Box<java.lang.Integer>"],
+["6:9-14","e",":error"],
+["6:9-19","e",":error"],
+["6:15-18","e","java.lang.String"],
+["8:9-10","e","Box<+java.lang.Number>"],
+["8:9-14","e",":error"],
+["8:9-17","e",":error"],
+["8:15-16","e",":int"]
+],
+"known_differences":[
+["6:9-14","e",[":error"],[],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["6:9-19","e",[":error"],[":void"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["6:15-18","x",[],["java.lang.Integer"],3776,"Vlie retains a contextual or compatibility target at this written expression that has no corresponding javac target observation; the extraction of actual parent attribution and conversion checks differs."],
+["8:9-10","e",["Box<+java.lang.Number>"],["Box<c(,java.lang.Number)>"],3777,"Capture conversion, wildcard projection or generic substitution leaves a different attributed structural type or retained solved type-argument vector."],
+["8:9-14","e",[":error"],[],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["8:9-17","e",[":error"],[":void"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["8:15-16","x",[],["c(,java.lang.Number)"],3776,"Vlie retains a contextual or compatibility target at this written expression that has no corresponding javac target observation; the extraction of actual parent attribution and conversion checks differs."]
+]
+}

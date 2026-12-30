@@ -1,0 +1,18 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"791b78e0ee193ff7",
+"files":["TypeMismatch_local_class_names_itself_in_its_signature_negative.java"],
+"records":[
+["14:28-32","e","C{Beans}"],
+["14:28-32","x","C{Beans}"],
+["18:28-33","e","C{Beans}"],
+["18:28-33","x","C{Beans}"]
+],
+"known_differences":[
+["14:28-32","e",["C{Beans}"],["C"],3799,"Both structural type sets agree after excluding the differing lexical enclosing-instance type; preserve the attributed outer type and local declaration identity."],
+["14:28-32","x",["C{Beans}"],["C"],3799,"Both structural type sets agree after excluding the differing lexical enclosing-instance type; preserve the attributed outer type and local declaration identity."],
+["18:28-33","e",["C{Beans}"],["C"],3799,"Both structural type sets agree after excluding the differing lexical enclosing-instance type; preserve the attributed outer type and local declaration identity."],
+["18:28-33","x",["C{Beans}"],["C"],3799,"Both structural type sets agree after excluding the differing lexical enclosing-instance type; preserve the attributed outer type and local declaration identity."]
+]
+}

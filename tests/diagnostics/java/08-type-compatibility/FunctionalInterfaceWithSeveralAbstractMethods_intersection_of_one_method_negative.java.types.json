@@ -1,0 +1,26 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"b172a05c3241c4f8",
+"files":["FunctionalInterfaceWithSeveralAbstractMethods_intersection_of_one_method_negative.java"],
+"records":[
+["25:15-31","e","i(Targets.D,Targets.E)"],
+["25:15-31","x","Targets.D"],
+["25:23-31","e","i(Targets.D,Targets.E)"],
+["25:23-31","s","f(;;:void)"],
+["26:15-35","e","i(Targets.D,Targets.Named)"],
+["26:15-35","x","Targets.D"],
+["26:27-35","e","i(Targets.D,Targets.Named)"],
+["26:27-35","s","f(;;:void)"],
+["27:9-10","e","Targets.D"],
+["27:9-17","e",":void"],
+["27:9-17","s","f(;;:void)"],
+["28:9-10","e","Targets.D"],
+["28:9-17","e",":void"],
+["28:9-17","s","f(;;:void)"]
+],
+"known_differences":[
+["25:23-31","e",["i(Targets.D,Targets.E)"],["f(;;:void)"],3775,"The Java functional expression publishes a natural function type, an ungrounded wildcard target, or a differently adapted descriptor instead of javac’s ground target attribution."],
+["26:27-35","e",["i(Targets.D,Targets.Named)"],["f(;;:void)"],3775,"The Java functional expression publishes a natural function type, an ungrounded wildcard target, or a differently adapted descriptor instead of javac’s ground target attribution."]
+]
+}

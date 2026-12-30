@@ -1,0 +1,21 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"6ea63b60ba906722",
+"files":["VariableMightNotBeInitialized_local_class_constructor.java"],
+"records":[
+["9:20-27","e",":boolean"],
+["9:20-27","x",":boolean"],
+["9:21-26","e",":boolean"],
+["10:21-26","e",":int"],
+["10:21-30","e",":int"],
+["10:29-30","e",":int"],
+["10:29-30","x",":int"],
+["15:9-20","e","Local{Holder}"],
+["15:9-20","s","f(;;:void)"]
+],
+"known_differences":[
+["9:20-27","x",[":boolean"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."],
+["15:9-20","e",["Local{Holder}"],["Local"],3799,"Both structural type sets agree after excluding the differing lexical enclosing-instance type; preserve the attributed outer type and local declaration identity."]
+]
+}

@@ -1,0 +1,36 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1","kotlinc":"2.5.0"},
+"source_hash":"07b2be7acde98876",
+"files":["Use.kt"],
+"records":[
+["2:5-14","d","kotlin.Unit!"],
+["2:47-4:2","e","kotlin.Unit!"],
+["3:5-42","e","kotlin.Unit!"],
+["3:5-42","s","f(;x(library.Api.Action<x(library.Api.Task!,library.Api.Task?)>!,library.Api.Action<x(library.Api.Task!,library.Api.Task?)>?);kotlin.Unit!)"],
+["3:18-42","e","f(;x(library.Api.Task!,library.Api.Task?);kotlin.Unit!)!"],
+["3:20-22","e","x(library.Api.Task!,library.Api.Task?)"],
+["3:20-26","e","x(library.Api.DirectoryProperty!,library.Api.DirectoryProperty?)"],
+["3:20-40","e","kotlin.Unit!"],
+["3:20-40","s","f(;x(library.Api.Provider<+x(kotlin.String!,kotlin.String?)>!,library.Api.Provider<+x(kotlin.String!,kotlin.String?)>?);kotlin.Unit!)"],
+["3:31-39","e","library.Api.Provider<kotlin.String!>!"],
+["3:31-39","x","x(library.Api.Provider<+x(kotlin.String!,kotlin.String?)>!,library.Api.Provider<+x(kotlin.String!,kotlin.String?)>?)"],
+["5:5-19","d","kotlin.Unit!"],
+["5:22-66","e","kotlin.Unit!"],
+["5:24-64","e","kotlin.Unit!"],
+["5:24-64","s","f(;x(library.Api.Action<x(library.Api.Task!,library.Api.Task?)>!,library.Api.Action<x(library.Api.Task!,library.Api.Task?)>?);kotlin.Unit!)"],
+["5:37-64","e","f(;x(library.Api.Task!,library.Api.Task?);kotlin.Unit!)!"],
+["5:39-41","e","x(library.Api.Task!,library.Api.Task?)"],
+["5:39-45","e","x(library.Api.DirectoryProperty!,library.Api.DirectoryProperty?)"],
+["5:39-62","e","kotlin.Unit!"],
+["5:39-62","s","f(;x(kotlin.String!,kotlin.String?);kotlin.Unit!)"],
+["5:50-61","e","kotlin.String!"],
+["5:50-61","x","x(kotlin.String!,kotlin.String?)"]
+],
+"known_differences":[
+["3:18-42","e",["f(;x(library.Api.Task!,library.Api.Task?);kotlin.Unit!)!"],["x(library.Api.Action<x(library.Api.Task!,library.Api.Task?)>!,library.Api.Action<x(library.Api.Task!,library.Api.Task?)>?)"],3782,"The published platform bounds, nested projections or Kotlin/Java mapped type differ from FIR; preserve the actual flexible lower and upper bounds through member substitution and contextual conversion."],
+["3:18-42","x",[],["x(library.Api.Action<x(library.Api.Task!,library.Api.Task?)>!,library.Api.Action<x(library.Api.Task!,library.Api.Task?)>?)"],3782,"The published platform bounds, nested projections or Kotlin/Java mapped type differ from FIR; preserve the actual flexible lower and upper bounds through member substitution and contextual conversion."],
+["5:37-64","e",["f(;x(library.Api.Task!,library.Api.Task?);kotlin.Unit!)!"],["x(library.Api.Action<x(library.Api.Task!,library.Api.Task?)>!,library.Api.Action<x(library.Api.Task!,library.Api.Task?)>?)"],3782,"The published platform bounds, nested projections or Kotlin/Java mapped type differ from FIR; preserve the actual flexible lower and upper bounds through member substitution and contextual conversion."],
+["5:37-64","x",[],["x(library.Api.Action<x(library.Api.Task!,library.Api.Task?)>!,library.Api.Action<x(library.Api.Task!,library.Api.Task?)>?)"],3782,"The published platform bounds, nested projections or Kotlin/Java mapped type differ from FIR; preserve the actual flexible lower and upper bounds through member substitution and contextual conversion."]
+]
+}

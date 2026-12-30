@@ -1,0 +1,13 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"a77909295f215870",
+"files":["SafeCall.kt"],
+"records":[
+["1:30-3:2","e",":bottom"],
+["2:5-21","e",":bottom"],
+["2:12-13","e","kotlin.String?"],
+["2:12-21","e","kotlin.Int?"],
+["2:12-21","x","kotlin.Int?"]
+]
+}

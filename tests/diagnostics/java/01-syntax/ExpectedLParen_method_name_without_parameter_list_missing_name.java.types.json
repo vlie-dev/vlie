@@ -1,0 +1,12 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"d9f0d2f50cb0ea60",
+"files":["ExpectedLParen_method_name_without_parameter_list_missing_name.java"],
+"records":[
+["4:5-10","e",":error"]
+],
+"known_differences":[
+["4:5-10","e",[":error"],[],3778,"The pinned javac lexical/syntax recovery attributes a different recovered subtree or error type; Vlie retains its recovered HIR and associated best-effort value type."]
+]
+}

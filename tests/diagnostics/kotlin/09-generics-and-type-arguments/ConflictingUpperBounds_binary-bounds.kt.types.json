@@ -1,0 +1,10 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"8de62368f59c1973",
+"files":["ConflictingUpperBounds_binary-bounds.kt"],
+"records":[
+["3:9-10","d","kotlin.Unit!"],
+["3:87-91","e","kotlin.Unit!"]
+]
+}

@@ -1,0 +1,26 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.0.10"},
+"source_hash":"99274cc8637fc5a2",
+"files":["IllegalDeclarationInWhenSubject_destructuring_before_compiler_2_0_20.kt"],
+"records":[
+["6:40-8:2","e","kotlin.Int!"],
+["6:40-8:2","x","kotlin.Int!"],
+["6:51-52","d","kotlin.Int!"],
+["6:54-55","d","kotlin.Int!"],
+["6:59-63","e","kotlin.Pair<kotlin.Int!,kotlin.Int!>!"],
+["7:13-14","e","kotlin.Int!"],
+["9:43-11:2","e","kotlin.Int!"],
+["9:43-11:2","x","kotlin.Int!"],
+["9:54-55","d","kotlin.Int!"],
+["9:57-58","d","kotlin.Int!"],
+["9:62-66","e","kotlin.Pair<kotlin.Int!,kotlin.Int!>!"],
+["10:13-14","e","kotlin.Int!"]
+],
+"known_differences":[
+["6:40-8:2","x",["kotlin.Int!"],[],662,"Kotlin contextual target publication differs from FIR at this expression; the owning expected-type framing of assignments, operands, returns and blocks needs to supply the attributed target."],
+["6:54-55","d",["kotlin.Int!"],[],3791,"The inferred binding or declaration type is present on only one side; retain its actual declaration source mapping and final inference result."],
+["9:43-11:2","x",["kotlin.Int!"],[],662,"Kotlin contextual target publication differs from FIR at this expression; the owning expected-type framing of assignments, operands, returns and blocks needs to supply the attributed target."],
+["9:57-58","d",["kotlin.Int!"],[],3791,"The inferred binding or declaration type is present on only one side; retain its actual declaration source mapping and final inference result."]
+]
+}

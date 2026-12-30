@@ -1,0 +1,31 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"3d7516251e3229f3",
+"files":["UncheckedCallOnRawType_inherited_from_non_generic_class_negative.java"],
+"records":[
+["20:9-12","e","RawInherited.Box"],
+["20:9-23","e",":void"],
+["20:9-23","s","f(;java.util.List<java.lang.String>;:void)"],
+["20:18-22","e",":bottom?"],
+["20:18-22","x","java.util.List<java.lang.String>"],
+["21:40-44","e","java.lang.Class<*>"],
+["21:40-70","e","java.lang.reflect.Constructor<*>[]"],
+["21:40-70","s","f(;;java.lang.reflect.Constructor<*>[])"],
+["22:16-67","e",":boolean"],
+["22:16-67","x",":boolean"],
+["22:17-28","e","java.lang.reflect.Constructor"],
+["22:17-66","e",":boolean"],
+["22:17-66","s","f(;java.lang.Class<+java.lang.annotation.Annotation>;:boolean)"],
+["22:49-65","e","java.lang.Class<java.lang.Deprecated>"],
+["22:49-65","x","java.lang.Class<+java.lang.annotation.Annotation>"],
+["23:24-28","e",":boolean"],
+["23:24-28","x",":boolean"],
+["26:16-21","e",":boolean"],
+["26:16-21","x",":boolean"]
+],
+"known_differences":[
+["21:40-44","e",["java.lang.Class<*>"],["java.lang.Class<c(,java.lang.Object)>"],3777,"Capture conversion, wildcard projection or generic substitution leaves a different attributed structural type or retained solved type-argument vector."],
+["22:16-67","x",[":boolean"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."]
+]
+}

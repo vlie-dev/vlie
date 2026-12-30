@@ -1,0 +1,28 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"a0925d0200309245",
+"files":["ArgumentTypeMismatch_exact_reference_to_a_package_private_method_negative.java"],
+"records":[
+["24:9-10","e","p.PackagePrivateReference.Query"],
+["24:9-35","e",":void"],
+["24:9-35","t","t(p.PackagePrivateReference.Element)"],
+["24:9-35","s","f(;p.PackagePrivateReference.Consumer<p.PackagePrivateReference.Element>;:void)"],
+["24:19-23","e","p.PackagePrivateReference"],
+["24:19-34","e","p.PackagePrivateReference.Consumer<p.PackagePrivateReference.Element>"],
+["24:19-34","s","f(;p.PackagePrivateReference.Element;:void)"],
+["24:19-34","x","p.PackagePrivateReference.Consumer<p.PackagePrivateReference.Element>"],
+["28:9-10","e","p.PackagePrivateReference.OtherQuery"],
+["28:9-40","e",":void"],
+["28:9-40","t","t(p.PackagePrivateReference.Element)"],
+["28:9-40","s","f(;p.PackagePrivateReference.Consumer<p.PackagePrivateReference.Element>;:void)"],
+["28:24-28","e","p.PackagePrivateReference"],
+["28:24-39","e","p.PackagePrivateReference.Consumer<p.PackagePrivateReference.Element>"],
+["28:24-39","s","f(;p.PackagePrivateReference.Element;:void)"],
+["28:24-39","x","p.PackagePrivateReference.Consumer<p.PackagePrivateReference.Element>"]
+],
+"known_differences":[
+["24:19-34","s",["f(;p.PackagePrivateReference.Element;:void)"],[],3774,"The selected Java method-reference member/adapted signature is not published as an invocation fact at its written site."],
+["28:24-39","s",["f(;p.PackagePrivateReference.Element;:void)"],[],3774,"The selected Java method-reference member/adapted signature is not published as an invocation fact at its written site."]
+]
+}

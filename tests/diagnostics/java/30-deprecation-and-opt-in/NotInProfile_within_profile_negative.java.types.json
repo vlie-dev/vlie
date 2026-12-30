@@ -1,0 +1,10 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"45f25fb845ded321",
+"files":["NotInProfile_within_profile_negative.java"],
+"records":[
+["12:18-43","e","java.lang.Class<java.util.ArrayList>"],
+["12:18-43","x","java.lang.Class<*>"]
+]
+}

@@ -1,0 +1,25 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"79a012315c04bdb3",
+"files":["GenericEnclosingTypeSubstitutionIsClean.java"],
+"records":[
+["9:16-21","e","GenericEnclosingTypeSubstitutionIsClean.Outer.Inner{GenericEnclosingTypeSubstitutionIsClean.Outer<'T>}"],
+["9:16-21","x","GenericEnclosingTypeSubstitutionIsClean.Outer.Inner{GenericEnclosingTypeSubstitutionIsClean.Outer<'T>}"],
+["13:16-20","e",":bottom?"],
+["13:16-20","x","'T"],
+["17:16-33","e","java.lang.String"],
+["17:16-33","t","t(java.lang.String)"],
+["17:16-33","s","f(;GenericEnclosingTypeSubstitutionIsClean.Outer.Inner{GenericEnclosingTypeSubstitutionIsClean.Outer<java.lang.String>};java.lang.String)"],
+["17:16-33","x","java.lang.String"],
+["17:21-32","e","GenericEnclosingTypeSubstitutionIsClean.Outer.Inner{GenericEnclosingTypeSubstitutionIsClean.Outer<java.lang.String>}"],
+["17:21-32","t","t('T)"],
+["17:21-32","s","f(;GenericEnclosingTypeSubstitutionIsClean.Outer.Inner{GenericEnclosingTypeSubstitutionIsClean.Outer<java.lang.String>};GenericEnclosingTypeSubstitutionIsClean.Outer.Inner{GenericEnclosingTypeSubstitutionIsClean.Outer<java.lang.String>})"],
+["17:21-32","x","GenericEnclosingTypeSubstitutionIsClean.Outer.Inner{GenericEnclosingTypeSubstitutionIsClean.Outer<java.lang.String>}"],
+["17:26-31","e","GenericEnclosingTypeSubstitutionIsClean.Outer.Inner{GenericEnclosingTypeSubstitutionIsClean.Outer<java.lang.String>}"],
+["17:26-31","x","GenericEnclosingTypeSubstitutionIsClean.Outer.Inner{GenericEnclosingTypeSubstitutionIsClean.Outer<java.lang.String>}"]
+],
+"known_differences":[
+["17:21-32","t",["t('T)"],["t(java.lang.String)"],3777,"Capture conversion, wildcard projection or generic substitution leaves a different attributed structural type or retained solved type-argument vector."]
+]
+}

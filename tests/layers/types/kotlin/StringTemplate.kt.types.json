@@ -1,0 +1,19 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"eebc4bf7c1f29555",
+"files":["StringTemplate.kt"],
+"records":[
+["1:33-3:2","e",":bottom"],
+["2:5-27","e",":bottom"],
+["2:12-27","e","kotlin.String!"],
+["2:12-27","x","kotlin.String!"],
+["2:13-20","e","kotlin.String!"],
+["2:21-25","e","kotlin.String!"],
+["2:25-26","e","kotlin.String!"]
+],
+"known_differences":[
+["2:13-20","e",["kotlin.String!"],[],3783,"One source attribution path omits this written value observation; provide its real source-range mapping from the corresponding attributed expression."],
+["2:25-26","e",["kotlin.String!"],[],3783,"One source attribution path omits this written value observation; provide its real source-range mapping from the corresponding attributed expression."]
+]
+}

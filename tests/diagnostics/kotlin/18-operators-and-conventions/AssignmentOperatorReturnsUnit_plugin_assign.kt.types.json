@@ -1,0 +1,24 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"2b0f86594a106982",
+"files":["Types.kt","Use.kt"],
+"records":[
+[0,"3:1-37","e","org.gradle.api.SupportsKotlinAssignmentOverloading!"],
+[0,"5:38-39","e","kotlin.Int!"],
+[0,"5:38-39","x","kotlin.Int!"],
+[1,"3:5-14","d","kotlin.Unit!"],
+[1,"3:37-5:2","e","kotlin.Int!"],
+[1,"4:5-14","e","Extension!"],
+[1,"4:5-20","e","org.gradle.api.Property!"],
+[1,"4:5-26","e","kotlin.Int!"],
+[1,"4:5-26","s","f(kotlin.Any!;kotlin.String!;kotlin.Int!)"],
+[1,"4:23-26","e","kotlin.String!"],
+[1,"4:23-26","x","kotlin.String!"]
+],
+"known_differences":[
+[0,"3:1-37","e",["org.gradle.api.SupportsKotlinAssignmentOverloading!"],[],3787,"FIR annotation constructor/value attribution differs from the HIR annotation observations; retain the resolved annotation owner, element mapping and contextual target type."],
+[1,"3:37-5:2","e",["kotlin.Int!"],["kotlin.Unit!"],3784,"The attributed result or source role of a statement/lowered control-flow expression differs; retain the real Unit/bottom/value observation according to its source construct."],
+[1,"4:5-26","e",["kotlin.Int!"],["kotlin.Unit!"],3784,"The attributed result or source role of a statement/lowered control-flow expression differs; retain the real Unit/bottom/value observation according to its source construct."]
+]
+}

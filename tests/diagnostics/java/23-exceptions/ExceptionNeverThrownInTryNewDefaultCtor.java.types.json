@@ -1,0 +1,13 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"cf8d7d14c192e2cb",
+"files":["ExceptionNeverThrownInTryNewDefaultCtor.java"],
+"records":[
+["4:28-35","e","R"],
+["4:28-35","s","f(;;:void)"]
+],
+"known_differences":[
+["4:28-35","s",["f(;;:void)"],[],3773,"The selected constructor signature is not published at the same written invocation site; default, delegated, qualified and anonymous constructors use special selection paths."]
+]
+}

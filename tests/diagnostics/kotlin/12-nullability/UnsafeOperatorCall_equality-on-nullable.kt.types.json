@@ -1,0 +1,12 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"3ecf7c8e2acf1e58",
+"files":["UnsafeOperatorCall_equality-on-nullable.kt"],
+"records":[
+["4:37-38","e","kotlin.Int?"],
+["4:37-43","e","kotlin.Boolean!"],
+["4:37-43","x","kotlin.Boolean!"],
+["4:42-43","e","kotlin.Int?"]
+]
+}

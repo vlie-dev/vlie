@@ -1,0 +1,28 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"09e5b930d2833e9f",
+"files":["TypeMismatch_generic_inner_method_reference.java"],
+"records":[
+["6:26-30","e",":bottom?"],
+["6:26-30","x","'C"],
+["10:13-19","d","java.lang.String"],
+["10:22-23","e","java.util.Optional<X.P<java.lang.String>{X<'A>}>"],
+["10:22-35","e","java.util.Optional<java.lang.String>"],
+["10:22-35","t","t(java.lang.String)"],
+["10:22-35","s","f(;java.util.function.Function<-X.P<java.lang.String>{X<'A>},+java.lang.String>;java.util.Optional<java.lang.String>)"],
+["10:22-41","e","java.lang.String"],
+["10:22-41","s","f(;;java.lang.String)"],
+["10:28-34","e","java.util.function.Function<X.P<java.lang.String>{X<'A>},java.lang.String>"],
+["10:28-34","s","f(;;java.lang.String)"],
+["10:28-34","x","java.util.function.Function<-X.P<java.lang.String>{X<'A>},+java.lang.String>"],
+["11:20-26","e","java.lang.String"],
+["11:20-26","x","java.lang.String"],
+["12:21-27","e",":error"],
+["12:21-27","x","java.lang.Integer"]
+],
+"known_differences":[
+["10:28-34","e",["java.util.function.Function<X.P<java.lang.String>{X<'A>},java.lang.String>"],["java.util.function.Function<-X.P<java.lang.String>{X<'A>},+java.lang.String>"],3775,"The Java functional expression publishes a natural function type, an ungrounded wildcard target, or a differently adapted descriptor instead of javac’s ground target attribution."],
+["12:21-27","e",[":error"],["java.lang.String"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."]
+]
+}

@@ -1,0 +1,9 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1","kotlinc":"2.5.0"},
+"source_hash":"daef2110f44c82af",
+"files":["example/GcTrigger.kt"],
+"records":[
+["3:9-14","d","kotlin.Unit!"]
+]
+}

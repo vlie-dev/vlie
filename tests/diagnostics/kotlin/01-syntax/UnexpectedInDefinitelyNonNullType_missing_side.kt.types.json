@@ -1,0 +1,10 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"169cde6d6db4d5dd",
+"files":["UnexpectedInDefinitelyNonNullType_missing_side.kt"],
+"records":[
+["2:9-16","d","kotlin.Unit!"],
+["2:26-28","e","kotlin.Unit!"]
+]
+}

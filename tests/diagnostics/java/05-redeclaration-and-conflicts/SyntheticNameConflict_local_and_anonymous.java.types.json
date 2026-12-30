@@ -1,0 +1,22 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"0c205b4ad0e99b61",
+"files":["SyntheticNameConflict_local_and_anonymous.java"],
+"records":[
+["6:24-28","e",":bottom?"],
+["6:24-28","x","Outer"],
+["11:33-38","e",":int"],
+["11:33-38","x",":int"],
+["13:28-16:10","e","a(Outer.Holder)"],
+["13:28-16:10","s","f(;;:void)"],
+["13:28-16:10","x","java.lang.Object"],
+["15:33-38","e",":int"],
+["15:33-38","x",":int"],
+["20:32-33","e",":int"],
+["20:32-33","x",":int"]
+],
+"known_differences":[
+["13:28-16:10","s",["f(;;:void)"],[],3773,"The selected constructor signature is not published at the same written invocation site; default, delegated, qualified and anonymous constructors use special selection paths."]
+]
+}

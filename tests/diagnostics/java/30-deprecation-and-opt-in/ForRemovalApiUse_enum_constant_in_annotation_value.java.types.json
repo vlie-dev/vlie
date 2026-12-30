@@ -1,0 +1,40 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"2028cb7a23f25ccb",
+"files":["p/Disabled.java","p/Jre.java","q/Use.java"],
+"records":[
+[0,"6:28-30","e","java.lang.String"],
+[0,"6:28-30","x","java.lang.String"],
+[1,"4:30-34","e",":boolean"],
+[1,"4:30-34","x",":boolean"],
+[1,"8:30-34","e",":boolean"],
+[1,"8:30-34","x",":boolean"],
+[1,"9:41-45","e","java.lang.String"],
+[1,"9:41-45","x","java.lang.String"],
+[2,"7:23-62","e","p.Jre[]"],
+[2,"7:23-62","x","p.Jre[]"],
+[2,"7:24-35","e","p.Jre"],
+[2,"7:24-35","x","p.Jre"],
+[2,"7:37-48","e","p.Jre"],
+[2,"7:37-48","x","p.Jre"],
+[2,"7:50-61","e","p.Jre"],
+[2,"7:50-61","x","p.Jre"],
+[2,"7:72-82","e","java.lang.String"],
+[2,"7:72-82","x","java.lang.String"]
+],
+"known_differences":[
+[0,"6:28-30","x",["java.lang.String"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
+[1,"4:30-34","x",[":boolean"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
+[1,"4:36-43","e",[],["p.Jre"],3801,"Vlie’s enum initializer lowers an implicit synthetic creation at the constant name; javac has no written expression there or associates the actual creation elsewhere."],
+[1,"5:17-24","e",[],["p.Jre"],3801,"Vlie’s enum initializer lowers an implicit synthetic creation at the constant name; javac has no written expression there or associates the actual creation elsewhere."],
+[1,"6:5-12","e",[],["p.Jre"],3801,"Vlie’s enum initializer lowers an implicit synthetic creation at the constant name; javac has no written expression there or associates the actual creation elsewhere."],
+[1,"8:30-34","x",[":boolean"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
+[2,"7:23-62","e",["p.Jre[]"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
+[2,"7:23-62","x",["p.Jre[]"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
+[2,"7:24-35","x",["p.Jre"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
+[2,"7:37-48","x",["p.Jre"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
+[2,"7:50-61","x",["p.Jre"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
+[2,"7:72-82","x",["java.lang.String"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."]
+]
+}

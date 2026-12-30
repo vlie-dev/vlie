@@ -1,0 +1,12 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"25d9e986e7ed3eb0",
+"files":["PotentiallyAmbiguousOverload_unchecked_conversion_negative.java"],
+"records":[
+["48:16-17","e",":int"],
+["48:16-17","x",":int"],
+["86:20-21","e",":int"],
+["86:20-21","x",":int"]
+]
+}

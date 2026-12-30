@@ -1,0 +1,10 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"603d6bb8aa56627e",
+"files":["decl_fun_with_type_params.kt"],
+"records":[
+["1:29-30","e","'T"],
+["1:29-30","x","'T"]
+]
+}

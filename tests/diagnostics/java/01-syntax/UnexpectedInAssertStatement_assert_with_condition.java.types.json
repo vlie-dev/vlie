@@ -1,0 +1,13 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"2951e29e7653f2f2",
+"files":["UnexpectedInAssertStatement_assert_with_condition.java"],
+"records":[
+["4:41-42","e",":boolean"],
+["4:41-42","x",":boolean"]
+],
+"known_differences":[
+["4:41-42","x",[":boolean"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."]
+]
+}

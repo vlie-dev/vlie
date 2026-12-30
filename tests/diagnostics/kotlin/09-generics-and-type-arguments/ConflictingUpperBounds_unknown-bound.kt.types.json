@@ -1,0 +1,10 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"d085da5070428549",
+"files":["ConflictingUpperBounds_unknown-bound.kt"],
+"records":[
+["4:9-10","d","kotlin.Unit!"],
+["4:44-48","e","kotlin.Unit!"]
+]
+}

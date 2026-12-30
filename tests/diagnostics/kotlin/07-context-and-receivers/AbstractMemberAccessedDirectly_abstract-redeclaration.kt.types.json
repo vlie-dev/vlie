@@ -1,0 +1,17 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"92bcb4693239ad8d",
+"files":["AbstractMemberAccessedDirectly_abstract-redeclaration.kt"],
+"records":[
+["3:19-20","d","kotlin.Unit!"],
+["3:23-25","e","kotlin.Unit!"],
+["4:46-47","d","kotlin.Unit!"],
+["5:11-14","e","kotlin.Unit!"],
+["6:18-19","d","kotlin.Unit!"],
+["6:22-35","e","kotlin.Unit!"],
+["6:24-29","e","B!"],
+["6:24-33","e","kotlin.Unit!"],
+["6:24-33","s","f(;;kotlin.Unit!)"]
+]
+}

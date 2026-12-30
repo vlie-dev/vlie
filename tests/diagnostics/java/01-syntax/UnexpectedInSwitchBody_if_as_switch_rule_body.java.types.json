@@ -1,0 +1,17 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"c53d0539257a5bb0",
+"files":["UnexpectedInSwitchBody_if_as_switch_rule_body.java"],
+"records":[
+["5:16-19","e",":int"],
+["5:17-18","e",":int"],
+["6:18-19","e",":int"],
+["6:26-32","e",":boolean"],
+["6:26-32","x",":boolean"],
+["6:27-31","e",":boolean"]
+],
+"known_differences":[
+["6:26-32","x",[":boolean"],[],3778,"The pinned javac lexical/syntax recovery attributes a different recovered subtree or error type; Vlie retains its recovered HIR and associated best-effort value type."]
+]
+}

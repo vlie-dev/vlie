@@ -1,0 +1,12 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"287c28895fe161f4",
+"files":["VarWithMultipleDeclarators_across_lines.java"],
+"records":[
+["5:13-14","d",":int"],
+["7:13-14","e",":int"],
+["8:13-14","d",":int"],
+["8:17-18","e",":int"]
+]
+}

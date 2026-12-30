@@ -1,0 +1,24 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"ca54219bb9fec849",
+"files":["ForRemovalApiUse_same_outermost_class_negative.java"],
+"records":[
+["5:30-34","e",":boolean"],
+["5:30-34","x",":boolean"],
+["8:30-34","e",":boolean"],
+["8:30-34","x",":boolean"],
+["12:9-14","e",":void"],
+["12:9-14","s","f(;;:void)"],
+["13:23-34","e","Owner.Inner"],
+["13:23-34","s","f(;;:void)"],
+["13:23-34","x","Owner.Inner"],
+["18:13-18","e",":void"],
+["18:13-18","s","f(;;:void)"]
+],
+"known_differences":[
+["5:30-34","x",[":boolean"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
+["8:30-34","x",[":boolean"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
+["13:23-34","s",["f(;;:void)"],[],3773,"The selected constructor signature is not published at the same written invocation site; default, delegated, qualified and anonymous constructors use special selection paths."]
+]
+}

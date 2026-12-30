@@ -1,0 +1,21 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"3395d5275663c374",
+"files":["CannotSelectFromTypeVariable_staticMemberOnBoundedTypeVar_negative.java"],
+"records":[
+["11:12-39","e",":boolean"],
+["11:12-39","x",":boolean"],
+["11:13-16","e","java.lang.Object"],
+["11:13-38","e",":boolean"],
+["12:28-44","e","BaseFilter.Listener"],
+["12:28-44","x","BaseFilter.Listener"],
+["12:41-44","e","java.lang.Object"],
+["13:13-14","e","BaseFilter.Listener"],
+["13:13-23","e",":void"],
+["13:13-23","s","f(;;:void)"]
+],
+"known_differences":[
+["11:12-39","x",[":boolean"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."]
+]
+}

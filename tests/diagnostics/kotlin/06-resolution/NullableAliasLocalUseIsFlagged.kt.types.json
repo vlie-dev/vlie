@@ -1,0 +1,15 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"e50fcadb3140d2a4",
+"files":["NullableAliasLocalUseIsFlagged.kt"],
+"records":[
+["5:37-8:2","e",":bottom"],
+["6:25-30","e","Box<kotlin.String!>?"],
+["6:25-30","x","Box<kotlin.String!>?"],
+["7:5-21","e",":bottom"],
+["7:12-15","e","Box<kotlin.String!>?"],
+["7:12-21","e","kotlin.String!"],
+["7:12-21","x","kotlin.String!"]
+]
+}

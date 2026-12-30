@@ -1,0 +1,17 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"15408c106fa196b6",
+"files":["MethodReferenceArityMismatch_binary_overloaded_method.java"],
+"records":[
+["7:9-13","e",":error"],
+["7:9-32","e",":error"],
+["7:14-31","e",":error"]
+],
+"known_differences":[
+["7:9-13","e",[":error"],[],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["7:9-32","e",[":error"],[":void"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["7:14-31","e",[":error"],["java.util.function.Supplier<java.lang.String>"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["7:14-31","x",[],["java.util.function.Supplier<java.lang.String>"],3775,"The Java functional expression publishes a natural function type, an ungrounded wildcard target, or a differently adapted descriptor instead of javac’s ground target attribution."]
+]
+}

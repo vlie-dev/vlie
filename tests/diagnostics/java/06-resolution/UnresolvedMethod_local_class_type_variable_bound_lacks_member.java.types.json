@@ -1,0 +1,15 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"19b4fdd599ed3cfd",
+"files":["UnresolvedMethod_local_class_type_variable_bound_lacks_member.java"],
+"records":[
+["11:24-32","e","'N"],
+["11:24-37","e",":error"],
+["11:24-39","e",":error"],
+["11:24-39","x",":int"]
+],
+"known_differences":[
+["11:24-37","e",[":error"],[],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."]
+]
+}

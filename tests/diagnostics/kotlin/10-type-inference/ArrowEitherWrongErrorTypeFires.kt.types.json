@@ -1,0 +1,26 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"c22beea3ef1a95aa",
+"files":["ArrowEitherWrongErrorTypeFires.kt"],
+"records":[
+["8:79-85","e",":bottom"],
+["8:79-85","s","f(;;:bottom)"],
+["8:79-85","x","Either<'Error,'A>!"],
+["11:5-13:6","e","Either<kotlin.String!,kotlin.String!>!"],
+["11:5-13:6","t","t(kotlin.String!,kotlin.String!)"],
+["11:5-13:6","s","f(;f(Raise<kotlin.String!>!;;kotlin.String!)!;Either<kotlin.String!,kotlin.String!>!)"],
+["11:5-13:6","x","Either<kotlin.String!,kotlin.String!>!"],
+["11:12-13:6","e","f(Raise<kotlin.String!>!;;kotlin.String!)!"],
+["11:12-13:6","x","f(Raise<kotlin.String!>!;;kotlin.String!)!"],
+["12:9-10","e","Either<kotlin.Int!,kotlin.String!>!"],
+["12:9-17","e",":error"],
+["12:9-17","t","t(:error)"],
+["12:9-17","s","f(Either<kotlin.String!,:error>!;;:error)"]
+],
+"known_differences":[
+["11:12-13:6","e",["f(Raise<kotlin.String!>!;;kotlin.String!)!"],["f(Raise<kotlin.String!>!;;:error)!"],3763,"The attributed function/SAM callback descriptor differs from the selected target/body type publication; publish the selected descriptor with its actual parameters, receiver, nullability and result."],
+["12:9-17","t",["t(:error)"],[],3789,"The rejected invocation has a different recovery candidate/result or attributable signature; preserve K2-compatible rejected-call attribution independently of its diagnostic."],
+["12:9-17","s",["f(Either<kotlin.String!,:error>!;;:error)"],[],3789,"The rejected invocation has a different recovery candidate/result or attributable signature; preserve K2-compatible rejected-call attribution independently of its diagnostic."]
+]
+}

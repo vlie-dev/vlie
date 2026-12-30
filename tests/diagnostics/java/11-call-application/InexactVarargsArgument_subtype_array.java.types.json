@@ -1,0 +1,25 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"f38ca94f9b1301cb",
+"files":["InexactVarargsArgument_subtype_array.java"],
+"records":[
+["7:9-30","e",":void"],
+["7:9-30","s","f(;java.lang.String,java.lang.Object[];:void)"],
+["7:15-22","e","java.lang.String"],
+["7:15-22","x","java.lang.String"],
+["7:24-29","e","java.lang.String[]"],
+["7:24-29","x","java.lang.Object[]"],
+["9:9-41","e",":void"],
+["9:9-41","s","f(;java.lang.String,java.lang.Object[];:void)"],
+["9:15-23","e","java.lang.String"],
+["9:15-23","x","java.lang.String"],
+["9:25-40","e","java.lang.Object[][]"],
+["9:25-40","x","java.lang.Object[]"],
+["9:36-37","e",":int"],
+["9:36-37","x",":int"]
+],
+"known_differences":[
+["9:36-37","x",[":int"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."]
+]
+}

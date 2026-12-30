@@ -63,6 +63,9 @@ pub struct CheckCorpusArgs {
     /// Ignore the result cache and re-check everything.
     #[arg(long)]
     pub no_cache: bool,
+    /// Capture source-attributed types on the nightly corpus check.
+    #[arg(long)]
+    pub record_types: bool,
     /// Re-run the build system even when `.vlie/project.json` already exists.
     ///
     /// A sync that half-succeeded is cached forever, because its only test is

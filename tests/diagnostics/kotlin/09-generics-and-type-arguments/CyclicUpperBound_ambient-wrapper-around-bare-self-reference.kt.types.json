@@ -1,0 +1,9 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"020d41e9db5ffe70",
+"files":["CyclicUpperBound_ambient-wrapper-around-bare-self-reference.kt"],
+"records":[
+["5:14-26","e","kotlin.Unit!"]
+]
+}

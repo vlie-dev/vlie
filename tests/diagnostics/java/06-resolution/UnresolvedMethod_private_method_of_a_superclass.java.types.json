@@ -1,0 +1,16 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"d0944be02762039c",
+"files":["q/C.java"],
+"records":[
+["4:9-18","e","p.B"],
+["4:9-18","s","f(;;:void)"],
+["4:9-20","e",":error"],
+["4:9-22","e",":error"]
+],
+"known_differences":[
+["4:9-18","s",["f(;;:void)"],[],3773,"The selected constructor signature is not published at the same written invocation site; default, delegated, qualified and anonymous constructors use special selection paths."],
+["4:9-20","e",[":error"],[],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."]
+]
+}

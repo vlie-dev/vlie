@@ -1,0 +1,40 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"9eb53045fa29b5b7",
+"files":["UnexpectedInExpression_nested_type_arguments_before_method_reference.java"],
+"records":[
+["10:9-13","e","Box<'T>"],
+["10:9-19","e","'T"],
+["10:9-27","e","'T"],
+["10:22-27","e","'T"],
+["10:22-27","x","'T"],
+["14:16-21","e","'T"],
+["14:16-21","x","'T"],
+["21:13-17","e","Box.Inner<'U>"],
+["21:13-22","e","'U"],
+["21:13-29","e","'U"],
+["21:25-29","e","'U"],
+["21:25-29","x","'U"],
+["25:20-24","e","'U"],
+["25:20-24","x","'U"],
+["31:55-76","e","java.util.function.Function<Box<java.lang.String>,Box<Box<java.lang.String>>>"],
+["31:55-76","s","f(;Box<java.lang.String>;:void)"],
+["31:55-76","x","java.util.function.Function<Box<java.lang.String>,Box<Box<java.lang.String>>>"],
+["32:67-93","e","java.util.function.Function<Box<Box<java.lang.String>>,Box<Box<Box<java.lang.String>>>>"],
+["32:67-93","s","f(;Box<Box<java.lang.String>>;:void)"],
+["32:67-93","x","java.util.function.Function<Box<Box<java.lang.String>>,Box<Box<Box<java.lang.String>>>>"],
+["33:49-68","e","java.util.function.Function<Box<Box<*>>,Box<*>>"],
+["33:49-68","s","f(;;Box<*>)"],
+["33:49-68","x","java.util.function.Function<Box<Box<*>>,Box<*>>"],
+["34:66-93","e","java.util.function.Function<Box.Inner<Box<java.lang.String>>,Box<java.lang.String>>"],
+["34:66-93","s","f(;;Box<java.lang.String>)"],
+["34:66-93","x","java.util.function.Function<Box.Inner<Box<java.lang.String>>,Box<java.lang.String>>"]
+],
+"known_differences":[
+["31:55-76","s",["f(;Box<java.lang.String>;:void)"],["f(;Box<java.lang.String>;Box<Box<java.lang.String>>)"],3774,"The Java method-reference selected executable signature differs from the adapted callable descriptor, including receiver/varargs/constructor result adaptation."],
+["32:67-93","s",["f(;Box<Box<java.lang.String>>;:void)"],["f(;Box<Box<java.lang.String>>;Box<Box<Box<java.lang.String>>>)"],3774,"The Java method-reference selected executable signature differs from the adapted callable descriptor, including receiver/varargs/constructor result adaptation."],
+["33:49-68","e",["java.util.function.Function<Box<Box<*>>,Box<*>>"],["f(;Box<Box<*>>;Box<*>)"],3775,"The Java functional expression publishes a natural function type, an ungrounded wildcard target, or a differently adapted descriptor instead of javac’s ground target attribution."],
+["34:66-93","e",["java.util.function.Function<Box.Inner<Box<java.lang.String>>,Box<java.lang.String>>"],["f(;Box.Inner<Box<java.lang.String>>;Box<java.lang.String>)"],3775,"The Java functional expression publishes a natural function type, an ungrounded wildcard target, or a differently adapted descriptor instead of javac’s ground target attribution."]
+]
+}

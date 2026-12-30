@@ -1,0 +1,11 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"06d15a6dd1b304fc",
+"files":["QualifiedNewOfStaticClass_004.java"],
+"records":[
+["3:52-53","e","Outer"],
+["3:52-64","e","Outer.Node"],
+["3:52-64","s","f(;;:void)"]
+]
+}

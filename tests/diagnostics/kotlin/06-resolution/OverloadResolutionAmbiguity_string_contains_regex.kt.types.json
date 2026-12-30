@@ -1,0 +1,17 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"d1a2a6af7fee2559",
+"files":["OverloadResolutionAmbiguity_string_contains_regex.kt"],
+"records":[
+["4:32-35","e","kotlin.String!"],
+["4:32-56","e","kotlin.Boolean!"],
+["4:32-56","s","f(kotlin.CharSequence!;kotlin.text.Regex!;kotlin.Boolean!)"],
+["4:32-56","x","kotlin.Boolean!"],
+["4:45-55","e","kotlin.text.Regex!"],
+["4:45-55","s","f(;kotlin.String!;kotlin.text.Regex!)"],
+["4:45-55","x","kotlin.text.Regex!"],
+["4:51-54","e","kotlin.String!"],
+["4:51-54","x","kotlin.String!"]
+]
+}

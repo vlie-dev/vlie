@@ -1,0 +1,17 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"c72458bb85d3251a",
+"files":["NonExhaustiveSwitchExpression_004.java"],
+"records":[
+["3:31-60","e",":int"],
+["3:31-60","x",":int"],
+["3:38-41","e","S"],
+["3:39-40","e","S"],
+["3:56-57","e",":int"],
+["3:56-57","x",":int"]
+],
+"known_differences":[
+["3:31-60","x",[":int"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."]
+]
+}

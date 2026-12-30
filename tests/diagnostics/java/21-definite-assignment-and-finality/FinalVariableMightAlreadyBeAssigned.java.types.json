@@ -1,0 +1,22 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"6eaaf1946b2fe685",
+"files":["FinalVariableMightAlreadyBeAssigned.java"],
+"records":[
+["2:47-50","e",":boolean"],
+["2:47-50","x",":boolean"],
+["2:48-49","e",":boolean"],
+["2:51-52","e",":int"],
+["2:51-56","e",":int"],
+["2:55-56","e",":int"],
+["2:55-56","x",":int"],
+["2:58-59","e",":int"],
+["2:58-63","e",":int"],
+["2:62-63","e",":int"],
+["2:62-63","x",":int"]
+],
+"known_differences":[
+["2:47-50","x",[":boolean"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."]
+]
+}

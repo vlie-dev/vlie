@@ -1,0 +1,12 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"3a02147f334c56a5",
+"files":["NotAStatement_literal.java"],
+"records":[
+["2:26-33","e",":error"]
+],
+"known_differences":[
+["2:26-33","e",[":error"],["java.lang.String"],3778,"The pinned javac lexical/syntax recovery attributes a different recovered subtree or error type; Vlie retains its recovered HIR and associated best-effort value type."]
+]
+}

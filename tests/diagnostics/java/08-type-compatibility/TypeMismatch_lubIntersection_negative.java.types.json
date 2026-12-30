@@ -1,0 +1,41 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"1f77d6cb576cb9d2",
+"files":["TypeMismatch_lubIntersection_negative.java"],
+"records":[
+["9:13-14","d","java.util.List<i(java.io.Serializable,java.lang.Comparable<+i(java.io.Serializable,java.lang.Comparable<*>,java.lang.constant.Constable,java.lang.constant.ConstantDesc)>,java.lang.constant.Constable,java.lang.constant.ConstantDesc)>"],
+["9:17-32","e","java.util.List<i(java.io.Serializable,java.lang.Comparable<+i(java.io.Serializable,java.lang.Comparable<*>,java.lang.constant.Constable,java.lang.constant.ConstantDesc)>,java.lang.constant.Constable,java.lang.constant.ConstantDesc)>"],
+["9:17-32","t","t(i(java.io.Serializable,java.lang.Comparable<+i(java.io.Serializable,java.lang.Comparable<*>,java.lang.constant.Constable,java.lang.constant.ConstantDesc)>,java.lang.constant.Constable,java.lang.constant.ConstantDesc))"],
+["9:17-32","s","f(;i(java.io.Serializable,java.lang.Comparable<+i(java.io.Serializable,java.lang.Comparable<*>,java.lang.constant.Constable,java.lang.constant.ConstantDesc)>,java.lang.constant.Constable,java.lang.constant.ConstantDesc),i(java.io.Serializable,java.lang.Comparable<+i(java.io.Serializable,java.lang.Comparable<*>,java.lang.constant.Constable,java.lang.constant.ConstantDesc)>,java.lang.constant.Constable,java.lang.constant.ConstantDesc);java.util.List<i(java.io.Serializable,java.lang.Comparable<+i(java.io.Serializable,java.lang.Comparable<*>,java.lang.constant.Constable,java.lang.constant.ConstantDesc)>,java.lang.constant.Constable,java.lang.constant.ConstantDesc)>)"],
+["9:25-26","e",":int"],
+["9:25-26","x","i(java.io.Serializable,java.lang.Comparable<+i(java.io.Serializable,java.lang.Comparable<*>,java.lang.constant.Constable,java.lang.constant.ConstantDesc)>,java.lang.constant.Constable,java.lang.constant.ConstantDesc)"],
+["9:28-31","e","java.lang.String"],
+["9:28-31","x","i(java.io.Serializable,java.lang.Comparable<+i(java.io.Serializable,java.lang.Comparable<*>,java.lang.constant.Constable,java.lang.constant.ConstantDesc)>,java.lang.constant.Constable,java.lang.constant.ConstantDesc)"],
+["10:26-27","e","java.util.List<i(java.io.Serializable,java.lang.Comparable<+i(java.io.Serializable,java.lang.Comparable<*>,java.lang.constant.Constable,java.lang.constant.ConstantDesc)>,java.lang.constant.Constable,java.lang.constant.ConstantDesc)>"],
+["10:26-34","e","i(java.io.Serializable,java.lang.Comparable<+i(java.io.Serializable,java.lang.Comparable<*>,java.lang.constant.Constable,java.lang.constant.ConstantDesc)>,java.lang.constant.Constable,java.lang.constant.ConstantDesc)"],
+["10:26-34","s","f(;:int;i(java.io.Serializable,java.lang.Comparable<+i(java.io.Serializable,java.lang.Comparable<*>,java.lang.constant.Constable,java.lang.constant.ConstantDesc)>,java.lang.constant.Constable,java.lang.constant.ConstantDesc))"],
+["10:26-34","x","java.io.Serializable"],
+["10:32-33","e",":int"],
+["10:32-33","x",":int"],
+["11:27-28","e","java.util.List<i(java.io.Serializable,java.lang.Comparable<+i(java.io.Serializable,java.lang.Comparable<*>,java.lang.constant.Constable,java.lang.constant.ConstantDesc)>,java.lang.constant.Constable,java.lang.constant.ConstantDesc)>"],
+["11:27-35","e","i(java.io.Serializable,java.lang.Comparable<+i(java.io.Serializable,java.lang.Comparable<*>,java.lang.constant.Constable,java.lang.constant.ConstantDesc)>,java.lang.constant.Constable,java.lang.constant.ConstantDesc)"],
+["11:27-35","s","f(;:int;i(java.io.Serializable,java.lang.Comparable<+i(java.io.Serializable,java.lang.Comparable<*>,java.lang.constant.Constable,java.lang.constant.ConstantDesc)>,java.lang.constant.Constable,java.lang.constant.ConstantDesc))"],
+["11:27-35","x","java.lang.Comparable<*>"],
+["11:33-34","e",":int"],
+["11:33-34","x",":int"],
+["12:26-27","e",":boolean"],
+["12:26-27","x",":boolean"],
+["12:26-37","e","java.io.Serializable"],
+["12:26-37","x","java.io.Serializable"],
+["12:30-31","e",":int"],
+["12:30-31","x","java.io.Serializable"],
+["12:34-37","e","java.lang.String"],
+["12:34-37","x","java.io.Serializable"]
+],
+"known_differences":[
+["12:26-27","x",[":boolean"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."],
+["12:26-37","e",["java.io.Serializable"],["i(java.io.Serializable,java.lang.Comparable<+i(java.io.Serializable,java.lang.Comparable<*>,java.lang.constant.Constable,java.lang.constant.ConstantDesc)>,java.lang.constant.Constable,java.lang.constant.ConstantDesc)"],3777,"Capture conversion, wildcard projection or generic substitution leaves a different attributed structural type or retained solved type-argument vector."],
+["12:26-37","x",["java.io.Serializable"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."]
+]
+}

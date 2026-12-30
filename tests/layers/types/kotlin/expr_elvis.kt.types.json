@@ -1,0 +1,14 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"c4dbaec8929d824e",
+"files":["expr_elvis.kt"],
+"records":[
+["1:5-6","d","kotlin.Unit!"],
+["1:9-3:2","e","kotlin.Unit!"],
+["2:9-10","d",":error"],
+["2:13-14","e",":error"],
+["2:13-19","e",":error"],
+["2:18-19","e",":error"]
+]
+}

@@ -1,0 +1,10 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"f583435e3f3006c5",
+"files":["EmptyBacktickIdentifier_nonempty_backtick.kt"],
+"records":[
+["4:5-8","d","kotlin.Int!"],
+["4:11-12","e","kotlin.Int!"]
+]
+}

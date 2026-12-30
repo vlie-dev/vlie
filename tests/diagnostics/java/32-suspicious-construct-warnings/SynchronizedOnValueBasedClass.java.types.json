@@ -1,0 +1,14 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"956e4990d46d6d64",
+"files":["SynchronizedOnValueBasedClass.java"],
+"records":[
+["8:22-29","e","java.lang.Integer"],
+["8:23-28","e","java.lang.Integer"],
+["11:22-27","e","java.time.LocalDate"],
+["11:23-26","e","java.time.LocalDate"],
+["14:22-28","e","java.util.Optional<java.lang.String>"],
+["14:23-27","e","java.util.Optional<java.lang.String>"]
+]
+}

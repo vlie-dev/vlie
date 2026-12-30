@@ -1,0 +1,32 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"7a5032e185cb3502",
+"files":["VariableAlreadyDefined_local_redeclares_pattern_variable.java"],
+"records":[
+["7:12-38","e",":boolean"],
+["7:12-38","x",":boolean"],
+["7:13-37","e",":boolean"],
+["7:14-37","e",":boolean"],
+["7:15-16","e","java.lang.Object"],
+["7:15-36","e",":boolean"],
+["7:46-47","e",":int"],
+["7:46-47","x",":int"],
+["8:20-22","e","java.lang.String"],
+["8:20-22","x","java.lang.String"],
+["10:16-17","e",":int"],
+["10:16-17","x",":int"],
+["14:12-35","e",":boolean"],
+["14:12-35","x",":boolean"],
+["14:13-14","e","java.lang.Object"],
+["14:13-34","e",":boolean"],
+["15:24-26","e","java.lang.String"],
+["15:24-26","x","java.lang.String"],
+["18:16-17","e",":int"],
+["18:16-17","x",":int"]
+],
+"known_differences":[
+["7:12-38","x",[":boolean"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."],
+["14:12-35","x",[":boolean"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."]
+]
+}

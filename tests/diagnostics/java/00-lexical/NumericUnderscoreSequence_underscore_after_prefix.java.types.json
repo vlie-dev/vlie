@@ -1,0 +1,10 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"2bf41bc59b9b9135",
+"files":["NumericUnderscoreSequence_underscore_after_prefix.java"],
+"records":[
+["2:19-23","e",":int"],
+["2:19-23","x",":int"]
+]
+}

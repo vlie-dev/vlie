@@ -1,0 +1,12 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"b032391735cc6a36",
+"files":["ReferenceTypeRequired_boxed_value_negative.java"],
+"records":[
+["5:22-25","e","java.lang.Integer"],
+["5:23-24","e","java.lang.Integer"],
+["8:22-25","e","java.lang.Object"],
+["8:23-24","e","java.lang.Object"]
+]
+}

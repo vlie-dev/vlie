@@ -1,0 +1,10 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"6df0766e39ead867",
+"files":["FloatUnderflow_subnormal_double.java"],
+"records":[
+["4:22-28","e",":double"],
+["4:22-28","x",":double"]
+]
+}

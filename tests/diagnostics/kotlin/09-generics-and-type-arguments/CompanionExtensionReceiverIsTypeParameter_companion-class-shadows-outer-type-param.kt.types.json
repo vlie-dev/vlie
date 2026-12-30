@@ -1,0 +1,10 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"f502992d10cc6580",
+"files":["CompanionExtensionReceiverIsTypeParameter_companion-class-shadows-outer-type-param.kt"],
+"records":[
+["7:15-21","d","kotlin.Unit!"],
+["7:24-26","e","kotlin.Unit!"]
+]
+}

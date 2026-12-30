@@ -1,0 +1,17 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"76c8741f12179180",
+"files":["UnresolvedReferenceWrongReceiver_extension_property_on_other_platform_receiver.kt"],
+"records":[
+["6:57-61","e",":bottom?"],
+["6:57-61","x","kotlin.Float?"],
+["7:49-52","e","javax.swing.JScrollBar!"],
+["7:49-58","e","x(javax.swing.BoundedRangeModel!,javax.swing.BoundedRangeModel?)"],
+["7:49-71","e","kotlin.Float?"],
+["7:49-71","x","kotlin.Float?"]
+],
+"known_differences":[
+["7:49-71","e",["kotlin.Float?"],[":error"],3790,"The erroneous or partially resolved value has a different recovery observation; preserve real value attribution and distinguish it from non-value qualifiers."]
+]
+}

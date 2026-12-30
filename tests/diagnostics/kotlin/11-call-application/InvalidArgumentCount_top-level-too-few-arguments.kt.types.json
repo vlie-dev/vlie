@@ -1,0 +1,14 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"2769c3c3037dbfb7",
+"files":["InvalidArgumentCount_top-level-too-few-arguments.kt"],
+"records":[
+["3:5-6","d","kotlin.Unit!"],
+["3:15-17","e","kotlin.Unit!"],
+["5:5-6","d","kotlin.Unit!"],
+["5:9-16","e","kotlin.Unit!"],
+["5:11-14","e","kotlin.Unit!"],
+["5:11-14","s","f(;kotlin.Int!;kotlin.Unit!)"]
+]
+}

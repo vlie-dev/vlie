@@ -1,0 +1,19 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"3870fe59583a4e6f",
+"files":["VarWithMultipleDeclarators_brackets_after_a_later_name.java"],
+"records":[
+["4:13-14","d",":int"],
+["4:17-18","e",":int"],
+["4:20-21","d",":error[]"],
+["4:26-29","e",":error[]"],
+["4:27-28","e",":int"],
+["4:27-28","x",":error"]
+],
+"known_differences":[
+["4:20-21","d",[":error[]"],[],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["4:26-29","e",[":error[]"],[":int[]"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["4:27-28","x",[":error"],[],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."]
+]
+}

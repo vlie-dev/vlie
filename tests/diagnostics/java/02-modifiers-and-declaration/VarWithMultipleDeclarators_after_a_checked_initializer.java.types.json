@@ -1,0 +1,16 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"b4a38279fd9f48eb",
+"files":["VarWithMultipleDeclarators_after_a_checked_initializer.java"],
+"records":[
+["5:13-14","d",":int"],
+["5:17-18","e",":int"],
+["5:20-21","d",":error"],
+["5:24-33","e",":error"]
+],
+"known_differences":[
+["5:20-21","d",[":error"],[":int"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["5:24-33","e",[":error"],[":int"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."]
+]
+}

@@ -20,8 +20,7 @@ revised: 2026-12-30
   tests/diagnostics/kotlin/12-nullability/NullabilityMismatch_nullable-member-call-to-non-null.kt,
   tests/diagnostics/kotlin/12-nullability/NullabilityMismatch_nullable-call-to-non-null.kt,
   tests/diagnostics/kotlin/12-nullability/NullabilityMismatch_java-not-null-type-variable.kt,
-  tests/diagnostics/kotlin/11-call-application/InapplicableCandidate_java-override-specialized-nullability.kt,
-  tests/diagnostics/kotlin/10-type-inference/PclaCommittedCallsReject.kt]
+  tests/diagnostics/kotlin/11-call-application/InapplicableCandidate_java-override-specialized-nullability.kt]
 
 When a Kotlin initializer that is a call has a nullable type assignable
 to the non-null declared type except for nullability, the type inference
@@ -108,6 +107,7 @@ the type inference MUST report K12003 UnexpectedSafeCall.
   tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_alias_of_alias.kt,
   tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_alias_of_mutable_source.kt,
   tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_alias_written_by_closure.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_alias_written_by_closure_nullable_property.kt,
   tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_break_before_assertion.kt,
   tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_break_before_assertion_do_while_skipped_assertion.kt,
   tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_break_before_assertion_inline_loop_exit_before_assertion.kt,

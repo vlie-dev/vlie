@@ -1,0 +1,26 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"9909f94fb6f8a55d",
+"files":["apib/api2/Api.java","apib/api2/internal/Hidden.java","impl/impl/Impl.java"],
+"records":[
+[0,"5:16-20","e",":bottom?"],
+[0,"5:16-20","x","api2.internal.Hidden"],
+[1,"5:16-17","e",":int"],
+[1,"5:16-17","x",":int"],
+[2,"4:16-33","e","api2.internal.Hidden"],
+[2,"4:16-33","s","f(;;api2.internal.Hidden)"],
+[2,"4:16-40","e",":int"],
+[2,"4:16-40","s","f(;;:int)"],
+[2,"4:16-40","x",":int"],
+[2,"6:24-41","e","api2.internal.Hidden"],
+[2,"6:24-41","s","f(;;api2.internal.Hidden)"],
+[2,"6:24-48","e",":int"],
+[2,"6:24-48","s","f(;;:int)"],
+[2,"6:24-48","x",":int"]
+],
+"known_differences":[
+[2,"4:16-20","e",[],[":error"],3779,"Vlie retains an error-bearing recovery type or observation while javac’s attributed value or absence differs."],
+[2,"6:24-28","e",[],[":error"],3779,"Vlie retains an error-bearing recovery type or observation while javac’s attributed value or absence differs."]
+]
+}

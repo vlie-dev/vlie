@@ -1,0 +1,12 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"9b45ddd5b8c6f0e1",
+"files":["NoCompanionObject_classifier_unit_as_value.kt"],
+"records":[
+["4:14-6:2","e",":bottom"],
+["5:5-16","e",":bottom"],
+["5:12-16","e","kotlin.Unit!"],
+["5:12-16","x","kotlin.Any!"]
+]
+}

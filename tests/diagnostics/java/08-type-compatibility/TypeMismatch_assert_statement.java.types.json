@@ -1,0 +1,31 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"6d8a36a3ddb12afc",
+"files":["TypeMismatch_assert_statement.java"],
+"records":[
+["6:16-17","e","java.lang.Boolean"],
+["6:16-17","x",":boolean"],
+["6:20-21","e",":int"],
+["7:16-17","e",":int"],
+["7:16-21","e",":boolean"],
+["7:16-21","x",":boolean"],
+["7:20-21","e",":int"],
+["7:24-31","e","java.lang.String"],
+["8:16-17","e",":error"],
+["8:16-17","x",":boolean"],
+["9:16-17","e",":int"],
+["9:16-21","e",":boolean"],
+["9:16-21","x",":boolean"],
+["9:20-21","e",":int"],
+["9:24-29","e",":void"],
+["9:24-29","s","f(;;:void)"]
+],
+"known_differences":[
+["6:16-17","x",[":boolean"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."],
+["7:16-21","x",[":boolean"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."],
+["8:16-17","e",[":error"],[":int"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["8:16-17","x",[":boolean"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."],
+["9:16-21","x",[":boolean"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."]
+]
+}

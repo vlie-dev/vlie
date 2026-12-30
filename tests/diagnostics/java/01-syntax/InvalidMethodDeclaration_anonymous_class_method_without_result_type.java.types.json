@@ -1,0 +1,14 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"15f838a90ae276fb",
+"files":["InvalidMethodDeclaration_anonymous_class_method_without_result_type.java"],
+"records":[
+["4:21-9:6","e","a(java.lang.Object,java.lang.Runnable)"],
+["4:21-9:6","s","f(;;:void)"],
+["4:21-9:6","x","java.lang.Runnable"]
+],
+"known_differences":[
+["4:21-9:6","s",["f(;;:void)"],[],3778,"The pinned javac lexical/syntax recovery attributes a different recovered subtree or error type; Vlie retains its recovered HIR and associated best-effort value type."]
+]
+}

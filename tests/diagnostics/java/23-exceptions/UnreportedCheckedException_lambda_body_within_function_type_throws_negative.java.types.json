@@ -1,0 +1,36 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"d4675e2e4af3ad76",
+"files":["UnreportedCheckedException_lambda_body_within_function_type_throws_negative.java"],
+"records":[
+["13:30-56","e","java.util.concurrent.Callable<java.lang.String>"],
+["13:30-56","s","f(;;java.lang.String)"],
+["13:30-56","x","java.util.concurrent.Callable<java.lang.String>"],
+["13:38-42","e",":void"],
+["13:38-42","s","f(;;:void)"],
+["13:51-53","e","java.lang.String"],
+["13:51-53","x","java.lang.String"],
+["14:22-32","e","T.IoAction"],
+["14:22-32","s","f(;;:void)"],
+["14:22-32","x","T.IoAction"],
+["14:28-32","e",":void"],
+["14:28-32","s","f(;;:void)"],
+["14:28-32","x",":void"],
+["15:22-21:10","e","java.lang.Runnable"],
+["15:22-21:10","s","f(;;:void)"],
+["15:22-21:10","x","java.lang.Runnable"],
+["17:17-21","e",":void"],
+["17:17-21","s","f(;;:void)"],
+["19:23-51","e","java.lang.IllegalStateException"],
+["19:23-51","s","f(;java.lang.Throwable;:void)"],
+["19:23-51","x","java.lang.Throwable"],
+["19:49-50","e","java.io.IOException"],
+["19:49-50","x","java.lang.Throwable"]
+],
+"known_differences":[
+["13:30-56","e",["java.util.concurrent.Callable<java.lang.String>"],["f(;;java.lang.String)"],3775,"The Java functional expression publishes a natural function type, an ungrounded wildcard target, or a differently adapted descriptor instead of javac’s ground target attribution."],
+["14:22-32","e",["T.IoAction"],["f(;;:void)"],3775,"The Java functional expression publishes a natural function type, an ungrounded wildcard target, or a differently adapted descriptor instead of javac’s ground target attribution."],
+["15:22-21:10","e",["java.lang.Runnable"],["f(;;:void)"],3775,"The Java functional expression publishes a natural function type, an ungrounded wildcard target, or a differently adapted descriptor instead of javac’s ground target attribution."]
+]
+}

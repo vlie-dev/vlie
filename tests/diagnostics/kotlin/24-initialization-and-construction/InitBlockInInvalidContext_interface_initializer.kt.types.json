@@ -1,0 +1,10 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"9229a1912ec707df",
+"files":["InitBlockInInvalidContext_interface_initializer.kt"],
+"records":[
+["5:10-12","e","kotlin.Unit!"],
+["7:20-22","e","kotlin.Unit!"]
+]
+}

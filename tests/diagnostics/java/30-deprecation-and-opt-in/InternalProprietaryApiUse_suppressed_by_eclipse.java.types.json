@@ -1,0 +1,40 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"6e6b1ad427e3a6d3",
+"files":["InternalProprietaryApiUse_suppressed_by_eclipse.java"],
+"records":[
+["6:23-36","e","java.lang.String"],
+["6:23-36","x","java.lang.String"],
+["8:29-33","e",":bottom?"],
+["8:29-33","x","sun.misc.Unsafe"],
+["9:9-35","e",":void"],
+["9:9-35","s","f(;java.lang.String;:void)"],
+["9:28-34","e","java.lang.String"],
+["9:28-34","x","java.lang.String"],
+["10:16-35","e",":int"],
+["10:16-39","e",":int"],
+["10:16-39","x",":int"],
+["10:17-18","e","sun.misc.Unsafe"],
+["10:17-26","e",":boolean"],
+["10:17-26","x",":boolean"],
+["10:17-34","e",":int"],
+["10:22-26","e",":bottom?"],
+["10:29-30","e",":int"],
+["10:33-34","e",":int"],
+["10:38-39","e",":int"],
+["14:23-36","e","java.lang.String"],
+["14:23-36","x","java.lang.String"],
+["16:29-33","e",":bottom?"],
+["16:29-33","x","sun.misc.Unsafe"],
+["18:9-35","e",":void"],
+["18:9-35","s","f(;java.lang.String;:void)"],
+["18:28-34","e","java.lang.String"],
+["18:28-34","x","java.lang.String"]
+],
+"known_differences":[
+["6:23-36","x",["java.lang.String"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
+["10:17-26","x",[":boolean"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."],
+["14:23-36","x",["java.lang.String"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."]
+]
+}

@@ -1,0 +1,29 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.1.10"},
+"source_hash":"8ac781662e02d23e",
+"files":["NoElseInWhen_type_parameter_expression_in_compiler_2_1_10.kt"],
+"records":[
+["5:19-23","d","Mode!"],
+["5:25-30","d","Mode!"],
+["7:43-9:2","e","kotlin.Int!"],
+["7:43-9:2","x","kotlin.Int!"],
+["7:49-53","e","'T"],
+["8:5-14","e","Mode!"],
+["8:5-14","e","'T"],
+["8:18-19","e","kotlin.Int!"],
+["11:5-10","d","kotlin.Unit!"],
+["11:23-15:2","e","kotlin.Unit!"],
+["12:5-14:6","e","kotlin.Unit!"],
+["12:11-15","e","Mode!"],
+["13:9-18","e","Mode!"],
+["13:22-24","e","kotlin.Unit!"]
+],
+"known_differences":[
+["5:19-23","d",["Mode!"],[],3791,"The inferred binding or declaration type is present on only one side; retain its actual declaration source mapping and final inference result."],
+["5:19-24","e",[],["kotlin.Unit!"],3784,"The attributed result or source role of a statement/lowered control-flow expression differs; retain the real Unit/bottom/value observation according to its source construct."],
+["5:25-30","e",[],["kotlin.Unit!"],3784,"The attributed result or source role of a statement/lowered control-flow expression differs; retain the real Unit/bottom/value observation according to its source construct."],
+["5:25-30","d",["Mode!"],[],3791,"The inferred binding or declaration type is present on only one side; retain its actual declaration source mapping and final inference result."],
+["8:5-14","e",["Mode!","'T"],["Mode!"],3796,"The tools retain distinct sets of contextual/when-source observations at this range; preserve each genuine attributed value and its role."]
+]
+}

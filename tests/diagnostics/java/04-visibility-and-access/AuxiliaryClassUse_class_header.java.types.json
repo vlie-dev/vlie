@@ -1,0 +1,16 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"6cb3ebdf62ba38c1",
+"files":["p/U.java"],
+"records":[
+["2:9-19","e","java.lang.Class<p.Arg3>"],
+["2:9-19","x","java.lang.Class<*>"],
+["7:13-23","e","java.lang.Class<p.Arg4>"],
+["7:13-23","x","java.lang.Class<*>"]
+],
+"known_differences":[
+["2:9-19","x",["java.lang.Class<*>"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
+["7:13-23","x",["java.lang.Class<*>"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."]
+]
+}

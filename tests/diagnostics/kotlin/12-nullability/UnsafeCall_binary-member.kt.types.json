@@ -1,0 +1,12 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"e1f8a579f5414424",
+"files":["UnsafeCall_binary-member.kt"],
+"records":[
+["3:5-6","d","kotlin.Long!"],
+["3:33-34","e","java.time.Duration?"],
+["3:33-45","e","kotlin.Long!"],
+["3:33-45","s","f(;;kotlin.Long!)"]
+]
+}

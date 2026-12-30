@@ -1,0 +1,13 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"3615113c90429f2b",
+"files":["EnclosingInstanceRequired_qualified_static_member_negative.java"],
+"records":[
+["17:16-43","e","Directory.Cleanup"],
+["17:16-43","s","f(;java.lang.String;:void)"],
+["17:16-43","x","Directory.Cleanup"],
+["17:38-42","e","java.lang.String"],
+["17:38-42","x","java.lang.String"]
+]
+}

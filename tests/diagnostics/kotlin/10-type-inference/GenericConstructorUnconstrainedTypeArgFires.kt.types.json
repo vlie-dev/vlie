@@ -1,0 +1,14 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"6bdb21ac0046c2c6",
+"files":["GenericConstructorUnconstrainedTypeArgFires.kt"],
+"records":[
+["4:5-8","d","kotlin.Unit!"],
+["4:11-7:2","e","kotlin.Unit!"],
+["5:9-10","d","Box<:error>!"],
+["5:13-18","e","Box<:error>!"],
+["5:13-18","t","t(:error)"],
+["5:13-18","s","f(;;Box<:error>!)"]
+]
+}

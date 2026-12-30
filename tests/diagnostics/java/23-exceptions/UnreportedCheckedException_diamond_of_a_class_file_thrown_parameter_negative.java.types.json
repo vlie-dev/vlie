@@ -1,0 +1,36 @@
+{
+"schema":2,
+"compilers":{"javac":"25.0.5"},
+"source_hash":"491156e634d02f4c",
+"files":["UnreportedCheckedException_diamond_of_a_class_file_thrown_parameter_negative.java"],
+"records":[
+["9:45-70","e","java.lang.ScopedValue<java.lang.String>"],
+["9:45-70","t","t(java.lang.String)"],
+["9:45-70","s","f(;;java.lang.ScopedValue<java.lang.String>)"],
+["9:45-70","x","java.lang.ScopedValue<java.lang.String>"],
+["12:16-44","e","java.lang.ScopedValue.Carrier"],
+["12:16-44","t","t(java.lang.String)"],
+["12:16-44","s","f(;java.lang.ScopedValue<java.lang.String>,java.lang.String;java.lang.ScopedValue.Carrier)"],
+["12:16-17:11","e","java.lang.String"],
+["12:16-17:11","t","t(java.lang.String,java.lang.RuntimeException)"],
+["12:16-17:11","s","f(;java.lang.ScopedValue.CallableOp<+java.lang.String,java.lang.RuntimeException>;java.lang.String)"],
+["12:16-17:11","x","java.lang.String"],
+["12:34-38","e","java.lang.ScopedValue<java.lang.String>"],
+["12:34-38","x","java.lang.ScopedValue<java.lang.String>"],
+["12:40-43","e","java.lang.String"],
+["12:40-43","x","java.lang.String"],
+["12:50-17:10","e","a(java.lang.Object,java.lang.ScopedValue.CallableOp<java.lang.String,java.lang.RuntimeException>)"],
+["12:50-17:10","t","t(java.lang.String,java.lang.RuntimeException)"],
+["12:50-17:10","s","f(;;:void)"],
+["12:50-17:10","x","java.lang.ScopedValue.CallableOp<+java.lang.String,java.lang.RuntimeException>"],
+["15:24-28","e","java.lang.ScopedValue<java.lang.String>"],
+["15:24-34","e","java.lang.String"],
+["15:24-34","s","f(;;java.lang.String)"],
+["15:24-34","x","java.lang.String"]
+],
+"known_differences":[
+["9:45-70","s",["f(;;java.lang.ScopedValue<java.lang.String>)"],["f(;;java.lang.ScopedValue<'T>)"],3777,"Capture conversion, wildcard projection or generic substitution leaves a different attributed structural type or retained solved type-argument vector."],
+["12:50-17:10","e",["a(java.lang.Object,java.lang.ScopedValue.CallableOp<java.lang.String,java.lang.RuntimeException>)"],["java.lang.ScopedValue.CallableOp<java.lang.String,java.lang.RuntimeException>"],3777,"The instantiated nominal constructor or retained type arguments differ at an attributed site; reconcile inference, raw/erasure and substitution results."],
+["12:50-17:10","s",["f(;;:void)"],[],3773,"The selected constructor signature is not published at the same written invocation site; default, delegated, qualified and anonymous constructors use special selection paths."]
+]
+}

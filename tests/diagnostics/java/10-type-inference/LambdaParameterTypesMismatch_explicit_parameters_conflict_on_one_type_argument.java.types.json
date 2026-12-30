@@ -1,0 +1,19 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"9bc8f322d793b791",
+"files":["LambdaParameterTypesMismatch_explicit_parameters_conflict_on_one_type_argument.java"],
+"records":[
+["11:15-42","e","F2<java.lang.Integer>"],
+["11:15-42","s","f(;java.lang.Integer,java.lang.Integer;:void)"],
+["11:15-42","x","F2<*>"],
+["12:15-41","e","F2<java.lang.String>"],
+["12:15-41","s","f(;java.lang.String,java.lang.String;:void)"],
+["12:15-41","x","F2<*>"]
+],
+"known_differences":[
+["11:15-42","e",["F2<java.lang.Integer>"],["f(;java.lang.String,java.lang.Integer;:void)"],3775,"The Java functional expression publishes a natural function type, an ungrounded wildcard target, or a differently adapted descriptor instead of javac’s ground target attribution."],
+["11:15-42","s",["f(;java.lang.Integer,java.lang.Integer;:void)"],["f(;java.lang.String,java.lang.Integer;:void)"],3775,"The Java functional expression publishes a natural function type, an ungrounded wildcard target, or a differently adapted descriptor instead of javac’s ground target attribution."],
+["12:15-41","e",["F2<java.lang.String>"],["f(;java.lang.String,java.lang.String;:void)"],3775,"The Java functional expression publishes a natural function type, an ungrounded wildcard target, or a differently adapted descriptor instead of javac’s ground target attribution."]
+]
+}

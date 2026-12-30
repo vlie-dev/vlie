@@ -1,0 +1,24 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"8c66e4934edbaba7",
+"files":["UnresolvedReference_callable_reference_intersection_receiver.kt"],
+"records":[
+["7:5-14","d","kotlin.Unit!"],
+["7:27-11:2","e","kotlin.Unit!"],
+["8:5-10:6","e","kotlin.Unit!"],
+["8:9-14","e","kotlin.Any!"],
+["8:9-23","e","kotlin.Boolean!"],
+["8:9-42","e","kotlin.Boolean!"],
+["8:27-32","e","First!"],
+["8:27-42","e","kotlin.Boolean!"],
+["8:44-10:6","e","kotlin.Unit!"],
+["9:13-19","d","kotlin.reflect.KFunction0<kotlin.String!>!"],
+["9:22-27","e","i(First!,Second!)!"],
+["9:22-34","e","kotlin.reflect.KFunction0<kotlin.String!>!"]
+],
+"known_differences":[
+["9:13-19","d",["kotlin.reflect.KFunction0<kotlin.String!>!"],[":error"],3790,"Resolution exposes a different attributed value or an extra erroneous qualifier observation; use resolved real value/qualifier classification and selected member types."],
+["9:22-34","e",["kotlin.reflect.KFunction0<kotlin.String!>!"],[":error"],3759,"The expected or reflected callable-reference shape differs; retain target-driven adaptation and the selected reference’s actual type."]
+]
+}

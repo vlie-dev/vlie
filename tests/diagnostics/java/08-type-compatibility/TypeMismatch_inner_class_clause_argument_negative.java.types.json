@@ -1,0 +1,28 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"71dd8629ebb90e30",
+"files":["TypeMismatch_inner_class_clause_argument_negative.java"],
+"records":[
+["22:33-36","e","Outer.Mid{Outer<java.lang.String>}"],
+["22:33-43","e","Outer.Inner{Outer<java.lang.String>}"],
+["22:33-43","s","f(;:int;Outer.Inner{Outer<java.lang.String>})"],
+["22:33-43","x","Outer.Inner{Outer<java.lang.String>}"],
+["22:41-42","e",":int"],
+["22:41-42","x",":int"],
+["23:33-38","e","Sub.Local{Sub}"],
+["23:33-45","e","Outer.Inner{Outer<java.lang.String>}"],
+["23:33-45","s","f(;:int;Outer.Inner{Outer<java.lang.String>})"],
+["23:33-45","x","Outer.Inner{Outer<java.lang.String>}"],
+["23:43-44","e",":int"],
+["23:43-44","x",":int"],
+["24:39-42","e","Outer.Mid{Outer<java.lang.String>}"],
+["24:39-42","x","java.util.List<Outer.Inner{Outer<java.lang.String>}>"],
+["25:39-44","e","Sub.Local{Sub}"],
+["25:39-44","x","java.util.List<Outer.Inner{Outer<java.lang.String>}>"]
+],
+"known_differences":[
+["23:33-38","e",["Sub.Local{Sub}"],["Sub.Local"],3799,"Both structural type sets agree after excluding the differing lexical enclosing-instance type; preserve the attributed outer type and local declaration identity."],
+["25:39-44","e",["Sub.Local{Sub}"],["Sub.Local"],3799,"Both structural type sets agree after excluding the differing lexical enclosing-instance type; preserve the attributed outer type and local declaration identity."]
+]
+}

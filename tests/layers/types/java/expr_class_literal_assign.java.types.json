@@ -1,0 +1,14 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"f8d071905822a224",
+"files":["expr_class_literal_assign.java"],
+"records":[
+["3:21-37","e","java.lang.Class<StoreClass>"],
+["3:21-37","x","java.lang.Object"],
+["4:21-30","e","java.lang.Class<java.lang.Integer>"],
+["4:21-30","x","java.lang.Object"],
+["5:21-32","e","java.lang.Class<:int[]>"],
+["5:21-32","x","java.lang.Object"]
+]
+}

@@ -1,0 +1,10 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"e80d167182084b4b",
+"files":["TextBlock_ok_003.java"],
+"records":[
+["4:16-8:12","e","java.lang.String"],
+["4:16-8:12","x","java.lang.String"]
+]
+}

@@ -1,0 +1,13 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"27123b031541b127",
+"files":["CatchParamNoDefault_default_value.kt"],
+"records":[
+["2:5-6","d","kotlin.Unit!"],
+["2:9-6:2","e","kotlin.Unit!"],
+["3:5-5:6","e","kotlin.Unit!"],
+["3:9-4:6","e","kotlin.Unit!"],
+["4:42-5:6","e","kotlin.Unit!"]
+]
+}

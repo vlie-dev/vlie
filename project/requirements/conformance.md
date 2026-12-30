@@ -250,10 +250,11 @@ hides which one moved.
 
 - class: functional
 - status: approved
-- revised: 2026-11-02
+- revised: 2026-12-30
 - verification: behavioural
 - tests: [crates/vlie-oracle/src/jdk.rs,
   crates/vlie-oracle/src/oracle/kotlin_testdata/runs_tests.rs,
+  crates/vlie-oracle/src/oracle/examples/mod.rs,
   crates/vlie-oracle/src/oracle/report.rs,
   crates/vlie-oracle/tests/out_flag.rs,
   crates/vlie-oracle/tests/kotlin_testdata.rs,
@@ -270,8 +271,9 @@ conformance figure. For each valid source file it MUST compare the
 compiler's and Vlie's attributed semantic types by source range and
 role, including the types retained in rejected files. It MUST report the
 union count, equal count, differing count and both sides of each
-difference, including a missing observation. Timing is collected by the
-nightly workflow.
+difference, including a missing observation, and retain both sets of
+source-attributed records in the report artifact. Timing is collected by
+the nightly workflow.
 
 ## REQ-9702
 

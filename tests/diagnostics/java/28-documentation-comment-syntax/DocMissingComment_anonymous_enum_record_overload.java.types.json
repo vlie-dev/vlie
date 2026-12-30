@@ -1,0 +1,19 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"7009c16ac1ec6f00",
+"files":["DocMissingComment_anonymous_enum_record_overload.java"],
+"records":[
+["19:23-53:6","e","a(Base,java.lang.Object)"],
+["19:23-53:6","s","f(;;:void)"],
+["19:23-53:6","x","Base"],
+["35:54-59","e",":boolean"],
+["35:54-59","x",":boolean"],
+["50:54-59","e",":boolean"],
+["50:54-59","x",":boolean"]
+],
+"known_differences":[
+["19:23-53:6","s",["f(;;:void)"],[],3773,"The selected constructor signature is not published at the same written invocation site; default, delegated, qualified and anonymous constructors use special selection paths."],
+["27:13-14","e",[],["E"],3801,"Vlie’s enum initializer lowers an implicit synthetic creation at the constant name; javac has no written expression there or associates the actual creation elsewhere."]
+]
+}

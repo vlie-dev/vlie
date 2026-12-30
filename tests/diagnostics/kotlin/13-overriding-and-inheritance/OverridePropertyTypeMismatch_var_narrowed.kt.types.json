@@ -1,0 +1,12 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"b20de9f7ecdea628",
+"files":["OverridePropertyTypeMismatch_var_narrowed.kt"],
+"records":[
+["9:33-35","e","kotlin.String!"],
+["9:33-35","x","kotlin.String!"],
+["11:33-35","e","kotlin.String!"],
+["11:33-35","x","kotlin.String!"]
+]
+}

@@ -1,0 +1,33 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"47650c1b800816f7",
+"files":["TypeMismatch_switch_expression_result.java"],
+"records":[
+["9:19-13:10","e","Switches.B"],
+["9:19-13:10","x","Switches.B"],
+["9:26-29","e",":int"],
+["9:27-28","e",":int"],
+["10:18-19","e",":int"],
+["10:23-24","e",":error"],
+["10:23-24","x","Switches.B"],
+["12:24-25","e","Switches.B"],
+["12:24-25","x","Switches.B"],
+["14:16-20:10","e","Switches.B"],
+["14:16-20:10","x","Switches.B"],
+["14:23-26","e",":int"],
+["14:24-25","e",":int"],
+["15:18-19","e",":int"],
+["15:23-24","e","Switches.B"],
+["15:23-24","x","Switches.B"],
+["17:23-24","e",":error"],
+["17:23-24","x","Switches.B"]
+],
+"known_differences":[
+["9:19-13:10","e",["Switches.B"],["Switches.A"],3797,"The Java switch expression value type differs from javac’s result attribution; distinguish statement and expression yields."],
+["9:19-13:10","x",["Switches.B"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."],
+["10:23-24","e",[":error"],["Switches.A"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["14:16-20:10","x",["Switches.B"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."],
+["17:23-24","e",[":error"],["Switches.A"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."]
+]
+}

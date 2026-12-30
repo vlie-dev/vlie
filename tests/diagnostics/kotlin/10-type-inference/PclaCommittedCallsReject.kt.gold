@@ -1,5 +1,5 @@
 ## Source
-//! verdict: kotlinc 2.5.0 reject h=0decede62c1a7a30 CANNOT_INFER_PARAMETER_TYPE@13:9 ARGUMENT_TYPE_MISMATCH@20:13 ARGUMENT_TYPE_MISMATCH@28:13 UNRESOLVED_REFERENCE@35:25
+//! verdict: kotlinc 2.5.0 reject h=4bf8c6b9f49348e7 CANNOT_INFER_PARAMETER_TYPE@13:9 ARGUMENT_TYPE_MISMATCH@20:13 ARGUMENT_TYPE_MISMATCH@28:13 UNRESOLVED_REFERENCE@35:25
 interface BodySink<T> {
     fun get(): T
     fun put(value: T)
@@ -17,16 +17,16 @@ fun missing() {
 fun mismatch() {
     bodyBuild {
         val y = identity(get())
-        val x: Int = y //~ K08001
-        put("text")
+        val x: Int = y
+        put("text") //~ K11003
     }
 }
 fun nullableMismatch() {
     bodyBuild {
         val y = identity(get())
         var x = "text"
-        x = y //~ K12001
-        put(null as String?)
+        x = y
+        put(null as String?) //~ K11003
     }
 }
 fun wrongMemberOfIndependentCall() {
@@ -40,6 +40,6 @@ fun wrongMemberOfIndependentCall() {
 ## Diagnostics
   (count: 4)
 K10003    KNoInformationForTypeParameter       Cannot infer a type for type parameter 'B'. Specify it explicitly with a type argument.  13:9..13:18   "mk(get())"
-K08001    KTypeMismatch                        Initializer type mismatch: expected 'Int', actual 'String'. Convert the value, or change the declared type.  19:22..19:23  "y"
-K12001    KNullabilityMismatch                 Null cannot be a value of the non-null type 'String'. Declare the type as nullable ('String?'), or handle null with '?:' or '!!'.  27:13..27:14  "y"
+K11003    KInapplicableCandidate               None of the candidates for 'put' is applicable to the given arguments. Adjust the argument types, or call a matching overload.  20:9..20:20   "put("text")"
+K11003    KInapplicableCandidate               None of the candidates for 'put' is applicable to the given arguments. Adjust the argument types, or call a matching overload.  28:9..28:29   "put(null as String?)"
 K06004    KUnresolvedReference                 Unresolved reference 'substring'. No callable, member, or name with this identifier is visible here. Check the spelling, add an import, or define it.  35:9..35:37   "lengths.first().substring(0)"

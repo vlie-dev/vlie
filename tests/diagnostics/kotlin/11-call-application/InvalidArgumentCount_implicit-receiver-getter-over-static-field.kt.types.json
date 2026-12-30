@@ -1,0 +1,14 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1","kotlinc":"2.4.21"},
+"source_hash":"81a510041a9098ca",
+"files":["Counter.java","Use.kt"],
+"records":[
+[0,"2:34-42","e","java.lang.String"],
+[0,"2:34-42","x","java.lang.String"],
+[0,"3:36-37","e",":int"],
+[0,"3:36-37","x",":int"],
+[1,"1:48-53","e","kotlin.Int!"],
+[1,"1:48-53","x","kotlin.Int!"]
+]
+}

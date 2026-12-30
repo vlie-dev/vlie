@@ -1,0 +1,17 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"ee7a040b7fddad9f",
+"files":["InapplicableCandidate_function-type-supertype-argument.kt"],
+"records":[
+["10:5-13","d","kotlin.Unit!"],
+["10:39-41","e","kotlin.Unit!"],
+["12:5-8","d","kotlin.Unit!"],
+["12:11-14:2","e","kotlin.Unit!"],
+["13:5-24","e","kotlin.Unit!"],
+["13:5-24","s","f(;Box<f(;kotlin.String!;kotlin.Int!)!>!;kotlin.Unit!)"],
+["13:14-23","e","Handler!"],
+["13:14-23","s","f(;;Handler!)"],
+["13:14-23","x","Box<f(;kotlin.String!;kotlin.Int!)!>!"]
+]
+}

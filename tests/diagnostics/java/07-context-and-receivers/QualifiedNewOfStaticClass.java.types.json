@@ -1,0 +1,14 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"7a72a817173c9db1",
+"files":["QualifiedNewOfStaticClass.java"],
+"records":[
+["2:44-48","e","Outer"],
+["2:44-56","e","Outer.S"],
+["2:44-56","s","f(;;:void)"]
+],
+"known_differences":[
+["2:44-56","s",["f(;;:void)"],[],3773,"The selected constructor signature is not published at the same written invocation site; default, delegated, qualified and anonymous constructors use special selection paths."]
+]
+}

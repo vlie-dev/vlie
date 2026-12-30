@@ -1,0 +1,32 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"49545157c0a341eb",
+"files":["NonStaticMethodFromStaticContext_doublyNestedAnonymous_negative.java"],
+"records":[
+["6:35-39","e",":bottom?"],
+["6:35-39","x","java.lang.Object"],
+["12:16-23:10","e","a(Outer.Promise)"],
+["12:16-23:10","s","f(;;:void)"],
+["12:16-23:10","x","Outer.Promise"],
+["14:30-20:18","e","a(Outer.Listener,java.lang.Object)"],
+["14:30-20:18","s","f(;;:void)"],
+["14:30-20:18","x","Outer.Listener"],
+["17:36-45","e","java.lang.Object"],
+["17:36-45","s","f(;;java.lang.Object)"],
+["17:36-45","x","java.lang.Object"],
+["18:28-39","e",":boolean"],
+["18:28-39","x",":boolean"],
+["18:29-30","e","java.lang.Object"],
+["18:29-38","e",":boolean"],
+["18:34-38","e",":bottom?"],
+["21:17-18","e","Outer.Listener"],
+["21:17-31","e",":void"],
+["21:17-31","s","f(;;:void)"]
+],
+"known_differences":[
+["12:16-23:10","s",["f(;;:void)"],[],3773,"The selected constructor signature is not published at the same written invocation site; default, delegated, qualified and anonymous constructors use special selection paths."],
+["14:30-20:18","s",["f(;;:void)"],[],3773,"The selected constructor signature is not published at the same written invocation site; default, delegated, qualified and anonymous constructors use special selection paths."],
+["18:28-39","x",[":boolean"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."]
+]
+}

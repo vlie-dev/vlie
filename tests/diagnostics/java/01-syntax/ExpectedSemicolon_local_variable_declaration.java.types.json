@@ -1,0 +1,10 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"05ea9f16e6c89618",
+"files":["ExpectedSemicolon_local_variable_declaration.java"],
+"records":[
+["2:34-36","e",":int"],
+["2:34-36","x",":int"]
+]
+}

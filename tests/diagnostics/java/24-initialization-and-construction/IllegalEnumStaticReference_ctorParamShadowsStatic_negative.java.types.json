@@ -1,0 +1,23 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"358edfe3ddecb305",
+"files":["IllegalEnumStaticReference_ctorParamShadowsStatic_negative.java"],
+"records":[
+["5:6-9","e","MachO"],
+["5:6-9","s","f(;:int;:void)"],
+["5:6-9","x","MachO"],
+["5:7-8","e",":int"],
+["5:7-8","x",":int"],
+["6:31-32","e",":int"],
+["6:31-32","x",":int"],
+["9:9-13","e","MachO"],
+["9:9-19","e",":int"],
+["9:9-26","e",":int"],
+["9:22-26","e",":int"],
+["9:22-26","x",":int"]
+],
+"known_differences":[
+["5:6-9","x",["MachO"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."]
+]
+}

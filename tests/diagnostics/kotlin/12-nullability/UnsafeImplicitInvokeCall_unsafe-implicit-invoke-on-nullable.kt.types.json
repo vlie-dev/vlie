@@ -1,0 +1,11 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"69ea3216bfbfa8d5",
+"files":["UnsafeImplicitInvokeCall_unsafe-implicit-invoke-on-nullable.kt"],
+"records":[
+["3:33-36","e","kotlin.Int!"],
+["3:33-36","s","f(;;kotlin.Int!)"],
+["3:33-36","x","kotlin.Int!"]
+]
+}

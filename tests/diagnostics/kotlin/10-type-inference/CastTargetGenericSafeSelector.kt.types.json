@@ -1,0 +1,17 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"2f1d4ed8372f1a0c",
+"files":["CastTargetGenericSafeSelector.kt"],
+"records":[
+["6:24-30","e",":bottom"],
+["6:24-30","s","f(;;:bottom)"],
+["6:24-30","x","'T"],
+["9:5-9","d","kotlin.Unit!"],
+["9:17-11:2","e","kotlin.Unit!"],
+["10:9-10","d","kotlin.Int!"],
+["10:13-14","e","X?"],
+["10:13-21","e","kotlin.Int?"],
+["10:13-28","e","kotlin.Int!"]
+]
+}

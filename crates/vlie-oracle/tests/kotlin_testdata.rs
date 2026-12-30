@@ -16,7 +16,7 @@ const ANNOTATED_GENERIC: &str = "\
 // FILE: J.java
 import org.jetbrains.annotations.NotNull;
 public class J {
-    public static <T> void foo(@NotNull T t) {}
+    public static <T> void foo(@NotNull T t) { var copy = t; }
 }
 // FILE: k.kt
 fun test() {

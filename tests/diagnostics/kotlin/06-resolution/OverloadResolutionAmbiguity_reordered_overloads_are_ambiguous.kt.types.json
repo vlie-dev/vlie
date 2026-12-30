@@ -1,0 +1,33 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"3a406c3bde785c94",
+"files":["OverloadResolutionAmbiguity_reordered_overloads_are_ambiguous.kt"],
+"records":[
+["5:5-11","d","kotlin.Int!"],
+["5:42-47","e","kotlin.String!"],
+["5:42-54","e","kotlin.Int!"],
+["5:42-63","e","kotlin.Int!"],
+["5:42-63","s","f(;kotlin.Int!;kotlin.Int!)"],
+["5:57-63","e","kotlin.Int!"],
+["5:57-63","x","kotlin.Int!"],
+["6:5-11","d","kotlin.Int!"],
+["6:42-48","e","kotlin.Int!"],
+["6:42-63","e","kotlin.Int!"],
+["6:42-63","s","f(;kotlin.Int!;kotlin.Int!)"],
+["6:51-56","e","kotlin.String!"],
+["6:51-63","e","kotlin.Int!"],
+["6:51-63","x","kotlin.Int!"],
+["8:5-9","d",":error"],
+["8:14-45","e",":error"],
+["8:29-32","e","kotlin.String!"],
+["8:43-44","e","kotlin.Int!"]
+],
+"known_differences":[
+["8:5-9","d",[":error"],["kotlin.Int!"],3788,"An erroneous or recovered declaration retains a different attributed type or lacks a source observation; publish the recovered declaration type and preserve later valid attribution."],
+["8:14-45","e",[":error"],["kotlin.Int!"],3789,"The rejected invocation has a different recovery candidate/result or attributable signature; preserve K2-compatible rejected-call attribution independently of its diagnostic."],
+["8:14-45","s",[],["f(;kotlin.String!,kotlin.Int!;kotlin.Int!)"],3785,"The selected invocation signature is present on only one side at the written call; preserve the selected member and its complete substituted signature in lowering facts."],
+["8:29-32","x",[],["kotlin.String!"],662,"Kotlin contextual target publication differs from FIR at this expression; the owning expected-type framing of assignments, operands, returns and blocks needs to supply the attributed target."],
+["8:43-44","x",[],["kotlin.Int!"],662,"Kotlin contextual target publication differs from FIR at this expression; the owning expected-type framing of assignments, operands, returns and blocks needs to supply the attributed target."]
+]
+}

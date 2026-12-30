@@ -1,0 +1,14 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"59a1f744ef5801b2",
+"files":["DiamondInferenceFailure_004.java"],
+"records":[
+["2:31-45","e",":error"],
+["2:31-45","x","java.lang.Object"]
+],
+"known_differences":[
+["2:31-45","e",[":error"],["java.lang.String"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["2:31-45","s",[],["f(;;:void)"],3773,"The selected constructor signature is not published at the same written invocation site; default, delegated, qualified and anonymous constructors use special selection paths."]
+]
+}

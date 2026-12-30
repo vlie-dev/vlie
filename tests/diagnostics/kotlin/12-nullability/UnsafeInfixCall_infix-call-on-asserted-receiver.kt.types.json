@@ -1,0 +1,17 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"a17ad632f5e78d71",
+"files":["UnsafeInfixCall_infix-call-on-asserted-receiver.kt"],
+"records":[
+["4:34-35","e","kotlin.Int!"],
+["4:34-35","x","kotlin.Int!"],
+["6:5-6","d","kotlin.Int!"],
+["6:18-19","e","kotlin.Int?"],
+["6:18-21","e","kotlin.Int!"],
+["6:18-27","e","kotlin.Int!"],
+["6:18-27","s","f(kotlin.Int!;kotlin.Int!;kotlin.Int!)"],
+["6:26-27","e","kotlin.Int!"],
+["6:26-27","x","kotlin.Int!"]
+]
+}

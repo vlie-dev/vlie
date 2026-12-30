@@ -1,0 +1,24 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"24adcedda93846c1",
+"files":["NonDenotableEnclosingType_denotable_negative.java"],
+"records":[
+["10:9-14","e","Box<java.lang.String>"],
+["10:9-29","e","a(Box.Cell{Box<java.lang.String>})"],
+["10:9-29","s","f(;Box<java.lang.String>;:void)"],
+["11:9-15","e","Box<java.util.List<*>>"],
+["11:9-30","e","a(Box.Cell{Box<java.util.List<*>>})"],
+["11:9-30","s","f(;Box<java.util.List<*>>;:void)"],
+["12:9-12","e","Box<c(,java.lang.Object)>"],
+["12:9-23","e","Box.Cell{Box<c(,java.lang.Object)>}"],
+["12:9-23","s","f(;;:void)"]
+],
+"known_differences":[
+["10:9-29","e",["a(Box.Cell{Box<java.lang.String>})"],["Box.Cell{Box<java.lang.String>}"],3799,"Local/anonymous type identity or the attributed base type differs in the structural representation."],
+["10:9-29","s",["f(;Box<java.lang.String>;:void)"],[],3773,"The selected constructor signature is not published at the same written invocation site; default, delegated, qualified and anonymous constructors use special selection paths."],
+["11:9-30","e",["a(Box.Cell{Box<java.util.List<*>>})"],["Box.Cell{Box<java.util.List<*>>}"],3777,"Capture conversion, wildcard projection or generic substitution leaves a different attributed structural type or retained solved type-argument vector."],
+["11:9-30","s",["f(;Box<java.util.List<*>>;:void)"],[],3773,"The selected constructor signature is not published at the same written invocation site; default, delegated, qualified and anonymous constructors use special selection paths."],
+["12:9-23","s",["f(;;:void)"],[],3773,"The selected constructor signature is not published at the same written invocation site; default, delegated, qualified and anonymous constructors use special selection paths."]
+]
+}

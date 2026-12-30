@@ -1,0 +1,20 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"52e6941277144a5d",
+"files":["UnexpectedInExpression_void_without_class.java"],
+"records":[
+["5:20-24","e",":error"],
+["5:20-24","x","java.lang.Object"],
+["6:9-12","e",":error"],
+["6:9-18","e",":error"],
+["6:13-17","e",":error"],
+["7:22-26","e",":bottom?"],
+["7:22-26","x",":error"]
+],
+"known_differences":[
+["6:9-12","e",[":error"],[],3778,"The pinned javac lexical/syntax recovery attributes a different recovered subtree or error type; Vlie retains its recovered HIR and associated best-effort value type."],
+["6:9-18","e",[":error"],[":void"],3778,"The pinned javac lexical/syntax recovery attributes a different recovered subtree or error type; Vlie retains its recovered HIR and associated best-effort value type."],
+["6:13-17","x",[],["java.lang.Object"],3778,"The pinned javac lexical/syntax recovery attributes a different recovered subtree or error type; Vlie retains its recovered HIR and associated best-effort value type."]
+]
+}

@@ -1,0 +1,14 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"db879fc5de3dfcee",
+"files":["DotClassExpected_primitive_array_type_as_a_value.java"],
+"records":[
+["3:16-25","e",":error"],
+["3:16-25","x",":int"],
+["3:24-25","e",":int"]
+],
+"known_differences":[
+["3:16-21","e",[],[":error"],3778,"The pinned javac lexical/syntax recovery attributes a different recovered subtree or error type; Vlie retains its recovered HIR and associated best-effort value type."]
+]
+}

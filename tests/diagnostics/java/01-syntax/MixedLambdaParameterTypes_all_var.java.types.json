@@ -1,0 +1,17 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"0d97802b024870c0",
+"files":["MixedLambdaParameterTypes_all_var.java"],
+"records":[
+["4:82-105","e","java.util.function.BiFunction<java.lang.Integer,java.lang.Integer,java.lang.Integer>"],
+["4:82-105","s","f(;java.lang.Integer,java.lang.Integer;java.lang.Integer)"],
+["4:82-105","x","java.util.function.BiFunction<java.lang.Integer,java.lang.Integer,java.lang.Integer>"],
+["4:87-88","d","java.lang.Integer"],
+["4:94-95","d","java.lang.Integer"],
+["4:100-101","e","java.lang.Integer"],
+["4:100-105","e",":int"],
+["4:100-105","x","java.lang.Integer"],
+["4:104-105","e","java.lang.Integer"]
+]
+}

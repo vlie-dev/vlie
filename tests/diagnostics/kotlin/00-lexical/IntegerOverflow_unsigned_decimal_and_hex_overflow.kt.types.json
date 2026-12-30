@@ -1,0 +1,18 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"06f5d3ee269908da",
+"files":["IntegerOverflow_unsigned_decimal_and_hex_overflow.kt"],
+"records":[
+["3:5-12","d",":error"],
+["3:15-37","e",":error"],
+["5:5-8","d",":error"],
+["5:11-31","e",":error"]
+],
+"known_differences":[
+["3:5-12","d",[":error"],["kotlin.ULong!"],3788,"The compiler and Vlie recover malformed source with different attributed error/value nodes or source ranges; align recovery attribution at the written construct."],
+["3:15-37","e",[":error"],["kotlin.ULong!"],3788,"The compiler and Vlie recover malformed source with different attributed error/value nodes or source ranges; align recovery attribution at the written construct."],
+["5:5-8","d",[":error"],["kotlin.ULong!"],3788,"The compiler and Vlie recover malformed source with different attributed error/value nodes or source ranges; align recovery attribution at the written construct."],
+["5:11-31","e",[":error"],["kotlin.ULong!"],3788,"The compiler and Vlie recover malformed source with different attributed error/value nodes or source ranges; align recovery attribution at the written construct."]
+]
+}

@@ -1,0 +1,14 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"fa8d1138eb989c76",
+"files":["AmbiguousMethodInvocation_unrelated_interface_methods_negative.java"],
+"records":[
+["27:16-17","e","Builder"],
+["27:16-25","e","java.lang.String"],
+["27:16-25","s","f(;;java.lang.String)"],
+["27:16-34","e",":int"],
+["27:16-34","s","f(;;:int)"],
+["27:16-34","x",":int"]
+]
+}

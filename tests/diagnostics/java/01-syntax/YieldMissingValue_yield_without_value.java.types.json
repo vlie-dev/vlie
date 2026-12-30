@@ -1,0 +1,19 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"166e036bda9f3dd2",
+"files":["YieldMissingValue_yield_without_value.java"],
+"records":[
+["4:16-8:10","e",":int"],
+["4:16-8:10","x",":int"],
+["4:23-26","e",":int"],
+["4:24-25","e",":int"],
+["5:18-19","e",":int"],
+["7:24-25","e",":int"],
+["7:24-25","x",":int"]
+],
+"known_differences":[
+["4:16-8:10","e",[":int"],[":void"],3797,"The Java switch expression value type differs from javac’s result attribution; distinguish statement and expression yields."],
+["4:16-8:10","x",[":int"],[],3778,"The pinned javac lexical/syntax recovery attributes a different recovered subtree or error type; Vlie retains its recovered HIR and associated best-effort value type."]
+]
+}

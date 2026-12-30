@@ -1,0 +1,10 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"df43629a90571f8c",
+"files":["ImplicitClassWithoutMain_wrong_shapes.java"],
+"records":[
+["7:12-13","e",":int"],
+["7:12-13","x",":int"]
+]
+}

@@ -1,48 +1,10 @@
 {
-  "schema": 1,
-  "compilers": {
-    "javac": "27.0.1.1"
-  },
-  "source_hash": "d88df6007c1a770a",
-  "records": [
-    {
-      "range": {
-        "file": "CompilerTypeSimple.java",
-        "start": {
-          "line": 3,
-          "column": 24
-        },
-        "end": {
-          "line": 3,
-          "column": 25
-        }
-      },
-      "role": "expression",
-      "type": {
-        "kind": "primitive",
-        "name": "int",
-        "nullability": "not_null"
-      }
-    },
-    {
-      "range": {
-        "file": "CompilerTypeSimple.java",
-        "start": {
-          "line": 3,
-          "column": 24
-        },
-        "end": {
-          "line": 3,
-          "column": 25
-        }
-      },
-      "role": "expected",
-      "type": {
-        "kind": "primitive",
-        "name": "int",
-        "nullability": "not_null"
-      }
-    }
-  ],
-  "known_differences": []
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"d88df6007c1a770a",
+"files":["CompilerTypeSimple.java"],
+"records":[
+["3:24-25","e",":int"],
+["3:24-25","x",":int"]
+]
 }

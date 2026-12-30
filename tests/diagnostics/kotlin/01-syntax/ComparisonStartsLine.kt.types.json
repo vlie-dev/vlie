@@ -1,0 +1,10 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"11397643c307585b",
+"files":["ComparisonStartsLine.kt"],
+"records":[
+["2:38-39","e","kotlin.Int!"],
+["2:38-39","x","kotlin.Boolean!"]
+]
+}

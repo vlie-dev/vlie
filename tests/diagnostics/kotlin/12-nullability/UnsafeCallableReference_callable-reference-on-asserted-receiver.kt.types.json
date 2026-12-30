@@ -1,0 +1,12 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"0f61c257bc611299",
+"files":["UnsafeCallableReference_callable-reference-on-asserted-receiver.kt"],
+"records":[
+["4:5-6","d","kotlin.reflect.KProperty0<kotlin.Int!>!"],
+["4:21-22","e","kotlin.String?"],
+["4:21-24","e","kotlin.String!"],
+["4:21-32","e","kotlin.reflect.KProperty0<kotlin.Int!>!"]
+]
+}

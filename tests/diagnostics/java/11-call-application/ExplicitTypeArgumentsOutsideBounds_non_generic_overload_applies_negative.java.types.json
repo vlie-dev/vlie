@@ -1,0 +1,13 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"2c90367a23a86c44",
+"files":["ExplicitTypeArgumentsOutsideBounds_non_generic_overload_applies_negative.java"],
+"records":[
+["14:9-13","e","Measures"],
+["14:9-32","e",":void"],
+["14:9-32","s","f(;java.lang.Object;:void)"],
+["14:28-31","e","java.lang.String"],
+["14:28-31","x","java.lang.Object"]
+]
+}

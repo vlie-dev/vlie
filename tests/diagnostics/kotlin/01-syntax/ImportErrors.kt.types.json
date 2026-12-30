@@ -1,0 +1,12 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"969be11f81d260cd",
+"files":["ImportErrors.kt"],
+"records":[
+["11:24-25","e","kotlin.Int!"],
+["11:24-25","x","kotlin.Int!"],
+["13:33-36","e","kotlin.String!"],
+["13:33-36","x","kotlin.String!"]
+]
+}

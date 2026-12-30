@@ -1,0 +1,12 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"65b4d6ad6b41a72c",
+"files":["NumericUnderscoreSequence_floating_negative.java"],
+"records":[
+["5:23-31","e",":double"],
+["5:23-31","x",":double"],
+["6:18-31","e",":double"],
+["6:18-31","x",":double"]
+]
+}

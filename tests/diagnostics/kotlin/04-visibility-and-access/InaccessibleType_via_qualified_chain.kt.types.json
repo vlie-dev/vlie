@@ -1,0 +1,18 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"41ac56aee1db23bd",
+"files":["a/Owner.kt","b/User.kt"],
+"records":[
+[0,"4:28-29","e","kotlin.Int!"],
+[0,"4:28-29","x","kotlin.Int!"],
+[1,"3:14-6:2","e",":bottom"],
+[1,"4:5-25","e",":bottom"],
+[1,"4:12-19","e","a.Owner!"],
+[1,"4:12-25","e","kotlin.Int!"],
+[1,"4:12-25","x","kotlin.Int!"]
+],
+"known_differences":[
+[1,"4:12-13","e",[],[":error"],3790,"The erroneous or partially resolved value has a different recovery observation; preserve real value attribution and distinguish it from non-value qualifiers."]
+]
+}

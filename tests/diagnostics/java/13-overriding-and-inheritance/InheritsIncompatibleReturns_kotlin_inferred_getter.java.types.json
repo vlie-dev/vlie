@@ -1,0 +1,10 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1","kotlinc":"2.5.0"},
+"source_hash":"073c82ae0d23a5b2",
+"files":["main/p/Measured.kt"],
+"records":[
+["4:16-22","d","kotlin.Int!"],
+["4:31-32","e","kotlin.Int!"]
+]
+}

@@ -1,0 +1,24 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"0a63c26d5ef8e687",
+"files":["expr_when_trailing_comma.kt"],
+"records":[
+["1:5-6","d","kotlin.Unit!"],
+["1:9-4:2","e","kotlin.Unit!"],
+["2:9-10","d",":error"],
+["2:13-3:16","e",":error"],
+["2:17-18","d","kotlin.Boolean!"],
+["2:29-3:16","e","kotlin.Boolean!"],
+["2:34-35","e","kotlin.Int!"],
+["2:39-40","e","kotlin.Int!"],
+["2:42-43","e","kotlin.Int!"],
+["2:48-52","e","kotlin.Boolean!"],
+["3:9-14","e","kotlin.Boolean!"]
+],
+"known_differences":[
+["2:9-10","d",[":error"],["f(;kotlin.Int!;kotlin.Boolean!)!"],3763,"The attributed function/SAM callback descriptor differs from the selected target/body type publication; publish the selected descriptor with its actual parameters, receiver, nullability and result."],
+["2:13-3:16","e",[":error"],["f(;kotlin.Int!;kotlin.Boolean!)!"],3763,"The attributed function/SAM callback descriptor differs from the selected target/body type publication; publish the selected descriptor with its actual parameters, receiver, nullability and result."],
+["2:17-18","d",["kotlin.Boolean!"],[],3791,"The inferred binding or declaration type is present on only one side; retain its actual declaration source mapping and final inference result."]
+]
+}

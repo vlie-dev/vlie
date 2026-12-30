@@ -1,0 +1,30 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"bcf48a1c19684300",
+"files":["RecursionInImplicitTypes_call-into-cycle-nested-member-implicit-return-cycle.kt"],
+"records":[
+["4:5-10","d",":error"],
+["4:15-22","e",":error"],
+["4:15-22","s","f(;;:error)"],
+["6:5-10","d",":error"],
+["6:15-22","e",":error"],
+["6:15-22","s","f(;;:error)"],
+["10:13-14","d","kotlin.Unit!"],
+["10:17-28","e",":error"],
+["10:19-26","e",":error"],
+["10:19-26","s","f(;;:error)"],
+["16:17-20","d",":error"],
+["16:25-31","e",":error"],
+["16:25-31","s","f(;;:error)"],
+["18:17-21","d",":error"],
+["18:26-31","e",":error"],
+["18:26-31","s","f(;;:error)"]
+],
+"known_differences":[
+["4:5-10","d",[":error"],[],3788,"An erroneous or recovered declaration retains a different attributed type or lacks a source observation; publish the recovered declaration type and preserve later valid attribution."],
+["6:5-10","d",[":error"],[],3788,"An erroneous or recovered declaration retains a different attributed type or lacks a source observation; publish the recovered declaration type and preserve later valid attribution."],
+["16:17-20","d",[":error"],[],3788,"An erroneous or recovered declaration retains a different attributed type or lacks a source observation; publish the recovered declaration type and preserve later valid attribution."],
+["18:17-21","d",[":error"],[],3788,"An erroneous or recovered declaration retains a different attributed type or lacks a source observation; publish the recovered declaration type and preserve later valid attribution."]
+]
+}

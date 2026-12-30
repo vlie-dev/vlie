@@ -1,0 +1,12 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"dc4e733e0c590b73",
+"files":["ExplicitBackingFieldBelowMinVersion_backing_field_without_opt_in.kt"],
+"records":[
+["8:17-23","e","kotlin.String!"]
+],
+"known_differences":[
+["8:17-23","x",[],["kotlin.Any!"],662,"Kotlin contextual target publication differs from FIR at this expression; the owning expected-type framing of assignments, operands, returns and blocks needs to supply the attributed target."]
+]
+}

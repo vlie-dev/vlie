@@ -1,0 +1,12 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"78022b99e1a2d3b5",
+"files":["SerialMethodNotInstance.java"],
+"records":[
+["7:50-52","e",":long"],
+["7:50-52","x",":long"],
+["12:42-46","e",":bottom?"],
+["12:42-46","x","java.lang.Object"]
+]
+}

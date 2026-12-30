@@ -1,0 +1,29 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"5d837fbad5ab98f6",
+"files":["InapplicableCandidate_generic-call-inapplicable-overloaded-callable-ref.kt"],
+"records":[
+["4:34-35","e","kotlin.Int!"],
+["4:34-46","e","kotlin.String!"],
+["4:34-46","s","f(;;kotlin.String!)"],
+["4:34-46","x","kotlin.String!"],
+["5:38-39","e","kotlin.Boolean!"],
+["5:38-50","e","kotlin.String!"],
+["5:38-50","s","f(;;kotlin.String!)"],
+["5:38-50","x","kotlin.String!"],
+["8:5-8","d","kotlin.Unit!"],
+["8:50-11:2","e","kotlin.collections.List<:error>!"],
+["9:5-10","e","kotlin.collections.List<kotlin.String!>!"],
+["9:5-32","e","kotlin.collections.List<:error>!"],
+["9:5-32","t","t(kotlin.String!,:error)"],
+["9:5-32","s","f(kotlin.collections.Iterable<kotlin.String!>!;f(;kotlin.String!;:error)!;kotlin.collections.List<:error>!)"],
+["9:15-23","e","Registry!"],
+["9:15-31","e",":error"],
+["9:15-31","x","f(;kotlin.String!;:error)!"]
+],
+"known_differences":[
+["9:5-32","s",["f(kotlin.collections.Iterable<kotlin.String!>!;f(;kotlin.String!;:error)!;kotlin.collections.List<:error>!)"],[],3789,"The rejected invocation has a different recovery candidate/result or attributable signature; preserve K2-compatible rejected-call attribution independently of its diagnostic."],
+["9:15-31","x",["f(;kotlin.String!;:error)!"],[],3759,"The expected or reflected callable-reference shape differs; retain target-driven adaptation and the selected reference’s actual type."]
+]
+}

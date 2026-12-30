@@ -1,0 +1,29 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"0ee9b7be4fc9271d",
+"files":["UnresolvedMethod_qualified_anonymous_nested_body_classes.java"],
+"records":[
+["15:9-14","e","Outer"],
+["15:9-32:10","e","a(Outer.Inner{Outer})"],
+["15:9-32:10","s","f(;Outer;:void)"],
+["17:17-23:18","e","a(Outer.Inner.Deep{Outer.Inner{Outer}})"],
+["17:17-23:18","s","f(;;:void)"],
+["19:25-28","e",":void"],
+["19:25-28","s","f(;;:void)"],
+["20:25-32","e",":error"],
+["20:25-34","e",":error"],
+["26:25-28","e",":void"],
+["26:25-28","s","f(;;:void)"],
+["27:25-33","e",":error"],
+["27:25-35","e",":error"]
+],
+"known_differences":[
+["15:9-32:10","e",["a(Outer.Inner{Outer})"],["Outer.Inner"],3799,"Local/anonymous type identity or the attributed base type differs in the structural representation."],
+["15:9-32:10","s",["f(;Outer;:void)"],[],3773,"The selected constructor signature is not published at the same written invocation site; default, delegated, qualified and anonymous constructors use special selection paths."],
+["17:17-23:18","e",["a(Outer.Inner.Deep{Outer.Inner{Outer}})"],["a(Outer.Inner.Deep)"],3799,"Both structural type sets agree after excluding the differing lexical enclosing-instance type; preserve the attributed outer type and local declaration identity."],
+["17:17-23:18","s",["f(;;:void)"],[],3773,"The selected constructor signature is not published at the same written invocation site; default, delegated, qualified and anonymous constructors use special selection paths."],
+["20:25-32","e",[":error"],[],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["27:25-33","e",[":error"],[],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."]
+]
+}

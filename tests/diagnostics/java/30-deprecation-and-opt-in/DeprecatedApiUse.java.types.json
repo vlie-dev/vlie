@@ -1,0 +1,16 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"4e3bec8a82206ef3",
+"files":["p/Use.java"],
+"records":[
+["8:9-21","e","p.Legacy"],
+["8:9-21","s","f(;;:void)"],
+["10:9-15","e","p.Legacy"],
+["10:9-21","e",":void"],
+["10:9-21","s","f(;;:void)"],
+["12:21-27","e","p.Legacy"],
+["12:21-33","e",":int"],
+["12:21-33","x",":int"]
+]
+}

@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.5.0 accept h=46f53792721bd18f
+//! verdict: kotlinc 2.5.0 accept h=46f53792721bd18f RETURN_VALUE_NOT_USED_COERCION@15:15
 //! expect: none
 interface ChoiceSink<T> {
     fun get(): T

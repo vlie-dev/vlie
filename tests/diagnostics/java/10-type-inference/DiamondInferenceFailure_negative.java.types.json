@@ -1,0 +1,20 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"d8bcfcd98334e9f8",
+"files":["DiamondInferenceFailure_negative.java"],
+"records":[
+["5:38-53","e","Box<java.lang.String>"],
+["5:38-53","t","t(java.lang.String)"],
+["5:38-53","s","f(;java.lang.String;:void)"],
+["5:38-53","x","Box<java.lang.String>"],
+["5:48-52","e","java.lang.String"],
+["5:48-52","x","java.lang.String"],
+["5:63-72","e","Foo"],
+["5:63-72","s","f(;;:void)"],
+["5:63-72","x","Foo"]
+],
+"known_differences":[
+["5:63-72","s",["f(;;:void)"],[],3773,"The selected constructor signature is not published at the same written invocation site; default, delegated, qualified and anonymous constructors use special selection paths."]
+]
+}

@@ -1,0 +1,19 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"0c37629ae7cd2ad6",
+"files":["UnresolvedMethod_on_unconstrained_variable_result.java"],
+"records":[
+["4:34-38","e",":bottom?"],
+["4:34-38","x","'X"],
+["7:9-15","e","java.lang.Object"],
+["7:9-15","t","t(java.lang.Object)"],
+["7:9-15","s","f(;;java.lang.Object)"],
+["7:9-19","e",":error"],
+["7:9-21","e",":error"]
+],
+"known_differences":[
+["7:9-15","s",["f(;;java.lang.Object)"],["f(;;'X)"],3777,"Capture conversion, wildcard projection or generic substitution leaves a different attributed structural type or retained solved type-argument vector."],
+["7:9-19","e",[":error"],[],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."]
+]
+}

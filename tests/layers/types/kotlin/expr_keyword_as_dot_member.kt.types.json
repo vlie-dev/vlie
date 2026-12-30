@@ -1,0 +1,28 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"a51b5c4f84b591cf",
+"files":["expr_keyword_as_dot_member.kt"],
+"records":[
+["1:5-6","d","kotlin.Unit!"],
+["1:9-10:2","e","kotlin.Unit!"],
+["4:5-9","d","kotlin.Unit!"],
+["4:12-9:2","e","kotlin.Unit!"],
+["5:9-10","d","x(java.io.InputStream!,java.io.InputStream?)"],
+["5:13-24","e","x(java.io.InputStream!,java.io.InputStream?)"],
+["6:9-15","d","kotlin.Unit!"],
+["6:18-27","e","kotlin.Unit!"],
+["7:9-10","d",":error"],
+["7:13-16","e",":error"],
+["7:13-22","e",":error"],
+["8:9-10","d",":error"],
+["8:13-16","e",":error"],
+["8:13-22","e",":error"]
+],
+"known_differences":[
+["2:9-10","d",[],[":error"],3790,"Resolution exposes a different attributed value or an extra erroneous qualifier observation; use resolved real value/qualifier classification and selected member types."],
+["2:13-25","e",[],[":error"],3790,"Resolution exposes a different attributed value or an extra erroneous qualifier observation; use resolved real value/qualifier classification and selected member types."],
+["6:9-15","d",["kotlin.Unit!"],["x(java.io.InputStream!,java.io.InputStream?)"],3782,"The published platform bounds, nested projections or Kotlin/Java mapped type differ from FIR; preserve the actual flexible lower and upper bounds through member substitution and contextual conversion."],
+["6:18-27","e",["kotlin.Unit!"],["x(java.io.InputStream!,java.io.InputStream?)"],3782,"The published platform bounds, nested projections or Kotlin/Java mapped type differ from FIR; preserve the actual flexible lower and upper bounds through member substitution and contextual conversion."]
+]
+}

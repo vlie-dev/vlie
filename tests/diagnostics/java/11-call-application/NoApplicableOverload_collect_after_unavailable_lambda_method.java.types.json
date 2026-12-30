@@ -1,0 +1,39 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"da2cd9632054af3f",
+"files":["NoApplicableOverload_collect_after_unavailable_lambda_method.java"],
+"records":[
+["10:16-22","e","java.util.List<java.lang.String>"],
+["10:16-31","e","java.util.stream.Stream<java.lang.String>"],
+["10:16-31","s","f(;;java.util.stream.Stream<java.lang.String>)"],
+["10:16-11:55","e","java.util.stream.Stream<java.lang.Object>"],
+["10:16-11:55","t","t(java.lang.Object)"],
+["10:16-11:55","s","f(;java.util.function.Function<-java.lang.String,+java.lang.Object>;java.util.stream.Stream<java.lang.Object>)"],
+["10:16-12:25","e",":error"],
+["10:16-12:61","e",":error"],
+["10:16-12:61","x","java.lang.String"],
+["11:22-27","d","java.lang.String"],
+["11:22-54","e","java.util.function.Function<java.lang.String,java.lang.Object>"],
+["11:22-54","s","f(;java.lang.String;java.lang.Object)"],
+["11:22-54","x","java.util.function.Function<-java.lang.String,+java.lang.Object>"],
+["11:31-37","e","java.lang.String"],
+["11:31-47","e",":error"],
+["11:31-54","e",":error"],
+["11:31-54","x","java.lang.Object"],
+["11:48-53","e","java.lang.String"],
+["12:26-60","e","java.util.stream.Collector<java.lang.CharSequence,c(,java.lang.Object),java.lang.String>"],
+["12:26-60","s","f(;java.lang.CharSequence,java.lang.CharSequence,java.lang.CharSequence;java.util.stream.Collector<java.lang.CharSequence,*,java.lang.String>)"],
+["12:45-49","e","java.lang.String"],
+["12:45-49","x","java.lang.CharSequence"],
+["12:51-54","e","java.lang.String"],
+["12:51-54","x","java.lang.CharSequence"],
+["12:56-59","e","java.lang.String"],
+["12:56-59","x","java.lang.CharSequence"]
+],
+"known_differences":[
+["10:16-12:25","e",[":error"],[],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["11:22-54","e",["java.util.function.Function<java.lang.String,java.lang.Object>"],["java.util.function.Function<-java.lang.String,+java.lang.Object>"],3775,"The Java functional expression publishes a natural function type, an ungrounded wildcard target, or a differently adapted descriptor instead of javac’s ground target attribution."],
+["11:31-47","e",[":error"],[],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."]
+]
+}

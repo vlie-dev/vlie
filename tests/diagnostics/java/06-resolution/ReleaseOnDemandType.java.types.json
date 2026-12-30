@@ -1,0 +1,18 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"27d4efcabcbc6c1c",
+"files":["use/Read.java"],
+"records":[
+["4:42-59","e","effects.IO<'T>"],
+["4:42-59","s","f(;;'T)"],
+["4:42-59","x","effects.IO<'T>"],
+["4:48-53","e","effects.IO<'T>"],
+["4:48-59","e","'T"],
+["4:48-59","s","f(;;'T)"],
+["4:48-59","x","'T"]
+],
+"known_differences":[
+["4:42-59","e",["effects.IO<'T>"],["f(;;'T)"],3775,"The Java functional expression publishes a natural function type, an ungrounded wildcard target, or a differently adapted descriptor instead of javac’s ground target attribution."]
+]
+}

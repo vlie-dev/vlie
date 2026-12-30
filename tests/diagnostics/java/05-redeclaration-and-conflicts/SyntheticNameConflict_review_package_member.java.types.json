@@ -1,0 +1,12 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"160a0c6341ba6da0",
+"files":["p/Outer.java"],
+"records":[
+["7:30-35","e",":int"],
+["7:30-35","x",":int"],
+["10:53-58","e",":int"],
+["10:53-58","x",":int"]
+]
+}

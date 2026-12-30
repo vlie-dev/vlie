@@ -1,0 +1,12 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"9bcf7d619a6ac3d5",
+"files":["OverrideThrowsBroaderChecked_type_variable_throws_negative.java"],
+"records":[
+["20:16-18","e","java.lang.String"],
+["20:16-18","x","java.lang.String"],
+["26:16-20","e",":bottom?"],
+["26:16-20","x","java.lang.Object"]
+]
+}

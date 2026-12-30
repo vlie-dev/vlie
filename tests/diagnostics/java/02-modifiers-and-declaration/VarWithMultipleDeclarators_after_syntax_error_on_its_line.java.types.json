@@ -1,0 +1,20 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"3d526c868b42f24a",
+"files":["VarWithMultipleDeclarators_after_syntax_error_on_its_line.java"],
+"records":[
+["4:17-18","e",":int"],
+["4:17-21","e",":error"],
+["4:17-21","x",":int"],
+["4:27-28","d",":int"],
+["4:31-32","e",":int"],
+["4:34-35","d",":error"]
+],
+"known_differences":[
+["4:17-20","e",[],[":error"],3780,"The same attributed type occurs at a neighboring overlapping source range; javac and Vlie associate its written expression with different boundaries."],
+["4:17-20","x",[],[":int"],3780,"The same attributed type occurs at a neighboring overlapping source range; javac and Vlie associate its written expression with different boundaries."],
+["4:17-21","e",[":error"],[],3780,"The same attributed type occurs at a neighboring overlapping source range; javac and Vlie associate its written expression with different boundaries."],
+["4:17-21","x",[":int"],[],3780,"The same attributed type occurs at a neighboring overlapping source range; javac and Vlie associate its written expression with different boundaries."]
+]
+}

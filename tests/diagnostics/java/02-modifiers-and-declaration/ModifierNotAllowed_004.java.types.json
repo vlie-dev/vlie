@@ -1,0 +1,12 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"9345d876e0798914",
+"files":["ModifierNotAllowed_004.java"],
+"records":[
+],
+"known_differences":[
+["4:5-6","e",[],["E"],3801,"Vlie’s enum initializer lowers an implicit synthetic creation at the constant name; javac has no written expression there or associates the actual creation elsewhere."],
+["4:5-6","s",[],["f(;;:void)"],3801,"Vlie’s synthetic constructor call uses a bare written enum constant name, whereas javac has no corresponding written invocation signature at that name."]
+]
+}

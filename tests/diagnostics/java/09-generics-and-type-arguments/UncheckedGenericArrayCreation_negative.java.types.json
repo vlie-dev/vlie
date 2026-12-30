@@ -1,0 +1,36 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"d0ed06f5d6acdf20",
+"files":["UncheckedGenericArrayCreation_negative.java"],
+"records":[
+["8:23-34","e","java.lang.String"],
+["8:23-34","x","java.lang.String"],
+["13:23-34","e","java.lang.String"],
+["13:23-34","x","java.lang.String"],
+["17:9-23","e",":void"],
+["17:9-23","t","t(java.lang.String)"],
+["17:9-23","s","f(;java.lang.String[];:void)"],
+["17:14-17","e","java.lang.String"],
+["17:14-17","x","java.lang.String"],
+["17:19-22","e","java.lang.String"],
+["17:19-22","x","java.lang.String"],
+["18:9-15","e",":void"],
+["18:9-15","t","t(java.lang.Object)"],
+["18:9-15","s","f(;java.lang.Object[];:void)"],
+["19:9-19","e",":void"],
+["19:9-19","s","f(;java.util.List<*>[];:void)"],
+["19:14-15","e","java.util.List<java.lang.String>"],
+["19:14-15","x","java.util.List<*>"],
+["19:17-18","e","java.util.List<java.lang.String>"],
+["19:17-18","x","java.util.List<*>"],
+["20:9-20","e",":void"],
+["20:9-20","s","f(;java.util.List<+java.lang.Object>[];:void)"],
+["20:18-19","e","java.util.List<java.lang.String>"],
+["20:18-19","x","java.util.List<+java.lang.Object>"]
+],
+"known_differences":[
+["8:23-34","x",["java.lang.String"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
+["13:23-34","x",["java.lang.String"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."]
+]
+}

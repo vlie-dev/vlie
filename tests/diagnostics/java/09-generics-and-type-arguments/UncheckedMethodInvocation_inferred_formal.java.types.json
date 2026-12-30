@@ -1,0 +1,32 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"af6bc4d468f8cb3f",
+"files":["UncheckedMethodInvocation_inferred_formal.java"],
+"records":[
+["3:19-29","e","java.lang.String"],
+["3:19-29","x","java.lang.String"],
+["10:9-43","e",":void"],
+["10:9-43","t","t(Calls.X<java.lang.Integer>{Calls})"],
+["10:9-43","s","f(;Calls.X<Calls.X<java.lang.Integer>{Calls}>{Calls},Calls.X<java.lang.Integer>{Calls};:void)"],
+["10:14-33","e","Calls.X<Calls.X<java.lang.Integer>{Calls}>{Calls}"],
+["10:14-33","t","t(Calls.X<java.lang.Integer>{Calls})"],
+["10:14-33","s","f(;;:void)"],
+["10:14-33","x","Calls.X<Calls.X<java.lang.Integer>{Calls}>{Calls}"],
+["10:35-42","e","Calls.X{Calls}"],
+["10:35-42","s","f(;;:void)"],
+["10:35-42","x","Calls.X<java.lang.Integer>{Calls}"]
+],
+"known_differences":[
+["3:19-29","x",["java.lang.String"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
+["10:9-43","t",["t(Calls.X<java.lang.Integer>{Calls})"],["t(Calls.X<java.lang.Integer>)"],3799,"Both structural type sets agree after excluding the differing lexical enclosing-instance type; preserve the attributed outer type and local declaration identity."],
+["10:9-43","s",["f(;Calls.X<Calls.X<java.lang.Integer>{Calls}>{Calls},Calls.X<java.lang.Integer>{Calls};:void)"],["f(;Calls.X<Calls.X<java.lang.Integer>>,Calls.X<java.lang.Integer>;:void)"],3799,"Both structural type sets agree after excluding the differing lexical enclosing-instance type; preserve the attributed outer type and local declaration identity."],
+["10:14-33","e",["Calls.X<Calls.X<java.lang.Integer>{Calls}>{Calls}"],["Calls.X<Calls.X<java.lang.Integer>>"],3799,"Both structural type sets agree after excluding the differing lexical enclosing-instance type; preserve the attributed outer type and local declaration identity."],
+["10:14-33","t",["t(Calls.X<java.lang.Integer>{Calls})"],["t(Calls.X<java.lang.Integer>)"],3799,"Both structural type sets agree after excluding the differing lexical enclosing-instance type; preserve the attributed outer type and local declaration identity."],
+["10:14-33","s",["f(;;:void)"],[],3773,"The selected constructor signature is not published at the same written invocation site; default, delegated, qualified and anonymous constructors use special selection paths."],
+["10:14-33","x",["Calls.X<Calls.X<java.lang.Integer>{Calls}>{Calls}"],["Calls.X<Calls.X<java.lang.Integer>>"],3799,"Both structural type sets agree after excluding the differing lexical enclosing-instance type; preserve the attributed outer type and local declaration identity."],
+["10:35-42","e",["Calls.X{Calls}"],["Calls.X"],3799,"Both structural type sets agree after excluding the differing lexical enclosing-instance type; preserve the attributed outer type and local declaration identity."],
+["10:35-42","s",["f(;;:void)"],[],3773,"The selected constructor signature is not published at the same written invocation site; default, delegated, qualified and anonymous constructors use special selection paths."],
+["10:35-42","x",["Calls.X<java.lang.Integer>{Calls}"],["Calls.X<java.lang.Integer>"],3799,"Both structural type sets agree after excluding the differing lexical enclosing-instance type; preserve the attributed outer type and local declaration identity."]
+]
+}

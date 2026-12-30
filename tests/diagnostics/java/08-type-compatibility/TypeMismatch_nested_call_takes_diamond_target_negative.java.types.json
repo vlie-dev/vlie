@@ -1,0 +1,37 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"14865fa208d3a6b1",
+"files":["TypeMismatch_nested_call_takes_diamond_target_negative.java"],
+"records":[
+["24:20-40","e","MapLike.StrongHelper<'K,'V>"],
+["24:20-40","t","t('K,'V)"],
+["24:20-40","s","f(;;:void)"],
+["24:20-40","x","MapLike.StrongHelper<'K,'V>"],
+["31:16-63","e","MapLike<'K,'V,MapLike.StrongEntry<'K,'V>,MapLike.StrongSegment<'K,'V>>"],
+["31:16-63","t","t('K,'V,MapLike.StrongEntry<'K,'V>,MapLike.StrongSegment<'K,'V>)"],
+["31:16-63","s","f(;java.lang.String,MapLike.Helper<'K,'V,MapLike.StrongEntry<'K,'V>,MapLike.StrongSegment<'K,'V>>;:void)"],
+["31:16-63","x","MapLike<'K,'V,+MapLike.Entry<'K,'V,*>,*>"],
+["31:30-37","e","java.lang.String"],
+["31:30-37","x","java.lang.String"],
+["31:39-62","e","MapLike.StrongHelper<'K,'V>"],
+["31:39-62","t","t('K,'V)"],
+["31:39-62","s","f(;;MapLike.StrongHelper<'K,'V>)"],
+["31:39-62","x","MapLike.Helper<'K,'V,MapLike.StrongEntry<'K,'V>,MapLike.StrongSegment<'K,'V>>"],
+["35:16-63","e","MapLike<'K,'V,MapLike.StrongEntry<'K,'V>,MapLike.StrongSegment<'K,'V>>"],
+["35:16-63","t","t('K,'V,MapLike.StrongEntry<'K,'V>,MapLike.StrongSegment<'K,'V>)"],
+["35:16-63","s","f(;java.lang.String,MapLike.Helper<'K,'V,MapLike.StrongEntry<'K,'V>,MapLike.StrongSegment<'K,'V>>;:void)"],
+["35:16-63","x","MapLike<'K,'V,MapLike.StrongEntry<'K,'V>,MapLike.StrongSegment<'K,'V>>"],
+["35:30-37","e","java.lang.String"],
+["35:30-37","x","java.lang.String"],
+["35:39-62","e","MapLike.StrongHelper<'K,'V>"],
+["35:39-62","t","t('K,'V)"],
+["35:39-62","s","f(;;MapLike.StrongHelper<'K,'V>)"],
+["35:39-62","x","MapLike.Helper<'K,'V,MapLike.StrongEntry<'K,'V>,MapLike.StrongSegment<'K,'V>>"]
+],
+"known_differences":[
+["24:20-40","s",["f(;;:void)"],[],3773,"The selected constructor signature is not published at the same written invocation site; default, delegated, qualified and anonymous constructors use special selection paths."],
+["31:39-62","x",["MapLike.Helper<'K,'V,MapLike.StrongEntry<'K,'V>,MapLike.StrongSegment<'K,'V>>"],["MapLike.Helper<'K,'V,'E,'S>"],3777,"Capture conversion, wildcard projection or generic substitution leaves a different attributed structural type or retained solved type-argument vector."],
+["35:39-62","x",["MapLike.Helper<'K,'V,MapLike.StrongEntry<'K,'V>,MapLike.StrongSegment<'K,'V>>"],["MapLike.Helper<'K,'V,'E,'S>"],3777,"Capture conversion, wildcard projection or generic substitution leaves a different attributed structural type or retained solved type-argument vector."]
+]
+}

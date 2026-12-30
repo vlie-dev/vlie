@@ -1,0 +1,13 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"eafddda20b9e9327",
+"files":["PlatformTypeCoercion_binary_return.kt"],
+"records":[
+["3:19-50","e","x(kotlin.String!,kotlin.String?)"],
+["3:19-50","s","f(;x(kotlin.String!,kotlin.String?);x(kotlin.String!,kotlin.String?))"],
+["3:19-50","x","kotlin.String!"],
+["3:38-49","e","kotlin.String!"],
+["3:38-49","x","x(kotlin.String!,kotlin.String?)"]
+]
+}

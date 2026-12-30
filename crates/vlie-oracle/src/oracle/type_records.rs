@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use anyhow::{Context, Result};
-use vlie_common::inferred_types::{CompilerTypeRow, TypeCoordinates, TypeRecord};
+use vlie_common::inferred_types::{CompilerTypeRow, TypeCoordinates, TypeRecord, decode_type_json};
 
 /// The private output path that an oracle-owned local check writes after
 /// analyzing its selected files with its actual project model.
@@ -29,9 +29,9 @@ pub(super) fn configure_vlie(command: &mut Command, path: &Path) -> Result<()> {
 /// Read the types of a completed local check. A missing file is a failed
 /// capture, rather than a successful compilation with no inferred types.
 pub(super) fn read_vlie(path: &Path) -> Result<Vec<TypeRecord>> {
-    let input = fs::File::open(path)
-        .with_context(|| format!("reading Vlie type records {}", path.display()))?;
-    serde_json::from_reader(input).context("decoding Vlie's type records")
+    let input =
+        fs::read(path).with_context(|| format!("reading Vlie type records {}", path.display()))?;
+    decode_type_json(&input).context("decoding Vlie's type records")
 }
 
 /// Convert compiler UTF-16 offsets to source ranges and assign file names

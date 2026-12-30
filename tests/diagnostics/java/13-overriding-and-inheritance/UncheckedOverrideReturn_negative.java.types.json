@@ -1,0 +1,41 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"9a56c3110fa912e9",
+"files":["UncheckedOverrideReturn_negative.java"],
+"records":[
+["17:19-29","e","java.lang.String"],
+["17:19-29","x","java.lang.String"],
+["19:41-45","e",":bottom?"],
+["19:41-45","x","SubBox<java.lang.String>"],
+["20:32-36","e",":bottom?"],
+["20:32-36","x","Box<'U>"],
+["21:29-33","e",":bottom?"],
+["21:29-33","x","Box"],
+["22:29-33","e",":bottom?"],
+["22:29-33","x","java.lang.Object"],
+["23:34-38","e",":bottom?"],
+["23:34-38","x","Box<java.lang.Object>"],
+["32:35-39","e",":bottom?"],
+["32:35-39","x","SubBox<java.lang.String>"],
+["33:29-33","e",":bottom?"],
+["33:29-33","x","java.lang.String"],
+["36:19-29","e","java.lang.String"],
+["36:19-29","x","java.lang.String"],
+["38:24-28","e",":bottom?"],
+["38:24-28","x","Box"],
+["39:29-33","e",":bottom?"],
+["39:29-33","x","java.lang.Object"],
+["43:44-48","e",":bottom?"],
+["43:44-48","x","'T"],
+["47:23-34","e","java.lang.String"],
+["47:23-34","x","java.lang.String"],
+["48:40-44","e",":bottom?"],
+["48:40-44","x","SuppressedOverride"]
+],
+"known_differences":[
+["17:19-29","x",["java.lang.String"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
+["36:19-29","x",["java.lang.String"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
+["47:23-34","x",["java.lang.String"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."]
+]
+}

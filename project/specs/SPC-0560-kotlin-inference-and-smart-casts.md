@@ -273,7 +273,13 @@ return the property's type with receiver arguments substituted.
   suspension. Kotlin `FunctionN` / `KFunctionN` applied values also
   participate in SAM conversion and arity matching
   (`subtype_checker::function_value_signature`,
-  `walk/solve.rs::lift_function_arg`), and `extract_function_type`
+  `walk/solve.rs::lift_function_arg`). A value whose nominal class or
+  interface implements a Kotlin function class supplies the substituted
+  inherited function signature in the same conversion. Applicability
+  compares that signature with the target SAM descriptor, allowing the
+  plain-to-suspend conversion on the argument and checking its actual
+  parameters and result. A SAM interface without a function-class
+  supertype is not itself a function value. `extract_function_type`
   expands function type aliases. In Kotlin views, supertype type
   arguments canonicalize JVM mapped primitives and boxes
   (`java.lang.Integer` to `kotlin.Int`) via `canonicalize_type_in_view`.
@@ -437,7 +443,14 @@ return the property's type with receiver arguments substituted.
   without an expected result type, in both Cases A and B. Type arguments
   written at the call (`transform<Int> { x -> .. }`) take the place of
   the callee's type parameters in that type before the lambda is typed,
-  with no inference (`explicit_witnesses`, `REQ-6955`).
+  with no inference (`explicit_witnesses`, `REQ-6955`). A lambda whose
+  written parameter list includes the expected extension receiver as its
+  first parameter receives the equivalent ordinary function shape. A
+  non-null `Unit` bound on a callback output supplies its Unit context
+  before the callback body is attributed, including through nested
+  calls. A declared Unit expression body also supplies that context. A
+  bare local return gives the lambda a Unit result and completes a
+  generic normal tail against Unit before discarding its value.
 - **Case C**: No expected function or SAM type is available; parameters
   get fresh inference variables and the body is deferred to Phase 2 (up
   to two passes via `infer_lambda_deferred`, `REQ-2261`). When Phase 2
@@ -480,8 +493,14 @@ return the property's type with receiver arguments substituted.
   completes its value from its `catch` blocks in the same way. A type
   parameter that a generic call in a branch leaves open is reported only
   when the joined type doesn't have it (`branch_join::inform_calls`,
-  SPC-1610). A type variable is one unknown type, so `U : Animal` and
-  `Dog` join to `Animal`.
+  SPC-1610). Standalone branching expressions retain incomplete leaf
+  calls until the common result supplies their completion target. The
+  solver publishes the leaf instantiations with their declared bounds
+  and the nullability of each branch, including the nullable left
+  operand of an elvis and a nullable fallback. Branches inside an
+  enclosing invocation or callback continue in its joint constraint
+  system. A type variable is one unknown type, so `U : Animal` and `Dog`
+  join to `Animal`.
 - **Implicit parameter `it` (`walk/implicit_it.rs`, `walk/func.rs`,
   `walk/resolve.rs`, `walk/call.rs`, `REQ-8482`)**: A lambda written
   without a parameter list takes an implicit parameter `it` only where
@@ -625,7 +644,10 @@ return the property's type with receiver arguments substituted.
   `PostStep::OperatorCallback`) and takes the parameter type of the
   convention's function as its expected type, as an argument of a named
   call does. For that type a compound assignment asks `plusAssign` first
-  and `plus` next.
+  and `plus` next, including a generic invocation as its value operand.
+  An indexed write attributes its receiving operand and indices before
+  using the `set` parameter to type the value. This supplies the input
+  types of a lambda stored through `set`, independently of `get`.
 - **Operator selection (`walk/operator_selection.rs`)**: An operator
   calls only a function declared `operator`: `select` answers `Unique`,
   `Ambiguous`, `Absent` or `Unknown`, and only `Unique` records a
@@ -1312,11 +1334,16 @@ pub(crate) enum Narrowing<'db> {
   retains facts through surviving names of each represented value. An
   unstable alias cannot establish a guard fact about itself or its
   source. Its read takes the facts of its representative, and capture
-  stability judges whether its typed narrowing remains valid. Class
-  members start with the alias relation in force at their declaration.
-  An implicit lambda parameter visible at that declaration uses the
-  class-relative `Enclosing` identity. If the parameter is shadowed, its
-  retained facts transfer to the oldest surviving named copy.
+  stability judges whether its typed narrowing remains valid. A guard on
+  an inferred nullable alias that a closure can reassign therefore
+  leaves its property receiver nullable (`K12004`); the same guard on an
+  explicitly typed local establishes a candidate smart cast, whose
+  capture stability check reports `K17005` when the closure can store
+  null. Class members start with the alias relation in force at their
+  declaration. An implicit lambda parameter visible at that declaration
+  uses the class-relative `Enclosing` identity. If the parameter is
+  shadowed, its retained facts transfer to the oldest surviving named
+  copy.
 - With `ContextSensitiveResolutionUsingExpectedType` enabled, a bare
   literal condition of a Kotlin `when` resolves against the subject's
   enum constants or singleton objects reached through sealed subtype
@@ -1526,10 +1553,15 @@ pub(crate) enum Narrowing<'db> {
   (`walk/bare_type.rs`), with star projections for the remaining
   arguments. The shared parameterized ancestor of sibling classes can
   supply the type arguments. This also applies to a bare generic source,
-  member or library type alias of a class (REQ-2250). A safe cast
-  `v as? T` that gave a value proves what a non-null `v` does, and gives
-  the place `v` reads the non-null `T`, so `(x?.p as? T) ?: return`
-  narrows `x` and `x.p`. A null value proves nothing about `x`.
+  member or library type alias of a class (REQ-2250). A cast with a
+  complete target can constrain a direct generic invocation or a
+  safe-call selector that returns its single own type parameter and does
+  not use it in a value parameter or extension receiver. An explicit
+  instantiation uses its given types. Other cast operands are attributed
+  independently of that target. A safe cast `v as? T` that gave a value
+  proves what a non-null `v` does, and gives the place `v` reads the
+  non-null `T`, so `(x?.p as? T) ?: return` narrows `x` and `x.p`. A
+  null value proves nothing about `x`.
 - An Elvis `x ?: y` whose left operand completes on a live edge and
   whose fallback diverges (`return`, `throw`, `break`, `continue`, or an
   expression of non-null `Nothing`, such as `error(..)` or a value read)
@@ -1619,7 +1651,12 @@ pub(crate) enum Narrowing<'db> {
   completes with its tail value; a block-bodied `fun` (a `KT_BLOCK`
   body) completes with `Unit`, so its last statement has no result
   target and does not participate in deferred result inference. Local
-  returns never unify with the enclosing function's return type.
+  returns never unify with the enclosing function's return type. A
+  lambda whose body has the bottom result retains that result as
+  inference evidence; its function descriptor receives its proper
+  contextual result once the enclosing call finishes or a declared
+  target supplies it. Without a contextual result, the lambda's
+  descriptor retains the bottom result.
 - Each match arm contributes to a common exit. The unmatched path
   contributes only when structural labels and typed subject coverage do
   not prove exhaustiveness. A write in one arm does not affect a

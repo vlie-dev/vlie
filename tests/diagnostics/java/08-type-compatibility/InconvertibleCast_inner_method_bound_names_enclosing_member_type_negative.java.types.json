@@ -1,0 +1,30 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"26ccfd83991ff61f",
+"files":["p/Factories.java"],
+"records":[
+["9:16-20:10","e","a(java.lang.Object,p.ConverterFactory<java.lang.String,p.Factories.Bar>)"],
+["9:16-20:10","t","t(java.lang.String,p.Factories.Bar)"],
+["9:16-20:10","s","f(;;:void)"],
+["9:16-20:10","x","java.lang.Object"],
+["12:24-18:18","e","a(java.lang.Object,p.Converter<java.lang.String,'T>)"],
+["12:24-18:18","t","t(java.lang.String,'T)"],
+["12:24-18:18","s","f(;;:void)"],
+["12:24-18:18","x","p.Converter<java.lang.String,'T>"],
+["13:39-50","e","java.lang.String"],
+["13:39-50","x","java.lang.String"],
+["16:32-45","e","'T"],
+["16:32-45","x","'T"],
+["16:36-45","e","p.Factories.Bar"],
+["16:36-45","s","f(;;:void)"]
+],
+"known_differences":[
+["9:16-20:10","t",["t(java.lang.String,p.Factories.Bar)"],[],3777,"The attributed call’s class/method type-argument vector is retained on only one side at the written invocation site."],
+["9:16-20:10","s",["f(;;:void)"],[],3773,"The selected constructor signature is not published at the same written invocation site; default, delegated, qualified and anonymous constructors use special selection paths."],
+["12:24-18:18","t",["t(java.lang.String,'T)"],[],3777,"The attributed call’s class/method type-argument vector is retained on only one side at the written invocation site."],
+["12:24-18:18","s",["f(;;:void)"],[],3773,"The selected constructor signature is not published at the same written invocation site; default, delegated, qualified and anonymous constructors use special selection paths."],
+["13:39-50","x",["java.lang.String"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
+["16:36-45","s",["f(;;:void)"],[],3773,"The selected constructor signature is not published at the same written invocation site; default, delegated, qualified and anonymous constructors use special selection paths."]
+]
+}

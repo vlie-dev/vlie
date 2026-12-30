@@ -804,7 +804,7 @@ fn has_kotlin_classes(
 
 /// Whether the class file `bytes` can carry a `kotlin.Metadata` annotation,
 /// whose descriptor its constant pool then spells.
-fn has_kotlin_metadata(bytes: &[u8]) -> bool {
+pub fn has_kotlin_metadata(bytes: &[u8]) -> bool {
     const DESCRIPTOR: &[u8] = b"Lkotlin/Metadata;";
     bytes
         .windows(DESCRIPTOR.len())

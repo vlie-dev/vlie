@@ -1,0 +1,14 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"39edcd56c58fe17c",
+"files":["SyntheticNameConflict_release_17.java"],
+"records":[
+["7:24-28","e",":bottom?"],
+["7:24-28","x","Outer"],
+["11:28-29","e",":int"],
+["11:28-29","x",":int"],
+["15:32-40","e",":void"],
+["15:32-40","s","f(;;:void)"]
+]
+}

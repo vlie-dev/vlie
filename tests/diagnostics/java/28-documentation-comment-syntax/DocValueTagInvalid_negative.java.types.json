@@ -1,0 +1,14 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"b27078a9aea06d7b",
+"files":["DocValueTagInvalid_negative.java"],
+"records":[
+["9:26-27","e",":int"],
+["9:26-27","x",":int"],
+["12:22-25","e","java.lang.String"],
+["12:22-29","e","java.lang.String"],
+["12:22-29","x","java.lang.String"],
+["12:28-29","e",":int"]
+]
+}

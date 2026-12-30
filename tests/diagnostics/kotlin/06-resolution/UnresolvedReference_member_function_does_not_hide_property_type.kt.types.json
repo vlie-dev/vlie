@@ -1,0 +1,15 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"6edff4ded6289f10",
+"files":["UnresolvedReference_member_function_does_not_hide_property_type.kt"],
+"records":[
+["3:17-18","e","kotlin.Int!"],
+["3:17-18","x","kotlin.Int!"],
+["6:26-28","e","kotlin.String!"],
+["6:26-28","x","kotlin.String!"],
+["8:9-10","d",":error"],
+["8:15-19","e","kotlin.Int!"],
+["8:15-29","e",":error"]
+]
+}

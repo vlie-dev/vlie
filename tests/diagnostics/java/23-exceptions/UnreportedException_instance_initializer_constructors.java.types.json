@@ -1,0 +1,20 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"47983934d1f873e5",
+"files":["UnreportedException_instance_initializer_constructors.java"],
+"records":[
+["10:12-40","e",":boolean"],
+["10:12-40","x",":boolean"],
+["10:13-39","e",":boolean"],
+["10:13-39","s","f(;java.lang.String;:boolean)"],
+["10:32-38","e","java.lang.String"],
+["10:32-38","x","java.lang.String"],
+["10:47-72","e","java.io.IOException"],
+["10:47-72","s","f(;;:void)"],
+["10:47-72","x","java.lang.Throwable"]
+],
+"known_differences":[
+["10:12-40","x",[":boolean"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."]
+]
+}

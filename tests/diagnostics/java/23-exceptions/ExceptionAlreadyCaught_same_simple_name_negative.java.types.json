@@ -1,0 +1,10 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"1290dcd631691bb9",
+"files":["ExceptionAlreadyCaught_same_simple_name_negative.java"],
+"records":[
+["18:13-19","e",":void"],
+["18:13-19","s","f(;;:void)"]
+]
+}

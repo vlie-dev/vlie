@@ -1,0 +1,20 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"4743647ead562893",
+"files":["OverloadResolutionAmbiguity_vararg_overload_genuine_ambiguity.kt"],
+"records":[
+["10:33-34","e","kotlin.Int!"],
+["10:33-34","x","kotlin.Int!"],
+["11:34-35","e","kotlin.Int!"],
+["11:34-35","x","kotlin.Int!"],
+["13:31-38","e",":error"],
+["13:31-38","x","kotlin.Int!"],
+["13:36-37","e","Both!"]
+],
+"known_differences":[
+["13:31-38","e",[":error"],["kotlin.Int!"],3789,"The rejected invocation has a different recovery candidate/result or attributable signature; preserve K2-compatible rejected-call attribution independently of its diagnostic."],
+["13:31-38","s",[],["f(;kotlin.Array<+Left!>!;kotlin.Int!)"],3785,"The selected invocation signature is present on only one side at the written call; preserve the selected member and its complete substituted signature in lowering facts."],
+["13:36-37","x",[],["Left!"],662,"Kotlin contextual target publication differs from FIR at this expression; the owning expected-type framing of assignments, operands, returns and blocks needs to supply the attributed target."]
+]
+}

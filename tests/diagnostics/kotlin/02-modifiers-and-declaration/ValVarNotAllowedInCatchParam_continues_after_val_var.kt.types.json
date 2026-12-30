@@ -1,0 +1,15 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"07d8cd6bffffbbdf",
+"files":["ValVarNotAllowedInCatchParam_continues_after_val_var.kt"],
+"records":[
+["2:14-8:2","e",":bottom"],
+["3:5-6:6","e","kotlin.Unit!"],
+["3:9-4:6","e","kotlin.Unit!"],
+["4:32-6:6","e","kotlin.Unit!"],
+["7:5-13","e",":bottom"],
+["7:12-13","e","kotlin.Int!"],
+["7:12-13","x","kotlin.Int!"]
+]
+}

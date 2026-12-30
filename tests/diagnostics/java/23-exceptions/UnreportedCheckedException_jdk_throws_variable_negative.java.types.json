@@ -1,0 +1,30 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"da3104e8c55e4c0c",
+"files":["UnreportedCheckedException_jdk_throws_variable_negative.java"],
+"records":[
+["9:16-17","e","java.util.Optional<java.lang.String>"],
+["9:16-57","e","java.lang.String"],
+["9:16-57","t","t(java.lang.IllegalStateException)"],
+["9:16-57","s","f(;java.util.function.Supplier<+java.lang.IllegalStateException>;java.lang.String)"],
+["9:16-57","x","java.lang.String"],
+["9:30-56","e","java.util.function.Supplier<java.lang.IllegalStateException>"],
+["9:30-56","s","f(;;:void)"],
+["9:30-56","x","java.util.function.Supplier<+java.lang.IllegalStateException>"],
+["13:16-17","e","java.util.Optional<java.lang.String>"],
+["13:16-47","e","java.lang.String"],
+["13:16-47","t","t(java.io.IOException)"],
+["13:16-47","s","f(;java.util.function.Supplier<+java.io.IOException>;java.lang.String)"],
+["13:16-47","x","java.lang.String"],
+["13:30-46","e","java.util.function.Supplier<java.io.IOException>"],
+["13:30-46","s","f(;;:void)"],
+["13:30-46","x","java.util.function.Supplier<+java.io.IOException>"]
+],
+"known_differences":[
+["9:30-56","e",["java.util.function.Supplier<java.lang.IllegalStateException>"],["java.util.function.Supplier<+java.lang.IllegalStateException>"],3775,"The Java functional expression publishes a natural function type, an ungrounded wildcard target, or a differently adapted descriptor instead of javac’s ground target attribution."],
+["9:30-56","s",["f(;;:void)"],["f(;;java.lang.IllegalStateException)"],3774,"The Java method-reference selected executable signature differs from the adapted callable descriptor, including receiver/varargs/constructor result adaptation."],
+["13:30-46","e",["java.util.function.Supplier<java.io.IOException>"],["java.util.function.Supplier<+java.io.IOException>"],3775,"The Java functional expression publishes a natural function type, an ungrounded wildcard target, or a differently adapted descriptor instead of javac’s ground target attribution."],
+["13:30-46","s",["f(;;:void)"],["f(;;java.io.IOException)"],3774,"The Java method-reference selected executable signature differs from the adapted callable descriptor, including receiver/varargs/constructor result adaptation."]
+]
+}

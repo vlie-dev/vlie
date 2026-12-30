@@ -1,0 +1,13 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"706cfd5809902495",
+"files":["StaticInterfaceMethodThroughInstance.java"],
+"records":[
+["4:39-43","e",":bottom?"],
+["4:39-43","x","Client.Codec"],
+["8:9-14","e","Client.Codec"],
+["8:9-22","e","Client.Codec"],
+["8:9-22","s","f(;;Client.Codec)"]
+]
+}

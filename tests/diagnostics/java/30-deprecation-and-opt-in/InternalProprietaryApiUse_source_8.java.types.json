@@ -1,0 +1,13 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"253ac2681ca878df",
+"files":["InternalProprietaryApiUse_source_8.java"],
+"records":[
+["17:34-61","e","sun.security.jca.ProviderList"],
+["17:34-61","s","f(;;sun.security.jca.ProviderList)"],
+["17:34-61","x","sun.security.jca.ProviderList"],
+["20:42-46","e",":bottom?"],
+["20:42-46","x","sun.nio.ch.DirectBuffer"]
+]
+}

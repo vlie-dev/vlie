@@ -1,0 +1,15 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"9e8f264acb7c4925",
+"files":["ImplicitNothingType_recovery.kt"],
+"records":[
+["3:5-12","d",":bottom"],
+["3:36-43","e",":bottom"],
+["3:42-43","e","java.lang.RuntimeException!"],
+["6:5-25","d","kotlin.Unit!"],
+["6:28-8:2","e","kotlin.Unit!"],
+["7:22-28","e","kotlin.String!"],
+["7:22-28","x","kotlin.Int!"]
+]
+}

@@ -1,0 +1,10 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"e7c708914b996be2",
+"files":["InaccessibleType_public_binary_type.kt"],
+"records":[
+["4:56-60","e","java.time.Instant!"],
+["4:56-60","x","java.time.Instant!"]
+]
+}

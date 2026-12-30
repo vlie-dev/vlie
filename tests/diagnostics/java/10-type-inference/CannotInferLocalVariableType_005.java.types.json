@@ -1,0 +1,11 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"8226c2d9086a5121",
+"files":["CannotInferLocalVariableType_005.java"],
+"records":[
+["2:38-39","d",":error"],
+["2:42-45","e",":void"],
+["2:42-45","s","f(;;:void)"]
+]
+}

@@ -1,0 +1,10 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"6c7067ac79f20136",
+"files":["DefaultLabelNotAllowed_case_default_before_release_21.java"],
+"records":[
+["4:34-37","e",":int"],
+["4:35-36","e",":int"]
+]
+}

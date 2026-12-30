@@ -1,0 +1,10 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"53adce6201fa4367",
+"files":["RecursionInImplicitTypes_unknown-callee.kt"],
+"records":[
+["4:5-6","d",":error"],
+["4:11-20","e",":error"]
+]
+}

@@ -9,18 +9,19 @@ use vlie_salsa::Db;
 
 use crate::{Annotation, ImportItem, Name};
 
-fn annotation_is_kotlin_internal(
+fn annotation_is_kotlin(
     db: &dyn Db,
     source: Option<FileId>,
     annotation: &Annotation,
     class: &str,
+    target_pkg: &[&str],
+    default_imported: bool,
 ) -> bool {
-    const TARGET_PKG: [&str; 2] = ["kotlin", "internal"];
     let matches_pkg = |path: &[Name]| {
-        path.len() == TARGET_PKG.len()
+        path.len() == target_pkg.len()
             && path
                 .iter()
-                .zip(TARGET_PKG.iter())
+                .zip(target_pkg.iter())
                 .all(|(seg, expected)| seg.as_str() == *expected)
     };
     if let Some(qualifier) = &annotation.qualifier {
@@ -41,9 +42,9 @@ fn annotation_is_kotlin_internal(
                 .or_else(|| path.last())
                 .is_some_and(|n| n.as_str() == simple)
         {
-            return path.len() == TARGET_PKG.len() + 1
-                && matches_pkg(&path[..TARGET_PKG.len()])
-                && path[TARGET_PKG.len()].as_str() == class;
+            return path.len() == target_pkg.len() + 1
+                && matches_pkg(&path[..target_pkg.len()])
+                && path[target_pkg.len()].as_str() == class;
         }
     }
     if simple != class {
@@ -60,7 +61,7 @@ fn annotation_is_kotlin_internal(
                 .join(".")
         })
         .unwrap_or_default();
-    if current_pkg == "kotlin.internal" {
+    if current_pkg == target_pkg.join(".") {
         return true;
     }
     let file_id = file_ref.file_id(db);
@@ -82,7 +83,7 @@ fn annotation_is_kotlin_internal(
             }
         }
     }
-    star_imported
+    star_imported || default_imported
 }
 
 /// Whether `annotations` carry `@kotlin.internal.LowPriorityInOverloadResolution`,
@@ -92,9 +93,16 @@ pub fn has_low_priority_in_overload_resolution(
     source: Option<FileId>,
     annotations: &[Annotation],
 ) -> bool {
-    annotations
-        .iter()
-        .any(|a| annotation_is_kotlin_internal(db, source, a, "LowPriorityInOverloadResolution"))
+    annotations.iter().any(|a| {
+        annotation_is_kotlin(
+            db,
+            source,
+            a,
+            "LowPriorityInOverloadResolution",
+            &["kotlin", "internal"],
+            false,
+        )
+    })
 }
 
 /// Whether `annotations` carry `@kotlin.internal.OnlyInputTypes`, resolved in
@@ -104,9 +112,34 @@ pub fn has_only_input_types(
     source: Option<FileId>,
     annotations: &[Annotation],
 ) -> bool {
-    annotations
-        .iter()
-        .any(|a| annotation_is_kotlin_internal(db, source, a, "OnlyInputTypes"))
+    annotations.iter().any(|a| {
+        annotation_is_kotlin(
+            db,
+            source,
+            a,
+            "OnlyInputTypes",
+            &["kotlin", "internal"],
+            false,
+        )
+    })
+}
+
+/// Whether the Kotlin declaration opts into lambda-result overload resolution.
+pub fn has_overload_resolution_by_lambda_return_type(
+    db: &dyn Db,
+    source: Option<FileId>,
+    annotations: &[Annotation],
+) -> bool {
+    annotations.iter().any(|a| {
+        annotation_is_kotlin(
+            db,
+            source,
+            a,
+            "OverloadResolutionByLambdaReturnType",
+            &["kotlin"],
+            true,
+        )
+    })
 }
 
 #[cfg(test)]

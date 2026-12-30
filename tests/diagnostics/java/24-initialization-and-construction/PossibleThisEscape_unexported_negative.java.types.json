@@ -1,0 +1,10 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"c49357811a7d85ab",
+"files":["m/q/Impl.java"],
+"records":[
+["5:9-15","e",":void"],
+["5:9-15","s","f(;;:void)"]
+]
+}

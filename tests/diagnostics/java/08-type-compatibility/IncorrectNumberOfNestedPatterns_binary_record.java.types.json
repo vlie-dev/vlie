@@ -1,0 +1,15 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"ea973767efc25293",
+"files":["Use.java"],
+"records":[
+["5:16-17","e","java.lang.Object"],
+["5:16-40","e",":boolean"],
+["5:16-40","x",":boolean"],
+["5:38-39","d",":int"]
+],
+"known_differences":[
+["5:38-39","d",[":int"],[],3798,"The inferred declaration or lambda parameter type differs or is observed only on one side at its written name."]
+]
+}

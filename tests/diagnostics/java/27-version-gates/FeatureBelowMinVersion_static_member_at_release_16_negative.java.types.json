@@ -1,0 +1,12 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"4159880870adf08f",
+"files":["FeatureBelowMinVersion_static_member_at_release_16_negative.java"],
+"records":[
+],
+"known_differences":[
+["11:21-23","e",[],["Outer.Inner.Mode"],3801,"Vlie’s enum initializer lowers an implicit synthetic creation at the constant name; javac has no written expression there or associates the actual creation elsewhere."],
+["11:25-28","e",[],["Outer.Inner.Mode"],3801,"Vlie’s enum initializer lowers an implicit synthetic creation at the constant name; javac has no written expression there or associates the actual creation elsewhere."]
+]
+}

@@ -1,0 +1,21 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"7bc68977fcc966d6",
+"files":["UnresolvedTypeRef_annotation_value_qualifier.java"],
+"records":[
+["5:11-28","e",":error"],
+["5:11-30","e",":error"],
+["5:11-30","x",":int"],
+["7:11-38","e",":int"],
+["7:11-38","x",":int"]
+],
+"known_differences":[
+["5:11-15","e",[],[":error"],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
+["5:11-20","e",[],[":error"],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
+["5:11-30","x",[":int"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
+["7:11-15","e",[],[":error"],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
+["7:11-20","e",[],[":error"],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
+["7:11-38","x",[":int"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."]
+]
+}

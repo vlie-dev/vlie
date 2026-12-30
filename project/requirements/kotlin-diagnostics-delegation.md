@@ -101,7 +101,8 @@ DelegationInExpectClass.
   tests/diagnostics/kotlin/16-delegation/DelegateOperatorNoneApplicable_extension_receivers.kt,
   tests/diagnostics/kotlin/16-delegation/DelegateOperatorNoneApplicable_wrong_arity.kt,
   tests/diagnostics/kotlin/16-delegation/DelegateOperatorReturnTypeMismatch_mismatched_result.kt,
-  tests/diagnostics/kotlin/10-type-inference/PclaDelegateThisIsUninformed.kt]
+  tests/diagnostics/kotlin/10-type-inference/PclaDelegateThisIsUninformed.kt,
+  tests/diagnostics/kotlin/16-delegation/DelegateDirectionalGetterConstraint.kt]
 
 When a local Kotlin delegated property's resolved delegate type has no
 getValue, or for a var no setValue, the type inference MUST report

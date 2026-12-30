@@ -1,0 +1,16 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"d3dc812aab121477",
+"files":["DocRefInMissingModule_suppressed_negative.java"],
+"records":[
+["7:19-28","e","java.lang.String"],
+["7:19-28","x","java.lang.String"],
+["11:19-45","e","java.lang.String"],
+["11:19-45","x","java.lang.String"]
+],
+"known_differences":[
+["7:19-28","x",["java.lang.String"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
+["11:19-45","x",["java.lang.String"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."]
+]
+}

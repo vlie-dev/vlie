@@ -1,0 +1,14 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"c249add0030946c2",
+"files":["UnresolvedTypeRef_negative_004.java"],
+"records":[
+["9:33-46","e","java.util.Map<c(,java.lang.Object),c(,java.lang.Object)>"],
+["9:33-46","x","java.lang.Object"],
+["9:45-46","e","java.lang.Object"],
+["10:33-41","e","java.awt.List"],
+["10:33-41","x","java.lang.Object"],
+["10:40-41","e","java.lang.Object"]
+]
+}

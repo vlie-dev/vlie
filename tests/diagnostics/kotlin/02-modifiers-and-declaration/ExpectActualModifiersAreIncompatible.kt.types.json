@@ -1,0 +1,9 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"fdfc68d3bc309556",
+"files":["ExpectActualModifiersAreIncompatible.kt"],
+"records":[
+["2:23-31","d","kotlin.Unit!"]
+]
+}

@@ -1,0 +1,14 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"86f617b6941525a8",
+"files":["RedundantCast.java"],
+"records":[
+["6:23-36","e","java.lang.String"],
+["6:23-36","x","java.lang.String"],
+["6:32-36","e","java.lang.String"],
+["8:22-29","e",":int"],
+["8:22-29","x",":int"],
+["8:28-29","e",":int"]
+]
+}

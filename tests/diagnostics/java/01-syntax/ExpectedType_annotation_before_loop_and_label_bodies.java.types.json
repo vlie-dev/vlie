@@ -1,0 +1,26 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"e72b4bc5e63da766",
+"files":["ExpectedType_annotation_before_loop_and_label_bodies.java"],
+"records":[
+["5:30-36","e",":boolean"],
+["5:30-36","x",":boolean"],
+["5:31-35","e",":boolean"],
+["7:12-18","e",":boolean"],
+["7:12-18","x",":boolean"],
+["7:13-17","e",":boolean"],
+["7:19-28","e",":void"],
+["7:19-28","s","f(;:boolean;:void)"],
+["7:23-27","e",":boolean"],
+["7:23-27","x",":boolean"],
+["11:21-27","e",":error"],
+["11:21-27","x",":int"]
+],
+"known_differences":[
+["5:30-36","x",[":boolean"],[],3778,"The pinned javac lexical/syntax recovery attributes a different recovered subtree or error type; Vlie retains its recovered HIR and associated best-effort value type."],
+["7:12-18","x",[":boolean"],[],3778,"The pinned javac lexical/syntax recovery attributes a different recovered subtree or error type; Vlie retains its recovered HIR and associated best-effort value type."],
+["8:14-15","e",[],[":error"],3778,"The pinned javac lexical/syntax recovery attributes a different recovered subtree or error type; Vlie retains its recovered HIR and associated best-effort value type."],
+["11:21-27","e",[":error"],["java.lang.String"],3778,"The pinned javac lexical/syntax recovery attributes a different recovered subtree or error type; Vlie retains its recovered HIR and associated best-effort value type."]
+]
+}

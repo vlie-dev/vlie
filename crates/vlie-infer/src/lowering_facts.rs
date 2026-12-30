@@ -379,6 +379,17 @@ pub(crate) fn extract_lowering_facts<'db>(
     };
     let ground_opt = |ty: Type<'db>, label: &str| {
         let ty = substitute_solved_infer_vars(db, ty, solved_postponed);
+        // A selected invocation checks arguments with its live captures.
+        // Once the facts leave the body, publish the same projection or
+        // approximation as the attributed callback type. Java retains
+        // captures that belong to source expressions.
+        let ty = if is_java {
+            crate::walk::project_invocation_captures(db, view, ty)
+        } else if ty.has_transient_capture(db) {
+            crate::infer::kotlin::approximate_exit_captures(db, view, ty)
+        } else {
+            ty
+        };
         ground(db, ty, label)
     };
 
@@ -453,7 +464,16 @@ pub(crate) fn extract_lowering_facts<'db>(
         ));
     }
 
+    let unfinished_calls: FxHashSet<_> = kotlin_invocations
+        .iter()
+        .filter_map(|(&call, fact)| {
+            (fact.awaits_completion && method_type_args.get(call).is_none()).then_some(call)
+        })
+        .collect();
     for (call_expr, fact) in kotlin_invocations {
+        if unfinished_calls.contains(&call_expr) {
+            continue;
+        }
         if !seen_inv_exprs.insert(call_expr) {
             continue;
         }
@@ -505,7 +525,7 @@ pub(crate) fn extract_lowering_facts<'db>(
                 signature_parameters: fact
                     .signature_parameters
                     .map(|params| params.iter().copied().map(ground_signature).collect()),
-                signature_result: None,
+                signature_result: fact.signature_result.map(ground_signature),
                 extension_receiver: fact.extension_receiver.map(ground_signature),
                 suspend: fact.suspend,
             },
@@ -661,8 +681,14 @@ pub(crate) fn extract_lowering_facts<'db>(
         }
     }
     let mut argument_targets = Vec::new();
-    for (_call_expr, pairs) in call_arg_targets {
+    for (call_expr, pairs) in call_arg_targets {
+        if unfinished_calls.contains(&call_expr) {
+            continue;
+        }
         for (arg_expr, target) in pairs {
+            let target = method_type_args.get(call_expr).map_or(target, |solved| {
+                substitute_owner_type_params(db, solved.owner, target, &solved.args, None)
+            });
             let target = ground_opt(target, "a call argument target");
             argument_targets.push((arg_expr, target));
             if let Some(from) = expr_type_at(arg_expr) {

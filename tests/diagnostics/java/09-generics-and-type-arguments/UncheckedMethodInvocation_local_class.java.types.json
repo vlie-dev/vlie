@@ -1,0 +1,17 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"fdfa9254c235cb7a",
+"files":["UncheckedMethodInvocation_local_class.java"],
+"records":[
+["7:23-33","e","java.lang.String"],
+["7:23-33","x","java.lang.String"],
+["13:17-27","e",":void"],
+["13:17-27","s","f(;java.util.List<java.lang.String>;:void)"],
+["13:23-26","e","java.util.List"],
+["13:23-26","x","java.util.List<java.lang.String>"]
+],
+"known_differences":[
+["7:23-33","x",["java.lang.String"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."]
+]
+}

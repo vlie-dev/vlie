@@ -1,0 +1,26 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"98f6afd1bee0bedd",
+"files":["expr_annotation_newline_wraps_full_expr.kt"],
+"records":[
+["1:5-6","d","kotlin.Unit!"],
+["1:9-6:2","e","kotlin.Unit!"],
+["2:9-10","d",":error"],
+["2:13-5:2","e",":error"],
+["2:17-18","d","kotlin.Unit!"],
+["2:27-5:2","e","kotlin.Unit!"],
+["3:5-19","e","kotlin.Suppress!"],
+["3:15-18","e","kotlin.String!"],
+["4:10-11","e","kotlin.Int!"],
+["4:10-11","x","kotlin.Int!"]
+],
+"known_differences":[
+["2:9-10","d",[":error"],["f(;kotlin.Int!;kotlin.Unit!)!"],3763,"The attributed function/SAM callback descriptor differs from the selected target/body type publication; publish the selected descriptor with its actual parameters, receiver, nullability and result."],
+["2:13-5:2","e",[":error"],["f(;kotlin.Int!;kotlin.Unit!)!"],3763,"The attributed function/SAM callback descriptor differs from the selected target/body type publication; publish the selected descriptor with its actual parameters, receiver, nullability and result."],
+["2:17-18","d",["kotlin.Unit!"],[],3791,"The inferred binding or declaration type is present on only one side; retain its actual declaration source mapping and final inference result."],
+["3:5-19","e",["kotlin.Suppress!"],[],3787,"FIR annotation constructor/value attribution differs from the HIR annotation observations; retain the resolved annotation owner, element mapping and contextual target type."],
+["3:5-4:11","e",[],["kotlin.Int!"],3787,"FIR annotation constructor/value attribution differs from the HIR annotation observations; retain the resolved annotation owner, element mapping and contextual target type."],
+["4:10-11","x",["kotlin.Int!"],[],662,"Kotlin contextual target publication differs from FIR at this expression; the owning expected-type framing of assignments, operands, returns and blocks needs to supply the attributed target."]
+]
+}

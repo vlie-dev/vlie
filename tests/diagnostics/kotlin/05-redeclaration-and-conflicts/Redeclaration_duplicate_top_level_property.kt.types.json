@@ -1,0 +1,12 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"6572958fab7442a8",
+"files":["Redeclaration_duplicate_top_level_property.kt"],
+"records":[
+["2:5-9","d","kotlin.Int!"],
+["2:12-13","e","kotlin.Int!"],
+["4:5-9","d","kotlin.Int!"],
+["4:12-13","e","kotlin.Int!"]
+]
+}

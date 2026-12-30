@@ -1,0 +1,32 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"dadaa2c9cb0bb0be",
+"files":["FeatureBelowMinVersion_null_rule_body_negative.java"],
+"records":[
+["10:16-14:10","e","java.lang.String"],
+["10:16-14:10","x","java.lang.String"],
+["10:23-31","e",":int"],
+["10:24-30","e",":int"],
+["11:18-21","e",":int"],
+["11:25-31","e","java.lang.String"],
+["11:25-31","x","java.lang.String"],
+["12:18-19","e",":int"],
+["12:23-27","e",":bottom?"],
+["12:23-27","x","java.lang.String"],
+["13:24-28","e",":bottom?"],
+["13:24-28","x","java.lang.String"],
+["18:12-41","e",":boolean"],
+["18:12-41","x",":boolean"],
+["18:13-18","e","java.lang.Object"],
+["18:13-40","e",":boolean"],
+["19:20-23","e","java.lang.String"],
+["19:20-23","x","java.lang.Object"],
+["21:16-20","e",":bottom?"],
+["21:16-20","x","java.lang.Object"]
+],
+"known_differences":[
+["10:16-14:10","x",["java.lang.String"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."],
+["18:12-41","x",[":boolean"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."]
+]
+}

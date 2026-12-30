@@ -1,0 +1,11 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"74938b8d0c8ddc05",
+"files":["UnresolvedReference_library_type_alias_unknown_member.kt"],
+"records":[
+["5:38-39","e","java.util.ArrayList<kotlin.String!>!"],
+["5:38-49","e",":error"],
+["5:38-49","x","kotlin.Int!"]
+]
+}

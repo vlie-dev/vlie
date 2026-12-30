@@ -1,0 +1,10 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"ac705a8387bc254d",
+"files":["ExposedVisibility_nested_type_argument.kt"],
+"records":[
+["5:47-49","e","kotlin.collections.List<Element!>!"],
+["5:47-49","x","kotlin.collections.List<Element!>!"]
+]
+}

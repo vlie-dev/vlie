@@ -1,0 +1,16 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"7002f9e5e743a14a",
+"files":["InvalidArgumentCount_string-replace-first-default.kt"],
+"records":[
+["4:5-21","d","kotlin.String!"],
+["4:26-29","e","kotlin.String!"],
+["4:26-52","e","kotlin.String!"],
+["4:26-52","s","f(kotlin.String!;kotlin.String!,kotlin.String!,kotlin.Boolean!;kotlin.String!)"],
+["4:43-46","e","kotlin.String!"],
+["4:43-46","x","kotlin.String!"],
+["4:48-51","e","kotlin.String!"],
+["4:48-51","x","kotlin.String!"]
+]
+}

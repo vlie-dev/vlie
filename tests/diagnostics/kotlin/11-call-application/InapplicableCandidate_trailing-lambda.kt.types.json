@@ -1,0 +1,16 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"1e3ae42859594002",
+"files":["InapplicableCandidate_trailing-lambda.kt"],
+"records":[
+["5:9-10","d","kotlin.Unit!"],
+["5:26-28","e","kotlin.Unit!"],
+["6:9-10","d","kotlin.Unit!"],
+["6:13-22","e","kotlin.Unit!"],
+["6:15-20","e","kotlin.Unit!"],
+["6:15-20","s","f(;f(;;kotlin.Unit!)!;kotlin.Unit!)"],
+["6:17-20","e","f(;;kotlin.Unit!)!"],
+["6:17-20","x","f(;;kotlin.Unit!)!"]
+]
+}

@@ -1,0 +1,39 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"1dffbc20bcc8df26",
+"files":["IncompatibleInferenceBounds_joined_call_beside_unknown_argument_negative.java"],
+"records":[
+["18:20-24","e",":bottom?"],
+["18:20-24","x","'T"],
+["25:9-100","e",":void"],
+["25:9-100","t","t('T)"],
+["25:9-100","s","f(;JoinedBesideUnknown.Argument<'T>,java.util.Collection<'T>;:void)"],
+["25:15-19","e","JoinedBesideUnknown.Argument<'T>"],
+["25:15-19","x","JoinedBesideUnknown.Argument<'T>"],
+["25:21-34","e","java.util.Collection<JoinedBesideUnknown.Registration<'T>>"],
+["25:21-43","e","java.util.stream.Stream<JoinedBesideUnknown.Registration<'T>>"],
+["25:21-43","s","f(;;java.util.stream.Stream<JoinedBesideUnknown.Registration<'T>>)"],
+["25:21-70","e","java.util.stream.Stream<'T>"],
+["25:21-70","t","t('T)"],
+["25:21-70","s","f(;java.util.function.Function<-JoinedBesideUnknown.Registration<'T>,+'T>;java.util.stream.Stream<'T>)"],
+["25:21-99","e","java.util.List<'T>"],
+["25:21-99","t","t(java.util.List<'T>,c(,java.lang.Object))"],
+["25:21-99","s","f(;java.util.stream.Collector<-'T,c(,java.lang.Object),java.util.List<'T>>;java.util.List<'T>)"],
+["25:21-99","x","java.util.Collection<'T>"],
+["25:48-69","e","java.util.function.Function<JoinedBesideUnknown.Registration<'T>,'T>"],
+["25:48-69","s","f(;;'T)"],
+["25:48-69","x","java.util.function.Function<-JoinedBesideUnknown.Registration<'T>,+'T>"],
+["25:79-98","e","java.util.stream.Collector<'T,c(,java.lang.Object),java.util.List<'T>>"],
+["25:79-98","t","t('T)"],
+["25:79-98","s","f(;;java.util.stream.Collector<'T,c(,java.lang.Object),java.util.List<'T>>)"],
+["25:79-98","x","java.util.stream.Collector<-'T,c(,java.lang.Object),java.util.List<'T>>"]
+],
+"known_differences":[
+["25:21-99","t",["t(java.util.List<'T>,c(,java.lang.Object))"],["t(java.util.List<'T>,java.lang.Object)"],3777,"Capture conversion, wildcard projection or generic substitution leaves a different attributed structural type or retained solved type-argument vector."],
+["25:21-99","s",["f(;java.util.stream.Collector<-'T,c(,java.lang.Object),java.util.List<'T>>;java.util.List<'T>)"],["f(;java.util.stream.Collector<-'T,java.lang.Object,java.util.List<'T>>;java.util.List<'T>)"],3777,"Capture conversion, wildcard projection or generic substitution leaves a different attributed structural type or retained solved type-argument vector."],
+["25:48-69","e",["java.util.function.Function<JoinedBesideUnknown.Registration<'T>,'T>"],["java.util.function.Function<-JoinedBesideUnknown.Registration<'T>,+'T>"],3775,"The Java functional expression publishes a natural function type, an ungrounded wildcard target, or a differently adapted descriptor instead of javac’s ground target attribution."],
+["25:79-98","s",["f(;;java.util.stream.Collector<'T,c(,java.lang.Object),java.util.List<'T>>)"],["f(;;java.util.stream.Collector<'T,*,java.util.List<'T>>)"],3777,"Capture conversion, wildcard projection or generic substitution leaves a different attributed structural type or retained solved type-argument vector."],
+["25:79-98","x",["java.util.stream.Collector<-'T,c(,java.lang.Object),java.util.List<'T>>"],["java.util.stream.Collector<-'T,*,java.util.List<'T>>"],3777,"Capture conversion, wildcard projection or generic substitution leaves a different attributed structural type or retained solved type-argument vector."]
+]
+}

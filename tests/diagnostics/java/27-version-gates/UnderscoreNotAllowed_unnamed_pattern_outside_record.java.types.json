@@ -1,0 +1,23 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"7d6cda9a5f356d0a",
+"files":["UnderscoreNotAllowed_unnamed_pattern_outside_record.java"],
+"records":[
+["7:16-17","e","java.lang.Object"],
+["7:16-30","e",":boolean"],
+["7:16-9:40","e",":boolean"],
+["7:16-11:42","e",":boolean"],
+["7:16-11:42","x",":boolean"],
+["9:20-21","e","java.lang.Object"],
+["9:20-40","e",":boolean"],
+["11:20-21","e","java.lang.Object"],
+["11:20-42","e",":boolean"],
+["16:16-19","e","java.lang.Object"],
+["16:17-18","e","java.lang.Object"],
+["17:18-19","e",":error"]
+],
+"known_differences":[
+["17:18-19","e",[":error"],[],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."]
+]
+}

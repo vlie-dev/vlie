@@ -1,0 +1,10 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"2519de90a60a9eed",
+"files":["ConventionCallAmbiguity_provide_delegate.kt"],
+"records":[
+["18:9-10","d","kotlin.Int!"],
+["18:14-15","e","BothProviders!"]
+]
+}

@@ -1,0 +1,33 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"3890ff72bfec46d9",
+"files":["VarWithMultipleDeclarators_below_release_10_negative.java"],
+"records":[
+["9:21-30","e","var"],
+["9:21-30","s","f(;;:void)"],
+["9:21-30","x","var"],
+["9:41-46","e","var"],
+["9:41-46","x","var"],
+["11:25-30","e","var"],
+["11:25-30","x","var"],
+["11:40-46","e","var"],
+["11:40-46","x","var"],
+["11:48-52","e","var"],
+["11:48-61","e",":boolean"],
+["11:48-61","x",":boolean"],
+["11:56-61","e","var"],
+["11:63-67","e","var"],
+["11:63-75","e","var"],
+["11:70-75","e","var"],
+["11:70-75","x","var"]
+],
+"known_differences":[
+["9:13-18","d",[],["var"],3798,"The inferred declaration or lambda parameter type differs or is observed only on one side at its written name."],
+["9:21-30","s",["f(;;:void)"],[],3773,"The selected constructor signature is not published at the same written invocation site; default, delegated, qualified and anonymous constructors use special selection paths."],
+["9:32-38","d",[],["var"],3798,"The inferred declaration or lambda parameter type differs or is observed only on one side at its written name."],
+["11:18-22","d",[],["var"],3798,"The inferred declaration or lambda parameter type differs or is observed only on one side at its written name."],
+["11:32-37","d",[],["var"],3798,"The inferred declaration or lambda parameter type differs or is observed only on one side at its written name."],
+["11:48-61","x",[":boolean"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."]
+]
+}

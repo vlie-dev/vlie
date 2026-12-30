@@ -628,7 +628,7 @@ fn numeric_lub<'db>(
 
 /// The primitive a Kotlin operand of a number's operator function is, a
 /// literal's being its default type.
-fn kotlin_number_operand<'db>(
+pub(super) fn kotlin_number_operand<'db>(
     ctx: &InferenceContext<'db>,
     ty: &InferTy<'db>,
 ) -> Option<PrimitiveType> {
@@ -642,7 +642,7 @@ fn kotlin_number_operand<'db>(
 /// functions of `kotlin.Int` and its siblings declare: the wider operand's
 /// type and at least `Int`. A character moves by an `Int`, and the distance
 /// between two is an `Int`. `None` where no such function is declared.
-fn kotlin_arithmetic_result(
+pub(super) fn kotlin_arithmetic_result(
     a: PrimitiveType,
     b: PrimitiveType,
     op: BinaryOp,
@@ -1304,7 +1304,7 @@ fn schedule_match_arm<'db>(
         let result_ty = if is_java(ctx) {
             result_ty
         } else {
-            super::branch_join::of_branches(ctx, results.clone())
+            super::branch_join::of_branches(ctx, expr_id, results.clone())
         };
         ctx.in_progress.record_expr(expr_id, result_ty);
         super::unstable_smartcast::carry_to(ctx, expr_id, results, false);
@@ -1670,7 +1670,7 @@ pub(super) fn post_if_else<'db>(
             super::unstable_smartcast::settle_in_nullable_value(ctx, then_branch);
             super::unstable_smartcast::settle_in_nullable_value(ctx, else_expr);
         }
-        super::branch_join::of_branches(ctx, [then_branch, else_expr])
+        super::branch_join::of_branches(ctx, expr_id, [then_branch, else_expr])
     };
     ctx.in_progress.record_expr(expr_id, ty);
     super::unstable_smartcast::carry_to(ctx, expr_id, [then_branch, else_expr], false);
@@ -1731,13 +1731,13 @@ pub(super) fn eval_stmt_one<'db>(
                     &ctx.bwsm.body.pats[pat],
                     vlie_hir::Pat::Bind { binding, .. } if ctx.bwsm.body.is_property(*binding)
                 );
-                let expected = super::delegate::expected_delegate_type(
+                let _ = super::delegate::prepare_delegate_constraint(
                     ctx,
                     d,
                     declared_ty.as_ref(),
                     is_property,
-                )
-                .unwrap_or_else(|| Expected::Type(ctx.table.fresh_var()));
+                );
+                let expected = Expected::Type(ctx.table.fresh_var());
                 sched_child_with_expected(stack, d, expected);
             }
         }

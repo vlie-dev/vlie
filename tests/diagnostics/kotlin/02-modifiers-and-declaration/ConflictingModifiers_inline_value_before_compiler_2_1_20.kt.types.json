@@ -1,0 +1,12 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.1.10"},
+"source_hash":"733e206af3ef67c1",
+"files":["ConflictingModifiers_inline_value_before_compiler_2_1_20.kt"],
+"records":[
+["5:1-11","e","kotlin.jvm.JvmInline!"]
+],
+"known_differences":[
+["5:1-11","e",["kotlin.jvm.JvmInline!"],[],3787,"FIR annotation constructor/value attribution differs from the HIR annotation observations; retain the resolved annotation owner, element mapping and contextual target type."]
+]
+}

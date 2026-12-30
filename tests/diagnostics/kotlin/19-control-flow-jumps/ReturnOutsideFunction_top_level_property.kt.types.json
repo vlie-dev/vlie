@@ -1,0 +1,11 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"fc997cc5bc534014",
+"files":["ReturnOutsideFunction_top_level_property.kt"],
+"records":[
+["5:16-24","e",":bottom"],
+["5:16-24","x","kotlin.Int!"],
+["5:23-24","e","kotlin.Int!"]
+]
+}

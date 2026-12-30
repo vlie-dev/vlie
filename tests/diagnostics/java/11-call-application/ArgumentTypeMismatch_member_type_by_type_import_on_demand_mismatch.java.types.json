@@ -1,0 +1,23 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"c9c5ad70b80f449c",
+"files":["ArgumentTypeMismatch_member_type_by_type_import_on_demand_mismatch.java"],
+"records":[
+["16:9-10","e","java.util.concurrent.Flow.Subscription"],
+["16:9-34","e",":void"],
+["16:9-34","s","f(;:long;:void)"],
+["16:19-33","e",":long"],
+["16:19-33","x",":long"],
+["24:9-15","e",":error"],
+["24:9-33","e",":error"],
+["24:16-32","e","app.RequestMax"],
+["24:16-32","s","f(;;:void)"]
+],
+"known_differences":[
+["24:9-15","e",[":error"],[],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["24:9-33","e",[":error"],[":void"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["24:16-32","s",["f(;;:void)"],[],3773,"The selected constructor signature is not published at the same written invocation site; default, delegated, qualified and anonymous constructors use special selection paths."],
+["24:16-32","x",[],["app.Consumer<-java.lang.String>"],3776,"Vlie retains a contextual or compatibility target at this written expression that has no corresponding javac target observation; the extraction of actual parent attribution and conversion checks differs."]
+]
+}

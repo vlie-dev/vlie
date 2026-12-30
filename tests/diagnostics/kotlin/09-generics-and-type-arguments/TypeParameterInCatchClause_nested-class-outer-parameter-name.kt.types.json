@@ -1,0 +1,14 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"ebe73112254e7082",
+"files":["TypeParameterInCatchClause_nested-class-outer-parameter-name.kt"],
+"records":[
+["4:17-28","e","kotlin.Unit!"],
+["8:13-16","d","kotlin.Unit!"],
+["8:19-12:10","e","kotlin.Unit!"],
+["9:13-11:14","e","kotlin.Unit!"],
+["9:17-10:14","e","kotlin.Unit!"],
+["10:34-11:14","e","kotlin.Unit!"]
+]
+}

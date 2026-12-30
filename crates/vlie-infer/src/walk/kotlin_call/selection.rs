@@ -37,7 +37,7 @@ impl<'db> KotlinSelection<'db> {
     ) -> Self {
         let types: Vec<_> = arg_tys.iter().map(|ty| arg_type(ctx, ty)).collect();
         let raw_count = candidates.len();
-        let prepared = with_explicit_type_args(ctx, candidates, witnesses);
+        let prepared = with_explicit_type_args(ctx, candidates, call, witnesses);
         let filtered_by_type_args = !witnesses.is_empty() && prepared.len() < raw_count;
         let mut selection = Self::select(ctx, prepared, Some(call), &types, args, witnesses, true);
         selection.filtered_by_type_args = filtered_by_type_args;

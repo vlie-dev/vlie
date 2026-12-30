@@ -1,0 +1,15 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"66d44987c53b18f3",
+"files":["UnnamedVariable_forEach_negative.java"],
+"records":[
+["7:17-18","e",":int"],
+["7:17-18","x",":int"],
+["8:25-30","e","java.util.List<java.lang.String>"],
+["9:13-14","e",":int"],
+["9:13-16","e",":int"],
+["11:16-17","e",":int"],
+["11:16-17","x",":int"]
+]
+}

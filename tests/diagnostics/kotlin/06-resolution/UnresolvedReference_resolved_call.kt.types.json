@@ -1,0 +1,13 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"c932ac1fcc161970",
+"files":["UnresolvedReference_resolved_call.kt"],
+"records":[
+["4:21-22","e","kotlin.Int!"],
+["4:21-22","x","kotlin.Int!"],
+["6:22-30","e","kotlin.Int!"],
+["6:22-30","s","f(;;kotlin.Int!)"],
+["6:22-30","x","kotlin.Int!"]
+]
+}

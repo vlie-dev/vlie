@@ -1,0 +1,11 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"a2e48733e62716b3",
+"files":["ImplicitNothingType_declared-nothing.kt"],
+"records":[
+["4:45-52","e",":bottom"],
+["4:45-52","x",":bottom"],
+["4:51-52","e","java.lang.RuntimeException!"]
+]
+}

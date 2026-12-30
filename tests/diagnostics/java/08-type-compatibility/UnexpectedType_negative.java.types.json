@@ -1,0 +1,12 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"fd3514a681383338",
+"files":["UnexpectedType_negative.java"],
+"records":[
+["4:28-29","e",":int"],
+["4:28-29","x",":int"],
+["5:28-33","e",":int"],
+["5:28-33","x",":int"]
+]
+}

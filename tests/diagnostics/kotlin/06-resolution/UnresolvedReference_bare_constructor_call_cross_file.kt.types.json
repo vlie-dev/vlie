@@ -1,0 +1,12 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"d8850515b1e31cbd",
+"files":["Caller.kt"],
+"records":[
+["1:5-11","d","kotlin.Unit!"],
+["1:14-3:2","e","Plain!"],
+["2:5-12","e","Plain!"],
+["2:5-12","s","f(;;Plain!)"]
+]
+}

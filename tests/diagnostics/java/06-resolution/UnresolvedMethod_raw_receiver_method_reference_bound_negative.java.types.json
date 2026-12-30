@@ -1,0 +1,32 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"26ce7fb4fd7c12df",
+"files":["UnresolvedMethod_raw_receiver_method_reference_bound_negative.java"],
+"records":[
+["7:24-28","e",":bottom?"],
+["7:24-28","x","'T"],
+["11:9-10","e","java.util.Optional<A.S>"],
+["11:9-20","e","java.util.Optional<java.lang.String>"],
+["11:9-20","t","t(java.lang.String)"],
+["11:9-20","s","f(;java.util.function.Function<-A.S,+java.lang.String>;java.util.Optional<java.lang.String>)"],
+["11:9-41","e","java.util.Optional<java.lang.Integer>"],
+["11:9-41","t","t(java.lang.Integer)"],
+["11:9-41","s","f(;java.util.function.Function<-java.lang.String,+java.lang.Integer>;java.util.Optional<java.lang.Integer>)"],
+["11:15-19","e","java.util.function.Function<A.S,java.lang.String>"],
+["11:15-19","s","f(;;java.lang.String)"],
+["11:15-19","x","java.util.function.Function<-A.S,+java.lang.String>"],
+["11:25-26","d","java.lang.String"],
+["11:25-40","e","java.util.function.Function<java.lang.String,java.lang.Integer>"],
+["11:25-40","s","f(;java.lang.String;java.lang.Integer)"],
+["11:25-40","x","java.util.function.Function<-java.lang.String,+java.lang.Integer>"],
+["11:30-31","e","java.lang.String"],
+["11:30-40","e",":int"],
+["11:30-40","s","f(;;:int)"],
+["11:30-40","x","java.lang.Integer"]
+],
+"known_differences":[
+["11:15-19","e",["java.util.function.Function<A.S,java.lang.String>"],["java.util.function.Function<-A.S,+java.lang.String>"],3775,"The Java functional expression publishes a natural function type, an ungrounded wildcard target, or a differently adapted descriptor instead of javac’s ground target attribution."],
+["11:25-40","e",["java.util.function.Function<java.lang.String,java.lang.Integer>"],["java.util.function.Function<-java.lang.String,+java.lang.Integer>"],3775,"The Java functional expression publishes a natural function type, an ungrounded wildcard target, or a differently adapted descriptor instead of javac’s ground target attribution."]
+]
+}

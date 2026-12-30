@@ -31,10 +31,27 @@ pub(super) struct Property<'db> {
 }
 
 impl<'db> Property<'db> {
-    /// A nullable implicit dispatch receiver is used only for recovery.
+    /// Check the selected dispatch receiver and publish constraints of the
+    /// selected extension receiver.
     pub(super) fn check_dispatch(&self, ctx: &mut InferenceContext<'db>, expr: ExprId<'db>) {
         if let Some(dispatch) = self.dispatch {
             super::flow::check_unsafe_dispatch(ctx, expr, dispatch);
+        }
+        if super::call::type_contains_any_postponed(ctx, self.receiver)
+            && let Some(candidate) = Candidate::extension_property(ctx, &self.name, self.dispatch)
+            && let Some(&formal) = candidate.params.first()
+        {
+            let formal = if let Some(own) = &candidate.type_params {
+                let Some(solved) =
+                    super::delegate::receiver_solution(ctx, &candidate, self.receiver)
+                else {
+                    return;
+                };
+                super::call::substitute_type_params(ctx, own.owner, formal, &solved)
+            } else {
+                formal
+            };
+            super::call::record_postponed_from_expected(ctx, expr, self.receiver, formal, None);
         }
     }
 }

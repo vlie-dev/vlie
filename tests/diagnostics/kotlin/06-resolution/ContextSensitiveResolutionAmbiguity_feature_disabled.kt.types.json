@@ -1,0 +1,24 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"ec3af44907d12e98",
+"files":["ContextSensitiveResolutionAmbiguity_feature_disabled.kt"],
+"records":[
+["5:21-22","d","Choice!"],
+["5:24-25","d","Choice!"],
+["7:35-10:2","e","kotlin.Int!"],
+["7:35-10:2","x","kotlin.Int!"],
+["7:41-47","e","Choice!"],
+["8:5-6","e","Choice!"],
+["8:5-6","e",":error"],
+["8:10-11","e","kotlin.Int!"],
+["9:13-14","e","kotlin.Int!"]
+],
+"known_differences":[
+["5:21-22","d",["Choice!"],[],3791,"The inferred binding or declaration type is present on only one side; retain its actual declaration source mapping and final inference result."],
+["5:21-23","e",[],["kotlin.Unit!"],3784,"The attributed result or source role of a statement/lowered control-flow expression differs; retain the real Unit/bottom/value observation according to its source construct."],
+["5:24-25","e",[],["kotlin.Unit!"],3784,"The attributed result or source role of a statement/lowered control-flow expression differs; retain the real Unit/bottom/value observation according to its source construct."],
+["5:24-25","d",["Choice!"],[],3791,"The inferred binding or declaration type is present on only one side; retain its actual declaration source mapping and final inference result."],
+["8:5-6","e",["Choice!",":error"],[":error"],3796,"The tools retain distinct sets of contextual/when-source observations at this range; preserve each genuine attributed value and its role."]
+]
+}

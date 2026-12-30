@@ -1,0 +1,13 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"91156a067d21c062",
+"files":["Throw.java"],
+"records":[
+["2:24-52","e","java.lang.RuntimeException"],
+["2:24-52","s","f(;java.lang.String;:void)"],
+["2:24-52","x","java.lang.Throwable"],
+["2:45-51","e","java.lang.String"],
+["2:45-51","x","java.lang.String"]
+]
+}

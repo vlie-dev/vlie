@@ -1,0 +1,12 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"698beef8cd4279a1",
+"files":["UnexpectedInEnumBody_enum_constants_before_members.java"],
+"records":[
+],
+"known_differences":[
+["4:13-16","e",[],["Near"],3801,"Vlie’s enum initializer lowers an implicit synthetic creation at the constant name; javac has no written expression there or associates the actual creation elsewhere."],
+["4:18-21","e",[],["Near"],3801,"Vlie’s enum initializer lowers an implicit synthetic creation at the constant name; javac has no written expression there or associates the actual creation elsewhere."]
+]
+}

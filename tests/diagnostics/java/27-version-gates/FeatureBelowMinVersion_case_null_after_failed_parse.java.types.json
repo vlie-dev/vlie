@@ -1,0 +1,20 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"ec002d11e789d4ae",
+"files":["FeatureBelowMinVersion_case_null_after_failed_parse.java"],
+"records":[
+["8:16-19","e","java.lang.String"],
+["8:17-18","e","java.lang.String"],
+["8:27-31","e",":bottom?"],
+["10:17-18","e",":int"],
+["10:17-21","e",":error"],
+["10:17-21","x",":int"]
+],
+"known_differences":[
+["10:17-20","e",[],[":error"],3780,"The same attributed type occurs at a neighboring overlapping source range; javac and Vlie associate its written expression with different boundaries."],
+["10:17-20","x",[],[":int"],3780,"The same attributed type occurs at a neighboring overlapping source range; javac and Vlie associate its written expression with different boundaries."],
+["10:17-21","e",[":error"],[],3780,"The same attributed type occurs at a neighboring overlapping source range; javac and Vlie associate its written expression with different boundaries."],
+["10:17-21","x",[":int"],[],3780,"The same attributed type occurs at a neighboring overlapping source range; javac and Vlie associate its written expression with different boundaries."]
+]
+}

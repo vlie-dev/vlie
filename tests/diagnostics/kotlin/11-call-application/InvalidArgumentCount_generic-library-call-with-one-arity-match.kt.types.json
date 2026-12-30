@@ -1,0 +1,32 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"c8fed2749de501a1",
+"files":["InvalidArgumentCount_generic-library-call-with-one-arity-match.kt"],
+"records":[
+["3:5-21","d","kotlin.collections.List<kotlin.String!>!"],
+["3:26-49","e","kotlin.collections.List<kotlin.String!>!"],
+["3:26-49","t","t(kotlin.String!)"],
+["3:26-49","s","f(;kotlin.Array<+kotlin.String!>!;kotlin.collections.List<kotlin.String!>!)"],
+["3:41-42","e","kotlin.Int!"],
+["3:41-42","x","kotlin.String!"],
+["3:44-45","e","kotlin.Int!"],
+["3:44-45","x","kotlin.String!"],
+["3:47-48","e","kotlin.Int!"],
+["3:47-48","x","kotlin.String!"],
+["4:5-18","d","kotlin.collections.List<kotlin.String!>!"],
+["4:23-52","e","kotlin.collections.List<kotlin.String!>!"],
+["4:23-52","t","t(kotlin.String!)"],
+["4:23-52","s","f(;kotlin.Array<+kotlin.String!>!;kotlin.collections.List<kotlin.String!>!)"],
+["4:38-41","e","kotlin.String!"],
+["4:38-41","x","kotlin.String!"],
+["4:43-46","e","kotlin.String!"],
+["4:43-46","x","kotlin.String!"],
+["4:48-51","e","kotlin.String!"],
+["4:48-51","x","kotlin.String!"]
+],
+"known_differences":[
+["3:26-49","s",["f(;kotlin.Array<+kotlin.String!>!;kotlin.collections.List<kotlin.String!>!)"],["f(;x(kotlin.Array<kotlin.String!>!,kotlin.Array<kotlin.String!>?);kotlin.collections.List<kotlin.String!>!)"],3782,"The published platform bounds, nested projections or Kotlin/Java mapped type differ from FIR; preserve the actual flexible lower and upper bounds through member substitution and contextual conversion."],
+["4:23-52","s",["f(;kotlin.Array<+kotlin.String!>!;kotlin.collections.List<kotlin.String!>!)"],["f(;x(kotlin.Array<kotlin.String!>!,kotlin.Array<kotlin.String!>?);kotlin.collections.List<kotlin.String!>!)"],3782,"The published platform bounds, nested projections or Kotlin/Java mapped type differ from FIR; preserve the actual flexible lower and upper bounds through member substitution and contextual conversion."]
+]
+}

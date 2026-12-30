@@ -1,0 +1,15 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"a0dfeae310786be7",
+"files":["FallthroughToPattern_negative.java"],
+"records":[
+["6:16-19","e","java.lang.Object"],
+["6:17-18","e","java.lang.Object"],
+["11:17-27","e","java.io.PrintStream"],
+["11:17-38","e",":void"],
+["11:17-38","s","f(;java.lang.Object;:void)"],
+["11:36-37","e","java.lang.Long"],
+["11:36-37","x","java.lang.Object"]
+]
+}

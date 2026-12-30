@@ -1,0 +1,19 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"f22287c8087a01ad",
+"files":["AnnotationMissingElementValue_ok.java"],
+"records":[
+["4:40-42","e","java.lang.String"],
+["4:40-42","x","java.lang.String"],
+["7:11-12","e",":int"],
+["7:11-12","x",":int"],
+["7:18-19","e",":int"],
+["7:18-19","x",":int"]
+],
+"known_differences":[
+["4:40-42","x",["java.lang.String"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
+["7:11-12","x",[":int"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
+["7:18-19","x",[":int"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."]
+]
+}

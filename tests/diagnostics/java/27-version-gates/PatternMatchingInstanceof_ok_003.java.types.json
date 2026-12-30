@@ -1,0 +1,17 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"6d2c36a396d8f4a5",
+"files":["PatternMatchingInstanceof_ok_003.java"],
+"records":[
+["3:40-41","e","java.lang.Object"],
+["3:40-61","e",":boolean"],
+["3:40-79","e",":boolean"],
+["3:40-79","x",":boolean"],
+["3:65-66","e","java.lang.String"],
+["3:65-75","e",":int"],
+["3:65-75","s","f(;;:int)"],
+["3:65-79","e",":boolean"],
+["3:78-79","e",":int"]
+]
+}

@@ -1,0 +1,12 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"f44097ac65e60c83",
+"files":["SerialMethodUnexpectedException.java"],
+"records":[
+["5:50-52","e",":int"],
+["5:50-52","x",":long"],
+["8:16-20","e",":bottom?"],
+["8:16-20","x","java.lang.Object"]
+]
+}

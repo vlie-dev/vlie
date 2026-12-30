@@ -1,0 +1,35 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"97d987eb1b93761d",
+"files":["p/Muted.java"],
+"records":[
+["4:16-22","e",":int"],
+["4:16-22","s","f(;;:int)"],
+["4:16-22","x",":int"],
+["6:23-36","e","java.lang.String"],
+["6:23-36","x","java.lang.String"],
+["8:9-15","e",":void"],
+["8:9-15","s","f(;;:void)"],
+["12:9-15","e",":void"],
+["12:9-15","s","f(;;:void)"],
+["18:16-17","e",":int"],
+["18:16-17","x",":int"],
+["22:27-40","e","java.lang.String"],
+["22:27-40","x","java.lang.String"],
+["23:20-26","e",":int"],
+["23:20-26","s","f(;;:int)"],
+["23:20-26","x",":int"],
+["26:20-21","e",":int"],
+["26:20-21","x",":int"],
+["30:23-36","e","java.lang.String"],
+["30:23-36","x","java.lang.String"],
+["33:13-19","e",":void"],
+["33:13-19","s","f(;;:void)"]
+],
+"known_differences":[
+["6:23-36","x",["java.lang.String"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
+["22:27-40","x",["java.lang.String"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
+["30:23-36","x",["java.lang.String"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."]
+]
+}

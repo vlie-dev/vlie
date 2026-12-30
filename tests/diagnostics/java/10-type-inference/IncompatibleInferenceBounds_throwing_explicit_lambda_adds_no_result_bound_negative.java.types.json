@@ -1,0 +1,32 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"3a32da6bb65f49f7",
+"files":["IncompatibleInferenceBounds_throwing_explicit_lambda_adds_no_result_bound_negative.java"],
+"records":[
+["27:23-33","e","java.lang.String"],
+["27:23-33","x","java.lang.String"],
+["29:9-13","e","ThrowingExplicitLambdaAddsNoResultBound.Query"],
+["29:9-32:11","e","ThrowingExplicitLambdaAddsNoResultBound.Query"],
+["29:9-32:11","t","t(ThrowingExplicitLambdaAddsNoResultBound.Ty)"],
+["29:9-32:11","s","f(;ThrowingExplicitLambdaAddsNoResultBound.Filter<ThrowingExplicitLambdaAddsNoResultBound.Ty>;ThrowingExplicitLambdaAddsNoResultBound.Query)"],
+["29:9-32:18","e","java.util.List<java.lang.Object>"],
+["29:9-32:18","t","t(java.lang.Object)"],
+["29:9-32:18","s","f(;;java.util.List<java.lang.Object>)"],
+["29:21-32:10","e","ThrowingExplicitLambdaAddsNoResultBound.Filter<ThrowingExplicitLambdaAddsNoResultBound.Ty>"],
+["29:21-32:10","s","f(;ThrowingExplicitLambdaAddsNoResultBound.Ty;:boolean)"],
+["29:21-32:10","x","ThrowingExplicitLambdaAddsNoResultBound.Filter<ThrowingExplicitLambdaAddsNoResultBound.Ty>"],
+["30:13-18","e",":int"],
+["30:13-20","e",":int"],
+["31:19-49","e","java.lang.ClassCastException"],
+["31:19-49","s","f(;java.lang.String;:void)"],
+["31:19-49","x","java.lang.Throwable"],
+["31:42-48","e","java.lang.String"],
+["31:42-48","x","java.lang.String"]
+],
+"known_differences":[
+["27:23-33","x",["java.lang.String"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
+["29:9-32:18","s",["f(;;java.util.List<java.lang.Object>)"],["f(;;java.util.List<'R>)"],3777,"Capture conversion, wildcard projection or generic substitution leaves a different attributed structural type or retained solved type-argument vector."],
+["29:21-32:10","e",["ThrowingExplicitLambdaAddsNoResultBound.Filter<ThrowingExplicitLambdaAddsNoResultBound.Ty>"],["f(;ThrowingExplicitLambdaAddsNoResultBound.Ty;:boolean)"],3775,"The Java functional expression publishes a natural function type, an ungrounded wildcard target, or a differently adapted descriptor instead of javac’s ground target attribution."]
+]
+}

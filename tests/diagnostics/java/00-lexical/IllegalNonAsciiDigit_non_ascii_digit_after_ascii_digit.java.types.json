@@ -1,0 +1,10 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"ca12faa75652e627",
+"files":["IllegalNonAsciiDigit_non_ascii_digit_after_ascii_digit.java"],
+"records":[
+["2:19-21","e",":int"],
+["2:19-21","x",":int"]
+]
+}

@@ -1,0 +1,17 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"ea5f4220e2fed599",
+"files":["InapplicableCandidate_inline-only-stdlib-member-result-is-accepted.kt"],
+"records":[
+["4:5-9","d","kotlin.Unit!"],
+["4:22-24","e","kotlin.Unit!"],
+["6:5-6","d","kotlin.Unit!"],
+["6:28-47","e","kotlin.Unit!"],
+["6:28-47","s","f(;kotlin.String?;kotlin.Unit!)"],
+["6:33-34","e","kotlin.Result<kotlin.String!>!"],
+["6:33-46","e","kotlin.String?"],
+["6:33-46","s","f(;;kotlin.String?)"],
+["6:33-46","x","kotlin.String?"]
+]
+}

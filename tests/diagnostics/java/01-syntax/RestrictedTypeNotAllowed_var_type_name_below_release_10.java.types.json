@@ -1,0 +1,12 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"52cb8f4bf696ff9e",
+"files":["RestrictedTypeNotAllowed_var_type_name_below_release_10.java"],
+"records":[
+["9:21-25","e",":bottom?"],
+["9:21-25","x","var[]"],
+["11:22-25","e","var[]"],
+["11:22-25","x","var[]"]
+]
+}

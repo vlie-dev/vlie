@@ -1,0 +1,10 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"8b817c7b8278abcf",
+"files":["UnsupportedHexEscape_escaped_backslash.kt"],
+"records":[
+["4:5-6","d","kotlin.String!"],
+["4:9-16","e","kotlin.String!"]
+]
+}

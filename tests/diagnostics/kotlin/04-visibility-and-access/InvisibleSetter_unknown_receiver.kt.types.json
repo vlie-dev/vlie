@@ -1,0 +1,14 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"466eac6233335511",
+"files":["InvisibleSetter_unknown_receiver.kt"],
+"records":[
+["3:5-10","d","kotlin.Unit!"],
+["3:13-5:2","e","kotlin.Unit!"],
+["4:5-14","e",":error"],
+["4:5-20","e",":error"],
+["4:23-24","e","kotlin.Int!"],
+["4:23-24","x",":error"]
+]
+}

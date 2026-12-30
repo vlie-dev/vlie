@@ -31,6 +31,9 @@
 //!   maps (REQ-9424, REQ-9428, `vlie_gold::compare_with_verdict`);
 //! - kotlinc's recorded verdict accepts it and Vlie reports an Error
 //!   (REQ-9424);
+//! - a fixture with a reference verdict or an explicit type record is
+//!   missing its compiler type sidecar, its record is stale, or it has a
+//!   new or resolved type disagreement (REQ-9423);
 //! - the control-flow stages disagree in a Java or Kotlin file, including the
 //!   JLS completion projection for Java (REQ-4950, `reachability_agreement`).
 //!

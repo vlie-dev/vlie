@@ -1,0 +1,21 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"a3ae33777a29d6ed",
+"files":["UnknownNamedArgument_recovery.kt"],
+"records":[
+["3:5-6","d","kotlin.Unit!"],
+["3:15-17","e","kotlin.Unit!"],
+["4:5-6","d","kotlin.Unit!"],
+["4:11-19","e","kotlin.Unit!"],
+["4:11-19","s","f(;kotlin.Int!;kotlin.Unit!)"],
+["4:17-18","e","kotlin.Int!"],
+["7:5-25","d","kotlin.Unit!"],
+["7:28-9:2","e","kotlin.Unit!"],
+["8:22-28","e","kotlin.String!"],
+["8:22-28","x","kotlin.Int!"]
+],
+"known_differences":[
+["4:17-18","x",[],["kotlin.Int!"],662,"Kotlin contextual target publication differs from FIR at this expression; the owning expected-type framing of assignments, operands, returns and blocks needs to supply the attributed target."]
+]
+}

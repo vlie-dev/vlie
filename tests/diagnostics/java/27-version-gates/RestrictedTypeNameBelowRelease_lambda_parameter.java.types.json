@@ -1,0 +1,22 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"485e1d8acdf166a5",
+"files":["RestrictedTypeNameBelowRelease_lambda_parameter.java"],
+"records":[
+["7:36-59","e","java.util.function.BinaryOperator<java.lang.Integer>"],
+["7:36-59","s","f(;java.lang.Integer,java.lang.Integer;java.lang.Integer)"],
+["7:36-59","x","java.util.function.BinaryOperator<java.lang.Integer>"],
+["7:54-55","e",":error"],
+["7:54-59","e",":error"],
+["7:54-59","x","java.lang.Integer"],
+["7:58-59","e",":error"]
+],
+"known_differences":[
+["7:41-42","d",[],["java.lang.Integer"],3798,"The inferred declaration or lambda parameter type differs or is observed only on one side at its written name."],
+["7:48-49","d",[],["java.lang.Integer"],3798,"The inferred declaration or lambda parameter type differs or is observed only on one side at its written name."],
+["7:54-55","e",[":error"],["java.lang.Integer"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["7:54-59","e",[":error"],[":int"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["7:58-59","e",[":error"],["java.lang.Integer"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."]
+]
+}

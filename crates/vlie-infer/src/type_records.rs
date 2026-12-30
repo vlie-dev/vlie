@@ -5,14 +5,17 @@
 //! file source maps translating the bodies' local offsets. No type printer
 //! or displayed diagnostic participates in the comparison.
 
-use rowan::TextRange;
+use rowan::{TextRange, TextSize};
 use vlie_common::inferred_types::{
     SemanticArgument, SemanticShape, SemanticType, TypeCoordinates, TypeNullability, TypeRecord,
     TypeRole, TypeSourceRange, TypeVariance,
 };
 use vlie_common::{Language, SyntaxKind};
 use vlie_def::ClassViewKey;
-use vlie_hir::{BindingId, Body, DefKind, Expr, ExprId, FunctionLoc, Pat, PatId, Stmt};
+use vlie_hir::{
+    BinaryOp, BindingId, Body, CompoundAssignOperator, DefKind, Expr, ExprId, FunctionLoc,
+    LiteralKind, Pat, PatId, Stmt, UnaryOp,
+};
 use vlie_salsa::{Db, DeclOrigin, SourceFile};
 use vlie_types::{Nullability, Type, TypeArg, TypeKind};
 
@@ -30,7 +33,11 @@ pub fn collect_file(db: &dyn Db, source: SourceFile, file: String, text: &str) -
         .iter()
         .zip(tokens.offsets())
         .filter_map(|(token, &start)| {
-            (!token.kind.is_trivia() && token.len != 0).then_some((start, start + token.len))
+            (!token.kind.is_trivia() && token.len != 0).then_some((
+                start,
+                start + token.len,
+                token.kind,
+            ))
         })
         .collect();
     let collector = Collector {
@@ -40,6 +47,7 @@ pub fn collect_file(db: &dyn Db, source: SourceFile, file: String, text: &str) -
         language: source.language(db),
         file,
         coordinates: TypeCoordinates::new(text),
+        text,
         significant_tokens,
     };
     for function in functions {
@@ -58,7 +66,8 @@ struct Collector<'a, 'db> {
     language: Language,
     file: String,
     coordinates: TypeCoordinates<'a>,
-    significant_tokens: Vec<(u32, u32)>,
+    text: &'a str,
+    significant_tokens: Vec<(u32, u32, SyntaxKind)>,
 }
 
 impl<'db> Collector<'_, 'db> {
@@ -104,7 +113,108 @@ impl<'db> Collector<'_, 'db> {
                 _ => None,
             })
             .collect();
+        let mut synthetic_values = rustc_hash::FxHashSet::default();
+        // Raw FIR flattens a plus tree composed solely of string templates
+        // into one string concatenation. Its leaves still have real source,
+        // while intermediate plus expressions and their call facts do not.
+        // HIR allocates the binary operands before their parent.
+        let mut string_parts = rustc_hash::FxHashSet::default();
+        let mut folded_concats = rustc_hash::FxHashSet::default();
+        let mut folded_operands = rustc_hash::FxHashSet::default();
+        let mut signed_integer_literals = rustc_hash::FxHashSet::default();
+        for (expr, node) in body.exprs.iter() {
+            if self.language.is_kotlin() {
+                match node {
+                    Expr::StringConcat(_)
+                    | Expr::Literal(vlie_hir::Literal {
+                        kind: LiteralKind::String(_),
+                    }) => {
+                        string_parts.insert(expr);
+                    }
+                    Expr::BinaryOp {
+                        lhs,
+                        rhs,
+                        op: BinaryOp::Add,
+                    } if string_parts.contains(lhs) && string_parts.contains(rhs) => {
+                        string_parts.insert(expr);
+                        folded_concats.insert(expr);
+                        folded_operands.extend([*lhs, *rhs]);
+                    }
+                    _ => {}
+                }
+                // Raw FIR folds unary signs on unsuffixed integer literals,
+                // even through a sequence of nested unary signs.
+                match node {
+                    Expr::Literal(vlie_hir::Literal {
+                        kind: LiteralKind::Int(_),
+                    }) => {
+                        signed_integer_literals.insert(expr);
+                    }
+                    Expr::UnaryOp {
+                        expr: operand,
+                        op: UnaryOp::Plus | UnaryOp::Neg,
+                    } if signed_integer_literals.contains(operand) => {
+                        signed_integer_literals.insert(expr);
+                        synthetic_values.insert(*operand);
+                    }
+                    _ => {}
+                }
+                // FIR writes the lvalue through a generated access. Its
+                // receiver and index arguments retain their written types.
+                match node {
+                    Expr::Assign { target, .. }
+                        if source
+                            .expr_source(*target)
+                            .and_then(Option::as_ref)
+                            .is_some_and(|ptr| ptr.kind() == SyntaxKind::KT_INDEX_EXPR) =>
+                    {
+                        synthetic_values.insert(*target);
+                    }
+                    Expr::CompoundAssign { target, .. }
+                        if result.compound_assign_operator(expr)
+                            != Some(CompoundAssignOperator::Assign) =>
+                    {
+                        synthetic_values.insert(*target);
+                    }
+                    Expr::PreIncrement { target }
+                    | Expr::PreDecrement { target }
+                    | Expr::PostIncrement { target }
+                    | Expr::PostDecrement { target } => {
+                        synthetic_values.insert(*target);
+                    }
+                    _ => {}
+                }
+            } else {
+                match node {
+                    // A `new T[]{...}` is one javac expression. Its nested
+                    // braces are not a second attributed array expression.
+                    Expr::ArrayNew {
+                        initializer: Some(id),
+                        ..
+                    } => {
+                        synthetic_values.insert(*id);
+                    }
+                    Expr::UnaryOp {
+                        expr: operand,
+                        op: UnaryOp::Neg,
+                    } if self.is_decimal_integer(body, source, *operand, base) => {
+                        // Javac's parser forms one negative decimal
+                        // integer/long literal from the sign and token.
+                        synthetic_values.insert(*operand);
+                    }
+                    _ => {}
+                }
+            }
+        }
         for (expr, ty) in result.expr_types.iter() {
+            if signed_integer_literals.contains(&expr) && synthetic_values.contains(&expr) {
+                continue;
+            }
+            let folded_concat = folded_concats.contains(&expr);
+            let folded_operand = folded_operands.contains(&expr);
+            if folded_concat && folded_operand {
+                continue;
+            }
             if local_functions.contains(&expr) {
                 continue;
             }
@@ -143,6 +253,8 @@ impl<'db> Collector<'_, 'db> {
                 && matches!(
                     ptr.kind(),
                     SyntaxKind::KT_FOR_STMT
+                        | SyntaxKind::KT_WHILE_STMT
+                        | SyntaxKind::KT_DO_WHILE_STMT
                         | SyntaxKind::KT_CLASS_DECL
                         | SyntaxKind::KT_OBJECT_DECL
                         | SyntaxKind::KT_CLASS_BODY
@@ -172,21 +284,81 @@ impl<'db> Collector<'_, 'db> {
             {
                 continue;
             }
-            let range = ptr.file_range(base);
+            let written_range = ptr.file_range(base);
+            let range = if self.language.is_kotlin() {
+                self.update_operator_range(written_range, node)
+                    .unwrap_or(written_range)
+            } else {
+                written_range
+            };
+            let suppressed_assignment = self.language.is_kotlin()
+                && match node {
+                    Expr::Assign { target, .. } => {
+                        // An indexed assignment can be a written `set` call;
+                        // a plugin assignment operator can itself be a real call.
+                        let indexed = source
+                            .expr_source(*target)
+                            .and_then(Option::as_ref)
+                            .is_some_and(|ptr| ptr.kind() == SyntaxKind::KT_INDEX_EXPR);
+                        !indexed
+                            && result.compound_assign_operator(expr)
+                                != Some(CompoundAssignOperator::Assign)
+                    }
+                    Expr::CompoundAssign { .. } => {
+                        result.compound_assign_operator(expr)
+                            != Some(CompoundAssignOperator::Assign)
+                    }
+                    _ => false,
+                };
+            let suppressed_value = synthetic_values.contains(&expr)
+                || suppressed_assignment
+                || self.language.is_kotlin() && matches!(node, Expr::Spread(_));
+            let signature = self.invocation_signature(result, facts, body, expr, ty);
             let expression_type =
-                if self.language.is_kotlin() && matches!(node, Expr::MethodRef { .. }) {
+                if self.language.is_kotlin() && body.delegated_class(expr).is_some() {
+                    // This call initializes the instance under construction.
+                    // FIR's delegated constructor call has a Unit value;
+                    // the resolved constructor still retains its own type.
+                    crate::kotlin_view::unit_type(db, self.view)
+                } else if self.language.is_kotlin() && matches!(node, Expr::MethodRef { .. }) {
                     self.reflective_callable(facts, expr, ty)
+                } else if self.language.is_kotlin()
+                    && matches!(node, Expr::CompoundAssign { .. })
+                    && result.compound_assign_operator(expr) == Some(CompoundAssignOperator::Assign)
+                {
+                    // This statement invokes the assignment convention;
+                    // the target's type is the receiver, not its result.
+                    facts
+                        .invocation(expr)
+                        .and_then(|call| call.signature_result)
+                        .unwrap_or_else(|| crate::kotlin_view::unit_type(db, self.view))
                 } else {
                     ty
                 };
             let coerced_body = unit_bodies.contains(&expr);
-            if !coerced_body || !matches!(node, Expr::Block { .. }) {
-                self.push(
-                    out,
-                    range,
-                    TypeRole::Expression,
-                    self.semantic(expression_type, &[]),
-                );
+            if !suppressed_value && (!coerced_body || !matches!(node, Expr::Block { .. })) {
+                let observed = if range != written_range {
+                    // FIR's real source for a Kotlin update is the operator
+                    // call. Use its result where the selected signature
+                    // was retained, including a covariant custom `inc`.
+                    signature
+                        .as_ref()
+                        .and_then(|signature| match &signature.shape {
+                            SemanticShape::Function { result, .. } => Some((**result).clone()),
+                            _ => None,
+                        })
+                        .unwrap_or_else(|| self.semantic(expression_type, &[]))
+                } else {
+                    self.semantic(expression_type, &[])
+                };
+                self.push(out, range, TypeRole::Expression, observed.clone());
+                if self.language == Language::Java {
+                    for wrapper in
+                        self.java_parentheses(range, source.parenthesized_range_at(&expr, base))
+                    {
+                        self.push(out, wrapper, TypeRole::Expression, observed.clone());
+                    }
+                }
             }
             if coerced_body {
                 // A Unit-target lambda has the raw value of its last
@@ -219,7 +391,7 @@ impl<'db> Collector<'_, 'db> {
             {
                 types.extend(solved.args.iter().map(|&t| self.semantic(t, &[])));
             }
-            if !types.is_empty() {
+            if !types.is_empty() && !suppressed_assignment && !folded_concat {
                 self.push(
                     out,
                     range,
@@ -230,12 +402,28 @@ impl<'db> Collector<'_, 'db> {
             let function_block = self.language.is_kotlin()
                 && body.body_expr == Some(expr)
                 && matches!(node, Expr::Block { .. });
+            let expected_range = if self.language.is_kotlin()
+                && let Expr::Spread(inner) = node
+            {
+                // FIR represents the spread's actual operand as real source;
+                // the HIR spread node is a wrapper around it.
+                source.expr_range_at(*inner, base)
+            } else if self.language == Language::Java {
+                source.parenthesized_range_at(&expr, base).unwrap_or(range)
+            } else {
+                range
+            };
             if !function_block
                 && let Some(expected) = facts
                     .assignment_target(expr)
                     .or_else(|| facts.functional_target(expr))
             {
-                self.push(out, range, TypeRole::Expected, self.semantic(expected, &[]));
+                self.push(
+                    out,
+                    expected_range,
+                    TypeRole::Expected,
+                    self.semantic(expected, &[]),
+                );
             }
             let start = facts
                 .argument_targets
@@ -244,14 +432,20 @@ impl<'db> Collector<'_, 'db> {
                 .iter()
                 .take_while(|(id, _)| *id == expr)
             {
+                if folded_operand {
+                    continue;
+                }
                 self.push(
                     out,
-                    range,
+                    expected_range,
                     TypeRole::Expected,
                     self.semantic(*expected, &[]),
                 );
             }
-            if let Some(signature) = self.invocation_signature(result, facts, body, expr, ty) {
+            if !suppressed_assignment
+                && !folded_concat
+                && let Some(signature) = signature
+            {
                 self.push(out, range, TypeRole::Signature, signature);
             }
             if self.language == Language::Java
@@ -435,21 +629,115 @@ impl<'db> Collector<'_, 'db> {
         crate::subtype_checker::reflected_function_class(self.db, self.view, ty).unwrap_or(ty)
     }
 
+    fn token_span(&self, range: TextRange) -> Option<(usize, usize)> {
+        let start = u32::from(range.start());
+        let end = u32::from(range.end());
+        let first = self
+            .significant_tokens
+            .partition_point(|&(_, token_end, _)| token_end <= start);
+        let last = self
+            .significant_tokens
+            .partition_point(|&(token_start, _, _)| token_start < end);
+        (first < last).then_some((first, last))
+    }
+
+    fn update_operator_range(&self, range: TextRange, node: &Expr<'db>) -> Option<TextRange> {
+        let (first, last) = self.token_span(range)?;
+        let (index, kind) = match node {
+            Expr::PreIncrement { .. } => (first, SyntaxKind::PLUS_PLUS),
+            Expr::PreDecrement { .. } => (first, SyntaxKind::MINUS_MINUS),
+            Expr::PostIncrement { .. } => (last - 1, SyntaxKind::PLUS_PLUS),
+            Expr::PostDecrement { .. } => (last - 1, SyntaxKind::MINUS_MINUS),
+            _ => return None,
+        };
+        let (start, end, actual) = self.significant_tokens[index];
+        (actual == kind).then_some(TextRange::new(TextSize::from(start), TextSize::from(end)))
+    }
+
+    fn is_decimal_integer(
+        &self,
+        body: &Body<'db>,
+        source: &vlie_hir::BodySourceMap<'db>,
+        id: ExprId<'db>,
+        base: TextSize,
+    ) -> bool {
+        if !matches!(&body.exprs[id], Expr::Literal(literal) if matches!(literal.kind, LiteralKind::Int(_) | LiteralKind::Long(_)))
+            || source.parenthesized_range_at(&id, base).is_some()
+        {
+            return false;
+        }
+        let Some((first, last)) = self.token_span(source.expr_range_at(id, base)) else {
+            return false;
+        };
+        if last != first + 1 {
+            return false;
+        }
+        let (start, end, _) = self.significant_tokens[first];
+        // A leading zero makes an integer token octal (or hex/binary with
+        // its introducer). Javac folds `-` only for radix-ten int/long tokens.
+        self.text
+            .get(start as usize..end as usize)
+            .is_some_and(|text| {
+                text.as_bytes()
+                    .first()
+                    .is_some_and(|ch| matches!(ch, b'1'..=b'9'))
+            })
+    }
+
+    /// Javac attributes the explicit JCParens wrappers around a value, and
+    /// the required parentheses of control conditions and switch selectors.
+    /// The HIR represents the same value by the expression inside them.
+    fn java_parentheses(&self, range: TextRange, explicit: Option<TextRange>) -> Vec<TextRange> {
+        let Some((mut first, mut last)) = self.token_span(range) else {
+            return Vec::new();
+        };
+        let mut wrappers = Vec::new();
+        let tokens = &self.significant_tokens;
+        let bounds = explicit.and_then(|outer| self.token_span(outer));
+        while let Some((outer_first, outer_last)) = bounds {
+            if first <= outer_first
+                || last >= outer_last
+                || tokens[first - 1].2 != SyntaxKind::L_PAREN
+                || tokens[last].2 != SyntaxKind::R_PAREN
+            {
+                break;
+            }
+            first -= 1;
+            last += 1;
+            wrappers.push(TextRange::new(
+                TextSize::from(tokens[first].0),
+                TextSize::from(tokens[last - 1].1),
+            ));
+        }
+        if first >= 2
+            && last < tokens.len()
+            && tokens[first - 1].2 == SyntaxKind::L_PAREN
+            && tokens[last].2 == SyntaxKind::R_PAREN
+            && matches!(
+                tokens[first - 2].2,
+                SyntaxKind::IF_KW
+                    | SyntaxKind::WHILE_KW
+                    | SyntaxKind::SWITCH_KW
+                    | SyntaxKind::SYNCHRONIZED_KW
+            )
+        {
+            wrappers.push(TextRange::new(
+                TextSize::from(tokens[first - 1].0),
+                TextSize::from(tokens[last].1),
+            ));
+        }
+        wrappers
+    }
+
     fn push(&self, out: &mut Vec<TypeRecord>, range: TextRange, role: TypeRole, ty: SemanticType) {
         let start = u32::from(range.start());
         let end = u32::from(range.end());
         // Green source nodes own leading/trailing trivia unlike compiler
         // AST nodes. Use lexed token boundaries so comments inside strings
         // or template literals never change the significant range.
-        let first = self
-            .significant_tokens
-            .partition_point(|&(_, token_end)| token_end <= start);
-        let last = self
-            .significant_tokens
-            .partition_point(|&(token_start, _)| token_start < end);
-        if first >= last {
+        let Some((first, last)) = self.token_span(range) else {
             return;
-        }
+        };
         let start = start.max(self.significant_tokens[first].0) as usize;
         let end = end.min(self.significant_tokens[last - 1].1) as usize;
         if let (Some(start), Some(end)) = (
@@ -506,7 +794,11 @@ impl<'db> Collector<'_, 'db> {
             }
             TypeKind::Applied { base, args, outer } => {
                 let name = base.fqn(db).display();
-                let name = if kotlin {
+                let name = if kotlin && matches!(base.origin(db), DeclOrigin::Local { .. }) {
+                    // A local class's FqName contains its local class path,
+                    // with no package. K2 qualifies that path with <local>.
+                    format!("<local>.{name}")
+                } else if kotlin {
                     vlie_def::kotlin_mapped_name(&name)
                         .unwrap_or(&name)
                         .to_string()
@@ -589,7 +881,15 @@ impl<'db> Collector<'_, 'db> {
                 }
             }
         };
-        let nullability = if (matches!(shape, SemanticShape::TypeParameter { .. })
+        let nullability = if !kotlin
+            && matches!(shape, SemanticShape::Bottom)
+            && nullability == TypeNullability::Unknown
+        {
+            // Java's null literal uses Never with Unknown internally so it
+            // converts to any reference type. Its compiler-independent
+            // value type is nullable bottom, as javac's NULL mirror states.
+            TypeNullability::Nullable
+        } else if (matches!(shape, SemanticShape::TypeParameter { .. })
             && nullability != TypeNullability::Nullable)
             || (!kotlin
                 && !matches!(
@@ -598,11 +898,31 @@ impl<'db> Collector<'_, 'db> {
                         | SemanticShape::Primitive { .. }
                         | SemanticShape::Void
                         | SemanticShape::Error
-                )) {
+                ))
+        {
             TypeNullability::Unknown
         } else {
             nullability
         };
+        // Vlie's three-state nullability represents an unannotated Java
+        // reference in a Kotlin view by Unknown. FIR represents that same
+        // platform type by a flexible non-null/nullable pair. Preserve the
+        // nominal constructor and every nested projection in each bound.
+        // Flexible types with different constructors retain their full
+        // explicit bounds above.
+        if kotlin
+            && nullability == TypeNullability::Unknown
+            && matches!(ty.kind(db), TypeKind::Applied { .. } | TypeKind::Array(_))
+            && matches!(shape, SemanticShape::Nominal { .. })
+        {
+            return SemanticType::new(
+                SemanticShape::Flexible {
+                    lower: Box::new(SemanticType::new(shape.clone(), TypeNullability::NotNull)),
+                    upper: Box::new(SemanticType::new(shape, TypeNullability::Nullable)),
+                },
+                TypeNullability::Unknown,
+            );
+        }
         SemanticType::new(shape, nullability)
     }
 

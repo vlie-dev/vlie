@@ -1,0 +1,9 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"739c7a838a583750",
+"files":["ExpansiveInheritance_wrapped-but-non-cyclic-supertype.kt"],
+"records":[
+["5:20-33","e","kotlin.Unit!"]
+]
+}

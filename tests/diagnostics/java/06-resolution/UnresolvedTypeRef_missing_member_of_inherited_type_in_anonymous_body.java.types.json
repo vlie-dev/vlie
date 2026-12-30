@@ -1,0 +1,16 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"2c9751a8658bb427",
+"files":["UnresolvedTypeRef_missing_member_of_inherited_type_in_anonymous_body.java"],
+"records":[
+["13:16-18:10","e","a(Scheduler,java.lang.Object)"],
+["13:16-18:10","s","f(;;:void)"],
+["13:16-18:10","x","java.lang.Object"],
+["15:24-48","e",":error"],
+["15:24-48","x","Scheduler.Cancelable"]
+],
+"known_differences":[
+["13:16-18:10","s",["f(;;:void)"],[],3773,"The selected constructor signature is not published at the same written invocation site; default, delegated, qualified and anonymous constructors use special selection paths."]
+]
+}

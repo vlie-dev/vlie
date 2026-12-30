@@ -1,0 +1,25 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"2238eda08aa99e2f",
+"files":["TypeParameterNotAValue_reified-class-literal.kt"],
+"records":[
+["3:30-37","d","kotlin.reflect.KClass<'T>!"],
+["3:42-50","e","kotlin.reflect.KClass<'T>!"],
+["4:50-58","e","kotlin.reflect.KClass<'T>!"],
+["4:50-69","e","kotlin.String?"],
+["4:50-69","x","kotlin.String?"],
+["5:32-36","d","kotlin.reflect.KClass<'T>!"],
+["5:45-53","e","kotlin.reflect.KClass<'T>!"],
+["7:15-21","d","kotlin.reflect.KClass<:error>!"],
+["7:26-27","e",":error"],
+["7:26-34","e","kotlin.reflect.KClass<:error>!"]
+],
+"known_differences":[
+["3:42-43","e",[],[":error"],3790,"The erroneous or partially resolved value has a different recovery observation; preserve real value attribution and distinguish it from non-value qualifiers."],
+["4:50-51","e",[],[":error"],3790,"The erroneous or partially resolved value has a different recovery observation; preserve real value attribution and distinguish it from non-value qualifiers."],
+["5:45-46","e",[],[":error"],3790,"The erroneous or partially resolved value has a different recovery observation; preserve real value attribution and distinguish it from non-value qualifiers."],
+["7:15-21","d",["kotlin.reflect.KClass<:error>!"],["kotlin.reflect.KClass<'T>!"],3788,"An erroneous or recovered declaration retains a different attributed type or lacks a source observation; publish the recovered declaration type and preserve later valid attribution."],
+["7:26-34","e",["kotlin.reflect.KClass<:error>!"],["kotlin.reflect.KClass<'T>!"],3795,"The attributed reflection/class-literal type or its projection differs; preserve the actual resolved classifier and reflection type argument."]
+]
+}

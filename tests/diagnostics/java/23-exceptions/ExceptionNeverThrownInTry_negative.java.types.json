@@ -1,0 +1,12 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"43eb846ed355ee6c",
+"files":["ExceptionNeverThrownInTry_negative.java"],
+"records":[
+["10:25-28","e",":void"],
+["10:25-28","s","f(;;:void)"],
+["11:45-48","e",":void"],
+["11:45-48","s","f(;;:void)"]
+]
+}

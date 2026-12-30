@@ -1,0 +1,15 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"ee1fef455467c091",
+"files":["VarWithMultipleDeclarators_parser_error_in_initializer.java"],
+"records":[
+["6:13-14","d",":int"],
+["6:17-18","e",":int"],
+["6:20-21","d","a(java.lang.Object)"],
+["6:24-63","e","a(java.lang.Object)"],
+["6:24-63","s","f(;;:void)"],
+["6:59-60","e",":int"],
+["6:59-60","x",":int"]
+]
+}

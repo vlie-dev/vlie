@@ -1,0 +1,15 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"2e6b10389cd82795",
+"files":["PointerJava.java"],
+"records":[
+["3:28-57","e","binary.EventHandler"],
+["3:28-57","s","f(;binary.PointerScope,kotlin.coroutines.Continuation<-kotlin.Unit>;java.lang.Object)"],
+["3:28-57","x","binary.EventHandler"],
+["3:29-34","d","binary.PointerScope"],
+["3:36-48","d","kotlin.coroutines.Continuation<-kotlin.Unit>"],
+["3:53-57","e",":bottom?"],
+["3:53-57","x","java.lang.Object"]
+]
+}

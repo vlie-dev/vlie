@@ -1,0 +1,11 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"d92b82705f4cefc9",
+"files":["ImplicitNothingType_class-method-throw-body.kt"],
+"records":[
+["4:9-13","d",":bottom"],
+["4:37-44","e",":bottom"],
+["4:43-44","e","java.lang.RuntimeException!"]
+]
+}

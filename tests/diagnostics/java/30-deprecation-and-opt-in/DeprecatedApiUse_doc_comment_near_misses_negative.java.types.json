@@ -1,0 +1,25 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"99715eb95c3e59f1",
+"files":["p/Holder.java","q/Use.java"],
+"records":[
+[0,"4:23-26","e","java.lang.String"],
+[0,"4:23-26","x","java.lang.String"],
+[1,"7:9-33","e",":void"],
+[1,"7:9-33","s","f(;;:void)"],
+[1,"8:9-30","e",":void"],
+[1,"8:9-30","s","f(;;:void)"],
+[1,"9:9-29","e",":void"],
+[1,"9:9-29","s","f(;;:void)"],
+[1,"10:9-27","e",":void"],
+[1,"10:9-27","s","f(;;:void)"],
+[1,"11:9-28","e",":void"],
+[1,"11:9-28","s","f(;;:void)"],
+[1,"12:9-25","e",":void"],
+[1,"12:9-25","s","f(;;:void)"]
+],
+"known_differences":[
+[0,"4:23-26","x",["java.lang.String"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."]
+]
+}

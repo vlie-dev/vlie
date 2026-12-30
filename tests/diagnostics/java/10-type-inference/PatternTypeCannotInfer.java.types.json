@@ -1,0 +1,15 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"710b07abdad6e92f",
+"files":["PatternTypeCannotInfer.java"],
+"records":[
+["9:12-40","e",":boolean"],
+["9:12-40","x",":boolean"],
+["9:13-18","e","Patterns.Shape<java.lang.String>"],
+["9:13-39","e",":boolean"]
+],
+"known_differences":[
+["9:12-40","x",[":boolean"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."]
+]
+}

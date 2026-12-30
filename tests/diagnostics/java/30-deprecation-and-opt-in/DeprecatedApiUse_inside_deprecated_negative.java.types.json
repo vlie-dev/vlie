@@ -1,0 +1,14 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"1c3d334911e88b98",
+"files":["p/Use.java"],
+"records":[
+["6:9-15","e","p.Legacy"],
+["6:9-21","e",":void"],
+["6:9-21","s","f(;;:void)"],
+["12:13-19","e","p.Legacy"],
+["12:13-25","e",":void"],
+["12:13-25","s","f(;;:void)"]
+]
+}

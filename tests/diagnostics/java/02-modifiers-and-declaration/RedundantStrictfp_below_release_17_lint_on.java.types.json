@@ -1,0 +1,12 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"8936cf213d216e0c",
+"files":["RedundantStrictfp_below_release_17_lint_on.java"],
+"records":[
+["9:16-17","e",":double"],
+["9:16-21","e",":double"],
+["9:16-21","x",":double"],
+["9:20-21","e",":int"]
+]
+}

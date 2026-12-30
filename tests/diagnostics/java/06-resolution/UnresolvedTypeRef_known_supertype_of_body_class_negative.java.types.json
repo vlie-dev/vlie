@@ -1,0 +1,27 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"066946beb1791104",
+"files":["UnresolvedTypeRef_known_supertype_of_body_class_negative.java"],
+"records":[
+["20:24-25","e",":int"],
+["20:24-25","x",":int"],
+["25:24-25","e",":int"],
+["25:24-25","x",":int"],
+["35:28-44","e","a(Earlier{Holder<'C>})"],
+["35:28-44","s","f(;;:void)"],
+["35:28-44","x","java.lang.Object"],
+["36:24-37","e","a(Holder.Base)"],
+["36:24-37","s","f(;;:void)"],
+["36:24-37","x","java.lang.Object"],
+["37:25-41:10","e","a(java.lang.Object,java.lang.Runnable)"],
+["37:25-41:10","s","f(;;:void)"],
+["37:25-41:10","x","java.lang.Runnable"]
+],
+"known_differences":[
+["35:28-44","e",["a(Earlier{Holder<'C>})"],["a(Earlier)"],3799,"Both structural type sets agree after excluding the differing lexical enclosing-instance type; preserve the attributed outer type and local declaration identity."],
+["35:28-44","s",["f(;;:void)"],[],3773,"The selected constructor signature is not published at the same written invocation site; default, delegated, qualified and anonymous constructors use special selection paths."],
+["36:24-37","s",["f(;;:void)"],[],3773,"The selected constructor signature is not published at the same written invocation site; default, delegated, qualified and anonymous constructors use special selection paths."],
+["37:25-41:10","s",["f(;;:void)"],[],3773,"The selected constructor signature is not published at the same written invocation site; default, delegated, qualified and anonymous constructors use special selection paths."]
+]
+}

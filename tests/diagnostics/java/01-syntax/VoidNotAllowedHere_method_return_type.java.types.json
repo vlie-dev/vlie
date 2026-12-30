@@ -1,0 +1,10 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"480dbcdad36a3690",
+"files":["VoidNotAllowedHere_method_return_type.java"],
+"records":[
+["4:38-48","e","java.lang.Class<java.lang.Void>"],
+["4:38-48","x","java.lang.Class<*>"]
+]
+}

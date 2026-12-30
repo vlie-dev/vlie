@@ -1,0 +1,30 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"c82b9407381160cb",
+"files":["WhenRuledOutByFlagIsClean.kt"],
+"records":[
+["9:5-10","d","Mode!"],
+["10:5-11","d","Mode!"],
+["13:33-18:2","e",":bottom"],
+["14:5-37","e","kotlin.Unit!"],
+["14:9-13","e","Mode!"],
+["14:9-27","e","kotlin.Boolean!"],
+["14:17-27","e","Mode!"],
+["14:29-37","e",":bottom"],
+["14:36-37","e","kotlin.Int!"],
+["14:36-37","x","kotlin.Int!"],
+["15:5-17:6","e",":bottom"],
+["15:12-17:6","e","kotlin.Int!"],
+["15:12-17:6","x","kotlin.Int!"],
+["15:18-22","e","Mode!"],
+["16:9-20","e","Mode!"],
+["16:24-25","e","kotlin.Int!"]
+],
+"known_differences":[
+["9:5-10","d",["Mode!"],[],3791,"The inferred binding or declaration type is present on only one side; retain its actual declaration source mapping and final inference result."],
+["9:5-11","e",[],["kotlin.Unit!"],3784,"The attributed result or source role of a statement/lowered control-flow expression differs; retain the real Unit/bottom/value observation according to its source construct."],
+["10:5-11","d",["Mode!"],[],3791,"The inferred binding or declaration type is present on only one side; retain its actual declaration source mapping and final inference result."],
+["10:5-12","e",[],["kotlin.Unit!"],3784,"The attributed result or source role of a statement/lowered control-flow expression differs; retain the real Unit/bottom/value observation according to its source construct."]
+]
+}

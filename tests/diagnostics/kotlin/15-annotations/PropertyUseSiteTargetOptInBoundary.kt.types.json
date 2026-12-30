@@ -1,0 +1,43 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"114a8383080666ca",
+"files":["PropertyUseSiteTargetOptInBoundary.kt"],
+"records":[
+["3:1-50","e","kotlin.RequiresOptIn!"],
+["3:24-49","e","kotlin.RequiresOptIn.Level!"],
+["6:1-13","e","InternalApi!"],
+["7:27-29","e","kotlin.Int!"],
+["7:27-29","x","kotlin.Int!"],
+["10:16-34","e","kotlin.reflect.KClass<InternalApi!>!"],
+["11:26-40","e","kotlin.Int!"],
+["11:26-40","s","f(;;kotlin.Int!)"],
+["11:26-40","x","kotlin.Int!"],
+["14:16-34","e","kotlin.reflect.KClass<InternalApi!>!"],
+["16:17-31","e","kotlin.Int!"],
+["16:17-31","s","f(;;kotlin.Int!)"],
+["16:17-31","x","kotlin.Int!"],
+["18:16-34","e","kotlin.reflect.KClass<InternalApi!>!"],
+["19:32-46","e","kotlin.Int!"],
+["19:32-46","s","f(;;kotlin.Int!)"],
+["19:32-46","x","kotlin.Int!"],
+["22:16-34","e","kotlin.reflect.KClass<InternalApi!>!"],
+["23:28-29","e","kotlin.Int!"],
+["23:28-29","x","kotlin.Int!"],
+["24:13-18","d","kotlin.Int!"],
+["24:20-26:10","e","kotlin.Unit!"],
+["25:13-18","e","kotlin.Int!"],
+["25:21-26","e","kotlin.Int!"],
+["25:21-43","e","kotlin.Int!"],
+["25:21-43","s","f(;kotlin.Int!;kotlin.Int!)"],
+["25:21-43","x","kotlin.Int!"],
+["25:29-43","e","kotlin.Int!"],
+["25:29-43","s","f(;;kotlin.Int!)"],
+["25:29-43","x","kotlin.Int!"]
+],
+"known_differences":[
+["3:1-50","e",["kotlin.RequiresOptIn!"],[],3787,"FIR annotation constructor/value attribution differs from the HIR annotation observations; retain the resolved annotation owner, element mapping and contextual target type."],
+["6:1-13","e",["InternalApi!"],[],3787,"FIR annotation constructor/value attribution differs from the HIR annotation observations; retain the resolved annotation owner, element mapping and contextual target type."],
+["24:13-18","d",["kotlin.Int!"],[],3791,"The inferred binding or declaration type is present on only one side; retain its actual declaration source mapping and final inference result."]
+]
+}

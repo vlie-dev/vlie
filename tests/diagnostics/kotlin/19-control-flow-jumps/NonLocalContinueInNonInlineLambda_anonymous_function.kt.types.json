@@ -1,0 +1,30 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"164e8bf37b3a4300",
+"files":["NonLocalContinueInNonInlineLambda_anonymous_function.kt"],
+"records":[
+["5:5-6","d","kotlin.Unit!"],
+["5:19-10:2","e","kotlin.Unit!"],
+["6:15-16","e","kotlin.Boolean!"],
+["6:18-9:6","e","kotlin.Unit!"],
+["7:13-14","d","f(;;kotlin.Unit!)!"],
+["7:17-65","e","f(;;kotlin.Unit!)!"],
+["7:23-35","e","kotlin.Unit!"],
+["7:25-33","e",":bottom"],
+["8:13-14","d","f(;;kotlin.Unit!)!"],
+["8:17-67","e","f(;;kotlin.Unit!)!"],
+["8:23-37","e","kotlin.Unit!"],
+["8:25-35","e",":bottom"]
+],
+"known_differences":[
+["7:13-14","d",["f(;;kotlin.Unit!)!"],["f(;;:bottom)!"],3763,"The attributed function/SAM callback descriptor differs from the selected target/body type publication; publish the selected descriptor with its actual parameters, receiver, nullability and result."],
+["7:17-35","e",[],["f(;;:bottom)!"],3783,"The written call or annotation value range is present in only one set of expression observations; retain the attributed value at the real call source range."],
+["7:17-65","e",["f(;;kotlin.Unit!)!"],[],3784,"The attributed result or source role of a statement/lowered control-flow expression differs; retain the real Unit/bottom/value observation according to its source construct."],
+["7:23-35","e",["kotlin.Unit!"],[":bottom"],3784,"The attributed result or source role of a statement/lowered control-flow expression differs; retain the real Unit/bottom/value observation according to its source construct."],
+["8:13-14","d",["f(;;kotlin.Unit!)!"],["f(;;:bottom)!"],3763,"The attributed function/SAM callback descriptor differs from the selected target/body type publication; publish the selected descriptor with its actual parameters, receiver, nullability and result."],
+["8:17-37","e",[],["f(;;:bottom)!"],3783,"The written call or annotation value range is present in only one set of expression observations; retain the attributed value at the real call source range."],
+["8:17-67","e",["f(;;kotlin.Unit!)!"],[],3784,"The attributed result or source role of a statement/lowered control-flow expression differs; retain the real Unit/bottom/value observation according to its source construct."],
+["8:23-37","e",["kotlin.Unit!"],[":bottom"],3784,"The attributed result or source role of a statement/lowered control-flow expression differs; retain the real Unit/bottom/value observation according to its source construct."]
+]
+}

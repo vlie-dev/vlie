@@ -1,0 +1,10 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"cb15aa796d4d7a7b",
+"files":["IllegalCharForEncoding_iso_8859_3_unmapped_byte.java"],
+"records":[
+["4:16-21","e","java.lang.String"],
+["4:16-21","x","java.lang.String"]
+]
+}

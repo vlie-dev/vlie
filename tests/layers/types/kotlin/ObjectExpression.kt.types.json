@@ -1,0 +1,24 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"0396b80b447f4f93",
+"files":["ObjectExpression.kt"],
+"records":[
+["1:34-7:2","e",":bottom"],
+["2:5-6:6","e",":bottom"],
+["2:12-6:6","e","a(java.lang.Runnable!)!"],
+["2:12-6:6","x","java.lang.Runnable!"],
+["3:22-25","d","kotlin.Unit!"],
+["3:28-5:10","e","kotlin.Unit!"],
+["4:13-32","e","kotlin.Unit!"],
+["4:13-32","s","f(;kotlin.Any?;kotlin.Unit!)"],
+["4:21-31","e","kotlin.String!"],
+["4:21-31","x","kotlin.Any?"],
+["4:22-28","e","kotlin.String!"],
+["4:29-30","e","kotlin.Int!"]
+],
+"known_differences":[
+["2:12-6:6","e",["a(java.lang.Runnable!)!"],["a(java.lang.Runnable!,kotlin.Any!)!"],3792,"Anonymous/local classifier attribution differs in identity, supertypes, approximation or corresponding source value; retain the actual classifier/value type."],
+["4:22-28","e",["kotlin.String!"],[],3784,"The attributed result or source role of a statement/lowered control-flow expression differs; retain the real Unit/bottom/value observation according to its source construct."]
+]
+}

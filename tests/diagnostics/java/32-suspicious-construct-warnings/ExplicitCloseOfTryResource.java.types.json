@@ -1,0 +1,16 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"57252b07d9cfa40a",
+"files":["ExplicitCloseOfTryResource.java"],
+"records":[
+["10:30-50","e","java.io.StringReader"],
+["10:30-50","s","f(;java.lang.String;:void)"],
+["10:30-50","x","java.io.Reader"],
+["10:47-49","e","java.lang.String"],
+["10:47-49","x","java.lang.String"],
+["11:13-19","e","java.io.Reader"],
+["11:13-27","e",":void"],
+["11:13-27","s","f(;;:void)"]
+]
+}

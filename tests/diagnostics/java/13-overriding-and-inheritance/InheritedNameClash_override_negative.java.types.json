@@ -1,0 +1,13 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"6f06f85d8ea9519a",
+"files":["InheritedNameClash_override_negative.java"],
+"records":[
+["14:27-37","e","java.lang.String"],
+["14:27-37","x","java.lang.String"]
+],
+"known_differences":[
+["14:27-37","x",["java.lang.String"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."]
+]
+}

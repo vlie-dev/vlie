@@ -1,0 +1,11 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"8c232e11786dc909",
+"files":["MethodReferenceAmbiguous_unambiguous_method.java"],
+"records":[
+["7:35-49","e","java.util.function.Function<java.lang.String,java.lang.Integer>"],
+["7:35-49","s","f(;;:int)"],
+["7:35-49","x","java.util.function.Function<java.lang.String,java.lang.Integer>"]
+]
+}

@@ -1,0 +1,10 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"5d4c3b49a3f3888d",
+"files":["ModifierNotAllowedInFunType_continues_after_modifier.kt"],
+"records":[
+["4:15-16","e","kotlin.Int!"],
+["4:15-16","x","kotlin.Int!"]
+]
+}

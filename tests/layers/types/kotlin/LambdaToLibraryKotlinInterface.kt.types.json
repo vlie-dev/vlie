@@ -1,0 +1,30 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"26bf996466400a36",
+"files":["LambdaToLibraryKotlinInterface.kt"],
+"records":[
+["8:5-17","d","kotlin.Unit!"],
+["8:20-10:2","e","kotlin.Unit!"],
+["9:49-91","e","f(;kotlin.Any?,kotlin.reflect.KProperty<*>!;kotlin.Int!)!"],
+["9:88-89","e","kotlin.Int!"],
+["12:5-15","d","kotlin.Unit!"],
+["12:18-15:2","e","kotlin.Unit!"],
+["13:34-53","e","f(;kotlin.Int!;kotlin.Int!)!"],
+["13:34-53","x","kotlin.Comparable<kotlin.Int!>!"],
+["13:50-51","e","kotlin.Int!"],
+["14:34-58","e","f(;;kotlin.collections.Iterator<kotlin.Int!>!)!"],
+["14:34-58","x","kotlin.collections.Iterable<kotlin.Int!>!"],
+["14:36-45","e","kotlin.collections.List<kotlin.Int!>!"],
+["14:36-45","t","t(kotlin.Int!)"],
+["14:36-45","s","f(;kotlin.Int!;kotlin.collections.List<kotlin.Int!>!)"],
+["14:36-56","e","kotlin.collections.Iterator<kotlin.Int!>!"],
+["14:36-56","s","f(;;kotlin.collections.Iterator<kotlin.Int!>!)"],
+["14:43-44","e","kotlin.Int!"],
+["14:43-44","x","kotlin.Int!"]
+],
+"known_differences":[
+["9:49-91","e",["f(;kotlin.Any?,kotlin.reflect.KProperty<*>!;kotlin.Int!)!"],["kotlin.properties.ReadOnlyProperty<kotlin.Any?,kotlin.Int!>!"],3763,"The attributed function/SAM callback descriptor differs from the selected target/body type publication; publish the selected descriptor with its actual parameters, receiver, nullability and result."],
+["9:49-91","x",[],["kotlin.properties.ReadOnlyProperty<kotlin.Any?,kotlin.Int!>!"],662,"Kotlin contextual target publication differs from FIR at this expression; the owning expected-type framing of assignments, operands, returns and blocks needs to supply the attributed target."]
+]
+}

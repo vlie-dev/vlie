@@ -1,0 +1,11 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"c98c0150b1e3eaee",
+"files":["AmbiguousReference_004.java"],
+"records":[
+["5:39-47","e",":error"],
+["5:39-47","x","java.lang.Object"],
+["5:46-47","e","java.lang.Object"]
+]
+}

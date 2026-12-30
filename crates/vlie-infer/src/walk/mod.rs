@@ -99,6 +99,7 @@ pub(crate) use overload::{ReceiverSelection, explicit_type_arg_types};
 pub(crate) use pcla::{Pcla, complete_body_variables};
 pub(crate) use property::typing_body;
 pub(crate) use receivers::Reached;
+pub(crate) use resolve::project_invocation_captures;
 pub(crate) use serial_access::check_serializable_access;
 pub(crate) use solve::NestedCall;
 pub(crate) use switch_labels::check_switch_labels;
@@ -116,9 +117,4 @@ pub(crate) fn capture_at_expression<'db>(
         ty,
         vlie_types::CaptureSite::Expression(id.into_raw().into_u32()),
     )
-}
-
-/// Stable identity of a postponed call parameter for publication diagnostics.
-pub(crate) fn postponed_id(call: vlie_hir::ExprId<'_>, index: u16) -> vlie_types::InferVarId {
-    vlie_types::InferVarId::new(call::mint_postponed_var_id(call, index))
 }

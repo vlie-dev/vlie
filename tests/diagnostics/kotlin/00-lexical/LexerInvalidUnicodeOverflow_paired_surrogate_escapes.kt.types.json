@@ -1,0 +1,12 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"8a7298d592770cd7",
+"files":["LexerInvalidUnicodeOverflow_paired_surrogate_escapes.kt"],
+"records":[
+["6:5-10","d","kotlin.String!"],
+["6:13-28","e","kotlin.String!"],
+["7:5-17","d","kotlin.String!"],
+["7:20-29","e","kotlin.String!"]
+]
+}

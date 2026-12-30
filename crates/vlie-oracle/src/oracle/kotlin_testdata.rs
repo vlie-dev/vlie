@@ -181,14 +181,17 @@ fn run_with(
             &plugin_dir,
         )?)
     };
-    let javac = if tests.iter().any(|test| test.bundle.is_mixed()) {
+    let (javac, javac_version) = if tests.iter().any(|test| test.bundle.is_mixed()) {
         let root = super::workspace_root()?;
         let version = crate::jdk::pinned_version(&root)?;
-        Some(crate::jdk::javac(&crate::jdk::reference_jdk(
-            None, &version,
-        )?))
+        (
+            Some(crate::jdk::javac(&crate::jdk::reference_jdk(
+                None, &version,
+            )?)),
+            version,
+        )
     } else {
-        None
+        (None, "not run".to_string())
     };
     let compiler_runs: Vec<Result<ToolRun>> = tests
         .par_iter()
@@ -210,7 +213,7 @@ fn run_with(
     } = runs;
 
     let mut versions = BTreeMap::new();
-    versions.insert("javac".to_string(), "not run".to_string());
+    versions.insert("javac".to_string(), javac_version);
     versions.insert(
         "kotlinc".to_string(),
         kotlin_version_for_report(Some(stdlib)),
@@ -232,8 +235,7 @@ fn run_with(
     if let Some(parent) = out.parent() {
         fs::create_dir_all(parent)?;
     }
-    fs::write(out, serde_json::to_string_pretty(&report)?)
-        .with_context(|| format!("writing {}", out.display()))?;
+    report::write_json_report(out, &report)?;
 
     let s = &report.summary;
     println!(

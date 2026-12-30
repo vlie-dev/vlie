@@ -1,0 +1,17 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"0d75822b14053849",
+"files":["RedundantMethodTypeArguments.java"],
+"records":[
+["6:16-17","e","'Z"],
+["6:16-17","x","'Z"],
+["10:20-24","e","Calls"],
+["10:20-41","e","java.lang.String"],
+["10:20-41","t","t(java.lang.String)"],
+["10:20-41","s","f(;java.lang.String;java.lang.String)"],
+["10:20-41","x","java.lang.Object"],
+["10:38-40","e","java.lang.String"],
+["10:38-40","x","java.lang.String"]
+]
+}

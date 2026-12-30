@@ -1,0 +1,12 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"27c046d0b5c380a3",
+"files":["OverloadResolutionAmbiguity_unknown_receiver.kt"],
+"records":[
+["4:5-9","d","kotlin.Unit!"],
+["4:12-6:2","e",":error"],
+["5:5-14","e",":error"],
+["5:5-24","e",":error"]
+]
+}

@@ -554,6 +554,8 @@ alias or as a type parameter's bound.
   tests/diagnostics/kotlin/06-resolution/NiaReceiverPlatformOverload.kt,
   tests/diagnostics/kotlin/06-resolution/DslReceiverConformanceBinarySamProperty.kt,
   tests/diagnostics/kotlin/06-resolution/DslReceiverConformanceBinaryProperties.kt,
+  tests/diagnostics/kotlin/10-type-inference/ExtensionLambdaReceiverParameter.kt,
+  tests/diagnostics/kotlin/10-type-inference/OperatorAssignmentValueTargets.kt,
   crates/vlie-testsuite/tests/layers.rs]
 
 When a lambda's expected type is a function type with receiver `T`,
@@ -2499,6 +2501,7 @@ the code after the guard.
   tests/diagnostics/kotlin/10-type-inference/PclaAssignmentConstrainsBuilder.kt,
   tests/diagnostics/kotlin/10-type-inference/PclaBodyConstructsAreClean.kt,
   tests/diagnostics/kotlin/10-type-inference/PclaConstructorArgumentsConstrainBuilder.kt,
+  tests/diagnostics/kotlin/10-type-inference/PclaCrossBodyDelegation.kt,
   tests/diagnostics/kotlin/10-type-inference/PclaImplicitFunctionReceiverConstrainBuilder.kt,
   tests/diagnostics/kotlin/10-type-inference/PclaDelegateConventionConstraints.kt,
   tests/diagnostics/kotlin/10-type-inference/PclaReceiverSemiFixationIsClean.kt,
@@ -2602,11 +2605,13 @@ arguments.
 
 - class: functional
 - status: approved
-- revised: 2026-12-29
+- revised: 2026-12-30
 - verification: behavioural
 - tests:
   [tests/diagnostics/kotlin/10-type-inference/NoInformationForTypeParameter_branch-open-type-argument.kt,
   tests/diagnostics/kotlin/10-type-inference/NoInformationForTypeParameter_branch-pair-empty-list.kt,
+  tests/diagnostics/kotlin/10-type-inference/StandaloneBranchCompletion.kt,
+  tests/diagnostics/kotlin/10-type-inference/BranchSelfTypeIntersectionTarget.kt,
   tests/diagnostics/kotlin/10-type-inference/TypeMismatch_complementary-branches.kt,
   tests/layers/types/kotlin/BranchOfUnknownType.kt,
   tests/layers/types/kotlin/BranchOpenTypeArguments.kt]

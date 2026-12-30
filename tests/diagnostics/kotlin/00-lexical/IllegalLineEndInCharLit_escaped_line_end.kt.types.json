@@ -1,0 +1,10 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"4c9276c4113918d1",
+"files":["IllegalLineEndInCharLit_escaped_line_end.kt"],
+"records":[
+["5:5-6","d","kotlin.Char!"],
+["5:9-13","e","kotlin.Char!"]
+]
+}

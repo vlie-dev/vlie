@@ -1,0 +1,12 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"ef30d68246a4f7a1",
+"files":["a/Consts.java","b/Limits.java"],
+"records":[
+[0,"2:47-48","e",":int"],
+[0,"2:47-48","x",":int"],
+[1,"2:47-48","e",":int"],
+[1,"2:47-48","x",":int"]
+]
+}

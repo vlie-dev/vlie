@@ -1,0 +1,13 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"99e287a3c63a9706",
+"files":["tl_when_subject_val_without_initializer.kt"],
+"records":[
+["1:5-6","d","kotlin.Unit!"],
+["1:9-44","e","kotlin.Int!"],
+["1:11-42","e","kotlin.Int!"],
+["1:39-40","e","kotlin.Int!"]
+],
+"capture_notes":{"kotlinc":["kotlinc INTERNAL_ERROR: Caused by: java.lang.NullPointerException \tat org.jetbrains.kotlin.fir.analysis.jvm.checkers.expression.FirJavaWhenExhaustivenessWarningChecker.check(FirJavaWhenExhaustivenessWarningChecker.kt:26)"]}
+}

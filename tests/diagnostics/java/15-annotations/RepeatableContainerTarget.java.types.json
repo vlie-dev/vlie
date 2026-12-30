@@ -1,0 +1,38 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"583643964740c469",
+"files":["RepeatableContainerTarget.java"],
+"records":[
+["5:13-23","e","java.lang.Class<Tags>"],
+["5:13-23","x","java.lang.Class<+java.lang.annotation.Annotation>"],
+["7:9-27","e","java.lang.annotation.ElementType"],
+["7:9-27","x","java.lang.annotation.ElementType"],
+["9:9-48","e","java.lang.annotation.ElementType[]"],
+["9:9-48","x","java.lang.annotation.ElementType[]"],
+["9:10-28","e","java.lang.annotation.ElementType"],
+["9:10-28","x","java.lang.annotation.ElementType"],
+["9:30-47","e","java.lang.annotation.ElementType"],
+["9:30-47","x","java.lang.annotation.ElementType"],
+["11:13-24","e","java.lang.Class<Notes>"],
+["11:13-24","x","java.lang.Class<+java.lang.annotation.Annotation>"],
+["13:9-27","e","java.lang.annotation.ElementType"],
+["13:9-27","x","java.lang.annotation.ElementType"],
+["16:13-24","e","java.lang.Class<Marks>"],
+["16:13-24","x","java.lang.Class<+java.lang.annotation.Annotation>"],
+["19:9-35","e","java.lang.annotation.ElementType"],
+["19:9-35","x","java.lang.annotation.ElementType"]
+],
+"known_differences":[
+["5:13-23","x",["java.lang.Class<+java.lang.annotation.Annotation>"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
+["7:9-27","x",["java.lang.annotation.ElementType"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
+["9:9-48","e",["java.lang.annotation.ElementType[]"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
+["9:9-48","x",["java.lang.annotation.ElementType[]"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
+["9:10-28","x",["java.lang.annotation.ElementType"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
+["9:30-47","x",["java.lang.annotation.ElementType"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
+["11:13-24","x",["java.lang.Class<+java.lang.annotation.Annotation>"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
+["13:9-27","x",["java.lang.annotation.ElementType"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
+["16:13-24","x",["java.lang.Class<+java.lang.annotation.Annotation>"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
+["19:9-35","x",["java.lang.annotation.ElementType"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."]
+]
+}

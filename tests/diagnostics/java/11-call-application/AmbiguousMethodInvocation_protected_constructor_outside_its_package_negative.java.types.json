@@ -1,0 +1,13 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"8dfec453c4464c3d",
+"files":["AmbiguousMethodInvocation_protected_constructor_outside_its_package_negative.java"],
+"records":[
+["8:16-44","e","java.util.concurrent.ExecutionException"],
+["8:16-44","s","f(;java.lang.Throwable;:void)"],
+["8:16-44","x","java.util.concurrent.ExecutionException"],
+["8:39-43","e",":bottom?"],
+["8:39-43","x","java.lang.Throwable"]
+]
+}

@@ -1,0 +1,10 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"1e51ba7c742ab522",
+"files":["ExpectedDigit_signed_exponent_without_digit_minus.java"],
+"records":[
+["2:22-25","e",":double"],
+["2:22-25","x",":double"]
+]
+}

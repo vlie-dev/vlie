@@ -1,0 +1,10 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"ccd39a87c5c98883",
+"files":["ExpectedSemicolon_expression_statement.java"],
+"records":[
+["2:26-31","e",":void"],
+["2:26-31","s","f(;;:void)"]
+]
+}

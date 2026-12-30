@@ -1,0 +1,27 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"2d9ad47fe975b6ab",
+"files":["IncompatibleInferenceBounds_capture_keeps_a_narrower_type_variable_negative.java"],
+"records":[
+["14:16-24","e","Stream<+'T>"],
+["14:16-33","e","Stream<c(,'T)>"],
+["14:16-33","s","f(;;Stream<c(,'T)>)"],
+["14:16-52","e","Stream<'R>"],
+["14:16-52","t","t('R)"],
+["14:16-52","s","f(;java.util.function.Function<-c(,'T),+Stream<+'R>>;Stream<'R>)"],
+["14:16-52","x","Stream<'R>"],
+["14:42-51","e","java.util.function.Function<c('T,java.lang.Object),Stream<'R>>"],
+["14:42-51","x","java.util.function.Function<-c(,'T),+Stream<+'R>>"],
+["18:9-17","e","Stream<+'T>"],
+["18:9-36","e","Stream<'R>"],
+["18:9-36","t","t('R)"],
+["18:9-36","s","f(;java.util.function.Function<-c(,'T),+Stream<+'R>>;Stream<'R>)"],
+["18:26-35","e","java.util.function.Function<c('T,java.lang.Object),Stream<'R>>"],
+["18:26-35","x","java.util.function.Function<-c(,'T),+Stream<+'R>>"]
+],
+"known_differences":[
+["14:16-24","e",["Stream<+'T>"],["Stream<c(,'T)>"],3777,"Capture conversion, wildcard projection or generic substitution leaves a different attributed structural type or retained solved type-argument vector."],
+["18:9-17","e",["Stream<+'T>"],["Stream<c(,'T)>"],3777,"Capture conversion, wildcard projection or generic substitution leaves a different attributed structural type or retained solved type-argument vector."]
+]
+}

@@ -1,0 +1,23 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"544ad5e07b40400d",
+"files":["IncompatibleInferenceBounds_capture_meets_an_unrelated_variable_negative.java"],
+"records":[
+["16:16-24","e","UnrelatedCaptureBound.Stream<+'B>"],
+["16:16-31","e","c(,i(UnrelatedCaptureBound.Node,'B))"],
+["16:16-31","s","f(;;c(,i(UnrelatedCaptureBound.Node,'B)))"],
+["16:16-31","x","'B"],
+["20:16-24","e","UnrelatedCaptureBound.Stream<+'B>"],
+["20:16-40","e","UnrelatedCaptureBound.Stream<'R>"],
+["20:16-40","t","t('R)"],
+["20:16-40","s","f(;java.util.function.Function<-c(,i(UnrelatedCaptureBound.Node,'B)),+UnrelatedCaptureBound.Stream<+'R>>;UnrelatedCaptureBound.Stream<'R>)"],
+["20:16-40","x","UnrelatedCaptureBound.Stream<'R>"],
+["20:33-39","e","java.util.function.Function<'B,UnrelatedCaptureBound.Stream<'R>>"],
+["20:33-39","x","java.util.function.Function<-c(,i(UnrelatedCaptureBound.Node,'B)),+UnrelatedCaptureBound.Stream<+'R>>"]
+],
+"known_differences":[
+["16:16-24","e",["UnrelatedCaptureBound.Stream<+'B>"],["UnrelatedCaptureBound.Stream<c(,i(UnrelatedCaptureBound.Node,'B))>"],3777,"Capture conversion, wildcard projection or generic substitution leaves a different attributed structural type or retained solved type-argument vector."],
+["20:16-24","e",["UnrelatedCaptureBound.Stream<+'B>"],["UnrelatedCaptureBound.Stream<c(,i(UnrelatedCaptureBound.Node,'B))>"],3777,"Capture conversion, wildcard projection or generic substitution leaves a different attributed structural type or retained solved type-argument vector."]
+]
+}

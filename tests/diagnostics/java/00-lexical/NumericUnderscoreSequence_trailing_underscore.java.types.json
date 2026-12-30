@@ -1,0 +1,10 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"9608d088709447d4",
+"files":["NumericUnderscoreSequence_trailing_underscore.java"],
+"records":[
+["2:19-23","e",":int"],
+["2:19-23","x",":int"]
+]
+}

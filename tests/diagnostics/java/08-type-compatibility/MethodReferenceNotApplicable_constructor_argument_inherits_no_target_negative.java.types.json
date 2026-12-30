@@ -1,0 +1,34 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"dd4ece1a2a2437db",
+"files":["MethodReferenceNotApplicable_constructor_argument_inherits_no_target_negative.java"],
+"records":[
+["13:55-59","e",":bottom?"],
+["13:55-59","x","'T"],
+["17:84-88","e","Module"],
+["17:84-88","x","Module"],
+["20:46-55","e","Module.Bar"],
+["20:46-55","s","f(;;:void)"],
+["20:46-55","x","Module.Bar"],
+["24:9-15","e","Module"],
+["24:9-64","e","Module"],
+["24:9-64","t","t(Module.Bar)"],
+["24:9-64","s","f(;java.lang.Class<Module.Bar>,Deserializer<+Module.Bar>;Module)"],
+["24:20-29","e","java.lang.Class<Module.Bar>"],
+["24:20-29","x","java.lang.Class<Module.Bar>"],
+["24:31-63","e","Scalar<Module.Bar>"],
+["24:31-63","t","t('T)"],
+["24:31-63","s","f(;java.lang.Class<Module.Bar>,java.util.function.Function<java.lang.String,Module.Bar>;:void)"],
+["24:31-63","x","Deserializer<+Module.Bar>"],
+["24:44-53","e","java.lang.Class<Module.Bar>"],
+["24:44-53","x","java.lang.Class<Module.Bar>"],
+["24:55-62","e","java.util.function.Function<java.lang.String,Module.Bar>"],
+["24:55-62","s","f(;java.lang.String;Module.Bar)"],
+["24:55-62","x","java.util.function.Function<java.lang.String,Module.Bar>"]
+],
+"known_differences":[
+["20:46-55","s",["f(;;:void)"],[],3773,"The selected constructor signature is not published at the same written invocation site; default, delegated, qualified and anonymous constructors use special selection paths."],
+["24:31-63","t",["t('T)"],["t(Module.Bar)"],3777,"Capture conversion, wildcard projection or generic substitution leaves a different attributed structural type or retained solved type-argument vector."]
+]
+}

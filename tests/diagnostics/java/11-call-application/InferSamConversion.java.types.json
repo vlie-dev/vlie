@@ -1,0 +1,21 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"c4b7789a1f778b98",
+"files":["InferSamConversion.java"],
+"records":[
+["15:22-30","e","test.Runnable"],
+["15:22-30","s","f(;;:void)"],
+["15:22-30","x","test.Runnable"],
+["16:24-35","e","test.Comparator"],
+["16:24-35","s","f(;java.lang.Object,java.lang.Object;:int)"],
+["16:24-35","x","test.Comparator"],
+["16:25-26","d","java.lang.Object"],
+["16:28-29","d","java.lang.Object"],
+["16:34-35","e",":int"],
+["16:34-35","x",":int"]
+],
+"known_differences":[
+["15:22-30","e",["test.Runnable"],["f(;;:void)"],3775,"The Java functional expression publishes a natural function type, an ungrounded wildcard target, or a differently adapted descriptor instead of javac’s ground target attribution."]
+]
+}

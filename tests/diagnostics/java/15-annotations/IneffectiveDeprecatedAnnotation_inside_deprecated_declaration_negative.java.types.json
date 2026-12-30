@@ -1,0 +1,17 @@
+{
+"schema":2,
+"compilers":{"javac":"25.0.5"},
+"source_hash":"f9a194c205c07d02",
+"files":["IneffectiveDeprecatedAnnotation_inside_deprecated_declaration_negative.java"],
+"records":[
+["13:29-30","e",":int"],
+["13:29-30","x",":int"],
+["14:16-20","e",":bottom?"],
+["14:16-20","x","'T"],
+["18:23-32","e","java.lang.String"],
+["18:23-32","x","java.lang.String"]
+],
+"known_differences":[
+["18:23-32","x",["java.lang.String"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."]
+]
+}

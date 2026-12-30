@@ -1,0 +1,40 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"3af40ddfaa56f953",
+"files":["p/Common.kt","p/Platform.kt"],
+"records":[
+[0,"5:26-29","d","p.Mode!"],
+[0,"9:5-18","d","kotlin.Int!"],
+[0,"9:32-11:2","e","kotlin.Int!"],
+[0,"9:38-39","e","p.Sealed!"],
+[0,"10:5-14","e","kotlin.Boolean!"],
+[0,"10:5-14","e","p.Sealed!"],
+[0,"10:18-19","e","kotlin.Int!"],
+[0,"13:5-16","d","kotlin.Int!"],
+[0,"13:28-15:2","e","kotlin.Int!"],
+[0,"13:34-35","e","p.Mode!"],
+[0,"14:5-13","e","p.Mode!"],
+[0,"14:17-18","e","kotlin.Int!"],
+[0,"17:5-20","d","kotlin.Unit!"],
+[0,"17:32-20:2","e","kotlin.Unit!"],
+[0,"18:5-19:6","e","kotlin.Unit!"],
+[0,"18:11-12","e","p.Sealed!"],
+[0,"22:5-18","d","kotlin.Unit!"],
+[0,"22:28-25:2","e","kotlin.Unit!"],
+[0,"23:5-24:6","e","kotlin.Unit!"],
+[0,"23:11-12","e","p.Open!"],
+[0,"27:5-13","d","kotlin.Int!"],
+[0,"27:27-29:2","e","kotlin.Int!"],
+[0,"27:33-34","e","p.Sealed!"],
+[0,"28:13-14","e","kotlin.Int!"],
+[1,"5:26-29","d","p.Mode!"]
+],
+"known_differences":[
+[0,"5:26-29","e",[],["kotlin.Unit!"],3784,"The attributed result or source role of a statement/lowered control-flow expression differs; retain the real Unit/bottom/value observation according to its source construct."],
+[0,"5:26-29","d",["p.Mode!"],[],3791,"The inferred binding or declaration type is present on only one side; retain its actual declaration source mapping and final inference result."],
+[0,"10:5-14","e",["kotlin.Boolean!","p.Sealed!"],[],3784,"The attributed result or source role of a statement/lowered control-flow expression differs; retain the real Unit/bottom/value observation according to its source construct."],
+[1,"5:26-29","e",[],["kotlin.Unit!"],3784,"The attributed result or source role of a statement/lowered control-flow expression differs; retain the real Unit/bottom/value observation according to its source construct."],
+[1,"5:26-29","d",["p.Mode!"],[],3791,"The inferred binding or declaration type is present on only one side; retain its actual declaration source mapping and final inference result."]
+]
+}

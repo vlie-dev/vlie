@@ -1,0 +1,27 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"4dbbd8c5df1bd1c4",
+"files":["NoInformationForTypeParameter_invoked-value-unconstrained.kt"],
+"records":[
+["6:25-30","e","Box<'T>!"],
+["6:25-30","t","t('T)"],
+["6:25-30","s","f(;;Box<'T>!)"],
+["6:25-30","x","Box<'T>!"],
+["9:22-28","d","kotlin.Unit!"],
+["9:40-42","e","kotlin.Unit!"],
+["12:5-9","d","kotlin.Unit!"],
+["12:25-16:2","e","kotlin.Unit!"],
+["13:5-16","e","kotlin.Unit!"],
+["13:5-16","t","t(:error)"],
+["13:5-16","s","f(;Box<:error>!;kotlin.Unit!)"],
+["13:10-15","e","Box<:error>!"],
+["13:10-15","t","t(:error)"],
+["13:10-15","s","f(;;Box<:error>!)"],
+["13:10-15","x","Box<:error>!"]
+],
+"known_differences":[
+["13:10-15","t",["t(:error)"],[],3789,"The rejected invocation has a different recovery candidate/result or attributable signature; preserve K2-compatible rejected-call attribution independently of its diagnostic."],
+["13:10-15","s",["f(;;Box<:error>!)"],[],3789,"The rejected invocation has a different recovery candidate/result or attributable signature; preserve K2-compatible rejected-call attribution independently of its diagnostic."]
+]
+}

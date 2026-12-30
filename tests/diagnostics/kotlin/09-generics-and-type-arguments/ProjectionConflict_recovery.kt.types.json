@@ -1,0 +1,14 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"6ec5ab03578368e0",
+"files":["ProjectionConflict_recovery.kt"],
+"records":[
+["5:34-38","e",":bottom?"],
+["5:34-38","x","Consumer<+kotlin.String!>?"],
+["8:5-25","d","kotlin.Unit!"],
+["8:28-10:2","e","kotlin.Unit!"],
+["9:22-28","e","kotlin.String!"],
+["9:22-28","x","kotlin.Int!"]
+]
+}

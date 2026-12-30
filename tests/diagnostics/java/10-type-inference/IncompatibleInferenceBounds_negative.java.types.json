@@ -1,0 +1,15 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"c0ee4a0741f9f1ae",
+"files":["IncompatibleInferenceBounds_negative.java"],
+"records":[
+["4:101-108","e",":void"],
+["4:101-108","t","t(A)"],
+["4:101-108","s","f(;Box<A>,Box<A>;:void)"],
+["4:103-104","e","Box<A>"],
+["4:103-104","x","Box<A>"],
+["4:106-107","e","Box<A>"],
+["4:106-107","x","Box<A>"]
+]
+}

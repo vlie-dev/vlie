@@ -1,0 +1,15 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"d16120a6d839bf52",
+"files":["AmbiguousSuper_inherited-abstract-candidate.kt"],
+"records":[
+["14:36-43","e","kotlin.String!"],
+["14:36-43","x","kotlin.String!"],
+["17:17-23","e","kotlin.Unit!"],
+["18:36-41","e","Default!"],
+["18:36-49","e","kotlin.String!"],
+["18:36-49","s","f(;;kotlin.String!)"],
+["18:36-49","x","kotlin.String!"]
+]
+}

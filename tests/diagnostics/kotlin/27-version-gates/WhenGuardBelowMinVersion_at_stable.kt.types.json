@@ -1,0 +1,24 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"6e5cf47cab3b45b5",
+"files":["WhenGuardBelowMinVersion_at_stable.kt"],
+"records":[
+["5:5-12","d","kotlin.Int!"],
+["5:23-8:2","e","kotlin.Int!"],
+["5:29-30","e","kotlin.Any!"],
+["6:5-14","e","kotlin.Any!"],
+["6:5-14","e","kotlin.Boolean!"],
+["6:18-19","e","kotlin.String!"],
+["6:18-26","e","kotlin.Int!"],
+["6:18-30","e","kotlin.Boolean!"],
+["6:29-30","e","kotlin.Int!"],
+["6:29-30","x","kotlin.Int!"],
+["6:34-35","e","kotlin.Int!"],
+["7:13-14","e","kotlin.Int!"]
+],
+"known_differences":[
+["6:5-14","e",["kotlin.Any!","kotlin.Boolean!"],[],3784,"The attributed result or source role of a statement/lowered control-flow expression differs; retain the real Unit/bottom/value observation according to its source construct."],
+["6:29-30","x",["kotlin.Int!"],[],662,"Kotlin contextual target publication differs from FIR at this expression; the owning expected-type framing of assignments, operands, returns and blocks needs to supply the attributed target."]
+]
+}

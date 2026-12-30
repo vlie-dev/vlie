@@ -488,6 +488,28 @@ pub(crate) struct LexicalEnvironment<'db> {
     pub(crate) captures: Arc<crate::refinements::CapturedLocals<'db>>,
 }
 
+/// Lexical facts of a still-attributed body supplied to a local class's
+/// private postponed-constraint pass. Unlike `LexicalEnvironment`, these
+/// types may refer to open variables in the shared PCLA namespace. This
+/// frame is never returned from an inference query.
+pub(crate) struct LivePclaFrame<'db> {
+    pub(crate) bindings: FxHashMap<BindingId<'db>, Type<'db>>,
+    pub(crate) receivers: FxHashMap<vlie_hir::ScopeIdx<'db>, vlie_hir::LambdaReceiverEntry<'db>>,
+    pub(crate) class: vlie_hir::InnerClass,
+    pub(crate) facts: vlie_hir::Facts<'db>,
+    pub(crate) aliases: vlie_hir::ValueAliases<'db>,
+    pub(crate) implicit_params: Option<ClassImplicitParams<'db>>,
+}
+
+/// The selected getter result of a generic delegate's declared class and
+/// the property's written type. Factory inference reduces the former as a
+/// subtype of the latter, in the same system as its actual arguments.
+pub(crate) struct DelegateConstraint<'db> {
+    pub(crate) base: TypeId<'db>,
+    pub(crate) getter_result: Type<'db>,
+    pub(crate) property_type: Type<'db>,
+}
+
 /// A deferred `K17005`/`K17006` stability check for a narrowed local read whose
 /// variable has closure writes in the body, settled at [`InferenceContext::fixup`]
 /// once [`InferenceContext::in_place_closures`] covers every call in the body.
@@ -858,6 +880,7 @@ pub(crate) struct InferenceContext<'db> {
     /// The `provideDelegate`, `getValue` and `setValue` that each delegate
     /// expression's property calls.
     pub(crate) delegate_operators: FxHashMap<ExprId<'db>, Vec<(TypeId<'db>, u32)>>,
+    pub(crate) delegate_constraints: FxHashMap<ExprId<'db>, DelegateConstraint<'db>>,
     /// The reads of a Kotlin local that a smart cast applies to.
     pub(crate) smart_cast_reads: FxHashSet<ExprId<'db>>,
     /// See [`vlie_hir::InferenceExtras::smart_casts`]. A read typed again
@@ -939,6 +962,9 @@ pub(crate) struct InferenceContext<'db> {
     /// result a signature-polymorphic invocation takes there (JLS 15.12.3).
     /// It never constrains generic inference through the expected-type stack.
     pub(crate) polymorphic_cast_targets: FxHashMap<ExprId<'db>, Type<'db>>,
+    /// Kotlin's materialize-like call immediately inside an `as` or `as?`.
+    /// The chosen generic signature decides whether the cast may constrain it.
+    pub(crate) kotlin_cast_targets: FxHashMap<ExprId<'db>, Type<'db>>,
     /// Every result expression of a lambda: its expression body, or the value
     /// of each `return` of its block body that no lambda inside encloses. Its
     /// target is the function type's result (JLS 15.27.3), so a generic call
@@ -963,6 +989,8 @@ pub(crate) struct InferenceContext<'db> {
     pub(crate) enclosing_write_values: FxHashMap<ExprId<'db>, Option<Type<'db>>>,
     /// Lexical results available during member revalidation.
     pub(crate) enclosing_overrides: FxHashMap<FunctionLoc<'db>, LexicalEnvironment<'db>>,
+    /// Ephemeral lexical frames of live ancestors of an inner PCLA pass.
+    pub(crate) live_pcla_ancestors: FxHashMap<FunctionLoc<'db>, Arc<LivePclaFrame<'db>>>,
     /// Whether a lexical ancestor has candidate captures.
     pub(crate) enclosing_has_captures: bool,
     /// The values written by Kotlin assignments and updates.
@@ -1161,10 +1189,14 @@ pub(crate) struct KotlinInvocationFact<'db> {
     pub(crate) vararg_element: Option<Type<'db>>,
     /// Formals in declaration order when argument mapping did not project them.
     pub(crate) signature_parameters: Option<Box<[Type<'db>]>>,
+    /// Result when a convention call is attributed separately from its enclosing expression.
+    pub(crate) signature_result: Option<Type<'db>>,
     /// The selected extension receiver type, when there is one.
     pub(crate) extension_receiver: Option<Type<'db>>,
     /// Whether the selected Kotlin function is suspending.
     pub(crate) suspend: bool,
+    /// The invocation waits for joint inference to publish its instantiation.
+    pub(crate) awaits_completion: bool,
 }
 
 /// Validated value-conversion target recorded at an owning assignment/return
@@ -1348,6 +1380,7 @@ impl<'db> InferenceContext<'db> {
         let view = vlie_def::ClassViewKey::of_file(db, func.file(db));
         let mut table = InferenceTable::new(view);
         let return_ty = table.fresh_var();
+        let expression_count = bwsm.body.exprs.len();
         let safe_call_inner = bwsm
             .body
             .exprs
@@ -1512,6 +1545,7 @@ impl<'db> InferenceContext<'db> {
             implicit_return_calls: FxHashMap::default(),
             invoked_operators: FxHashMap::default(),
             delegate_operators: FxHashMap::default(),
+            delegate_constraints: FxHashMap::default(),
             smart_cast_reads: FxHashSet::default(),
             smart_casts: FxHashSet::default(),
             value_callees: FxHashMap::default(),
@@ -1533,6 +1567,7 @@ impl<'db> InferenceContext<'db> {
             call_arguments,
             kotlin_resumable_arguments,
             polymorphic_cast_targets: FxHashMap::default(),
+            kotlin_cast_targets: FxHashMap::default(),
             lambda_results,
             kotlin_branch_results,
             postponed_branch_results: FxHashSet::default(),
@@ -1540,10 +1575,11 @@ impl<'db> InferenceContext<'db> {
             enclosing_captures: FxHashMap::default(),
             enclosing_write_values: FxHashMap::default(),
             enclosing_overrides: FxHashMap::default(),
+            live_pcla_ancestors: FxHashMap::default(),
             enclosing_has_captures: false,
             assignment_values: FxHashMap::default(),
             stage: crate::InferenceStage::Types,
-            pcla: crate::walk::Pcla::new(view),
+            pcla: crate::walk::Pcla::new(view, func, expression_count),
             postponed_assignability: FxHashMap::default(),
             lambda_receiver_scopes: FxHashMap::default(),
             implicit_its: FxHashMap::default(),
@@ -1780,6 +1816,7 @@ impl<'db> InferenceContext<'db> {
             InferTy::Resolved(t) if self.captures_java_values() => {
                 InferTy::Resolved(crate::walk::capture_at_expression(self, id, t))
             }
+            InferTy::Resolved(t) => InferTy::Resolved(self.pcla.receiver_lookup_type(self.db, t)),
             other => other,
         }
     }
@@ -2206,7 +2243,7 @@ impl<'db> InferenceContext<'db> {
             for (index, name) in missing {
                 let postponed = u8::try_from(index)
                     .ok()
-                    .map(|index| crate::walk::postponed_id(expr, u16::from(index)));
+                    .map(|index| self.pcla.variable(expr, u16::from(index)));
                 if !postponed.is_some_and(|id| solved_postponed.contains_key(&id))
                     && solved
                         .and_then(|(_, types)| types.get(index))
@@ -2304,6 +2341,23 @@ impl<'db> InferenceContext<'db> {
             }) {
                 if pending.recorded_smart_cast {
                     self.smart_casts.remove(&expr);
+                }
+                if pending.kind == vlie_common::DiagnosticKind::KCapturedVariableSmartcastImpossible
+                {
+                    // This is the original local read, not the result of an
+                    // implicit invocation. An invalidated narrowing cannot
+                    // remain the read's published type.
+                    let declared = ground(
+                        db,
+                        published_type(substitute_solved_infer_vars(
+                            db,
+                            pending.declared,
+                            &solved_postponed,
+                        )),
+                        "an unstable smart-cast declared type",
+                    );
+                    let slot = expr.into_raw().into_u32() as usize;
+                    expr_types[slot] = Some(declared);
                 }
                 if !pending.suppress_diagnostic {
                     let narrowed =

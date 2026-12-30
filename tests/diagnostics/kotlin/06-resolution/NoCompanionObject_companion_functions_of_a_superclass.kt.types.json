@@ -1,0 +1,34 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"1ab019dfad4bb280",
+"files":["Lib.kt","Use.kt"],
+"records":[
+[0,"2:39-40","d","kotlin.Unit!"],
+[0,"2:52-54","e","kotlin.Unit!"],
+[0,"3:11-14","e","kotlin.Unit!"],
+[0,"4:28-29","d","kotlin.Unit!"],
+[0,"4:38-40","e","kotlin.Unit!"],
+[0,"5:9-12","d","kotlin.Unit!"],
+[0,"5:15-31","e","kotlin.Unit!"],
+[0,"5:17-23","e","kotlin.Unit!"],
+[0,"5:17-23","s","f(;kotlin.String!;kotlin.Unit!)"],
+[0,"5:19-22","e","kotlin.String!"],
+[0,"5:19-22","x","kotlin.String!"],
+[0,"5:25-29","e","kotlin.Unit!"],
+[0,"5:25-29","s","f(;kotlin.Int!;kotlin.Unit!)"],
+[0,"5:27-28","e","kotlin.Int!"],
+[0,"5:27-28","x","kotlin.Int!"],
+[0,"7:34-38","d","kotlin.Int!"],
+[0,"7:43-44","e","kotlin.Int!"],
+[1,"1:17-26","e","a.b.K.Companion!"],
+[1,"1:17-33","e","kotlin.Int!"],
+[1,"1:17-33","s","f(;;kotlin.Int!)"],
+[1,"1:17-33","x","kotlin.Int!"]
+],
+"known_differences":[
+[1,"1:17-18","e",[],[":error"],3790,"Resolution exposes a different attributed value or an extra erroneous qualifier observation; use resolved real value/qualifier classification and selected member types."],
+[1,"1:17-20","e",[],[":error"],3790,"Resolution exposes a different attributed value or an extra erroneous qualifier observation; use resolved real value/qualifier classification and selected member types."],
+[1,"1:17-26","e",["a.b.K.Companion!"],[],3783,"One source attribution path omits this written value observation; provide its real source-range mapping from the corresponding attributed expression."]
+]
+}

@@ -1,0 +1,40 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"e1b50dc421f45997",
+"files":["AnonymousClassConstructorNotFound_first_error_at_the_creation.java"],
+"records":[
+["41:9-29","e",":error"],
+["41:19-25","e","java.lang.String"],
+["43:9-28","e",":error"],
+["43:19-24","e","java.lang.String"],
+["45:9-31","e",":error"],
+["45:19-20","e",":int"],
+["45:22-27","e","java.lang.String"],
+["47:9-23","e",":error"],
+["49:9-23","e","a(Lock)"],
+["49:9-23","s","f(;:int;:void)"],
+["49:18-19","e",":int"],
+["49:18-19","x",":int"],
+["51:9-28","e",":error"],
+["51:19-24","e","java.lang.String"],
+["53:9-24","e",":error"],
+["53:18-23","e","java.lang.String"],
+["55:9-12","e",":error"],
+["55:9-18","e",":error"],
+["55:13-17","e","java.lang.String"]
+],
+"known_differences":[
+["41:9-29","e",[":error"],["a(Gauge)"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["43:9-28","e",[":error"],["a(Meter)"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["45:9-31","e",[":error"],["a(Meter)"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["47:9-23","e",[":error"],["a(Range)"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["49:9-23","s",["f(;:int;:void)"],[],3773,"The selected constructor signature is not published at the same written invocation site; default, delegated, qualified and anonymous constructors use special selection paths."],
+["49:18-19","x",[":int"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."],
+["51:9-28","e",[":error"],["a(Box<:error>)"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["53:9-24","e",[":error"],["Dial"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["55:9-12","e",[":error"],[],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["55:9-18","e",[":error"],[":void"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["55:13-17","x",[],[":int"],3776,"Vlie retains a contextual or compatibility target at this written expression that has no corresponding javac target observation; the extraction of actual parent attribution and conversion checks differs."]
+]
+}

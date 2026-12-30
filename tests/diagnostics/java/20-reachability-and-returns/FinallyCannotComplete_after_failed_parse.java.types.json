@@ -1,0 +1,22 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"847230a977d59319",
+"files":["FinallyCannotComplete_after_failed_parse.java"],
+"records":[
+["9:20-21","e",":int"],
+["9:20-21","x",":int"],
+["11:19-46","e","java.lang.IllegalStateException"],
+["11:19-46","s","f(;;:void)"],
+["11:19-46","x","java.lang.Throwable"],
+["15:13-14","e",":int"],
+["15:13-17","e",":error"],
+["15:13-17","x",":int"]
+],
+"known_differences":[
+["15:13-16","e",[],[":error"],3780,"The same attributed type occurs at a neighboring overlapping source range; javac and Vlie associate its written expression with different boundaries."],
+["15:13-16","x",[],[":int"],3780,"The same attributed type occurs at a neighboring overlapping source range; javac and Vlie associate its written expression with different boundaries."],
+["15:13-17","e",[":error"],[],3780,"The same attributed type occurs at a neighboring overlapping source range; javac and Vlie associate its written expression with different boundaries."],
+["15:13-17","x",[":int"],[],3780,"The same attributed type occurs at a neighboring overlapping source range; javac and Vlie associate its written expression with different boundaries."]
+]
+}

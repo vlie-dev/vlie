@@ -1,0 +1,10 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"2e574339b0e57ab8",
+"files":["UpperBoundViolated_class-bound.kt"],
+"records":[
+["5:25-29","e",":bottom?"],
+["5:25-29","x","Box<kotlin.String!>?"]
+]
+}

@@ -1,0 +1,25 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"60e171642fe6204e",
+"files":["InferredTypeViolatesBounds_nested_call_bound_meets_enclosing_bound.java"],
+"records":[
+["16:16-20","e",":bottom?"],
+["16:16-20","x","NestedBound.Matcher<java.lang.Iterable<+'T>>"],
+["20:9-19","e",":error"],
+["20:9-36","e",":error"],
+["20:20-27","e","java.util.List<java.lang.String>"],
+["20:29-35","e","NestedBound.Matcher<java.lang.Iterable<+java.lang.Integer>>"],
+["20:29-35","t","t(java.lang.Integer)"],
+["20:29-35","s","f(;java.lang.Integer;NestedBound.Matcher<java.lang.Iterable<+java.lang.Integer>>)"],
+["20:33-34","e",":int"],
+["20:33-34","x","java.lang.Integer"]
+],
+"known_differences":[
+["20:9-19","e",[":error"],[],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["20:9-36","e",[":error"],[":void"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["20:29-35","t",["t(java.lang.Integer)"],[],3777,"The attributed call’s class/method type-argument vector is retained on only one side at the written invocation site."],
+["20:29-35","s",["f(;java.lang.Integer;NestedBound.Matcher<java.lang.Iterable<+java.lang.Integer>>)"],["f(;'T;NestedBound.Matcher<java.lang.Iterable<+'T>>)"],3777,"Capture conversion, wildcard projection or generic substitution leaves a different attributed structural type or retained solved type-argument vector."],
+["20:33-34","x",["java.lang.Integer"],["'T"],3777,"Capture conversion, wildcard projection or generic substitution leaves a different attributed structural type or retained solved type-argument vector."]
+]
+}

@@ -1,0 +1,22 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"808d9034b06ded41",
+"files":["MixedLambdaParameterTypes_var_with_explicit_var_last.java"],
+"records":[
+["2:82-105","e","java.util.function.BiFunction<java.lang.Integer,java.lang.Integer,java.lang.Integer>"],
+["2:82-105","s","f(;java.lang.Integer,java.lang.Integer;java.lang.Integer)"],
+["2:82-105","x","java.util.function.BiFunction<java.lang.Integer,java.lang.Integer,java.lang.Integer>"],
+["2:94-95","d",":error"],
+["2:100-101","e",":int"],
+["2:100-105","e",":error"],
+["2:100-105","x","java.lang.Integer"],
+["2:104-105","e",":error"]
+],
+"known_differences":[
+["2:82-105","s",["f(;java.lang.Integer,java.lang.Integer;java.lang.Integer)"],["f(;:int,java.lang.Integer;java.lang.Integer)"],3775,"The Java functional expression publishes a natural function type, an ungrounded wildcard target, or a differently adapted descriptor instead of javac’s ground target attribution."],
+["2:94-95","d",[":error"],["java.lang.Integer"],3778,"The pinned javac lexical/syntax recovery attributes a different recovered subtree or error type; Vlie retains its recovered HIR and associated best-effort value type."],
+["2:100-105","e",[":error"],[":int"],3778,"The pinned javac lexical/syntax recovery attributes a different recovered subtree or error type; Vlie retains its recovered HIR and associated best-effort value type."],
+["2:104-105","e",[":error"],["java.lang.Integer"],3778,"The pinned javac lexical/syntax recovery attributes a different recovered subtree or error type; Vlie retains its recovered HIR and associated best-effort value type."]
+]
+}

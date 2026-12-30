@@ -1,0 +1,18 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"ba4e5d7fb70dab62",
+"files":["Use.java"],
+"records":[
+["4:13-14","d",":error"],
+["4:18-19","e",":error"]
+],
+"known_differences":[
+["4:13-14","d",[":error"],["'T"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["4:13-19","e",[],["p.Gen"],3775,"The Java functional expression publishes a natural function type, an ungrounded wildcard target, or a differently adapted descriptor instead of javac’s ground target attribution."],
+["4:13-19","s",[],["f(;'T;'T)"],3775,"The Java lambda descriptor target is retained on only one side of the observed source site."],
+["4:13-19","x",[],["p.Gen"],3775,"The Java functional expression publishes a natural function type, an ungrounded wildcard target, or a differently adapted descriptor instead of javac’s ground target attribution."],
+["4:18-19","e",[":error"],["'T"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["4:18-19","x",[],["'T"],3776,"Vlie retains a contextual or compatibility target at this written expression that has no corresponding javac target observation; the extraction of actual parent attribution and conversion checks differs."]
+]
+}

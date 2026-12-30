@@ -1,0 +1,17 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"34e08a26150d60d9",
+"files":["ReturnInFunctionWithExpressionBody_inline_lambda_before_forbid.kt"],
+"records":[
+["7:5-9","d","kotlin.Unit!"],
+["7:27-29","e","kotlin.collections.List<kotlin.Int!>!"],
+["7:27-48","e","kotlin.Unit!"],
+["7:27-48","t","t(kotlin.Int!)"],
+["7:27-48","s","f(kotlin.collections.Iterable<kotlin.Int!>!;f(;kotlin.Int!;kotlin.Unit!)!;kotlin.Unit!)"],
+["7:38-48","e","f(;kotlin.Int!;kotlin.Unit!)!"],
+["7:38-48","x","f(;kotlin.Int!;kotlin.Unit!)!"],
+["7:40-46","e","kotlin.Unit!"],
+["7:40-46","e",":bottom"]
+]
+}

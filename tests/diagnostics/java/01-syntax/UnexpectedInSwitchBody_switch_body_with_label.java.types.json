@@ -1,0 +1,11 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"9613f4c8f828dd34",
+"files":["UnexpectedInSwitchBody_switch_body_with_label.java"],
+"records":[
+["4:37-40","e",":int"],
+["4:38-39","e",":int"],
+["4:48-49","e",":int"]
+]
+}

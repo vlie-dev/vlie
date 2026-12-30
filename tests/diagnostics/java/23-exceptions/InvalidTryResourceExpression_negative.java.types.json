@@ -1,0 +1,23 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"796197dac6efa7c5",
+"files":["InvalidTryResourceExpression_negative.java"],
+"records":[
+["5:17-24","e","R"],
+["5:17-24","s","f(;;:void)"],
+["5:17-24","x","R"],
+["6:24-31","e","R"],
+["6:24-31","s","f(;;:void)"],
+["6:24-31","x","R"],
+["8:14-18","e","T"],
+["8:14-21","e","R"],
+["8:22-25","e","R"]
+],
+"known_differences":[
+["5:17-24","s",["f(;;:void)"],[],3773,"The selected constructor signature is not published at the same written invocation site; default, delegated, qualified and anonymous constructors use special selection paths."],
+["6:24-31","s",["f(;;:void)"],[],3773,"The selected constructor signature is not published at the same written invocation site; default, delegated, qualified and anonymous constructors use special selection paths."],
+["8:14-20","e",[],["R"],3780,"The same attributed type occurs at a neighboring overlapping source range; javac and Vlie associate its written expression with different boundaries."],
+["8:14-21","e",["R"],[],3780,"The same attributed type occurs at a neighboring overlapping source range; javac and Vlie associate its written expression with different boundaries."]
+]
+}

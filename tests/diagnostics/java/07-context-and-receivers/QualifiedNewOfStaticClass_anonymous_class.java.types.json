@@ -1,0 +1,16 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"37961691d9f33dfc",
+"files":["QualifiedNewOfStaticClass_anonymous_class.java"],
+"records":[
+["5:19-24","e","Outer"],
+["5:19-38","e","a(Outer.Node)"],
+["5:19-38","s","f(;Outer;:void)"],
+["5:19-38","x","java.lang.Object"]
+],
+"known_differences":[
+["5:19-38","e",["a(Outer.Node)"],["Outer.Node"],3799,"Local/anonymous type identity or the attributed base type differs in the structural representation."],
+["5:19-38","s",["f(;Outer;:void)"],[],3773,"The selected constructor signature is not published at the same written invocation site; default, delegated, qualified and anonymous constructors use special selection paths."]
+]
+}

@@ -1,0 +1,11 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"a9c9e4c25669b98f",
+"files":["InternalProprietaryApiUse_import.java"],
+"records":[
+["13:16-27","e","sun.misc.Unsafe"],
+["13:16-27","s","f(;;sun.misc.Unsafe)"],
+["13:16-27","x","sun.misc.Unsafe"]
+]
+}

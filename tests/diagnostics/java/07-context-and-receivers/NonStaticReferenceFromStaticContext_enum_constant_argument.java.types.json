@@ -1,0 +1,24 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"fef1ba4c37220f64",
+"files":["NonStaticReferenceFromStaticContext_enum_constant_argument.java"],
+"records":[
+["4:9-16","e","Mode"],
+["4:9-16","s","f(;:int;:void)"],
+["4:9-16","x","Mode"],
+["4:10-15","e",":int"],
+["4:10-15","x",":int"],
+["6:9-21","e","Mode"],
+["6:9-21","s","f(;:int;:void)"],
+["6:9-21","x","Mode"],
+["6:10-20","e",":int"],
+["6:10-20","x",":int"],
+["15:28-30","e",":int"],
+["15:28-30","x",":int"]
+],
+"known_differences":[
+["4:9-16","x",["Mode"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."],
+["6:9-21","x",["Mode"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."]
+]
+}

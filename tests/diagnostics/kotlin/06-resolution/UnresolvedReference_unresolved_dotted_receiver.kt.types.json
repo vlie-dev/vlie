@@ -1,0 +1,11 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"365d31a8e44b7138",
+"files":["UnresolvedReference_unresolved_dotted_receiver.kt"],
+"records":[
+["4:16-23","e",":error"],
+["4:16-30","e",":error"],
+["4:16-30","x","kotlin.Int!"]
+]
+}

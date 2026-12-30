@@ -1,0 +1,14 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"c46d3e9d92a4498e",
+"files":["CreationTypeArguments.java"],
+"records":[
+["4:22-45","e",":error"],
+["4:22-45","x","java.lang.Object[]"]
+],
+"known_differences":[
+["4:22-45","e",[":error"],["java.lang.Object[]"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["4:43-44","e",[],[":int"],3778,"The rejected array/record initializer is retained as a recovered expression in Vlie, but javac’s parser rejects the creation or declaration before attributing the written operand."]
+]
+}

@@ -1,0 +1,9 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1","kotlinc":"2.5.0"},
+"source_hash":"88336f925c28e3fa",
+"files":["example/FinalArgApi.kt"],
+"records":[
+["4:9-13","d","kotlin.Unit!"]
+]
+}

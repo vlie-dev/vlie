@@ -1,0 +1,10 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"09ff94a39b4e155c",
+"files":["LeadingZeroInDecimalLiteral_zero_fraction.kt"],
+"records":[
+["4:5-6","d","kotlin.Double!"],
+["4:9-12","e","kotlin.Double!"]
+]
+}

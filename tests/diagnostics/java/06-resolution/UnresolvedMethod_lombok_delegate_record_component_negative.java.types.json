@@ -1,0 +1,42 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"a0f0d3dec5554366",
+"files":["lombok/experimental/Delegate.java","p/Names.java","p/Use.java"],
+"records":[
+[0,"2:57-59","e","java.lang.Class<*>[]"],
+[0,"2:57-59","x","java.lang.Class<*>[]"],
+[0,"2:91-93","e","java.lang.Class<*>[]"],
+[0,"2:91-93","x","java.lang.Class<*>[]"],
+[1,"6:62-76","e","java.lang.Class<java.lang.Runnable>"],
+[1,"6:62-76","x","java.lang.Class<*>"],
+[2,"5:9-14","e","p.Names"],
+[2,"5:9-20","e",":void"],
+[2,"5:9-20","s","f(;;:void)"],
+[2,"6:16-21","e","p.Names"],
+[2,"6:16-28","e",":int"],
+[2,"6:16-28","s","f(;;:int)"],
+[2,"6:16-52","e",":int"],
+[2,"6:16-75","e",":int"],
+[2,"6:16-75","x",":int"],
+[2,"6:31-36","e","p.Names"],
+[2,"6:31-43","e","java.lang.String"],
+[2,"6:31-43","s","f(;:int;java.lang.String)"],
+[2,"6:31-52","e",":int"],
+[2,"6:31-52","s","f(;;:int)"],
+[2,"6:41-42","e",":int"],
+[2,"6:41-42","x",":int"],
+[2,"6:55-60","e","p.Names"],
+[2,"6:55-68","e","java.util.List<java.lang.String>"],
+[2,"6:55-68","s","f(;;java.util.List<java.lang.String>)"],
+[2,"6:55-75","e",":int"],
+[2,"6:55-75","s","f(;;:int)"]
+],
+"known_differences":[
+[0,"2:57-59","e",["java.lang.Class<*>[]"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
+[0,"2:57-59","x",["java.lang.Class<*>[]"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
+[0,"2:91-93","e",["java.lang.Class<*>[]"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
+[0,"2:91-93","x",["java.lang.Class<*>[]"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
+[1,"6:62-76","x",["java.lang.Class<*>"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."]
+]
+}

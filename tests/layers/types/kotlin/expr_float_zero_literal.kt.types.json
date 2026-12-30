@@ -1,0 +1,19 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"100556f45ca1bf34",
+"files":["expr_float_zero_literal.kt"],
+"records":[
+["1:5-6","d","kotlin.Unit!"],
+["1:9-5:2","e","kotlin.Unit!"],
+["2:17-18","d","kotlin.Double!"],
+["2:21-24","e","kotlin.Double!"],
+["3:5-6","d","kotlin.Float!"],
+["3:9-13","e","kotlin.Float!"],
+["4:5-6","d","kotlin.Float!"],
+["4:9-11","e","kotlin.Float!"]
+],
+"known_differences":[
+["2:9-10","d",[],[":error"],3790,"Resolution exposes a different attributed value or an extra erroneous qualifier observation; use resolved real value/qualifier classification and selected member types."]
+]
+}

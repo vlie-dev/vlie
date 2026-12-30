@@ -1,0 +1,15 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"837e5e0990d766cb",
+"files":["app/App.java"],
+"records":[
+["7:16-20","e","shop.Cart"],
+["7:16-26","e","shop.Cart.Line{shop.Cart}[]"],
+["7:16-33","e",":int"],
+["7:16-33","x",":int"]
+],
+"known_differences":[
+["7:16-26","e",["shop.Cart.Line{shop.Cart}[]"],["shop.Cart.Line[]"],3799,"Both structural type sets agree after excluding the differing lexical enclosing-instance type; preserve the attributed outer type and local declaration identity."]
+]
+}

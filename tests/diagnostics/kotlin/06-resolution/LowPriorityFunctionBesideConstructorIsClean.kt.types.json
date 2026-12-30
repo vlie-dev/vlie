@@ -1,0 +1,39 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"b248d08d338e70bd",
+"files":["LowPriorityFunctionBesideConstructorIsClean.kt"],
+"records":[
+["5:1-58","e","kotlin.Suppress!"],
+["5:16-34","e","kotlin.String!"],
+["5:36-57","e","kotlin.String!"],
+["11:61-63","e","kotlin.String!"],
+["13:1-33","e","kotlin.internal.LowPriorityInOverloadResolution!"],
+["14:42-50","e","OldDay!"],
+["14:42-50","s","f(;;OldDay!)"],
+["14:42-50","x","OldDay!"],
+["16:1-33","e","kotlin.internal.LowPriorityInOverloadResolution!"],
+["17:30-38","e","OldDay!"],
+["17:30-38","s","f(;;OldDay!)"],
+["17:30-38","x","OldDay!"],
+["19:24-36","e","Day!"],
+["19:24-36","s","f(;kotlin.Int!,kotlin.Int!,kotlin.String!;Day!)"],
+["19:24-41","e","kotlin.Int!"],
+["19:24-41","x","kotlin.Int!"],
+["19:28-32","e","kotlin.Int!"],
+["19:28-32","x","kotlin.Int!"],
+["19:34-35","e","kotlin.Int!"],
+["19:34-35","x","kotlin.Int!"],
+["21:25-34","e","OldDay!"],
+["21:25-34","s","f(;kotlin.Int!;OldDay!)"],
+["21:25-34","x","OldDay!"],
+["21:29-33","e","kotlin.Int!"],
+["21:29-33","x","kotlin.Int!"]
+],
+"known_differences":[
+["5:1-58","e",["kotlin.Suppress!"],[],3787,"FIR annotation constructor/value attribution differs from the HIR annotation observations; retain the resolved annotation owner, element mapping and contextual target type."],
+["11:61-63","x",[],["kotlin.String!"],662,"Kotlin contextual target publication differs from FIR at this expression; the owning expected-type framing of assignments, operands, returns and blocks needs to supply the attributed target."],
+["13:1-33","e",["kotlin.internal.LowPriorityInOverloadResolution!"],[],3787,"FIR annotation constructor/value attribution differs from the HIR annotation observations; retain the resolved annotation owner, element mapping and contextual target type."],
+["16:1-33","e",["kotlin.internal.LowPriorityInOverloadResolution!"],[],3787,"FIR annotation constructor/value attribution differs from the HIR annotation observations; retain the resolved annotation owner, element mapping and contextual target type."]
+]
+}

@@ -1,0 +1,12 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"29d53aee3b9e6992",
+"files":["GenericEnum.java"],
+"records":[
+],
+"known_differences":[
+["3:21-26","e",[],["Colors.Shade"],3801,"Vlie’s enum initializer lowers an implicit synthetic creation at the constant name; javac has no written expression there or associates the actual creation elsewhere."],
+["3:28-32","e",[],["Colors.Shade"],3801,"Vlie’s enum initializer lowers an implicit synthetic creation at the constant name; javac has no written expression there or associates the actual creation elsewhere."]
+]
+}

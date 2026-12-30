@@ -1,0 +1,11 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"bcd40f7a6a454aa0",
+"files":["TypeParameterNotAValue_type-parameter-used-as-standalone-expression.kt"],
+"records":[
+["3:9-10","d","kotlin.Unit!"],
+["3:13-6:2","e",":error"],
+["4:5-6","e",":error"]
+]
+}

@@ -1,0 +1,10 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"b591fb9597c10d0d",
+"files":["UnresolvedName_memberClass.java"],
+"records":[
+["5:20-27","e",":error"],
+["5:20-27","x",":int"]
+]
+}

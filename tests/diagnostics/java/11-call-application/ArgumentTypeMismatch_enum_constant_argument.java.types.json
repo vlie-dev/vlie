@@ -1,0 +1,26 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"ad66d4368e917e78",
+"files":["ArgumentTypeMismatch_enum_constant_argument.java"],
+"records":[
+["4:8-15","e",":error"],
+["4:8-15","x","Level"],
+["4:9-14","e","java.lang.String"],
+["6:9-12","e","Level"],
+["6:9-12","s","f(;:int;:void)"],
+["6:9-12","x","Level"],
+["6:10-11","e",":int"],
+["6:10-11","x",":int"],
+["7:8-8:15","e",":error"],
+["7:8-8:15","x","Level"],
+["8:9-14","e","java.lang.String"]
+],
+"known_differences":[
+["4:8-15","e",[":error"],["Level"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["4:8-15","x",["Level"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."],
+["6:9-12","x",["Level"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."],
+["7:8-8:15","e",[":error"],["Level"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["7:8-8:15","x",["Level"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."]
+]
+}

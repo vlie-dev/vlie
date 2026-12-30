@@ -1,0 +1,20 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"b86099c8ea70ae65",
+"files":["UnreportedCheckedException_finally_outside_own_catches.java"],
+"records":[
+["7:19-34","e","java.lang.Exception"],
+["7:19-34","s","f(;;:void)"],
+["7:19-34","x","java.lang.Throwable"],
+["17:22-31","e","FinallyOutsideOwnCatches.Res"],
+["17:22-31","s","f(;;:void)"],
+["17:22-31","x","FinallyOutsideOwnCatches.Res"],
+["20:19-34","e","java.lang.Exception"],
+["20:19-34","s","f(;;:void)"],
+["20:19-34","x","java.lang.Throwable"]
+],
+"known_differences":[
+["17:22-31","s",["f(;;:void)"],[],3773,"The selected constructor signature is not published at the same written invocation site; default, delegated, qualified and anonymous constructors use special selection paths."]
+]
+}

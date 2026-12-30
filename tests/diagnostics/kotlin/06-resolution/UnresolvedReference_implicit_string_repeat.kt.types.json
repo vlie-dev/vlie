@@ -1,0 +1,13 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"e6ec889e4d13f71f",
+"files":["UnresolvedReference_implicit_string_repeat.kt"],
+"records":[
+["4:30-39","e","kotlin.String!"],
+["4:30-39","s","f(kotlin.CharSequence!;kotlin.Int!;kotlin.String!)"],
+["4:30-39","x","kotlin.String!"],
+["4:37-38","e","kotlin.Int!"],
+["4:37-38","x","kotlin.Int!"]
+]
+}

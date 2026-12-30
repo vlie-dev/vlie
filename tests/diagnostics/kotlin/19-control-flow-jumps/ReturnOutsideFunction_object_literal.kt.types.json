@@ -1,0 +1,15 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"34d08bf1d5f040cb",
+"files":["ReturnOutsideFunction_object_literal.kt"],
+"records":[
+["2:5-6","d","kotlin.Any!"],
+["2:9-5:2","e","a(kotlin.Any!)!"],
+["3:10-20","e",":bottom"],
+["3:12-18","e",":bottom"]
+],
+"known_differences":[
+["2:9-5:2","e",["a(kotlin.Any!)!"],["kotlin.Unit!","a(kotlin.Any!)!"],3792,"Anonymous/local classifier attribution differs in identity, supertypes, approximation or corresponding source value; retain the actual classifier/value type."]
+]
+}

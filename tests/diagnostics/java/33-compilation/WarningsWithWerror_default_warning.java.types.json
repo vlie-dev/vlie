@@ -1,0 +1,10 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"d3c88f29f0513c57",
+"files":["WarningsWithWerror_default_warning.java"],
+"records":[
+["7:22-28","e","java.lang.Integer"],
+["7:23-27","e","java.lang.Integer"]
+]
+}

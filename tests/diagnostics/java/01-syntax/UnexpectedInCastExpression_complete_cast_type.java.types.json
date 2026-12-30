@@ -1,0 +1,11 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"179ceb9aa69f62c3",
+"files":["UnexpectedInCastExpression_complete_cast_type.java"],
+"records":[
+["4:22-30","e",":int"],
+["4:22-30","x",":int"],
+["4:28-30","e",":long"]
+]
+}

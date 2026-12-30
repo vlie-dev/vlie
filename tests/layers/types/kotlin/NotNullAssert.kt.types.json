@@ -1,0 +1,14 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"99a1cd991029299f",
+"files":["NotNullAssert.kt"],
+"records":[
+["1:26-3:2","e",":bottom"],
+["2:5-22","e",":bottom"],
+["2:12-13","e","kotlin.String?"],
+["2:12-15","e","kotlin.String!"],
+["2:12-22","e","kotlin.Int!"],
+["2:12-22","x","kotlin.Int!"]
+]
+}

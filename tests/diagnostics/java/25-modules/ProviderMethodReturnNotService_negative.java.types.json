@@ -1,0 +1,14 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"c8e69314dbe0748f",
+"files":["m/impl/Impl.java"],
+"records":[
+["5:16-26","e","impl.Impl"],
+["5:16-26","s","f(;;:void)"],
+["5:16-26","x","impl.Impl"]
+],
+"known_differences":[
+["5:16-26","s",["f(;;:void)"],[],3773,"The selected constructor signature is not published at the same written invocation site; default, delegated, qualified and anonymous constructors use special selection paths."]
+]
+}

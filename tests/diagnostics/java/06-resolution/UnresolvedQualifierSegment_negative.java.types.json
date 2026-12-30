@@ -1,0 +1,16 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"f65e9921342a2379",
+"files":["UnresolvedQualifierSegment_negative.java"],
+"records":[
+["4:34-35","e",":int"],
+["4:34-35","x",":int"],
+["4:71-72","e",":int"],
+["4:71-72","x",":int"],
+["4:81-86","e",":int"],
+["4:81-86","x",":int"],
+["4:107-118","e",":int"],
+["4:107-118","x",":int"]
+]
+}

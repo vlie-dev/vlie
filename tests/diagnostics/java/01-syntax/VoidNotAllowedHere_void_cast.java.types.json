@@ -1,0 +1,14 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"7c07f586be9846b0",
+"files":["VoidNotAllowedHere_void_cast.java"],
+"records":[
+["2:35-46","e",":error"],
+["2:35-46","x","java.lang.Object"],
+["2:42-46","e",":bottom?"]
+],
+"known_differences":[
+["2:35-46","e",[":error"],[":void"],3778,"The pinned javac lexical/syntax recovery attributes a different recovered subtree or error type; Vlie retains its recovered HIR and associated best-effort value type."]
+]
+}

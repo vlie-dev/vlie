@@ -1,0 +1,17 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"6e84e0d8d1fd7445",
+"files":["NonStaticReferenceFromStaticContext_outer_field_behind_inner_method_negative.java"],
+"records":[
+["5:23-24","e",":int"],
+["5:23-24","x",":int"],
+["8:29-30","e",":int"],
+["8:29-30","x",":int"],
+["10:29-33","e",":int"],
+["10:29-42","e",":int"],
+["10:29-42","x",":int"],
+["10:36-42","e",":int"],
+["10:36-42","s","f(;;:int)"]
+]
+}

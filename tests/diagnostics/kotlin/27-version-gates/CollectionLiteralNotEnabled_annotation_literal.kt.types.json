@@ -1,0 +1,21 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"e9f64f6ae012c08a",
+"files":["CollectionLiteralNotEnabled_annotation_literal.kt"],
+"records":[
+["5:46-49","e","kotlin.IntArray!"],
+["5:47-48","e","kotlin.Int!"],
+["6:1-14","e","Tags!"],
+["6:7-13","e","kotlin.IntArray!"],
+["6:8-9","e","kotlin.Int!"],
+["6:11-12","e","kotlin.Int!"],
+["6:19-25","d","kotlin.Unit!"],
+["6:28-30","e","kotlin.Unit!"]
+],
+"known_differences":[
+["5:46-49","x",[],["kotlin.IntArray!"],662,"Kotlin contextual target publication differs from FIR at this expression; the owning expected-type framing of assignments, operands, returns and blocks needs to supply the attributed target."],
+["6:1-14","e",["Tags!"],[],3787,"FIR annotation constructor/value attribution differs from the HIR annotation observations; retain the resolved annotation owner, element mapping and contextual target type."],
+["6:7-13","e",["kotlin.IntArray!"],["kotlin.Array<kotlin.Int!>!"],3790,"The resolved value type differs at this written source expression; preserve the actual selected receiver/member and its attributed result."]
+]
+}

@@ -1,0 +1,10 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"9d3a66dac7e9e782",
+"files":["ReifiedWithoutInline_non-inline-function.kt"],
+"records":[
+["3:17-18","d","kotlin.Unit!"],
+["3:25-27","e","kotlin.Unit!"]
+]
+}

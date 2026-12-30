@@ -1,0 +1,10 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"19b61ad46fd5da70",
+"files":["InheritedMemberConflict_two_interfaces.kt"],
+"records":[
+["4:30-36","e","kotlin.String!"],
+["4:30-36","x","kotlin.String!"]
+]
+}

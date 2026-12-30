@@ -1,0 +1,16 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"d4868c79524e7be2",
+"files":["UnexpectedInSuperTypeList_missing_type.kt"],
+"records":[
+["6:18-21","d","kotlin.Unit!"],
+["6:24-26","e","kotlin.Unit!"],
+["9:5-10","d",":error"],
+["9:13-24","e","a(:error)!"]
+],
+"known_differences":[
+["9:5-10","d",[":error"],["kotlin.Any!"],3788,"The compiler and Vlie recover malformed source with different attributed error/value nodes or source ranges; align recovery attribution at the written construct."],
+["9:13-24","e",["a(:error)!"],["a(kotlin.Any!)!"],3788,"The compiler and Vlie recover malformed source with different attributed error/value nodes or source ranges; align recovery attribution at the written construct."]
+]
+}

@@ -1,0 +1,34 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"35ed2cb49ca66f71",
+"files":["DeprecatedApiUse_subinterface_overload_beats_deprecated_negative.java"],
+"records":[
+["12:16-20","e",":bottom?"],
+["12:16-20","x","ServerChannel"],
+["16:9-18","e","ServerBootstrap"],
+["16:9-18:11","e","ServerBootstrap"],
+["16:9-18:11","s","f(;NewFactory<+ServerChannel>;ServerBootstrap)"],
+["16:34-18:10","e","NewFactory<ServerChannel>"],
+["16:34-18:10","s","f(;;ServerChannel)"],
+["16:34-18:10","x","NewFactory<+ServerChannel>"],
+["17:20-26","e","ServerChannel"],
+["17:20-26","s","f(;;ServerChannel)"],
+["17:20-26","x","ServerChannel"],
+["19:9-18","e","ServerBootstrap"],
+["19:9-45","e","ServerBootstrap"],
+["19:9-45","s","f(;NewFactory<+ServerChannel>;ServerBootstrap)"],
+["19:34-38","e","SubinterfaceOverload"],
+["19:34-44","e","NewFactory<ServerChannel>"],
+["19:34-44","s","f(;;ServerChannel)"],
+["19:34-44","x","NewFactory<+ServerChannel>"],
+["39:16-20","e",":bottom?"],
+["39:16-20","x","'B"],
+["43:16-20","e",":bottom?"],
+["43:16-20","x","'B"]
+],
+"known_differences":[
+["16:34-18:10","e",["NewFactory<ServerChannel>"],["f(;;ServerChannel)"],3775,"The Java functional expression publishes a natural function type, an ungrounded wildcard target, or a differently adapted descriptor instead of javac’s ground target attribution."],
+["19:34-44","e",["NewFactory<ServerChannel>"],["NewFactory<+ServerChannel>"],3775,"The Java functional expression publishes a natural function type, an ungrounded wildcard target, or a differently adapted descriptor instead of javac’s ground target attribution."]
+]
+}

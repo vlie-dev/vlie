@@ -1,0 +1,10 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"7aa8089e5a0a43fa",
+"files":["PropertyInitializerError_interface_property_initializer.kt"],
+"records":[
+["3:18-19","e","kotlin.Int!"],
+["3:18-19","x","kotlin.Int!"]
+]
+}

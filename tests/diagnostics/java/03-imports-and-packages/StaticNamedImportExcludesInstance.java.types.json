@@ -1,0 +1,26 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"6ae3df9d5e801b90",
+"files":["p/Util.java","q/Use.java"],
+"records":[
+[0,"3:41-42","e",":int"],
+[0,"3:41-42","x",":int"],
+[0,"4:29-30","e",":int"],
+[0,"4:29-30","x",":int"],
+[0,"5:29-30","e",":int"],
+[0,"5:29-30","x",":int"],
+[1,"5:26-30","e",":int"],
+[1,"5:26-30","s","f(;:int;:int)"],
+[1,"5:26-30","x",":int"],
+[1,"5:28-29","e",":int"],
+[1,"5:28-29","x",":int"],
+[1,"6:28-29","e",":error"],
+[1,"6:28-31","e",":error"],
+[1,"6:28-31","x",":int"]
+],
+"known_differences":[
+[1,"6:28-29","e",[":error"],[],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+[1,"6:28-31","e",[":error"],[":int"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."]
+]
+}

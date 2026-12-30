@@ -455,7 +455,7 @@ fn open_call<'db>(ctx: &InferenceContext<'db>, ty: Type<'db>) -> Option<ExprId<'
         TypeKind::InferVar {
             id,
             flavour: InferVarFlavour::BuilderReceiver,
-        } => Some(super::call::postponed_var_call(*id)),
+        } => ctx.pcla.local_call(*id),
         _ => None,
     }
 }

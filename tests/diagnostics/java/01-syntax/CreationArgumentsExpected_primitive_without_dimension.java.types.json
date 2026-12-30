@@ -1,0 +1,19 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"020d5aef5f4f79ef",
+"files":["CreationArgumentsExpected_primitive_without_dimension.java"],
+"records":[
+["3:21-28","e",":int[]"],
+["3:21-28","x","java.lang.Object"],
+["4:23-32","e",":int[]"],
+["4:23-32","x","java.lang.Object"]
+],
+"known_differences":[
+["3:21-28","e",[":int[]"],[":int"],3800,"The primitive value or converted primitive/box type differs; retain the actual expression type separately from conversion context."],
+["4:23-30","e",[],[":int"],3778,"The pinned javac lexical/syntax recovery attributes a different recovered subtree or error type; Vlie retains its recovered HIR and associated best-effort value type."],
+["4:23-30","x",[],["java.lang.Object"],3780,"The same attributed type occurs at a neighboring overlapping source range; javac and Vlie associate its written expression with different boundaries."],
+["4:23-32","e",[":int[]"],[],3778,"The pinned javac lexical/syntax recovery attributes a different recovered subtree or error type; Vlie retains its recovered HIR and associated best-effort value type."],
+["4:23-32","x",["java.lang.Object"],[],3780,"The same attributed type occurs at a neighboring overlapping source range; javac and Vlie associate its written expression with different boundaries."]
+]
+}

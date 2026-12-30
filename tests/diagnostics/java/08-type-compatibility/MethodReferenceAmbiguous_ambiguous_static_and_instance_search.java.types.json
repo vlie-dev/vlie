@@ -1,0 +1,16 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"ddedba894637e6ae",
+"files":["MethodReferenceAmbiguous_ambiguous_static_and_instance_search.java"],
+"records":[
+["7:45-47","e","java.lang.String"],
+["7:45-47","x","java.lang.String"],
+["9:32-34","e","java.lang.String"],
+["9:32-34","x","java.lang.String"],
+["13:43-60","e",":error"],
+["13:43-60","x","java.util.function.Function<java.lang.Integer,java.lang.String>"],
+["15:39-49","e",":error"],
+["15:39-49","x","java.util.function.Function<AmbiguousSearches.Both,java.lang.String>"]
+]
+}

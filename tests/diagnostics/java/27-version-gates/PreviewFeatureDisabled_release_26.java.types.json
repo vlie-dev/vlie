@@ -1,0 +1,11 @@
+{
+"schema":2,
+"compilers":{"javac":"26.0.2.1"},
+"source_hash":"58fc203730f04dd0",
+"files":["PreviewFeatureDisabled_release_26.java"],
+"records":[
+["3:40-41","e","java.lang.Object"],
+["3:40-58","e",":boolean"],
+["3:40-58","x",":boolean"]
+]
+}

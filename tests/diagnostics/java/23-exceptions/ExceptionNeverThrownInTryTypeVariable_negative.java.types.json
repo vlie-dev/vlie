@@ -1,0 +1,14 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"f60907f02a8b3136",
+"files":["ExceptionNeverThrownInTryTypeVariable_negative.java"],
+"records":[
+["11:13-31","e",":void"],
+["11:13-31","t","t(java.io.IOException)"],
+["11:13-31","s","f(;;:void)"],
+["18:13-16","e",":void"],
+["18:13-16","t","t(java.io.IOException)"],
+["18:13-16","s","f(;;:void)"]
+]
+}

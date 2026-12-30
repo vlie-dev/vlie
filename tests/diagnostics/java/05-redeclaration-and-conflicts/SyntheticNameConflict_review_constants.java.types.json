@@ -1,0 +1,17 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"ec338db1f57f50cc",
+"files":["SyntheticNameConflict_review_constants.java"],
+"records":[
+["4:19-20","e",":int"],
+["4:19-20","x",":int"],
+["6:43-44","e",":int"],
+["6:43-44","x",":int"],
+["7:56-57","e",":int"],
+["7:56-57","x",":int"],
+["10:30-40","e","Outer"],
+["10:30-42","e",":int"],
+["10:30-42","x",":int"]
+]
+}

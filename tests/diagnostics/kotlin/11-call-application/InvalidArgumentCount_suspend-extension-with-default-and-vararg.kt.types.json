@@ -1,0 +1,37 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"cd8c8e9518ba9236",
+"files":["InvalidArgumentCount_suspend-extension-with-default-and-vararg.kt"],
+"records":[
+["6:41-46","e","kotlin.Int!"],
+["6:78-9:2","e",":bottom"],
+["7:5-45","e","kotlin.Unit!"],
+["7:9-14","e","kotlin.Int!"],
+["7:9-19","e","kotlin.Boolean!"],
+["7:18-19","e","kotlin.Int!"],
+["7:21-45","e",":bottom"],
+["7:28-45","e","kotlin.IntArray!"],
+["7:28-45","s","f(;kotlin.IntArray!;kotlin.IntArray!)"],
+["7:28-45","x","kotlin.IntArray!"],
+["7:39-44","e","kotlin.Int!"],
+["7:39-44","x","kotlin.Int!"],
+["8:5-18","e",":bottom"],
+["8:12-18","e","kotlin.IntArray!"],
+["8:12-18","x","kotlin.IntArray!"],
+["11:44-14:2","e",":bottom"],
+["12:5-11","e","Holder!"],
+["12:5-17","e","kotlin.Int!"],
+["12:20-21","e","kotlin.Int!"],
+["12:20-21","x","kotlin.Int!"],
+["13:5-28","e",":bottom"],
+["13:12-18","e","Holder!"],
+["13:12-28","e","kotlin.IntArray!"],
+["13:12-28","s","s(Holder!;kotlin.Int!,kotlin.IntArray!;kotlin.IntArray!)"],
+["13:12-28","x","kotlin.IntArray!"]
+],
+"known_differences":[
+["6:41-46","x",[],["kotlin.Int!"],662,"Kotlin contextual target publication differs from FIR at this expression; the owning expected-type framing of assignments, operands, returns and blocks needs to supply the attributed target."],
+["7:28-45","s",["f(;kotlin.IntArray!;kotlin.IntArray!)"],["f(;x(kotlin.Array<kotlin.Int!>!,kotlin.Array<kotlin.Int!>?);kotlin.IntArray!)"],3782,"The published platform bounds, nested projections or Kotlin/Java mapped type differ from FIR; preserve the actual flexible lower and upper bounds through member substitution and contextual conversion."]
+]
+}

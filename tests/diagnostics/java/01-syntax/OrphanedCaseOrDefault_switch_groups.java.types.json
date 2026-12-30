@@ -1,0 +1,13 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"50ca636d9a599a03",
+"files":["OrphanedCaseOrDefault_switch_groups.java"],
+"records":[
+["4:17-18","e",":int"],
+["4:17-18","x",":int"]
+],
+"known_differences":[
+["5:9-10:15","e",[],[":error"],3778,"The pinned javac lexical/syntax recovery attributes a different recovered subtree or error type; Vlie retains its recovered HIR and associated best-effort value type."]
+]
+}

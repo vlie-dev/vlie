@@ -1,0 +1,10 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"662631cc7cc0fa9b",
+"files":["UnresolvedTypeRef_typealias_recovery_resolves_nothing.kt"],
+"records":[
+["19:5-14","d","f(;:error;kotlin.Int!)!"],
+["19:38-39","e","f(;:error;kotlin.Int!)!"]
+]
+}

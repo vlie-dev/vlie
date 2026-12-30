@@ -27,10 +27,28 @@ fn corpus_check_accepts_skipped_extension_notices() {
 printf '%s\n' '{"message":"skipped","skipped_extensions":["own"]}' '{"file":"A.java","code":"J06005","severity":"error","range":{"start":{"line":0}}}'
 exit 1
 "#).unwrap();
-    let run = run_vlie_check(&binary, dir.path(), 1).unwrap();
+    let run = run_vlie_check(&binary, dir.path(), 1, None).unwrap();
     assert_eq!(run.diagnostics.len(), 1);
     assert_eq!(run.diagnostics[0].code, "J06005");
     assert_eq!(run.exit_code, 1);
+}
+
+#[cfg(unix)]
+#[test]
+fn corpus_type_capture_requires_fresh_output() {
+    let dir = tempfile::tempdir().unwrap();
+    let binary = dir.path().join("vlie");
+    let types = dir.path().join("types.json");
+    vlie_test_support::write_executable(
+        &binary,
+        "#!/bin/sh\nprintf '[]\\n' > \"$VLIE_ORACLE_TYPE_RECORDS\"\n",
+    )
+    .unwrap();
+    run_vlie_check(&binary, dir.path(), 1, Some(&types)).unwrap();
+    assert_eq!(std::fs::read_to_string(&types).unwrap(), "[]");
+    std::fs::remove_file(&types).unwrap();
+    vlie_test_support::write_executable(&binary, "#!/bin/sh\nexit 0\n").unwrap();
+    assert!(run_vlie_check(&binary, dir.path(), 1, Some(&types)).is_err());
 }
 
 /// A build that failed is listed apart from one that only left
@@ -94,6 +112,7 @@ fn check_with(
         language: None,
         verify_determinism,
         no_cache: true,
+        record_types: false,
         resync: false,
         detach: false,
         detached_child: false,

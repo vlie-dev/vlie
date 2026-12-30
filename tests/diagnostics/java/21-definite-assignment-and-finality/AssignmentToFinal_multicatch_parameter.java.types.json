@@ -1,0 +1,26 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"57d256dd58999f3a",
+"files":["AssignmentToFinal_multicatch_parameter.java"],
+"records":[
+["9:19-37","e","MyExceptionA"],
+["9:19-37","s","f(;;:void)"],
+["9:19-37","x","java.lang.Throwable"],
+["11:13-14","e","u(MyExceptionA,MyExceptionB)"],
+["11:13-35","e","u(MyExceptionA,MyExceptionB)"],
+["11:17-35","e","MyExceptionA"],
+["11:17-35","s","f(;;:void)"],
+["11:17-35","x","u(MyExceptionA,MyExceptionB)"],
+["13:19-20","e","u(MyExceptionA,MyExceptionB)"],
+["13:19-20","x","java.lang.Throwable"]
+],
+"known_differences":[
+["9:19-37","s",["f(;;:void)"],[],3773,"The selected constructor signature is not published at the same written invocation site; default, delegated, qualified and anonymous constructors use special selection paths."],
+["11:13-14","e",["u(MyExceptionA,MyExceptionB)"],["java.lang.RuntimeException"],3803,"javac retains the attributed multi-catch union while Vlie publishes the common nominal type; preserve the union alternatives and common member type."],
+["11:13-35","e",["u(MyExceptionA,MyExceptionB)"],["java.lang.RuntimeException"],3803,"javac retains the attributed multi-catch union while Vlie publishes the common nominal type; preserve the union alternatives and common member type."],
+["11:17-35","s",["f(;;:void)"],[],3773,"The selected constructor signature is not published at the same written invocation site; default, delegated, qualified and anonymous constructors use special selection paths."],
+["11:17-35","x",["u(MyExceptionA,MyExceptionB)"],["java.lang.RuntimeException"],3803,"javac retains the attributed multi-catch union while Vlie publishes the common nominal type; preserve the union alternatives and common member type."],
+["13:19-20","e",["u(MyExceptionA,MyExceptionB)"],["java.lang.RuntimeException"],3803,"javac retains the attributed multi-catch union while Vlie publishes the common nominal type; preserve the union alternatives and common member type."]
+]
+}

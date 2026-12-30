@@ -1,0 +1,21 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"524b14ec118ffebc",
+"files":["b/Use.java"],
+"records":[
+["13:16-22","e",":error"],
+["13:16-46","e",":error"],
+["13:16-46","x","java.lang.String"],
+["13:23-34","e","java.util.Locale"],
+["13:36-40","e","java.lang.String"],
+["13:42-45","e","java.lang.String"]
+],
+"known_differences":[
+["13:16-22","e",[":error"],[],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["13:16-46","e",[":error"],["java.lang.String"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["13:23-34","x",[],["java.lang.String"],3776,"Vlie retains a contextual or compatibility target at this written expression that has no corresponding javac target observation; the extraction of actual parent attribution and conversion checks differs."],
+["13:36-40","x",[],["java.lang.Object"],3776,"Vlie retains a contextual or compatibility target at this written expression that has no corresponding javac target observation; the extraction of actual parent attribution and conversion checks differs."],
+["13:42-45","x",[],["java.lang.Object"],3776,"Vlie retains a contextual or compatibility target at this written expression that has no corresponding javac target observation; the extraction of actual parent attribution and conversion checks differs."]
+]
+}

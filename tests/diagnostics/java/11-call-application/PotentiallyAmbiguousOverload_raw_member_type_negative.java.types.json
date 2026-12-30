@@ -1,0 +1,12 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"c7e66485b4530b34",
+"files":["PotentiallyAmbiguousOverload_raw_member_type_negative.java"],
+"records":[
+["14:20-21","e",":int"],
+["14:20-21","x",":int"],
+["21:24-25","e",":int"],
+["21:24-25","x",":int"]
+]
+}

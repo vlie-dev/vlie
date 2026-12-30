@@ -6,12 +6,69 @@
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
+mod compact;
+
 /// The current compiler type sidecar format.
-pub const TYPE_SCHEMA: u32 = 1;
+pub const TYPE_SCHEMA: u32 = 2;
 /// File name suffix appended to the source fixture's name.
 pub const TYPE_SIDECAR_SUFFIX: &str = ".types.json";
 /// Prefix of a JSON observation on the reference compiler helper's output.
 pub const TYPE_ROW_PREFIX: &str = "VLIE_TYPE\t";
+
+/// Decode structural compiler records, including javac's attributed array
+/// types in fixtures beyond the JVM's 255-dimension limit. Bound the depth of
+/// malformed input before using a larger stack for deeply nested valid JSON.
+pub fn decode_type_json<T: serde::de::DeserializeOwned + Send>(
+    source: &[u8],
+) -> Result<T, serde_json::Error> {
+    let mut depth = 0usize;
+    let mut maximum = 0usize;
+    let mut quoted = false;
+    let mut escaped = false;
+    for &byte in source {
+        if quoted {
+            if escaped {
+                escaped = false;
+            } else if byte == b'\\' {
+                escaped = true;
+            } else if byte == b'"' {
+                quoted = false;
+            }
+            continue;
+        }
+        match byte {
+            b'"' => quoted = true,
+            b'[' | b'{' => {
+                depth += 1;
+                maximum = maximum.max(depth);
+                if maximum > 512 {
+                    return Err(serde::de::Error::custom(
+                        "compiler type JSON exceeds maximum nesting of 512",
+                    ));
+                }
+            }
+            b']' | b'}' => depth = depth.saturating_sub(1),
+            _ => {}
+        }
+    }
+    if maximum <= 96 {
+        return serde_json::from_slice(source);
+    }
+    std::thread::scope(|scope| {
+        std::thread::Builder::new()
+            .stack_size(16 * 1024 * 1024)
+            .spawn_scoped(scope, || {
+                let mut decoder = serde_json::Deserializer::from_slice(source);
+                decoder.disable_recursion_limit();
+                let value = T::deserialize(&mut decoder)?;
+                decoder.end()?;
+                Ok(value)
+            })
+            .map_err(serde_json::Error::io)?
+            .join()
+            .map_err(|_| serde::de::Error::custom("deep compiler type JSON decoding failed"))?
+    })
+}
 
 /// Hash the compiler's inputs and the number of fixture header lines.
 /// Unlike a diagnostic verdict, type records address complete source ranges;
@@ -518,6 +575,11 @@ pub struct TypeSnapshot {
     pub source_hash: String,
     /// Normalized compiler observations, sorted for stable diffs.
     pub records: Vec<TypeRecord>,
+    /// Attribution failures reported by a reference compiler after it has
+    /// supplied the observations that remain available. These notes describe
+    /// the capture and do not exempt any difference in the comparison.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub capture_notes: BTreeMap<String, Vec<String>>,
     /// Exact, justified and tracked existing type mismatches.
     #[serde(default)]
     pub known_differences: Vec<KnownTypeDifference>,
@@ -540,6 +602,7 @@ impl TypeSnapshot {
             compilers,
             source_hash,
             records,
+            capture_notes: BTreeMap::new(),
             known_differences: Vec::new(),
         }
     }
@@ -605,6 +668,29 @@ impl TypeSnapshot {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn type_records_decode_deep_attributed_array() {
+        let mut json =
+            String::from(r#"{"kind":"primitive","name":"int","nullability":"not_null"}"#);
+        for _ in 0..256 {
+            json = format!(r#"{{"kind":"array","element":{json},"nullability":"unknown"}}"#);
+        }
+        let ty: SemanticType = decode_type_json(json.as_bytes()).expect("deep attributed array");
+        let mut element = &ty;
+        for _ in 0..256 {
+            let SemanticShape::Array {
+                element: array_element,
+            } = &element.shape
+            else {
+                panic!("expected one array dimension");
+            };
+            element = array_element;
+        }
+        assert!(matches!(&element.shape, SemanticShape::Primitive { name } if name == "int"));
+        let malformed = "[".repeat(513) + &"]".repeat(513);
+        assert!(decode_type_json::<serde_json::Value>(malformed.as_bytes()).is_err());
+    }
 
     fn record(name: &str, column: u32) -> TypeRecord {
         TypeRecord {

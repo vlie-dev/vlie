@@ -1,0 +1,17 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"ba290b2a43f02966",
+"files":["m/module-info.java","m/q/OnPackage.java"],
+"records":[
+[0,"5:8-9","e",":error"],
+[0,"6:13-14","e",":error"],
+[1,"6:9-28","e","java.lang.annotation.ElementType"],
+[1,"6:9-28","x","java.lang.annotation.ElementType"]
+],
+"known_differences":[
+[0,"5:8-9","e",[":error"],[],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+[0,"6:13-14","e",[":error"],[],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+[1,"6:9-28","x",["java.lang.annotation.ElementType"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."]
+]
+}

@@ -1,0 +1,21 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"145a1230d730f701",
+"files":["UnresolvedTypeRef_cyclic_type_aliases.kt"],
+"records":[
+["13:18-33","e","kotlin.Unit!"],
+["14:5-8","d","kotlin.Unit!"],
+["14:9-10","d",":error"],
+["14:20-21","d",":error"],
+["14:35-36","d",":error"],
+["14:45-46","d",":error"],
+["14:63-65","e","kotlin.Unit!"]
+],
+"known_differences":[
+["14:9-10","d",[":error"],[],3788,"An erroneous or recovered declaration retains a different attributed type or lacks a source observation; publish the recovered declaration type and preserve later valid attribution."],
+["14:20-21","d",[":error"],[],3788,"An erroneous or recovered declaration retains a different attributed type or lacks a source observation; publish the recovered declaration type and preserve later valid attribution."],
+["14:35-36","d",[":error"],[],3788,"An erroneous or recovered declaration retains a different attributed type or lacks a source observation; publish the recovered declaration type and preserve later valid attribution."],
+["14:45-46","d",[":error"],[],3788,"An erroneous or recovered declaration retains a different attributed type or lacks a source observation; publish the recovered declaration type and preserve later valid attribution."]
+]
+}

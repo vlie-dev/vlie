@@ -1,0 +1,36 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"f776643aba189159",
+"files":["UncheckedGenericArrayCreation_003.java"],
+"records":[
+["8:23-34","e","java.lang.String"],
+["8:23-34","x","java.lang.String"],
+["12:9-38","e",":void"],
+["12:9-38","s","f(;java.util.List<java.lang.String>[];:void)"],
+["12:14-37","e","java.util.ArrayList<java.lang.String>"],
+["12:14-37","t","t(java.lang.String)"],
+["12:14-37","s","f(;;:void)"],
+["12:14-37","x","java.util.List<java.lang.String>"],
+["17:27-38","e","java.lang.String"],
+["17:27-38","x","java.lang.String"],
+["24:9-17","e",":void"],
+["24:9-17","s","f(;java.util.List<java.lang.String>[];:void)"],
+["24:15-16","e","java.util.List<java.lang.String>"],
+["24:15-16","x","java.util.List<java.lang.String>"],
+["31:9-20","e","Node"],
+["31:9-20","s","f(;java.util.List<java.lang.String>[];:void)"],
+["31:18-19","e","java.util.List<java.lang.String>"],
+["31:18-19","x","java.util.List<java.lang.String>"],
+["33:9-10","e","Node"],
+["33:9-23","e","Node.Inner{Node}"],
+["33:9-23","s","f(;java.util.List<java.lang.String>[];:void)"],
+["33:21-22","e","java.util.List<java.lang.String>"],
+["33:21-22","x","java.util.List<java.lang.String>"]
+],
+"known_differences":[
+["8:23-34","x",["java.lang.String"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
+["17:27-38","x",["java.lang.String"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
+["33:9-23","e",["Node.Inner{Node}"],["Node.Inner"],3799,"Both structural type sets agree after excluding the differing lexical enclosing-instance type; preserve the attributed outer type and local declaration identity."]
+]
+}

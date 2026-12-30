@@ -1,0 +1,16 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"53f2684f27f1fa97",
+"files":["VarianceOnTypeParameterNotAllowed_recovery.kt"],
+"records":[
+["3:29-30","e","'T"],
+["3:29-30","x","'T"],
+["6:12-19","d","kotlin.Unit!"],
+["6:26-28","e","kotlin.Unit!"],
+["9:5-25","d","kotlin.Unit!"],
+["9:28-11:2","e","kotlin.Unit!"],
+["10:22-28","e","kotlin.String!"],
+["10:22-28","x","kotlin.Int!"]
+]
+}

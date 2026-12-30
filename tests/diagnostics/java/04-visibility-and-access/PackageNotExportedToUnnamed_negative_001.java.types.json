@@ -1,0 +1,10 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"f0223325cf0d20e7",
+"files":["PackageNotExportedToUnnamed_negative_001.java"],
+"records":[
+["10:18-47","e","java.lang.Class<sun.nio.ch.DirectBuffer>"],
+["10:18-47","x","java.lang.Class<*>"]
+]
+}

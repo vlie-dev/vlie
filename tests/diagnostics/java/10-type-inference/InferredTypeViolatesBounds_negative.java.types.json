@@ -1,0 +1,13 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"7006bc0c92f397ab",
+"files":["InferredTypeViolatesBounds_negative.java"],
+"records":[
+["4:102-109","e",":void"],
+["4:102-109","t","t(Sub)"],
+["4:102-109","s","f(;Sub;:void)"],
+["4:107-108","e","Sub"],
+["4:107-108","x","Sub"]
+]
+}

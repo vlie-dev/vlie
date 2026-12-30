@@ -1,0 +1,12 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"08a6d943b9623a1e",
+"files":["AmbiguousMethodInvocation_negative.java"],
+"records":[
+["4:76-83","e",":void"],
+["4:76-83","s","f(;java.lang.String;:void)"],
+["4:78-82","e",":bottom?"],
+["4:78-82","x","java.lang.String"]
+]
+}

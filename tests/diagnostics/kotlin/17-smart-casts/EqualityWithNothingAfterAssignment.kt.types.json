@@ -1,0 +1,34 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"7bf1f1946f390846",
+"files":["EqualityWithNothingAfterAssignment.kt"],
+"records":[
+["5:5-13","d","kotlin.Unit!"],
+["5:43-8:2","e","kotlin.Unit!"],
+["6:9-10","d","kotlin.String?"],
+["6:13-18","e","kotlin.String?"],
+["7:5-43","e","kotlin.Unit!"],
+["7:9-10","e","kotlin.String?"],
+["7:9-33","e","kotlin.Boolean!"],
+["7:14-33","e","kotlin.Any?"],
+["7:14-33","t","t(kotlin.Any?)"],
+["7:14-33","s","f(;f(;;kotlin.Any?)!;kotlin.Any?)"],
+["7:18-33","e","f(;;kotlin.Any?)!"],
+["7:18-33","x","f(;;kotlin.Any?)!"],
+["7:20-21","e","kotlin.String?"],
+["7:20-31","e",":bottom?"],
+["7:24-28","e",":bottom?"],
+["7:24-28","x","kotlin.String?"],
+["7:30-31","e",":bottom?"],
+["7:35-36","e","kotlin.String?"],
+["7:35-43","e","kotlin.Int!"]
+],
+"known_differences":[
+["7:14-33","e",["kotlin.Any?"],[":bottom?"],3757,"The common or joined type differs after branch, ordinary nested call or contextual constraint completion; preserve the actual jointly inferred result."],
+["7:14-33","t",["t(kotlin.Any?)"],["t(:bottom?)"],3786,"The actual inferred type-argument tuple differs or is absent; publish the final solved arguments in declaration order at the selected invocation."],
+["7:14-33","s",["f(;f(;;kotlin.Any?)!;kotlin.Any?)"],["f(;f(;;:bottom?)!;:bottom?)"],3785,"The selected callable signature differs in its declaration formals/result; retain the complete declaration-order parameter and receiver mapping after selection."],
+["7:18-33","e",["f(;;kotlin.Any?)!"],["f(;;:bottom?)!"],3763,"The attributed function/SAM callback descriptor differs from the selected target/body type publication; publish the selected descriptor with its actual parameters, receiver, nullability and result."],
+["7:18-33","x",["f(;;kotlin.Any?)!"],["f(;;:bottom?)!"],3763,"The attributed function/SAM callback descriptor differs from the selected target/body type publication; publish the selected descriptor with its actual parameters, receiver, nullability and result."]
+]
+}

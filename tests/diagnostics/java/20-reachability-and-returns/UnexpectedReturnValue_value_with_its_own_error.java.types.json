@@ -1,0 +1,36 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"319b30ef54310d7a",
+"files":["UnexpectedReturnValue_value_with_its_own_error.java"],
+"records":[
+["8:16-17","e",":error"],
+["8:16-21","e",":error"],
+["8:16-21","x",":void"],
+["8:20-21","e",":int"],
+["14:16-19","e",":error"],
+["14:16-19","x",":void"],
+["14:17-18","e",":error"],
+["20:16-20","e",":error"],
+["20:16-23","e",":error"],
+["20:16-23","x",":void"],
+["20:21-22","e",":error"],
+["26:16-21","e",":int"],
+["26:16-21","x",":int"],
+["30:16-17","e",":error"],
+["30:16-17","x",":void"],
+["37:13-14","e",":error"],
+["37:13-14","x",":void"]
+],
+"known_differences":[
+["8:16-21","x",[":void"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."],
+["14:16-19","x",[":void"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."],
+["20:16-20","e",[":error"],[],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["20:16-23","e",[":error"],[":int"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["20:16-23","x",[":void"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."],
+["20:21-22","x",[],[":int"],3776,"Vlie retains a contextual or compatibility target at this written expression that has no corresponding javac target observation; the extraction of actual parent attribution and conversion checks differs."],
+["30:16-17","x",[":void"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."],
+["37:13-14","e",[":error"],[":int"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["37:13-14","x",[":void"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."]
+]
+}

@@ -1,0 +1,23 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"dd422955044a6b00",
+"files":["p/AbstractLifeCycle.java","p/Base.java","p/Internals.java"],
+"records":[
+[0,"4:39-45","e","java.lang.String"],
+[0,"4:39-45","x","java.lang.String"],
+[1,"4:28-34","e","java.lang.String"],
+[1,"4:28-34","x","java.lang.String"],
+[2,"6:24-27","e","java.lang.String"],
+[2,"6:24-27","x","java.lang.Object"],
+[2,"8:13-16","e","java.lang.String"],
+[2,"8:13-27","e",":int"],
+[2,"8:13-27","s","f(;;:int)"]
+],
+"known_differences":[
+[2,"6:24-27","e",["java.lang.String"],[":error"],3779,"Vlie retains an error-bearing recovery type or observation while javac’s attributed value or absence differs."],
+[2,"8:13-16","e",["java.lang.String"],[":error"],3779,"Vlie retains an error-bearing recovery type or observation while javac’s attributed value or absence differs."],
+[2,"8:13-27","e",[":int"],[":error"],3779,"Vlie retains an error-bearing recovery type or observation while javac’s attributed value or absence differs."],
+[2,"8:13-27","s",["f(;;:int)"],[],3781,"The invocation-selection facts do not contain the attributed executable signature at this written call site."]
+]
+}

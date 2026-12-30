@@ -1,0 +1,11 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"487f10f3abad63cf",
+"files":["UnresolvedTypeRef_type_parameter_after_comment_negative.java"],
+"records":[
+["18:16-26","e","'N"],
+["18:16-26","x","'N"],
+["18:20-26","e","'B"]
+]
+}

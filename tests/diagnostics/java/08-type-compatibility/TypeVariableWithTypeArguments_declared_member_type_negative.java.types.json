@@ -1,0 +1,13 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"5b46023cac0faf0a",
+"files":["TypeVariableWithTypeArguments_declared_member_type_negative.java"],
+"records":[
+["14:27-31","e",":bottom?"],
+["14:27-31","x","T<java.lang.String>{Local}"]
+],
+"known_differences":[
+["14:27-31","x",["T<java.lang.String>{Local}"],["T<java.lang.String>"],3799,"Both structural type sets agree after excluding the differing lexical enclosing-instance type; preserve the attributed outer type and local declaration identity."]
+]
+}

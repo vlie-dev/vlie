@@ -1,0 +1,26 @@
+{
+"schema":2,
+"compilers":{"javac":"25.0.5"},
+"source_hash":"1294c734d86a16f6",
+"files":["TryResourceCloseMayBeInterrupted_resource_variable.java"],
+"records":[
+["13:25-37","e","Resources.Sleepy"],
+["13:25-37","s","f(;;:void)"],
+["13:25-37","x","Resources.Sleepy"],
+["13:47-59","e","Resources.Drowsy"],
+["13:47-59","s","f(;;:void)"],
+["13:47-59","x","Resources.Drowsy"],
+["16:13-14","e","Resources.Sleepy"],
+["16:13-25","e",":int"],
+["16:13-25","s","f(;;:int)"],
+["17:13-14","e","Resources.Drowsy"],
+["17:13-25","e",":int"],
+["17:13-25","s","f(;;:int)"]
+],
+"known_differences":[
+["13:25-37","s",["f(;;:void)"],[],3773,"The selected constructor signature is not published at the same written invocation site; default, delegated, qualified and anonymous constructors use special selection paths."],
+["13:43-44","d",[],["Resources.Drowsy"],3798,"The inferred declaration or lambda parameter type differs or is observed only on one side at its written name."],
+["13:47-59","s",["f(;;:void)"],[],3773,"The selected constructor signature is not published at the same written invocation site; default, delegated, qualified and anonymous constructors use special selection paths."],
+["13:47-59","x",["Resources.Drowsy"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."]
+]
+}

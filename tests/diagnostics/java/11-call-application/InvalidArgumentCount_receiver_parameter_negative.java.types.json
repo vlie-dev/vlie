@@ -1,0 +1,42 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"a31d90991e71e21d",
+"files":["InvalidArgumentCount_receiver_parameter_negative.java"],
+"records":[
+["7:18-22","e","Box"],
+["7:57-79","e",":int"],
+["7:57-79","x",":int"],
+["7:63-79","e",":long"],
+["7:64-69","e",":int"],
+["7:64-78","e",":long"],
+["7:72-78","e",":long"],
+["9:24-35","e",":int"],
+["9:24-35","s","f(;:int,:long;:int)"],
+["9:24-54","e",":int"],
+["9:24-54","x",":int"],
+["9:29-30","e",":int"],
+["9:29-30","x",":int"],
+["9:32-34","e",":long"],
+["9:32-34","x",":long"],
+["9:38-42","e","Box"],
+["9:38-54","e",":int"],
+["9:38-54","s","f(;:int,:long;:int)"],
+["9:48-49","e",":int"],
+["9:48-49","x",":int"],
+["9:51-53","e",":long"],
+["9:51-53","x",":long"],
+["12:17-25","e","Box"],
+["15:26-36","e","Box.Lid{Box}"],
+["15:26-36","s","f(;:int;:void)"],
+["15:26-36","x","Box.Lid{Box}"],
+["15:34-35","e",":int"],
+["15:34-35","x",":int"]
+],
+"known_differences":[
+["7:18-22","e",["Box"],[],3801,"javac visits the declared receiver parameter name as a value node while HIR retains the receiver declaration without a written expression."],
+["12:17-25","e",["Box"],[],3801,"javac visits the declared receiver parameter name as a value node while HIR retains the receiver declaration without a written expression."],
+["15:26-36","e",["Box.Lid{Box}"],["Box.Lid"],3799,"Both structural type sets agree after excluding the differing lexical enclosing-instance type; preserve the attributed outer type and local declaration identity."],
+["15:26-36","x",["Box.Lid{Box}"],["Box.Lid"],3799,"Both structural type sets agree after excluding the differing lexical enclosing-instance type; preserve the attributed outer type and local declaration identity."]
+]
+}

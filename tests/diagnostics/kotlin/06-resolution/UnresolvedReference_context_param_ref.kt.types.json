@@ -1,0 +1,10 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"851a97caa1049674",
+"files":["UnresolvedReference_context_param_ref.kt"],
+"records":[
+["5:23-24","e","kotlin.String!"],
+["5:23-24","x","kotlin.String!"]
+]
+}

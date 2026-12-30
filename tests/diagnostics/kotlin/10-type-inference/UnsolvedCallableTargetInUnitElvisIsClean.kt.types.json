@@ -1,0 +1,40 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"be7f761fd08a80bc",
+"files":["UnsolvedCallableTargetInUnitElvisIsClean.kt"],
+"records":[
+["4:38-43","e","kotlin.String!"],
+["4:38-43","x","kotlin.String!"],
+["5:5-12","d","kotlin.Unit!"],
+["5:25-27","e","kotlin.Unit!"],
+["7:50-54","e",":bottom?"],
+["7:50-54","x","'R?"],
+["8:5-12","d","kotlin.Unit!"],
+["8:32-34","e","kotlin.Unit!"],
+["9:5-9","d","kotlin.Unit!"],
+["9:12-14","e","kotlin.Unit!"],
+["11:5-9","d","kotlin.Unit!"],
+["11:12-15:2","e","kotlin.Unit!"],
+["12:5-14:6","e","kotlin.Unit!"],
+["12:5-14:6","s","f(;f(;;kotlin.Unit!)!;kotlin.Unit!)"],
+["12:13-14:6","e","f(;;kotlin.Unit!)!"],
+["12:13-14:6","x","f(;;kotlin.Unit!)!"],
+["13:9-29","e","kotlin.Unit?"],
+["13:9-29","t","t(kotlin.Unit!,kotlin.Int!)"],
+["13:9-29","s","f(;f(;;f(;kotlin.Int!;kotlin.Unit!)!)!;kotlin.Unit?)"],
+["13:9-39","e","kotlin.Unit!"],
+["13:16-29","e","f(;;f(;kotlin.Int!;kotlin.Unit!)!)!"],
+["13:16-29","x","f(;;f(;kotlin.Int!;kotlin.Unit!)!)!"],
+["13:18-27","e","kotlin.reflect.KFunction1<kotlin.Int!,kotlin.Unit!>!"],
+["13:33-39","e","kotlin.Unit!"],
+["13:33-39","s","f(;;kotlin.Unit!)"]
+],
+"known_differences":[
+["13:9-29","t",["t(kotlin.Unit!,kotlin.Int!)"],["t(kotlin.Unit?,kotlin.Int!)"],662,"The nullable Elvis contextual upper target remains the inferred callback output variable after selecting a callable whose independently attributed result is non-null Unit."],
+["13:9-29","s",["f(;f(;;f(;kotlin.Int!;kotlin.Unit!)!)!;kotlin.Unit?)"],["f(;f(;;f(;kotlin.Int!;kotlin.Unit?)!)!;kotlin.Unit?)"],662,"The nullable Elvis contextual upper target remains the inferred callback output variable after selecting a callable whose independently attributed result is non-null Unit."],
+["13:16-29","e",["f(;;f(;kotlin.Int!;kotlin.Unit!)!)!"],["f(;;f(;kotlin.Int!;kotlin.Unit?)!)!"],662,"The nullable Elvis contextual upper target remains the inferred callback output variable after selecting a callable whose independently attributed result is non-null Unit."],
+["13:16-29","x",["f(;;f(;kotlin.Int!;kotlin.Unit!)!)!"],["f(;;f(;kotlin.Int!;kotlin.Unit?)!)!"],662,"The nullable Elvis contextual upper target remains the inferred callback output variable after selecting a callable whose independently attributed result is non-null Unit."],
+["13:18-27","e",["kotlin.reflect.KFunction1<kotlin.Int!,kotlin.Unit!>!"],["kotlin.reflect.KFunction1<kotlin.Int!,kotlin.Unit!>!","f(;kotlin.Int!;kotlin.Unit!)!"],3796,"Vlie publishes both the original reflective callable and a separate structural function observation for its contextual conversion at one written source range; K2 attributes the reflective callable expression."]
+]
+}

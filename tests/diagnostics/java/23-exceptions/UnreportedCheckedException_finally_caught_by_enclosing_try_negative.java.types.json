@@ -1,0 +1,11 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"6c7d80fc6c0d0fd4",
+"files":["UnreportedCheckedException_finally_caught_by_enclosing_try_negative.java"],
+"records":[
+["9:23-38","e","java.lang.Exception"],
+["9:23-38","s","f(;;:void)"],
+["9:23-38","x","java.lang.Throwable"]
+]
+}

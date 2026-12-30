@@ -1,0 +1,10 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"ef8501376ee5a4b6",
+"files":["UnresolvedReference_callable_reference_implicit_type_parameter.kt"],
+"records":[
+["6:20-29","d","kotlin.reflect.KFunction0<kotlin.String!>!"],
+["6:34-39","e","kotlin.reflect.KFunction0<kotlin.String!>!"]
+]
+}

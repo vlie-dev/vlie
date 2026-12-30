@@ -1,0 +1,10 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"d7a115adbc837132",
+"files":["FunTypeParamNoDefault_continues_after_default.kt"],
+"records":[
+["4:15-16","e","kotlin.Int!"],
+["4:15-16","x","kotlin.Int!"]
+]
+}

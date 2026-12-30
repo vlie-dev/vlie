@@ -1,0 +1,13 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"c3f41cc92688b14e",
+"files":["UnresolvedTypeRef_type_alias_declaration_identity.kt"],
+"records":[
+["9:37-42","e","kotlin.collections.List<kotlin.Int!>!"],
+["9:37-50","e","kotlin.Int!"],
+["9:37-50","t","t(kotlin.Int!)"],
+["9:37-50","s","f(kotlin.collections.List<kotlin.Int!>!;;kotlin.Int!)"],
+["9:37-50","x","kotlin.Int!"]
+]
+}

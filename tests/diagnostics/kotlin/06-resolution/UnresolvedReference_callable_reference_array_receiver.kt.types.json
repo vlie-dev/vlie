@@ -1,0 +1,11 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"bd00d4f3fdf2dc0e",
+"files":["UnresolvedReference_callable_reference_array_receiver.kt"],
+"records":[
+["4:5-14","d","kotlin.reflect.KFunction1<kotlin.Int!,kotlin.String!>!"],
+["4:40-46","e","kotlin.Array<kotlin.String!>!"],
+["4:40-51","e","kotlin.reflect.KFunction1<kotlin.Int!,kotlin.String!>!"]
+]
+}

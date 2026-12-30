@@ -1,0 +1,12 @@
+{
+"schema":2,
+"compilers":{"javac":"25.0.5"},
+"source_hash":"0ad535a7b6724cd0",
+"files":["PossibleHeapPollutionVarargs_first_parameter.java"],
+"records":[
+["15:19-23","e","Spread"]
+],
+"known_differences":[
+["15:19-23","e",["Spread"],[],3801,"javac visits the declared receiver parameter name as a value node while HIR retains the receiver declaration without a written expression."]
+]
+}

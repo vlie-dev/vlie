@@ -1,0 +1,10 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"aa58c8c7278f913b",
+"files":["lib/Sheet.kt"],
+"records":[
+["5:26-27","e","kotlin.Int!"],
+["5:26-27","x","kotlin.Int!"]
+]
+}

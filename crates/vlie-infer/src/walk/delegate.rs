@@ -868,18 +868,17 @@ pub(super) fn check_delegate_contract<'db>(
     get_ty
 }
 
-/// Infer an expected delegate type for `val x: Declared by <expr>` when
-/// `<expr>` calls a delegate factory returning a generic class whose
-/// `getValue` operator returns one of its type parameters (e.g. `lazy { ... }`
-/// returning `Lazy<T>` where `Lazy<T>.getValue` returns `T`), so lambdas and
-/// labeled returns inside the delegate expression receive `Declared` as their
-/// expected return type.
-pub(super) fn expected_delegate_type<'db>(
-    ctx: &InferenceContext<'db>,
+/// Prepare the directional result constraint of the selected delegate getter
+/// against the written property type. Factory inference substitutes the
+/// getter's result through the candidate's actual return type, so the
+/// property supplies an upper bound rather than an invariant factory type.
+pub(super) fn prepare_delegate_constraint<'db>(
+    ctx: &mut InferenceContext<'db>,
     delegate_expr: ExprId<'db>,
     declared: Option<&InferTy<'db>>,
     is_property: bool,
-) -> Option<crate::context::Expected<'db>> {
+) -> Option<()> {
+    ctx.delegate_constraints.remove(&delegate_expr);
     if super::flow::is_java(ctx) {
         return None;
     }
@@ -961,12 +960,14 @@ pub(super) fn expected_delegate_type<'db>(
         "provideDelegate",
         &[this_ref, property],
     ) {
-        OperatorLookup::Found(InferTy::Resolved(provided), ..) if !provided.has_error(ctx.db) => {
+        OperatorLookup::Found(InferTy::Resolved(provided), _, false, pairs)
+            if !provided.has_error(ctx.db) && !pairs.is_empty() =>
+        {
             provided
         }
         _ => identity,
     };
-    let OperatorLookup::Found(InferTy::Resolved(get_ret), ..) = lookup_operator(
+    let OperatorLookup::Found(InferTy::Resolved(get_ret), _, false, pairs) = lookup_operator(
         ctx,
         delegate_expr,
         effective_delegate,
@@ -975,25 +976,44 @@ pub(super) fn expected_delegate_type<'db>(
     ) else {
         return None;
     };
-    let mut solved: Vec<Option<Type<'db>>> = vec![None; param_count];
-    extract_delegate_return_args(ctx, base, get_ret, *decl, &mut solved);
-    if solved.iter().all(Option::is_none) {
+    if pairs.is_empty() || !get_ret.mentions_type_param_of(ctx.db, base) {
         return None;
     }
-    let type_args: Box<[vlie_types::TypeArg<'db>]> = solved
-        .into_iter()
-        .map(|ty| vlie_types::TypeArg::Invariant(ty.unwrap_or_else(|| Type::new_error(ctx.db))))
-        .collect();
-    let expected = Type::new(
-        ctx.db,
-        TypeKind::Applied {
+    ctx.delegate_constraints.insert(
+        delegate_expr,
+        crate::context::DelegateConstraint {
             base,
-            args: type_args,
-            outer: None,
+            getter_result: get_ret,
+            property_type: *decl,
         },
-        Nullability::NotNull,
     );
-    Some(crate::context::Expected::Type(InferTy::Resolved(expected)))
+    Some(())
+}
+
+/// The selected factory's return type supplies the class arguments of the
+/// getter constraint. The generic solver reduces this actual relation in
+/// the same system as the factory's value parameters.
+pub(super) fn return_constraint<'db>(
+    ctx: &InferenceContext<'db>,
+    expr: ExprId<'db>,
+    factory_result: Type<'db>,
+) -> Option<(Type<'db>, Type<'db>)> {
+    let target = ctx.delegate_constraints.get(&expr)?;
+    let TypeKind::Applied { base, args, .. } = factory_result.kind(ctx.db) else {
+        return None;
+    };
+    if *base != target.base {
+        return None;
+    }
+    let arguments = crate::context::type_args_as_types(ctx.db, *base, args);
+    let getter = crate::context::substitute_owner_type_params(
+        ctx.db,
+        *base,
+        target.getter_result,
+        &arguments,
+        None,
+    );
+    Some((getter, target.property_type))
 }
 
 /// Probe a simple receiver expression (`this`, local variable, or type/object
@@ -1035,103 +1055,4 @@ fn kproperty_star_type<'db>(ctx: &InferenceContext<'db>) -> Option<Type<'db>> {
         },
         Nullability::NotNull,
     ))
-}
-
-/// Structurally match `get_ret` (in `base`'s own type parameters) against the
-/// property's declared type `decl` to populate `solved` for direct (`T`, `T?`)
-/// and composite (`List<T>`, `Box<T>`, `Map<K, V>`) delegate return types.
-fn extract_delegate_return_args<'db>(
-    ctx: &InferenceContext<'db>,
-    base: TypeId<'db>,
-    get_ret: Type<'db>,
-    decl: Type<'db>,
-    solved: &mut [Option<Type<'db>>],
-) {
-    if decl.has_error(ctx.db) || get_ret.has_error(ctx.db) {
-        return;
-    }
-    match get_ret.kind(ctx.db) {
-        TypeKind::TypeParam { owner, index } if *owner == base => {
-            let i = usize::from(*index);
-            if i < solved.len() && solved[i].is_none() {
-                let bound = if get_ret.nullability(ctx.db) == Nullability::Nullable {
-                    crate::kotlin_view::non_null(ctx.db, ctx.view, decl)
-                } else {
-                    decl
-                };
-                solved[i] = Some(bound);
-            }
-        }
-        TypeKind::Applied {
-            base: ret_base,
-            args: ret_args,
-            ..
-        } => {
-            let TypeKind::Applied {
-                base: decl_base,
-                args: decl_args,
-                ..
-            } = decl.kind(ctx.db)
-            else {
-                return;
-            };
-            let platform = ctx.view.target_platform(ctx.db);
-            let matches_decl = |b: TypeId<'db>| {
-                b == *decl_base || vlie_def::same_mapped_type(ctx.db, platform, b, *decl_base)
-            };
-            let projected_ret = if matches_decl(*ret_base) {
-                Some(get_ret)
-            } else {
-                crate::supertypes::parameterized_supertypes(ctx.db, ctx.view, get_ret)
-                    .iter()
-                    .copied()
-                    .find(|s| {
-                        matches!(s.kind(ctx.db), TypeKind::Applied { base: b, .. } if matches_decl(*b))
-                    })
-            };
-            if let Some(TypeKind::Applied { args: p_args, .. }) =
-                projected_ret.map(|t| t.kind(ctx.db))
-            {
-                for (ra, da) in p_args.iter().zip(decl_args.iter()) {
-                    if let (Some(rt), Some(dt)) = (ra.inner(), da.inner()) {
-                        extract_delegate_return_args(ctx, base, rt, dt, solved);
-                    }
-                }
-            } else if *ret_base == *decl_base {
-                for (ra, da) in ret_args.iter().zip(decl_args.iter()) {
-                    if let (Some(rt), Some(dt)) = (ra.inner(), da.inner()) {
-                        extract_delegate_return_args(ctx, base, rt, dt, solved);
-                    }
-                }
-            }
-        }
-        TypeKind::Array(ret_elem) => {
-            if let TypeKind::Array(decl_elem) = decl.kind(ctx.db) {
-                extract_delegate_return_args(ctx, base, *ret_elem, *decl_elem, solved);
-            }
-        }
-        TypeKind::Function {
-            receiver: r_recv,
-            params: r_params,
-            ret: r_ret,
-            ..
-        } => {
-            if let TypeKind::Function {
-                receiver: d_recv,
-                params: d_params,
-                ret: d_ret,
-                ..
-            } = decl.kind(ctx.db)
-            {
-                if let (Some(rr), Some(dr)) = (*r_recv, *d_recv) {
-                    extract_delegate_return_args(ctx, base, rr, dr, solved);
-                }
-                for (rp, dp) in r_params.iter().zip(d_params.iter()) {
-                    extract_delegate_return_args(ctx, base, *rp, *dp, solved);
-                }
-                extract_delegate_return_args(ctx, base, *r_ret, *d_ret, solved);
-            }
-        }
-        _ => {}
-    }
 }

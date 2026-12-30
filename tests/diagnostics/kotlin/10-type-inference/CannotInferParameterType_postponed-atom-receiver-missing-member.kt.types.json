@@ -1,0 +1,37 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"9f291f4f9149a972",
+"files":["CannotInferParameterType_postponed-atom-receiver-missing-member.kt"],
+"records":[
+["3:79-103","e","kotlin.collections.MutableList<'T>!"],
+["3:79-103","t","t('T)"],
+["3:79-103","s","f(;kotlin.Array<+'T>!;kotlin.collections.MutableList<'T>!)"],
+["3:79-103","x","kotlin.collections.MutableList<'T>!"],
+["3:79-110","e","kotlin.Int!"],
+["3:79-110","s","f(;kotlin.collections.MutableList<'T>!;kotlin.Int!)"],
+["3:79-110","x","kotlin.Int!"],
+["3:93-102","e","'T"],
+["3:93-102","s","f(;;'T)"],
+["3:93-102","x","'T"],
+["4:5-9","d","kotlin.Unit!"],
+["4:12-7:2","e","kotlin.Int!"],
+["5:5-50","e","kotlin.Int!"],
+["5:5-50","t","t(kotlin.String!)"],
+["5:5-50","s","f(;f(kotlin.collections.MutableList<kotlin.String!>!;;kotlin.Int!)!,f(;;kotlin.String!)!;kotlin.Int!)"],
+["5:18-37","e","f(kotlin.collections.MutableList<kotlin.String!>!;;kotlin.Int!)!"],
+["5:18-37","x","f(kotlin.collections.MutableList<kotlin.String!>!;;kotlin.Int!)!"],
+["5:20-27","e","kotlin.String!"],
+["5:20-27","t","t(kotlin.String!)"],
+["5:20-27","s","f(kotlin.collections.List<kotlin.String!>!;;kotlin.String!)"],
+["5:20-35","e",":error"],
+["5:39-49","e","f(;;kotlin.String!)!"],
+["5:39-49","x","f(;;kotlin.String!)!"],
+["5:41-47","e","kotlin.String!"]
+],
+"known_differences":[
+["3:79-103","s",["f(;kotlin.Array<+'T>!;kotlin.collections.MutableList<'T>!)"],["f(;x(kotlin.Array<'T>!,kotlin.Array<'T>?);kotlin.collections.MutableList<'T>!)"],3782,"The published platform bounds, nested projections or Kotlin/Java mapped type differ from FIR; preserve the actual flexible lower and upper bounds through member substitution and contextual conversion."],
+["3:79-103","x",["kotlin.collections.MutableList<'T>!"],[],662,"Kotlin contextual target publication differs from FIR at this expression; the owning expected-type framing of assignments, operands, returns and blocks needs to supply the attributed target."],
+["5:18-37","e",["f(kotlin.collections.MutableList<kotlin.String!>!;;kotlin.Int!)!"],["f(kotlin.collections.MutableList<kotlin.String!>!;;:error)!"],3763,"The attributed function/SAM callback descriptor differs from the selected target/body type publication; publish the selected descriptor with its actual parameters, receiver, nullability and result."]
+]
+}

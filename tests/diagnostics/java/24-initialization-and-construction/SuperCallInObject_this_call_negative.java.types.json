@@ -1,0 +1,12 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"df14039dc4b06c86",
+"files":["patchmodule/java.base/java/lang/Object.java"],
+"records":[
+["5:9-16","e",":void"],
+["5:9-16","s","f(;:int;:void)"],
+["5:14-15","e",":int"],
+["5:14-15","x",":int"]
+]
+}

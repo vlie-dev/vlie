@@ -1,0 +1,18 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"96fdf528cd805646",
+"files":["ExpectedRBrace_open_member_body_before_access_modifier_annotated_member.java"],
+"records":[
+["6:5-8:5","e",":error"],
+["6:5-8:5","x",":int"],
+["8:36-37","e",":int"],
+["8:36-37","x",":int"],
+["9:40-45","e",":int"],
+["9:40-45","x",":int"]
+],
+"known_differences":[
+["6:5-8:5","e",[":error"],[],3778,"The pinned javac lexical/syntax recovery attributes a different recovered subtree or error type; Vlie retains its recovered HIR and associated best-effort value type."],
+["6:5-8:5","x",[":int"],[],3778,"The pinned javac lexical/syntax recovery attributes a different recovered subtree or error type; Vlie retains its recovered HIR and associated best-effort value type."]
+]
+}

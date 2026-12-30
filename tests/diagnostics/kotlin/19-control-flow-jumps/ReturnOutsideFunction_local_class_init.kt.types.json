@@ -1,0 +1,12 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"773bf46a2805806b",
+"files":["ReturnOutsideFunction_local_class_init.kt"],
+"records":[
+["5:5-6","d","kotlin.Unit!"],
+["5:9-9:2","e","kotlin.Unit!"],
+["7:14-24","e",":bottom"],
+["7:16-22","e",":bottom"]
+]
+}

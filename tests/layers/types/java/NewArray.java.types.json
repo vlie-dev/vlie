@@ -1,0 +1,23 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"519e4cf405875b2d",
+"files":["NewArray.java"],
+"records":[
+["2:28-38","e",":int[]"],
+["2:28-38","x",":int[]"],
+["2:36-37","e",":int"],
+["2:36-37","x",":int"],
+["3:27-45","e",":int[]"],
+["3:27-45","x",":int[]"],
+["3:37-38","e",":int"],
+["3:37-38","x",":int"],
+["3:40-41","e",":int"],
+["3:40-41","x",":int"],
+["3:43-44","e",":int"],
+["3:43-44","x",":int"]
+],
+"known_differences":[
+["2:36-37","x",[":int"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."]
+]
+}

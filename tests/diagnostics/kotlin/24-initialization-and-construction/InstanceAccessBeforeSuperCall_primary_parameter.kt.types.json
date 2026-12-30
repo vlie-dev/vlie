@@ -1,0 +1,12 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"ef814a8a36ee293c",
+"files":["InstanceAccessBeforeSuperCall_primary_parameter.kt"],
+"records":[
+["4:51-56","e","kotlin.Int!"],
+["4:51-56","x","kotlin.Int!"],
+["6:23-30","e","kotlin.Unit!"],
+["6:28-29","e","kotlin.Int!"]
+]
+}

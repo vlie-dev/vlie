@@ -1,0 +1,15 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"99db937526ed31f3",
+"files":["UncheckedOverrideReturn_inherited_from_class_file_negative.java"],
+"records":[
+["15:19-29","e","java.lang.String"],
+["15:19-29","x","java.lang.String"],
+["19:64-68","e",":bottom?"],
+["19:64-68","x","java.util.Set<java.util.Map.Entry<java.lang.String,java.lang.Integer>>"]
+],
+"known_differences":[
+["15:19-29","x",["java.lang.String"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."]
+]
+}

@@ -1,0 +1,14 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"c262c75f382600ee",
+"files":["OverrideWeakerAccess_class_file_method.java"],
+"records":[
+["3:32-35","e","java.lang.String"],
+["3:32-35","x","java.lang.String"],
+["7:37-38","e",":int"],
+["7:37-38","x",":int"],
+["11:37-41","e",":bottom?"],
+["11:37-41","x","java.lang.Object"]
+]
+}

@@ -1,0 +1,39 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"80cc0e9313f668f9",
+"files":["TypeMismatch_lambda_result_of_receiver_capture_negative.java"],
+"records":[
+["12:9-15","e","java.util.Map<java.lang.String,+java.lang.Number>"],
+["12:9-60","e","c(,java.lang.Number)"],
+["12:9-60","s","f(;java.lang.String,java.util.function.BiFunction<-java.lang.String,-c(,java.lang.Number),+c(,java.lang.Number)>;c(,java.lang.Number))"],
+["12:33-36","e","java.lang.String"],
+["12:33-36","x","java.lang.String"],
+["12:38-59","e","java.util.function.BiFunction<java.lang.String,c(,java.lang.Number),c(,java.lang.Number)>"],
+["12:38-59","s","f(;java.lang.String,c(,java.lang.Number);c(,java.lang.Number))"],
+["12:38-59","x","java.util.function.BiFunction<-java.lang.String,-c(,java.lang.Number),+c(,java.lang.Number)>"],
+["12:39-42","d","java.lang.String"],
+["12:44-49","d","c(,java.lang.Number)"],
+["12:54-59","e","c(,java.lang.Number)"],
+["12:54-59","x","c(,java.lang.Number)"],
+["13:9-15","e","java.util.List<+java.lang.Number>"],
+["13:9-55","e",":boolean"],
+["13:9-55","s","f(;java.util.function.Predicate<-c(,java.lang.Number)>;:boolean)"],
+["13:25-30","d","c(,java.lang.Number)"],
+["13:25-54","e","java.util.function.Predicate<c(,java.lang.Number)>"],
+["13:25-54","s","f(;c(,java.lang.Number);:boolean)"],
+["13:25-54","x","java.util.function.Predicate<-c(,java.lang.Number)>"],
+["13:34-39","e","c(,java.lang.Number)"],
+["13:34-50","e",":int"],
+["13:34-50","s","f(;;:int)"],
+["13:34-54","e",":boolean"],
+["13:34-54","x",":boolean"],
+["13:53-54","e",":int"]
+],
+"known_differences":[
+["12:9-15","e",["java.util.Map<java.lang.String,+java.lang.Number>"],["java.util.Map<java.lang.String,c(,java.lang.Number)>"],3777,"Capture conversion, wildcard projection or generic substitution leaves a different attributed structural type or retained solved type-argument vector."],
+["12:38-59","e",["java.util.function.BiFunction<java.lang.String,c(,java.lang.Number),c(,java.lang.Number)>"],["java.util.function.BiFunction<-java.lang.String,-c(,java.lang.Number),+c(,java.lang.Number)>"],3775,"The Java functional expression publishes a natural function type, an ungrounded wildcard target, or a differently adapted descriptor instead of javac’s ground target attribution."],
+["13:9-15","e",["java.util.List<+java.lang.Number>"],["java.util.List<c(,java.lang.Number)>"],3777,"Capture conversion, wildcard projection or generic substitution leaves a different attributed structural type or retained solved type-argument vector."],
+["13:25-54","e",["java.util.function.Predicate<c(,java.lang.Number)>"],["java.util.function.Predicate<-c(,java.lang.Number)>"],3775,"The Java functional expression publishes a natural function type, an ungrounded wildcard target, or a differently adapted descriptor instead of javac’s ground target attribution."]
+]
+}

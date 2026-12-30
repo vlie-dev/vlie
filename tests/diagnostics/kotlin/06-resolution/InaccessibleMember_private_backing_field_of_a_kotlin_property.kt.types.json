@@ -1,0 +1,11 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1","kotlinc":"2.5.0"},
+"source_hash":"497738a0b1011532",
+"files":["j/Field.java"],
+"records":[
+["7:16-19","e","k.Box"],
+["7:16-24","e","java.lang.String"],
+["7:16-24","x","java.lang.String"]
+]
+}

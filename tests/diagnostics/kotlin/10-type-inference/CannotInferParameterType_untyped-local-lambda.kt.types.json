@@ -1,0 +1,19 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"7f95ce2c5825d8b8",
+"files":["CannotInferParameterType_untyped-local-lambda.kt"],
+"records":[
+["3:5-16","d","kotlin.Unit!"],
+["3:19-6:2","e","kotlin.Unit!"],
+["4:9-10","d","f(;:error;:error)!"],
+["4:13-23","e","f(;:error;:error)!"],
+["4:15-16","d",":error"],
+["4:20-21","e",":error"]
+],
+"known_differences":[
+["4:9-10","d",["f(;:error;:error)!"],[":error"],3763,"The attributed function/SAM callback descriptor differs from the selected target/body type publication; publish the selected descriptor with its actual parameters, receiver, nullability and result."],
+["4:13-23","e",["f(;:error;:error)!"],[":error"],3763,"The attributed function/SAM callback descriptor differs from the selected target/body type publication; publish the selected descriptor with its actual parameters, receiver, nullability and result."],
+["4:20-21","e",[":error"],[],3790,"The erroneous or partially resolved value has a different recovery observation; preserve real value attribution and distinguish it from non-value qualifiers."]
+]
+}

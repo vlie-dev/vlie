@@ -1,0 +1,13 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"d9d1b39ff1dc5da1",
+"files":["NoFunctionalInterfaceInstance_declared_type_outside_bound.java"],
+"records":[
+],
+"known_differences":[
+["8:20-37","e",[],["f(;java.lang.String;:void)"],3775,"The Java functional expression publishes a natural function type, an ungrounded wildcard target, or a differently adapted descriptor instead of javac’s ground target attribution."],
+["8:20-37","s",[],["f(;java.lang.String;:void)"],3775,"The Java lambda descriptor target is retained on only one side of the observed source site."],
+["8:20-37","x",[],["Targets.Sink<*>"],3775,"The Java functional expression publishes a natural function type, an ungrounded wildcard target, or a differently adapted descriptor instead of javac’s ground target attribution."]
+]
+}

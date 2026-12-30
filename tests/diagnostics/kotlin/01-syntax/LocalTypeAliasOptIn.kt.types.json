@@ -1,0 +1,12 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"2fb5daa657f1c570",
+"files":["LocalTypeAliasOptIn.kt"],
+"records":[
+["4:18-7:2","e",":bottom"],
+["6:5-13","e",":bottom"],
+["6:12-13","e","kotlin.Int!"],
+["6:12-13","x","kotlin.Int!"]
+]
+}

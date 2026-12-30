@@ -1,0 +1,20 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"292bb8403c61024a",
+"files":["MissingReturnStatement_legacyEnumSwitch.java"],
+"records":[
+["6:16-19","e","S.Color"],
+["6:17-18","e","S.Color"],
+["7:18-21","e","S.Color"],
+["7:34-35","e",":int"],
+["7:34-35","x",":int"],
+["8:18-23","e","S.Color"],
+["8:36-37","e",":int"],
+["8:36-37","x",":int"]
+],
+"known_differences":[
+["3:18-21","e",[],["S.Color"],3801,"Vlie’s enum initializer lowers an implicit synthetic creation at the constant name; javac has no written expression there or associates the actual creation elsewhere."],
+["3:23-28","e",[],["S.Color"],3801,"Vlie’s enum initializer lowers an implicit synthetic creation at the constant name; javac has no written expression there or associates the actual creation elsewhere."]
+]
+}

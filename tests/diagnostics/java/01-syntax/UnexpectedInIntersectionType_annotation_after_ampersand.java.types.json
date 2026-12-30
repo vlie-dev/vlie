@@ -1,0 +1,16 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"48512b5b9b357188",
+"files":["UnexpectedInIntersectionType_annotation_after_ampersand.java"],
+"records":[
+["2:41-65","e",":error"],
+["2:41-65","x","java.lang.Object"],
+["2:64-65","e","java.lang.Object"]
+],
+"known_differences":[
+["2:41-65","e",[":error"],["java.lang.Comparable<C>"],3778,"The pinned javac lexical/syntax recovery attributes a different recovered subtree or error type; Vlie retains its recovered HIR and associated best-effort value type."],
+["2:58-62","e",[],[":error"],3778,"The pinned javac lexical/syntax recovery attributes a different recovered subtree or error type; Vlie retains its recovered HIR and associated best-effort value type."],
+["2:64-65","e",["java.lang.Object"],[],3778,"The pinned javac lexical/syntax recovery attributes a different recovered subtree or error type; Vlie retains its recovered HIR and associated best-effort value type."]
+]
+}

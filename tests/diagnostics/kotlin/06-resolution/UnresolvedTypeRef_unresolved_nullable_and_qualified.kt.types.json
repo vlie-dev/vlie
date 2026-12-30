@@ -1,0 +1,12 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"ca449f37d03a813a",
+"files":["UnresolvedTypeRef_unresolved_nullable_and_qualified.kt"],
+"records":[
+["3:62-7:2","e",":bottom"],
+["6:5-16","e",":bottom"],
+["6:12-16","e",":bottom?"],
+["6:12-16","x","kotlin.String?"]
+]
+}

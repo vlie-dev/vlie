@@ -1,0 +1,12 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"5d139c0abe3dd891",
+"files":["FinalParameterAssignment_005.java"],
+"records":[
+["7:13-14","e","java.lang.NullPointerException"],
+["7:13-21","e","java.lang.NullPointerException"],
+["7:17-21","e",":bottom?"],
+["7:17-21","x","java.lang.NullPointerException"]
+]
+}

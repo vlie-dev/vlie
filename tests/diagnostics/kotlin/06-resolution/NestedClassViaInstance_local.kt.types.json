@@ -1,0 +1,17 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"4738eaadafc575bd",
+"files":["NestedClassViaInstance_local.kt"],
+"records":[
+["7:5-11","d","kotlin.Unit!"],
+["7:25-10:2","e","kotlin.Unit!"],
+["8:9-10","d",":error"],
+["8:13-14","e","Registry!"],
+["8:13-18","e",":error"]
+],
+"known_differences":[
+["8:9-10","d",[":error"],["Registry.Key!"],3788,"An erroneous or recovered declaration retains a different attributed type or lacks a source observation; publish the recovered declaration type and preserve later valid attribution."],
+["8:13-18","e",[":error"],[],3790,"The erroneous or partially resolved value has a different recovery observation; preserve real value attribution and distinguish it from non-value qualifiers."]
+]
+}

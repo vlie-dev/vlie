@@ -1,0 +1,10 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"daae438ffc5cf39b",
+"files":["DocEmptyMainDescription_override_negative.java"],
+"records":[
+["45:46-47","e",":int"],
+["45:46-47","x",":int"]
+]
+}

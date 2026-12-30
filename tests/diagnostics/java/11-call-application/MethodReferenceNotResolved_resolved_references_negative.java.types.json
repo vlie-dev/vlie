@@ -1,0 +1,35 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"9a20d4ac09a2dfd4",
+"files":["MethodReferenceNotResolved_resolved_references_negative.java"],
+"records":[
+["16:26-42","e","java.lang.Runnable"],
+["16:26-42","s","f(;;:void)"],
+["16:26-42","x","java.lang.Runnable"],
+["17:30-34","e","References<'X>"],
+["17:30-39","e","java.lang.Runnable"],
+["17:30-39","s","f(;;:void)"],
+["17:30-39","x","java.lang.Runnable"],
+["18:35-39","e","References<'X>"],
+["18:35-49","e","java.util.function.Supplier<java.lang.String>"],
+["18:35-49","s","f(;;java.lang.String)"],
+["18:35-49","x","java.util.function.Supplier<java.lang.String>"],
+["19:41-57","e","java.util.function.Supplier<References.Box<java.lang.String>>"],
+["19:41-57","t","t('U)"],
+["19:41-57","s","f(;;:void)"],
+["19:41-57","x","java.util.function.Supplier<References.Box<java.lang.String>>"],
+["20:42-66","e","java.util.function.Supplier<References.Box<java.lang.String>>"],
+["20:42-66","t","t(java.lang.Number)"],
+["20:42-66","s","f(;;:void)"],
+["20:42-66","x","java.util.function.Supplier<References.Box<java.lang.String>>"]
+],
+"known_differences":[
+["16:26-42","s",["f(;;:void)"],[],3774,"The selected Java method-reference member/adapted signature is not published as an invocation fact at its written site."],
+["17:30-39","s",["f(;;:void)"],[],3774,"The selected Java method-reference member/adapted signature is not published as an invocation fact at its written site."],
+["19:41-57","t",["t('U)"],[],3777,"The attributed call’s class/method type-argument vector is retained on only one side at the written invocation site."],
+["19:41-57","s",["f(;;:void)"],[],3774,"The selected Java method-reference member/adapted signature is not published as an invocation fact at its written site."],
+["20:42-66","t",["t(java.lang.Number)"],[],3777,"The attributed call’s class/method type-argument vector is retained on only one side at the written invocation site."],
+["20:42-66","s",["f(;;:void)"],[],3774,"The selected Java method-reference member/adapted signature is not published as an invocation fact at its written site."]
+]
+}

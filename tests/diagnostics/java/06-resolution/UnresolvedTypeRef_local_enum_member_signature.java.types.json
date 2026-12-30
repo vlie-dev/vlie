@@ -1,0 +1,14 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"48d118043b9ba8a4",
+"files":["UnresolvedTypeRef_local_enum_member_signature.java"],
+"records":[
+["15:24-28","e",":error"],
+["15:24-28","x",":error"]
+],
+"known_differences":[
+["8:13-16","e",[],["Local"],3801,"Vlie’s enum initializer lowers an implicit synthetic creation at the constant name; javac has no written expression there or associates the actual creation elsewhere."],
+["15:24-28","e",[":error"],[":bottom?"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."]
+]
+}

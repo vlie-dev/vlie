@@ -1,0 +1,22 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"b2a19e6383bc41aa",
+"files":["IneffectiveDeprecatedAnnotation_lambda_param_shadowed_negative.java"],
+"records":[
+["10:40-68","e","java.util.function.Function<java.lang.Integer,java.lang.Integer>"],
+["10:40-68","s","f(;java.lang.Integer;java.lang.Integer)"],
+["10:40-68","x","java.util.function.Function<java.lang.Integer,java.lang.Integer>"],
+["10:67-68","e","java.lang.Integer"],
+["10:67-68","x","java.lang.Integer"],
+["11:43-67","e","java.util.function.Function<java.lang.Integer,java.lang.Integer>"],
+["11:43-67","s","f(;java.lang.Integer;java.lang.Integer)"],
+["11:43-67","x","java.util.function.Function<java.lang.Integer,java.lang.Integer>"],
+["11:60-61","d","java.lang.Integer"],
+["11:66-67","e","java.lang.Integer"],
+["11:66-67","x","java.lang.Integer"]
+],
+"known_differences":[
+["10:40-68","e",["java.util.function.Function<java.lang.Integer,java.lang.Integer>"],["f(;java.lang.Integer;java.lang.Integer)"],3775,"The Java functional expression publishes a natural function type, an ungrounded wildcard target, or a differently adapted descriptor instead of javac’s ground target attribution."]
+]
+}

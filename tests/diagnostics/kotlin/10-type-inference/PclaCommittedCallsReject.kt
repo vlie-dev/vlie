@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.5.0 reject h=0decede62c1a7a30 CANNOT_INFER_PARAMETER_TYPE@13:9 ARGUMENT_TYPE_MISMATCH@20:13 ARGUMENT_TYPE_MISMATCH@28:13 UNRESOLVED_REFERENCE@35:25
+//! verdict: kotlinc 2.5.0 reject h=4bf8c6b9f49348e7 CANNOT_INFER_PARAMETER_TYPE@13:9 ARGUMENT_TYPE_MISMATCH@20:13 ARGUMENT_TYPE_MISMATCH@28:13 UNRESOLVED_REFERENCE@35:25
 interface BodySink<T> {
     fun get(): T
     fun put(value: T)
@@ -16,16 +16,16 @@ fun missing() {
 fun mismatch() {
     bodyBuild {
         val y = identity(get())
-        val x: Int = y //~ K08001
-        put("text")
+        val x: Int = y
+        put("text") //~ K11003
     }
 }
 fun nullableMismatch() {
     bodyBuild {
         val y = identity(get())
         var x = "text"
-        x = y //~ K12001
-        put(null as String?)
+        x = y
+        put(null as String?) //~ K11003
     }
 }
 fun wrongMemberOfIndependentCall() {

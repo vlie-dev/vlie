@@ -1,0 +1,10 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"e790d0f263eb9651",
+"files":["PropertyInitializerOwnership.kt"],
+"records":[
+["7:31-32","e","kotlin.Int!"],
+["7:31-32","x","kotlin.Int!"]
+]
+}

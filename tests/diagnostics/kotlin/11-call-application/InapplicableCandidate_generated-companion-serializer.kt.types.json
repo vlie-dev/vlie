@@ -1,0 +1,33 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"d42c4df3e8a0adf4",
+"files":["kotlinx/serialization/Serialization.kt","r09.kt"],
+"records":[
+[0,"5:40-46","e",":bottom"],
+[0,"5:40-46","s","f(;;:bottom)"],
+[0,"5:40-46","x","kotlinx.serialization.KSerializer<'T>!"],
+[0,"6:65-71","e",":bottom"],
+[0,"6:65-71","s","f(;;:bottom)"],
+[0,"6:65-71","x","kotlinx.serialization.KSerializer<kotlin.Any?>!"],
+[1,"8:1-14","e","kotlinx.serialization.Serializable!"],
+[1,"8:41-45","e",":bottom?"],
+[1,"9:53-68","e",":error"],
+[1,"9:53-68","x","kotlinx.serialization.KSerializer<r09.R<kotlin.Any?>!>!"],
+[1,"9:66-67","e","kotlinx.serialization.KSerializer<kotlin.Any?>!"],
+[1,"11:31-35","e",":bottom?"],
+[1,"12:5-10","d","kotlin.Unit!"],
+[1,"12:33-56","e",":error"],
+[1,"12:35-54","e",":error"],
+[1,"12:52-53","e","kotlinx.serialization.KSerializer<kotlin.Any?>!"]
+],
+"known_differences":[
+[1,"8:1-14","e",["kotlinx.serialization.Serializable!"],[],3787,"FIR annotation constructor/value attribution differs from the HIR annotation observations; retain the resolved annotation owner, element mapping and contextual target type."],
+[1,"8:41-45","x",[],["'T?"],662,"Kotlin contextual target publication differs from FIR at this expression; the owning expected-type framing of assignments, operands, returns and blocks needs to supply the attributed target."],
+[1,"9:53-68","e",[":error"],["kotlinx.serialization.KSerializer<r09.R<kotlin.Any?>!>!"],3789,"The rejected invocation has a different recovery candidate/result or attributable signature; preserve K2-compatible rejected-call attribution independently of its diagnostic."],
+[1,"9:53-68","t",[],["t(kotlin.Any?)"],3786,"The actual inferred type-argument tuple differs or is absent; publish the final solved arguments in declaration order at the selected invocation."],
+[1,"9:53-68","s",[],["f(;kotlinx.serialization.KSerializer<kotlin.Any?>!;kotlinx.serialization.KSerializer<r09.R<kotlin.Any?>!>!)"],3785,"The selected invocation signature is present on only one side at the written call; preserve the selected member and its complete substituted signature in lowering facts."],
+[1,"9:66-67","x",[],["kotlinx.serialization.KSerializer<kotlin.Any?>!"],662,"Kotlin contextual target publication differs from FIR at this expression; the owning expected-type framing of assignments, operands, returns and blocks needs to supply the attributed target."],
+[1,"11:31-35","x",[],["'T?"],662,"Kotlin contextual target publication differs from FIR at this expression; the owning expected-type framing of assignments, operands, returns and blocks needs to supply the attributed target."]
+]
+}

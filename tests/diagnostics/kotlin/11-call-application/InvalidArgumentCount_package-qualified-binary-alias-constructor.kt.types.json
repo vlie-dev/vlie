@@ -1,0 +1,24 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"b0b679c5c4f0b2be",
+"files":["InvalidArgumentCount_package-qualified-binary-alias-constructor.kt"],
+"records":[
+["7:5-12","d","java.util.concurrent.CancellationException!"],
+["7:17-74","e","java.util.concurrent.CancellationException!"],
+["7:17-74","s","f(;x(kotlin.String!,kotlin.String?);java.util.concurrent.CancellationException!)"],
+["7:70-73","e","kotlin.String!"],
+["7:70-73","x","x(kotlin.String!,kotlin.String?)"],
+["8:5-14","d","java.util.concurrent.CancellationException!"],
+["8:19-73","e","java.util.concurrent.CancellationException!"],
+["8:19-73","s","f(;;java.util.concurrent.CancellationException!)"]
+],
+"known_differences":[
+["7:17-23","e",[],[":error"],3790,"Resolution exposes a different attributed value or an extra erroneous qualifier observation; use resolved real value/qualifier classification and selected member types."],
+["7:17-34","e",[],[":error"],3790,"Resolution exposes a different attributed value or an extra erroneous qualifier observation; use resolved real value/qualifier classification and selected member types."],
+["7:17-47","e",[],[":error"],3790,"Resolution exposes a different attributed value or an extra erroneous qualifier observation; use resolved real value/qualifier classification and selected member types."],
+["8:19-25","e",[],[":error"],3790,"Resolution exposes a different attributed value or an extra erroneous qualifier observation; use resolved real value/qualifier classification and selected member types."],
+["8:19-36","e",[],[":error"],3790,"Resolution exposes a different attributed value or an extra erroneous qualifier observation; use resolved real value/qualifier classification and selected member types."],
+["8:19-49","e",[],[":error"],3790,"Resolution exposes a different attributed value or an extra erroneous qualifier observation; use resolved real value/qualifier classification and selected member types."]
+]
+}

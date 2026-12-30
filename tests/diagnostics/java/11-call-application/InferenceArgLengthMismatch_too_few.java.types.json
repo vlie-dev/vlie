@@ -1,0 +1,15 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"5891941e70ee111e",
+"files":["InferenceArgLengthMismatch_too_few.java"],
+"records":[
+["10:9-14","e","Receiver"],
+["10:9-16","e",":error"],
+["10:9-21","e",":error"],
+["10:17-20","e","java.lang.String"]
+],
+"known_differences":[
+["10:9-16","e",[":error"],[],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."]
+]
+}

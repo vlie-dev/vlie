@@ -1,0 +1,12 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"ce37d87ff409ca28",
+"files":["VariableMightNotBeInitialized_staticField.java"],
+"records":[
+["6:14-15","e",":int"],
+["6:14-19","e",":int"],
+["6:18-19","e",":int"],
+["6:18-19","x",":int"]
+]
+}

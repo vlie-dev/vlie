@@ -1,0 +1,12 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"be879691169ffbf5",
+"files":["UnexpectedInTypeConstraintList_missing_bound.kt"],
+"records":[
+["3:9-13","d","kotlin.Unit!"],
+["3:30-32","e","kotlin.Unit!"],
+["5:12-17","d","kotlin.Unit!"],
+["5:50-52","e","kotlin.Unit!"]
+]
+}

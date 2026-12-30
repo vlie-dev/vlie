@@ -1,0 +1,19 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"fc1ecf07df9bfd69",
+"files":["UnexpectedColonInForEach_basic_for_with_semicolons.java"],
+"records":[
+["4:38-39","e",":int"],
+["4:38-39","x",":int"],
+["4:41-42","e",":int"],
+["4:41-46","e",":boolean"],
+["4:41-46","x",":boolean"],
+["4:45-46","e",":int"],
+["4:48-49","e",":int"],
+["4:48-51","e",":int"]
+],
+"known_differences":[
+["4:41-46","x",[":boolean"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."]
+]
+}

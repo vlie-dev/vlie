@@ -1,0 +1,16 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"7505cbebd3feb493",
+"files":["TryResourceNotEffectivelyFinal_recovery.java"],
+"records":[
+["6:14-19","e","java.lang.AutoCloseable"],
+["7:24-26","e",":error"],
+["7:24-26","x",":int"],
+["9:16-17","e",":int"],
+["9:16-17","x",":int"]
+],
+"known_differences":[
+["7:24-26","e",[":error"],["java.lang.String"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."]
+]
+}

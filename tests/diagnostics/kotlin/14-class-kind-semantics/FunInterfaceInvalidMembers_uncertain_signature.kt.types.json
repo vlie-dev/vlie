@@ -1,0 +1,10 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"1fe468932ffcbac1",
+"files":["FunInterfaceInvalidMembers_uncertain_signature.kt"],
+"records":[
+["4:9-12","d","kotlin.Unit!"],
+["9:9-12","d","kotlin.Unit!"]
+]
+}

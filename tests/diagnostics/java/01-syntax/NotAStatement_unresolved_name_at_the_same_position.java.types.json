@@ -1,0 +1,11 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"ab63253bedbd6031",
+"files":["NotAStatement_unresolved_name_at_the_same_position.java"],
+"records":[
+["6:9-16","e",":error"],
+["8:17-24","e",":error"],
+["8:17-24","x",":int"]
+]
+}

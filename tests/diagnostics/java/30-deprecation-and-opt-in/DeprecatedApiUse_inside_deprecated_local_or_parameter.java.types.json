@@ -1,0 +1,16 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"0fd5c1b743e12ca5",
+"files":["DeprecatedApiUse_inside_deprecated_local_or_parameter.java"],
+"records":[
+["13:16-17","e",":int"],
+["13:16-17","x",":int"],
+["19:29-36","e",":int"],
+["19:29-36","s","f(;;:int)"],
+["19:29-36","x",":int"],
+["26:17-24","e",":int"],
+["26:17-24","s","f(;;:int)"],
+["26:17-24","x",":int"]
+]
+}

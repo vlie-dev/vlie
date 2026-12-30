@@ -1,0 +1,14 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"a13621dff74c9b8d",
+"files":["CannotInferLocalVariableType_002.java"],
+"records":[
+["2:26-27","d",":error"],
+["2:30-37","e",":error"],
+["2:36-37","e",":int"]
+],
+"known_differences":[
+["2:30-37","e",[":error"],["f(;;:int)"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."]
+]
+}

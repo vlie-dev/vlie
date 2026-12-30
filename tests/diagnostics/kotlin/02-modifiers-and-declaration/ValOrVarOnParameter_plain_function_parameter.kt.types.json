@@ -1,0 +1,14 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"f81e0d9548cd78b0",
+"files":["ValOrVarOnParameter_plain_function_parameter.kt"],
+"records":[
+["4:32-33","e","kotlin.Int!"],
+["4:32-37","e","kotlin.Int!"],
+["4:32-37","s","f(;kotlin.Int!;kotlin.Int!)"],
+["4:32-37","x","kotlin.Int!"],
+["4:36-37","e","kotlin.Int!"],
+["4:36-37","x","kotlin.Int!"]
+]
+}

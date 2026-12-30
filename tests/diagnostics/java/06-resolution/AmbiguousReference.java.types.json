@@ -1,0 +1,14 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"c9ec428b33f3221b",
+"files":["AmbiguousReference.java"],
+"records":[
+["2:23-24","e",":int"],
+["2:23-24","x",":int"],
+["2:50-51","e",":int"],
+["2:50-51","x",":int"],
+["2:98-99","e",":int"],
+["2:98-99","x",":int"]
+]
+}

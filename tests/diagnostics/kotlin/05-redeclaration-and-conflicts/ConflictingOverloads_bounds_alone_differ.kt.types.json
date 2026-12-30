@@ -1,0 +1,41 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"5b19c2a85edee421",
+"files":["ConflictingOverloads_bounds_alone_differ.kt"],
+"records":[
+["4:13-19","d","kotlin.Unit!"],
+["4:22-24","e","kotlin.Unit!"],
+["6:5-28","e","kotlin.jvm.JvmName!"],
+["6:14-27","e","kotlin.String!"],
+["7:9-15","d","kotlin.Unit!"],
+["7:18-20","e","kotlin.Unit!"],
+["9:16-22","d","kotlin.Unit!"],
+["9:25-27","e","kotlin.Unit!"],
+["10:16-22","d","kotlin.Unit!"],
+["10:25-27","e","kotlin.Unit!"],
+["17:13-17","d","kotlin.Unit!"],
+["17:46-48","e","kotlin.Unit!"],
+["18:13-17","d","kotlin.Unit!"],
+["18:47-49","e","kotlin.Unit!"],
+["22:9-14","d","kotlin.Int!"],
+["22:17-18","e","kotlin.Int!"],
+["24:5-53","e","kotlin.Deprecated!"],
+["24:17-19","e","kotlin.String!"],
+["24:29-52","e","kotlin.DeprecationLevel!"],
+["25:9-14","d","kotlin.String!"],
+["25:17-19","e","kotlin.String!"],
+["27:9-13","d","kotlin.Unit!"],
+["27:16-18","e","kotlin.Unit!"],
+["29:5-53","e","kotlin.Deprecated!"],
+["29:17-19","e","kotlin.String!"],
+["29:29-52","e","kotlin.DeprecationLevel!"],
+["30:9-13","d","kotlin.Unit!"],
+["30:16-18","e","kotlin.Unit!"]
+],
+"known_differences":[
+["6:5-28","e",["kotlin.jvm.JvmName!"],[],3787,"FIR annotation constructor/value attribution differs from the HIR annotation observations; retain the resolved annotation owner, element mapping and contextual target type."],
+["24:5-53","e",["kotlin.Deprecated!"],[],3787,"FIR annotation constructor/value attribution differs from the HIR annotation observations; retain the resolved annotation owner, element mapping and contextual target type."],
+["29:5-53","e",["kotlin.Deprecated!"],[],3787,"FIR annotation constructor/value attribution differs from the HIR annotation observations; retain the resolved annotation owner, element mapping and contextual target type."]
+]
+}

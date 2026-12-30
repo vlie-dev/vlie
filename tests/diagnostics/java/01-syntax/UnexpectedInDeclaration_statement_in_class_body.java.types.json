@@ -1,0 +1,12 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"0429a9e137fb39bb",
+"files":["UnexpectedInDeclaration_statement_in_class_body.java"],
+"records":[
+["2:13-20","e",":error"]
+],
+"known_differences":[
+["2:13-20","e",[":error"],[],3778,"The pinned javac lexical/syntax recovery attributes a different recovered subtree or error type; Vlie retains its recovered HIR and associated best-effort value type."]
+]
+}

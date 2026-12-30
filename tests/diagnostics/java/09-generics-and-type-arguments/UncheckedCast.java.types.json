@@ -1,0 +1,35 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"60c5891ba9fe4ed8",
+"files":["UncheckedCast.java"],
+"records":[
+["7:23-33","e","java.lang.String"],
+["7:23-33","x","java.lang.String"],
+["9:30-50","e","java.util.List<java.lang.String>"],
+["9:30-50","x","java.util.List<java.lang.String>"],
+["9:45-50","e","java.lang.Object"],
+["11:33-52","e","java.util.List<java.lang.Integer>"],
+["11:33-52","x","java.util.List<java.lang.Integer>"],
+["11:49-52","e","java.util.List"],
+["15:23-48","e","java.lang.String[]"],
+["15:23-48","x","java.lang.String[]"],
+["15:24-34","e","java.lang.String"],
+["15:24-34","x","java.lang.String"],
+["15:36-47","e","java.lang.String"],
+["15:36-47","x","java.lang.String"],
+["17:30-50","e","java.util.List<java.lang.String>"],
+["17:30-50","x","java.util.List<java.lang.String>"],
+["17:45-50","e","java.lang.Object"],
+["18:33-52","e","java.util.List<java.lang.Integer>"],
+["18:33-52","x","java.util.List<java.lang.Integer>"],
+["18:49-52","e","java.util.List"]
+],
+"known_differences":[
+["7:23-33","x",["java.lang.String"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
+["15:23-48","e",["java.lang.String[]"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
+["15:23-48","x",["java.lang.String[]"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
+["15:24-34","x",["java.lang.String"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
+["15:36-47","x",["java.lang.String"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."]
+]
+}

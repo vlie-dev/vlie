@@ -1,0 +1,20 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"5ee6988495afd8e5",
+"files":["InadmissibleTypeAnnotation_lambda_param.java"],
+"records":[
+["8:13-33","e","java.lang.annotation.ElementType"],
+["8:13-33","x","java.lang.annotation.ElementType"],
+["11:13-33","e","java.lang.annotation.ElementType"],
+["11:13-33","x","java.lang.annotation.ElementType"],
+["18:31-63","e","java.util.function.Consumer<Holder.Outer.Inner>"],
+["18:31-63","s","f(;Holder.Outer.Inner;:void)"],
+["18:31-63","x","java.util.function.Consumer<Holder.Outer.Inner>"]
+],
+"known_differences":[
+["8:13-33","x",["java.lang.annotation.ElementType"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
+["11:13-33","x",["java.lang.annotation.ElementType"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
+["18:31-63","e",["java.util.function.Consumer<Holder.Outer.Inner>"],["f(;Holder.Outer.Inner;:void)"],3775,"The Java functional expression publishes a natural function type, an ungrounded wildcard target, or a differently adapted descriptor instead of javac’s ground target attribution."]
+]
+}

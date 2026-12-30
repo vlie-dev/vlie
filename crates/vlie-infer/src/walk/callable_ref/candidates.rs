@@ -307,6 +307,26 @@ fn collect_unqualified<'db>(
         .into_iter()
         .all(|ty| class_members_complete(ctx, ty));
 
+    // The scope resolver cannot read the attributed receiver of a function
+    // literal. Search these receivers in the same lexical tower used by
+    // ordinary implicit member calls. Their substituted parameter types
+    // retain the enclosing body's open variables.
+    for receiver in super::super::receivers::scoped_receivers_before(ctx, expr_id, &names) {
+        if !receiver.resolves_members {
+            continue;
+        }
+        let ty = ctx.pcla.substitute_fixed(ctx.db, receiver.ty);
+        collect_qualified_members(ctx, ty, ReceiverMode::Value, name, &mut candidates);
+        collect_qualified_properties(ctx, expr_id, ty, ReceiverMode::Value, name, &mut candidates);
+        if !candidates.is_empty() {
+            return CallableCandidates {
+                candidates,
+                constructor_failure: None,
+                candidates_complete: class_members_complete(ctx, ty),
+            };
+        }
+    }
+
     for resolved in &names {
         if super::is_extension(ctx, resolved) {
             continue;

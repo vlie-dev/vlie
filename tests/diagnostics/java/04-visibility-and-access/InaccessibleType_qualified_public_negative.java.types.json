@@ -1,0 +1,18 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"e45c1c657a7f83e8",
+"files":["app/App.java","shop/Item.java"],
+"records":[
+[0,"4:22-37","e","shop.Cart"],
+[0,"4:22-37","s","f(;;:void)"],
+[0,"4:22-37","x","shop.Cart"],
+[1,"4:22-37","e","shop.Cart"],
+[1,"4:22-37","s","f(;;:void)"],
+[1,"4:22-37","x","shop.Cart"]
+],
+"known_differences":[
+[0,"4:22-37","s",["f(;;:void)"],[],3773,"The selected constructor signature is not published at the same written invocation site; default, delegated, qualified and anonymous constructors use special selection paths."],
+[1,"4:22-37","s",["f(;;:void)"],[],3773,"The selected constructor signature is not published at the same written invocation site; default, delegated, qualified and anonymous constructors use special selection paths."]
+]
+}

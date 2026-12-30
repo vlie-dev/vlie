@@ -1,0 +1,14 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"b45ad17dec4aa504",
+"files":["BoundedByTypeParameterWithAdditionalBounds_recovery.kt"],
+"records":[
+["5:16-17","d","kotlin.Unit!"],
+["5:34-38","e","kotlin.Unit!"],
+["8:5-25","d","kotlin.Unit!"],
+["8:28-10:2","e","kotlin.Unit!"],
+["9:22-28","e","kotlin.String!"],
+["9:22-28","x","kotlin.Int!"]
+]
+}

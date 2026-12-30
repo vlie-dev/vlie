@@ -1,0 +1,12 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"6e3fee74d07b26cd",
+"files":["AbstractDelegatingBaseExtraAbstractIsFlagged.kt"],
+"records":[
+["9:20-28","e","DelegateApi!"],
+["9:20-28","x","DelegateApi!"],
+["13:45-74","e","kotlin.Unit!"],
+["13:65-73","e","DelegateApi!"]
+]
+}

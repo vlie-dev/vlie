@@ -1,0 +1,11 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"314b953456870f22",
+"files":["DuplicateLabel_class_boundary_negative.java"],
+"records":[
+["7:24-9:14","e","a(java.lang.Object)"],
+["7:24-9:14","s","f(;;:void)"],
+["7:24-9:14","x","java.lang.Object"]
+]
+}

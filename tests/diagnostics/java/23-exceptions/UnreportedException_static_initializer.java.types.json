@@ -1,0 +1,15 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"09cb337227a3ae23",
+"files":["UnreportedException_static_initializer.java"],
+"records":[
+["7:9-13","e",":int"],
+["7:9-22","e",":int"],
+["7:16-22","e",":int"],
+["7:16-22","s","f(;;:int)"],
+["7:16-22","x",":int"],
+["11:59-63","e",":int"],
+["11:59-63","x",":int"]
+]
+}

@@ -1,0 +1,15 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"7b878ea54e3fc0fe",
+"files":["DoWhileMissingRParen.kt"],
+"records":[
+["3:5-6","d","kotlin.Unit!"],
+["3:9-30","e","kotlin.Unit!"],
+["3:14-16","e","kotlin.Unit!"],
+["3:24-28","e","kotlin.Boolean!"]
+],
+"known_differences":[
+["3:9-30","e",["kotlin.Unit!"],[":bottom"],3784,"The attributed result or source role of a statement/lowered control-flow expression differs; retain the real Unit/bottom/value observation according to its source construct."]
+]
+}

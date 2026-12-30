@@ -1,0 +1,10 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"a703c1089623c3df",
+"files":["GetterWithExplicitParameters_getter_empty_params.kt"],
+"records":[
+["6:17-18","e","kotlin.Int!"],
+["6:17-18","x","kotlin.Int!"]
+]
+}

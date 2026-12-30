@@ -1,0 +1,29 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"b9be02ba8b4871d4",
+"files":["VariableAlreadyDefined_try_resource_out_of_scope_negative.java"],
+"records":[
+["8:32-41","e","java.lang.AutoCloseable"],
+["8:32-41","s","f(;;:void)"],
+["8:32-41","x","java.lang.AutoCloseable"],
+["10:24-36","e","java.lang.Object"],
+["10:24-36","s","f(;;:void)"],
+["10:24-36","x","java.lang.Object"],
+["15:32-41","e","java.lang.AutoCloseable"],
+["15:32-41","s","f(;;:void)"],
+["15:32-41","x","java.lang.AutoCloseable"],
+["18:21-22","e",":int"],
+["18:21-22","x",":int"],
+["23:32-41","e","java.lang.AutoCloseable"],
+["23:32-41","s","f(;;:void)"],
+["23:32-41","x","java.lang.AutoCloseable"],
+["25:17-18","e",":int"],
+["25:17-18","x",":int"]
+],
+"known_differences":[
+["8:32-41","e",["java.lang.AutoCloseable"],["f(;;:void)"],3775,"The Java functional expression publishes a natural function type, an ungrounded wildcard target, or a differently adapted descriptor instead of javac’s ground target attribution."],
+["15:32-41","e",["java.lang.AutoCloseable"],["f(;;:void)"],3775,"The Java functional expression publishes a natural function type, an ungrounded wildcard target, or a differently adapted descriptor instead of javac’s ground target attribution."],
+["23:32-41","e",["java.lang.AutoCloseable"],["f(;;:void)"],3775,"The Java functional expression publishes a natural function type, an ungrounded wildcard target, or a differently adapted descriptor instead of javac’s ground target attribution."]
+]
+}

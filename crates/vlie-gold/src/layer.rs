@@ -485,7 +485,7 @@ fn run_one(fixture: &Path, suffix: &str, render: fn(&GoldWriter) -> String) -> R
     let mut output = writer.source_section();
     output.push_str(&render(&writer));
     let problems = if suffix == ".types.gold" {
-        crate::type_records::check_fixture(fixture, source.as_bytes(), &writer)
+        crate::type_records::check_required_fixture(fixture, source.as_bytes(), &writer)
     } else {
         Vec::new()
     };

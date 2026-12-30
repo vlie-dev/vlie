@@ -1,0 +1,14 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"4b2c2615a3a7d504",
+"files":["p/U.java"],
+"records":[
+["8:20-38","e","p.Helper.Inner"],
+["8:20-38","s","f(;;:void)"],
+["8:20-38","x","java.lang.Object"]
+],
+"known_differences":[
+["8:20-38","s",["f(;;:void)"],[],3773,"The selected constructor signature is not published at the same written invocation site; default, delegated, qualified and anonymous constructors use special selection paths."]
+]
+}

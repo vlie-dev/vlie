@@ -1,0 +1,13 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"a7690ed9555e499d",
+"files":["p/Defs.java"],
+"records":[
+["12:13-18","e","p.Defs.Base<java.lang.String>"],
+["12:13-38","e",":void"],
+["12:13-38","s","f(;java.lang.String;:void)"],
+["12:30-37","e","java.lang.String"],
+["12:30-37","x","java.lang.String"]
+]
+}

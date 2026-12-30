@@ -1,0 +1,18 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"96453a48bf92bebe",
+"files":["InaccessibleMember_qualified_field_hidden_through_subclass.java"],
+"records":[
+["10:23-31","e","java.lang.String"],
+["10:23-31","x","java.lang.String"],
+["16:16-23","e","C"],
+["16:16-23","s","f(;;:void)"],
+["16:16-25","e",":int"],
+["16:16-25","x",":int"]
+],
+"known_differences":[
+["10:23-31","x",["java.lang.String"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
+["16:16-23","s",["f(;;:void)"],[],3773,"The selected constructor signature is not published at the same written invocation site; default, delegated, qualified and anonymous constructors use special selection paths."]
+]
+}

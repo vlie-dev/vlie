@@ -1,0 +1,13 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"bef3471c6a92aa96",
+"files":["CannotSelectFromTypeVariable_methodTypeVarShadowsTopLevelClass_negative.java"],
+"records":[
+["10:17-21","e",":bottom?"],
+["10:17-21","x","Base.Z"]
+],
+"known_differences":[
+["10:17-21","x",["Base.Z"],[":error"],3776,"The retained contextual/compatibility targets differ at this written site, despite both sides observing a target; compare the conversion context rather than the independently attributed operand type."]
+]
+}

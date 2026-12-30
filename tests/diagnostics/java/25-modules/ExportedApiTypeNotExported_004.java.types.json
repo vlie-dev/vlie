@@ -1,0 +1,16 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"6748812bf6676476",
+"files":["m/m/api/Rec.java"],
+"records":[
+["8:27-28","e","m.internal.I"],
+["8:27-28","x","m.internal.I"],
+["10:23-33","e",":void"],
+["10:23-33","s","f(;m.internal.I,:int;:void)"],
+["10:28-29","e","m.internal.I"],
+["10:28-29","x","m.internal.I"],
+["10:31-32","e",":int"],
+["10:31-32","x",":int"]
+]
+}

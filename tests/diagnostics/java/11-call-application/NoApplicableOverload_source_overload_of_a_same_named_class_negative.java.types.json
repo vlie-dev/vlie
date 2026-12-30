@@ -1,0 +1,38 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"24272cb89d585e91",
+"files":["j/Factory.java","j/Parser.java","k/CborFactory.java","k/CborParser.java"],
+"records":[
+[0,"7:16-20","e","j.Factory"],
+[0,"7:16-20","x","j.Factory"],
+[0,"11:16-20","e","j.Factory"],
+[0,"11:16-20","x","j.Factory"],
+[2,"10:16-20","e","k.CborFactory"],
+[2,"10:16-20","x","k.CborFactory"],
+[2,"14:9-36","e","j.Factory"],
+[2,"14:9-36","s","f(;j.Factory.Feature,:boolean;j.Factory)"],
+[2,"14:19-28","e","j.Factory.Feature"],
+[2,"14:19-28","x","j.Factory.Feature"],
+[2,"14:30-35","e",":boolean"],
+[2,"14:30-35","x",":boolean"],
+[2,"15:9-45","e","j.Factory"],
+[2,"15:9-45","s","f(;j.Parser.Feature,:boolean;j.Factory)"],
+[2,"15:19-37","e","j.Parser.Feature"],
+[2,"15:19-37","x","j.Parser.Feature"],
+[2,"15:39-44","e",":boolean"],
+[2,"15:39-44","x",":boolean"],
+[2,"16:9-47","e","k.CborFactory"],
+[2,"16:9-47","s","f(;k.CborParser.Feature,:boolean;k.CborFactory)"],
+[2,"16:19-39","e","k.CborParser.Feature"],
+[2,"16:19-39","x","k.CborParser.Feature"],
+[2,"16:41-46","e",":boolean"],
+[2,"16:41-46","x",":boolean"]
+],
+"known_differences":[
+[0,"4:27-28","e",[],["j.Factory.Feature"],3801,"Vlie’s enum initializer lowers an implicit synthetic creation at the constant name; javac has no written expression there or associates the actual creation elsewhere."],
+[1,"4:27-28","e",[],["j.Parser.Feature"],3801,"Vlie’s enum initializer lowers an implicit synthetic creation at the constant name; javac has no written expression there or associates the actual creation elsewhere."],
+[2,"15:19-20","e",[],[":error"],3779,"Vlie retains an error-bearing recovery type or observation while javac’s attributed value or absence differs."],
+[3,"4:27-28","e",[],["k.CborParser.Feature"],3801,"Vlie’s enum initializer lowers an implicit synthetic creation at the constant name; javac has no written expression there or associates the actual creation elsewhere."]
+]
+}

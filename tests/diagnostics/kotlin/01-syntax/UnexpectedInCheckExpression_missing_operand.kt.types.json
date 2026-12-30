@@ -1,0 +1,34 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"db60642ff4fb43b9",
+"files":["UnexpectedInCheckExpression_missing_operand.kt"],
+"records":[
+["2:5-11","d","kotlin.Unit!"],
+["2:35-6:2","e","kotlin.Unit!"],
+["3:5-14","e","kotlin.Unit!"],
+["3:5-14","s","f(;kotlin.Any?;kotlin.Unit!)"],
+["3:9-10","e","kotlin.Any!"],
+["3:9-13","e","kotlin.Boolean!"],
+["3:9-13","x","kotlin.Any?"],
+["4:5-16","e","kotlin.Unit!"],
+["4:5-16","s","f(;kotlin.Any?;kotlin.Unit!)"],
+["4:9-10","e","kotlin.Any!"],
+["4:9-15","e","kotlin.Boolean!"],
+["4:9-15","x","kotlin.Any?"],
+["5:5-15","e","kotlin.Unit!"],
+["5:5-15","s","f(;kotlin.Any?;kotlin.Unit!)"],
+["5:9-10","e","kotlin.Any!"],
+["5:9-13","e",":error"],
+["5:9-13","x","kotlin.Any?"],
+["8:5-8","d","kotlin.Unit!"],
+["8:18-20","e","kotlin.Unit!"]
+],
+"known_differences":[
+["4:9-14","e",[],["kotlin.Boolean!"],3783,"The opposite-only observation has the same semantic type and role at an overlapping source range; align the real attributed source ranges in the HIR/FIR collectors."],
+["4:9-14","x",[],["kotlin.Any?"],3783,"The opposite-only observation has the same semantic type and role at an overlapping source range; align the real attributed source ranges in the HIR/FIR collectors."],
+["4:9-15","e",["kotlin.Boolean!"],[],3783,"The opposite-only observation has the same semantic type and role at an overlapping source range; align the real attributed source ranges in the HIR/FIR collectors."],
+["4:9-15","x",["kotlin.Any?"],[],3783,"The opposite-only observation has the same semantic type and role at an overlapping source range; align the real attributed source ranges in the HIR/FIR collectors."],
+["5:9-13","e",[":error"],["kotlin.Boolean!"],3788,"The compiler and Vlie recover malformed source with different attributed error/value nodes or source ranges; align recovery attribution at the written construct."]
+]
+}

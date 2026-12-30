@@ -1,0 +1,10 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"7e833cc3a971d9e5",
+"files":["SyntheticNameConflict_serializable.java"],
+"records":[
+["6:24-28","e",":bottom?"],
+["6:24-28","x","Outer"]
+]
+}

@@ -1,0 +1,28 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"f26f38df061752c5",
+"files":["TypeMismatch_raw_bounded_method_reference.java"],
+"records":[
+["6:24-28","e",":bottom?"],
+["6:24-28","x","'T"],
+["10:13-19","d","java.lang.String"],
+["10:22-23","e","java.util.Optional<A.S>"],
+["10:22-33","e","java.util.Optional<java.lang.String>"],
+["10:22-33","t","t(java.lang.String)"],
+["10:22-33","s","f(;java.util.function.Function<-A.S,+java.lang.String>;java.util.Optional<java.lang.String>)"],
+["10:22-39","e","java.lang.String"],
+["10:22-39","s","f(;;java.lang.String)"],
+["10:28-32","e","java.util.function.Function<A.S,java.lang.String>"],
+["10:28-32","s","f(;;java.lang.String)"],
+["10:28-32","x","java.util.function.Function<-A.S,+java.lang.String>"],
+["11:20-26","e","java.lang.String"],
+["11:20-26","x","java.lang.String"],
+["12:21-27","e",":error"],
+["12:21-27","x","java.lang.Integer"]
+],
+"known_differences":[
+["10:28-32","e",["java.util.function.Function<A.S,java.lang.String>"],["java.util.function.Function<-A.S,+java.lang.String>"],3775,"The Java functional expression publishes a natural function type, an ungrounded wildcard target, or a differently adapted descriptor instead of javac’s ground target attribution."],
+["12:21-27","e",[":error"],["java.lang.String"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."]
+]
+}

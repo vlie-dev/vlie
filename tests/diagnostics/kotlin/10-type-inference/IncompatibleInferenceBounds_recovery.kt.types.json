@@ -1,0 +1,29 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"dd58aa3ef4da1490",
+"files":["IncompatibleInferenceBounds_recovery.kt"],
+"records":[
+["8:13-14","d","kotlin.Unit!"],
+["8:37-39","e","kotlin.Unit!"],
+["9:9-10","d","kotlin.Unit!"],
+["9:33-44","e","kotlin.Unit!"],
+["9:35-42","e","kotlin.Unit!"],
+["9:35-42","t","t(A!)"],
+["9:35-42","s","f(;Box<A!>!,Box<A!>!;kotlin.Unit!)"],
+["9:37-38","e","Box<A!>!"],
+["9:37-38","x","Box<A!>!"],
+["9:40-41","e","Box<B!>!"],
+["9:40-41","x","Box<A!>!"],
+["13:5-25","d","kotlin.Unit!"],
+["13:28-15:2","e","kotlin.Unit!"],
+["14:22-28","e","kotlin.String!"],
+["14:22-28","x","kotlin.Int!"]
+],
+"known_differences":[
+["9:35-42","t",["t(A!)"],[],3786,"The actual inferred type-argument tuple differs or is absent; publish the final solved arguments in declaration order at the selected invocation."],
+["9:35-42","s",["f(;Box<A!>!,Box<A!>!;kotlin.Unit!)"],[],3785,"The selected invocation signature is present on only one side at the written call; preserve the selected member and its complete substituted signature in lowering facts."],
+["9:37-38","x",["Box<A!>!"],[],662,"Kotlin contextual target publication differs from FIR at this expression; the owning expected-type framing of assignments, operands, returns and blocks needs to supply the attributed target."],
+["9:40-41","x",["Box<A!>!"],[],662,"Kotlin contextual target publication differs from FIR at this expression; the owning expected-type framing of assignments, operands, returns and blocks needs to supply the attributed target."]
+]
+}

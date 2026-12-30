@@ -1,0 +1,18 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"108c7584495fc309",
+"files":["p/Sheet.kt","p/Use.kt"],
+"records":[
+[0,"5:35-36","e","kotlin.Int!"],
+[0,"5:35-36","x","kotlin.Int!"],
+[1,"5:18-27","e",":error"],
+[1,"5:18-36","e","kotlin.Int!"],
+[1,"5:18-36","s","f(p.Sheet!;;kotlin.Int!)"],
+[1,"5:18-36","x","kotlin.Int!"]
+],
+"known_differences":[
+[1,"5:18-36","e",["kotlin.Int!"],[":error"],3789,"The rejected invocation has a different recovery candidate/result or attributable signature; preserve K2-compatible rejected-call attribution independently of its diagnostic."],
+[1,"5:18-36","s",["f(p.Sheet!;;kotlin.Int!)"],[],3785,"The selected invocation signature is present on only one side at the written call; preserve the selected member and its complete substituted signature in lowering facts."]
+]
+}

@@ -1,0 +1,16 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"8d5750fe14c6a7a9",
+"files":["UnterminatedMultilineString_unclosed_raw_string.kt"],
+"records":[
+["4:5-6","d","kotlin.String!"],
+["4:9-5:1","e","kotlin.String!"],
+["4:12-34","e","kotlin.String!"],
+["4:34-5:1","e","kotlin.String!"]
+],
+"known_differences":[
+["4:12-34","e",["kotlin.String!"],[],3788,"The compiler and Vlie recover malformed source with different attributed error/value nodes or source ranges; align recovery attribution at the written construct."],
+["4:34-5:1","e",["kotlin.String!"],[],3788,"The compiler and Vlie recover malformed source with different attributed error/value nodes or source ranges; align recovery attribution at the written construct."]
+]
+}

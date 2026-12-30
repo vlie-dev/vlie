@@ -104,8 +104,19 @@ pub(super) fn expected_callable_inputs<'db>(
     ctx: &InferenceContext<'db>,
     target: &Expected<'db>,
 ) -> Option<(Option<Type<'db>>, Vec<Type<'db>>)> {
+    expected_callable_input_shape(ctx, target).map(|(receiver, params, _)| (receiver, params))
+}
+
+/// Input-only target evidence, including the suspension kind, for a
+/// reference whose enclosing generic result is still revisable.
+pub(super) fn expected_callable_input_shape<'db>(
+    ctx: &InferenceContext<'db>,
+    target: &Expected<'db>,
+) -> Option<(Option<Type<'db>>, Vec<Type<'db>>, bool)> {
     match target {
-        Expected::CallbackInputs(inputs) => Some((inputs.receiver, inputs.params.to_vec())),
+        Expected::CallbackInputs(inputs) => {
+            Some((inputs.receiver, inputs.params.to_vec(), inputs.suspend))
+        }
         Expected::Type(InferTy::Resolved(ty)) => {
             let expected = expected_callable_of(ctx, *ty)?;
             let mut params = expected.params?;
@@ -114,7 +125,7 @@ pub(super) fn expected_callable_inputs<'db>(
             } else {
                 None
             };
-            Some((receiver, params))
+            Some((receiver, params, expected.suspend))
         }
         _ => None,
     }
@@ -556,12 +567,27 @@ fn infer_with_expected<'db>(
 
     match select_matched(ctx, matched) {
         SelectionOutcome::Unique(winner) => {
+            // A bound callable reference supplies a contravariant input
+            // constraint to the referenced receiver's open type parameter.
+            // Publish the selected relation while its target and original
+            // parameter still have their distinct identities.
+            if let Some(inputs) = &expected.params {
+                for (&input, &formal) in inputs.iter().zip(&winner.params) {
+                    if super::call::type_contains_any_postponed(ctx, formal)
+                        && !super::call::type_contains_any_postponed(ctx, input)
+                    {
+                        super::call::record_postponed_from_expected(
+                            ctx, expr_id, input, formal, None,
+                        );
+                    }
+                }
+            }
             record_winner(ctx, expr_id, &winner);
             record_kt_ref_site(ctx);
             return InferTy::Resolved(result_type_for(ctx, &winner, Some(expected)));
         }
         SelectionOutcome::Ambiguous => {
-            if diagnose && candidates_complete && all_known {
+            if diagnose && candidates_complete && all_known && target_is_concrete(ctx, expected) {
                 ctx.in_progress
                     .diagnostics
                     .push(vlie_common::Diagnostic::with_args(

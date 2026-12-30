@@ -1,0 +1,28 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"91589d4451ed564a",
+"files":["LocalOverloadedReference.java"],
+"records":[
+["15:17-56","e",":void"],
+["15:17-56","t","t(java.lang.String,java.lang.String)"],
+["15:17-56","s","f(;java.util.stream.Stream<java.lang.String>,java.util.stream.Stream<java.lang.String>,java.util.function.BiConsumer<-java.lang.String,-java.lang.String>;:void)"],
+["15:22-23","e","java.util.Collection<java.lang.String>"],
+["15:22-32","e","java.util.stream.Stream<java.lang.String>"],
+["15:22-32","s","f(;;java.util.stream.Stream<java.lang.String>)"],
+["15:22-32","x","java.util.stream.Stream<java.lang.String>"],
+["15:34-35","e","java.util.Collection<java.lang.String>"],
+["15:34-44","e","java.util.stream.Stream<java.lang.String>"],
+["15:34-44","s","f(;;java.util.stream.Stream<java.lang.String>)"],
+["15:34-44","x","java.util.stream.Stream<java.lang.String>"],
+["15:46-50","e","Worker{LocalOverloadedReference}"],
+["15:46-55","e","java.util.function.BiConsumer<java.lang.String,java.lang.String>"],
+["15:46-55","s","f(;java.lang.String,java.lang.String;:void)"],
+["15:46-55","x","java.util.function.BiConsumer<-java.lang.String,-java.lang.String>"]
+],
+"known_differences":[
+["15:46-50","e",["Worker{LocalOverloadedReference}"],["Worker"],3799,"Both structural type sets agree after excluding the differing lexical enclosing-instance type; preserve the attributed outer type and local declaration identity."],
+["15:46-55","e",["java.util.function.BiConsumer<java.lang.String,java.lang.String>"],["java.util.function.BiConsumer<-java.lang.String,-java.lang.String>"],3775,"The Java functional expression publishes a natural function type, an ungrounded wildcard target, or a differently adapted descriptor instead of javac’s ground target attribution."],
+["15:46-55","s",["f(;java.lang.String,java.lang.String;:void)"],[],3774,"The selected Java method-reference member/adapted signature is not published as an invocation fact at its written site."]
+]
+}

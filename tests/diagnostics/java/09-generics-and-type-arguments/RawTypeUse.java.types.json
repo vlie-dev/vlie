@@ -1,0 +1,13 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"7b76c44e4a0b0fc8",
+"files":["RawTypeUse.java"],
+"records":[
+["21:23-38","e","java.util.ArrayList"],
+["21:23-38","s","f(;;:void)"],
+["21:23-38","x","java.lang.Object"],
+["23:23-27","e",":bottom?"],
+["23:23-27","x","java.util.Iterator"]
+]
+}

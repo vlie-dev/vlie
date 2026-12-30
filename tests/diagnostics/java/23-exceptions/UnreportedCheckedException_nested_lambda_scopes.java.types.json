@@ -1,0 +1,31 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"7b14764e6ffbad51",
+"files":["UnreportedCheckedException_nested_lambda_scopes.java"],
+"records":[
+["14:31-17:14","e","NestedLambdaScopes.AllowsSql"],
+["14:31-17:14","s","f(;;:void)"],
+["14:31-17:14","x","NestedLambdaScopes.AllowsSql"],
+["15:34-45","e","java.lang.Runnable"],
+["15:34-45","s","f(;;:void)"],
+["15:34-45","x","java.lang.Runnable"],
+["15:40-45","e",":void"],
+["15:40-45","s","f(;;:void)"],
+["15:40-45","x",":void"],
+["16:17-22","e",":void"],
+["16:17-22","s","f(;;:void)"],
+["18:13-18","e",":void"],
+["18:13-18","s","f(;;:void)"],
+["20:13-17","e",":void"],
+["20:13-17","s","f(;;:void)"],
+["22:13-18","e",":void"],
+["22:13-18","s","f(;;:void)"],
+["24:9-13","e",":void"],
+["24:9-13","s","f(;;:void)"]
+],
+"known_differences":[
+["14:31-17:14","e",["NestedLambdaScopes.AllowsSql"],["f(;;:void)"],3775,"The Java functional expression publishes a natural function type, an ungrounded wildcard target, or a differently adapted descriptor instead of javac’s ground target attribution."],
+["15:34-45","e",["java.lang.Runnable"],["f(;;:void)"],3775,"The Java functional expression publishes a natural function type, an ungrounded wildcard target, or a differently adapted descriptor instead of javac’s ground target attribution."]
+]
+}

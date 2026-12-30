@@ -1,0 +1,18 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"72b7dcb18bd54edf",
+"files":["InapplicableCandidate_stdlib-default-with-wrong-type.kt"],
+"records":[
+["5:5-14","d",":error"],
+["5:19-24","e","kotlin.String!"],
+["5:19-33","e",":error"],
+["5:31-32","e","kotlin.Int!"]
+],
+"known_differences":[
+["5:5-14","d",[":error"],["kotlin.collections.List<kotlin.String!>!"],3788,"An erroneous or recovered declaration retains a different attributed type or lacks a source observation; publish the recovered declaration type and preserve later valid attribution."],
+["5:19-33","e",[":error"],["kotlin.collections.List<kotlin.String!>!"],3789,"The rejected invocation has a different recovery candidate/result or attributable signature; preserve K2-compatible rejected-call attribution independently of its diagnostic."],
+["5:19-33","s",[],["f(kotlin.CharSequence!;java.util.regex.Pattern!,kotlin.Int!;kotlin.collections.List<kotlin.String!>!)"],3785,"The selected invocation signature is present on only one side at the written call; preserve the selected member and its complete substituted signature in lowering facts."],
+["5:31-32","x",[],["java.util.regex.Pattern!"],662,"Kotlin contextual target publication differs from FIR at this expression; the owning expected-type framing of assignments, operands, returns and blocks needs to supply the attributed target."]
+]
+}

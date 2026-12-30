@@ -1,0 +1,19 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"d1f9d24ebe325a34",
+"files":["UnresolvedMethod.java"],
+"records":[
+["8:36-64","e","UnresolvedMethodHelper"],
+["8:36-64","s","f(;;:void)"],
+["8:36-64","x","UnresolvedMethodHelper"],
+["9:9-10","e","UnresolvedMethodHelper"],
+["9:9-21","e",":error"],
+["9:9-25","e",":error"],
+["9:22-24","e",":int"]
+],
+"known_differences":[
+["8:36-64","s",["f(;;:void)"],[],3773,"The selected constructor signature is not published at the same written invocation site; default, delegated, qualified and anonymous constructors use special selection paths."],
+["9:9-21","e",[":error"],[],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."]
+]
+}

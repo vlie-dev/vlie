@@ -1,0 +1,12 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"0cc790b3982567c2",
+"files":["OverrideIncompatibleReturn_type_variable_negative.java"],
+"records":[
+["23:10-14","e",":bottom?"],
+["23:10-14","x","Node"],
+["28:10-14","e","Impl"],
+["28:10-14","x","Impl"]
+]
+}

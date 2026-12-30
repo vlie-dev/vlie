@@ -1,0 +1,10 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"010d846006017293",
+"files":["CallableReferenceLhsNotAClass_binary_constructor.kt"],
+"records":[
+["6:34-40","e","kotlin.reflect.KFunction1<x(kotlin.String!,kotlin.String?),java.io.File!>!"],
+["6:34-40","x","f(;kotlin.String!;java.io.File!)!"]
+]
+}

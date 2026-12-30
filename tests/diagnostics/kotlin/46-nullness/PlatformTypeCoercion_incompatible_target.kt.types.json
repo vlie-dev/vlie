@@ -1,0 +1,15 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"c2e86c0eab1394f2",
+"files":["PlatformTypeCoercion_incompatible_target.kt"],
+"records":[
+["3:5-6","d","kotlin.Unit!"],
+["3:9-57","e","kotlin.Unit!"],
+["3:24-55","e","x(kotlin.String!,kotlin.String?)"],
+["3:24-55","s","f(;x(kotlin.String!,kotlin.String?);x(kotlin.String!,kotlin.String?))"],
+["3:24-55","x","kotlin.Int!"],
+["3:43-54","e","kotlin.String!"],
+["3:43-54","x","x(kotlin.String!,kotlin.String?)"]
+]
+}

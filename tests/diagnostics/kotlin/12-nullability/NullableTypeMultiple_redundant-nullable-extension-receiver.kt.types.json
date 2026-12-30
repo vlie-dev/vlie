@@ -1,0 +1,14 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"6b141b11227e8c69",
+"files":["NullableTypeMultiple_redundant-nullable-extension-receiver.kt"],
+"records":[
+["3:14-17","d","kotlin.Unit!"],
+["3:20-22","e","kotlin.Unit!"],
+["5:32-33","e","kotlin.Int!"],
+["5:32-33","x","kotlin.Int!"],
+["7:15-19","d","kotlin.Unit!"],
+["7:22-24","e","kotlin.Unit!"]
+]
+}

@@ -1,0 +1,12 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"1814973910966142",
+"files":["ConcreteInheritanceConflict_003.java"],
+"records":[
+["2:48-49","e",":int"],
+["2:48-49","x",":int"],
+["2:103-104","e",":int"],
+["2:103-104","x",":int"]
+]
+}

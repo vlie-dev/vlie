@@ -1,0 +1,10 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"9ec6e7ad894c8364",
+"files":["ContextReceiverBelowMinVersion_ordinary_parameter.kt"],
+"records":[
+["5:5-12","d","kotlin.String!"],
+["5:30-35","e","kotlin.String!"]
+]
+}

@@ -1,0 +1,12 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"5e1478aad90ed3df",
+"files":["InvalidSerialVersionUid.java"],
+"records":[
+["7:36-38","e",":long"],
+["7:36-38","x",":long"],
+["13:49-50","e",":int"],
+["13:49-50","x",":int"]
+]
+}

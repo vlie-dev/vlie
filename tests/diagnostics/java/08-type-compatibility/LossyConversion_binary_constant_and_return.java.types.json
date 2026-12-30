@@ -1,0 +1,17 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"946f9840579876a7",
+"files":["LossyConversion_binary_constant_and_return.java"],
+"records":[
+["4:18-35","e",":error"],
+["4:18-35","x",":byte"],
+["6:17-34","e",":error"],
+["6:17-34","s","f(;;:long)"],
+["6:17-34","x",":int"]
+],
+"known_differences":[
+["4:18-35","e",[":error"],[":int"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["6:17-34","e",[":error"],[":long"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."]
+]
+}

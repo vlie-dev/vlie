@@ -1,0 +1,11 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"0085f16e673fbe14",
+"files":["AbstractMemberAccessedDirectly.java"],
+"records":[
+["2:72-77","e","A"],
+["2:72-81","e",":void"],
+["2:72-81","s","f(;;:void)"]
+]
+}

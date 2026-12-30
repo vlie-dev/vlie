@@ -1,0 +1,25 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"59a7ce3469c6dcd4",
+"files":["InapplicableCandidate_inherited-function-sam-parameter.kt"],
+"records":[
+["4:9-14","d","kotlin.Unit!"],
+["8:18-24","d","kotlin.Unit!"],
+["12:17-23","d","kotlin.Unit!"],
+["15:5-12","d","kotlin.Unit!"],
+["15:41-43","e","kotlin.Unit!"],
+["17:5-9","d","kotlin.Unit!"],
+["17:59-22:2","e","kotlin.Unit!"],
+["18:5-19","e","kotlin.Unit!"],
+["18:5-19","s","f(;StringCollector!;kotlin.Unit!)"],
+["18:13-18","e","PlainCallback!"],
+["18:13-18","x","StringCollector!"],
+["20:5-26","e","kotlin.Unit!"],
+["20:5-26","s","f(;StringCollector!;kotlin.Unit!)"],
+["20:13-25","e","IntCallback!"]
+],
+"known_differences":[
+["20:13-25","x",[],["StringCollector!"],3760,"K2 does not publish an expected type on the inherited function value when its function-to-SAM adaptation fails; Vlie retains the formal SAM target on the rejected argument."]
+]
+}

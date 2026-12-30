@@ -1,0 +1,11 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"065e1e5b7248cd4e",
+"files":["DocDefaultConstructor_negative.java"],
+"records":[
+],
+"known_differences":[
+["10:9-15","e",[],["Checks.Shape"],3801,"Vlie’s enum initializer lowers an implicit synthetic creation at the constant name; javac has no written expression there or associates the actual creation elsewhere."]
+]
+}

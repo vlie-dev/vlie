@@ -1,0 +1,14 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"e66b51707866b9d7",
+"files":["InvalidSupertype.java"],
+"records":[
+["4:46-51","e",":boolean"],
+["4:46-51","x",":boolean"],
+["6:36-37","e",":int"],
+["6:36-37","x",":int"],
+["8:39-41","e","java.lang.String"],
+["8:39-41","x","java.lang.String"]
+]
+}

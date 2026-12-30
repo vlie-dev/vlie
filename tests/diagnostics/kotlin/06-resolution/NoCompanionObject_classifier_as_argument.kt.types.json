@@ -1,0 +1,18 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"332546a3ce1a2937",
+"files":["NoCompanionObject_classifier_as_argument.kt"],
+"records":[
+["5:5-9","d","kotlin.Unit!"],
+["5:18-20","e","kotlin.Unit!"],
+["7:5-6","d","kotlin.Unit!"],
+["7:9-10:2","e","kotlin.Unit!"],
+["8:5-17","e","kotlin.Unit!"],
+["8:5-17","s","f(;kotlin.Any!;kotlin.Unit!)"],
+["8:10-16","x","kotlin.Any!"]
+],
+"known_differences":[
+["8:10-16","x",["kotlin.Any!"],[],662,"Kotlin contextual target publication differs from FIR at this expression; the owning expected-type framing of assignments, operands, returns and blocks needs to supply the attributed target."]
+]
+}

@@ -1,0 +1,27 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"01b5625c415e2ec4",
+"files":["IncompatibleInferenceBounds_target_contradicts_an_ambiguous_call.java"],
+"records":[
+["11:49-50","e","'T"],
+["11:49-50","x","'T"],
+["12:49-50","e","'T"],
+["12:49-50","x","'T"],
+["16:20-21","e",":error"],
+["16:20-39","e",":error"],
+["16:20-39","x","java.lang.String"],
+["16:22-29","e","AmbiguousTarget.K"],
+["16:22-29","s","f(;;:void)"],
+["16:31-38","e","AmbiguousTarget.K"],
+["16:31-38","s","f(;;:void)"]
+],
+"known_differences":[
+["16:20-21","e",[":error"],[],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["16:20-39","t",[],["t(AmbiguousTarget.K)"],3777,"The attributed call’s class/method type-argument vector is retained on only one side at the written invocation site."],
+["16:22-29","s",["f(;;:void)"],[],3773,"The selected constructor signature is not published at the same written invocation site; default, delegated, qualified and anonymous constructors use special selection paths."],
+["16:22-29","x",[],["AmbiguousTarget.K"],3776,"Vlie retains a contextual or compatibility target at this written expression that has no corresponding javac target observation; the extraction of actual parent attribution and conversion checks differs."],
+["16:31-38","s",["f(;;:void)"],[],3773,"The selected constructor signature is not published at the same written invocation site; default, delegated, qualified and anonymous constructors use special selection paths."],
+["16:31-38","x",[],["AmbiguousTarget.I"],3776,"Vlie retains a contextual or compatibility target at this written expression that has no corresponding javac target observation; the extraction of actual parent attribution and conversion checks differs."]
+]
+}

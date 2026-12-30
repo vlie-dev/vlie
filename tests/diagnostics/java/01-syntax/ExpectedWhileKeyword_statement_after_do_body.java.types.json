@@ -1,0 +1,14 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"ef36e28d9f606188",
+"files":["ExpectedWhileKeyword_statement_after_do_body.java"],
+"records":[
+["2:36-42","e",":boolean"],
+["2:36-42","x",":boolean"],
+["2:37-41","e",":boolean"]
+],
+"known_differences":[
+["2:36-42","x",[":boolean"],[],3778,"The pinned javac lexical/syntax recovery attributes a different recovered subtree or error type; Vlie retains its recovered HIR and associated best-effort value type."]
+]
+}

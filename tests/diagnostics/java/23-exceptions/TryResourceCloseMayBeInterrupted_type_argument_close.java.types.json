@@ -1,0 +1,18 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"6c05e08377fde4dd",
+"files":["TryResourceCloseMayBeInterrupted_type_argument_close.java"],
+"records":[
+["9:48-63","e","Resources.Generic<java.lang.InterruptedException>"],
+["9:48-63","t","t(java.lang.InterruptedException)"],
+["9:48-63","s","f(;;:void)"],
+["9:48-63","x","Resources.Generic<java.lang.InterruptedException>"],
+["11:13-14","e","Resources.Generic<java.lang.InterruptedException>"],
+["11:13-25","e",":int"],
+["11:13-25","s","f(;;:int)"]
+],
+"known_differences":[
+["9:48-63","s",["f(;;:void)"],[],3773,"The selected constructor signature is not published at the same written invocation site; default, delegated, qualified and anonymous constructors use special selection paths."]
+]
+}

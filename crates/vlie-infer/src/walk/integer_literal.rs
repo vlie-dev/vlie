@@ -99,6 +99,111 @@ pub(super) fn given_type<'db>(ctx: &InferenceContext<'db>, expr: ExprId<'db>) ->
     constant.map_or(ty, |constant| literal(ctx, constant))
 }
 
+/// A callback first attributed with common overload inputs has no expected
+/// result. Keep its untyped constant exits available when testing each
+/// candidate's numeric result type. Other typed expression exits must
+/// already fit the target, and no explicitly typed `fun` is converted.
+pub(super) fn contextual_lambda_type<'db>(
+    ctx: &InferenceContext<'db>,
+    lambda: ExprId<'db>,
+    formal: Type<'db>,
+    actual: Type<'db>,
+) -> Option<Type<'db>> {
+    use crate::subtype_checker::integer_literal::is_integer_type;
+
+    let exits = ctx.lambda_value_exits.get(&lambda)?;
+    let target = super::call::callback_return_type(ctx, formal)?;
+    let TypeKind::Function {
+        receiver,
+        params,
+        ret,
+        suspend,
+    } = actual.kind(ctx.db)
+    else {
+        return None;
+    };
+    let numeric = |ty| is_integer_type(ctx.db, ty, false) || is_integer_type(ctx.db, ty, true);
+    if exits.frame_target.is_some()
+        || *ret == target
+        || ctx.bwsm.is_function_expression(lambda)
+        || !numeric(target)
+        || !(numeric(*ret) || matches!(ret.kind(ctx.db), TypeKind::IntegerLiteral(_)))
+    {
+        return None;
+    }
+    let mut has_literal = false;
+    let mut checker = crate::SubtypeChecker::new(ctx.db, ctx.view);
+    for &exit in exits.returns.iter().chain(&exits.tails) {
+        let ty = super::overload::arg_type(ctx, &given_type(ctx, exit));
+        has_literal |= matches!(ty.kind(ctx.db), TypeKind::IntegerLiteral(_));
+        if !checker.is_subtype(ty, target) {
+            return None;
+        }
+    }
+    if !has_literal {
+        return None;
+    }
+    Some(Type::new(
+        ctx.db,
+        TypeKind::Function {
+            receiver: *receiver,
+            params: params.clone(),
+            ret: target.with_top_nullability(ctx.db, ret.nullability(ctx.db)),
+            suspend: *suspend,
+        },
+        actual.nullability(ctx.db),
+    ))
+}
+
+/// Publish the selected numeric callback's result and literal contexts,
+/// including the enclosing block type. Candidate probes never mutate these
+/// facts; the selected invocation alone supplies the final result target.
+pub(super) fn finish_contextual_lambda<'db>(
+    ctx: &mut InferenceContext<'db>,
+    lambda: ExprId<'db>,
+    formal: Type<'db>,
+) {
+    let InferTy::Resolved(actual) = ctx.expr_ty(lambda) else {
+        return;
+    };
+    let Some(adapted) = contextual_lambda_type(ctx, lambda, formal, actual) else {
+        return;
+    };
+    let Some(target) = super::call::callback_return_type(ctx, formal) else {
+        return;
+    };
+    let TypeKind::Function { ret, .. } = adapted.kind(ctx.db) else {
+        return;
+    };
+    let literal_target = target.with_top_nullability(ctx.db, Nullability::NotNull);
+    let Some(exits) = ctx.lambda_value_exits.get(&lambda).cloned() else {
+        return;
+    };
+    for exit in exits.returns.into_iter().chain(exits.tails) {
+        let given = super::overload::arg_type(ctx, &given_type(ctx, exit));
+        if matches!(given.kind(ctx.db), TypeKind::IntegerLiteral(_)) {
+            ctx.in_progress
+                .contextual_integer_types
+                .insert(exit, literal_target);
+            ctx.in_progress
+                .record_expr(exit, InferTy::Resolved(literal_target));
+        }
+    }
+    if let Expr::Lambda { body, .. } = ctx.bwsm.body.exprs[lambda] {
+        let mut block = body;
+        while let Expr::Block {
+            tail: Some(next), ..
+        } = ctx.bwsm.body.exprs[block]
+        {
+            ctx.in_progress.record_expr(block, InferTy::Resolved(*ret));
+            block = next;
+        }
+    }
+    ctx.lambda_targets.insert(lambda, target);
+    ctx.in_progress
+        .record_expr(lambda, InferTy::Resolved(adapted));
+}
+
 /// Preserve the concrete numeric context for editor transformations that
 /// move a constant out of it. The walk still uses the untyped constant for
 /// overload selection and the standalone expression type remains unchanged.

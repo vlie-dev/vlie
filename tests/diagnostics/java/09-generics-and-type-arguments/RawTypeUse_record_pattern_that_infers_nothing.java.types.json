@@ -1,0 +1,15 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"d02f03d337aa3ce9",
+"files":["RawTypeUse_record_pattern_that_infers_nothing.java"],
+"records":[
+["10:12-40","e",":boolean"],
+["10:12-40","x",":boolean"],
+["10:13-18","e","Patterns.Shape<java.lang.String>"],
+["10:13-39","e",":boolean"]
+],
+"known_differences":[
+["10:12-40","x",[":boolean"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."]
+]
+}

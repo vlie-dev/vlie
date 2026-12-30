@@ -1,0 +1,41 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1","kotlinc":"2.5.0"},
+"source_hash":"4ed1460c1974baec",
+"files":["Shelter.java","Use.kt"],
+"records":[
+[0,"4:45-49","e",":bottom?"],
+[0,"4:45-49","x","java.util.List<Cat>"],
+[0,"5:45-49","e",":bottom?"],
+[0,"5:45-49","x","java.util.List<Dog>"],
+[1,"1:54-59","e","kotlin.collections.List<'X>!"],
+[1,"1:54-62","e","'X"],
+[1,"1:54-62","s","f(;kotlin.Int!;'X)"],
+[1,"1:54-62","x","'X"],
+[1,"1:60-61","e","kotlin.Int!"],
+[1,"1:60-61","x","kotlin.Int!"],
+[1,"3:5-6","d","kotlin.Unit!"],
+[1,"3:9-5:2","e","kotlin.Unit!"],
+[1,"4:26-64","e","x(Animal!,Animal?)"],
+[1,"4:26-64","t","t(x(Animal!,Animal?))"],
+[1,"4:26-64","s","f(;kotlin.collections.List<x(Animal!,Animal?)>!,kotlin.collections.List<x(Animal!,Animal?)>!;x(Animal!,Animal?))"],
+[1,"4:26-64","x","Animal!"],
+[1,"4:33-47","e","x(kotlin.collections.MutableList<x(Cat!,Cat?)>!,kotlin.collections.List<x(Cat!,Cat?)>?)"],
+[1,"4:33-47","s","f(;;x(kotlin.collections.MutableList<x(Cat!,Cat?)>!,kotlin.collections.List<x(Cat!,Cat?)>?))"],
+[1,"4:33-47","x","kotlin.collections.List<x(Animal!,Animal?)>!"],
+[1,"4:49-63","e","x(kotlin.collections.MutableList<x(Dog!,Dog?)>!,kotlin.collections.List<x(Dog!,Dog?)>?)"],
+[1,"4:49-63","s","f(;;x(kotlin.collections.MutableList<x(Dog!,Dog?)>!,kotlin.collections.List<x(Dog!,Dog?)>?))"],
+[1,"4:49-63","x","kotlin.collections.List<x(Animal!,Animal?)>!"]
+],
+"known_differences":[
+[1,"4:26-64","e",["x(Animal!,Animal?)"],["Animal!"],3782,"The published platform bounds, nested projections or Kotlin/Java mapped type differ from FIR; preserve the actual flexible lower and upper bounds through member substitution and contextual conversion."],
+[1,"4:26-64","t",["t(x(Animal!,Animal?))"],["t(Animal!)"],3782,"The published platform bounds, nested projections or Kotlin/Java mapped type differ from FIR; preserve the actual flexible lower and upper bounds through member substitution and contextual conversion."],
+[1,"4:26-64","s",["f(;kotlin.collections.List<x(Animal!,Animal?)>!,kotlin.collections.List<x(Animal!,Animal?)>!;x(Animal!,Animal?))"],["f(;kotlin.collections.List<Animal!>!,kotlin.collections.List<Animal!>!;Animal!)"],3782,"The published platform bounds, nested projections or Kotlin/Java mapped type differ from FIR; preserve the actual flexible lower and upper bounds through member substitution and contextual conversion."],
+[1,"4:33-47","e",["x(kotlin.collections.MutableList<x(Cat!,Cat?)>!,kotlin.collections.List<x(Cat!,Cat?)>?)"],["x(kotlin.collections.List<x(Cat!,Cat?)>!,kotlin.collections.List<x(Cat!,Cat?)>?)"],3782,"The published platform bounds, nested projections or Kotlin/Java mapped type differ from FIR; preserve the actual flexible lower and upper bounds through member substitution and contextual conversion."],
+[1,"4:33-47","s",["f(;;x(kotlin.collections.MutableList<x(Cat!,Cat?)>!,kotlin.collections.List<x(Cat!,Cat?)>?))"],["f(;;x(kotlin.collections.List<x(Cat!,Cat?)>!,kotlin.collections.List<x(Cat!,Cat?)>?))"],3782,"The published platform bounds, nested projections or Kotlin/Java mapped type differ from FIR; preserve the actual flexible lower and upper bounds through member substitution and contextual conversion."],
+[1,"4:33-47","x",["kotlin.collections.List<x(Animal!,Animal?)>!"],["kotlin.collections.List<Animal!>!"],3782,"The published platform bounds, nested projections or Kotlin/Java mapped type differ from FIR; preserve the actual flexible lower and upper bounds through member substitution and contextual conversion."],
+[1,"4:49-63","e",["x(kotlin.collections.MutableList<x(Dog!,Dog?)>!,kotlin.collections.List<x(Dog!,Dog?)>?)"],["x(kotlin.collections.List<x(Dog!,Dog?)>!,kotlin.collections.List<x(Dog!,Dog?)>?)"],3782,"The published platform bounds, nested projections or Kotlin/Java mapped type differ from FIR; preserve the actual flexible lower and upper bounds through member substitution and contextual conversion."],
+[1,"4:49-63","s",["f(;;x(kotlin.collections.MutableList<x(Dog!,Dog?)>!,kotlin.collections.List<x(Dog!,Dog?)>?))"],["f(;;x(kotlin.collections.List<x(Dog!,Dog?)>!,kotlin.collections.List<x(Dog!,Dog?)>?))"],3782,"The published platform bounds, nested projections or Kotlin/Java mapped type differ from FIR; preserve the actual flexible lower and upper bounds through member substitution and contextual conversion."],
+[1,"4:49-63","x",["kotlin.collections.List<x(Animal!,Animal?)>!"],["kotlin.collections.List<Animal!>!"],3782,"The published platform bounds, nested projections or Kotlin/Java mapped type differ from FIR; preserve the actual flexible lower and upper bounds through member substitution and contextual conversion."]
+]
+}

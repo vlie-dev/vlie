@@ -1,0 +1,12 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"4155d1c4798b95ea",
+"files":["app/OpenIdAuthenticator.java","core/Authenticator.java"],
+"records":[
+[0,"9:16-41","e","java.lang.String"],
+[0,"9:16-41","x","java.lang.String"],
+[1,"4:26-34","e","java.lang.String"],
+[1,"4:26-34","x","java.lang.String"]
+]
+}

@@ -1,0 +1,17 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"3de436e94cd0e30a",
+"files":["UncheckedCast_intersection_bound_negative.java"],
+"records":[
+["14:16-21","e","'N"],
+["14:16-21","x","java.lang.Object"],
+["14:20-21","e","'N"],
+["18:16-24","e","Node"],
+["18:16-24","x","Node"],
+["18:23-24","e","'N"],
+["22:16-25","e","Other"],
+["22:16-25","x","Other"],
+["22:24-25","e","'N"]
+]
+}

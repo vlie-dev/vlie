@@ -246,6 +246,11 @@ moving a trailing lambda inside parentheses, or restructuring
   bound while its type is open. If completion settles that variable from
   incompatible lower bounds, replay its deferred assignability check and
   report `K11003` at the argument's owning call.
+- If an ordinary candidate's proper argument constraint contradicts the
+  body's existing consistent component, the candidate is inapplicable.
+  Recovery reports `K11003` at that call and leaves its new argument
+  bounds out of the body's component. An unresolved formal's placeholder
+  nullability does not establish a separate nullability diagnostic.
 - The applicability diagnostic covers the call. Several incompatible
   arguments to one candidate, including multiple `vararg` elements,
   produce one `K11003` at that call.
@@ -638,6 +643,7 @@ coverage (`REQ-9433`).
 | `K11003` | `nullable-takeif-list-concatenation`                          | near-miss  | A nullable takeIf result passed to listOfNotNull and mapped non-null elements give compatible list concatenation.                                                                 |
 | `K11003` | `pcla-value-parameter-receiver-fixed`                         | fires      | A later call passes an incompatible argument after the builder variable is fixed by an operator receiver.                                                                         |
 | `K11003` | `pcla-nested-callback-input-fixed`                            | fires      | A later incompatible argument follows fixation of an enclosing builder variable during nested callback input attribution.                                                         |
+| `K11003` | `pcla-nested-collection-argument`                             | fires      | A nested collection callback fixes the receiver input, and the independently inferred incompatible collection result is rejected.                                                 |
 | `K11003` | `pcla-labeled-outer-receiver`                                 | fires      | A nested builder passes a value from the explicitly labeled outer receiver to an incompatible parameter.                                                                          |
 | `K11003` | `pcla-operator-receiver-fixed`                                | fires      | A later incompatible argument follows fixation through indexing, invoke or compound assignment.                                                                                   |
 | `K11003` | `pcla-value-parameter-receiver-compatible`                    | near-miss  | The later argument is compatible with the fixed type.                                                                                                                             |

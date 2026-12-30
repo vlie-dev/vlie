@@ -1,0 +1,30 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"795fea7897877e80",
+"files":["InstanceAccessBeforeSuperCall_local_shadow.kt"],
+"records":[
+["6:16-9:3","e","kotlin.Unit!"],
+["6:21-9:2","e","kotlin.Int!"],
+["6:21-9:2","t","t(kotlin.Int!)"],
+["6:21-9:2","s","f(;f(;;kotlin.Int!)!;kotlin.Int!)"],
+["6:25-9:2","e","f(;;kotlin.Int!)!"],
+["6:25-9:2","x","f(;;kotlin.Int!)!"],
+["7:5-8:13","e","kotlin.Int!"],
+["7:9-13","d","kotlin.Int!"],
+["7:16-17","e","kotlin.Int!"],
+["8:5-9","e","kotlin.Int!"],
+["8:5-13","e","kotlin.Int!"],
+["8:5-13","s","f(;kotlin.Int!;kotlin.Int!)"],
+["8:12-13","e","kotlin.Int!"],
+["8:12-13","x","kotlin.Int!"],
+["10:21-22","e","kotlin.Int!"],
+["10:21-22","x","kotlin.Int!"]
+],
+"known_differences":[
+["6:21-9:2","t",["t(kotlin.Int!)"],["t(Widget!,kotlin.Int!)"],3786,"The actual inferred type-argument tuple differs or is absent; publish the final solved arguments in declaration order at the selected invocation."],
+["6:21-9:2","s",["f(;f(;;kotlin.Int!)!;kotlin.Int!)"],["f(Widget!;f(Widget!;;kotlin.Int!)!;kotlin.Int!)"],3764,"The intrinsic operator has different or missing selected signature/operand target facts; record the actual built-in convention attribution."],
+["6:25-9:2","e",["f(;;kotlin.Int!)!"],["f(Widget!;;kotlin.Int!)!"],3763,"The attributed function/SAM callback descriptor differs from the selected target/body type publication; publish the selected descriptor with its actual parameters, receiver, nullability and result."],
+["6:25-9:2","x",["f(;;kotlin.Int!)!"],["f(Widget!;;kotlin.Int!)!"],3763,"The attributed function/SAM callback descriptor differs from the selected target/body type publication; publish the selected descriptor with its actual parameters, receiver, nullability and result."]
+]
+}

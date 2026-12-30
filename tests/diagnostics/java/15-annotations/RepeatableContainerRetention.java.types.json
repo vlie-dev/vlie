@@ -1,0 +1,22 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"d03c9b88732d4b00",
+"files":["RepeatableContainerRetention.java"],
+"records":[
+["5:12-35","e","java.lang.annotation.RetentionPolicy"],
+["5:12-35","x","java.lang.annotation.RetentionPolicy"],
+["6:13-23","e","java.lang.Class<Tags>"],
+["6:13-23","x","java.lang.Class<+java.lang.annotation.Annotation>"],
+["10:13-24","e","java.lang.Class<Notes>"],
+["10:13-24","x","java.lang.Class<+java.lang.annotation.Annotation>"],
+["13:12-34","e","java.lang.annotation.RetentionPolicy"],
+["13:12-34","x","java.lang.annotation.RetentionPolicy"]
+],
+"known_differences":[
+["5:12-35","x",["java.lang.annotation.RetentionPolicy"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
+["6:13-23","x",["java.lang.Class<+java.lang.annotation.Annotation>"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
+["10:13-24","x",["java.lang.Class<+java.lang.annotation.Annotation>"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
+["13:12-34","x",["java.lang.annotation.RetentionPolicy"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."]
+]
+}

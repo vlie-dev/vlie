@@ -1,0 +1,23 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"1ad74267b3069866",
+"files":["AmbiguousMethodInvocation_type_parameter_bounds_differ.java"],
+"records":[
+["28:9-10","e","TypeParameterBoundsDiffer.D"],
+["28:9-17","e",":void"],
+["28:9-17","t","t(java.lang.String)"],
+["28:9-17","s","f(;java.lang.String;:void)"],
+["28:13-16","e","java.lang.String"],
+["28:13-16","x","java.lang.String"],
+["30:9-10","e","TypeParameterBoundsDiffer.R"],
+["30:9-17","e",":void"],
+["30:9-17","t","t(java.lang.String)"],
+["30:9-17","s","f(;java.lang.String;:void)"],
+["30:13-16","e","java.lang.String"],
+["30:13-16","x","java.lang.String"]
+],
+"known_differences":[
+["28:9-17","s",["f(;java.lang.String;:void)"],[],3781,"The invocation-selection facts do not contain the attributed executable signature at this written call site."]
+]
+}

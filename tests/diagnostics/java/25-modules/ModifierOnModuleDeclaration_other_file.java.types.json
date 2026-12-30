@@ -1,0 +1,12 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"9030b4126d605f60",
+"files":["ModifierOnModuleDeclaration_other_file.java"],
+"records":[
+["2:15-16","e",":error"]
+],
+"known_differences":[
+["2:15-16","e",[":error"],[],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."]
+]
+}

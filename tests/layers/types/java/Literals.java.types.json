@@ -1,0 +1,14 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"3359dda639d82efd",
+"files":["Literals.java"],
+"records":[
+["2:28-30","e",":int"],
+["2:28-30","x",":int"],
+["3:33-37","e",":boolean"],
+["3:33-37","x",":boolean"],
+["4:32-36","e",":bottom?"],
+["4:32-36","x","java.lang.String"]
+]
+}

@@ -1,0 +1,12 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"6bd02f093a465c0a",
+"files":["Use.java"],
+"records":[
+["4:36-44","e","java.lang.String"],
+["4:36-55","e","java.lang.String"],
+["4:36-55","x","java.lang.String"],
+["4:47-55","e","java.lang.String"]
+]
+}

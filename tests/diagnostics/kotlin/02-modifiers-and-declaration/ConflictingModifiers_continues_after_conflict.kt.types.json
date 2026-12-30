@@ -1,0 +1,10 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"c764bf1bcedd0649",
+"files":["ConflictingModifiers_continues_after_conflict.kt"],
+"records":[
+["4:19-20","e","kotlin.Int!"],
+["4:19-20","x","kotlin.Int!"]
+]
+}

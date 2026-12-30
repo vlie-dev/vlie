@@ -1,0 +1,20 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"8316cf34b60bb1c7",
+"files":["CompanionExtensionReceiverIsTypeParameter_factory-object-expression-override.kt"],
+"records":[
+["8:13-10:14","e","a(Equality<'T>!)!"],
+["8:13-10:14","x","Equality<'T>!"],
+["9:59-76","e","kotlin.Boolean!"],
+["9:59-76","s","f(;'T,'T;kotlin.Boolean!)"],
+["9:59-76","x","kotlin.Boolean!"],
+["9:64-68","e","'T"],
+["9:64-68","x","'T"],
+["9:70-75","e","'T"],
+["9:70-75","x","'T"]
+],
+"known_differences":[
+["8:13-10:14","e",["a(Equality<'T>!)!"],["a(Equality<'T>!,kotlin.Any!)!"],3792,"Anonymous/local classifier attribution differs in identity, supertypes, approximation or corresponding source value; retain the actual classifier/value type."]
+]
+}

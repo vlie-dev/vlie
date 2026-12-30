@@ -1,0 +1,15 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"8d28824cf5751a46",
+"files":["UnresolvedQualifierSegment.java"],
+"records":[
+["2:31-45","e",":error"],
+["2:31-51","e",":error"],
+["2:31-51","x","java.lang.Object"]
+],
+"known_differences":[
+["2:31-34","e",[],[":error"],3779,"Vlie retains an error-bearing recovery type or observation while javac’s attributed value or absence differs."],
+["2:31-41","e",[],[":error"],3779,"Vlie retains an error-bearing recovery type or observation while javac’s attributed value or absence differs."]
+]
+}

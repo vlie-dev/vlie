@@ -1,0 +1,17 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"babf523e98e987f4",
+"files":["DivisionByConstantZero_boxedCompoundAssign.java"],
+"records":[
+["7:9-10","e","java.lang.Integer"],
+["7:9-15","e","java.lang.Integer"],
+["7:14-15","e",":int"],
+["9:9-10","e","java.lang.Integer"],
+["9:9-15","e","java.lang.Integer"],
+["9:14-15","e",":int"],
+["11:9-10","e","java.lang.Double"],
+["11:9-15","e","java.lang.Double"],
+["11:14-15","e",":int"]
+]
+}

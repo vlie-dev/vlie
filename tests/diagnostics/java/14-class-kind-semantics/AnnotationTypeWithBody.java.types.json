@@ -1,0 +1,10 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"612e8e8184ccb48d",
+"files":["AnnotationTypeWithBody.java"],
+"records":[
+["2:42-44","e","java.lang.String"],
+["2:42-44","x","java.lang.String"]
+]
+}

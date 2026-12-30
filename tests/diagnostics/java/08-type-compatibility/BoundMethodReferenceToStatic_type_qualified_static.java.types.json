@@ -1,0 +1,11 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"c4e63a0035f25e38",
+"files":["BoundMethodReferenceToStatic_type_qualified_static.java"],
+"records":[
+["7:34-49","e","java.util.function.Function<java.lang.Object,java.lang.String>"],
+["7:34-49","s","f(;java.lang.Object;java.lang.String)"],
+["7:34-49","x","java.util.function.Function<java.lang.Object,java.lang.String>"]
+]
+}

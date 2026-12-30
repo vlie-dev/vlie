@@ -1,0 +1,10 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"a79835d97a58ebf4",
+"files":["UnexpectedInTryBlock_statement_in_try_block.java"],
+"records":[
+["4:39-40","e",":int"],
+["4:39-40","x",":int"]
+]
+}

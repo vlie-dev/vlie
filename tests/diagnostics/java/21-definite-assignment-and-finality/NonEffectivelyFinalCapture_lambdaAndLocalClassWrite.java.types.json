@@ -1,0 +1,25 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"785f292b9f6db550",
+"files":["NonEffectivelyFinalCapture_lambdaAndLocalClassWrite.java"],
+"records":[
+["8:17-18","e",":int"],
+["8:17-18","x",":int"],
+["9:22-34","e","java.lang.Runnable"],
+["9:22-34","s","f(;;:void)"],
+["9:22-34","x","java.lang.Runnable"],
+["9:28-34","e",":void"],
+["9:28-34","s","f(;:int;:void)"],
+["9:28-34","x",":void"],
+["9:32-33","e",":int"],
+["9:32-33","x",":int"],
+["12:17-18","e",":int"],
+["12:17-22","e",":int"],
+["12:21-22","e",":int"],
+["12:21-22","x",":int"]
+],
+"known_differences":[
+["9:22-34","e",["java.lang.Runnable"],["f(;;:void)"],3775,"The Java functional expression publishes a natural function type, an ungrounded wildcard target, or a differently adapted descriptor instead of javac’s ground target attribution."]
+]
+}

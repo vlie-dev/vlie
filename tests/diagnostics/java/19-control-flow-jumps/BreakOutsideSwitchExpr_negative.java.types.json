@@ -1,0 +1,21 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"474d5886a71a60ba",
+"files":["BreakOutsideSwitchExpr_negative.java"],
+"records":[
+["4:35-106","e",":int"],
+["4:35-106","x",":int"],
+["4:42-45","e",":int"],
+["4:43-44","e",":int"],
+["4:53-54","e",":int"],
+["4:86-87","e",":int"],
+["4:86-87","x",":int"],
+["4:102-103","e",":int"],
+["4:102-103","x",":int"]
+],
+"known_differences":[
+["4:35-106","e",[":int"],[":void"],3797,"The Java switch expression value type differs from javac’s result attribution; distinguish statement and expression yields."],
+["4:35-106","x",[":int"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."]
+]
+}

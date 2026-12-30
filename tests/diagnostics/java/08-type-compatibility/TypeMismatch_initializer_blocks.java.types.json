@@ -1,0 +1,20 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"7012553792789ba8",
+"files":["TypeMismatch_initializer_blocks.java"],
+"records":[
+["9:9-14","e",":int"],
+["9:9-22","e",":int"],
+["9:17-22","e",":error"],
+["9:17-22","x",":int"],
+["14:9-14","e",":int"],
+["14:9-22","e",":int"],
+["14:17-22","e",":error"],
+["14:17-22","x",":int"]
+],
+"known_differences":[
+["9:17-22","e",[":error"],["java.lang.String"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["14:17-22","e",[":error"],["java.lang.String"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."]
+]
+}

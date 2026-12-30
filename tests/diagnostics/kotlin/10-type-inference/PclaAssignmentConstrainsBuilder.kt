@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.5.0 accept h=88c4216ab82a702e
+//! verdict: kotlinc 2.5.0 accept h=88c4216ab82a702e RETURN_VALUE_NOT_USED_COERCION@13:18
 //! expect: none
 interface AssignmentSink<T> {
     fun get(): T

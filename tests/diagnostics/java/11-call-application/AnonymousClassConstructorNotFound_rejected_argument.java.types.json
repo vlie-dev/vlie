@@ -1,0 +1,19 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"f39a5e0e29e81958",
+"files":["AnonymousClassConstructorNotFound_rejected_argument.java"],
+"records":[
+["16:9-26","e",":error"],
+["16:17-22","e","java.lang.String"],
+["19:9-24:10","e",":error"],
+["19:18-23","e","java.lang.String"],
+["25:9-27:24","e",":error"],
+["27:13-20","e","java.lang.String"]
+],
+"known_differences":[
+["16:9-26","e",[":error"],["a(Job)"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["19:9-24:10","e",[":error"],["a(Task)"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["25:9-27:24","e",[":error"],["a(Job)"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."]
+]
+}

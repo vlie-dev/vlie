@@ -1,0 +1,19 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"106aed42ea1b7013",
+"files":["Use.java"],
+"records":[
+["7:20-32","e",":error"],
+["7:20-36","e",":error"],
+["7:20-38","e",":error"],
+["7:20-38","x","java.lang.Object"]
+],
+"known_differences":[
+["7:20-26","e",[],[":error"],3780,"The same attributed type occurs at a neighboring overlapping source range; javac and Vlie associate its written expression with different boundaries."],
+["7:20-32","e",[":error"],[],3780,"The same attributed type occurs at a neighboring overlapping source range; javac and Vlie associate its written expression with different boundaries."],
+["7:20-36","e",[":error"],[],3780,"The same attributed type occurs at a neighboring overlapping source range; javac and Vlie associate its written expression with different boundaries."],
+["7:20-38","e",[":error"],["newpkg.Extra"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["7:20-38","s",[],["f(;;newpkg.Extra)"],3781,"The invocation-selection facts do not contain the attributed executable signature at this written call site."]
+]
+}

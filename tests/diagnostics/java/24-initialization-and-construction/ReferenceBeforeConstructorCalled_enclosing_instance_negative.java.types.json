@@ -1,0 +1,17 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"20d41bc7a158a77c",
+"files":["ReferenceBeforeConstructorCalled_enclosing_instance_negative.java"],
+"records":[
+["13:28-38","e","Outer"],
+["13:28-38","x","java.lang.Object"],
+["14:25-35","e","Outer"],
+["14:25-40","e",":int"],
+["14:25-40","x",":int"],
+["15:13-30","e",":void"],
+["15:13-30","s","f(;java.lang.Object;:void)"],
+["15:19-29","e","Outer"],
+["15:19-29","x","java.lang.Object"]
+]
+}

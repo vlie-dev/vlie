@@ -1617,8 +1617,7 @@ pub(crate) fn run(
                 report,
             };
             let path = dir.join("report.json");
-            fs::write(&path, serde_json::to_string_pretty(&result)?)
-                .with_context(|| format!("writing {}", path.display()))?;
+            report::write_json_report(&path, &result)?;
             fs::remove_dir_all(&scratch).ok();
         }
     }

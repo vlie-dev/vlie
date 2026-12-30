@@ -1,0 +1,16 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"38aee2319e1e6ce6",
+"files":["IncorrectReceiverName_own_class_negative.java"],
+"records":[
+["5:20-24","e","Outer"],
+["8:24-34","e","Outer.Inner{Outer}"],
+["9:25-41","e","Outer.Inner{Outer}"]
+],
+"known_differences":[
+["5:20-24","e",["Outer"],[],3801,"javac visits the declared receiver parameter name as a value node while HIR retains the receiver declaration without a written expression."],
+["8:24-34","e",["Outer.Inner{Outer}"],[],3801,"javac visits the declared receiver parameter name as a value node while HIR retains the receiver declaration without a written expression."],
+["9:25-41","e",["Outer.Inner{Outer}"],[],3801,"javac visits the declared receiver parameter name as a value node while HIR retains the receiver declaration without a written expression."]
+]
+}

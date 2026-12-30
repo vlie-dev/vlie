@@ -1,0 +1,13 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"1904328840d79aa6",
+"files":["NothingToOverride_beside_outer_namesake.kt"],
+"records":[
+["3:28-29","e","kotlin.Int!"],
+["3:28-29","x","kotlin.Int!"],
+["9:20-27","e","kotlin.Unit!"],
+["10:38-39","e","kotlin.Int!"],
+["10:38-39","x","kotlin.Int!"]
+]
+}

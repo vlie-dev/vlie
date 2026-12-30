@@ -1,0 +1,14 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"067b4670559b17f0",
+"files":["AssignInitializedFieldBeforeConstructor_negative.java"],
+"records":[
+["4:24-25","e",":int"],
+["4:24-29","e",":int"],
+["4:28-29","e",":int"],
+["4:28-29","x",":int"],
+["4:31-38","e",":void"],
+["4:31-38","s","f(;;:void)"]
+]
+}

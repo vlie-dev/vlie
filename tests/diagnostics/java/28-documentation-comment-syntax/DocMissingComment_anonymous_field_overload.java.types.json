@@ -1,0 +1,11 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"29dfa306a24208ca",
+"files":["DocMissingComment_anonymous_field_overload.java"],
+"records":[
+["22:23-41:6","e","a(Base)"],
+["22:23-41:6","s","f(;;:void)"],
+["22:23-41:6","x","Base"]
+]
+}

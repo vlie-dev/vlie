@@ -1,0 +1,14 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"cabb8c6269a7db6c",
+"files":["InvisibleReference_visible_protected_from_subclass.kt"],
+"records":[
+["5:34-35","e","kotlin.Int!"],
+["5:34-35","x","kotlin.Int!"],
+["8:13-19","e","kotlin.Unit!"],
+["9:9-13","d","kotlin.Int!"],
+["9:18-22","e","Sub!"],
+["9:18-30","e","kotlin.Int!"]
+]
+}

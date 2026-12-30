@@ -1,0 +1,10 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"d90ee5c85b87375e",
+"files":["MethodAlreadyDefined_method_named_like_class_negative.java"],
+"records":[
+["14:16-20","e",":int"],
+["14:16-20","x",":int"]
+]
+}

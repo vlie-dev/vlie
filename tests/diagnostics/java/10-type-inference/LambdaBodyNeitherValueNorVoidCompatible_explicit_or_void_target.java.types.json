@@ -1,0 +1,39 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"80ca5bb62f791d50",
+"files":["LambdaBodyNeitherValueNorVoidCompatible_explicit_or_void_target.java"],
+"records":[
+["14:9-71","e",":error"],
+["14:9-71","s","f(;java.util.function.Function<java.lang.String,java.lang.String>;:void)"],
+["14:15-70","e","java.util.function.Function<java.lang.String,java.lang.String>"],
+["14:15-70","s","f(;java.lang.String;java.lang.String)"],
+["14:15-70","x","java.util.function.Function<java.lang.String,java.lang.String>"],
+["14:34-45","e",":boolean"],
+["14:34-45","x",":boolean"],
+["14:35-36","e","java.lang.String"],
+["14:35-44","e",":boolean"],
+["14:40-44","e",":bottom?"],
+["14:66-67","e","java.lang.String"],
+["14:66-67","x","java.lang.String"],
+["16:9-63","e",":error"]
+],
+"capture_notes":{"javac":["javac analysis: java.lang.ClassCastException: class com.sun.tools.javac.tree.JCTree$JCErroneous cannot be cast to class com.sun.tools.javac.tree.JCTree$JCStatement (com.sun.tools.javac.tree.JCTree$JCErroneous and com.sun.tools.javac.tree.JCTree$JCStatement are in module jdk.compiler of loader 'app') at jdk.compiler/com.sun.tools.javac.tree.TreeTranslator.visitIf(TreeTranslator.java:257)"]},
+"known_differences":[
+["14:9-71","e",[":error"],[":void"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["14:15-70","e",["java.util.function.Function<java.lang.String,java.lang.String>"],["f(;java.lang.String;java.lang.String)"],3775,"The Java functional expression publishes a natural function type, an ungrounded wildcard target, or a differently adapted descriptor instead of javac’s ground target attribution."],
+["14:34-45","x",[":boolean"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."],
+["14:66-67","x",["java.lang.String"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."],
+["16:9-63","e",[":error"],[":void"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["16:9-63","s",[],["f(;java.util.function.Consumer<java.lang.String>;:void)"],3775,"The Java lambda descriptor target is retained on only one side of the observed source site."],
+["16:16-17","d",[],["java.lang.String"],3798,"The inferred declaration or lambda parameter type differs or is observed only on one side at its written name."],
+["16:16-62","e",[],["java.util.function.Consumer<java.lang.String>"],3775,"The Java functional expression publishes a natural function type, an ungrounded wildcard target, or a differently adapted descriptor instead of javac’s ground target attribution."],
+["16:16-62","s",[],["f(;java.lang.String;:void)"],3775,"The Java lambda descriptor target is retained on only one side of the observed source site."],
+["16:16-62","x",[],["java.util.function.Consumer<java.lang.String>"],3775,"The Java functional expression publishes a natural function type, an ungrounded wildcard target, or a differently adapted descriptor instead of javac’s ground target attribution."],
+["16:26-37","e",[],[":boolean"],3806,"The deferred/failed functional argument’s body is attributed to a different extent after candidate selection and rejection, leaving this real written callback subexpression on one side only."],
+["16:27-28","e",[],["java.lang.String"],3806,"The deferred/failed functional argument’s body is attributed to a different extent after candidate selection and rejection, leaving this real written callback subexpression on one side only."],
+["16:27-36","e",[],[":boolean"],3806,"The deferred/failed functional argument’s body is attributed to a different extent after candidate selection and rejection, leaving this real written callback subexpression on one side only."],
+["16:32-36","e",[],[":bottom?"],3806,"The deferred/failed functional argument’s body is attributed to a different extent after candidate selection and rejection, leaving this real written callback subexpression on one side only."],
+["16:58-59","e",[],["java.lang.String"],3806,"The deferred/failed functional argument’s body is attributed to a different extent after candidate selection and rejection, leaving this real written callback subexpression on one side only."]
+]
+}

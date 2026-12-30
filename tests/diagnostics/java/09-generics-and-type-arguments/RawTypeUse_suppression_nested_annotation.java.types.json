@@ -1,0 +1,19 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"f5a8767474f02949",
+"files":["RawTypeUse_suppression_nested_annotation.java"],
+"records":[
+["7:19-29","e","java.lang.String"],
+["7:19-29","x","java.lang.String"],
+["17:23-33","e","java.lang.String"],
+["17:23-33","x","java.lang.String"],
+["20:23-33","e","java.lang.String"],
+["20:23-33","x","java.lang.String"]
+],
+"known_differences":[
+["7:19-29","x",["java.lang.String"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
+["17:23-33","x",["java.lang.String"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
+["20:23-33","x",["java.lang.String"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."]
+]
+}

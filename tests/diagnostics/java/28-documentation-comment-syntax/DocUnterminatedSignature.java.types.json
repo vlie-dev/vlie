@@ -1,0 +1,12 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"7b983e03e2811d42",
+"files":["DocUnterminatedSignature.java"],
+"records":[
+["10:13-14","e",":int"],
+["10:13-14","x",":int"],
+["15:13-14","e",":int"],
+["15:13-14","x",":int"]
+]
+}

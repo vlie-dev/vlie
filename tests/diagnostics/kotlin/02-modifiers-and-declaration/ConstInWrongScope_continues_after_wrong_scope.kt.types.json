@@ -1,0 +1,12 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"ef63b99f28761258",
+"files":["ConstInWrongScope_continues_after_wrong_scope.kt"],
+"records":[
+["3:24-25","e","kotlin.Int!"],
+["3:24-25","x","kotlin.Int!"],
+["4:19-20","e","kotlin.Int!"],
+["4:19-20","x","kotlin.Int!"]
+]
+}

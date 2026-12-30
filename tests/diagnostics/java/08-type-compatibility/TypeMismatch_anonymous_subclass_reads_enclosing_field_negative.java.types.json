@@ -1,0 +1,21 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"bc9f2a3817eeb3cf",
+"files":["TypeMismatch_anonymous_subclass_reads_enclosing_field_negative.java"],
+"records":[
+["11:9-16:10","e","a(Outer.Joiner)"],
+["11:9-16:10","s","f(;;:void)"],
+["13:17-26","e",":int"],
+["13:17-30","e",":int"],
+["13:29-30","e",":int"],
+["13:29-30","x",":int"],
+["14:17-34","e",":void"],
+["14:17-34","s","f(;:int;:void)"],
+["14:24-33","e",":int"],
+["14:24-33","x",":int"]
+],
+"known_differences":[
+["11:9-16:10","s",["f(;;:void)"],[],3773,"The selected constructor signature is not published at the same written invocation site; default, delegated, qualified and anonymous constructors use special selection paths."]
+]
+}

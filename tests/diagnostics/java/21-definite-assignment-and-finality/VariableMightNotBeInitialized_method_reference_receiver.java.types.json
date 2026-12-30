@@ -1,0 +1,12 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"670ee3d9b11e55f8",
+"files":["VariableMightNotBeInitialized_method_reference_receiver.java"],
+"records":[
+["7:16-22","e","java.lang.Object"],
+["7:16-32","e","java.lang.Runnable"],
+["7:16-32","s","f(;;:int)"],
+["7:16-32","x","java.lang.Runnable"]
+]
+}

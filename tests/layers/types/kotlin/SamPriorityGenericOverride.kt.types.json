@@ -1,0 +1,41 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1","kotlinc":"2.5.0"},
+"source_hash":"2ab8573b89b66cc3",
+"files":["Use.kt"],
+"records":[
+["3:70-75","e","kotlin.Int!"],
+["3:70-75","x","kotlin.Int!"],
+["4:54-62","e","'T"],
+["4:54-62","s","f(;;'T)"],
+["4:54-62","x","'T"],
+["7:73-78","e","kotlin.String!"],
+["7:73-85","e","kotlin.Int!"],
+["7:73-85","x","kotlin.Int!"],
+["8:57-65","e","'T"],
+["8:57-65","s","f(;;'T)"],
+["8:57-65","x","'T"],
+["10:5-15","d","kotlin.Int!"],
+["10:43-50","e","NumericActions!"],
+["10:43-72","e","kotlin.Int!"],
+["10:43-72","s","f(;kotlin.Int!,java.util.function.Supplier<kotlin.String!>!;kotlin.Int!)"],
+["10:58-59","e","kotlin.Int!"],
+["10:58-59","x","kotlin.Int!"],
+["10:61-72","e","f(;;kotlin.String!)!"],
+["10:63-70","e","kotlin.String!"],
+["11:5-13","d","kotlin.Int!"],
+["11:38-45","e","TextActions!"],
+["11:38-73","e","kotlin.Int!"],
+["11:38-73","s","f(;kotlin.String!,java.util.function.Supplier<kotlin.String!>!;kotlin.Int!)"],
+["11:53-60","e","kotlin.String!"],
+["11:53-60","x","kotlin.String!"],
+["11:62-73","e","f(;;kotlin.String!)!"],
+["11:64-71","e","kotlin.String!"]
+],
+"known_differences":[
+["10:61-72","e",["f(;;kotlin.String!)!"],["java.util.function.Supplier<kotlin.String!>!"],3763,"The attributed function/SAM callback descriptor differs from the selected target/body type publication; publish the selected descriptor with its actual parameters, receiver, nullability and result."],
+["10:61-72","x",[],["java.util.function.Supplier<kotlin.String!>!"],662,"Kotlin contextual target publication differs from FIR at this expression; the owning expected-type framing of assignments, operands, returns and blocks needs to supply the attributed target."],
+["11:62-73","e",["f(;;kotlin.String!)!"],["java.util.function.Supplier<kotlin.String!>!"],3763,"The attributed function/SAM callback descriptor differs from the selected target/body type publication; publish the selected descriptor with its actual parameters, receiver, nullability and result."],
+["11:62-73","x",[],["java.util.function.Supplier<kotlin.String!>!"],662,"Kotlin contextual target publication differs from FIR at this expression; the owning expected-type framing of assignments, operands, returns and blocks needs to supply the attributed target."]
+]
+}

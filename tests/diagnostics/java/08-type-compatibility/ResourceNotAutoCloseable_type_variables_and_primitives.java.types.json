@@ -1,0 +1,28 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"666aff27936e1a68",
+"files":["ResourceNotAutoCloseable_type_variables_and_primitives.java"],
+"records":[
+["10:20-21","e","'T"],
+["10:20-21","x","'T"],
+["12:14-15","e",":error"],
+["15:42-43","e","'T"],
+["15:42-43","x","'T"],
+["17:72-73","e","'T"],
+["17:72-73","x","'T"],
+["19:74-75","e","'U"],
+["19:74-75","x","'U"],
+["21:42-43","e",":int"],
+["21:42-43","x",":int"],
+["23:42-43","e",":int[]"],
+["23:42-43","x",":int[]"],
+["26:89-90","e","'T"],
+["26:89-90","x","'T"]
+],
+"capture_notes":{"javac":["javac analysis: java.lang.AssertionError: isSubClass T at jdk.compiler/com.sun.tools.javac.code.Symbol.isSubClass(Symbol.java:567)"]},
+"known_differences":[
+["12:14-15","e",[":error"],["'T"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["28:14-15","e",[],["'U"],3779,"The rejected resource or instance field type is still inspected by Vlie’s recovery inference, while javac omitted attribution of that operand in the rejected declaration."]
+]
+}

@@ -1,0 +1,36 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"e0197ef6ad9d5c23",
+"files":["DiamondInferenceFailure_anonymous_non_denotable_argument.java"],
+"records":[
+["15:9-26","e","a(AnonymousDiamonds.Box<java.util.List<c(,java.lang.Object)>>)"],
+["15:9-26","t","t(java.util.List<c(,java.lang.Object)>)"],
+["15:9-26","s","f(;java.util.List<c(,java.lang.Object)>;:void)"],
+["15:19-22","e","java.util.List<c(,java.lang.Object)>"],
+["15:19-22","x","java.util.List<c(,java.lang.Object)>"],
+["17:9-30","e","a(AnonymousDiamonds.Box<java.util.List<c(,java.lang.Number)>>)"],
+["17:9-30","t","t(java.util.List<c(,java.lang.Number)>)"],
+["17:9-30","s","f(;java.util.List<c(,java.lang.Number)>;:void)"],
+["17:19-26","e","java.util.List<c(,java.lang.Number)>"],
+["17:19-26","x","java.util.List<c(,java.lang.Number)>"],
+["19:9-32","e","a(AnonymousDiamonds.Pair<java.util.List<c(,java.lang.Object)>,java.util.Map<c(,java.lang.Object),c(,java.lang.Object)>>)"],
+["19:9-32","t","t(java.util.List<c(,java.lang.Object)>,java.util.Map<c(,java.lang.Object),c(,java.lang.Object)>)"],
+["19:9-32","s","f(;java.util.List<c(,java.lang.Object)>,java.util.Map<c(,java.lang.Object),c(,java.lang.Object)>;:void)"],
+["19:20-23","e","java.util.List<c(,java.lang.Object)>"],
+["19:20-23","x","java.util.List<c(,java.lang.Object)>"],
+["19:25-28","e","java.util.Map<c(,java.lang.Object),c(,java.lang.Object)>"],
+["19:25-28","x","java.util.Map<c(,java.lang.Object),c(,java.lang.Object)>"]
+],
+"known_differences":[
+["15:9-26","e",["a(AnonymousDiamonds.Box<java.util.List<c(,java.lang.Object)>>)"],["a(AnonymousDiamonds.Box<:error>)"],3779,"Vlie retains an error-bearing recovery type or observation while javac’s attributed value or absence differs."],
+["15:9-26","t",["t(java.util.List<c(,java.lang.Object)>)"],[],3777,"The attributed call’s class/method type-argument vector is retained on only one side at the written invocation site."],
+["15:9-26","s",["f(;java.util.List<c(,java.lang.Object)>;:void)"],["f(;:error;:void)"],3779,"Vlie retains an error-bearing recovery type or observation while javac’s attributed value or absence differs."],
+["17:9-30","e",["a(AnonymousDiamonds.Box<java.util.List<c(,java.lang.Number)>>)"],["a(AnonymousDiamonds.Box<:error>)"],3779,"Vlie retains an error-bearing recovery type or observation while javac’s attributed value or absence differs."],
+["17:9-30","t",["t(java.util.List<c(,java.lang.Number)>)"],[],3777,"The attributed call’s class/method type-argument vector is retained on only one side at the written invocation site."],
+["17:9-30","s",["f(;java.util.List<c(,java.lang.Number)>;:void)"],["f(;:error;:void)"],3779,"Vlie retains an error-bearing recovery type or observation while javac’s attributed value or absence differs."],
+["19:9-32","e",["a(AnonymousDiamonds.Pair<java.util.List<c(,java.lang.Object)>,java.util.Map<c(,java.lang.Object),c(,java.lang.Object)>>)"],["a(AnonymousDiamonds.Pair<:error,:error>)"],3779,"Vlie retains an error-bearing recovery type or observation while javac’s attributed value or absence differs."],
+["19:9-32","t",["t(java.util.List<c(,java.lang.Object)>,java.util.Map<c(,java.lang.Object),c(,java.lang.Object)>)"],[],3777,"The attributed call’s class/method type-argument vector is retained on only one side at the written invocation site."],
+["19:9-32","s",["f(;java.util.List<c(,java.lang.Object)>,java.util.Map<c(,java.lang.Object),c(,java.lang.Object)>;:void)"],["f(;:error,:error;:void)"],3779,"Vlie retains an error-bearing recovery type or observation while javac’s attributed value or absence differs."]
+]
+}

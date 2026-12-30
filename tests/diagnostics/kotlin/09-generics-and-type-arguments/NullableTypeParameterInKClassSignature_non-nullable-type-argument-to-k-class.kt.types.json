@@ -1,0 +1,10 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"d2b8dc427431be4b",
+"files":["NullableTypeParameterInKClassSignature_non-nullable-type-argument-to-k-class.kt"],
+"records":[
+["6:5-6","d","kotlin.Unit!"],
+["6:26-28","e","kotlin.Unit!"]
+]
+}

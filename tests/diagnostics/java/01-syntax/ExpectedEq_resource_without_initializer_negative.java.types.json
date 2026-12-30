@@ -1,0 +1,21 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"79450e3150692d56",
+"files":["ExpectedEq_resource_without_initializer_negative.java"],
+"records":[
+["5:33-37","e",":bottom?"],
+["5:33-37","x","java.lang.AutoCloseable"],
+["8:14-16","e","java.lang.AutoCloseable"],
+["8:17-21","e","Resources"],
+["8:17-28","e","java.lang.AutoCloseable"],
+["8:47-48","e","java.lang.AutoCloseable"],
+["8:47-48","x","java.lang.AutoCloseable"]
+],
+"known_differences":[
+["8:14-15","e",[],["java.lang.AutoCloseable"],3780,"The same attributed type occurs at a neighboring overlapping source range; javac and Vlie associate its written expression with different boundaries."],
+["8:14-16","e",["java.lang.AutoCloseable"],[],3780,"The same attributed type occurs at a neighboring overlapping source range; javac and Vlie associate its written expression with different boundaries."],
+["8:17-27","e",[],["java.lang.AutoCloseable"],3780,"The same attributed type occurs at a neighboring overlapping source range; javac and Vlie associate its written expression with different boundaries."],
+["8:17-28","e",["java.lang.AutoCloseable"],[],3780,"The same attributed type occurs at a neighboring overlapping source range; javac and Vlie associate its written expression with different boundaries."]
+]
+}

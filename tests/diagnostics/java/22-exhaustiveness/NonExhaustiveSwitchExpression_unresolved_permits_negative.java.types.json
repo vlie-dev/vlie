@@ -1,0 +1,28 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"d1cb7c11a25d0fed",
+"files":["NonExhaustiveSwitchExpression_unresolved_permits_negative.java"],
+"records":[
+["12:29-62","e",":int"],
+["12:29-62","x",":int"],
+["12:36-43","e","S"],
+["12:37-42","e","S"],
+["12:58-59","e",":int"],
+["12:58-59","x",":int"],
+["13:30-37","e","S"],
+["13:31-36","e","S"],
+["14:37-73","e",":int"],
+["14:37-73","x",":int"],
+["14:44-51","e","Root"],
+["14:45-50","e","Root"],
+["14:69-70","e",":int"],
+["14:69-70","x",":int"],
+["15:47-54","e","Root"],
+["15:48-53","e","Root"]
+],
+"known_differences":[
+["12:29-62","x",[":int"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."],
+["14:37-73","x",[":int"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."]
+]
+}

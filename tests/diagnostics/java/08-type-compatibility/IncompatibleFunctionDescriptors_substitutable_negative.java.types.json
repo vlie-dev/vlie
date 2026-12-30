@@ -1,0 +1,16 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"2df4f2ac49895703",
+"files":["IncompatibleFunctionDescriptors_substitutable_negative.java"],
+"records":[
+["15:17-26","e","Targets.Both"],
+["15:17-26","s","f(;;java.lang.String)"],
+["15:17-26","x","Targets.Both"],
+["15:23-26","e","java.lang.String"],
+["15:23-26","x","java.lang.String"]
+],
+"known_differences":[
+["15:17-26","e",["Targets.Both"],["f(;;java.lang.String)"],3775,"The Java functional expression publishes a natural function type, an ungrounded wildcard target, or a differently adapted descriptor instead of javac’s ground target attribution."]
+]
+}

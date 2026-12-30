@@ -1,0 +1,10 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"ae1b94664b19cabf",
+"files":["IllegalBinaryDigit_binary_digits.kt"],
+"records":[
+["4:5-6","d","kotlin.Int!"],
+["4:9-15","e","kotlin.Int!"]
+]
+}

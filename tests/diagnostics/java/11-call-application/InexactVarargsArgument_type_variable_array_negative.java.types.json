@@ -1,0 +1,17 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"a84e42cccbbdd207",
+"files":["InexactVarargsArgument_type_variable_array_negative.java"],
+"records":[
+["8:9-32","e",":void"],
+["8:9-32","s","f(;java.lang.Object[];:void)"],
+["8:15-23","e","'E[]"],
+["8:15-31","e","'E[]"],
+["8:15-31","s","f(;;java.lang.Object)"],
+["8:15-31","x","java.lang.Object[]"]
+],
+"known_differences":[
+["8:15-31","s",["f(;;java.lang.Object)"],[],3781,"The invocation-selection facts do not contain the attributed executable signature at this written call site."]
+]
+}

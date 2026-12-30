@@ -1,0 +1,9 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"e7276df126a90d82",
+"files":["DefaultValueOutsideAnnotationInterface.java"],
+"records":[
+["3:28-30","e","java.lang.String"]
+]
+}

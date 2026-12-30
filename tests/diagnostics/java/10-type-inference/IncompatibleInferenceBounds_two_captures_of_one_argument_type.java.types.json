@@ -1,0 +1,28 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"dcf00bcdfba0d15a",
+"files":["IncompatibleInferenceBounds_two_captures_of_one_argument_type.java"],
+"records":[
+["8:9-10","e",":error"],
+["8:9-22","e",":error"],
+["8:11-15","e","java.util.List<c(Captures,java.lang.Object)>"],
+["8:17-21","e","java.util.List<c(Captures,java.lang.Object)>"],
+["13:9-10","e",":error"],
+["13:9-22","e",":error"],
+["13:11-15","e","java.util.List<c(,Captures)>"],
+["13:17-21","e","java.util.List<c(,Captures)>"],
+["18:9-10","e",":error"],
+["18:9-25","e",":error"],
+["18:11-16","e","java.util.List<c(,java.lang.Object)>"],
+["18:18-24","e","java.util.List<c(,java.lang.Object)>"]
+],
+"known_differences":[
+["8:9-10","e",[":error"],[],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["8:9-22","e",[":error"],[":void"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["13:9-10","e",[":error"],[],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["13:9-22","e",[":error"],[":void"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["18:9-10","e",[":error"],[],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["18:9-25","e",[":error"],[":void"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."]
+]
+}

@@ -1,0 +1,16 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"6b081a209bea8708",
+"files":["main.kt"],
+"records":[
+["1:5-9","d","kotlin.Unit!"],
+["1:12-3:2","e","kotlin.Unit!"],
+["2:9-14","d","kotlin.Unit!"]
+],
+"known_differences":[
+["2:9-14","d",["kotlin.Unit!"],[":error"],3788,"An erroneous or recovered declaration retains a different attributed type or lacks a source observation; publish the recovered declaration type and preserve later valid attribution."],
+["2:17-18","e",[],[":error"],3790,"The erroneous or partially resolved value has a different recovery observation; preserve real value attribution and distinguish it from non-value qualifiers."],
+["2:17-25","e",[],[":error"],3790,"The erroneous or partially resolved value has a different recovery observation; preserve real value attribution and distinguish it from non-value qualifiers."]
+]
+}

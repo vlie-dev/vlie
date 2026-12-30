@@ -1,0 +1,16 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"e5eac7bc2d4ae4b7",
+"files":["AmbiguousMethodInvocation_intersection_bound_specificity_negative.java"],
+"records":[
+["3:124-128","e",":bottom?"],
+["3:124-128","x","'E"],
+["3:130-137","e",":void"],
+["3:130-137","s","f(;B1<'E>,'E;:void)"],
+["3:132-133","e","'K"],
+["3:132-133","x","B1<'E>"],
+["3:135-136","e","'E"],
+["3:135-136","x","'E"]
+]
+}

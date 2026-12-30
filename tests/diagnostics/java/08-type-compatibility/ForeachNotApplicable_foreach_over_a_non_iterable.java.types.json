@@ -1,0 +1,10 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"b43665ea2cea8104",
+"files":["ForeachNotApplicable_foreach_over_a_non_iterable.java"],
+"records":[
+["5:23-27","e","java.lang.String"],
+["8:25-28","e","java.lang.Object"]
+]
+}

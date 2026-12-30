@@ -1,0 +1,25 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"f8a794a70b777350",
+"files":["TypeMismatch_class_file_field_of_class_type_variable.java"],
+"records":[
+["12:29-33","e","Choices"],
+["12:29-43","e","javax.swing.ComboBoxModel<java.lang.String>"],
+["12:29-59","e",":error"],
+["12:29-59","s","f(;:int;java.lang.String)"],
+["12:29-59","x","java.lang.Integer"],
+["12:57-58","e",":int"],
+["12:57-58","x",":int"],
+["14:31-40","e","javax.swing.ComboBoxModel<java.lang.String>"],
+["14:31-56","e",":error"],
+["14:31-56","s","f(;:int;java.lang.String)"],
+["14:31-56","x","java.lang.Integer"],
+["14:54-55","e",":int"],
+["14:54-55","x",":int"]
+],
+"known_differences":[
+["12:29-59","e",[":error"],["java.lang.String"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["14:31-56","e",[":error"],["java.lang.String"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."]
+]
+}

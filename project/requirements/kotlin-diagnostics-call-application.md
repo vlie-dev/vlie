@@ -97,6 +97,8 @@ the functions' parameters alone.
   tests/diagnostics/kotlin/10-type-inference/PclaValueParameterConstraintsAreClean.kt,
   tests/diagnostics/kotlin/10-type-inference/PclaValueParameterReceiverFixation.kt,
   tests/diagnostics/kotlin/10-type-inference/PclaNestedCallbackReceiverReject.kt,
+  tests/diagnostics/kotlin/10-type-inference/PclaNestedCollectionCallbacksReject.kt,
+  tests/diagnostics/kotlin/10-type-inference/PclaCommittedCallsReject.kt,
   tests/diagnostics/kotlin/10-type-inference/PclaLabeledOuterReceiverReject.kt,
   tests/diagnostics/kotlin/10-type-inference/PclaReceiverFixationThroughBodyReject.kt,
   tests/diagnostics/kotlin/11-call-application/AddAllOfMappedLambdaIsClean.kt,
@@ -119,6 +121,7 @@ the functions' parameters alone.
   tests/diagnostics/kotlin/11-call-application/InapplicableCandidate_generic-call-overloaded-bound-callable-ref.kt,
   tests/diagnostics/kotlin/11-call-application/InapplicableCandidate_generic-callback-labeled-return.kt,
   tests/diagnostics/kotlin/11-call-application/InapplicableCandidate_implicit-receiver-function-value-errors.kt,
+  tests/diagnostics/kotlin/11-call-application/InapplicableCandidate_inherited-function-sam-parameter.kt,
   tests/diagnostics/kotlin/11-call-application/InapplicableCandidate_integer-literal-takes-integral-parameter-type.kt,
   tests/diagnostics/kotlin/11-call-application/InapplicableCandidate_java-generic-member-platform-arguments.kt,
   tests/diagnostics/kotlin/11-call-application/InapplicableCandidate_java-generic-setter-flexible-listener.kt,
@@ -161,6 +164,8 @@ the functions' parameters alone.
   tests/diagnostics/kotlin/12-nullability/NullForNonNullType_java-mapped-member-nullability.kt,
   tests/diagnostics/kotlin/11-call-application/ObjectReferenceIsBound.kt,
   tests/diagnostics/kotlin/11-call-application/NullableLambdaResultOfNestedCall.kt,
+  tests/diagnostics/kotlin/11-call-application/InheritedFunctionValueSuspendSamConversion.kt,
+  tests/diagnostics/kotlin/10-type-inference/OverloadedCallableReferencesWidenGenericResult.kt,
   tests/diagnostics/kotlin/11-call-application/MixingNamedAndPositionalArguments_stdlib-reordered-arguments-are.kt]
 
 When no candidate of a scope-resolved Kotlin call passes applicability
@@ -175,9 +180,12 @@ callable type. If just one source generic candidate needs inference and
 accepts the call's argument mapping, generic inference owns constraint
 diagnostics. A selected call whose deferred value argument is
 incompatible after builder completion MUST report K11003 at that call. A
-scope-resolved Kotlin candidate whose supplied arguments map to its
-value parameters MUST remain eligible when all unbound parameters are
-defaulted (including inherited defaults on overrides) or empty varargs.
+proper argument constraint that contradicts a consistent builder body
+component MUST make that candidate inapplicable and MUST NOT be
+committed to the enclosing component during recovery. A scope-resolved
+Kotlin candidate whose supplied arguments map to its value parameters
+MUST remain eligible when all unbound parameters are defaulted
+(including inherited defaults on overrides) or empty varargs.
 
 ## REQ-6104
 

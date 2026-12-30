@@ -1,0 +1,24 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"30d00cdf415d5cc7",
+"files":["NoApplicableOverload_inexact_method_reference_arity_negative.java"],
+"records":[
+["8:24-28","e",":bottom?"],
+["8:24-28","x","'A"],
+["10:25-29","e",":bottom?"],
+["10:25-29","x","'B"],
+["12:50-54","e","Pair<'A,'B>"],
+["12:50-54","x","Pair<'A,'B>"],
+["20:20-37","e","java.lang.Iterable<'V>"],
+["20:20-37","t","t('V)"],
+["20:20-37","s","f(;java.util.function.Function<-Pair<'K,'V>,+'V>;java.lang.Iterable<'V>)"],
+["20:20-37","x","java.lang.Iterable<'V>"],
+["20:24-36","e","java.util.function.Function<Pair<'K,'V>,'V>"],
+["20:24-36","s","f(;;'V)"],
+["20:24-36","x","java.util.function.Function<-Pair<'K,'V>,+'V>"]
+],
+"known_differences":[
+["20:24-36","e",["java.util.function.Function<Pair<'K,'V>,'V>"],["java.util.function.Function<-Pair<'K,'V>,+'V>"],3775,"The Java functional expression publishes a natural function type, an ungrounded wildcard target, or a differently adapted descriptor instead of javac’s ground target attribution."]
+]
+}

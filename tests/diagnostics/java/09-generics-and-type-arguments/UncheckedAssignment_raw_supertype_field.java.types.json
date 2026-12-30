@@ -1,0 +1,16 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"f361d16a85278a49",
+"files":["UncheckedAssignment_raw_supertype_field.java"],
+"records":[
+["10:19-29","e","java.lang.String"],
+["10:19-29","x","java.lang.String"],
+["15:30-38","e","RawSettings"],
+["15:30-44","e","java.util.List"],
+["15:30-44","x","java.util.List<java.lang.String>"]
+],
+"known_differences":[
+["10:19-29","x",["java.lang.String"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."]
+]
+}

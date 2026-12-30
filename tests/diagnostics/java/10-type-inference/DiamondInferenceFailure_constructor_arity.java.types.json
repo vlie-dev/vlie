@@ -1,0 +1,17 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"1ebd94aec1322164",
+"files":["DiamondInferenceFailure_constructor_arity.java"],
+"records":[
+["12:22-33","e",":error"],
+["12:22-33","x","Boxes.Box<*>"],
+["14:26-40","e",":error"],
+["14:26-40","x","Boxes.Empty<*>"],
+["14:38-39","e",":int"]
+],
+"known_differences":[
+["12:22-33","e",[":error"],["Boxes.Box"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["14:26-40","e",[":error"],["Boxes.Empty"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."]
+]
+}

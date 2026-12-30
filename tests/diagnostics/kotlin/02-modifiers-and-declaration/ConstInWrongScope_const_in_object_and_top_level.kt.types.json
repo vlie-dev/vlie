@@ -1,0 +1,14 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"e32833c7ce56e5ac",
+"files":["ConstInWrongScope_const_in_object_and_top_level.kt"],
+"records":[
+["4:22-23","e","kotlin.Int!"],
+["4:22-23","x","kotlin.Int!"],
+["6:32-33","e","kotlin.Int!"],
+["6:32-33","x","kotlin.Int!"],
+["10:39-40","e","kotlin.Int!"],
+["10:39-40","x","kotlin.Int!"]
+]
+}

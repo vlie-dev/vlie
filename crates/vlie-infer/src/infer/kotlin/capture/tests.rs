@@ -691,7 +691,8 @@ fn captured_type_approximation_handles_deep_nesting_and_respects_capture_depth_l
          class Box3<T>
          class Box4<T>
          class Box5<T>
-         interface Self<out S : Self<S>>",
+         interface Self<out S : Self<S>>
+         interface Sink<in S : Sink<S>>",
     );
     db.seal_workspace();
     let db = db.db();
@@ -752,13 +753,15 @@ fn captured_type_approximation_handles_deep_nesting_and_respects_capture_depth_l
 
     // 3. Recursive F-bound capture `Captured(upper = Self<CAPTURE_SELF>)`
     //    terminates cleanly via `active_self` to `Self<*>`.
-    let self_placeholder = Type::capture_self_placeholder(db, self_id, 0);
-    let self_bound = applied(db, self_id, vec![TypeArg::Invariant(self_placeholder)]);
-    let f_cap = captured(db, self_id, 0, self_bound, None, Nullability::NotNull, 7);
-    assert_eq!(
-        approximate_type(db, view, f_cap, ApproxDirection::ToSupertype),
-        applied(db, self_id, vec![TypeArg::Star])
-    );
+    for owner in [self_id, lookup("Sink")] {
+        let self_placeholder = Type::capture_self_placeholder(db, owner, 0);
+        let self_bound = applied(db, owner, vec![TypeArg::Invariant(self_placeholder)]);
+        let f_cap = captured(db, owner, 0, self_bound, None, Nullability::NotNull, 7);
+        assert_eq!(
+            approximate_type(db, view, f_cap, ApproxDirection::ToSupertype),
+            applied(db, owner, vec![TypeArg::Star])
+        );
+    }
 }
 
 #[test]
@@ -798,6 +801,71 @@ fn captured_type_gold_fixture_verdicts_match_source() {
         }
     }
     assert!(stale.is_empty(), "{}", stale.join("\n"));
+}
+
+#[test]
+fn dependent_captured_upper_bound_keeps_a_proper_result() {
+    let (mut db, file) = TestDb::single_kotlin("class Self<T : Self<T>>");
+    db.seal_workspace();
+    let db = db.db();
+    let view = ClassViewKey::of_file(db, file.file_id(db));
+    let owner = vlie_def::workspace_type_index(db).lookup("", "Self")[0];
+    let placeholder = Type::capture_self_placeholder(db, owner, 0);
+    let cap = captured(
+        db,
+        owner,
+        0,
+        applied(db, owner, vec![TypeArg::Invariant(placeholder)]),
+        None,
+        Nullability::NotNull,
+        0,
+    );
+    let upper = applied(db, owner, vec![TypeArg::Invariant(cap)]);
+    let intersection = Type::new(
+        db,
+        TypeKind::Intersection(vec![upper, cap].into_boxed_slice()),
+        Nullability::NotNull,
+    );
+    let mut checker = crate::SubtypeChecker::new(db, view);
+    assert!(checker.is_subtype(intersection, cap));
+    assert!(checker.is_subtype(cap, intersection));
+    let lower_capture = captured(
+        db,
+        owner,
+        0,
+        upper,
+        Some(intersection),
+        Nullability::NotNull,
+        1,
+    );
+    assert!(checker.is_subtype(intersection, lower_capture));
+    assert!(approximate_type(db, view, intersection, ApproxDirection::ToSubtype).is_nothing(db));
+
+    let mut sess = InferenceSession::new(view);
+    sess.nullable_occurrences = true;
+    let t = sess.new_var(InferVarFlavour::Invocation);
+    sess.set_return_type(sess.var_type(db, t));
+    sess.push_bound(
+        t,
+        Bound::upper(cap, BoundSource::IncorporatedFromDeclaredBound),
+    );
+    sess.push_bound(
+        t,
+        Bound::upper(upper, BoundSource::IncorporatedFromDeclaredBound),
+    );
+    sess.solve(
+        db,
+        &KotlinPolicy,
+        CompletionMode::Kotlin(KotlinCompletionMode::Full),
+    );
+    assert!(!sess.inconsistent);
+    let result = sess
+        .var(t)
+        .and_then(|v| v.instantiation)
+        .expect("dependent result");
+    assert!(!result.is_nothing(db));
+    assert!(checker.is_subtype(result, cap));
+    assert!(checker.is_subtype(result, upper));
 }
 
 #[test]

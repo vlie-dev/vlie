@@ -1,0 +1,23 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"420f15dd84a08e79",
+"files":["ContextSensitiveResolutionAmbiguity_context_sensitive_resolution_ambiguity.kt"],
+"records":[
+["5:16-17","d","E!"],
+["5:19-20","d","E!"],
+["7:20-10:2","e","kotlin.Int!"],
+["7:20-10:2","x","kotlin.Int!"],
+["7:26-27","e","E!"],
+["8:5-6","e","E!"],
+["8:10-11","e","kotlin.Int!"],
+["9:5-6","e","E!"],
+["9:10-11","e","kotlin.Int!"]
+],
+"known_differences":[
+["5:16-17","d",["E!"],[],3791,"The inferred binding or declaration type is present on only one side; retain its actual declaration source mapping and final inference result."],
+["5:16-18","e",[],["kotlin.Unit!"],3784,"The attributed result or source role of a statement/lowered control-flow expression differs; retain the real Unit/bottom/value observation according to its source construct."],
+["5:19-20","e",[],["kotlin.Unit!"],3784,"The attributed result or source role of a statement/lowered control-flow expression differs; retain the real Unit/bottom/value observation according to its source construct."],
+["5:19-20","d",["E!"],[],3791,"The inferred binding or declaration type is present on only one side; retain its actual declaration source mapping and final inference result."]
+]
+}

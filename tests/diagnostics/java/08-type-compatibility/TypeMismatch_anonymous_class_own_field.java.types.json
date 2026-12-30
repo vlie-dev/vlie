@@ -1,0 +1,30 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"5c6cc1fbf75575bb",
+"files":["TypeMismatch_anonymous_class_own_field.java"],
+"records":[
+["10:21-30:10","e","a(Task)"],
+["10:21-30:10","s","f(;;:void)"],
+["10:21-30:10","x","Task"],
+["16:25-29","e",":error"],
+["16:25-29","x",":int"],
+["18:25-30","e",":error"],
+["18:25-30","x",":int"],
+["20:25-29","e",":error"],
+["20:25-29","x",":int"],
+["22:30-28:18","e","a(Task)"],
+["22:30-28:18","s","f(;;:void)"],
+["22:30-28:18","x","Task"],
+["25:33-37","e",":error"],
+["25:33-37","x",":int"]
+],
+"known_differences":[
+["10:21-30:10","s",["f(;;:void)"],[],3773,"The selected constructor signature is not published at the same written invocation site; default, delegated, qualified and anonymous constructors use special selection paths."],
+["16:25-29","e",[":error"],["java.lang.String"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["18:25-30","e",[":error"],["java.util.List<java.lang.String>"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["20:25-29","e",[":error"],["java.util.List<java.lang.String>[]"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["22:30-28:18","s",["f(;;:void)"],[],3773,"The selected constructor signature is not published at the same written invocation site; default, delegated, qualified and anonymous constructors use special selection paths."],
+["25:33-37","e",[":error"],["java.lang.String"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."]
+]
+}

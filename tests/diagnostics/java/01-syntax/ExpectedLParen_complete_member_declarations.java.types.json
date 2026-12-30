@@ -1,0 +1,12 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"a89c48ca775d98e8",
+"files":["ExpectedLParen_complete_member_declarations.java"],
+"records":[
+["7:28-29","e",":int"],
+["7:28-29","x",":int"],
+["8:15-16","e",":int"],
+["8:15-16","x",":int"]
+]
+}

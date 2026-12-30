@@ -1,0 +1,21 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"86f229d74f0755aa",
+"files":["module-info.java","p/R.java"],
+"records":[
+[0,"4:5-7","e","p.R[]"],
+[0,"4:5-7","x","p.R[]"],
+[0,"6:8-9","e",":error"],
+[0,"7:13-14","e",":error"],
+[1,"3:13-21","e","java.lang.Class<p.Rs>"],
+[1,"3:13-21","x","java.lang.Class<+java.lang.annotation.Annotation>"]
+],
+"known_differences":[
+[0,"4:5-7","e",["p.R[]"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
+[0,"4:5-7","x",["p.R[]"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
+[0,"6:8-9","e",[":error"],[],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+[0,"7:13-14","e",[":error"],[],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+[1,"3:13-21","x",["java.lang.Class<+java.lang.annotation.Annotation>"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."]
+]
+}

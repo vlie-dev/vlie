@@ -1,0 +1,12 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"7b6e99efbb0993c8",
+"files":["TypedReceiverConformanceLongBounds.java"],
+"records":[
+["10:16-21","e","'A"],
+["10:16-30","e",":int"],
+["10:16-30","s","f(;;:int)"],
+["10:16-30","x",":int"]
+]
+}

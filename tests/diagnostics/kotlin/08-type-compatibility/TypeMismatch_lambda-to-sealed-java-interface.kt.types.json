@@ -1,0 +1,21 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1","kotlinc":"2.5.0"},
+"source_hash":"a09f907ec7d59c8d",
+"files":["j/Circle.java","k/Use.kt"],
+"records":[
+[0,"4:35-38","e",":double"],
+[0,"4:35-38","x",":double"],
+[1,"6:5-8","d","kotlin.Unit!"],
+[1,"6:11-9:2","e","kotlin.Unit!"],
+[1,"7:22-29","e","f(;;kotlin.Double!)!"],
+[1,"7:24-27","e","kotlin.Double!"],
+[1,"8:24-31","e","f(;;kotlin.Double!)!"],
+[1,"8:24-31","x","j.Shape!"],
+[1,"8:26-29","e","kotlin.Double!"]
+],
+"known_differences":[
+[1,"7:22-29","e",["f(;;kotlin.Double!)!"],["j.Open!"],3763,"The attributed function/SAM callback descriptor differs from the selected target/body type publication; publish the selected descriptor with its actual parameters, receiver, nullability and result."],
+[1,"7:22-29","x",[],["j.Open!"],662,"Kotlin contextual target publication differs from FIR at this expression; the owning expected-type framing of assignments, operands, returns and blocks needs to supply the attributed target."]
+]
+}

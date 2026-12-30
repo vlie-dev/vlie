@@ -1,0 +1,20 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"205ec6b31b8dca92",
+"files":["UnresolvedTypeRef_negative.java"],
+"records":[
+["4:61-70","e","Known"],
+["4:61-70","x","java.lang.Object"],
+["4:69-70","e","java.lang.Object"],
+["4:83-88","e","'T"],
+["4:83-88","x","java.lang.Object"],
+["4:87-88","e","java.lang.Object"],
+["4:97-108","e","Known"],
+["4:97-108","s","f(;;:void)"],
+["4:97-108","x","java.lang.Object"]
+],
+"known_differences":[
+["4:97-108","s",["f(;;:void)"],[],3773,"The selected constructor signature is not published at the same written invocation site; default, delegated, qualified and anonymous constructors use special selection paths."]
+]
+}

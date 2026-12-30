@@ -1,0 +1,19 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"431ab69d4fce741d",
+"files":["app/Use.java"],
+"records":[
+["11:15-22","e","app.C"],
+["11:15-22","s","f(;;:void)"],
+["11:15-22","x","app.C"],
+["12:9-10","e","app.C"],
+["12:9-20","e",":void"],
+["12:9-20","s","f(;;:void)"],
+["13:16-17","e","app.C"],
+["13:16-17","x","lib.Outer.Inner"]
+],
+"known_differences":[
+["11:15-22","s",["f(;;:void)"],[],3773,"The selected constructor signature is not published at the same written invocation site; default, delegated, qualified and anonymous constructors use special selection paths."]
+]
+}

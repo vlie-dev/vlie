@@ -1,0 +1,14 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"ad94bdfcb4c72648",
+"files":["m/m/api/A.java","m/m/internal/I.java"],
+"records":[
+[0,"4:31-35","e",":bottom?"],
+[0,"4:31-35","x","api.Api"],
+[0,"7:25-29","e",":bottom?"],
+[0,"7:25-29","x","api.Api"],
+[1,"4:35-39","e",":bottom?"],
+[1,"4:35-39","x","api.Api"]
+]
+}

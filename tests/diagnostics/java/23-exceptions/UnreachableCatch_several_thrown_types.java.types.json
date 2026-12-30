@@ -1,0 +1,10 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"9e7a8073497f1c09",
+"files":["UnreachableCatch_several_thrown_types.java"],
+"records":[
+["12:13-19","e",":void"],
+["12:13-19","s","f(;;:void)"]
+]
+}

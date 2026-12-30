@@ -1,0 +1,28 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"6ffa1b8b72df76c1",
+"files":["DotClassExpected_reference_array_type_in_a_class_literal_or_reference.java"],
+"records":[
+["7:24-38","e","java.lang.Class<java.lang.String[]>"],
+["7:24-38","x","java.lang.Class<*>"],
+["8:23-49","e","java.lang.Class<java.lang.String[][]>"],
+["8:23-49","x","java.lang.Class<*>"],
+["9:41-54","e","java.util.function.IntFunction<java.lang.String[]>"],
+["9:41-54","s","f(;:int;java.lang.String[])"],
+["9:41-54","x","java.util.function.IntFunction<java.lang.String[]>"],
+["10:23-30","e","java.lang.String[]"],
+["10:23-30","x","java.lang.String[]"],
+["10:25-28","e","java.lang.String"],
+["10:25-28","x","java.lang.String"],
+["11:20-26","e","java.lang.String[]"],
+["11:20-29","e","java.lang.String"],
+["11:20-29","x","java.lang.String"],
+["11:27-28","e",":int"],
+["11:27-28","x",":int"]
+],
+"known_differences":[
+["9:41-54","e",["java.util.function.IntFunction<java.lang.String[]>"],["f(;:int;java.lang.String[])"],3775,"The Java functional expression publishes a natural function type, an ungrounded wildcard target, or a differently adapted descriptor instead of javac’s ground target attribution."],
+["11:27-28","x",[":int"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."]
+]
+}

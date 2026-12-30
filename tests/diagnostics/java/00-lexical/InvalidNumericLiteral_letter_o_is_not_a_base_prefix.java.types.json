@@ -1,0 +1,10 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"8606183a1bfe3097",
+"files":["InvalidNumericLiteral_letter_o_is_not_a_base_prefix.java"],
+"records":[
+["3:19-20","e",":int"],
+["3:19-20","x",":int"]
+]
+}

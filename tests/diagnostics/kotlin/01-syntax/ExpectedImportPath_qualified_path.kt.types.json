@@ -1,0 +1,10 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"95dadf21f7063f8e",
+"files":["ExpectedImportPath_qualified_path.kt"],
+"records":[
+["6:13-17","e",":bottom?"],
+["6:13-17","x","kotlin.text.Regex?"]
+]
+}

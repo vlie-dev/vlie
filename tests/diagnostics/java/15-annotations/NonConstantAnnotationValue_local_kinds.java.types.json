@@ -1,0 +1,42 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"56a4284c432b6315",
+"files":["NonConstantAnnotationValue_local_kinds.java"],
+"records":[
+["19:13-14","d",":int"],
+["19:17-18","e",":int"],
+["20:12-13","e",":int"],
+["20:12-13","x",":int"],
+["22:18-19","d",":int"],
+["22:22-24","e",":int[]"],
+["23:16-17","e",":int"],
+["23:16-17","x",":int"],
+["26:12-35","e",":boolean"],
+["26:12-35","x",":boolean"],
+["26:13-14","e","P"],
+["26:13-34","e",":boolean"],
+["27:16-17","e",":int"],
+["27:16-17","x",":int"],
+["30:18-36:10","e","a(Task,java.lang.Object)"],
+["30:18-36:10","s","f(;;:void)"],
+["30:18-36:10","x","Task"],
+["33:20-21","e",":int"],
+["33:20-21","x",":int"],
+["37:21-40:10","e","IntTask"],
+["37:21-40:10","s","f(;:int;:void)"],
+["37:21-40:10","x","IntTask"],
+["38:16-17","e",":int"],
+["38:16-17","x",":int"]
+],
+"known_differences":[
+["20:12-13","x",[":int"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
+["23:16-17","x",[":int"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
+["26:12-35","x",[":boolean"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."],
+["27:16-17","x",[":int"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
+["30:18-36:10","s",["f(;;:void)"],[],3773,"The selected constructor signature is not published at the same written invocation site; default, delegated, qualified and anonymous constructors use special selection paths."],
+["33:20-21","x",[":int"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
+["37:21-40:10","e",["IntTask"],["f(;:int;:void)"],3775,"The Java functional expression publishes a natural function type, an ungrounded wildcard target, or a differently adapted descriptor instead of javac’s ground target attribution."],
+["38:16-17","x",[":int"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."]
+]
+}

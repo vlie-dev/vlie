@@ -1,0 +1,15 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"21f262cbfb7a839a",
+"files":["ReturnOutsideFunction_member_property.kt"],
+"records":[
+["6:9-10","d",":bottom"],
+["6:13-27","e",":bottom"],
+["6:13-27","t","t(C!,:bottom)"],
+["6:13-27","s","f(C!;f(C!;;:bottom)!;:bottom)"],
+["6:17-27","e","f(C!;;:bottom)!"],
+["6:17-27","x","f(C!;;:bottom)!"],
+["6:19-25","e",":bottom"]
+]
+}

@@ -1,0 +1,17 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"d9ab3fcd61dc2fbb",
+"files":["InstanceAccessBeforeSuperCall_explicit_this.kt"],
+"records":[
+["6:9-10","d","kotlin.Int!"],
+["6:13-14","e","kotlin.Int!"],
+["7:21-34","e","kotlin.Unit!"],
+["7:27-31","e",":error"],
+["7:27-33","e","kotlin.Int!"]
+],
+"known_differences":[
+["7:5-34","e",[],["kotlin.Unit!"],3784,"The attributed result or source role of a statement/lowered control-flow expression differs; retain the real Unit/bottom/value observation according to its source construct."],
+["7:27-31","e",[":error"],["D!"],3790,"The erroneous or partially resolved value has a different recovery observation; preserve real value attribution and distinguish it from non-value qualifiers."]
+]
+}

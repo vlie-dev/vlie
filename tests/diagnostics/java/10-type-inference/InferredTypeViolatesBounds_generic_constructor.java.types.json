@@ -1,0 +1,25 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"89d60aec59c9dd31",
+"files":["InferredTypeViolatesBounds_generic_constructor.java"],
+"records":[
+["14:8-15","e",":error"],
+["14:8-15","x","Level"],
+["14:9-14","e","java.lang.String"],
+["23:9-26","e",":error"],
+["23:19-25","e","java.lang.String"],
+["25:9-27:10","e",":error"],
+["25:19-22","e",":char"],
+["28:9-23","e",":error"],
+["28:18-19","e",":int"],
+["28:21-22","e",":int"]
+],
+"known_differences":[
+["14:8-15","e",[":error"],["Level"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["14:8-15","x",["Level"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."],
+["23:9-26","e",[":error"],["Gauge"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["25:9-27:10","e",[":error"],["a(Gauge)"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["28:9-23","e",[":error"],["Pair"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."]
+]
+}

@@ -1,0 +1,17 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"1f4f76c2fbed4249",
+"files":["AmbiguousMethodInvocation_trailing_array_is_not_varargs_negative.java"],
+"records":[
+["8:16-77","e","java.lang.invoke.MethodType"],
+["8:16-77","s","f(;java.lang.Class<*>,java.lang.Class<*>,java.lang.Class<*>[];java.lang.invoke.MethodType)"],
+["8:16-77","x","java.lang.invoke.MethodType"],
+["8:38-48","e","java.lang.Class<java.lang.Void>"],
+["8:38-48","x","java.lang.Class<*>"],
+["8:50-62","e","java.lang.Class<java.lang.Object>"],
+["8:50-62","x","java.lang.Class<*>"],
+["8:64-76","e","java.lang.Class<java.lang.Object>"],
+["8:64-76","x","java.lang.Class<*>"]
+]
+}

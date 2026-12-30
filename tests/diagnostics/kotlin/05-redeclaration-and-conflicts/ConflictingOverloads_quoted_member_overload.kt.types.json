@@ -1,0 +1,12 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"79b68f51e49b6503",
+"files":["ConflictingOverloads_quoted_member_overload.kt"],
+"records":[
+["4:9-13","d","kotlin.Unit!"],
+["4:22-24","e","kotlin.Unit!"],
+["6:9-15","d","kotlin.Unit!"],
+["6:24-26","e","kotlin.Unit!"]
+]
+}

@@ -1,0 +1,15 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"56ab06ff7a59c7a5",
+"files":["InapplicableArgument_unbounded_wildcard_without_declared_bound.java"],
+"records":[
+["13:16-50","e",":error"],
+["13:16-50","x","Substituting"],
+["13:33-37","e",":bottom?"],
+["13:39-49","e","Parameters<c(,java.lang.Object)>"]
+],
+"known_differences":[
+["13:16-50","e",[":error"],["Substituting"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."]
+]
+}

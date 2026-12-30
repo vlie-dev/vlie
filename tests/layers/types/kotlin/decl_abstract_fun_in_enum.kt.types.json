@@ -1,0 +1,15 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"bd73c26fa14bbbfe",
+"files":["decl_abstract_fun_in_enum.kt"],
+"records":[
+["2:5-10","d","A!"],
+["3:22-23","d","kotlin.String!"],
+["3:28-32","e","kotlin.String!"]
+],
+"known_differences":[
+["2:5-10","d",["A!"],[],3791,"The inferred binding or declaration type is present on only one side; retain its actual declaration source mapping and final inference result."],
+["2:5-4:7","e",[],["a(A!)!"],3792,"Anonymous/local classifier attribution differs in identity, supertypes, approximation or corresponding source value; retain the actual classifier/value type."]
+]
+}

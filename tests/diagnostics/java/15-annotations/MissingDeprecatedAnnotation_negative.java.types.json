@@ -1,0 +1,10 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"6b20198b7864a2c8",
+"files":["MissingDeprecatedAnnotation_negative.java"],
+"records":[
+["27:17-18","e",":int"],
+["27:17-18","x",":int"]
+]
+}

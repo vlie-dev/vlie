@@ -1,0 +1,28 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"b4fa02b77bdcbfbf",
+"files":["ExplicitTypeArgumentsOutsideBounds_raw_bound_unchecked_negative.java"],
+"records":[
+["7:19-29","e","java.lang.String"],
+["7:19-29","x","java.lang.String"],
+["10:16-17","e",":int"],
+["10:16-17","x",":int"],
+["15:16-17","e","'T"],
+["15:16-17","x","'T"],
+["18:23-34","e","java.lang.String"],
+["18:23-34","x","java.lang.String"],
+["20:16-35","e","Foo"],
+["20:16-35","t","t(Foo)"],
+["20:16-35","s","f(;Foo,Foo;Foo)"],
+["20:16-35","x","Foo"],
+["20:30-31","e","Foo"],
+["20:30-31","x","Foo"],
+["20:33-34","e","Foo"],
+["20:33-34","x","Foo"]
+],
+"known_differences":[
+["7:19-29","x",["java.lang.String"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
+["18:23-34","x",["java.lang.String"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."]
+]
+}

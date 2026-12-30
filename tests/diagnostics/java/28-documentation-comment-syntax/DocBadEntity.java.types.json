@@ -1,0 +1,12 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"1c668b7ad1617463",
+"files":["DocBadEntity.java"],
+"records":[
+["8:13-14","e",":int"],
+["8:13-14","x",":int"],
+["13:13-14","e",":int"],
+["13:13-14","x",":int"]
+]
+}

@@ -1,0 +1,14 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"6eae01e70e0f1dab",
+"files":["UnexpectedInIfBody_statement_as_if_body.java"],
+"records":[
+["4:37-40","e",":boolean"],
+["4:37-40","x",":boolean"],
+["4:38-39","e",":boolean"]
+],
+"known_differences":[
+["4:37-40","x",[":boolean"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."]
+]
+}

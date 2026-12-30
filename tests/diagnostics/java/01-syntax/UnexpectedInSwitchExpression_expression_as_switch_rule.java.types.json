@@ -1,0 +1,20 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"14616b28d3651255",
+"files":["UnexpectedInSwitchExpression_expression_as_switch_rule.java"],
+"records":[
+["4:36-77","e",":int"],
+["4:36-77","x",":int"],
+["4:43-46","e",":int"],
+["4:44-45","e",":int"],
+["4:54-55","e",":int"],
+["4:59-60","e",":int"],
+["4:59-60","x",":int"],
+["4:73-74","e",":int"],
+["4:73-74","x",":int"]
+],
+"known_differences":[
+["4:36-77","x",[":int"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."]
+]
+}

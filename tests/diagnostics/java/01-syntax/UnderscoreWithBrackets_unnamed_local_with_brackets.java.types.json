@@ -1,0 +1,14 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"ec6aa57393852e3d",
+"files":["UnderscoreWithBrackets_unnamed_local_with_brackets.java"],
+"records":[
+["5:21-48","e",":int[][]"],
+["5:21-48","x",":int[][]"],
+["5:34-47","e",":int[]"],
+["5:34-47","x",":int[]"],
+["5:45-46","e",":int"],
+["5:45-46","x",":int"]
+]
+}

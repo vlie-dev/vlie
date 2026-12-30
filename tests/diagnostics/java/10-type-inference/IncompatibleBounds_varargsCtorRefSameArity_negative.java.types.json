@@ -1,0 +1,35 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"6a4eb0177b9b1af8",
+"files":["IncompatibleBounds_varargsCtorRefSameArity_negative.java"],
+"records":[
+["12:16-35","e","java.util.stream.Stream<java.lang.String>"],
+["12:16-35","t","t(java.lang.String)"],
+["12:16-35","s","f(;java.lang.String[];java.util.stream.Stream<java.lang.String>)"],
+["12:16-51","e","java.util.stream.Stream<VarargsCtorRef.Event>"],
+["12:16-51","t","t(VarargsCtorRef.Event)"],
+["12:16-51","s","f(;java.util.function.Function<-java.lang.String,+VarargsCtorRef.Event>;java.util.stream.Stream<VarargsCtorRef.Event>)"],
+["12:16-80","e","java.util.List<VarargsCtorRef.Event>"],
+["12:16-80","t","t(java.util.List<VarargsCtorRef.Event>,c(,java.lang.Object))"],
+["12:16-80","s","f(;java.util.stream.Collector<-VarargsCtorRef.Event,c(,java.lang.Object),java.util.List<VarargsCtorRef.Event>>;java.util.List<VarargsCtorRef.Event>)"],
+["12:16-80","x","java.util.List<VarargsCtorRef.Event>"],
+["12:30-34","e","java.lang.String[]"],
+["12:30-34","x","java.lang.String[]"],
+["12:40-50","e","java.util.function.Function<java.lang.String,VarargsCtorRef.Event>"],
+["12:40-50","s","f(;java.lang.String[];:void)"],
+["12:40-50","x","java.util.function.Function<-java.lang.String,+VarargsCtorRef.Event>"],
+["12:60-79","e","java.util.stream.Collector<VarargsCtorRef.Event,c(,java.lang.Object),java.util.List<VarargsCtorRef.Event>>"],
+["12:60-79","t","t(VarargsCtorRef.Event)"],
+["12:60-79","s","f(;;java.util.stream.Collector<VarargsCtorRef.Event,c(,java.lang.Object),java.util.List<VarargsCtorRef.Event>>)"],
+["12:60-79","x","java.util.stream.Collector<-VarargsCtorRef.Event,c(,java.lang.Object),java.util.List<VarargsCtorRef.Event>>"]
+],
+"known_differences":[
+["12:16-80","t",["t(java.util.List<VarargsCtorRef.Event>,c(,java.lang.Object))"],["t(java.util.List<VarargsCtorRef.Event>,java.lang.Object)"],3777,"Capture conversion, wildcard projection or generic substitution leaves a different attributed structural type or retained solved type-argument vector."],
+["12:16-80","s",["f(;java.util.stream.Collector<-VarargsCtorRef.Event,c(,java.lang.Object),java.util.List<VarargsCtorRef.Event>>;java.util.List<VarargsCtorRef.Event>)"],["f(;java.util.stream.Collector<-VarargsCtorRef.Event,java.lang.Object,java.util.List<VarargsCtorRef.Event>>;java.util.List<VarargsCtorRef.Event>)"],3777,"Capture conversion, wildcard projection or generic substitution leaves a different attributed structural type or retained solved type-argument vector."],
+["12:40-50","e",["java.util.function.Function<java.lang.String,VarargsCtorRef.Event>"],["java.util.function.Function<-java.lang.String,+VarargsCtorRef.Event>"],3775,"The Java functional expression publishes a natural function type, an ungrounded wildcard target, or a differently adapted descriptor instead of javac’s ground target attribution."],
+["12:40-50","s",["f(;java.lang.String[];:void)"],["f(;java.lang.String;VarargsCtorRef.Event)"],3774,"The Java method-reference selected executable signature differs from the adapted callable descriptor, including receiver/varargs/constructor result adaptation."],
+["12:60-79","s",["f(;;java.util.stream.Collector<VarargsCtorRef.Event,c(,java.lang.Object),java.util.List<VarargsCtorRef.Event>>)"],["f(;;java.util.stream.Collector<'T,*,java.util.List<'T>>)"],3777,"Capture conversion, wildcard projection or generic substitution leaves a different attributed structural type or retained solved type-argument vector."],
+["12:60-79","x",["java.util.stream.Collector<-VarargsCtorRef.Event,c(,java.lang.Object),java.util.List<VarargsCtorRef.Event>>"],["java.util.stream.Collector<-VarargsCtorRef.Event,*,java.util.List<VarargsCtorRef.Event>>"],3777,"Capture conversion, wildcard projection or generic substitution leaves a different attributed structural type or retained solved type-argument vector."]
+]
+}

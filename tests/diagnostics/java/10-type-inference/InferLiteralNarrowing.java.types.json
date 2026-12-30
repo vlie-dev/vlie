@@ -1,0 +1,27 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"0ecb2fcb61b5aa09",
+"files":["InferLiteralNarrowing.java"],
+"records":[
+["4:18-19","e",":int"],
+["4:18-19","x",":byte"],
+["5:19-22","e",":int"],
+["5:19-22","x",":short"],
+["6:18-20","e",":int"],
+["6:18-20","x",":char"],
+["7:21-23","e",":int"],
+["7:21-23","x",":byte"],
+["11:18-22","e",":error"],
+["11:18-22","x",":byte"],
+["13:19-25","e",":error"],
+["13:19-25","x",":short"],
+["15:18-20","e",":error"],
+["15:18-20","x",":char"]
+],
+"known_differences":[
+["11:18-22","e",[":error"],[":int"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["13:19-25","e",[":error"],[":int"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["15:18-20","e",[":error"],[":int"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."]
+]
+}

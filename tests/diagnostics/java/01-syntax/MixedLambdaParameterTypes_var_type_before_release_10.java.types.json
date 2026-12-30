@@ -1,0 +1,14 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"3dc1cd07c63f20f9",
+"files":["MixedLambdaParameterTypes_var_type_before_release_10.java"],
+"records":[
+["6:18-38","e","F"],
+["6:18-38","s","f(;var,:int;:void)"],
+["6:18-38","x","F"]
+],
+"known_differences":[
+["6:23-24","d",[],["var"],3798,"The inferred declaration or lambda parameter type differs or is observed only on one side at its written name."]
+]
+}

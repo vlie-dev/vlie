@@ -1,0 +1,38 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"5e09fbffdee8e856",
+"files":["ModifierNotAllowed_patterns.java"],
+"records":[
+["9:16-17","e","java.lang.Object"],
+["9:16-44","e",":boolean"],
+["9:16-11:55","e",":boolean"],
+["9:16-13:53","e",":boolean"],
+["9:16-13:53","x",":boolean"],
+["11:20-21","e","java.lang.Object"],
+["11:20-55","e",":boolean"],
+["13:20-21","e","java.lang.Object"],
+["13:20-53","e",":boolean"],
+["13:51-52","d","java.lang.Object"],
+["18:16-17","e","java.lang.Object"],
+["18:16-45","e",":boolean"],
+["18:16-20:54","e",":boolean"],
+["18:16-20:54","x",":boolean"],
+["18:43-44","d","java.lang.Object"],
+["20:20-21","e","java.lang.Object"],
+["20:20-54","e",":boolean"],
+["20:51-52","d","java.lang.Object"],
+["25:16-17","e","java.lang.Object"],
+["25:16-42","e",":boolean"],
+["25:16-42","x",":boolean"],
+["30:16-19","e","java.lang.Object"],
+["30:17-18","e","java.lang.Object"],
+["31:32-33","d","java.lang.Object"]
+],
+"known_differences":[
+["13:51-52","d",["java.lang.Object"],[],3798,"The inferred declaration or lambda parameter type differs or is observed only on one side at its written name."],
+["18:43-44","d",["java.lang.Object"],[],3798,"The inferred declaration or lambda parameter type differs or is observed only on one side at its written name."],
+["20:51-52","d",["java.lang.Object"],[],3798,"The inferred declaration or lambda parameter type differs or is observed only on one side at its written name."],
+["31:32-33","d",["java.lang.Object"],[],3798,"The inferred declaration or lambda parameter type differs or is observed only on one side at its written name."]
+]
+}

@@ -303,10 +303,13 @@ flowchart LR
   solutions remain captured while inside the call session so invariant
   return containers preserve the captured projection, lower-bound
   solutions approximate covariantly, and upper-bound solutions
-  approximate contravariantly; at call exit, `approximate_exit_captures`
-  approximates any surviving captures in return types, stored type
-  arguments, and substituted parameters so transient captures never
-  cross the fixup boundary. Star-projection upper-bound instantiation
+  approximate contravariantly, except where a dependent declared capture
+  upper bound is the proper result witness of a non-contravariant call;
+  its supertype approximation must pass the same bound checks. At call
+  exit, `approximate_exit_captures` approximates any surviving captures
+  in return types, stored type arguments, and substituted parameters so
+  transient captures never cross the fixup boundary. Star-projection
+  upper-bound instantiation
   (`infer/constraints/mod.rs::instantiate_star_bound`) preserves sibling
   star, `out`, and `in` projections with variance composition and
   function polarity. A Java diamond also marks each class type parameter
@@ -350,7 +353,12 @@ flowchart LR
   variable-to-variable declared bounds (`U extends T`, `U : T`, and
   nullable `U : T?`) to the call (`J10002` / `K10004`, `REQ-5849`). In
   Kotlin, `reduce_nullable_variable` propagates `Nothing?` as a lower
-  bound onto any variable constrained above `α?`,
+  bound onto any variable constrained above `α?` and reduces `α?` below
+  a capture with a contravariant lower bound against that lower bound.
+  Equality between `α?` and an open `β` retains both subtype constraints
+  on `β`; the reverse is `β <: α?`. When `β` becomes a known type, that
+  equality contributes the non-null part to `α`. This preserves `α`'s
+  non-null declared bounds even though `β` can hold null.
   `InferenceSession::fix` propagates `nullable_var_lowers` when a
   variable fixes, `reduce_type_argument` projects covariant
   star-projected positions to `star_projection_upper_bound`
@@ -945,13 +953,26 @@ nested in either side unchanged.
     preserving nullability, flipping polarity in contravariant,
     function-receiver, and function-parameter positions, widening
     captured `in Nothing` to `*`, and promoting invariant arguments to
-    `in <sub_approx>`, `*`, or `out <super_approx>`). Before accepting
-    an approximated candidate, `approximation_introduces_contradiction`
-    checks the variable's own ground bounds and, whenever non-ground
-    bounds, references from any other variable (open, `left_open`, or
-    fixed), or pending session work (`queue`, `stuck`, or `fork_points`)
-    exist, runs a cloned session trial (`trial_stays_consistent`) that
-    re-checks own and dependent bounds, drains incorporation, and probes
+    `in <sub_approx>`, `*`, or `out <super_approx>`). A captured upper
+    bound incorporated from a dependent declaration is a proper result
+    witness when the result direction is not solely contravariant. Its
+    candidate approximates toward a supertype and retains the proper
+    capture if that supertype violates the dependent bound. An
+    intersection is a subtype of each captured component even when the
+    capture has no lower bound, and approximation of any intersection
+    component to non-null bottom collapses the intersection to bottom. A
+    recursively bounded argument approximated through its contravariant
+    declaration occurrence widens to a star projection, retaining its
+    recursive upper bound for later capture conversion. A Kotlin
+    `in Nothing` projection accepts every projection of its type
+    argument, since `Nothing` is the minimum lower bound. Before
+    accepting an approximated candidate,
+    `approximation_introduces_contradiction` checks the variable's own
+    ground bounds and, whenever non-ground bounds, references from any
+    other variable (open, `left_open`, or fixed), or pending session
+    work (`queue`, `stuck`, or `fork_points`) exist, runs a cloned
+    session trial (`trial_stays_consistent`) that re-checks own and
+    dependent bounds, drains incorporation, and probes
     `forks::check_fork_satisfiability`, keeping the captured type
     whenever approximation introduces a contradiction. At call exit,
     `approximate_exit_captures` approximates any surviving transient

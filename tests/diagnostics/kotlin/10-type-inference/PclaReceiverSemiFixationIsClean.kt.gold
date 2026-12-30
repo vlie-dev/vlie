@@ -1,5 +1,5 @@
 ## Source
-//! verdict: kotlinc 2.5.0 accept h=ee7a60b22baf5fc1
+//! verdict: kotlinc 2.5.0 accept h=ee7a60b22baf5fc1 RETURN_VALUE_NOT_USED@14:15 RETURN_VALUE_NOT_USED_COERCION@15:15 RETURN_VALUE_NOT_USED_COERCION@23:14 RETURN_VALUE_NOT_USED@33:30
 //! expect: none
 interface Sink<T> {
     fun get(): T

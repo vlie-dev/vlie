@@ -1,0 +1,10 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"d91412afca03aaa0",
+"files":["IllegalCharForEncoding_us_ascii_byte_above_7f.java"],
+"records":[
+["4:16-23","e","java.lang.String"],
+["4:16-23","x","java.lang.String"]
+]
+}

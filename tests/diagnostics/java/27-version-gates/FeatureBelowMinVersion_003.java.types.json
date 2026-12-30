@@ -1,0 +1,17 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"76f24c210a832b5d",
+"files":["FeatureBelowMinVersion_003.java"],
+"records":[
+["6:47-70","e","java.util.function.BiFunction<java.lang.String,java.lang.String,java.lang.String>"],
+["6:47-70","s","f(;java.lang.String,java.lang.String;java.lang.String)"],
+["6:47-70","x","java.util.function.BiFunction<java.lang.String,java.lang.String,java.lang.String>"],
+["6:52-53","d","java.lang.String"],
+["6:59-60","d","java.lang.String"],
+["6:65-66","e","java.lang.String"],
+["6:65-70","e","java.lang.String"],
+["6:65-70","x","java.lang.String"],
+["6:69-70","e","java.lang.String"]
+]
+}

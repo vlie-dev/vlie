@@ -1,0 +1,40 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"409b6d82411242bc",
+"files":["CannotInferParameterType_star-projected-for-each-untyped-lambda.kt"],
+"records":[
+["8:13-14","d","kotlin.Unit!"],
+["8:17-15:2","e","kotlin.Unit!"],
+["9:5-9","e","kotlin.collections.List<*>!"],
+["9:5-14:6","e","kotlin.Unit!"],
+["9:5-14:6","t","t(kotlin.Any?)"],
+["9:5-14:6","s","f(kotlin.collections.Iterable<kotlin.Any?>!;f(;kotlin.Any?;kotlin.Unit!)!;kotlin.Unit!)"],
+["9:18-14:6","e","f(;kotlin.Any?;kotlin.Unit!)!"],
+["9:18-14:6","x","f(;kotlin.Any?;kotlin.Unit!)!"],
+["9:20-25","d","kotlin.Any?"],
+["10:9-12:27","e","kotlin.Unit!"],
+["10:22-27","e","kotlin.Any?"],
+["10:22-27","x","kotlin.Int!"],
+["12:9-14","e","kotlin.Any?"],
+["12:9-27","e","kotlin.Boolean!"],
+["12:9-27","s","f(;kotlin.Any?;kotlin.Boolean!)"],
+["12:22-26","e",":bottom?"],
+["12:22-26","x","kotlin.Any?"],
+["17:5-18","d","kotlin.Unit!"],
+["17:21-20:2","e","kotlin.Unit!"],
+["18:9-10","d","f(;:error;:error)!"],
+["18:13-42","e","f(;:error;:error)!"],
+["18:15-20","d",":error"],
+["18:24-29","e",":error"],
+["18:24-40","e","kotlin.Int!"],
+["18:24-40","s","f(kotlin.Any?;;kotlin.Int!)"]
+],
+"known_differences":[
+["18:9-10","d",["f(;:error;:error)!"],[":error"],3763,"The attributed function/SAM callback descriptor differs from the selected target/body type publication; publish the selected descriptor with its actual parameters, receiver, nullability and result."],
+["18:13-42","e",["f(;:error;:error)!"],[":error"],3763,"The attributed function/SAM callback descriptor differs from the selected target/body type publication; publish the selected descriptor with its actual parameters, receiver, nullability and result."],
+["18:24-29","e",[":error"],[],3790,"The erroneous or partially resolved value has a different recovery observation; preserve real value attribution and distinguish it from non-value qualifiers."],
+["18:24-40","e",["kotlin.Int!"],[],3783,"The written call or annotation value range is present in only one set of expression observations; retain the attributed value at the real call source range."],
+["18:24-40","s",["f(kotlin.Any?;;kotlin.Int!)"],[],3785,"The selected invocation signature is present on only one side at the written call; preserve the selected member and its complete substituted signature in lowering facts."]
+]
+}

@@ -1,0 +1,37 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"bb2b9a41b3b93255",
+"files":["MissingReturnStatement_annotated_void_result_negative.java"],
+"records":[
+["7:9-27","e","java.lang.annotation.ElementType"],
+["7:9-27","x","java.lang.annotation.ElementType"],
+["10:9-29","e","java.lang.annotation.ElementType"],
+["10:9-29","x","java.lang.annotation.ElementType"],
+["13:9-51","e","java.lang.annotation.ElementType[]"],
+["13:9-51","x","java.lang.annotation.ElementType[]"],
+["13:10-28","e","java.lang.annotation.ElementType"],
+["13:10-28","x","java.lang.annotation.ElementType"],
+["13:30-50","e","java.lang.annotation.ElementType"],
+["13:30-50","x","java.lang.annotation.ElementType"],
+["23:12-15","e",":boolean"],
+["23:12-15","x",":boolean"],
+["23:13-14","e",":boolean"],
+["30:16-18","e","java.lang.String"],
+["30:16-18","x","java.lang.String"],
+["34:16-26","e",":int[]"],
+["34:16-26","x",":int[]"],
+["34:24-25","e",":int"],
+["34:24-25","x",":int"]
+],
+"known_differences":[
+["7:9-27","x",["java.lang.annotation.ElementType"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
+["10:9-29","x",["java.lang.annotation.ElementType"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
+["13:9-51","e",["java.lang.annotation.ElementType[]"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
+["13:9-51","x",["java.lang.annotation.ElementType[]"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
+["13:10-28","x",["java.lang.annotation.ElementType"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
+["13:30-50","x",["java.lang.annotation.ElementType"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
+["23:12-15","x",[":boolean"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."],
+["34:24-25","x",[":int"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."]
+]
+}

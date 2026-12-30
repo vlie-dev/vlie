@@ -1,0 +1,20 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"2120650356ae0b6d",
+"files":["CyclicConstructorDelegation_default_and_vararg.kt"],
+"records":[
+["4:32-33","e","kotlin.Int!"],
+["4:62-76","e","kotlin.Unit!"],
+["4:67-68","e","kotlin.String!"],
+["4:67-75","e","kotlin.Int!"],
+["5:65-79","e","kotlin.Unit!"],
+["5:70-71","e","kotlin.String!"],
+["5:70-78","e","kotlin.Int!"]
+],
+"known_differences":[
+["4:32-33","x",[],["kotlin.Int!"],662,"Kotlin contextual target publication differs from FIR at this expression; the owning expected-type framing of assignments, operands, returns and blocks needs to supply the attributed target."],
+["4:37-76","e",[],["kotlin.Unit!"],3784,"The attributed result or source role of a statement/lowered control-flow expression differs; retain the real Unit/bottom/value observation according to its source construct."],
+["5:40-79","e",[],["kotlin.Unit!"],3784,"The attributed result or source role of a statement/lowered control-flow expression differs; retain the real Unit/bottom/value observation according to its source construct."]
+]
+}

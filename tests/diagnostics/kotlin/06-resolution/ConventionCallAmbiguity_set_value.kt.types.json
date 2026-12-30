@@ -1,0 +1,12 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"7d8c1992f5bc6475",
+"files":["ConventionCallAmbiguity_set_value.kt"],
+"records":[
+["8:18-26","d","kotlin.Unit!"],
+["11:18-26","d","kotlin.Unit!"],
+["16:9-10","d","kotlin.Int!"],
+["16:14-15","e","BothSetters!"]
+]
+}

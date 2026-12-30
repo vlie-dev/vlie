@@ -1,0 +1,12 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"b05a3c87867a54e4",
+"files":["SealedLocalClass_enum_and_interface.java"],
+"records":[
+],
+"known_differences":[
+["5:25-28","e",[],["A"],3801,"Vlie’s enum initializer lowers an implicit synthetic creation at the constant name; javac has no written expression there or associates the actual creation elsewhere."],
+["6:29-32","e",[],["B"],3801,"Vlie’s enum initializer lowers an implicit synthetic creation at the constant name; javac has no written expression there or associates the actual creation elsewhere."]
+]
+}

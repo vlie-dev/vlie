@@ -1,0 +1,12 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"e38ea88ab62d08c5",
+"files":["SyntheticNameConflict_review_erasure.java"],
+"records":[
+["8:33-43","e","Outer"],
+["8:33-43","x","java.lang.Object"],
+["14:34-35","e",":int"],
+["14:34-35","x",":int"]
+]
+}

@@ -1,0 +1,13 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"8cb084acd1896223",
+"files":["tools/Main.java"],
+"records":[
+["5:5-15","e","java.io.PrintStream"],
+["5:5-29","e",":void"],
+["5:5-29","s","f(;java.lang.String;:void)"],
+["5:24-28","e","java.lang.String"],
+["5:24-28","x","java.lang.String"]
+]
+}

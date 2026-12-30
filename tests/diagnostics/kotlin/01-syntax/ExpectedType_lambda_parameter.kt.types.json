@@ -1,0 +1,14 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"69fe8eac48badedc",
+"files":["ExpectedType_lambda_parameter.kt"],
+"records":[
+["2:24-33","e","f(;:error;kotlin.Unit!)!"],
+["2:24-33","x","f(;kotlin.Int!;kotlin.Unit!)!"],
+["5:5-10","d","kotlin.Unit!"],
+["5:13-32","e","kotlin.Unit!"],
+["5:28-30","e","kotlin.String!"],
+["5:28-30","x","kotlin.Int!"]
+]
+}

@@ -124,11 +124,18 @@ pub(super) enum PostStep<'db> {
         /// True once an enclosing candidate resumes this call's atoms.
         resumed: bool,
     },
+    /// Leave the temporary member lookup view of a callback's open input.
+    EndCallbackInputView,
     /// A Java call's type once its arguments are typed.
     CallAfterArgs(ExprId<'db>),
     /// The callback operand of a Kotlin operator that stands for a call,
     /// scheduled once the operand that receives the call is typed.
     OperatorCallback(ExprId<'db>),
+    /// The value of an indexed Kotlin assignment, after its receiver and indices.
+    IndexedAssignmentValue {
+        target: ExprId<'db>,
+        value: ExprId<'db>,
+    },
     /// A local declaration's binding, once its initializer is typed.
     Let {
         stmt: StmtId<'db>,
@@ -425,9 +432,13 @@ fn run_post<'db>(ctx: &mut InferenceContext<'db>, post: PostStep<'db>, stack: &m
         PostStep::CompleteKotlinCall { expr, resumed } => {
             super::kotlin_call::complete_kotlin_call(ctx, stack, expr, resumed);
         }
+        PostStep::EndCallbackInputView => ctx.pcla.pop_input_view(),
         PostStep::CallAfterArgs(expr) => super::call::post_call_args(ctx, expr),
         PostStep::OperatorCallback(expr) => {
             super::operator_call::post_receiver(ctx, stack, expr);
+        }
+        PostStep::IndexedAssignmentValue { target, value } => {
+            super::operator_call::schedule_indexed_value(ctx, stack, target, value);
         }
         PostStep::Let { stmt, declared } => super::flow::post_let(ctx, stmt, declared),
     }

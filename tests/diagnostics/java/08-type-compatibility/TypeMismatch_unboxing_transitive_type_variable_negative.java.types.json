@@ -1,0 +1,10 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"3c725840835bb306",
+"files":["TypeMismatch_unboxing_transitive_type_variable_negative.java"],
+"records":[
+["4:64-65","e","'U"],
+["4:64-65","x",":long"]
+]
+}

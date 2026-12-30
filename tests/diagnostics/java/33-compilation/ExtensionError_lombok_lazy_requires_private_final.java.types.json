@@ -1,0 +1,23 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"f808c52b2ac45bf6",
+"files":["lombok/Getter.java","p/LZ.java"],
+"records":[
+[0,"2:51-56","e",":boolean"],
+[0,"2:51-56","x",":boolean"],
+[1,"7:20-24","e",":boolean"],
+[1,"7:20-24","x",":boolean"],
+[1,"7:49-50","e",":int"],
+[1,"7:49-50","x",":int"],
+[1,"9:20-24","e",":boolean"],
+[1,"9:20-24","x",":boolean"],
+[1,"9:49-50","e",":int"],
+[1,"9:49-50","x",":int"]
+],
+"known_differences":[
+[0,"2:51-56","x",[":boolean"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
+[1,"7:20-24","x",[":boolean"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
+[1,"9:20-24","x",[":boolean"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."]
+]
+}

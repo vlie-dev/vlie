@@ -1,0 +1,24 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"12e960b1a3cce0f5",
+"files":["ExplicitCloseOfTryResource_non_closeable_negative.java"],
+"records":[
+["10:24-35","e","NonCloseable.Plain"],
+["10:24-35","s","f(;;:void)"],
+["10:24-35","x","NonCloseable.Plain"],
+["12:13-14","e","NonCloseable.Plain"],
+["12:13-22","e",":void"],
+["12:13-22","s","f(;;:void)"],
+["14:26-30","e",":bottom?"],
+["14:26-30","x",":error"],
+["16:13-16","e",":error"],
+["16:13-22","e",":error"],
+["16:13-24","e",":error"],
+["16:14-15","e",":error"]
+],
+"known_differences":[
+["10:24-35","s",["f(;;:void)"],[],3773,"The selected constructor signature is not published at the same written invocation site; default, delegated, qualified and anonymous constructors use special selection paths."],
+["16:13-22","e",[":error"],[],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."]
+]
+}

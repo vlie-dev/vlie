@@ -1,0 +1,15 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"c7c007cec9c8617f",
+"files":["StaticImportNotFromClassOrInterface_negative.java"],
+"records":[
+["5:28-37","e",":int"],
+["5:28-37","s","f(;:int,:int;:int)"],
+["5:28-37","x",":int"],
+["5:32-33","e",":int"],
+["5:32-33","x",":int"],
+["5:35-36","e",":int"],
+["5:35-36","x",":int"]
+]
+}

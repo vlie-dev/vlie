@@ -1,0 +1,9 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"514cd2392aeac80e",
+"files":[],
+"records":[
+],
+"capture_notes":{"javac":["javac analysis: java.lang.NullPointerException: Cannot invoke \"java.util.Map.get(Object)\" because \"msym.visiblePackages\" is null at jdk.compiler/com.sun.tools.javac.code.Symtab.lookupPackage(Symtab.java:736)"]}
+}

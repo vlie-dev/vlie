@@ -1,0 +1,14 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"384e98f52d80c518",
+"files":["app/SyncDerive4j.java"],
+"records":[
+["4:31-44","e","generate.Visitor"],
+["4:31-44","s","f(;;:void)"],
+["4:31-44","x","generate.Visitor"]
+],
+"known_differences":[
+["4:31-44","s",["f(;;:void)"],[],3773,"The selected constructor signature is not published at the same written invocation site; default, delegated, qualified and anonymous constructors use special selection paths."]
+]
+}

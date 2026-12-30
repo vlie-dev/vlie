@@ -1,0 +1,17 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"1a0e6e6ac0d6330b",
+"files":["TryResourceNotEffectivelyFinal_binary_field.java"],
+"records":[
+["8:9-22","e",":void"],
+["8:9-22","s","f(;java.io.OutputStream;:void)"],
+["8:15-21","e","java.io.OutputStream"],
+["8:15-21","x","java.io.OutputStream"],
+["12:14-17","e","java.io.OutputStream"],
+["13:14-18","e","Output"],
+["13:14-22","e","java.io.OutputStream"],
+["14:14-19","e","Output"],
+["14:14-23","e","java.io.OutputStream"]
+]
+}

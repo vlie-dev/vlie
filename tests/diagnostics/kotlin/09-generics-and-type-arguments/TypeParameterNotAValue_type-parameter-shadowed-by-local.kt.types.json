@@ -1,0 +1,13 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"9b215f1a5e44d9d5",
+"files":["TypeParameterNotAValue_type-parameter-shadowed-by-local.kt"],
+"records":[
+["4:9-10","d","kotlin.Unit!"],
+["4:13-7:2","e","kotlin.Int!"],
+["5:9-10","d","kotlin.Int!"],
+["5:13-14","e","kotlin.Int!"],
+["6:5-6","e","kotlin.Int!"]
+]
+}

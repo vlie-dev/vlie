@@ -577,6 +577,23 @@ Capture conversion is implemented using
     `CaptureSite::JoinedArgument(u32)` identities allocated by
     `InferenceSession::next_joined_capture_site` so distinct joined
     invocations with identical projected classes never alias.
+  - A dependent method type parameter bounded by a recursively captured
+    receiver parameter receives that capture as its declared constraint.
+    The capture's recursive identity supplies fixation evidence, so a
+    method with no ordinary argument can infer the dependent parameter.
+    An ordinary declared upper bound alone supplies no such evidence.
+    Upward approximation of a recursive self-reference in a
+    contravariant receiver keeps its star projection, allowing later
+    calls to capture it again.
+  - During full completion, an uninformed variable with a direct
+    recursive declared class bound `C<T>` receives a fresh captured type
+    when the corresponding invariant parameter of `C` is itself declared
+    `T : C<T>`. Its finite self placeholder keeps the upper bound
+    `C<CAP>` and every declared upper bound is checked. The capture
+    supplies fixation evidence and can reach a following generic
+    extension receiver through projection and capture conversion.
+    Ordinary non-recursive class parameters, such as the parameter of
+    `Comparable`, do not supply this evidence. (REQ-6053)
   - Inside the solver, `KotlinPolicy::approximate` approximates captured
     types by position (`SPC-0570`), and `walk/solve.rs::close` projects
     any surviving invocation-local capture whose upper bound is nullable
@@ -749,24 +766,40 @@ Capture conversion is implemented using
   assignments, destructuring components, callable references, and
   delegate constructors (`record_postponed_from_expected`). The selected
   delegate conventions also constrain a resolvable initializer carrying
-  open variables. Local extension calls retain the actual receiver and
-  the formal receiver slot so the same reduction applies to them.
-  Callback results supply lower bounds through the same collection path.
-  Each bound respects the occurrence of the postponed variable in the
-  formal type: for `S <: α?`, the lower bound on `α` is the non-null
-  part of `S` (`SPC-0570`). The candidate's stable-variable aliases
-  translate relations between postponed variables, including variables
-  of other connected calls, into relations between its solver variables.
-  Selected generic PCLA calls contribute direct reduced bounds to the
-  body's constraint storage. Ready independent solutions can type later
-  body expressions. The outer completion incorporates all committed body
+  open variables. A delegate factory receives the selected getter's
+  result-to-property relation after substitution through the actual
+  factory result, preserving the covariant upper bound of a written
+  property type. A typed wildcard retains its component constraint
+  without declaring a binding. Local extension calls and selected
+  extension properties retain the actual receiver and the formal
+  receiver slot so the same reduction applies to them. Callback results
+  supply lower bounds through the same collection path, with normal
+  lambda tail coercion to Unit when the open result has a non-null Unit
+  upper or equality bound. Each bound respects the occurrence of the
+  postponed variable in the formal type: for `S <: α?`, the lower bound
+  on `α` is the non-null part of `S` (`SPC-0570`). The candidate's
+  stable-variable aliases translate relations between postponed
+  variables, including variables of other connected calls, into
+  relations between its solver variables. Selected generic PCLA calls
+  contribute direct reduced bounds to the body's constraint storage. The
+  proper argument bounds of an ordinary candidate participate in
+  applicability against the body's existing consistent constraint
+  component. A conflicting recovery candidate contributes none of its
+  argument bounds. Ready independent solutions can type later body
+  expressions. The outer completion incorporates all committed body
   variables, including independent components. Speculative suspension
   checkpoints the pending session's lengths and journals changed
   receiver bindings, substitutions, deferred checks and consuming
   expressions. Rejected trials restore those entries and roll back
-  appended bounds. An explicit receiver can be semi-fixed through a
-  consistent solve of the connected component when it has a proper
-  constraint. Later expression reads apply that substitution even
+  appended bounds. Local class constructor delegation, initializer and
+  member bodies run a private attribution with the enclosing live
+  lexical bindings and receiver scopes. The body-qualified variable
+  namespace keeps nested call slots disjoint. Only selected child
+  constraints connected to an enclosing open variable join the parent
+  component. The private walk publishes neither a child query result nor
+  its provisional diagnostics. An explicit receiver can be semi-fixed
+  through a consistent solve of the connected component when it has a
+  proper constraint. Later expression reads apply that substitution even
   through a compound value parameter. Callback-target discovery imports
   enclosing bounds before scheduling inputs. An expected return target
   containing an enclosing body variable participates in that same
@@ -776,19 +809,40 @@ Capture conversion is implemented using
   input matches that body's proper lower-grounded solution, scheduling
   the selected candidate's callback publishes an equality to the
   enclosing variable. A proper upper-only solution gives the callback
-  its input type while the enclosing variable remains open to later
-  lower bounds. A sole open enclosing variable can itself supply a bare
-  callback input, allowing the body to forward that value into another
-  invocation. Nominal callback inputs do not require fixation of their
-  type arguments for member lookup. `resolve_generic_method` applies
-  `K10003`–`K10005` uniformly to source and complete class-path callees.
-  Callback-target discovery (`walk/func.rs::call_candidates` and
-  `receiver_call_candidates`) resolves bound members and extensions for
-  all concrete Kotlin receiver kinds (including type parameters,
-  intersections, arrays, and captures) while skipping unresolved error
-  or inference-variable receivers. Function-value candidates preserve
-  their implicit or written receiver-slot pairs for body inference. The
-  final joint solve records nested instantiations.
+  its member lookup type while the enclosing variable remains open to
+  later lower bounds. The selected callback retains that variable in its
+  parameter and value types, including local reads, so final type
+  publication follows the enclosing solution. A sole open enclosing
+  variable can itself supply a bare callback input, or be carried within
+  a nominal callback input, allowing the body to forward that value into
+  another invocation. Nominal callback inputs do not require fixation of
+  their type arguments for member lookup. Among applicable overloads,
+  common callback input shapes publish only the equality constraints and
+  lookup representatives shared by those candidates. For an overload
+  annotated `kotlin.OverloadResolutionByLambdaReturnType`, a lambda
+  typed with common input types retains untyped integer result
+  constraints. Candidate applicability checks the literal against the
+  candidate result type without changing attribution. Completion of the
+  selected invocation publishes the contextual integer and callback
+  result types. The partial solve preserves an expected function shape
+  as well: an output variable whose sole function-shaped upper bound
+  contains open enclosing variables supplies that shape to a returned
+  lambda. A successful fixed substitution is visible to an existing
+  expected frame when a nested call completes. The selected callable
+  reference of an implicit callback receiver retains its open parameter
+  type and contributes its contravariant input constraint. A
+  declaration's inferred-result frame leaves the call without a
+  contextual expected type for no-information diagnostics.
+  `resolve_generic_method` applies `K10003`–`K10005` uniformly to source
+  and complete class-path callees. Callback-target discovery
+  (`walk/func.rs::call_candidates` and `receiver_call_candidates`)
+  resolves bound members and extensions for all concrete Kotlin receiver
+  kinds (including type parameters, intersections, arrays, and captures)
+  while skipping unresolved error or inference-variable receivers.
+  Function-value candidates preserve their implicit or written
+  receiver-slot pairs for body inference. The final joint solve records
+  nested instantiations alongside the retained selected declaration
+  facts.
 
 ### Block-bodied lambda returns
 

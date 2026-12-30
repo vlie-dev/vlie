@@ -1,0 +1,14 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"90698cc2817b52e5",
+"files":["NonStaticReferenceFromStaticContext_inherited_inner_class_negative.java"],
+"records":[
+["14:20-36","e","Writer.Unresolved{Writer<'U>}"],
+["14:20-36","s","f(;;:void)"],
+["14:20-36","x","Writer.Unresolved{Writer<'U>}"]
+],
+"known_differences":[
+["14:20-36","s",["f(;;:void)"],[],3773,"The selected constructor signature is not published at the same written invocation site; default, delegated, qualified and anonymous constructors use special selection paths."]
+]
+}

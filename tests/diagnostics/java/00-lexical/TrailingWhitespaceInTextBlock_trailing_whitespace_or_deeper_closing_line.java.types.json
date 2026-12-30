@@ -1,0 +1,12 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"eac118a1be6144e4",
+"files":["TrailingWhitespaceInTextBlock_trailing_whitespace_or_deeper_closing_line.java"],
+"records":[
+["5:22-7:16","e","java.lang.String"],
+["5:22-7:16","x","java.lang.String"],
+["9:22-11:20","e","java.lang.String"],
+["9:22-11:20","x","java.lang.String"]
+]
+}

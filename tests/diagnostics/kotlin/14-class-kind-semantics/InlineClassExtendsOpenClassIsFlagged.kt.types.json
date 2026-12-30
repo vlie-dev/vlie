@@ -1,0 +1,9 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"90f2daa7cd05e9b1",
+"files":["InlineClassExtendsOpenClassIsFlagged.kt"],
+"records":[
+["4:32-38","e","kotlin.Unit!"]
+]
+}

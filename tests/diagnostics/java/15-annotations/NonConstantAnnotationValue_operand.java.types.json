@@ -1,0 +1,24 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"dd7ab2c8b1d9fca3",
+"files":["NonConstantAnnotationValue_operand.java"],
+"records":[
+["5:30-31","e",":int"],
+["5:30-31","x",":int"],
+["6:26-27","e",":int"],
+["6:26-27","x",":int"],
+["7:12-17","e",":int"],
+["7:12-27","e",":int"],
+["7:12-27","x",":int"],
+["7:20-27","e",":int"],
+["10:12-15","e","java.lang.String"],
+["10:12-25","e","java.lang.String"],
+["10:12-25","x","java.lang.String"],
+["10:18-25","e",":int"]
+],
+"known_differences":[
+["7:12-27","x",[":int"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
+["10:12-25","x",["java.lang.String"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."]
+]
+}

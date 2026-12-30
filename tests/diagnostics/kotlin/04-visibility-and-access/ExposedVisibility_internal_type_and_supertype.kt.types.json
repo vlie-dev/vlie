@@ -1,0 +1,11 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"e0bc561528e993ae",
+"files":["ExposedVisibility_internal_type_and_supertype.kt"],
+"records":[
+["5:16-24","e","kotlin.Unit!"],
+["10:41-42","e","ModuleOnly!"],
+["10:41-42","x","ModuleOnly!"]
+]
+}

@@ -1,0 +1,14 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"71e0b4b74c79b0ea",
+"files":["UnreportedException_local_class_constructor.java"],
+"records":[
+["8:17-24","e",":void"],
+["8:17-24","s","f(;;:void)"],
+["12:17-24","e",":void"],
+["12:17-24","s","f(;;:void)"],
+["16:21-28","e",":void"],
+["16:21-28","s","f(;;:void)"]
+]
+}

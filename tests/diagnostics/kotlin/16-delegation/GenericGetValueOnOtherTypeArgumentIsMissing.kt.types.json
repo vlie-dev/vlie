@@ -1,0 +1,17 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"807856da15df8809",
+"files":["GenericGetValueOnOtherTypeArgumentIsMissing.kt"],
+"records":[
+["8:78-82","e",":bottom?"],
+["8:78-84","e",":bottom"],
+["8:78-84","x","'V"],
+["10:5-12","d","kotlin.Unit!"],
+["10:28-12:2","e","kotlin.Unit!"],
+["11:25-28","e","Box<kotlin.Int!>!"],
+["14:5-10","d","kotlin.Unit!"],
+["14:29-16:2","e","kotlin.Unit!"],
+["15:25-28","e","Box<kotlin.String!>!"]
+]
+}

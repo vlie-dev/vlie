@@ -1,0 +1,28 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"fdede0247392ee2d",
+"files":["RedundantCast_negative.java"],
+"records":[
+["7:21-34","e","java.lang.Object"],
+["7:21-34","x","java.lang.Object"],
+["7:30-34","e","java.lang.String"],
+["8:30-49","e","java.lang.CharSequence"],
+["8:30-49","x","java.lang.CharSequence"],
+["8:45-49","e","java.lang.String"],
+["9:21-29","e",":long"],
+["9:21-29","x",":long"],
+["9:28-29","e",":int"],
+["10:23-37","e","java.lang.String"],
+["10:23-37","x","java.lang.String"],
+["10:32-37","e","java.lang.Object"],
+["11:25-44","e","java.lang.Runnable"],
+["11:25-44","x","java.lang.Runnable"],
+["11:36-44","e","java.lang.Runnable"],
+["11:36-44","s","f(;;:void)"]
+],
+"known_differences":[
+["11:36-44","e",["java.lang.Runnable"],["f(;;:void)"],3775,"The Java functional expression publishes a natural function type, an ungrounded wildcard target, or a differently adapted descriptor instead of javac’s ground target attribution."],
+["11:36-44","x",[],["java.lang.Runnable"],3775,"The Java functional expression publishes a natural function type, an ungrounded wildcard target, or a differently adapted descriptor instead of javac’s ground target attribution."]
+]
+}

@@ -1,0 +1,10 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"0cbfe8c9b87fcbe6",
+"files":["InitializerInInterface.java"],
+"records":[
+["3:17-18","e",":int"],
+["3:17-18","x",":int"]
+]
+}

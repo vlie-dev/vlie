@@ -11,12 +11,27 @@
 //! confirm or refute them (REQ-9745).
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::io::{BufWriter, Write};
+use std::path::Path;
 
+use anyhow::{Context, Result};
 use serde::Serialize;
 use vlie_common::inferred_types::{TypeComparison, TypeRecord, compare_types};
 
 use super::keymap::{KeyMap, ToolCodes};
 use super::parse::{Level, ToolDiagnostic};
+
+/// Stream the complete report, including both sets of inferred type records.
+pub(super) fn write_json_report(path: &Path, report: &impl Serialize) -> Result<()> {
+    let file =
+        std::fs::File::create(path).with_context(|| format!("creating {}", path.display()))?;
+    let mut output = BufWriter::new(file);
+    serde_json::to_writer_pretty(&mut output, report)
+        .with_context(|| format!("writing {}", path.display()))?;
+    output
+        .flush()
+        .with_context(|| format!("writing {}", path.display()))
+}
 
 /// What both tools say about one file. A file is accepted when the tool
 /// reports no error in it; warnings don't decide acceptance.
@@ -295,6 +310,9 @@ pub(crate) struct FileTypeComparison {
     pub(crate) differing: usize,
     #[serde(flatten)]
     pub(crate) comparison: TypeComparison,
+    /// Full observations retained in the nightly artifact, including equal types.
+    pub(crate) compiler_records: Vec<TypeRecord>,
+    pub(crate) vlie_records: Vec<TypeRecord>,
 }
 
 /// Record type counts and exact differences independently of diagnostics.
@@ -314,19 +332,24 @@ pub(crate) fn compare_file_types(
         }
         grouped
     };
-    let compiler = by_file(compiler);
-    let vlie = by_file(vlie);
+    let mut compiler = by_file(compiler);
+    let mut vlie = by_file(vlie);
     files
         .iter()
         .map(|file| {
-            let comparison = compare_types(
-                compiler.get(file).map_or(&[], Vec::as_slice),
-                vlie.get(file).map_or(&[], Vec::as_slice),
-            );
+            let mut compiler_records = compiler.remove(file).unwrap_or_default();
+            let mut vlie_records = vlie.remove(file).unwrap_or_default();
+            compiler_records.sort();
+            compiler_records.dedup();
+            vlie_records.sort();
+            vlie_records.dedup();
+            let comparison = compare_types(&compiler_records, &vlie_records);
             FileTypeComparison {
                 file: file.clone(),
                 differing: comparison.differences.len(),
                 comparison,
+                compiler_records,
+                vlie_records,
             }
         })
         .collect()
@@ -532,6 +555,8 @@ mod tests {
         assert!(report[1].comparison.differences[0].compiler.is_empty());
         let json = serde_json::to_value(&report).unwrap();
         assert_eq!(json[0]["differing"], 2);
+        assert_eq!(json[0]["compiler_records"].as_array().unwrap().len(), 3);
+        assert_eq!(json[0]["vlie_records"].as_array().unwrap().len(), 2);
     }
 
     fn error(file: &str, line: u32, key: &str) -> ToolDiagnostic {

@@ -1,0 +1,16 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"82aaa9278251bf57",
+"files":["FinalVariableMightAlreadyBeAssigned_straightLine.java"],
+"records":[
+["2:35-36","e",":int"],
+["2:35-40","e",":int"],
+["2:39-40","e",":int"],
+["2:39-40","x",":int"],
+["2:42-43","e",":int"],
+["2:42-47","e",":int"],
+["2:46-47","e",":int"],
+["2:46-47","x",":int"]
+]
+}

@@ -577,11 +577,50 @@ impl<'db> Candidate<'db> {
             })
             .collect();
         let extended = declared.extended.map(read);
+        // A method's bound `T : G` on a projected self-typed receiver
+        // denotes that receiver's captured G. Ordinary signature projection
+        // still reads the upper approximation for other member types.
+        let captured_args = if !java
+            && let Some((owner, receiver)) = owner.zip(receiver)
+            && declared.type_params.as_ref().is_some_and(|own| {
+                own.bounds.iter().flatten().any(|bound| {
+                    matches!(bound.kind(ctx.db), TypeKind::TypeParam { owner: bound_owner, .. }
+                        if *bound_owner == owner)
+                })
+            }) {
+            let captured = super::resolve::capture_kotlin_type(
+                ctx,
+                receiver.ty,
+                vlie_types::CaptureSite::Receiver,
+            );
+            owner_arguments(ctx, owner, captured)
+        } else {
+            None
+        };
+        let read_bound = |bound: Type<'db>| {
+            if let TypeKind::TypeParam {
+                owner: bound_owner,
+                index,
+            } = bound.kind(ctx.db)
+                && Some(*bound_owner) == owner
+                && let Some(captured) = captured_args
+                    .as_ref()
+                    .and_then(|args| args.get(usize::from(*index)))
+                    .and_then(TypeArg::inner)
+                && crate::infer::kotlin::recursive_receiver_capture(ctx.db, captured)
+            {
+                if bound.nullability(ctx.db) == Nullability::Nullable {
+                    return crate::context::nullable_type(ctx.db, captured);
+                }
+                return captured;
+            }
+            read(bound)
+        };
         let type_params = declared.type_params.map(|own| OwnTypeParams {
             bounds: own
                 .bounds
                 .into_iter()
-                .map(|bounds| bounds.into_iter().map(read).collect())
+                .map(|bounds| bounds.into_iter().map(read_bound).collect())
                 .collect(),
             ..own
         });

@@ -1,0 +1,29 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"081ed48e51cf6337",
+"files":["ExpectedExpr_empty_initializer.java"],
+"records":[
+["3:14-15","e",":int"],
+["3:14-15","x",":int"],
+["9:17-18","e",":int"],
+["9:17-18","x",":int"],
+["11:9-10","e",":int"],
+["11:9-13","e",":int"],
+["13:9-10","e",":int"],
+["13:9-14","e",":int"],
+["15:24-25","e",":int"],
+["15:24-29","e",":boolean"],
+["15:24-29","x",":boolean"],
+["15:28-29","e",":int"],
+["15:31-32","e",":int"],
+["15:31-34","e",":int"]
+],
+"known_differences":[
+["11:9-12","e",[],[":int"],3780,"The same attributed type occurs at a neighboring overlapping source range; javac and Vlie associate its written expression with different boundaries."],
+["11:9-13","e",[":int"],[],3780,"The same attributed type occurs at a neighboring overlapping source range; javac and Vlie associate its written expression with different boundaries."],
+["13:9-13","e",[],[":int"],3780,"The same attributed type occurs at a neighboring overlapping source range; javac and Vlie associate its written expression with different boundaries."],
+["13:9-14","e",[":int"],[],3780,"The same attributed type occurs at a neighboring overlapping source range; javac and Vlie associate its written expression with different boundaries."],
+["15:24-29","x",[":boolean"],[],3778,"The pinned javac lexical/syntax recovery attributes a different recovered subtree or error type; Vlie retains its recovered HIR and associated best-effort value type."]
+]
+}

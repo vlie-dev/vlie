@@ -1,0 +1,14 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"6fefe1f0316a7de3",
+"files":["NestedClassViaInstance_binary_instance.kt"],
+"records":[
+["3:5-11","d","kotlin.Unit!"],
+["3:53-5:2","e",":error"],
+["4:5-8","e","java.util.AbstractMap<kotlin.String!,kotlin.Int!>!"],
+["4:5-28","e",":error"],
+["4:21-24","e","kotlin.String!"],
+["4:26-27","e","kotlin.Int!"]
+]
+}

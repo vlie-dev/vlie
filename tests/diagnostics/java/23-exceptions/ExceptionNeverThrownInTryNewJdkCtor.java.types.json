@@ -1,0 +1,10 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"af2d2049dde6e799",
+"files":["ExceptionNeverThrownInTryNewJdkCtor.java"],
+"records":[
+["2:28-40","e","java.lang.Object"],
+["2:28-40","s","f(;;:void)"]
+]
+}

@@ -1,0 +1,26 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"b501b82b76ac4ef7",
+"files":["IllegalFieldReference_initializer_annotations.java"],
+"records":[
+["5:19-20","e",":int"],
+["5:19-20","x",":int"],
+["5:34-35","e",":int"],
+["5:34-35","x",":int"],
+["7:52-72","e","java.util.function.IntUnaryOperator"],
+["7:52-72","s","f(;:int;:int)"],
+["7:52-72","x","java.util.function.IntUnaryOperator"],
+["7:58-59","e",":int"],
+["7:58-59","x",":int"],
+["7:71-72","e",":int"],
+["7:71-72","x",":int"],
+["9:26-27","e",":int"],
+["9:26-27","x",":int"]
+],
+"known_differences":[
+["5:19-20","x",[":int"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
+["7:52-72","e",["java.util.function.IntUnaryOperator"],["f(;:int;:int)"],3775,"The Java functional expression publishes a natural function type, an ungrounded wildcard target, or a differently adapted descriptor instead of javac’s ground target attribution."],
+["7:58-59","x",[":int"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."]
+]
+}

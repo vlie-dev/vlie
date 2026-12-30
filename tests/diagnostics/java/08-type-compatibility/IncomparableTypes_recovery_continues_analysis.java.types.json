@@ -1,0 +1,17 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"c261e19606bafb13",
+"files":["IncomparableTypes_recovery_continues_analysis.java"],
+"records":[
+["4:22-23","e","java.lang.String"],
+["4:22-28","e",":boolean"],
+["4:22-28","x",":boolean"],
+["4:27-28","e","java.lang.Integer"],
+["6:21-26","e",":error"],
+["6:21-26","x",":int"]
+],
+"known_differences":[
+["6:21-26","e",[":error"],["java.lang.String"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."]
+]
+}

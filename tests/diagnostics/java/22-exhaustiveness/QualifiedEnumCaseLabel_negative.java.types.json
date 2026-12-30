@@ -1,0 +1,20 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"bf36cbf26cdc2dfd",
+"files":["QualifiedEnumCaseLabel_negative.java"],
+"records":[
+["8:16-19","e","T.E"],
+["8:17-18","e","T.E"],
+["9:18-21","e","T.E"],
+["10:17-27","e","java.io.PrintStream"],
+["10:17-40","e",":void"],
+["10:17-40","s","f(;java.lang.String;:void)"],
+["10:36-39","e","java.lang.String"],
+["10:36-39","x","java.lang.String"]
+],
+"known_differences":[
+["6:14-15","e",[],["T.E"],3801,"Vlie’s enum initializer lowers an implicit synthetic creation at the constant name; javac has no written expression there or associates the actual creation elsewhere."],
+["6:17-18","e",[],["T.E"],3801,"Vlie’s enum initializer lowers an implicit synthetic creation at the constant name; javac has no written expression there or associates the actual creation elsewhere."]
+]
+}

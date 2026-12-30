@@ -1,0 +1,21 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"ec8bbaac90c2631c",
+"files":["ExpectedRParen_if_condition.kt"],
+"records":[
+["2:5-6","d","kotlin.Unit!"],
+["2:19-6:2","e","kotlin.Unit!"],
+["3:5-6:1","e","kotlin.Unit!"],
+["3:9-14","e",":error"],
+["3:11-14","e","f(;;kotlin.Unit!)!"],
+["8:5-10","d","kotlin.Unit!"],
+["8:13-32","e","kotlin.Unit!"],
+["8:28-30","e","kotlin.String!"],
+["8:28-30","x","kotlin.Int!"]
+],
+"known_differences":[
+["3:5-14","e",[],["kotlin.Unit!"],3783,"The opposite-only observation has the same semantic type and role at an overlapping source range; align the real attributed source ranges in the HIR/FIR collectors."],
+["3:5-6:1","e",["kotlin.Unit!"],[],3783,"The opposite-only observation has the same semantic type and role at an overlapping source range; align the real attributed source ranges in the HIR/FIR collectors."]
+]
+}

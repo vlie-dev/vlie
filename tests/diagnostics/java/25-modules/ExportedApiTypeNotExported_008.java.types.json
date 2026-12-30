@@ -1,0 +1,13 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"72515f976b3cb52c",
+"files":["m/m/api/Ann.java"],
+"records":[
+["6:40-47","e","java.lang.Class<m.internal.I>"],
+["6:40-47","x","java.lang.Class<+m.internal.I>"]
+],
+"known_differences":[
+["6:40-47","x",["java.lang.Class<+m.internal.I>"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."]
+]
+}

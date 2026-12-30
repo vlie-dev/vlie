@@ -1,0 +1,34 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"9d344da01a373c6c",
+"files":["TypeMismatch_get_class_type_variable_erases_to_its_bound.java"],
+"records":[
+["7:9-28","e",":void"],
+["7:9-28","s","f(;java.lang.Class<+java.util.EventListener>;:void)"],
+["7:15-16","e","'T"],
+["7:15-27","e","java.lang.Class<c(,java.util.EventListener)>"],
+["7:15-27","s","f(;;java.lang.Class<*>)"],
+["7:15-27","x","java.lang.Class<+java.util.EventListener>"],
+["8:51-52","e","'T"],
+["8:51-63","e","java.lang.Class<c(,java.util.EventListener)>"],
+["8:51-63","s","f(;;java.lang.Class<*>)"],
+["8:51-63","x","java.lang.Class<+java.util.EventListener>"],
+["9:42-47","e","java.util.List<+java.lang.Runnable>"],
+["9:42-54","e","c(,java.lang.Runnable)"],
+["9:42-54","s","f(;:int;c(,java.lang.Runnable))"],
+["9:42-65","e","java.lang.Class<c(,java.lang.Runnable)>"],
+["9:42-65","s","f(;;java.lang.Class<*>)"],
+["9:42-65","x","java.lang.Class<+java.lang.Runnable>"],
+["9:52-53","e",":int"],
+["9:52-53","x",":int"],
+["10:45-46","e","'T"],
+["10:45-57","e",":error"],
+["10:45-57","s","f(;;java.lang.Class<*>)"],
+["10:45-57","x","java.lang.Class<+java.lang.String>"]
+],
+"known_differences":[
+["9:42-47","e",["java.util.List<+java.lang.Runnable>"],["java.util.List<c(,java.lang.Runnable)>"],3777,"Capture conversion, wildcard projection or generic substitution leaves a different attributed structural type or retained solved type-argument vector."],
+["10:45-57","e",[":error"],["java.lang.Class<c(,java.util.EventListener)>"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."]
+]
+}

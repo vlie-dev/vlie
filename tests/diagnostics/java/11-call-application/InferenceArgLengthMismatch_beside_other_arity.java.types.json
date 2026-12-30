@@ -1,0 +1,18 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"143f705c4302c780",
+"files":["InferenceArgLengthMismatch_beside_other_arity.java"],
+"records":[
+["14:9-10","e",":error"],
+["14:9-20","e",":error"],
+["14:11-14","e","java.lang.String"],
+["14:16-19","e","java.lang.String"]
+],
+"known_differences":[
+["14:9-10","e",[":error"],[],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["14:9-20","e",[":error"],[":void"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["14:9-20","t",[],["t(java.lang.String)"],3777,"The attributed call’s class/method type-argument vector is retained on only one side at the written invocation site."],
+["14:11-14","x",[],["java.lang.String"],3776,"Vlie retains a contextual or compatibility target at this written expression that has no corresponding javac target observation; the extraction of actual parent attribution and conversion checks differs."]
+]
+}

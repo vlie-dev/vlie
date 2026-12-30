@@ -1,0 +1,38 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1","kotlinc":"2.5.0"},
+"source_hash":"650f87120abfa02a",
+"files":["a/CollectionsApi.java","org/jetbrains/annotations/Unmodifiable.java","usage.kt"],
+"records":[
+[0,"8:55-78","e","java.util.List<java.lang.String>"],
+[0,"8:55-78","t","t(java.lang.String)"],
+[0,"8:55-78","s","f(;;java.util.List<java.lang.String>)"],
+[0,"8:55-78","x","java.util.List<java.lang.String>"],
+[1,"5:9-51","e","java.lang.annotation.ElementType[]"],
+[1,"5:9-51","x","java.lang.annotation.ElementType[]"],
+[1,"5:10-28","e","java.lang.annotation.ElementType"],
+[1,"5:10-28","x","java.lang.annotation.ElementType"],
+[1,"5:30-50","e","java.lang.annotation.ElementType"],
+[1,"5:30-50","x","java.lang.annotation.ElementType"],
+[1,"6:12-35","e","java.lang.annotation.RetentionPolicy"],
+[1,"6:12-35","x","java.lang.annotation.RetentionPolicy"],
+[2,"3:5-21","d","kotlin.Unit!"],
+[2,"3:43-6:2","e",":error"],
+[2,"4:9-11","d","kotlin.collections.List<x(kotlin.String!,kotlin.String?)>!"],
+[2,"4:14-17","e","a.CollectionsApi!"],
+[2,"4:14-24","e","x(kotlin.collections.List<x(kotlin.String!,kotlin.String?)>!,kotlin.collections.List<x(kotlin.String!,kotlin.String?)>?)"],
+[2,"4:14-24","s","f(;;x(kotlin.collections.List<x(kotlin.String!,kotlin.String?)>!,kotlin.collections.List<x(kotlin.String!,kotlin.String?)>?))"],
+[2,"4:14-26","e","kotlin.collections.List<x(kotlin.String!,kotlin.String?)>!"],
+[2,"5:5-7","e","kotlin.collections.List<x(kotlin.String!,kotlin.String?)>!"],
+[2,"5:5-16","e",":error"],
+[2,"5:12-15","e","kotlin.String!"]
+],
+"known_differences":[
+[0,"8:55-78","s",["f(;;java.util.List<java.lang.String>)"],["f(;;java.util.List<'T>)"],3777,"Capture conversion, wildcard projection or generic substitution leaves a different attributed structural type or retained solved type-argument vector."],
+[1,"5:9-51","e",["java.lang.annotation.ElementType[]"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
+[1,"5:9-51","x",["java.lang.annotation.ElementType[]"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
+[1,"5:10-28","x",["java.lang.annotation.ElementType"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
+[1,"5:30-50","x",["java.lang.annotation.ElementType"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
+[1,"6:12-35","x",["java.lang.annotation.RetentionPolicy"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."]
+]
+}

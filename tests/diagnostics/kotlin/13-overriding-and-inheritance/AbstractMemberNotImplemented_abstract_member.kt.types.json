@@ -1,0 +1,12 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"26ee2e3977ae9a37",
+"files":["AbstractMemberNotImplemented_abstract_member.kt"],
+"records":[
+["4:9-14","d","kotlin.Unit!"],
+["5:9-13","d","kotlin.Unit!"],
+["10:18-23","d","kotlin.Unit!"],
+["10:26-28","e","kotlin.Unit!"]
+]
+}

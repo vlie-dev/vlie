@@ -1,0 +1,16 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"242f53f882c0c589",
+"files":["UnresolvedTypeRef_qualified_type_in_body_class_signature.java"],
+"records":[
+["29:24-28","e",":error"],
+["29:24-28","x",":error"],
+["32:28-35:10","e","a(java.lang.Object)"],
+["32:28-35:10","s","f(;;:void)"],
+["32:28-35:10","x","java.lang.Object"]
+],
+"known_differences":[
+["29:24-28","e",[":error"],[":bottom?"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."]
+]
+}

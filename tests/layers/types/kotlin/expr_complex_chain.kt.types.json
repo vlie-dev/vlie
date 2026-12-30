@@ -1,0 +1,29 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"4410588d1500aa2f",
+"files":["expr_complex_chain.kt"],
+"records":[
+["1:5-6","d","kotlin.Unit!"],
+["1:9-3:2","e","kotlin.Unit!"],
+["2:9-10","d",":error"],
+["2:13-17","e",":error"],
+["2:13-35","e",":error"],
+["2:13-50","e",":error"],
+["2:25-35","e","f(;;kotlin.Boolean!)!"],
+["2:27-29","e",":error"],
+["2:27-33","e","kotlin.Boolean!"],
+["2:32-33","e","kotlin.Int!"],
+["2:32-33","x","kotlin.Int!"],
+["2:40-50","e","f(;;:error)!"],
+["2:42-44","e",":error"],
+["2:42-48","e",":error"],
+["2:47-48","e","kotlin.Int!"]
+],
+"known_differences":[
+["2:9-10","d",[":error"],["kotlin.collections.List<:error>!"],3790,"Resolution exposes a different attributed value or an extra erroneous qualifier observation; use resolved real value/qualifier classification and selected member types."],
+["2:13-35","e",[":error"],["kotlin.collections.List<:error>!"],3790,"Resolution exposes a different attributed value or an extra erroneous qualifier observation; use resolved real value/qualifier classification and selected member types."],
+["2:13-50","e",[":error"],["kotlin.collections.List<:error>!"],3790,"Resolution exposes a different attributed value or an extra erroneous qualifier observation; use resolved real value/qualifier classification and selected member types."],
+["2:32-33","x",["kotlin.Int!"],[],662,"Kotlin contextual target publication differs from FIR at this expression; the owning expected-type framing of assignments, operands, returns and blocks needs to supply the attributed target."]
+]
+}

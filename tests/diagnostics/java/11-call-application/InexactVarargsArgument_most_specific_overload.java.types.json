@@ -1,0 +1,17 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"d7955a1150daaeb2",
+"files":["InexactVarargsArgument_most_specific_overload.java"],
+"records":[
+["14:16-19","e","MostSpecificOverload.Two"],
+["14:16-33","e","java.lang.String"],
+["14:16-33","s","f(;java.lang.String[];java.lang.String)"],
+["14:16-33","x","java.lang.String"],
+["14:28-32","e",":bottom?"],
+["14:28-32","x","java.lang.String[]"]
+],
+"known_differences":[
+["14:28-32","x",["java.lang.String[]"],["java.lang.String"],3776,"The retained contextual/compatibility targets differ at this written site, despite both sides observing a target; compare the conversion context rather than the independently attributed operand type."]
+]
+}

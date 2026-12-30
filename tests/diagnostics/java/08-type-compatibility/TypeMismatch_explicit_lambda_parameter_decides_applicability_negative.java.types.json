@@ -1,0 +1,34 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"7f746ac66b6db657",
+"files":["Dedup.java"],
+"records":[
+["8:16-17","e",":int"],
+["8:16-17","x",":int"],
+["12:16-18","e","java.lang.String"],
+["12:16-18","x","java.lang.String"],
+["16:20-39","e","java.lang.String"],
+["16:20-39","s","f(;b.Fn;java.lang.String)"],
+["16:20-39","x","java.lang.String"],
+["16:22-38","e","b.Fn"],
+["16:22-38","s","f(;java.lang.Integer;:int)"],
+["16:22-38","x","b.Fn"],
+["16:37-38","e","java.lang.Integer"],
+["16:37-38","x",":int"],
+["17:17-44","e",":int"],
+["17:17-44","s","f(;a.Fn;:int)"],
+["17:17-44","x",":int"],
+["17:19-43","e","a.Fn"],
+["17:19-43","s","f(;java.lang.String;:int)"],
+["17:19-43","x","a.Fn"],
+["17:33-34","e","java.lang.String"],
+["17:33-43","e",":int"],
+["17:33-43","s","f(;;:int)"],
+["17:33-43","x",":int"]
+],
+"known_differences":[
+["16:22-38","e",["b.Fn"],["f(;java.lang.Integer;:int)"],3775,"The Java functional expression publishes a natural function type, an ungrounded wildcard target, or a differently adapted descriptor instead of javac’s ground target attribution."],
+["17:19-43","e",["a.Fn"],["f(;java.lang.String;:int)"],3775,"The Java functional expression publishes a natural function type, an ungrounded wildcard target, or a differently adapted descriptor instead of javac’s ground target attribution."]
+]
+}

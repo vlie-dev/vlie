@@ -1,0 +1,38 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"a6fefdd8e2126fc4",
+"files":["ValueBasedWhereIdentityExpected_expression_type.java"],
+"records":[
+["10:16-42","e","java.lang.ref.WeakReference<java.lang.Integer>"],
+["10:16-42","x","java.lang.Object"],
+["10:41-42","e","java.lang.Object"],
+["15:16-65","e","i(java.lang.Comparable<java.lang.ref.WeakReference<java.lang.Integer>>,java.lang.Runnable)"],
+["15:16-65","x","java.lang.Object"],
+["15:64-65","e","java.lang.Object"],
+["20:12-62","e",":boolean"],
+["20:12-62","x",":boolean"],
+["20:13-16","e","java.util.Map<java.lang.Integer,java.lang.String>"],
+["20:13-61","e",":boolean"],
+["26:24-58","e","java.util.WeakHashMap<java.lang.Integer,java.lang.String>"],
+["26:24-58","t","t(java.lang.Integer,java.lang.String)"],
+["26:24-58","s","f(;;:void)"],
+["26:24-58","x","java.lang.Object"],
+["28:28-65","e","a(java.util.WeakHashMap<java.lang.Integer,java.lang.String>)"],
+["28:28-65","t","t(java.lang.Integer,java.lang.String)"],
+["28:28-65","s","f(;;:void)"],
+["28:28-65","x","java.lang.Object"],
+["34:9-42","e","java.util.List<java.lang.ref.WeakReference<java.lang.Integer>>"],
+["34:9-42","t","t(java.lang.ref.WeakReference<java.lang.Integer>)"],
+["34:9-42","s","f(;;java.util.List<java.lang.ref.WeakReference<java.lang.Integer>>)"],
+["36:52-84","e","java.util.function.Supplier<java.util.List<java.lang.ref.WeakReference<java.lang.Integer>>>"],
+["36:52-84","t","t(java.lang.ref.WeakReference<java.lang.Integer>)"],
+["36:52-84","s","f(;;java.util.List<java.lang.ref.WeakReference<java.lang.Integer>>)"],
+["36:52-84","x","java.util.function.Supplier<java.util.List<java.lang.ref.WeakReference<java.lang.Integer>>>"]
+],
+"known_differences":[
+["20:12-62","x",[":boolean"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."],
+["28:28-65","t",["t(java.lang.Integer,java.lang.String)"],[],3777,"The attributed call’s class/method type-argument vector is retained on only one side at the written invocation site."],
+["36:52-84","t",["t(java.lang.ref.WeakReference<java.lang.Integer>)"],[],3777,"The attributed call’s class/method type-argument vector is retained on only one side at the written invocation site."]
+]
+}

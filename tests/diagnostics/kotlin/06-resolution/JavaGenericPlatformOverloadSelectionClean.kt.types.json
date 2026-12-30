@@ -1,0 +1,22 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1","kotlinc":"2.5.0"},
+"source_hash":"afac2cfb2928ac50",
+"files":["Use.kt","p/Pick.java"],
+"records":[
+[0,"1:28-46","e","x(kotlin.String!,kotlin.String?)"],
+[0,"1:28-46","t","t(x(kotlin.String!,kotlin.String?))"],
+[0,"1:28-46","s","f(;x(kotlin.String!,kotlin.String?);x(kotlin.String!,kotlin.String?))"],
+[0,"1:28-46","x","kotlin.String!"],
+[0,"1:42-45","e","kotlin.String!"],
+[0,"1:42-45","x","x(kotlin.String!,kotlin.String?)"],
+[1,"5:16-21","e","'A"],
+[1,"5:16-21","x","'A"],
+[1,"9:16-21","e","'B"],
+[1,"9:16-21","x","'B"]
+],
+"known_differences":[
+[0,"1:28-29","e",[],[":error"],3790,"Resolution exposes a different attributed value or an extra erroneous qualifier observation; use resolved real value/qualifier classification and selected member types."],
+[0,"1:28-46","t",["t(x(kotlin.String!,kotlin.String?))"],["t(kotlin.String!)"],3782,"The published platform bounds, nested projections or Kotlin/Java mapped type differ from FIR; preserve the actual flexible lower and upper bounds through member substitution and contextual conversion."]
+]
+}

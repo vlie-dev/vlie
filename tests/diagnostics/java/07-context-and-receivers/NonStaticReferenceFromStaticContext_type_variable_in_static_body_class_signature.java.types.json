@@ -1,0 +1,15 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"35cf5e075b76f486",
+"files":["NonStaticReferenceFromStaticContext_type_variable_in_static_body_class_signature.java"],
+"records":[
+["13:28-16:10","e","a(java.lang.Object)"],
+["13:28-16:10","s","f(;;:void)"],
+["13:28-16:10","x","java.lang.Object"]
+],
+"known_differences":[
+["27:13-16","e",[],["Kind"],3801,"Vlie’s enum initializer lowers an implicit synthetic creation at the constant name; javac has no written expression there or associates the actual creation elsewhere."],
+["43:13-16","e",[],["Kind"],3801,"Vlie’s enum initializer lowers an implicit synthetic creation at the constant name; javac has no written expression there or associates the actual creation elsewhere."]
+]
+}

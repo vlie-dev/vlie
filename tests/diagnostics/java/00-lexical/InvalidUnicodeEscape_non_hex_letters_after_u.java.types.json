@@ -1,0 +1,10 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"4bb28f333624e26b",
+"files":["InvalidUnicodeEscape_non_hex_letters_after_u.java"],
+"records":[
+["2:22-30","e","java.lang.String"],
+["2:22-30","x","java.lang.String"]
+]
+}

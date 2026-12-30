@@ -1,0 +1,31 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"2e39a84cac5d6ce4",
+"files":["BinaryEnumInstanceExtensions.kt"],
+"records":[
+["5:46-47","e","kotlin.Int!"],
+["5:46-47","x","kotlin.Int!"],
+["6:14-40","e","kotlin.annotation.AnnotationRetention!"],
+["6:14-48","e","kotlin.Int!"],
+["6:14-48","x","kotlin.Int!"],
+["8:33-44","e","kotlin.collections.List<kotlin.String!>!"],
+["8:33-44","t","t(kotlin.String!)"],
+["8:33-44","s","f(;kotlin.String!;kotlin.collections.List<kotlin.String!>!)"],
+["8:33-44","x","kotlin.collections.List<kotlin.String!>!"],
+["8:40-43","e","kotlin.String!"],
+["8:40-43","x","kotlin.String!"],
+["9:48-55","e","kotlin.collections.List<kotlin.String!>!"],
+["9:48-58","e","kotlin.String!"],
+["9:48-58","s","f(;kotlin.Int!;kotlin.String!)"],
+["9:48-58","x","kotlin.String!"],
+["9:56-57","e","kotlin.Int!"],
+["9:56-57","x","kotlin.Int!"],
+["11:30-53","e","java.time.Month!"],
+["11:30-53","x","java.time.Month!"]
+],
+"known_differences":[
+["11:30-34","e",[],[":error"],3790,"Resolution exposes a different attributed value or an extra erroneous qualifier observation; use resolved real value/qualifier classification and selected member types."],
+["11:30-39","e",[],[":error"],3790,"Resolution exposes a different attributed value or an extra erroneous qualifier observation; use resolved real value/qualifier classification and selected member types."]
+]
+}

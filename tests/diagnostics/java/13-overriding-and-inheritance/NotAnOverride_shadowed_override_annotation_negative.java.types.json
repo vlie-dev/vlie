@@ -1,0 +1,10 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"794fc4f5c310b449",
+"files":["NotAnOverride_shadowed_override_annotation_negative.java"],
+"records":[
+["7:16-20","e",":boolean"],
+["7:16-20","x",":boolean"]
+]
+}

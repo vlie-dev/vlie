@@ -1,0 +1,13 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"0c9284347f1f270d",
+"files":["€uro.java"],
+"records":[
+["2:5-15","e","java.io.PrintStream"],
+["2:5-29","e",":void"],
+["2:5-29","s","f(;java.lang.String;:void)"],
+["2:24-28","e","java.lang.String"],
+["2:24-28","x","java.lang.String"]
+]
+}

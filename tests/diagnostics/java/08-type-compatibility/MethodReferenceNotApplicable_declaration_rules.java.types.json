@@ -1,0 +1,31 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"b4807c32eac9ddae",
+"files":["MethodReferenceNotApplicable_declaration_rules.java"],
+"records":[
+["20:20-36","e",":error"],
+["20:20-36","x","References.Sink"],
+["22:24-40","e",":error"],
+["22:24-40","x","References.Sink"],
+["24:26-42","e","References"],
+["24:26-42","s","f(;;:void)"],
+["24:26-50","e",":error"],
+["24:26-50","x","java.lang.Runnable"],
+["26:25-26","e","java.lang.Object"],
+["26:25-33","e",":error"],
+["26:25-33","x","java.lang.Runnable"],
+["28:26-39","e",":error"],
+["28:26-39","x","java.lang.Runnable"]
+],
+"known_differences":[
+["20:20-36","e",[":error"],["References.Sink"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["22:24-40","e",[":error"],["References.Sink"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["24:26-42","s",["f(;;:void)"],[],3773,"The selected constructor signature is not published at the same written invocation site; default, delegated, qualified and anonymous constructors use special selection paths."],
+["24:26-50","e",[":error"],["java.lang.Runnable"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["26:25-33","e",[":error"],["java.lang.Runnable"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["26:25-33","s",[],["f(;;java.lang.Object)"],3774,"The selected Java method-reference member/adapted signature is not published as an invocation fact at its written site."],
+["28:26-39","e",[":error"],["f(;:int;java.lang.String[])"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["28:26-39","s",[],["f(;:int;java.lang.String[])"],3774,"The selected Java method-reference member/adapted signature is not published as an invocation fact at its written site."]
+]
+}

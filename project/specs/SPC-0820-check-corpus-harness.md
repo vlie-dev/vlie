@@ -2,7 +2,7 @@
 id: SPC-0820
 artifact: spec
 status: live
-revised: 2026-12-29
+revised: 2026-12-30
 states:
   [
     REQ-0312,
@@ -662,7 +662,14 @@ corpus downloads or checks (`REQ-9401`).
    (`java`, `gradle`, `maven`, plus `kotlin` for Kotlin and Mixed), runs
    `vlie-corpus corpus toolchains`, runs
    `check-corpus --project <p> --vlie target/release/vlie --no-cache`,
-   and uploads the run artifact and log.
+   and uploads the run artifact and log. The nightly check also supplies
+   `--record-types`, which requests attributed source types from the
+   same local project analysis. It requires a fresh capture instead of
+   reusing cached diagnostics, resolves file names relative to the
+   project, and uploads
+   `tests/.cache/check-corpus/.types/<project>.json` separately from the
+   diagnostic run artifact. The type array uses SPC-0790's source-range
+   and semantic type representation.
 3. **`report` job:** runs `vlie-corpus check-corpus-report`
    (`crates/vlie-corpus/src/check_corpus/report.rs`), merging all
    per-project run artifacts (skipping `latest.json`) into

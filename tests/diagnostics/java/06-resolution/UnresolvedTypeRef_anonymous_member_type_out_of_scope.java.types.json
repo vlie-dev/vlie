@@ -1,0 +1,21 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"d6fdc22c4dfe8d30",
+"files":["UnresolvedTypeRef_anonymous_member_type_out_of_scope.java"],
+"records":[
+["8:16-14:10","e","a(Base)"],
+["8:16-14:10","s","f(;;:void)"],
+["8:16-14:10","x","Base"],
+["10:24-35","e","Entry{a(Base)}"],
+["10:24-35","s","f(;;:void)"],
+["10:24-35","x","java.lang.Object"],
+["18:16-27","e",":error"],
+["18:16-27","x","java.lang.Object"]
+],
+"known_differences":[
+["8:16-14:10","s",["f(;;:void)"],[],3773,"The selected constructor signature is not published at the same written invocation site; default, delegated, qualified and anonymous constructors use special selection paths."],
+["10:24-35","e",["Entry{a(Base)}"],["Entry"],3799,"Both structural type sets agree after excluding the differing lexical enclosing-instance type; preserve the attributed outer type and local declaration identity."],
+["10:24-35","s",["f(;;:void)"],[],3773,"The selected constructor signature is not published at the same written invocation site; default, delegated, qualified and anonymous constructors use special selection paths."]
+]
+}

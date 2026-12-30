@@ -1,0 +1,10 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"d278dd064781a18a",
+"files":["PrimitivePatternsUnsupported_switch_selector.java"],
+"records":[
+["5:16-19","e",":long"],
+["5:17-18","e",":long"]
+]
+}

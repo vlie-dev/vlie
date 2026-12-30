@@ -1,0 +1,33 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"fb7c4730a82dfb4e",
+"files":["CaptureResultProjection_stream_map_lambda.java"],
+"records":[
+["8:27-28","e","java.util.stream.Stream<A>"],
+["8:27-47","e","java.util.stream.Stream<java.util.Map<c(,java.lang.Object),java.lang.String>>"],
+["8:27-47","t","t(java.util.Map<c(,java.lang.Object),java.lang.String>)"],
+["8:27-47","s","f(;java.util.function.Function<-A,+java.util.Map<c(,java.lang.Object),java.lang.String>>;java.util.stream.Stream<java.util.Map<c(,java.lang.Object),java.lang.String>>)"],
+["8:33-34","d","A"],
+["8:33-46","e","java.util.function.Function<A,java.util.Map<c(,java.lang.Object),java.lang.String>>"],
+["8:33-46","s","f(;A;java.util.Map<c(,java.lang.Object),java.lang.String>)"],
+["8:33-46","x","java.util.function.Function<-A,+java.util.Map<c(,java.lang.Object),java.lang.String>>"],
+["8:38-39","e","A"],
+["8:38-46","e","java.util.Map<c(,java.lang.Object),java.lang.String>"],
+["8:38-46","t","t(java.lang.String)"],
+["8:38-46","s","f(;java.lang.String;java.util.Map<c(,java.lang.Object),java.lang.String>)"],
+["8:38-46","x","java.util.Map<c(,java.lang.Object),java.lang.String>"],
+["8:42-45","e","java.lang.String"],
+["8:42-45","x","java.lang.String"]
+],
+"known_differences":[
+["8:27-47","e",["java.util.stream.Stream<java.util.Map<c(,java.lang.Object),java.lang.String>>"],["java.util.stream.Stream<java.util.Map<*,java.lang.String>>"],3777,"Capture conversion, wildcard projection or generic substitution leaves a different attributed structural type or retained solved type-argument vector."],
+["8:27-47","t",["t(java.util.Map<c(,java.lang.Object),java.lang.String>)"],["t(java.util.Map<*,java.lang.String>)"],3777,"Capture conversion, wildcard projection or generic substitution leaves a different attributed structural type or retained solved type-argument vector."],
+["8:27-47","s",["f(;java.util.function.Function<-A,+java.util.Map<c(,java.lang.Object),java.lang.String>>;java.util.stream.Stream<java.util.Map<c(,java.lang.Object),java.lang.String>>)"],["f(;java.util.function.Function<-A,+java.util.Map<*,java.lang.String>>;java.util.stream.Stream<java.util.Map<*,java.lang.String>>)"],3777,"Capture conversion, wildcard projection or generic substitution leaves a different attributed structural type or retained solved type-argument vector."],
+["8:33-46","e",["java.util.function.Function<A,java.util.Map<c(,java.lang.Object),java.lang.String>>"],["java.util.function.Function<-A,+java.util.Map<*,java.lang.String>>"],3775,"The Java functional expression publishes a natural function type, an ungrounded wildcard target, or a differently adapted descriptor instead of javac’s ground target attribution."],
+["8:33-46","s",["f(;A;java.util.Map<c(,java.lang.Object),java.lang.String>)"],["f(;A;java.util.Map<*,java.lang.String>)"],3775,"The Java functional expression publishes a natural function type, an ungrounded wildcard target, or a differently adapted descriptor instead of javac’s ground target attribution."],
+["8:33-46","x",["java.util.function.Function<-A,+java.util.Map<c(,java.lang.Object),java.lang.String>>"],["java.util.function.Function<-A,+java.util.Map<*,java.lang.String>>"],3775,"The Java functional expression publishes a natural function type, an ungrounded wildcard target, or a differently adapted descriptor instead of javac’s ground target attribution."],
+["8:38-46","s",["f(;java.lang.String;java.util.Map<c(,java.lang.Object),java.lang.String>)"],["f(;java.lang.String;java.util.Map<*,java.lang.String>)"],3777,"Capture conversion, wildcard projection or generic substitution leaves a different attributed structural type or retained solved type-argument vector."],
+["8:38-46","x",["java.util.Map<c(,java.lang.Object),java.lang.String>"],["java.util.Map<*,java.lang.String>"],3777,"Capture conversion, wildcard projection or generic substitution leaves a different attributed structural type or retained solved type-argument vector."]
+]
+}

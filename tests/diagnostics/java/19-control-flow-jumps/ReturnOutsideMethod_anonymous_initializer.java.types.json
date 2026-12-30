@@ -1,0 +1,11 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"d6bb51168e10abcf",
+"files":["ReturnOutsideMethod_anonymous_initializer.java"],
+"records":[
+["4:20-10:10","e","a(java.lang.Object)"],
+["4:20-10:10","s","f(;;:void)"],
+["4:20-10:10","x","java.lang.Object"]
+]
+}

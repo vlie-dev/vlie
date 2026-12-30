@@ -1,0 +1,28 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"46d56df43e7c2738",
+"files":["UncheckedAssignment_raw_outer_field.java"],
+"records":[
+["12:19-29","e","java.lang.String"],
+["12:19-29","x","java.lang.String"],
+["15:30-33","e","Out.Inn{Out}"],
+["15:30-39","e","java.util.List"],
+["15:30-39","x","java.util.List<java.lang.String>"],
+["20:19-29","e","java.lang.String"],
+["20:19-29","x","java.lang.String"],
+["23:30-33","e","Out.Inn{Out}"],
+["23:30-39","e","java.util.List"],
+["23:30-39","x","java.util.List<java.lang.String>"],
+["25:32-35","e","Out"],
+["25:32-45","e","Out.Inn{Out}"],
+["25:32-45","s","f(;;:void)"],
+["25:32-51","e","java.util.List"],
+["25:32-51","x","java.util.List<java.lang.String>"]
+],
+"known_differences":[
+["12:19-29","x",["java.lang.String"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
+["20:19-29","x",["java.lang.String"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
+["25:32-45","s",["f(;;:void)"],[],3773,"The selected constructor signature is not published at the same written invocation site; default, delegated, qualified and anonymous constructors use special selection paths."]
+]
+}

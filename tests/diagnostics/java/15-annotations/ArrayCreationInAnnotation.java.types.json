@@ -1,0 +1,19 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"64bd52e52f3eef81",
+"files":["ArrayCreationInAnnotation.java"],
+"records":[
+["3:9-30","e",":int[]"],
+["3:9-30","x",":int[]"],
+["3:21-22","e",":int"],
+["3:21-22","x",":int"],
+["3:24-25","e",":int"],
+["3:24-25","x",":int"],
+["3:27-28","e",":int"],
+["3:27-28","x",":int"]
+],
+"known_differences":[
+["3:9-30","x",[":int[]"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."]
+]
+}

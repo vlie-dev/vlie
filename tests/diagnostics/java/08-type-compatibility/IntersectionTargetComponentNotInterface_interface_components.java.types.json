@@ -1,0 +1,15 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"3a1658b9b9c442fa",
+"files":["IntersectionTargetComponentNotInterface_interface_components.java"],
+"records":[
+["7:18-61","e","i(java.io.Serializable,java.lang.Object,java.lang.Runnable)"],
+["7:18-61","x","java.lang.Runnable"],
+["7:53-61","e","i(java.io.Serializable,java.lang.Object,java.lang.Runnable)"],
+["7:53-61","s","f(;;:void)"]
+],
+"known_differences":[
+["7:53-61","e",["i(java.io.Serializable,java.lang.Object,java.lang.Runnable)"],["f(;;:void)"],3775,"The Java functional expression publishes a natural function type, an ungrounded wildcard target, or a differently adapted descriptor instead of javac’s ground target attribution."]
+]
+}

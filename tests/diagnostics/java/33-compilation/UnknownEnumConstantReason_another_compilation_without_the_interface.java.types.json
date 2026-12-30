@@ -1,0 +1,28 @@
+{
+"schema":2,
+"compilers":{"javac":"25.0.5"},
+"source_hash":"afe54efff47b1a38",
+"files":["a/p/Ann.java","a/p/Gone.java","c/p/C.java","e/p/E.java"],
+"records":[
+[0,"3:12-35","e","java.lang.annotation.RetentionPolicy"],
+[0,"3:12-35","x","java.lang.annotation.RetentionPolicy"],
+[0,"4:39-42","e","p.E"],
+[0,"4:39-42","x","p.E"],
+[1,"3:12-34","e","java.lang.annotation.RetentionPolicy"],
+[1,"3:12-34","x","java.lang.annotation.RetentionPolicy"],
+[2,"3:14-17","e","p.E"],
+[2,"3:14-17","x","p.E"],
+[2,"5:15-18","e","p.E"],
+[2,"5:15-18","x","p.E"]
+],
+"known_differences":[
+[0,"3:12-35","x",["java.lang.annotation.RetentionPolicy"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
+[0,"4:39-42","x",["p.E"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
+[1,"3:12-34","x",["java.lang.annotation.RetentionPolicy"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
+[2,"3:14-17","x",["p.E"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
+[2,"5:15-18","x",["p.E"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
+[3,"2:17-18","e",[],["p.E"],3801,"Vlie’s enum initializer lowers an implicit synthetic creation at the constant name; javac has no written expression there or associates the actual creation elsewhere."],
+[3,"2:20-21","e",[],["p.E"],3801,"Vlie’s enum initializer lowers an implicit synthetic creation at the constant name; javac has no written expression there or associates the actual creation elsewhere."],
+[3,"2:23-24","e",[],["p.E"],3801,"Vlie’s enum initializer lowers an implicit synthetic creation at the constant name; javac has no written expression there or associates the actual creation elsewhere."]
+]
+}

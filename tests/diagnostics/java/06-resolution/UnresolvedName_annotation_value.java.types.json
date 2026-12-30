@@ -1,0 +1,37 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"81a8373cb75b1f97",
+"files":["UnresolvedName_annotation_value.java"],
+"records":[
+["5:25-26","e",":int"],
+["5:25-26","x",":int"],
+["6:27-29","e","java.lang.String"],
+["6:27-29","x","java.lang.String"],
+["10:11-18","e",":error"],
+["10:11-18","x",":int"],
+["12:18-25","e",":error"],
+["12:18-30","e",":error"],
+["12:18-30","x","java.lang.String"],
+["14:11-12","e",":int"],
+["14:11-22","e",":error"],
+["14:11-22","x",":int"],
+["14:15-22","e",":error"],
+["16:13-24","e",":error"],
+["16:13-33","e",":error"],
+["16:13-33","x","java.lang.annotation.ElementType"],
+["20:7-10","e",":error"],
+["20:7-10","x",":int"],
+["23:28-29","e",":int"],
+["23:28-29","x",":int"]
+],
+"known_differences":[
+["5:25-26","x",[":int"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
+["6:27-29","x",["java.lang.String"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
+["10:11-18","x",[":int"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
+["12:18-30","x",["java.lang.String"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
+["14:11-22","x",[":int"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
+["16:13-33","x",["java.lang.annotation.ElementType"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
+["20:7-10","x",[":int"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."]
+]
+}

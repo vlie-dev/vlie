@@ -1,0 +1,15 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"cc9ac826136c92cc",
+"files":["UnresolvedMethod_inapplicable_generic_overload_negative.java"],
+"records":[
+["3:61-65","e","java.lang.String"],
+["3:61-65","s","f(;java.lang.Object;java.lang.String)"],
+["3:61-72","e","java.lang.String"],
+["3:61-72","s","f(;;java.lang.String)"],
+["3:61-72","x","java.lang.String"],
+["3:63-64","e","'K"],
+["3:63-64","x","java.lang.Object"]
+]
+}

@@ -1,0 +1,14 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"e705c7a5b9e34ae5",
+"files":["DocMissingComment_override_negative.java"],
+"records":[
+["55:46-47","e",":int"],
+["55:46-47","x",":int"],
+["57:50-54","e","Sub"],
+["57:50-63","e",":boolean"],
+["57:50-63","x",":boolean"],
+["57:58-63","e","java.lang.Object"]
+]
+}

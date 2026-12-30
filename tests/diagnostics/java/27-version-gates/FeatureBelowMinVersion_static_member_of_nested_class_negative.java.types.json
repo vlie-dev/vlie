@@ -1,0 +1,14 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"6ed55d155cf3285d",
+"files":["FeatureBelowMinVersion_static_member_of_nested_class_negative.java"],
+"records":[
+["16:32-33","e",":int"],
+["16:32-33","x",":int"],
+["21:34-36","e",":int"],
+["21:34-36","x",":int"],
+["22:36-43","e","java.lang.String"],
+["22:36-43","x","java.lang.String"]
+]
+}

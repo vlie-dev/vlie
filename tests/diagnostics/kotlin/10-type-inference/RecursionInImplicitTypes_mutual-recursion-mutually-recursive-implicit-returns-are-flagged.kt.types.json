@@ -1,0 +1,18 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"5d6df2e97e239e15",
+"files":["RecursionInImplicitTypes_mutual-recursion-mutually-recursive-implicit-returns-are-flagged.kt"],
+"records":[
+["3:5-6","d",":error"],
+["3:11-14","e",":error"],
+["3:11-14","s","f(;;:error)"],
+["5:5-6","d",":error"],
+["5:11-14","e",":error"],
+["5:11-14","s","f(;;:error)"]
+],
+"known_differences":[
+["3:5-6","d",[":error"],[],3788,"An erroneous or recovered declaration retains a different attributed type or lacks a source observation; publish the recovered declaration type and preserve later valid attribution."],
+["5:5-6","d",[":error"],[],3788,"An erroneous or recovered declaration retains a different attributed type or lacks a source observation; publish the recovered declaration type and preserve later valid attribution."]
+]
+}

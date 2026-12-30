@@ -1,0 +1,12 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"9ec8b3f9ecd2188a",
+"files":["MultipleSurrogates_surrogate_code_unit.kt"],
+"records":[
+["7:5-14","d","kotlin.String!"],
+["7:17-32","e","kotlin.String!"],
+["8:5-17","d","kotlin.Char!"],
+["8:20-28","e","kotlin.Char!"]
+]
+}

@@ -1,0 +1,30 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"a74cd760512c7a0c",
+"files":["UnresolvedMethod_anonymous_class_method_type_parameter_negative.java"],
+"records":[
+["12:16-22:10","e","a(View<'E>)"],
+["12:16-22:10","t","t('E)"],
+["12:16-22:10","s","f(;;:void)"],
+["12:16-22:10","x","View<'E>"],
+["13:52-56","e",":bottom?"],
+["13:52-56","x","java.util.Iterator<'E>"],
+["15:40-46","e","java.util.Set<+'E>"],
+["15:40-53","e",":int"],
+["15:40-53","s","f(;;:int)"],
+["15:40-53","x",":int"],
+["19:17-20","e","'S"],
+["19:17-35","e",":boolean"],
+["19:17-35","s","f(;java.util.Collection<+'E>;:boolean)"],
+["19:28-34","e","java.util.Set<c(,'E)>"],
+["19:28-34","x","java.util.Collection<+'E>"],
+["20:24-27","e","'S"],
+["20:24-27","x","'S"]
+],
+"known_differences":[
+["12:16-22:10","t",["t('E)"],[],3777,"The attributed call’s class/method type-argument vector is retained on only one side at the written invocation site."],
+["12:16-22:10","s",["f(;;:void)"],[],3773,"The selected constructor signature is not published at the same written invocation site; default, delegated, qualified and anonymous constructors use special selection paths."],
+["15:40-46","e",["java.util.Set<+'E>"],["java.util.Set<c(,'E)>"],3777,"Capture conversion, wildcard projection or generic substitution leaves a different attributed structural type or retained solved type-argument vector."]
+]
+}

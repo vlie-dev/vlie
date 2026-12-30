@@ -1,0 +1,16 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"03af8d5fe34f94f3",
+"files":["InheritedNameClash_erased_type_variable_override_negative.java"],
+"records":[
+["13:16-20","e",":bottom?"],
+["13:16-20","x","'V"],
+["27:16-17","e",":int"],
+["27:16-17","x",":int"],
+["33:16-25","e","'T"],
+["33:16-25","x","'T"],
+["40:16-20","e",":bottom?"],
+["40:16-20","x","'T"]
+]
+}

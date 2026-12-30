@@ -141,10 +141,6 @@ fn lower_lambda_destructuring_component<'db>(
     let Some((binding_name, binding_range)) = idents.next() else {
         return;
     };
-    if binding_name == "_" {
-        return;
-    }
-
     let selected_name = idents.next().map(|(name, _)| name);
     let is_mutable = group.iter().any(|e| match e {
         rowan::NodeOrToken::Token(t) => t.kind() == SyntaxKind::KT_VAR_KW,
@@ -162,24 +158,29 @@ fn lower_lambda_destructuring_component<'db>(
             _ => None,
         }
     });
+    if binding_name == "_" && type_ref.is_none() {
+        return;
+    }
 
     let binding_ptr = CstPtr::new(binding_range, SyntaxKind::IDENT);
-    let binding = ctx.alloc_binding(
-        Binding {
-            name: binding_name,
-            is_mutable,
-            annotations: Box::new([]),
-        },
-        Some(binding_ptr.clone()),
-        Some(binding_range),
-    );
-    let pat = ctx.alloc_pat(
+    let pattern = if binding_name == "_" {
+        Pat::Wild
+    } else {
+        let binding = ctx.alloc_binding(
+            Binding {
+                name: binding_name,
+                is_mutable,
+                annotations: Box::new([]),
+            },
+            Some(binding_ptr.clone()),
+            Some(binding_range),
+        );
         Pat::Bind {
             binding,
             subpat: None,
-        },
-        Some(binding_ptr.clone()),
-    );
+        }
+    };
+    let pat = ctx.alloc_pat(pattern, Some(binding_ptr.clone()));
     let access = destructured_component(ctx, value, index, selected_name);
     stmts.push(ctx.alloc_stmt(
         Stmt::Let {

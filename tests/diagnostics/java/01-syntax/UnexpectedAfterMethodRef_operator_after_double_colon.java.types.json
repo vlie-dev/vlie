@@ -1,0 +1,15 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"02f8c688db85c284",
+"files":["UnexpectedAfterMethodRef_operator_after_double_colon.java"],
+"records":[
+["2:26-29","e",":error"],
+["2:26-31","e",":error"],
+["2:26-33","e",":error"],
+["2:26-33","x","java.lang.Runnable"]
+],
+"known_differences":[
+["2:26-31","x",[],["java.lang.Runnable"],3778,"The pinned javac lexical/syntax recovery attributes a different recovered subtree or error type; Vlie retains its recovered HIR and associated best-effort value type."]
+]
+}

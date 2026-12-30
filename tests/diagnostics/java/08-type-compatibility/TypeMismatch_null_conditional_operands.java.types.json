@@ -1,0 +1,25 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"91a5595369a9a555",
+"files":["TypeMismatch_null_conditional_operands.java"],
+"records":[
+["7:16-17","e",":boolean"],
+["7:16-17","x",":boolean"],
+["7:16-28","e","java.lang.Long"],
+["7:16-28","x",":long"],
+["7:20-21","e",":long"],
+["7:24-28","e",":bottom?"],
+["11:16-17","e",":boolean"],
+["11:16-17","x",":boolean"],
+["11:16-31","e",":error"],
+["11:16-31","x",":int"],
+["11:20-24","e",":bottom?"],
+["11:27-31","e",":bottom?"]
+],
+"known_differences":[
+["7:16-17","x",[":boolean"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."],
+["11:16-17","x",[":boolean"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."],
+["11:16-31","e",[":error"],[":bottom?"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."]
+]
+}

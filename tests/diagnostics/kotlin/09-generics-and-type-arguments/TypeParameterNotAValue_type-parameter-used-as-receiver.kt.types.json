@@ -1,0 +1,13 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"4c4373016b0e7c92",
+"files":["TypeParameterNotAValue_type-parameter-used-as-receiver.kt"],
+"records":[
+["3:9-10","d","kotlin.Unit!"],
+["3:13-6:2","e","kotlin.String!"],
+["4:5-6","e",":error"],
+["4:5-17","e","kotlin.String!"],
+["4:5-17","s","f(kotlin.Any?;;kotlin.String!)"]
+]
+}

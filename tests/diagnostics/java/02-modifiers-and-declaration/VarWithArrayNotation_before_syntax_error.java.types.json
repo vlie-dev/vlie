@@ -1,0 +1,16 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"5d2ed01b58df6d41",
+"files":["VarWithArrayNotation_before_syntax_error.java"],
+"records":[
+["6:9-25","d",":error"],
+["6:19-22","e",":error[]"],
+["6:19-22","x",":error[]"],
+["6:20-21","e",":int"],
+["6:20-21","x",":error"]
+],
+"known_differences":[
+["6:9-25","d",[":error"],[],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."]
+]
+}

@@ -1,0 +1,10 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"b99dbbdc30c3449b",
+"files":["ModifierOnLocalVariable.java"],
+"records":[
+["2:41-42","e",":int"],
+["2:41-42","x",":int"]
+]
+}

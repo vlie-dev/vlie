@@ -294,8 +294,7 @@ pub fn run(args: &OracleArgs) -> Result<()> {
     if let Some(parent) = out.parent() {
         fs::create_dir_all(parent)?;
     }
-    fs::write(&out, serde_json::to_string_pretty(&report)?)
-        .with_context(|| format!("writing {}", out.display()))?;
+    report::write_json_report(&out, &report)?;
 
     let s = &report.summary;
     println!(

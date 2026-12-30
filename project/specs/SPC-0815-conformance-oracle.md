@@ -2,7 +2,7 @@
 id: SPC-0815
 artifact: spec
 status: live
-revised: 2026-12-29
+revised: 2026-12-30
 states:
   [
     REQ-7071,
@@ -662,14 +662,14 @@ Vlie against OpenJDK's `test/langtools/tools/javac/diags/examples` tree:
 
 ## Attributed type comparison
 
-File, whole-project and Kotlin test-data runs capture inferred types
-from the same reference compiler releases and compilation options used
-for their verdicts. The javac helper reads attributed trees; the kotlinc
-plugin reads resolved FIR, including attributed expressions from
-rejected source files. The oracle's local `vlie check` requests a
-separate type-record output using the same project model and analyzed
-files. The diagnostic stream and its pairing are independent of type
-comparison.
+File, whole-project, javac example and Kotlin test-data runs capture
+inferred types from the same reference compiler releases and compilation
+options used for their verdicts. The javac helper reads attributed
+trees; the kotlinc plugin reads resolved FIR, including attributed
+expressions from rejected source files. The oracle's local `vlie check`
+requests a separate type-record output using the same project model and
+analyzed files. The diagnostic stream and its pairing are independent of
+type comparison.
 
 The shared source-range and semantic type representation is described in
 SPC-0790. Each `inferred_types` report entry names a logical source
@@ -680,4 +680,8 @@ positions and both sets of types, including an empty set on the side
 that lacks an observation. Compiler error status does not exclude an
 attributed type. A failed capture is an error of the comparison; its
 absence does not amount to agreement on an empty set of types. The
+`compiler_records` and `vlie_records` arrays retain each side's complete
+source observations in the report artifact, including equal positions.
+Java example reports also retain partial compiler attribution notes and
+name any failed capture separately from diagnostic setup failures. The
 oracle measures no added timing locally; the nightly run owns timing.

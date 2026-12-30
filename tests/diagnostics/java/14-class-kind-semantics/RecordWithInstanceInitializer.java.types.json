@@ -1,0 +1,13 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"3639428122c251e1",
+"files":["RecordWithInstanceInitializer.java"],
+"records":[
+["2:32-42","e","java.io.PrintStream"],
+["2:32-58","e",":void"],
+["2:32-58","s","f(;java.lang.String;:void)"],
+["2:51-57","e","java.lang.String"],
+["2:51-57","x","java.lang.String"]
+]
+}

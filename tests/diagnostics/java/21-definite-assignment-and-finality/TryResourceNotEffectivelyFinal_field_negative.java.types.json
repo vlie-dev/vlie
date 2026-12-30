@@ -1,0 +1,31 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"56566d4e6983c2ad",
+"files":["TryResourceNotEffectivelyFinal_field_negative.java"],
+"records":[
+["5:33-37","e",":bottom?"],
+["5:33-37","x","java.lang.AutoCloseable"],
+["8:14-20","e","java.lang.AutoCloseable"],
+["8:21-25","e","Holder"],
+["8:21-32","e","java.lang.AutoCloseable"],
+["8:33-38","e","Holder"],
+["8:33-45","e","java.lang.AutoCloseable"],
+["8:46-62","e","java.lang.AutoCloseable"],
+["13:28-32","e",":bottom?"],
+["13:28-32","x","java.lang.AutoCloseable"],
+["18:14-24","e","java.lang.AutoCloseable"],
+["18:25-29","e","Wrapper"],
+["18:25-39","e","java.lang.AutoCloseable"]
+],
+"known_differences":[
+["8:14-19","e",[],["java.lang.AutoCloseable"],3780,"The same attributed type occurs at a neighboring overlapping source range; javac and Vlie associate its written expression with different boundaries."],
+["8:14-20","e",["java.lang.AutoCloseable"],[],3780,"The same attributed type occurs at a neighboring overlapping source range; javac and Vlie associate its written expression with different boundaries."],
+["8:21-31","e",[],["java.lang.AutoCloseable"],3780,"The same attributed type occurs at a neighboring overlapping source range; javac and Vlie associate its written expression with different boundaries."],
+["8:21-32","e",["java.lang.AutoCloseable"],[],3780,"The same attributed type occurs at a neighboring overlapping source range; javac and Vlie associate its written expression with different boundaries."],
+["8:33-44","e",[],["java.lang.AutoCloseable"],3780,"The same attributed type occurs at a neighboring overlapping source range; javac and Vlie associate its written expression with different boundaries."],
+["8:33-45","e",["java.lang.AutoCloseable"],[],3780,"The same attributed type occurs at a neighboring overlapping source range; javac and Vlie associate its written expression with different boundaries."],
+["18:14-23","e",[],["java.lang.AutoCloseable"],3780,"The same attributed type occurs at a neighboring overlapping source range; javac and Vlie associate its written expression with different boundaries."],
+["18:14-24","e",["java.lang.AutoCloseable"],[],3780,"The same attributed type occurs at a neighboring overlapping source range; javac and Vlie associate its written expression with different boundaries."]
+]
+}

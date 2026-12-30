@@ -1,0 +1,15 @@
+{
+"schema":2,
+"compilers":{"javac":"25.0.5"},
+"source_hash":"0f420afe12fe32cb",
+"files":["InconsistentTextBlockIndentation_mixed_tab_and_space_indent.java"],
+"records":[
+["5:19-32","e","java.lang.String"],
+["5:19-32","x","java.lang.String"],
+["7:20-10:16","e","java.lang.String"],
+["7:20-10:16","x","java.lang.String"]
+],
+"known_differences":[
+["5:19-32","x",["java.lang.String"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."]
+]
+}

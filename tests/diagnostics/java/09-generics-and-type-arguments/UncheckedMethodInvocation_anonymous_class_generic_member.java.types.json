@@ -1,0 +1,41 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"cdb18362fd80150c",
+"files":["UncheckedMethodInvocation_anonymous_class_generic_member.java"],
+"records":[
+["14:19-29","e","java.lang.String"],
+["14:19-29","x","java.lang.String"],
+["20:9-36:10","e","a(Scanner)"],
+["20:9-36:10","s","f(;;:void)"],
+["23:25-39","e","Loc"],
+["23:25-39","t","t(java.lang.String)"],
+["23:25-39","s","f(;Ref<java.lang.String>,Inv<java.lang.String>;Loc)"],
+["23:25-39","x","Loc"],
+["23:30-31","e","Ref<java.lang.String>"],
+["23:30-31","x","Ref<java.lang.String>"],
+["23:33-38","e","Inv"],
+["23:33-38","s","f(;;Inv)"],
+["23:33-38","x","Inv<java.lang.String>"],
+["26:29-55","e","Loc<java.lang.String>"],
+["26:29-55","t","t(java.lang.String)"],
+["26:29-55","s","f(;Ref<java.lang.String>,Inv<java.lang.String>;Loc<java.lang.String>)"],
+["26:29-55","x","Loc"],
+["26:34-35","e","Ref<java.lang.String>"],
+["26:34-35","x","Ref<java.lang.String>"],
+["26:37-54","e","Inv<java.lang.String>"],
+["26:37-54","t","t(java.lang.String)"],
+["26:37-54","s","f(;;:void)"],
+["26:37-54","x","Inv<java.lang.String>"],
+["30:24-28","e",":bottom?"],
+["30:24-28","x","Loc<'T>"],
+["34:24-28","e",":bottom?"],
+["34:24-28","x","Inv"]
+],
+"known_differences":[
+["14:19-29","x",["java.lang.String"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
+["20:9-36:10","s",["f(;;:void)"],[],3773,"The selected constructor signature is not published at the same written invocation site; default, delegated, qualified and anonymous constructors use special selection paths."],
+["23:25-39","s",["f(;Ref<java.lang.String>,Inv<java.lang.String>;Loc)"],["f(;Ref<java.lang.String>,Inv<java.lang.String>;Loc<java.lang.String>)"],3781,"The retained selected executable signature differs from javac’s substituted executable type."],
+["26:37-54","s",["f(;;:void)"],[],3773,"The selected constructor signature is not published at the same written invocation site; default, delegated, qualified and anonymous constructors use special selection paths."]
+]
+}

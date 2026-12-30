@@ -1,0 +1,23 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"29963517f1146c24",
+"files":["IncompatibleInferenceBounds_conflict_through_a_variable_bound.java"],
+"records":[
+["13:9-10","e",":error"],
+["13:9-19","e",":error"],
+["13:11-14","e","java.lang.String"],
+["13:16-18","e","java.util.List<java.lang.Integer>"],
+["14:9-19","e",":void"],
+["14:9-19","t","t(java.lang.Object,java.lang.String)"],
+["14:9-19","s","f(;java.lang.String,java.util.List<java.lang.Object>;:void)"],
+["14:11-14","e","java.lang.String"],
+["14:11-14","x","java.lang.String"],
+["14:16-18","e","java.util.List<java.lang.Object>"],
+["14:16-18","x","java.util.List<java.lang.Object>"]
+],
+"known_differences":[
+["13:9-10","e",[":error"],[],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["13:9-19","e",[":error"],[":void"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."]
+]
+}

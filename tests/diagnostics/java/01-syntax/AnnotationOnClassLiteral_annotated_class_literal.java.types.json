@@ -1,0 +1,19 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"04fa9ab233bfe6fc",
+"files":["AnnotationOnClassLiteral_annotated_class_literal.java"],
+"records":[
+["5:9-29","e","java.lang.annotation.ElementType"],
+["5:9-29","x","java.lang.annotation.ElementType"],
+["9:27-39","e","java.lang.Class<java.lang.String>"],
+["9:27-39","x","java.lang.Object"]
+],
+"known_differences":[
+["5:9-29","x",["java.lang.annotation.ElementType"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
+["9:19-39","e",[],["java.lang.Class<java.lang.String>"],3780,"The same attributed type occurs at a neighboring overlapping source range; javac and Vlie associate its written expression with different boundaries."],
+["9:19-39","x",[],["java.lang.Object"],3780,"The same attributed type occurs at a neighboring overlapping source range; javac and Vlie associate its written expression with different boundaries."],
+["9:27-39","e",["java.lang.Class<java.lang.String>"],[],3780,"The same attributed type occurs at a neighboring overlapping source range; javac and Vlie associate its written expression with different boundaries."],
+["9:27-39","x",["java.lang.Object"],[],3780,"The same attributed type occurs at a neighboring overlapping source range; javac and Vlie associate its written expression with different boundaries."]
+]
+}

@@ -1,0 +1,10 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"502faf7d9356cfe9",
+"files":["UpperBoundIsExtensionFunctionType_plain-function-type-bound.kt"],
+"records":[
+["4:9-10","d","kotlin.Unit!"],
+["4:36-40","e","kotlin.Unit!"]
+]
+}

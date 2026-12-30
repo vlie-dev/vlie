@@ -1,0 +1,16 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"3963fc52821dc2a8",
+"files":["FinalVariableMightAlreadyBeAssigned_assigned_twice_in_unreachable_code.java"],
+"records":[
+["8:9-10","e",":int"],
+["8:9-14","e",":int"],
+["8:13-14","e",":int"],
+["8:13-14","x",":int"],
+["9:9-10","e",":int"],
+["9:9-14","e",":int"],
+["9:13-14","e",":int"],
+["9:13-14","x",":int"]
+]
+}

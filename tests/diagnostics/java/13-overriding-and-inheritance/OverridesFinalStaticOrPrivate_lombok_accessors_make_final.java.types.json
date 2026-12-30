@@ -1,0 +1,30 @@
+{
+"schema":2,
+"compilers":{"javac":"25.0.5"},
+"source_hash":"7b8f0d1c611de56b",
+"files":["lombok/experimental/Accessors.java","p/A.java"],
+"records":[
+[0,"2:56-61","e",":boolean"],
+[0,"2:56-61","x",":boolean"],
+[0,"2:87-92","e",":boolean"],
+[0,"2:87-92","x",":boolean"],
+[0,"2:122-127","e",":boolean"],
+[0,"2:122-127","x",":boolean"],
+[0,"2:155-157","e","java.lang.String[]"],
+[0,"2:155-157","x","java.lang.String[]"],
+[1,"11:24-28","e",":boolean"],
+[1,"11:24-28","x",":boolean"],
+[1,"20:16-17","e",":int"],
+[1,"20:16-17","x",":int"],
+[1,"33:16-17","e",":int"],
+[1,"33:16-17","x",":int"]
+],
+"known_differences":[
+[0,"2:56-61","x",[":boolean"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
+[0,"2:87-92","x",[":boolean"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
+[0,"2:122-127","x",[":boolean"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
+[0,"2:155-157","e",["java.lang.String[]"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
+[0,"2:155-157","x",["java.lang.String[]"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
+[1,"11:24-28","x",[":boolean"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."]
+]
+}

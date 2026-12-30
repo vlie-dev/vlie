@@ -1,0 +1,12 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"4fcbecb4a98fa8f6",
+"files":["MissingReturnStatement_002.java"],
+"records":[
+["2:34-35","e",":int"],
+["2:34-39","e",":int"],
+["2:34-39","x",":int"],
+["2:38-39","e",":int"]
+]
+}

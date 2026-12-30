@@ -1,0 +1,21 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1","kotlinc":"2.4.21"},
+"source_hash":"d4d85687bba0e69d",
+"files":["Box.java","Use.kt"],
+"records":[
+[0,"4:70-71","e",":int"],
+[0,"4:70-71","x",":int"],
+[1,"1:23-55","e","kotlin.Int!"],
+[1,"1:23-55","t","t(x(kotlin.String!,kotlin.String?))"],
+[1,"1:23-55","s","f(;x(java.util.function.Function<x(kotlin.String!,kotlin.String?),x(kotlin.Int!,kotlin.Int?)>!,java.util.function.Function<x(kotlin.String!,kotlin.String?),x(kotlin.Int!,kotlin.Int?)>?);kotlin.Int!)"],
+[1,"1:23-55","x","kotlin.Int!"],
+[1,"1:42-55","e","f(;x(kotlin.String!,kotlin.String?);x(kotlin.Int!,kotlin.Int?))!"],
+[1,"1:44-46","e","x(kotlin.String!,kotlin.String?)"],
+[1,"1:44-53","e","kotlin.Int!"]
+],
+"known_differences":[
+[1,"1:42-55","e",["f(;x(kotlin.String!,kotlin.String?);x(kotlin.Int!,kotlin.Int?))!"],["x(java.util.function.Function<x(kotlin.String!,kotlin.String?),x(kotlin.Int!,kotlin.Int?)>!,java.util.function.Function<x(kotlin.String!,kotlin.String?),x(kotlin.Int!,kotlin.Int?)>?)"],3782,"The published platform bounds, nested projections or Kotlin/Java mapped type differ from FIR; preserve the actual flexible lower and upper bounds through member substitution and contextual conversion."],
+[1,"1:42-55","x",[],["x(java.util.function.Function<x(kotlin.String!,kotlin.String?),x(kotlin.Int!,kotlin.Int?)>!,java.util.function.Function<x(kotlin.String!,kotlin.String?),x(kotlin.Int!,kotlin.Int?)>?)"],3782,"The published platform bounds, nested projections or Kotlin/Java mapped type differ from FIR; preserve the actual flexible lower and upper bounds through member substitution and contextual conversion."]
+]
+}

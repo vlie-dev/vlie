@@ -1,0 +1,13 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"c7003e8ba968be4d",
+"files":["InvalidCanonicalConstructor.java"],
+"records":[
+["2:47-51","e","R"],
+["2:47-53","e",":int"],
+["2:47-57","e",":int"],
+["2:56-57","e",":int"],
+["2:56-57","x",":int"]
+]
+}

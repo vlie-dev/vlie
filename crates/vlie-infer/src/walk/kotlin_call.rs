@@ -36,7 +36,7 @@ pub(super) use mapping::{
     apply_expected_argument_mapping, candidate_is_java, effective_kotlin_parameters,
     kt_candidate_params, map_arguments,
 };
-pub(super) use priority::{by_priority, has_low_priority};
+pub(super) use priority::{by_priority, has_lambda_return_resolution, has_low_priority};
 pub(super) use selection::{KotlinSelection, select_reference};
 
 use vlie_resolve::ResolvedName;
@@ -944,6 +944,7 @@ pub(super) fn explicit_type_arg_count_fits(candidate: &Candidate<'_>, count: usi
 pub(super) fn with_explicit_type_args<'db>(
     ctx: &InferenceContext<'db>,
     lists: Vec<Candidate<'db>>,
+    call: vlie_hir::ExprId<'db>,
     witnesses: &[Type<'db>],
 ) -> Vec<Candidate<'db>> {
     if witnesses.is_empty() {
@@ -962,6 +963,7 @@ pub(super) fn with_explicit_type_args<'db>(
                 callee_is_java,
                 witnesses,
             );
+            let adapted = super::overload::kotlin_witness_substitution(ctx, call, own, &adapted);
             Some(super::overload::with_type_args_applied(
                 ctx, sig, own, &adapted,
             ))

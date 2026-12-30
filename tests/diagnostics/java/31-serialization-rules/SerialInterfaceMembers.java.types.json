@@ -1,0 +1,12 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"28634742b44c1c7a",
+"files":["SerialInterfaceMembers.java"],
+"records":[
+["5:70-72","e","java.io.ObjectStreamField[]"],
+["5:70-72","x","java.io.ObjectStreamField[]"],
+["13:16-20","e",":bottom?"],
+["13:16-20","x","java.lang.Object"]
+]
+}

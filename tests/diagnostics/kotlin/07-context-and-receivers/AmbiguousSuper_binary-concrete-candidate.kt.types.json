@@ -1,0 +1,20 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"9a3ae261d47b4ae4",
+"files":["AmbiguousSuper_binary-concrete-candidate.kt"],
+"records":[
+["3:28-33","d","kotlin.Unit!"],
+["3:36-38","e","kotlin.Unit!"],
+["4:17-46","e","kotlin.Unit!"],
+["5:18-23","d","kotlin.Unit!"],
+["5:26-43","e",":error"],
+["5:28-33","e",":error"],
+["5:28-41","e",":error"]
+],
+"known_differences":[
+["5:26-43","e",[":error"],["java.lang.StringBuilder!"],3789,"The rejected invocation has a different recovery candidate/result or attributable signature; preserve K2-compatible rejected-call attribution independently of its diagnostic."],
+["5:28-41","e",[":error"],["java.lang.StringBuilder!"],3789,"The rejected invocation has a different recovery candidate/result or attributable signature; preserve K2-compatible rejected-call attribution independently of its diagnostic."],
+["5:28-41","s",[],["f(java.lang.StringBuilder!;;java.lang.StringBuilder!)"],3785,"The selected invocation signature is present on only one side at the written call; preserve the selected member and its complete substituted signature in lowering facts."]
+]
+}

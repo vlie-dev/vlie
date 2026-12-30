@@ -1,0 +1,10 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"1772fe99a73a2ef2",
+"files":["VarWithMultipleDeclarators_without_initializer.java"],
+"records":[
+["5:13-14","d",":error"],
+["5:16-17","d",":error"]
+]
+}

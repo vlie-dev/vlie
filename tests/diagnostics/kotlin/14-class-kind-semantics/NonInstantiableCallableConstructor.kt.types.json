@@ -1,0 +1,22 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"cd6828e0dd3628eb",
+"files":["NonInstantiableCallableConstructor.kt"],
+"records":[
+["4:9-18","d","kotlin.Unit!"],
+["4:21-6:6","e","kotlin.Unit!"],
+["5:13-19","d","kotlin.reflect.KFunction0<Closed!>!"],
+["5:22-30","e","kotlin.reflect.KFunction0<Closed!>!"],
+["8:5-14","d","kotlin.Unit!"],
+["8:17-10:2","e","kotlin.Unit!"],
+["9:9-17","d","kotlin.reflect.KFunction0<Abstract!>!"],
+["9:20-30","e","kotlin.reflect.KFunction0<Abstract!>!"]
+],
+"known_differences":[
+["5:13-19","d",["kotlin.reflect.KFunction0<Closed!>!"],[":error"],3788,"An erroneous or recovered declaration retains a different attributed type or lacks a source observation; publish the recovered declaration type and preserve later valid attribution."],
+["5:22-30","e",["kotlin.reflect.KFunction0<Closed!>!"],[":error"],3759,"The expected or reflected callable-reference shape differs; retain target-driven adaptation and the selected reference’s actual type."],
+["9:9-17","d",["kotlin.reflect.KFunction0<Abstract!>!"],[":error"],3788,"An erroneous or recovered declaration retains a different attributed type or lacks a source observation; publish the recovered declaration type and preserve later valid attribution."],
+["9:20-30","e",["kotlin.reflect.KFunction0<Abstract!>!"],[":error"],3759,"The expected or reflected callable-reference shape differs; retain target-driven adaptation and the selected reference’s actual type."]
+]
+}

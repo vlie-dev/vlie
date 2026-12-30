@@ -1,0 +1,16 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"219d4ec12d989098",
+"files":["CallableReferenceLhsNotAClass_binary_annotation.kt"],
+"records":[
+["3:5-11","d","kotlin.Unit!"],
+["3:14-5:2","e","kotlin.Unit!"],
+["4:9-18","d","kotlin.reflect.KFunction3<kotlin.String!,kotlin.ReplaceWith!,kotlin.DeprecationLevel!,kotlin.Deprecated!>!"],
+["4:21-33","e","kotlin.reflect.KFunction3<kotlin.String!,kotlin.ReplaceWith!,kotlin.DeprecationLevel!,kotlin.Deprecated!>!"]
+],
+"known_differences":[
+["4:9-18","d",["kotlin.reflect.KFunction3<kotlin.String!,kotlin.ReplaceWith!,kotlin.DeprecationLevel!,kotlin.Deprecated!>!"],[":error"],3788,"An erroneous or recovered declaration retains a different attributed type or lacks a source observation; publish the recovered declaration type and preserve later valid attribution."],
+["4:21-33","e",["kotlin.reflect.KFunction3<kotlin.String!,kotlin.ReplaceWith!,kotlin.DeprecationLevel!,kotlin.Deprecated!>!"],[":error"],3759,"The expected or reflected callable-reference shape differs; retain target-driven adaptation and the selected reference’s actual type."]
+]
+}

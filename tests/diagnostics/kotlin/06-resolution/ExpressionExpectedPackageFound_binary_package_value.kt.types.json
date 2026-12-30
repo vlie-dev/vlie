@@ -1,0 +1,20 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"b4b9f330ed6bf852",
+"files":["ExpressionExpectedPackageFound_binary_package_value.kt"],
+"records":[
+["4:5-11","d","kotlin.Unit!"],
+["4:14-7:2","e","kotlin.Unit!"],
+["5:9-14","d","kotlin.Unit!"],
+["6:9-14","d","x(java.time.Instant!,java.time.Instant?)"],
+["6:17-40","e","x(java.time.Instant!,java.time.Instant?)"]
+],
+"known_differences":[
+["5:9-14","d",["kotlin.Unit!"],[":error"],3788,"An erroneous or recovered declaration retains a different attributed type or lacks a source observation; publish the recovered declaration type and preserve later valid attribution."],
+["5:17-21","e",[],[":error"],3790,"The erroneous or partially resolved value has a different recovery observation; preserve real value attribution and distinguish it from non-value qualifiers."],
+["5:17-26","e",[],[":error"],3790,"The erroneous or partially resolved value has a different recovery observation; preserve real value attribution and distinguish it from non-value qualifiers."],
+["6:17-21","e",[],[":error"],3790,"The erroneous or partially resolved value has a different recovery observation; preserve real value attribution and distinguish it from non-value qualifiers."],
+["6:17-26","e",[],[":error"],3790,"The erroneous or partially resolved value has a different recovery observation; preserve real value attribution and distinguish it from non-value qualifiers."]
+]
+}

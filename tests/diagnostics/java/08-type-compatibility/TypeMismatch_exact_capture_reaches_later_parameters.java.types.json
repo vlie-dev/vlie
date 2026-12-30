@@ -1,0 +1,19 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"f0b4b5bd3da297ac",
+"files":["TypeMismatch_exact_capture_reaches_later_parameters.java"],
+"records":[
+["16:36-40","e","ExactCaptures.Later<java.lang.Object,java.lang.Object>"],
+["16:36-40","x","ExactCaptures.Later<java.lang.Object,java.lang.Object>"],
+["20:44-48","e","ExactCaptures.Third<java.lang.Object,java.lang.Object,java.lang.Object>"],
+["20:44-48","x","ExactCaptures.Third<java.lang.Object,java.lang.Object,java.lang.Object>"],
+["24:33-37","e","ExactCaptures.Earlier<c(,c(java.lang.Object,java.lang.Object)),java.lang.Object>"],
+["24:33-37","x","ExactCaptures.Earlier<*,java.lang.Object>"],
+["28:38-42","e",":error"],
+["28:38-42","x","ExactCaptures.Earlier<java.lang.Object,java.lang.Object>"]
+],
+"known_differences":[
+["28:38-42","e",[":error"],["ExactCaptures.Earlier<c(java.lang.Object,c(java.lang.Object,java.lang.Object)),java.lang.Object>"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."]
+]
+}

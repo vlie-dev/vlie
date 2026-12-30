@@ -1,0 +1,10 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"e884667d185bc7af",
+"files":["TypeMismatch_list_as_sequenced_collection_negative.java"],
+"records":[
+["10:16-22","e","java.util.List<'T>"],
+["10:16-22","x","java.util.SequencedCollection<'T>"]
+]
+}

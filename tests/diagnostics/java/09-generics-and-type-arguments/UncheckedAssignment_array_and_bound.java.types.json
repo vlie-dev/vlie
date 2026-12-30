@@ -1,0 +1,42 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"dc7cc0b2a00a3a21",
+"files":["UncheckedAssignment_array_and_bound.java"],
+"records":[
+["8:19-29","e","java.lang.String"],
+["8:19-29","x","java.lang.String"],
+["11:19-29","e","java.lang.String"],
+["11:19-29","x","java.lang.String"],
+["18:28-32","e","java.util.List[]"],
+["18:28-32","x","java.util.List<java.lang.String>[]"],
+["20:34-38","e","java.util.List[]"],
+["20:34-38","x","java.util.Collection<java.lang.String>[]"],
+["22:30-31","e","Holder<*,*>"],
+["22:30-36","e","java.util.List[][]"],
+["22:30-36","x","java.util.List<java.lang.String>[][]"],
+["24:28-29","e","Holder<*,*>"],
+["24:28-34","e","java.util.List[][]"],
+["24:28-37","e","java.util.List[]"],
+["24:28-37","x","java.util.List<java.lang.String>[]"],
+["24:35-36","e",":int"],
+["24:35-36","x",":int"],
+["26:28-33","e","RawList[]"],
+["26:28-33","x","java.util.List<java.lang.String>[]"],
+["29:26-27","e","RawList"],
+["29:26-27","x","java.util.List<java.lang.String>"],
+["31:30-31","e","RawList"],
+["31:30-31","x","java.lang.Iterable<java.lang.String>"],
+["34:26-27","e","'T"],
+["34:26-27","x","java.util.List<java.lang.String>"],
+["36:26-27","e","'U"],
+["36:26-27","x","java.util.List<java.lang.String>"]
+],
+"known_differences":[
+["8:19-29","x",["java.lang.String"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
+["11:19-29","x",["java.lang.String"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
+["22:30-31","e",["Holder<*,*>"],["Holder<c(,java.util.List),c(,java.util.ArrayList)>"],3777,"Capture conversion, wildcard projection or generic substitution leaves a different attributed structural type or retained solved type-argument vector."],
+["24:28-29","e",["Holder<*,*>"],["Holder<c(,java.util.List),c(,java.util.ArrayList)>"],3777,"Capture conversion, wildcard projection or generic substitution leaves a different attributed structural type or retained solved type-argument vector."],
+["24:35-36","x",[":int"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."]
+]
+}

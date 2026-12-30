@@ -1,0 +1,12 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"05533d6a6fd781f7",
+"files":["tl_switch_unnamed_pattern.java"],
+"records":[
+["1:37-40","e","java.lang.Object"],
+["1:38-39","e","java.lang.Object"],
+["1:60-66","e",":void"],
+["1:60-66","s","f(;;:void)"]
+]
+}
