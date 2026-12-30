@@ -345,10 +345,12 @@ and `unify` return `bool` and never panic (REQ-2013).
   expand before the invariant comparison. The rigid type-variable guard
   applies at each invariant position, including nested array elements
   and enclosing types, and rejects every concrete type kind against a
-  rigid variable. Under `distinct_rigid`, distinct rigid variables also
-  fail to match. A `Captured` type is distinct from a rigid `TypeParam`
-  in invariant type-argument positions (`rigid_mismatch`, making
-  `(List<T>) some` on `List<? extends T>` unchecked `J09012`).
+  rigid variable. A platform variable matches a definitely non-null
+  occurrence of that same variable, including in an invariant argument.
+  Under `distinct_rigid`, distinct rigid variables also fail to match. A
+  `Captured` type is distinct from a rigid `TypeParam` in invariant
+  type-argument positions (`rigid_mismatch`, making `(List<T>) some` on
+  `List<? extends T>` unchecked `J09012`).
 
 1. **Arrays (JLS §4.10.3)**: `Array(A) <: Array(B)` iff `A <: B`
    (REQ-2052; distinct primitives are not subtypes, so primitive arrays

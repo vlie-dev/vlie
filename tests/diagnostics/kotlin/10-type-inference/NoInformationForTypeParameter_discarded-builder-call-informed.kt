@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 accept h=5ae4a99d02ca940a
+//! verdict: kotlinc 2.5.0 accept h=5ae4a99d02ca940a
 //! tests: K10003 discarded-builder-call-informed
 //! expect: none
 class Box<T> {
