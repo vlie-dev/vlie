@@ -356,7 +356,7 @@ pub fn qualified_symbol<'db>(
         .map(|t| t.text())
         .collect::<Vec<_>>()
         .join(".");
-    if !declaration && !vlie_def::package_exists(db, &package) {
+    if !declaration && !vlie_def::package_exists(db, file.language(db), &package) {
         return None;
     }
     Some(DefKind::Package(vlie_salsa::Name::new(

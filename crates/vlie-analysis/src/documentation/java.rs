@@ -264,7 +264,10 @@ impl<'a, 'db> JavaDocScope<'a, 'db> {
                 };
             }
         }
-        if reference.member.is_none() && vlie_def::package_exists(db, &dotted) && sees(&dotted) {
+        if reference.member.is_none()
+            && vlie_def::package_exists(db, vlie_common::Language::Java, &dotted)
+            && sees(&dotted)
+        {
             return JavaDocTarget::Package;
         }
         JavaDocTarget::NotInScope
@@ -281,7 +284,9 @@ impl<'a, 'db> JavaDocScope<'a, 'db> {
     fn not_a_type(&self, reference: &DocReference, qualifier: &str) -> JavaDocTarget<'db> {
         let db = self.cx.db();
         let dotted: String = qualifier.split_whitespace().collect();
-        if reference.member.is_none() && vlie_def::package_exists(db, &dotted) {
+        if reference.member.is_none()
+            && vlie_def::package_exists(db, vlie_common::Language::Java, &dotted)
+        {
             return JavaDocTarget::Package;
         }
         if reference.member.is_some() {

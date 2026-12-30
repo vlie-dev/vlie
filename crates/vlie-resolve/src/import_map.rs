@@ -572,7 +572,7 @@ fn build_import_map<'db>(
                     // that owner path is a package, the static import is illegal;
                     // if it is nothing at all, it is a plain unresolved import.
                     let owner = dotted(path);
-                    if !owner.is_empty() && vlie_def::package_exists(db, &owner) {
+                    if !owner.is_empty() && vlie_def::package_exists(db, language, &owner) {
                         diagnostics.push(Diagnostic::with_args(
                             DiagnosticKind::StaticImportNotFromClassOrInterface,
                             at.span(),
@@ -677,7 +677,7 @@ pub(crate) fn star_path<'db>(
         return StarPath::Singleton;
     }
     let package = dotted(path);
-    if package.is_empty() || vlie_def::package_exists(db, &package) {
+    if package.is_empty() || vlie_def::package_exists(db, language, &package) {
         return StarPath::Package;
     }
     static_star_owner(db, language, path, index).map_or(
@@ -1487,7 +1487,7 @@ fn resolve_kotlin_named_import<'db>(
     }
 
     // 4. A bare package: `import a.b.subpackage`.
-    if package_exists_for(db, path) {
+    if !path.is_empty() && vlie_def::package_exists(db, Language::Kotlin, &dotted(path)) {
         diagnostics.push(Diagnostic::new(
             DiagnosticKind::KPackageCannotBeImported,
             at.span(),
@@ -1705,12 +1705,6 @@ pub fn declaring_file_name(db: &dyn Db, file: vlie_salsa::FileId) -> SmolStr {
             SmolStr::new(path.rsplit(['/', '\\']).next().unwrap_or(path.as_str()))
         })
         .unwrap_or_default()
-}
-
-/// True when the dotted import path names an existing package.
-fn package_exists_for(db: &dyn Db, path: &[Name]) -> bool {
-    let pkg = dotted(path);
-    !pkg.is_empty() && vlie_def::package_exists(db, &pkg)
 }
 
 pub(crate) fn resolve_type_path<'db>(

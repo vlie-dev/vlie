@@ -213,6 +213,18 @@ fn package_units<'db>(db: &'db dyn Db) -> ByName<Box<[SymbolUnit<'db>]>> {
     packages.into()
 }
 
+/// Whether Kotlin source declares a function, a property or a type alias in
+/// `package` or in a subpackage of it.
+pub(crate) fn source_declares_top_level_under(db: &dyn Db, package: &str) -> bool {
+    let units = package_units(db);
+    let subpackages = format!("{package}.");
+    let first = units.partition_point(|(key, _)| **key < *subpackages);
+    named(units, package).next().is_some()
+        || units
+            .get(first)
+            .is_some_and(|(key, _)| key.starts_with(&subpackages))
+}
+
 /// The tables of the modules that declare something in `package`.
 fn package_tables<'db>(
     db: &'db dyn Db,

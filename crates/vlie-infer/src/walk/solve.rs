@@ -903,8 +903,13 @@ fn solve_with<'db>(
         if !outer_pcla_arg && !ids.iter().any(|id| sess.mentions(db, param, *id)) {
             continue;
         }
-        let unknown = matches!(arg.kind(db), TypeKind::Error)
-            || (!outer_pcla_arg && super::call::type_contains_any_postponed(ctx, *arg));
+        // A variable of an enclosing builder call says nothing yet outside the
+        // common constraint context, but the class or function type around it
+        // does: a `Sink<α>` is no `Holder<T>`. Only the variable is unknown.
+        let erased = (!outer_pcla_arg && arg.has_infer_var(db))
+            .then(|| super::call::replace_infer_vars(db, *arg, &|_, _| Type::new_error(db)));
+        let arg = erased.as_ref().unwrap_or(arg);
+        let unknown = matches!(arg.kind(db), TypeKind::Error);
         // A lambda already typed against the parameter before this solve
         // carries `Error` for each input that named a variable still open,
         // and those inputs are the target's own, which bound nothing (JLS

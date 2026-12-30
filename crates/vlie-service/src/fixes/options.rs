@@ -121,7 +121,7 @@ pub(super) fn checked(
                 let language = file.language(db);
                 let named =
                     value.is_empty() || value.split('.').all(|part| is_identifier(part, language));
-                if !named || !vlie_def::package_exists(db, value) {
+                if !named || !vlie_def::package_exists(db, language, value) {
                     return Err(invalid(key, format!("there is no package '{value}'")));
                 }
             }

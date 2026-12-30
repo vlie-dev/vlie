@@ -125,7 +125,7 @@ impl<'db> Supplier<'db> {
         only.on_demand.truncate(only.first_implicit);
         let exists = match only.on_demand.first().map(|star| &star.source) {
             Some(vlie_resolve::StarImportSource::Package(_)) => {
-                vlie_def::package_exists(db, decl.path.strip_suffix(".*")?)
+                vlie_def::package_exists(db, file.language(db), decl.path.strip_suffix(".*")?)
             }
             Some(_) => true,
             None => false,

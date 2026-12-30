@@ -391,7 +391,7 @@ pub(super) fn receiver_class<'db>(
         ) {
             break;
         }
-        return package(db, receiver);
+        return package(db, file.language(db), receiver);
     }
     unlowered::receiver_class(db, file, receiver, core, &bodies, kotlin)
 }
@@ -445,12 +445,17 @@ pub(super) fn receiver_admits_null(
 
 /// [`Receiver::Package`] when the dotted names of `receiver` name a
 /// package, as `java.util` does in `java.util.`.
-pub(super) fn package<'db>(db: &'db dyn Db, receiver: &SyntaxNode) -> Option<Receiver<'db>> {
+pub(super) fn package<'db>(
+    db: &'db dyn Db,
+    language: vlie_common::Language,
+    receiver: &SyntaxNode,
+) -> Option<Receiver<'db>> {
     let segments = crate::navigation::name_segments(receiver);
     let dotted = segments
         .iter()
         .map(SyntaxToken::text)
         .collect::<Vec<_>>()
         .join(".");
-    (!segments.is_empty() && vlie_def::package_exists(db, &dotted)).then_some(Receiver::Package)
+    (!segments.is_empty() && vlie_def::package_exists(db, language, &dotted))
+        .then_some(Receiver::Package)
 }

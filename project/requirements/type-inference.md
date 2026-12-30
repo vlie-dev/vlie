@@ -2443,7 +2443,17 @@ call.
 - status: approved
 - revised: 2026-12-19
 - verification: evaluation
-- tests: [crates/vlie-corpus/src/main.rs]
+- tests: [crates/vlie-corpus/src/main.rs,
+  tests/diagnostics/kotlin/06-resolution/ExtensionPropertyUnrelatedBuilderReceiverIsSkipped.kt,
+  tests/diagnostics/kotlin/06-resolution/ExtensionUnrelatedBoundedBuilderReceiverIsSkipped.kt,
+  tests/diagnostics/kotlin/06-resolution/OverloadOnUnrelatedBuilderReceiverIsClean.kt,
+  tests/diagnostics/kotlin/06-resolution/PackageOfTypeAliasesAloneIsStarImported.kt,
+  tests/diagnostics/kotlin/06-resolution/PackageOfTypeAliasesAloneQualifiesACall.kt,
+  tests/diagnostics/kotlin/06-resolution/PackageOfTypeAliasesAloneQualifiesAName.kt,
+  tests/diagnostics/kotlin/06-resolution/PackageQualifiedFunctionTypeAliasIsNoAbsentMember.kt,
+  tests/diagnostics/kotlin/06-resolution/PackageQualifiedPropertyOnFunctionTypeBuilderReceiver.kt,
+  tests/diagnostics/kotlin/06-resolution/PackageQualifiedSuspendContextInBuilder.kt,
+  tests/diagnostics/kotlin/06-resolution/PackageShadowedByValueInBuilderLambda.kt]
 
 `vlie check` MUST NOT report an error diagnostic on code that compiles
 cleanly with javac and kotlinc.

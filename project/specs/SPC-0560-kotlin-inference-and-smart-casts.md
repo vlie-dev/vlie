@@ -320,12 +320,19 @@ return the property's type with receiver arguments substituted.
   `drain { sendText(); sendInt() }` calls `sendInt` on a `Sink<String>`
   and reports `K06011` there. An extension whose declared receiver
   contradicts the bounds so far doesn't take the builder either
-  (`builder_receiver_fits`). `record_lambda_return_postponed_bindings`
-  uses the same extraction for callback results. A nullable variable
-  occurrence `α?` contributes the non-null part of the actual type as
-  the bound for `α` (`SPC-0570`, REQ-2412). A bare occurrence retains
-  actual nullability. Body bounds enter the common inference-session
-  storage with their expression identities; the arguments enter
+  (`builder_receiver_fits`). A solve that doesn't import the body
+  constraints, such as the check of an extension's receiver, still
+  checks the structure around an enclosing builder call's variables: it
+  reads each such variable as an error type, so a `Sink<α>` is no
+  `Holder<T>`, bounded or not, and a `() -> α` is no `Class<T>`, while a
+  bare `α` bounds nothing (`solve_with`). So `Class<T>.kotlin` is no
+  candidate on either receiver, and the name `kotlin` stays a package
+  qualifier there. `record_lambda_return_postponed_bindings` uses the
+  same extraction for callback results. A nullable variable occurrence
+  `α?` contributes the non-null part of the actual type as the bound for
+  `α` (`SPC-0570`, REQ-2412). A bare occurrence retains actual
+  nullability. Body bounds enter the common inference-session storage
+  with their expression identities; the arguments enter
   `ctx.postponed_consumed_args` for the no-information check.
 - In an expected-type context, `record_postponed_from_expected` extracts
   upper bounds from open actual types and lower bounds from open

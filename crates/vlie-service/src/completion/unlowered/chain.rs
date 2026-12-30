@@ -100,7 +100,9 @@ pub(super) fn chain_receiver<'db>(
                 Lookup::UnknownType => return None,
                 Lookup::NotFound => match named_type(db, file, std::slice::from_ref(&segment)) {
                     Some(tid) => Step::Type(tid),
-                    None if vlie_def::package_exists(db, segment.text()) => Step::Package,
+                    None if vlie_def::package_exists(db, file.language(db), segment.text()) => {
+                        Step::Package
+                    }
                     None => return None,
                 },
             };
@@ -138,7 +140,9 @@ pub(super) fn chain_receiver<'db>(
             },
             Step::Package => match named_type(db, file, &path) {
                 Some(tid) => Step::Type(tid),
-                None if vlie_def::package_exists(db, &dotted(&path)) => Step::Package,
+                None if vlie_def::package_exists(db, file.language(db), &dotted(&path)) => {
+                    Step::Package
+                }
                 None => return None,
             },
         };

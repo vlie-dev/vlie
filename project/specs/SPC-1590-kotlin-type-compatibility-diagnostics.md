@@ -96,8 +96,8 @@ Every descriptor in this theme has severity `Error` and carries
   type to this check. For `val o = object { val z: String = "OK" }`,
   `o.z` is assignable to `String` and the check reports a mismatch when
   the declared type is `Int`.
-- A package-qualified read of a Kotlin source property supplies the
-  property's type to the initializer check.
+- A package-qualified read of a Kotlin source or library property
+  supplies the property's type to the initializer check.
 - A binary Kotlin enum's generated `entries` property supplies
   `EnumEntries<Owner>` (`SPC-0730`), including the enum element type
   when the initializer indexes the entries.
@@ -147,6 +147,7 @@ The initializer rule has the following fixture coverage (`REQ-9433`).
 | `K08001` | -                                                   | gate      | The initializer assignability rule does not depend on a language level.                                     |
 | `K08001` | `a-construction-has-its-written-type-arguments`     | fires     | Explicit constructor type arguments determine the constructed result type.                                  |
 | `K08001` | `alias-subtyping`                                   | near-miss | Expanded type aliases participate in ordinary subtype checks.                                               |
+| `K08001` | `library-property-type`                             | `fires`   | A package-qualified library property supplies its declared type.                                            |
 | `K08001` | `default-argument-from-inherited-generic-invoke`    | near-miss | An inherited generic invoke supplies the declared type in both a parameter default and a local initializer. |
 | `K08001` | `anonymous-fun-to-suspend-function-type`            | fires     | An anonymous nonsuspend function cannot initialize a suspend function type.                                 |
 | `K08001` | `bare-this-of-object`                               | fires     | An object expression's bare this means the object itself.                                                   |

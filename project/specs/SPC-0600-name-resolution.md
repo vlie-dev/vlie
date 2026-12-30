@@ -1349,9 +1349,13 @@ carry non-extension function metadata. A value or type that binds the
 first name of the qualifier takes precedence over the package, including
 members and applicable extension properties supplied by implicit class,
 extension, or lambda receivers. The package's type aliases participate
-in classifier lookup. Kotlin package scope lookup also includes binary
-classifiers alongside same-named functions for bare calls, including
-package star imports. Call selection and construction follow `SPC-0550`.
+in classifier lookup. A package that Kotlin source gives only functions,
+properties or type aliases, itself or in a subpackage, exists for Kotlin
+code, so a call through it constructs an alias's class and reports
+`K06004` for a callee it doesn't declare. Java code doesn't see it.
+Kotlin package scope lookup also includes binary classifiers alongside
+same-named functions for bare calls, including package star imports.
+Call selection and construction follow `SPC-0550`.
 
 #### Multi-segment path resolution (`resolve_path`)
 

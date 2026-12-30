@@ -2828,7 +2828,7 @@ pub(super) fn package_qualified_class<'db>(
     let package = segments.join(".");
     // Only a package that exists can be hidden, so most calls through a
     // value resolve no name here.
-    if !vlie_def::package_exists(ctx.db, &package) {
+    if !vlie_def::package_exists(ctx.db, ctx.fim().language, &package) {
         return None;
     }
     let head = segments.first()?;
@@ -3217,7 +3217,7 @@ fn infer_call_at<'db>(
         && let Some(pkg) = super::resolve::qualifier_prefix_package(ctx, r)
         && let Some(head) = pkg.split('.').next()
         && !super::resolve::names_a_value_or_type(ctx, expr_id, head)
-        && vlie_def::package_exists(ctx.db, &pkg)
+        && vlie_def::package_exists(ctx.db, ctx.fim().language, &pkg)
         && vlie_def::source_package_members(ctx.db, ctx.file, &pkg, method_name).is_empty()
         && vlie_def::classpath_package_members(ctx.db, ctx.view, &pkg, method_name)
             .next()

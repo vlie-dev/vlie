@@ -200,7 +200,7 @@ impl SemanticVisitor for KotlinExpressionExpectedPackageVisitor {
             .join(".");
         // The whole path must be a real package (so no member follows it) and must
         // not itself name a type — then it is a bare package used as a value.
-        if !vlie_def::package_exists(cx.db(), &joined) {
+        if !vlie_def::package_exists(cx.db(), vlie_common::Language::Kotlin, &joined) {
             return;
         }
         let Some((name, qualifier)) = segments.split_last() else {

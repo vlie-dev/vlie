@@ -88,7 +88,7 @@ pub(crate) fn operand_findings(
                 // `attribIdent` gives a package for a name that is no class.
                 if !javac.hidden.process_packages {
                     out.push((DiagnosticKind::ProcCantFindClass, vec![name.clone()]));
-                } else if !vlie_def::package_exists(db, name) {
+                } else if !vlie_def::package_exists(db, vlie_common::Language::Java, name) {
                     out.push((DiagnosticKind::ProcPackageDoesNotExist, vec![name.clone()]));
                 }
             }

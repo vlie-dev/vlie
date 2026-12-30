@@ -899,14 +899,22 @@ source function of another file is no candidate.
   inaccessible, and so are a package-private one of another package and
   a `protected` one outside its package and subclasses. A Kotlin
   package-qualified selection can resolve to a non-extension property
-  declared in workspace source. A value or type with the leading
-  segment's name hides the package. Inference records the declaring file
-  facade and member index for the property and uses its type from the
-  declaring file. For a receiver that carries an inferred DataFrame
-  schema, the Kotlin compiler-plugin model supplies the schema's column
-  property at the extension-property stage. The generated property
-  precedes ordinary extensions on that receiver and uses the schema
-  declaration's instantiated member type (`SPC-0540`).
+  declared in workspace source or in a Kotlin library on the classpath,
+  and the qualifier walk accepts such a property as a segment that later
+  names select from. A value or type with the leading segment's name
+  hides the package. Inference records the declaring file facade and
+  member index for the property and uses its declared type. A read that
+  no further `.` segment follows, `?.`, `::` and indexing included, in a
+  package that declares nothing and holds no subpackage of that name,
+  reports `K06004` at the name (`SPC-1570`). A package that Kotlin
+  source gives only functions, properties or type aliases, itself or in
+  a subpackage, is a package to Kotlin code, so it qualifies reads and
+  calls and is imported as one with classes is (`package_exists`, which
+  takes the asking language). For a receiver that carries an inferred
+  DataFrame schema, the Kotlin compiler-plugin model supplies the
+  schema's column property at the extension-property stage. The
+  generated property precedes ordinary extensions on that receiver and
+  uses the schema declaration's instantiated member type (`SPC-0540`).
 - **Writes to the property of a Java getter (`walk/setter_access.rs`,
   `walk/java_property.rs`)**: A write to the property calls the setter
   named after the getter, `setName` for `getName` and `setOpen` for

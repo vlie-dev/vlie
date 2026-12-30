@@ -330,6 +330,12 @@ extension called on an incompatible receiver type (`K06011`) (REQ-8498).
   result resolve, including through bare reads of a companion getter
   (REQ-8495). Ordinary member, local, and captured functions do not hide
   values, classifiers, or package qualifiers (REQ-9716).
+- Package member (`report_missing_package_member`): `a.b.name` reads a
+  name that the package `a.b` declares neither in source nor in a
+  classpath library, as a property, function, class, type alias or
+  subpackage. A missing name that another `.` segment follows is the
+  qualifier walk's report (`kotlin_classify_qualifier`), and a value or
+  type named like the first segment hides the package.
 - Property or field (`infer_field_access`): `recv.member` is absent from
   the effective receiver type and its resolved supertypes, including
   each component of a smart-cast intersection (`SPC-0560`), after
@@ -1059,6 +1065,9 @@ recovery path, or language gate that the fixture checks (`REQ-3435`).
 | `K06004` | `implicit-it-ref`                                            | `near-miss` | The implicit it ref lookup resolves in its applicable lexical or receiver scope.                                                                          |
 | `K06004` | `implicit-it-without-a-parameter`                            | `fires`     | The implicit it without a parameter lookup has no binding in the applicable value or receiver scope.                                                      |
 | `K06004` | `declared-parameter-leaves-no-it`                            | `fires`     | A lambda that names its parameter has no `it` to call on a receiver, as in `sink.it()`.                                                                   |
+| `K06004` | `absent-package-member`                                      | `fires`     | A package declares nothing of the name a qualified read selects.                                                                                          |
+| `K06004` | `absent-package-function`                                    | `fires`     | A package declares no callee of the name a qualified call selects.                                                                                        |
+| `K06004` | `absent-package-segment`                                     | `fires`     | A qualifier segment that further names select from is no package.                                                                                         |
 | `K06004` | `implicit-it-without-a-target`                               | `fires`     | The implicit it without a target lookup has no binding in the applicable value or receiver scope.                                                         |
 | `K06004` | `implicit-it-without-a-target-is-the-outer-one`              | `near-miss` | The implicit it without a target is the outer one lookup resolves in its applicable lexical or receiver scope.                                            |
 | `K06004` | `implicit-string-repeat`                                     | `near-miss` | The implicit string repeat lookup resolves in its applicable lexical or receiver scope.                                                                   |
@@ -1367,6 +1376,7 @@ recovery path, or language gate that the fixture checks (`REQ-3435`).
 | `K06010` | `binary-package-value`                                       | `binary`    | A JDK package used by itself as a value is rejected.                                                                                                      |
 | `K06010` | `recovery-after-package`                                     | `recovery`  | A rejected package expression does not prevent subsequent qualified expressions from resolving.                                                           |
 | `K06010` | -                                                            | `gate`      | The rule has no language-level or feature check.                                                                                                          |
+| `K06010` | `alias-only-package`                                         | `fires`     | A package that declares only type aliases is used as a value.                                                                                             |
 | `K06011` | `range-to`                                                   | `fires`     | The range to call or access finds an extension whose receiver cannot accept the actual receiver.                                                          |
 | `K06011` | `range-until`                                                | `fires`     | The range until call or access finds an extension whose receiver cannot accept the actual receiver.                                                       |
 | `K06011` | `receiver`                                                   | `fires`     | The receiver call or access finds an extension whose receiver cannot accept the actual receiver.                                                          |

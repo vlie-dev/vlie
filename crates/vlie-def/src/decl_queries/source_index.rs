@@ -8,6 +8,7 @@ use std::sync::Arc;
 use rustc_hash::{FxHashMap, FxHashSet};
 use smallvec::SmallVec;
 use smol_str::SmolStr;
+use vlie_common::Language;
 use vlie_salsa::{Db, DeclOrigin, FileId, FqName, TypeId};
 
 use super::facades::source_facade_classes;
@@ -501,11 +502,17 @@ pub fn package_declares_types(db: &dyn Db, package: &str) -> bool {
 /// JARs). The default (empty) package always exists. This is the fact
 /// `import p.*` (J03002) and static-import-target classification (J03006) need to
 /// distinguish a real but empty-on-demand package from a misspelled one.
-pub fn package_exists(db: &dyn Db, package: &str) -> bool {
+///
+/// Code in `language` asks: Kotlin also names a package that Kotlin source
+/// gives only functions, properties or type aliases, which Java can't see.
+pub fn package_exists(db: &dyn Db, language: Language, package: &str) -> bool {
     if package.is_empty() {
         return true;
     }
-    if workspace_type_index(db).has_package_prefix(package) {
+    if workspace_type_index(db).has_package_prefix(package)
+        || (language.is_kotlin()
+            && crate::source_callables::source_declares_top_level_under(db, package))
+    {
         return true;
     }
     let Some(classpath) = db.classpath() else {
