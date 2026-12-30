@@ -328,6 +328,86 @@ fn gradle_sync_records_android_variant_and_fallback_class_output_dirs() {
     }
 }
 
+/// An Android Gradle library module (`libraryVariants`) whose Kotlin sources
+/// live in `src/main/java`, `src/test/java`, and `src/androidTest/java` grants
+/// `main` as a friend compilation to both `test` and `androidTest` (#3239).
+#[test]
+fn gradle_sync_android_library_grants_main_as_friend_to_test_and_android_test() {
+    let Ok(gradle) = which::which("gradle") else {
+        eprintln!("skipping: gradle not on PATH");
+        return;
+    };
+    let _ = gradle;
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().canonicalize().unwrap();
+    let write = |path: &str, content: &str| {
+        let full = root.join(path);
+        std::fs::create_dir_all(full.parent().unwrap()).unwrap();
+        std::fs::write(full, content).unwrap();
+    };
+    write(
+        "settings.gradle",
+        "rootProject.name = 'p'\ninclude 'android-lib'\n",
+    );
+    write(
+        "android-lib/build.gradle",
+        "def set = { n -> new Expando(name: n, java: new Expando(srcDirs: [file(\"src/$n/java\")])) }\n\
+         def dirProp = { File f -> new Expando(asFile: new Expando(getOrNull: { f })) }\n\
+         def makeTask = { File dir ->\n\
+           new Expando(classpath: files(), destinationDirectory: dirProp(dir),\n\
+             options: new Expando(compilerArgs: [], allCompilerArgs: [], fork: false))\n\
+         }\n\
+         def prov = { t -> new Expando(get: { t }) }\n\
+         def variant = new Expando(name: 'debug',\n\
+           javaCompileProvider: prov(makeTask(file('build/lib-main'))),\n\
+           unitTestVariant: new Expando(javaCompileProvider: prov(makeTask(file('build/lib-unit')))),\n\
+           testVariant: new Expando(javaCompileProvider: prov(makeTask(file('build/lib-android')))))\n\
+         class AndroidLibraryExt { List sourceSets; List libraryVariants; List bootClasspath = [] }\n\
+         extensions.add('android', new AndroidLibraryExt(\n\
+           sourceSets: [set('main'), set('test'), set('androidTest')],\n\
+           libraryVariants: [variant]))\n\
+         def kt = { n -> new Expando(name: n, dependsOn: [],\n\
+           kotlin: new Expando(srcDirs: [file(\"src/$n/java\")])) }\n\
+         extensions.add('kotlin', new Expando(\n\
+           sourceSets: [kt('main'), kt('test'), kt('androidTest')]))\n",
+    );
+    write(
+        "android-lib/src/main/java/example/Db.kt",
+        "package example\ninternal object LeaksDbHelper { const val VERSION = 1 }\n\
+         internal val String.isOutOfMemory: Boolean get() = isEmpty()\n",
+    );
+    write(
+        "android-lib/src/test/java/example/DbUnitTest.kt",
+        "package example\nfun unit() = LeaksDbHelper.VERSION + if (\"\".isOutOfMemory) 1 else 0\n",
+    );
+    write(
+        "android-lib/src/androidTest/java/example/DbTest.kt",
+        "package example\nfun instr() = LeaksDbHelper.VERSION + if (\"\".isOutOfMemory) 1 else 0\n",
+    );
+
+    let mut options = SyncOptions::new(root.clone());
+    options.offline = true;
+    let config = sync_gradle(&root, &options).unwrap();
+    let module = config
+        .modules
+        .iter()
+        .find(|m| m.id == ":android-lib")
+        .unwrap();
+    let comp = |name: &str| {
+        module
+            .compilations
+            .iter()
+            .find(|c| c.name == name)
+            .unwrap_or_else(|| panic!("missing compilation {name}"))
+    };
+    assert!(comp("main").friend_compilations.is_empty());
+    for name in ["test", "androidTest"] {
+        let test = comp(name);
+        assert_eq!(test.friend_compilations, vec!["main"]);
+        assert!(test.depends_on.contains(&"main".into()));
+    }
+}
+
 /// A Scala-only producer has no Java or Kotlin source roots, but its class
 /// directory must still reach a Kotlin compilation that reads it (#3040).
 #[test]
@@ -681,4 +761,203 @@ fn gradle_custom_test_archive_reaches_consumer_compilation() {
             .iter()
             .any(|edge| { edge.id == ":producer" && edge.scope == "combinedTest" })
     );
+}
+
+/// Custom `testArtifacts` configurations exposing a producer's `test` source
+/// set (including extra `src/test/functional` roots) reach both Kotlin
+/// `integrationTest` and Java `test` consumers as compilation edges (#3308).
+#[test]
+fn gradle_custom_test_artifacts_reach_kotlin_and_java_consumers() {
+    let Ok(gradle) = which::which("gradle") else {
+        eprintln!("skipping: gradle not on PATH");
+        return;
+    };
+    let _ = gradle;
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().canonicalize().unwrap();
+    let write = |path: &str, content: &str| {
+        let file = root.join(path);
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(file, content).unwrap();
+    };
+    write(
+        "settings.gradle",
+        "rootProject.name = 'p'\ninclude 'driver-sync', 'driver-kotlin-sync', 'driver-reactive-streams'\n",
+    );
+    write(
+        "driver-sync/build.gradle",
+        r#"
+        plugins { id 'java' }
+        sourceSets {
+            test { java.srcDir('src/test/functional') }
+        }
+        configurations {
+            testArtifacts { canBeConsumed = true; canBeResolved = false }
+        }
+        def testJar = tasks.register('testJar', Jar) {
+            archiveClassifier = 'tests'
+            from sourceSets.test.output
+        }
+        artifacts {
+            testArtifacts testJar
+        }
+    "#,
+    );
+    write(
+        "driver-sync/src/main/java/com/mongodb/client/Client.java",
+        "package com.mongodb.client; public class Client {}",
+    );
+    write(
+        "driver-sync/src/test/functional/com/mongodb/client/Fixture.java",
+        "package com.mongodb.client; public class Fixture { public static int id() { return 1; } }",
+    );
+    write(
+        "driver-kotlin-sync/build.gradle",
+        r#"
+        plugins { id 'java' }
+        sourceSets { integrationTest }
+        dependencies {
+            integrationTestImplementation project(path: ':driver-sync', configuration: 'testArtifacts')
+        }
+        def kt = { n -> new Expando(name: n, dependsOn: [],
+            kotlin: new Expando(srcDirs: [file("src/$n/kotlin")])) }
+        extensions.add('kotlin', new Expando(sourceSets: [kt('main'), kt('integrationTest')]))
+    "#,
+    );
+    write(
+        "driver-kotlin-sync/src/main/kotlin/Main.kt",
+        "package k\nclass Main\n",
+    );
+    write(
+        "driver-kotlin-sync/src/integrationTest/kotlin/SmokeTests.kt",
+        "package k\nimport com.mongodb.client.Fixture\nfun smoke() = Fixture.id()\n",
+    );
+    write(
+        "driver-reactive-streams/build.gradle",
+        r#"
+        plugins { id 'java' }
+        dependencies {
+            testImplementation project(path: ':driver-sync', configuration: 'testArtifacts')
+        }
+    "#,
+    );
+    write(
+        "driver-reactive-streams/src/test/java/MongoFixture.java",
+        "import com.mongodb.client.Fixture;\nclass MongoFixture { int n = Fixture.id(); }\n",
+    );
+
+    let mut options = SyncOptions::new(root.clone());
+    options.offline = true;
+    let model = sync_gradle(&root, &options).unwrap();
+
+    let producer = model
+        .modules
+        .iter()
+        .find(|m| m.id == ":driver-sync")
+        .unwrap();
+    let producer_test = producer
+        .compilations
+        .iter()
+        .find(|c| c.name == "test")
+        .unwrap();
+    assert!(
+        producer_test
+            .source_roots
+            .iter()
+            .any(|p| p.ends_with("src/test/functional")),
+        "{:?}",
+        producer_test.source_roots
+    );
+
+    for (module_id, comp_name, scope) in [
+        (":driver-kotlin-sync", "integrationTest", "integrationTest"),
+        (":driver-reactive-streams", "test", "test"),
+    ] {
+        let consumer = model.modules.iter().find(|m| m.id == module_id).unwrap();
+        let comp = consumer
+            .compilations
+            .iter()
+            .find(|c| c.name == comp_name)
+            .unwrap();
+        assert!(
+            comp.classpath.contains(&crate::ClasspathItem::Compilation {
+                module: ":driver-sync".into(),
+                compilation: "test".into(),
+            }),
+            "{module_id}/{comp_name}: {:?}",
+            comp.classpath
+        );
+        assert!(!comp.classpath_incomplete, "{module_id}/{comp_name}");
+        assert!(
+            consumer.module_deps.iter().any(|edge| {
+                edge.id == ":driver-sync"
+                    && edge.scope == scope
+                    && edge.compilation.as_deref() == Some("test")
+            }),
+            "{module_id}: {:?}",
+            consumer.module_deps
+        );
+    }
+}
+
+/// When a Gradle build configures the same generated Kotlin root in both
+/// `sourceSets.main.java.srcDirs` and `sourceSets.test.java.srcDirs` (as in
+/// `misk-jooq`), sync records the root on both compilations with `test`
+/// depending on `main` (#3312).
+#[test]
+fn gradle_sync_shared_generated_root_keeps_main_and_test_with_dependency() {
+    let Ok(gradle) = which::which("gradle") else {
+        eprintln!("skipping: gradle not on PATH");
+        return;
+    };
+    let _ = gradle;
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().canonicalize().unwrap();
+    let write = |path: &str, content: &str| {
+        let file = root.join(path);
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(file, content).unwrap();
+    };
+    write("settings.gradle", "rootProject.name = 'p'\ninclude 'misk-jooq'\n");
+    write(
+        "misk-jooq/build.gradle",
+        r#"
+        plugins { id 'java' }
+        sourceSets {
+            main { java.srcDir('src/test/generated/kotlin') }
+            test { java.srcDir('src/test/generated/kotlin') }
+        }
+    "#,
+    );
+    write(
+        "misk-jooq/src/test/generated/kotlin/misk/jooq/testgen/Movie.kt",
+        "package misk.jooq.testgen\nclass Movie\n",
+    );
+    write(
+        "misk-jooq/src/test/java/misk/jooq/JooqTest.kt",
+        "package misk.jooq\nimport misk.jooq.testgen.Movie\nclass JooqTest { val m = Movie() }\n",
+    );
+
+    let mut options = SyncOptions::new(root.clone());
+    options.offline = true;
+    let model = sync_gradle(&root, &options).unwrap();
+    let module = model
+        .modules
+        .iter()
+        .find(|m| m.id == ":misk-jooq")
+        .unwrap();
+    let main = module
+        .compilations
+        .iter()
+        .find(|c| c.name == "main")
+        .unwrap();
+    let test = module
+        .compilations
+        .iter()
+        .find(|c| c.name == "test")
+        .unwrap();
+    let shared = "misk-jooq/src/test/generated/kotlin";
+    assert!(main.source_roots.iter().any(|p| p == shared), "{:?}", main.source_roots);
+    assert!(test.source_roots.iter().any(|p| p == shared), "{:?}", test.source_roots);
+    assert!(test.depends_on.contains(&"main".into()), "{:?}", test.depends_on);
 }

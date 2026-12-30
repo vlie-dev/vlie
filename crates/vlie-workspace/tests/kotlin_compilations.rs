@@ -842,3 +842,305 @@ fn shared_generated_source_on_test_classpath_is_seen_once() {
             .any(|diagnostic| diagnostic.kind == DiagnosticKind::KAmbiguousImport)
     );
 }
+
+/// An Android Gradle library module's `test` and `androidTest` compilations
+/// read `internal` objects and extension properties of `main` without
+/// `K04004`, `K04002`, or `K06004`, while `main` cannot read test internals.
+#[test]
+fn android_library_test_and_android_test_read_main_internals() {
+    use vlie_common::Severity;
+
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    for path in [
+        "src/main/java/example",
+        "src/test/java/example",
+        "src/androidTest/java/example",
+        ".vlie",
+    ] {
+        std::fs::create_dir_all(root.join(path)).unwrap();
+    }
+    std::fs::write(
+        root.join("src/main/java/example/Db.kt"),
+        "package example\n\
+         internal object LeaksDbHelper { const val VERSION = 1 }\n\
+         internal val String.isOutOfMemory: Boolean get() = true\n",
+    )
+    .unwrap();
+    std::fs::write(
+        root.join("src/test/java/example/DbUnitTest.kt"),
+        "package example\n\
+         internal object UnitOnly\n\
+         fun testUnit(): Boolean { val v = LeaksDbHelper.VERSION; return v == 1 && \"\".isOutOfMemory }\n",
+    )
+    .unwrap();
+    std::fs::write(
+        root.join("src/androidTest/java/example/DbTest.kt"),
+        "package example\n\
+         fun testAndroid(): Boolean { val v = LeaksDbHelper.VERSION; return v == 1 && \"\".isOutOfMemory }\n",
+    )
+    .unwrap();
+    std::fs::write(
+        root.join(".vlie/project.json"),
+        r#"{
+        "version":4,"build_system":"gradle","modules":[{"id":":android-lib","path":".",
+        "source_roots":[
+            {"path":"src/main/java","kind":"source","language":"java"},
+            {"path":"src/test/java","kind":"test","language":"java"},
+            {"path":"src/androidTest/java","kind":"test","language":"java"}
+        ],
+        "compilations":[
+            {"name":"main","source_roots":["src/main/java"],"scopes":["compile"],"target_platform":"android"},
+            {"name":"test","source_roots":["src/test/java"],"scopes":["test"],"depends_on":["main"],"friend_compilations":["main"],"target_platform":"android"},
+            {"name":"androidTest","source_roots":["src/androidTest/java"],"scopes":["test"],"depends_on":["main"],"friend_compilations":["main"],"target_platform":"android"}
+        ]}]}"#,
+    )
+    .unwrap();
+
+    let mut db = VlieDatabase::default();
+    let mut vfs = Vfs::new();
+    let report = vlie_workspace::bootstrap_workspace(&mut db, &mut vfs, &root);
+    for file in report.files_indexed {
+        let source = db.lookup_file(file).unwrap();
+        let diagnostics = vlie_analysis::all_diagnostics(&db, source);
+        let errors: Vec<_> = diagnostics
+            .iter()
+            .filter(|d| d.kind.default_severity() == Severity::Error)
+            .collect();
+        assert!(errors.is_empty(), "{}: {errors:?}", source.path(&db));
+    }
+
+    // Sibling check: main does not gain access to test internals.
+    std::fs::write(
+        root.join("src/main/java/example/Db.kt"),
+        "package example\n\
+         internal object LeaksDbHelper { const val VERSION = 1 }\n\
+         internal val String.isOutOfMemory: Boolean get() = true\n\
+         fun leak() = UnitOnly\n",
+    )
+    .unwrap();
+    let mut db = VlieDatabase::default();
+    let mut vfs = Vfs::new();
+    let report = vlie_workspace::bootstrap_workspace(&mut db, &mut vfs, &root);
+    let main_file = report
+        .files_indexed
+        .iter()
+        .filter_map(|&file| db.lookup_file(file))
+        .find(|source| source.path(&db).ends_with("Db.kt"))
+        .unwrap();
+    let diagnostics = vlie_analysis::all_diagnostics(&db, main_file);
+    assert!(
+        diagnostics
+            .iter()
+            .any(|d| d.kind.default_severity() == Severity::Error),
+        "expected error when main accesses test-only internal declaration"
+    );
+}
+
+/// Cross-module custom test artifact compilation edges resolve in both Kotlin
+/// `integrationTest` and Java `test` consumers, while `main` without that edge
+/// cannot see the producer's test declarations (#3308).
+#[test]
+fn cross_module_custom_test_artifact_resolves_in_kotlin_and_java_consumers() {
+    use vlie_common::Severity;
+
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    for path in [
+        "driver-sync/src/test/functional/com/mongodb/client/unified",
+        "driver-kotlin-sync/src/main/kotlin",
+        "driver-kotlin-sync/src/integrationTest/kotlin",
+        "driver-reactive-streams/src/test/java",
+        ".vlie",
+    ] {
+        std::fs::create_dir_all(root.join(path)).unwrap();
+    }
+    std::fs::write(
+        root.join("driver-sync/src/test/functional/com/mongodb/client/Fixture.java"),
+        "package com.mongodb.client;\n\
+         public class Fixture { public static int defaultId() { return 1; } }\n",
+    )
+    .unwrap();
+    std::fs::write(
+        root.join("driver-sync/src/test/functional/com/mongodb/client/unified/UnifiedTest.java"),
+        "package com.mongodb.client.unified;\n\
+         public abstract class UnifiedTest {}\n",
+    )
+    .unwrap();
+    std::fs::write(
+        root.join("driver-kotlin-sync/src/main/kotlin/Main.kt"),
+        "package k\nclass Main\n",
+    )
+    .unwrap();
+    std::fs::write(
+        root.join("driver-kotlin-sync/src/integrationTest/kotlin/SmokeTests.kt"),
+        "package k\n\
+         import com.mongodb.client.Fixture\n\
+         import com.mongodb.client.unified.UnifiedTest as JavaUnifiedTest\n\
+         class KtUnifiedTest : JavaUnifiedTest()\n\
+         fun smoke() = Fixture.defaultId()\n",
+    )
+    .unwrap();
+    std::fs::write(
+        root.join("driver-reactive-streams/src/test/java/MongoFixture.java"),
+        "import com.mongodb.client.Fixture;\n\
+         public class MongoFixture { public int id() { return Fixture.defaultId(); } }\n",
+    )
+    .unwrap();
+    std::fs::write(
+        root.join(".vlie/project.json"),
+        r#"{
+        "version":4,"build_system":"gradle","modules":[
+            {"id":":driver-sync","path":"driver-sync",
+             "source_roots":[{"path":"driver-sync/src/test/functional","kind":"test","language":"java"}],
+             "compilations":[{"name":"test","source_roots":["driver-sync/src/test/functional"],"scopes":["test"]}]},
+            {"id":":driver-kotlin-sync","path":"driver-kotlin-sync",
+             "source_roots":[
+                {"path":"driver-kotlin-sync/src/main/kotlin","kind":"source","language":"kotlin"},
+                {"path":"driver-kotlin-sync/src/integrationTest/kotlin","kind":"test","language":"kotlin"}
+             ],
+             "module_deps":[{"id":":driver-sync","scope":"integrationTest","exported":false,"compilation":"test"}],
+             "compilations":[
+                {"name":"main","source_roots":["driver-kotlin-sync/src/main/kotlin"],"scopes":["compile"]},
+                {"name":"integrationTest","source_roots":["driver-kotlin-sync/src/integrationTest/kotlin"],"scopes":["integrationTest"],
+                 "classpath":[{"module":":driver-sync","compilation":"test"}]}
+             ]},
+            {"id":":driver-reactive-streams","path":"driver-reactive-streams",
+             "source_roots":[{"path":"driver-reactive-streams/src/test/java","kind":"test","language":"java"}],
+             "module_deps":[{"id":":driver-sync","scope":"test","exported":false,"compilation":"test"}],
+             "compilations":[
+                {"name":"test","source_roots":["driver-reactive-streams/src/test/java"],"scopes":["test"],
+                 "classpath":[{"module":":driver-sync","compilation":"test"}]}
+             ]}
+        ]}"#,
+    )
+    .unwrap();
+
+    let mut db = VlieDatabase::default();
+    let mut vfs = Vfs::new();
+    let report = vlie_workspace::bootstrap_workspace(&mut db, &mut vfs, &root);
+    for file in report.files_indexed {
+        let source = db.lookup_file(file).unwrap();
+        let diagnostics = vlie_analysis::all_diagnostics(&db, source);
+        let errors: Vec<_> = diagnostics
+            .iter()
+            .filter(|d| d.kind.default_severity() == Severity::Error)
+            .collect();
+        assert!(errors.is_empty(), "{}: {errors:?}", source.path(&db));
+    }
+
+    // Sibling check: main does not depend on :driver-sync's test compilation.
+    std::fs::write(
+        root.join("driver-kotlin-sync/src/main/kotlin/Main.kt"),
+        "package k\nimport com.mongodb.client.Fixture\nfun leak() = Fixture.defaultId()\n",
+    )
+    .unwrap();
+    let mut db = VlieDatabase::default();
+    let mut vfs = Vfs::new();
+    let report = vlie_workspace::bootstrap_workspace(&mut db, &mut vfs, &root);
+    let main_file = report
+        .files_indexed
+        .iter()
+        .filter_map(|&file| db.lookup_file(file))
+        .find(|source| source.path(&db).ends_with("Main.kt"))
+        .unwrap();
+    let diagnostics = vlie_analysis::all_diagnostics(&db, main_file);
+    assert!(
+        diagnostics
+            .iter()
+            .any(|d| d.kind.default_severity() == Severity::Error),
+        "expected error when main references producer test artifact without dependency"
+    );
+}
+
+/// A Gradle-synced model where `sourceSets.main.java.srcDirs` and
+/// `sourceSets.test.java.srcDirs` both list `src/test/generated/kotlin` emits
+/// duplicate `language: "java"` root entries and lists the root on both `main`
+/// and `test`. Each physical file is seen once by `test` (no `K03007`), while
+/// a distinct duplicate class in `test` still reports `K03007` (#3312).
+#[test]
+fn gradle_synced_shared_generated_root_avoids_k03007_in_test() {
+    use vlie_common::{DiagnosticKind, Severity};
+
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    for path in [
+        "misk-jooq/src/test/generated/kotlin/misk/jooq/testgen/tables",
+        "misk-jooq/src/test/java/misk/jooq",
+        ".vlie",
+    ] {
+        std::fs::create_dir_all(root.join(path)).unwrap();
+    }
+    std::fs::write(
+        root.join("misk-jooq/src/test/generated/kotlin/misk/jooq/testgen/tables/Movie.kt"),
+        "package misk.jooq.testgen.tables\nclass Movie\n",
+    )
+    .unwrap();
+    std::fs::write(
+        root.join("misk-jooq/src/test/generated/kotlin/misk/jooq/testgen/Tables.kt"),
+        "package misk.jooq.testgen\n\
+         import misk.jooq.testgen.tables.Movie\n\
+         val MOVIE = Movie()\n",
+    )
+    .unwrap();
+    std::fs::write(
+        root.join("misk-jooq/src/test/java/misk/jooq/JooqTransacterTest.kt"),
+        "package misk.jooq\n\
+         import misk.jooq.testgen.tables.Movie\n\
+         fun useMovie() = Movie()\n",
+    )
+    .unwrap();
+    std::fs::write(
+        root.join(".vlie/project.json"),
+        r#"{
+        "version":4,"build_system":"gradle","modules":[{"id":":misk-jooq","path":"misk-jooq",
+        "source_roots":[
+            {"path":"misk-jooq/src/test/generated/kotlin","kind":"source","language":"java","generated":false},
+            {"path":"misk-jooq/src/test/generated/kotlin","kind":"test","language":"java","generated":false},
+            {"path":"misk-jooq/src/test/java","kind":"test","language":"java","generated":false}
+        ],
+        "compilations":[
+            {"name":"main","source_roots":["misk-jooq/src/test/generated/kotlin"],"scopes":["compile"]},
+            {"name":"test","source_roots":["misk-jooq/src/test/generated/kotlin","misk-jooq/src/test/java"],"scopes":["test"],
+             "depends_on":["main"],"friend_compilations":["main"]}
+        ]}]}"#,
+    )
+    .unwrap();
+
+    let mut db = VlieDatabase::default();
+    let mut vfs = Vfs::new();
+    let report = vlie_workspace::bootstrap_workspace(&mut db, &mut vfs, &root);
+    for file in report.files_indexed {
+        let source = db.lookup_file(file).unwrap();
+        let diagnostics = vlie_analysis::all_diagnostics(&db, source);
+        let errors: Vec<_> = diagnostics
+            .iter()
+            .filter(|d| d.kind.default_severity() == Severity::Error)
+            .collect();
+        assert!(errors.is_empty(), "{}: {errors:?}", source.path(&db));
+    }
+
+    // Near miss: a genuinely distinct file declaring the same class in test
+    // still triggers K03007 (AmbiguousImport).
+    std::fs::write(
+        root.join("misk-jooq/src/test/java/misk/jooq/DuplicateMovie.kt"),
+        "package misk.jooq.testgen.tables\nclass Movie { val id = 0 }\n",
+    )
+    .unwrap();
+    let mut db = VlieDatabase::default();
+    let mut vfs = Vfs::new();
+    let report = vlie_workspace::bootstrap_workspace(&mut db, &mut vfs, &root);
+    let user = report
+        .files_indexed
+        .iter()
+        .filter_map(|&file| db.lookup_file(file))
+        .find(|source| source.path(&db).ends_with("JooqTransacterTest.kt"))
+        .unwrap();
+    let diagnostics = vlie_analysis::all_diagnostics(&db, user);
+    assert!(
+        diagnostics
+            .iter()
+            .any(|d| d.kind == DiagnosticKind::KAmbiguousImport),
+        "expected K03007 for genuinely duplicate declaration: {diagnostics:?}"
+    );
+}

@@ -2996,6 +2996,7 @@ allprojects {
                         }
                         if (!c.source_roots.contains(path)) c.source_roots << path
                     }
+                    def standardCompilations = useStandardSourceSets ? (module.compilations.collect { it.name } as Set) : ([] as Set)
                     (read(kotlin,'sourceSets') ?: []).each { ss ->
                       kotlinModel(proj, kotlinNameOf { ss.name }, 'source set') {
                         def name = ss.name
@@ -3199,9 +3200,10 @@ allprojects {
                         // cannot. A genuinely empty collection still uses the
                         // compile configuration, and a failed view keeps its
                         // available artifacts and reports the missing ones.
+                        def needsClasspath = !standardCompilations.contains(name)
                         def libraries = null
                         def librariesFailed = false
-                        if (task != null && !useStandardSourceSets) {
+                        if (task != null && needsClasspath) {
                             try {
                                 def rawLibraries = task.libraries
                                 libraries = rawLibraries instanceof org.gradle.api.provider.Provider
@@ -3214,12 +3216,12 @@ allprojects {
                         }
                         def libFiles = [] as LinkedHashSet
                         def coordinates = [:]
-                        def androidLibraries = c.target_platform == 'android' && libraries != null && !useStandardSourceSets
+                        def androidLibraries = c.target_platform == 'android' && libraries != null && needsClasspath
                         def librariesComplete = true
                         if (androidLibraries) {
                             librariesComplete = vlieResolvableFiles(proj, name, libraries, libFiles, coordinates)
                         }
-                        if (conf?.canBeResolved && !useStandardSourceSets &&
+                        if (conf?.canBeResolved && needsClasspath &&
                                 (!androidLibraries || (librariesComplete && libFiles.isEmpty()))) {
                             def resolved = null
                             def view = null
@@ -3245,7 +3247,7 @@ allprojects {
                             }
                             vlieNoteConfigurationFailures(proj, name, conf, resolved, view)
                         }
-                        if (libraries != null && !useStandardSourceSets && !androidLibraries) {
+                        if (libraries != null && needsClasspath && !androidLibraries) {
                             vlieResolvableFiles(proj, name, libraries, libFiles)
                         }
                         libFiles.each {

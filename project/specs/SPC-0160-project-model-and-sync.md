@@ -1594,12 +1594,20 @@ drop):
   `project(project.path)` or one selecting `apiElements` or
   `runtimeElements`, `testFixtures` for `testFixtures(project())` or one
   selecting `testFixturesApiElements` or `testFixturesRuntimeElements`,
-  and none for another named target configuration or capability, a
+  the single owning compilation of a named target configuration whose
+  outgoing artifacts all belong to one source set in that project, and
+  none for any other named target configuration or capability, a
   category attribute other than `library`, or a usage attribute that
   isn't Java's), and `module_deps` (declared plus resolved
-  `compileOnly`/transitive `api` edges).
+  `compileOnly`/transitive `api` edges). A Kotlin-only compilation
+  created outside the standard source-set loop resolves its compile
+  classpath configuration directly.
 - Android variant compilations (`main`, `test`, `androidTest`,
-  `bootClasspath`) when the Android extension is present.
+  `bootClasspath`) when the Android extension is present. `test` and
+  `androidTest` receive `main` in `friend_compilations` (and
+  `depends_on` when `main` exists), and KMP Android host and device
+  test compilations receive their `associatedCompilations` default
+  source sets in `friend_compilations`.
 - **Post-processing**: Syncs and merges `buildSrc` when present, strips
   Gradle's `generated-sources/kotlin-dsl` accessor roots, and drops
   stray class-name operands from `java_compiler_args` for
