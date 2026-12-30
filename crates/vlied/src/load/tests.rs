@@ -245,3 +245,13 @@ fn load_until_returns_cancelled_when_already_cancelled() {
         "expected Cancelled error"
     );
 }
+
+#[test]
+fn pending_persist_join_swallows_background_panic() {
+    let mut pending = PendingPersist::default();
+    pending.set(Some(std::thread::spawn(|| {
+        panic!("simulated background persist failure");
+    })));
+    pending.join();
+    assert!(pending.0.is_none());
+}

@@ -742,7 +742,7 @@ conflicts with `--stdin`, `--watch`, `--dump-cst`, and `--base`.
   (`DiagnosticsConfig::runs` / `vlie_salsa::check_enabled`) and before
   formatting (`vlie_service::diagnostics::reported_severity`).
 
-#### Batch check execution (`run_check_scoped` in `crates/vlied/src/lib.rs`)
+#### Batch check execution (`run_check_scoped` in `crates/vlied/src/check.rs`)
 
 Library events go to the common stderr log, including warnings during
 workspace bootstrap. Driver errors and requested phase records retain

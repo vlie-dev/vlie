@@ -224,14 +224,30 @@ fn cut_property_keeps_exact_top_k_in_original_relative_order() {
         let mut expected_ranked: Vec<usize> = (0..n).collect();
         expected_ranked.sort_by(|&a, &b| {
             let (da, db) = (&all[a], &all[b]);
-            da.severity.cmp(&db.severity).then_with(|| report_order(da, db))
+            da.severity
+                .cmp(&db.severity)
+                .then_with(|| report_order(da, db))
+                .then(a.cmp(&b))
         });
 
+        let snapshot = |d: &FileDiagnostic| {
+            (
+                d.path.clone(),
+                u32::from(d.diagnostic.range.start()),
+                d.diagnostic.code(),
+                labelled_message(d),
+                d.module.clone(),
+            )
+        };
         let (kept, omitted) = cut_to(all.clone(), limit);
         if limit == 0 || n <= limit {
             assert_eq!(omitted, None);
-            assert_eq!(kept.len(), n);
+            let expected: Vec<_> = all.iter().map(snapshot).collect();
+            let actual: Vec<_> = kept.iter().map(snapshot).collect();
+            assert_eq!(actual, expected);
         } else {
+            let mut expected_kept_indices = expected_ranked[..limit].to_vec();
+            expected_kept_indices.sort_unstable();
             let dropped_indices = &expected_ranked[limit..];
             let expected_files: FxHashSet<&Path> = dropped_indices
                 .iter()
@@ -244,16 +260,12 @@ fn cut_property_keeps_exact_top_k_in_original_relative_order() {
                     files: expected_files.len(),
                 })
             );
-            assert_eq!(kept.len(), limit);
-            // Every kept diagnostic must be <= the boundary diagnostic in rank order.
-            let boundary = &all[expected_ranked[limit]];
-            for d in &kept {
-                let ord = d
-                    .severity
-                    .cmp(&boundary.severity)
-                    .then_with(|| report_order(d, boundary));
-                assert!(ord != Ordering::Greater, "kept diagnostic outranked boundary");
-            }
+            let expected: Vec<_> = expected_kept_indices
+                .iter()
+                .map(|&i| snapshot(&all[i]))
+                .collect();
+            let actual: Vec<_> = kept.iter().map(snapshot).collect();
+            assert_eq!(actual, expected);
         }
     }
 }

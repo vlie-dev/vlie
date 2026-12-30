@@ -721,4 +721,27 @@ mod tests {
         };
         assert_eq!(report_output(oversized, None, base_options), 2);
     }
+
+    #[test]
+    fn script_file_reports_unresolvable_workspace_root() {
+        use std::io::Read as _;
+
+        let dir = tempfile::tempdir().unwrap();
+        let script = dir.path().join("check.star");
+        std::fs::write(&script, "1\n").unwrap();
+        let missing_root = dir.path().join("missing-workspace");
+
+        let (mut reader, writer) = std::io::pipe().unwrap();
+        let result = {
+            let _entered = vlie_lsp::logging::Scope::new(writer).context().enter();
+            script_file(&missing_root, Path::new("check.star"), dir.path())
+        };
+        assert_eq!(result.unwrap_err(), 2);
+        let mut stderr = String::new();
+        reader.read_to_string(&mut stderr).unwrap();
+        assert!(
+            stderr.contains("cannot resolve workspace directory"),
+            "{stderr}"
+        );
+    }
 }

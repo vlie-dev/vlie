@@ -99,10 +99,10 @@ by `crates/vlie-testsuite/tests/layers.rs`.
 
 | Surface                                                | Owning location                                                                    | What it reports                                                                                                                                                                                                                        |
 | ------------------------------------------------------ | ---------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `vlie check` timing lines                              | `crates/vlied/src/command.rs`, `crates/vlied/src/lib.rs`                           | Whole-run wall time split by startup step, stub decode, file analysis, and worker count/source                                                                                                                                         |
+| `vlie check` timing lines                              | `crates/vlied/src/command.rs`, `crates/vlied/src/check.rs`, `crates/vlied/src/check/metrics.rs` | Whole-run wall time split by startup step, stub decode, file analysis, and worker count/source                                                                                                                                         |
 | `VLIE_PHASES=1`                                        | `vlie-common::phase_spans`, `crates/vlied/src/timings.rs`, `vlie-analysis::driver` | Eight phase rows (self time + counted work), per-diagnostic check execution counts, and the forcing pass's `estimate` / `force` records from `vlie_analysis::forcing_totals`; also enables phase spans for `vlie lsp` (`vlie/metrics`) |
 | `VLIE_MEMORY=1`                                        | `vlie-salsa::memo_usage`, `crates/vlied/src/command.rs`                            | Salsa memo count and inline + metadata byte floor after analysis                                                                                                                                                                       |
-| `VLIE_TIMINGS=1` / `<path>`                            | `crates/vlied/src/timings.rs`, `crates/vlied/src/lib.rs`                           | Per-file wall time, line count, and body count as a concentration summary on stderr or JSON lines at `<path>`                                                                                                                          |
+| `VLIE_TIMINGS=1` / `<path>`                            | `crates/vlied/src/timings.rs`, `crates/vlied/src/check.rs`, `crates/vlied/src/check/metrics.rs` | Per-file wall time, line count, and body count as a concentration summary on stderr or JSON lines at `<path>`                                                                                                                          |
 | `VLIE_ALLOC_STATS=1`                                   | `vlie-common::alloc_stats`, `crates/vlied/src/allocator.rs`                        | Process allocation totals and per-thread attributed spans (18 `Phase` variants declared; 13 instrumented) when built with `--features alloc-stats`                                                                                     |
 | `cargo xtask bench api-change`                         | `vlie-bench/src/bench/api_change.rs`, `vlie-bench/src/bench/api_change/text.rs`    | One Java API change in three mixed corpus projects, as a verified transaction and as text edits: compiler errors, tool calls, bytes exchanged, files changed, and edit time (`REQ-1418`)                                               |
 | `cargo xtask bench attach`                             | `vlie-bench/src/bench/attach.rs`                                                   | Warm-daemon sibling worktree attach on a generated 10,000-file pair with 10 changes (`--files`, `--changes`, `--scaling`): time to first diagnostics against the 200 ms budget and daemon RSS delta                                    |
@@ -575,10 +575,11 @@ arm of `run_command` in `crates/vlied/src/command.rs`):
   Above one worker, stub decode sums overlapping per-thread effort
   across worker threads, so subtracting it from wall-clock `analysis`
   yields near-zero and fabricates throughput;
-  `CheckTimings::file_analysis` (`crates/vlied/src/lib.rs`) therefore
-  returns `self.analysis` unchanged for `jobs > 1` and subtracts
-  `stub_decode` with saturation at zero only at `jobs <= 1`, matching
-  the two-clock printer in `crates/vlied/src/command.rs`.
+  `CheckTimings::file_analysis` (`crates/vlied/src/check/metrics.rs`,
+  re-exported from `crates/vlied/src/lib.rs`) therefore returns
+  `self.analysis` unchanged for `jobs > 1` and subtracts `stub_decode`
+  with saturation at zero only at `jobs <= 1`, matching the two-clock
+  printer in `crates/vlied/src/command.rs`.
 - Followed by `analysis: <N> job(s) (<source>)` where `<source>` is
   `--jobs`, `VLIE_JOBS`, `[analysis] jobs`, or `auto-detected`. The
   value reported for a daemon call is its resolved jobs ceiling. The

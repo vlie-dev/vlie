@@ -178,8 +178,8 @@ dispatched by `vlied::output::render` (`crates/vlied/src/output.rs`) on
   sorting buffers all diagnostics before printing so no format streams;
   a streaming format must explicitly give up global sort order.
 - **Project-relative paths (`REQ-3217`)**: `relativize`
-  (`crates/vlied/src/lib.rs`) names text read from standard input
-  `<stdin>`, whatever directory it is checked in, and strips the
+  (`crates/vlied/src/diagnostics.rs`) names text read from standard
+  input `<stdin>`, whatever directory it is checked in, and strips the
   canonicalized `project_root` prefix from each file path (falling back
   to the full path if outside the root). `compact`, `json`, `sarif`,
   `agent`, `github`, and `gitlab` normalize backslashes to `/`.
@@ -442,7 +442,8 @@ the following structure.
 - `runs[0].tool.driver`: `name: "vlie"`, `version` from `vlie::version`,
   and `rules` deduplicated and sorted by `code`. Each rule carries `id`,
   `name`, `shortDescription.text` (reusing `name`),
-  `defaultConfiguration.level`, and `helpUri`
+  `defaultConfiguration.level` (derived from the diagnostic kind's
+  default severity via `default_severity()`), and `helpUri`
   (`https://vlie.dev/diagnostics/<code>`).
 - `runs[0].results`: one entry per diagnostic with `ruleId`,
   `partialFingerprints["vlie/v1"]` (16 lowercase hex digits computed
@@ -450,7 +451,8 @@ the following structure.
   bytes, little-endian 0-indexed
   `start_line`/`start_col`/`end_line`/`end_col`, and length-framed
   `code` bytes, stable across Rust versions and operating systems,
-  `REQ-3216`), `level`, `message.text`, `properties.tags`,
+  `REQ-3216`), `level` (carrying the effective configured severity),
+  `message.text`, `properties.tags`,
   `properties.module` (on a diagnostic that names its build module,
   `REQ-9996`; absent otherwise), `relatedLocations` (each with 0-based
   `id`, `message.text`, and 1-indexed `physicalLocation`), and

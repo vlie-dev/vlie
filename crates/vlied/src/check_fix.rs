@@ -26,7 +26,7 @@ use crate::{
     CheckError, CheckOutcome, CheckReporting, CheckRequest, CheckScope, CheckTimings, Loaded,
     PrefetchPolicy, RebuildCeiling, Sources, Waves, WorkspaceSession, analyze_beside_prefetch,
     check_snapshot, checks_since, collect_with_timings_sweeping, fmt as fmt_cli, relativize,
-    source_stats, workspace_session,
+    workspace_session,
 };
 
 /// Options controlling `vlie check --fix`.
@@ -279,17 +279,19 @@ impl WorkspaceSession {
             skipped_extensions,
             memo_budget,
             diet_trees,
+            jar_stats,
             prefetch,
             ..
         } = loaded;
         pending_persist.join();
-        let (was_delta_attached, config, jobs, jobs_source, memo_budget, diet_trees) = (
+        let (was_delta_attached, config, jobs, jobs_source, memo_budget, diet_trees, jar_stats) = (
             *delta_attached,
             *config,
             *jobs,
             *jobs_source,
             *memo_budget,
             *diet_trees,
+            *jar_stats,
         );
         let prefetch = prefetch.take();
 
@@ -311,7 +313,7 @@ impl WorkspaceSession {
             crate::strict::validate_files(db, vfs, project_root, &analyzed)?;
         }
         let selecting = started.elapsed();
-        let stats = source_stats(db, &analyzed);
+        let mut stats = crate::load::source_stats_with(db, &analyzed, Some(jar_stats), false);
         let policy = PrefetchPolicy::decide(
             !matches!(scope, CheckScope::WorkingSet),
             stats.bytes as u64,
@@ -399,11 +401,7 @@ impl WorkspaceSession {
 
                 let waves = Waves {
                     formats: formats.clone(),
-                    fixes: !options.dry_run
-                        && matches!(
-                            format,
-                            OutputFormat::Text | OutputFormat::Json | OutputFormat::Agent
-                        ),
+                    fixes: !options.dry_run && crate::check::computes_fixes(format),
                     size: Waves::CHECK_SIZE,
                     store: store.as_ref(),
                     costs: costs.as_ref(),
@@ -461,6 +459,7 @@ impl WorkspaceSession {
                 return Err(err.into());
             }
         };
+        stats.lines = file_timings.iter().map(|t| t.lines).sum();
 
         let mut diff = String::new();
         if options.dry_run {

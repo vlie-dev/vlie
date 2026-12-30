@@ -403,15 +403,16 @@ hashes from `~/.gradle/caches` and `~/.m2/repository`.
 - status: approved
 - revised: 2026-12-27
 - verification: behavioural
-- tests: [crates/vlie-project/src/resolve.rs,
+- tests: [crates/vlie-bench/src/bench/edit.rs,
+  crates/vlie-project/src/resolve.rs,
   crates/vlie-project/src/sync/gradle.rs,
   crates/vlie-project/src/sync/gradle/failure_tests.rs,
   crates/vlie-project/src/sync/gradle/kmp_export_tests.rs,
   crates/vlie-project/src/sync/gradle/resolution_tests.rs,
-  crates/vlie-project/src/sync/nested/wire.rs, tests/it/sync_cli.rs,
-  crates/vlie-workspace/src/bootstrap.rs,
-  crates/vlie-bench/src/bench/edit.rs, crates/vlied/src/lib.rs,
-  tests/it/smoke.rs, tests/it/lsp_process.rs]
+  crates/vlie-project/src/sync/nested/wire.rs,
+  crates/vlie-workspace/src/bootstrap.rs, crates/vlied/src/load/tests.rs,
+  crates/vlied/src/watch/tests.rs, tests/it/lsp_process.rs,
+  tests/it/smoke.rs, tests/it/sync_cli.rs]
 
 When a dependency is missing or cannot be resolved, `vlie sync` and
 every command that reads the synced model, such as `vlie check`, MUST

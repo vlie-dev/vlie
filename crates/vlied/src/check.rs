@@ -4,10 +4,14 @@
 //! Single-pass and session-backed `vlie check` entry points, timings, and
 //! working-set selection.
 
+mod metrics;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
 pub(crate) mod toolchain_tests;
+mod working_set;
+#[cfg(test)]
+mod working_set_tests;
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -15,8 +19,21 @@ use std::sync::Arc;
 use vlie::cli::OutputFormat;
 use vlie_common::counters::WorkCount;
 use vlie_common::{FileId, Severity};
-use vlie_salsa::{DiagnosticsConfig, VlieDatabase};
 use vlie_vfs::Vfs;
+
+pub use self::metrics::{CheckTimings, FileTiming, Measure, SourceStats};
+pub(crate) use self::metrics::{check_snapshot, checks_since};
+pub(crate) use self::working_set::{
+    in_working_set, in_working_set_with, working_set_for_check, working_set_of,
+};
+
+/// Whether diagnostic collection computes quick fixes for `format` (`SPC-0760`).
+pub(crate) fn computes_fixes(format: OutputFormat) -> bool {
+    matches!(
+        format,
+        OutputFormat::Text | OutputFormat::Json | OutputFormat::Agent
+    )
+}
 
 use crate::load::{
     LoadOptions, LoadTimings, Loaded, PrefetchPolicy, Sources, analyze_beside_prefetch,
@@ -59,124 +76,6 @@ pub enum CheckError {
     Git(#[from] vlie_workspace::GitFallback),
 }
 
-/// Wall-clock breakdown of a [`run_check`] pass.
-///
-/// No phase here covers a build-system invocation: any pre-answer build sync
-/// when build files changed runs in [`vlie_project::ensure_model_current`]
-/// before [`run_check_scoped`] begins, and [`run_check_scoped`] reads the
-/// `.vlie/project.json` model on disk. The sum of the phases is the whole
-/// cold-start analysis cost of the command.
-pub struct CheckTimings {
-    /// Whether this check reused an already loaded workspace.
-    pub warm: bool,
-    /// Reading `.vlie/project.json`, resolving modules and source roots,
-    /// walking those roots, and interning every discovered file.
-    pub workspace_bootstrap: std::time::Duration,
-    /// Detecting the JDK image and Kotlin stdlib, hashing the dependency jars
-    /// from the project model, and registering them as the classpath input.
-    /// Decoding those jars into stubs is lazy, so that cost lands in
-    /// [`Self::analysis`], not here — see [`Self::stub_decode`], which
-    /// separates it out.
-    pub classpath_bootstrap: std::time::Duration,
-    /// Running the diagnostic catalog over every indexed file, *including* the
-    /// lazy stub decoding it triggers. [`Self::stub_decode`] and
-    /// [`Self::file_analysis`] split this into its two parts.
-    pub analysis: std::time::Duration,
-    /// Waiting for the classpath prefetch to finish, after whatever part of it
-    /// overlapped the shared warm-up. Zero when the prefetch was not joined or
-    /// the indexes were already warm on disk, which is the common case on a
-    /// second run.
-    pub classpath_prefetch: std::time::Duration,
-    /// Whether the check waited for the classpath prefetch before analysis,
-    /// which it does only when the analyzed source dominates the classpath and
-    /// the check isn't of a single file (REQ-8884). When `false` it waited for
-    /// nothing, any prefetch ran beside analysis, and
-    /// [`Self::classpath_prefetch`] is zero.
-    pub classpath_prefetch_joined: bool,
-    /// Worker threads the analysis phase ran on. Decides whether
-    /// [`Self::stub_decode`] can be subtracted from [`Self::analysis`] at all —
-    /// see [`Self::file_analysis`].
-    pub jobs: usize,
-    /// Forcing the workspace-wide shared queries (module graph, type index)
-    /// before per-file analysis begins.
-    ///
-    /// Not an optimization — total work is unchanged. It moves cost that would
-    /// otherwise be billed to whichever file happened to force it first out of
-    /// the per-file numbers, so those numbers describe files rather than
-    /// iteration order. See [`FileTiming`].
-    pub shared_warmup: std::time::Duration,
-    /// The part of [`Self::analysis`] spent indexing archives and parsing
-    /// `.class` files into stubs, rather than analyzing source.
-    pub stub_decode: std::time::Duration,
-}
-
-impl CheckTimings {
-    /// Total wall-clock time of the check, bootstrap included.
-    pub fn total(&self) -> std::time::Duration {
-        self.workspace_bootstrap
-            + self.classpath_bootstrap
-            + self.shared_warmup
-            + self.classpath_prefetch
-            + self.analysis
-    }
-
-    /// The part of [`Self::analysis`] to charge source analysis with.
-    ///
-    /// Serially, decoding the classpath happens *inside* the analysis phase and
-    /// nothing else runs while it does, so subtracting it isolates source
-    /// analysis. On a pool, concurrent decodes overlap each other and source
-    /// analysis, so above one worker this reports the phase's wall time.
-    pub fn file_analysis(&self) -> std::time::Duration {
-        if self.jobs > 1 {
-            return self.analysis;
-        }
-        self.analysis.saturating_sub(self.stub_decode)
-    }
-}
-
-/// Size of the source the check actually analyzed, for throughput reporting.
-#[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
-pub struct SourceStats {
-    /// Files interned into the Salsa workspace.
-    pub files: usize,
-    /// Lines across those files, counted as `\n` plus a final unterminated
-    /// line — an empty file counts zero.
-    pub lines: usize,
-    /// Bytes of source text across those files.
-    pub bytes: usize,
-    /// Classpath jars registered for the run — the JDK image, the Kotlin
-    /// stdlib, and every dependency jar named by the project model.
-    pub jars: usize,
-    /// Total on-disk size of those jars, for the jars that could be stat'd.
-    pub jar_bytes: u64,
-}
-
-impl SourceStats {
-    /// Lines analyzed per second over `elapsed`; zero for a zero duration.
-    pub fn lines_per_second(&self, elapsed: std::time::Duration) -> f64 {
-        let secs = elapsed.as_secs_f64();
-        if secs <= 0.0 {
-            return 0.0;
-        }
-        self.lines as f64 / secs
-    }
-}
-
-/// What one file cost to analyze.
-#[derive(Clone, Debug)]
-pub struct FileTiming {
-    /// Absolute path to the source file.
-    pub path: PathBuf,
-    /// Lines in the file.
-    pub lines: usize,
-    /// Function bodies lowered from it.
-    pub bodies: usize,
-    /// Wall time spent in the diagnostic query for this file. Salsa memoizes
-    /// across files, so a shared dependency's cost is charged to whichever
-    /// file forced it first.
-    pub wall: std::time::Duration,
-}
-
 /// Result of a single-pass `vlie check` run.
 pub struct CheckOutcome {
     /// Number of source files interned into the Salsa workspace.
@@ -217,13 +116,6 @@ pub struct CheckOutcome {
     pub baseline: Option<Arc<vlie_workspace::Baseline>>,
 }
 
-/// What a caller wants measured beyond the diagnostics of a check.
-#[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
-pub struct Measure {
-    /// Walk Salsa's memo tables once analysis ends and report their size.
-    pub memos: bool,
-}
-
 /// Measurements and diagnostic output requested for a scoped check.
 #[derive(Copy, Clone, Debug)]
 pub struct CheckReporting {
@@ -250,28 +142,6 @@ pub struct CheckRequest<'a> {
     pub min_severity: Option<Severity>,
     /// Measurements and output format requested by the caller.
     pub reporting: CheckReporting,
-}
-
-/// Every descriptor's check-execution count, in descriptor order, for the
-/// difference across a run.
-pub(crate) fn check_snapshot() -> Vec<u64> {
-    vlie_common::DiagnosticKind::ALL
-        .iter()
-        .map(|&kind| vlie_common::counters::check_executions(kind))
-        .collect()
-}
-
-/// The checks that ran between two [`check_snapshot`]s, with their counts.
-pub(crate) fn checks_since(before: &[u64]) -> Vec<(vlie_common::DiagnosticKind, u64)> {
-    vlie_common::DiagnosticKind::ALL
-        .iter()
-        .zip(before)
-        .map(|(&kind, &base)| {
-            let now = vlie_common::counters::check_executions(kind);
-            (kind, now.saturating_sub(base))
-        })
-        .filter(|&(_, count)| count > 0)
-        .collect()
 }
 
 /// Bootstraps a Salsa workspace at `project_dir` and runs the full diagnostic
@@ -426,7 +296,6 @@ impl WorkspaceSession {
                     load_options.clone(),
                     reference,
                     working_tree.as_ref(),
-                    Some(Arc::clone(call)),
                     &mut on_warning,
                 )
             })?
@@ -436,7 +305,6 @@ impl WorkspaceSession {
                 load_options,
                 reference,
                 working_tree.as_ref(),
-                None,
                 &mut on_warning,
             )?
         };
@@ -736,10 +604,7 @@ pub(crate) fn run_loaded_check(
     );
     let waves = Waves {
         formats: vlie_project::FormatConfigs::new(config_path)?,
-        fixes: matches!(
-            format,
-            OutputFormat::Text | OutputFormat::Json | OutputFormat::Agent
-        ),
+        fixes: computes_fixes(format),
         size: Waves::CHECK_SIZE,
         store: store.as_ref(),
         costs: costs.as_ref(),
@@ -849,64 +714,4 @@ pub(crate) fn run_loaded_check(
         scope_report,
         baseline: config.baseline(db),
     })
-}
-
-/// The working-set module selection for `project_dir` (`REQ-9907`).
-///
-/// Unrestricted when no project model is present, the model fails to load
-/// (workspace load already warned), or `working_set` is empty.
-pub(crate) fn working_set_of(project_dir: &Path) -> vlie_workspace::WorkingSet {
-    match vlie_project::load_project_config(project_dir) {
-        Ok(Some(model)) => vlie_workspace::WorkingSet::from_config(&model),
-        Ok(None) => vlie_workspace::WorkingSet::unrestricted(),
-        Err(error) => {
-            tracing::debug!(
-                project_dir = %project_dir.display(),
-                error = %error,
-                "could not read project model for working set; falling back to unrestricted"
-            );
-            vlie_workspace::WorkingSet::unrestricted()
-        }
-    }
-}
-
-/// Filter `files` to those whose module is admitted by `working_set`
-/// (`REQ-9907`).
-pub(crate) fn in_working_set_with(
-    db: &VlieDatabase,
-    working_set: &vlie_workspace::WorkingSet,
-    files: &[FileId],
-) -> Vec<FileId> {
-    if working_set.is_unrestricted() {
-        return files.to_vec();
-    }
-    let Some(assignments) = db.module_assignments() else {
-        return files.to_vec();
-    };
-    files
-        .iter()
-        .copied()
-        .filter(|&file| working_set.includes_module(assignments.module_of(db, file).as_deref()))
-        .collect()
-}
-
-/// The files of `files` whose module is in the project model's working set
-/// (`REQ-9907`).
-pub(crate) fn in_working_set(
-    db: &VlieDatabase,
-    project_dir: &Path,
-    files: &[FileId],
-) -> Vec<FileId> {
-    in_working_set_with(db, &working_set_of(project_dir), files)
-}
-
-/// Select the ordinary batch check's working set, including its severity shortcut.
-pub(crate) fn working_set_for_check(
-    db: &VlieDatabase,
-    project_dir: &Path,
-    files: &[FileId],
-    config: DiagnosticsConfig,
-) -> Vec<FileId> {
-    let working_set = working_set_of(project_dir);
-    crate::scope::working_set_targets(db, &working_set, files, config)
 }

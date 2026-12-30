@@ -226,7 +226,7 @@ parses nothing.
   confirmed usage-key slots remain associated with the file and
   workspace declaration fingerprint (`SPC-0290`).
 - **Explicit sweep (`gc_sweep`)**: Both `vlie check`
-  (`crates/vlied/src/lib.rs`, after shared workspace warmup) and
+  (`crates/vlied/src/load.rs`, after shared workspace warmup) and
   `vlie-lsp` (`crates/vlie-lsp/src/server/indexing.rs`, after installing
   the classpath) call `db.gc_sweep` (`trigger_lru_eviction`) so closed
   files keep their `ItemTree` and release transient diet/expanded CSTs

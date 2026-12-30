@@ -227,17 +227,13 @@ mod tests {
 
     #[test]
     fn varied_java_and_kotlin_inputs_produce_valid_lossless_json_trees() {
-        let cases = [
-            ("Empty.java", ""),
-            ("Simple.java", "package p;\nclass A { int x = 1 + 2; }\n"),
-            ("Broken.java", "class Broken { void f( { }\n"),
-            ("Unicode.java", "class U { String s = \"héllo 🚀\"; }\n"),
-            ("Simple.kt", "package p\nfun f(x: Int) = x + 1\n"),
-            ("Broken.kt", "fun broken( = )\n"),
-            ("build.gradle.kts", "plugins { id(\"java\") }\n"),
-        ];
-        for (name, text) in cases {
-            let tree = dump(name, text.as_bytes()).expect(name);
+        let dir = tempfile::tempdir().expect("tempdir");
+        let check_case = |name: &str, text: &str| {
+            let path = dir.path().join(name);
+            std::fs::write(&path, text.as_bytes()).expect("write file");
+            let mut out = Vec::new();
+            dump_cst(&path, &mut out).expect(name);
+            let tree: serde_json::Value = serde_json::from_slice(&out).expect("valid JSON");
             let len = text.len() as u64;
             assert_eq!(tree["start"].as_u64(), Some(0), "{name}");
             assert_eq!(tree["end"].as_u64(), Some(len), "{name}");
@@ -250,6 +246,70 @@ mod tests {
                 );
                 assert_eq!(leaves.last().map(|l| l.1), Some(len), "{name}: {leaves:?}");
             }
+        };
+
+        for (name, text) in [
+            ("Empty.java", ""),
+            ("Simple.java", "package p;\nclass A { int x = 1 + 2; }\n"),
+            ("Broken.java", "class Broken { void f( { }\n"),
+            ("Unicode.java", "class U { String s = \"héllo 🚀\"; }\n"),
+            ("Simple.kt", "package p\nfun f(x: Int) = x + 1\n"),
+            ("Broken.kt", "fun broken( = )\n"),
+            ("build.gradle.kts", "plugins { id(\"java\") }\n"),
+        ] {
+            check_case(name, text);
+        }
+
+        let java_headers = ["", "package p.q;\n", "import java.util.*;\n"];
+        let java_bodies = [
+            "class C { int x = 1 + 2; }\n",
+            "/* block */ class D { String s = \"héllo 🚀\"; }\n",
+            "// line comment\ninterface I { void m(int a); }\n",
+            "record R(int a, String b) {}\n",
+            "class Broken { void f( { int x = ; }\n",
+            "@Deprecated class E { String s = \"unterminated\n",
+        ];
+        let kt_headers = ["", "package p.q\n", "import kotlin.collections.*\n"];
+        let kt_bodies = [
+            "class C(val x: Int) { fun f() = x + 1 }\n",
+            "object O { val s = \"héllo 🚀\" }\n",
+            "/* nested /* comment */ */ fun g(a: String) = \"$a\"\n",
+            "// line comment\ndata class D(val n: Int)\n",
+            "fun broken( = ) { val x =\n",
+            "val trailing = listOf(1, 2, \"unterminated\n",
+        ];
+
+        let mut state: u64 = 0xC57D_0000_5EED_4242;
+        let mut next = || {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            state
+        };
+
+        for i in 0..40 {
+            let is_java = (next() & 1) == 0;
+            let mut src = String::new();
+            let name = if is_java {
+                src.push_str(java_headers[(next() as usize) % java_headers.len()]);
+                let count = 1 + ((next() as usize) % 3);
+                for _ in 0..count {
+                    src.push_str(java_bodies[(next() as usize) % java_bodies.len()]);
+                }
+                format!("Gen{i}.java")
+            } else {
+                src.push_str(kt_headers[(next() as usize) % kt_headers.len()]);
+                let count = 1 + ((next() as usize) % 3);
+                for _ in 0..count {
+                    src.push_str(kt_bodies[(next() as usize) % kt_bodies.len()]);
+                }
+                if (next() % 5) == 0 {
+                    format!("gen_{i}.kts")
+                } else {
+                    format!("Gen{i}.kt")
+                }
+            };
+            check_case(&name, &src);
         }
     }
 }

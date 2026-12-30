@@ -713,9 +713,9 @@ decide whether to apply them without re-reading the target source files.
 - revised: 2026-12-19
 - verification: judgement
 - verifier: person
-- tests: [crates/vlied/src/lib.rs,
+- tests: [crates/vlie-lsp/src/diagnostics.rs,
   crates/vlie-service/src/diagnostics.rs,
-  crates/vlie-lsp/src/diagnostics.rs, tests/it/smoke.rs]
+  crates/vlied/src/diagnostics/tests.rs, tests/it/smoke.rs]
 
 Every `vlie` CLI subcommand MUST delegate analysis to the same shared
 analysis and service-layer entry points—hosted by `vlied` or invoked
@@ -901,7 +901,8 @@ identifier.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlied/src/lib.rs, crates/vlied/src/output/tests.rs]
+- tests: [crates/vlied/src/diagnostics/tests.rs,
+  crates/vlied/src/output/tests.rs]
 
 Every output format MUST print file paths relative to the project root,
 or as `<stdin>` in stdin mode.
@@ -1019,10 +1020,12 @@ exit codes of file-based mode.
 - status: approved
 - revised: 2026-12-26
 - verification: behavioural
-- tests: [crates/vlied/src/daemon/call.rs, crates/vlied/src/main.rs,
-  crates/vlied/src/streams.rs, tests/it/smoke.rs,
-  tests/it/exit_codes.rs, tests/it/daemon/management.rs,
-  crates/vlied/src/lib.rs, src/atomic_output.rs]
+- tests: [crates/vlied/src/check/tests.rs,
+  crates/vlied/src/daemon/call.rs, crates/vlied/src/load/tests.rs,
+  crates/vlied/src/main.rs, crates/vlied/src/streams.rs,
+  crates/vlied/src/watch/tests.rs, crates/vlied/src/waves/tests.rs,
+  src/atomic_output.rs, tests/it/daemon/management.rs,
+  tests/it/exit_codes.rs, tests/it/smoke.rs]
 
 `vlie check` MUST exit with `2` on a configuration error, invalid
 arguments, a missing required file, an unreadable workspace source file
@@ -1529,7 +1532,9 @@ from the other makes the plugin's parser depend on which command it ran.
 - revised: 2026-12-01
 - verification: behavioural
 - elaborates: [REQ-7200]
-- tests: [crates/vlied/src/lib.rs, crates/vlied/src/output/tests.rs]
+- tests: [crates/vlied/src/check/toolchain_tests.rs,
+  crates/vlied/src/diagnostics/tests.rs,
+  crates/vlied/src/output/tests.rs]
 
 When a build module's compilation has a diagnostic javac reports with no
 source position, `vlie check` MUST print it once for the module, with

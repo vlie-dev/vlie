@@ -232,20 +232,34 @@
 //! | Check baseline failure formatting includes the full error chain. | an error path that no source file can reach | REQ-3227 | `main::tests::check_failure_exit_prints_baseline_error_chain` |
 //! | Worker terminal state applies client handoff TTY overrides. | configuration, project-model or command-line parsing | REQ-0768 | `main::tests::terminal_state_applies_handoff_overrides` |
 //! | Daemon invocation options reject duplicate listen or token-file flags and accept root policies. | configuration, project-model or command-line parsing | REQ-0761 | `invocation::tests::options_rejects_duplicate_listen_and_token_file_and_handles_root_flags` |
-//! | CST dump reports missing files, unsupported extensions without reading, invalid UTF-8, and write errors. | an error path that no source file can reach | REQ-3220 | `cst_dump::tests::unsupported_extension_returns_unsupported_language_without_reading` |
-//! | CST dump emits valid lossless JSON trees over varied Java and Kotlin inputs. | property over generated input | REQ-3220 | `cst_dump::tests::varied_java_and_kotlin_inputs_produce_valid_lossless_json_trees` |
+//! | CST dump rejects missing files with a read error. | an error path that no source file can reach | REQ-3220 | `cst_dump::tests::missing_file_returns_read_error` |
+//! | CST dump rejects unsupported extensions without reading the file. | an error path that no source file can reach | REQ-3220 | `cst_dump::tests::unsupported_extension_returns_unsupported_language_without_reading` |
+//! | CST dump rejects invalid UTF-8 input as undecodable. | an error path that no source file can reach | REQ-3220 | `cst_dump::tests::invalid_utf8_is_undecodable` |
+//! | CST dump propagates output write errors. | an error path that no source file can reach | REQ-3220 | `cst_dump::tests::failing_writer_returns_write_error` |
+//! | CST dump emits valid lossless JSON trees over generated Java and Kotlin inputs. | property over generated input | REQ-3220 | `cst_dump::tests::varied_java_and_kotlin_inputs_produce_valid_lossless_json_trees` |
 //! | Doctor store sizing sums nested files and tolerates missing directories. | a pure data structure or algorithm | — | `doctor::tests::store_size_sums_nested_files_and_returns_none_when_missing` |
 //! | Doctor model section reports newer schemas, failed builds, and corrupt JSON. | an error path that no source file can reach | — | `doctor::tests::model_section_reports_newer_schema_failed_builds_and_corrupt_json` |
-//! | Doctor build-tool and network sections handle Bazel and unknown workspaces. | configuration, project-model or command-line parsing | — | `doctor::tests::build_tool_handles_bazel_and_unknown_workspaces` |
+//! | Doctor build-tool section handles Bazel and unknown workspaces. | configuration, project-model or command-line parsing | — | `doctor::tests::build_tool_handles_bazel_and_unknown_workspaces` |
+//! | Doctor network section skips proxy warnings for Bazel and unknown workspaces. | configuration, project-model or command-line parsing | — | `doctor::tests::network_skips_proxy_warning_for_bazel_and_unknown` |
+//! | Doctor analysis platform records the underlying error for an unreadable JDK. | an error path that no source file can reach | — | `doctor::tests::analysis_platform_records_unreadable_jdk_error` |
 //! | Doctor configuration warns when a workspace daemon section is ignored. | configuration, project-model or command-line parsing | — | `doctor::tests::configuration_warns_when_daemon_section_is_ignored` |
-//! | Init renders Java version alone, Gradle/Bazel overrides, and reports missing target directories. | configuration, project-model or command-line parsing | — | `init::tests::java_version_alone_opens_the_project_table` |
+//! | Init renders Java version alone inside an opened project table. | configuration, project-model or command-line parsing | — | `init::tests::java_version_alone_opens_the_project_table` |
+//! | Init renders Gradle and Bazel build-system override headers. | configuration, project-model or command-line parsing | — | `init::tests::build_system_override_renders_gradle_and_bazel_headers` |
+//! | Init write reports missing target directories as NotFound. | an error path that no source file can reach | — | `init::tests::write_into_missing_directory_returns_not_found` |
 //! | Workspace benchmark rejects missing project directories without creating cache folders. | an error path that no source file can reach | — | `bench::tests::run_workspace_rejects_missing_project_dir_without_creating_cache` |
-//! | Workspace benchmark child rejects unknown modes and report rendering handles empty runs. | an error path that no source file can reach | — | `bench::tests::render_report_handles_empty_runs_and_retained_queries` |
+//! | Workspace benchmark child rejects unknown execution modes. | configuration, project-model or command-line parsing | — | `bench::tests::run_child_rejects_unknown_mode` |
+//! | Workspace benchmark report rendering handles empty runs and retained queries. | a pure data structure or algorithm | — | `bench::tests::render_report_handles_empty_runs_and_retained_queries` |
+//! | Workspace benchmark returns no library-symbol stats for an empty classpath. | a pure data structure or algorithm | — | `bench::tests::measure_library_symbols_returns_none_for_empty_classpath` |
+//! | Background persistence join swallows worker thread panics without propagating. | concurrency or cancellation | — | `load::tests::pending_persist_join_swallows_background_panic` |
+//! | Attached editor checks compute quick fixes for text, JSON, and agent formats. | incremental recomputation | REQ-0733, REQ-9801 | `workspace_session::script::tests::attached_editor_check_computes_quick_fixes_for_text_json_and_agent` |
 //! | Script CLI configuration rejects invalid flag and trust combinations. | configuration, project-model or command-line parsing | REQ-0731 | `script_cli::tests::configure_refuses_invalid_flag_and_trust_combinations` |
+//! | Script CLI reports unresolvable workspace directories without blaming the script file. | an error path that no source file can reach | REQ-3227 | `script_cli::tests::script_file_reports_unresolvable_workspace_root` |
 //! | Script CLI output maps target misses to exit 3 and enforces output byte caps. | configuration, project-model or command-line parsing | REQ-0746 | `script_cli::tests::report_output_maps_target_miss_to_exit_3_and_enforces_output_cap` |
 //! | Sync reporting selects silent, progress, or agent modes across format, quiet, and TTY settings. | configuration, project-model or command-line parsing | — | `project_cli::tests::sync_reporting_for_cli_covers_format_quiet_and_tty_matrix` |
 //! | Error chain formatting deduplicates trailing source messages. | a pure data structure or algorithm | — | `project_cli::tests::format_error_chain_deduplicates_trailing_source_message` |
-//! | Query CLI formats indented and untargeted rows, singular/plural omissions, and rejects non-directory roots. | configuration, project-model or command-line parsing | REQ-0720 | `query_cli::tests::text_formats_rows_including_indented_and_untargeted_declarations` |
+//! | Query CLI formats indented and untargeted declaration rows. | a pure data structure or algorithm | REQ-0720 | `query_cli::tests::text_formats_rows_including_indented_and_untargeted_declarations` |
+//! | Query CLI omitted-result notices use singular and plural nouns. | a pure data structure or algorithm | REQ-0720 | `query_cli::tests::omitted_notice_uses_singular_and_plural_nouns` |
+//! | Query CLI rejects non-directory workspace roots with exit 2. | an error path that no source file can reach | REQ-3227 | `query_cli::tests::run_rejects_non_directory_root_with_exit_2` |
 //! | Fix CLI returns exit 2 on missing arguments, malformed targets, and non-directory roots. | configuration, project-model or command-line parsing | REQ-3227 | `fix_cli::tests::run_returns_exit_2_for_usage_and_non_directory_errors` |
 //! | Rename CLI returns exit 2 for non-directory roots. | an error path that no source file can reach | REQ-3227 | `rename_cli::tests::run_returns_exit_2_for_non_directory_root` |
 //!
@@ -280,6 +294,11 @@
 //!   exercise actual output and the startup error paths.
 //! - `streams::report` and logging fallbacks deliberately discard a failed
 //!   stderr write when there is nowhere else to report it. The stream and
+//!   worker-exit tests pin failure status and the absence of a panic.
+//! - The synchronous persistence fallback when spawning the background
+//!   `vlie-persist` thread fails in `check::run_loaded_check` requires OS
+//!   thread-spawn exhaustion and has no deterministic unit fixture; the
+//!   synchronous persist path itself is exercised by every non-delta check.
 
 pub mod agent;
 mod check;
@@ -336,7 +355,7 @@ pub(crate) use load::{
     BaselineLoad, LoadConfigError, LoadOptions, LoadTimings, Loaded, PrefetchPolicy, Sources,
     analyze_beside_prefetch, is_interruption, load, load_effective_baseline,
     load_ref_overlay_until, load_until, load_with_baseline, load_with_sharing,
-    record_extension_report, size_memos, source_stats, sweep_wave,
+    record_extension_report, size_memos, sweep_wave,
 };
 pub(crate) use waves::{
     RebuildCeiling, WaveInput, Waves, collect_with_timings_sweeping, collect_with_waves,

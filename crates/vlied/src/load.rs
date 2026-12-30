@@ -276,7 +276,7 @@ pub(crate) fn load_with_baseline(
     baseline_load: BaselineLoad,
     on_warning: &mut dyn FnMut(&str),
 ) -> Result<(Loaded, LoadTimings), LoadConfigError> {
-    let (loaded, timings, _) = load_with_sharing_and_cancellation(
+    let (loaded, timings, _) = load_with_sharing(
         project_dir,
         LoadOptions {
             config_path,
@@ -285,7 +285,6 @@ pub(crate) fn load_with_baseline(
             baseline_load,
         },
         Sources::Project,
-        None,
         None,
         on_warning,
     )?;
@@ -301,24 +300,6 @@ pub(crate) fn load_with_sharing(
     sharing: Option<&SharingContext>,
     on_warning: &mut dyn FnMut(&str),
 ) -> Result<(Loaded, LoadTimings, Option<LoadedSharing>), LoadConfigError> {
-    load_with_sharing_and_cancellation(
-        project_dir,
-        options,
-        sources_read,
-        sharing,
-        None,
-        on_warning,
-    )
-}
-
-fn load_with_sharing_and_cancellation(
-    project_dir: &Path,
-    options: LoadOptions<'_>,
-    sources_read: Sources,
-    sharing: Option<&SharingContext>,
-    cancellation: Option<Arc<CallCancellation>>,
-    on_warning: &mut dyn FnMut(&str),
-) -> Result<(Loaded, LoadTimings, Option<LoadedSharing>), LoadConfigError> {
     let LoadOptions {
         config_path,
         jobs_flag,
@@ -326,9 +307,6 @@ fn load_with_sharing_and_cancellation(
         baseline_load,
     } = options;
     let mut db = VlieDatabase::new();
-    if let Some(call) = cancellation {
-        db.set_call(Some(call));
-    }
     let mut vfs = Vfs::new();
     // Canonicalized to match how the VFS stores each indexed file's path
     // (`bootstrap_workspace`), so relativizing against it (REQ-3217) strips
@@ -609,7 +587,6 @@ pub(crate) fn load_ref_overlay(
     options: LoadOptions<'_>,
     reference: &str,
     working_tree: Option<&vlie_workspace::WorkingTreeSnapshot>,
-    cancellation: Option<Arc<CallCancellation>>,
     on_warning: &mut dyn FnMut(&str),
 ) -> Result<(Loaded, LoadTimings), CheckError> {
     let LoadOptions {
@@ -619,9 +596,6 @@ pub(crate) fn load_ref_overlay(
         baseline_load,
     } = options;
     let mut db = VlieDatabase::new();
-    if let Some(call) = cancellation {
-        db.set_call(Some(call));
-    }
     let mut vfs = Vfs::new();
     let project_root = Vfs::canonical_path(project_dir);
 
@@ -713,7 +687,6 @@ pub(crate) fn load_ref_overlay_until(
             },
             reference,
             None,
-            Some(Arc::clone(call)),
             on_warning,
         )
     })?;
@@ -732,7 +705,7 @@ pub(crate) fn load_until(
     on_warning: &mut dyn FnMut(&str),
 ) -> Result<Loaded, CheckError> {
     let (loaded, _) = run_cancellable_load(call, || {
-        let (loaded, timings, _) = load_with_sharing_and_cancellation(
+        let (loaded, timings, _) = load_with_sharing(
             project_dir,
             LoadOptions {
                 config_path,
@@ -742,7 +715,6 @@ pub(crate) fn load_until(
             },
             Sources::Project,
             None,
-            Some(Arc::clone(call)),
             on_warning,
         )?;
         Ok((loaded, timings))
@@ -816,10 +788,4 @@ pub(crate) fn source_stats_with(
     stats.jars = jars;
     stats.jar_bytes = jar_bytes;
     stats
-}
-
-/// Count files, lines, and bytes across every interned file, plus the
-/// classpath jars registered for the run.
-pub(crate) fn source_stats(db: &VlieDatabase, file_ids: &[FileId]) -> SourceStats {
-    source_stats_with(db, file_ids, None, true)
 }

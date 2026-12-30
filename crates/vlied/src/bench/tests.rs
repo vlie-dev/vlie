@@ -1,0 +1,167 @@
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+use super::*;
+
+fn startup_run(files: usize, milliseconds: u64) -> WorkspaceRun {
+    WorkspaceRun {
+        files,
+        fully_parsed: Duration::from_millis(milliseconds),
+        peak_rss_after_indexing: None,
+        rss_after_indexing: None,
+        peak_rss_after_persisting: None,
+        rss_after_persisting: None,
+        private_after_persisting: None,
+        edit_reanalysis: None,
+        library_symbols: None,
+    }
+}
+
+#[test]
+fn startup_report_compares_the_first_and_fastest_later_runs_with_strict_targets() {
+    let run = |milliseconds| startup_run(50_000, milliseconds);
+    let report = render_report(&[run(9_500), run(2_500), run(2_000)], None);
+    assert!(report.contains("Workspace of 50000 file(s)"));
+    assert!(report.contains("cold  9.500s (target under 10 s: met)"));
+    assert!(report.contains("warm  2.000s (0.500s spread; target under 2 s: missed)"));
+
+    let report = render_report(&[run(10_000), run(1_500)], None);
+    assert!(report.contains("cold  10.000s (target under 10 s: missed)"));
+    assert!(report.contains("warm  1.500s (0.000s spread; target under 2 s: met)"));
+}
+
+#[test]
+fn startup_report_names_reference_size_and_missing_warm_sample() {
+    for files in [49_999, 50_001] {
+        let report = render_report(&[startup_run(files, 500)], None);
+        assert!(report.contains(&format!("Workspace of {files} file(s)")));
+        assert!(report.contains("Startup targets are stated for 50,000 files"));
+        assert!(report.contains("warm  n/a (target under 2 s: no measurement)"));
+    }
+}
+
+#[test]
+fn resetting_startup_caches_clears_previous_runs_and_preserves_other_project_data() {
+    let project = tempfile::tempdir().unwrap();
+    let library_cache = project.path().join(".vlie/cache/workspace-bench");
+    let store_base =
+        vlie_def::persist::workspace_store_dir_in(project.path(), &library_cache.join("vlie"));
+    let store = store_base.join(format!("format-{}", vlie_store::STORE_FORMAT_VERSION));
+    let other_format =
+        store_base.join(format!("format-{}", vlie_store::STORE_FORMAT_VERSION + 1));
+    let other_cache = vlie_stubs::default_cache_dir(Some(project.path()));
+    for directory in [&store, &other_format, &library_cache, &other_cache] {
+        std::fs::create_dir_all(directory).unwrap();
+        std::fs::write(directory.join("prior-run"), "").unwrap();
+    }
+
+    reset_caches(&library_cache).unwrap();
+    assert!(!store.exists());
+    assert!(!library_cache.exists());
+    assert!(!other_format.exists());
+    assert!(other_cache.join("prior-run").is_file());
+    reset_caches(&library_cache).unwrap();
+}
+
+#[test]
+fn min_spread_reports_the_minimum_and_the_range_above_it() {
+    assert_eq!(min_spread([3.0, 1.0, 2.0].into_iter()), Some((1.0, 2.0)));
+    assert_eq!(min_spread(std::iter::empty()), None);
+}
+
+#[test]
+fn the_report_gives_the_library_symbol_warm_start() {
+    let run = |first: u64, built: usize| WorkspaceRun {
+        files: 3,
+        fully_parsed: Duration::from_millis(500),
+        peak_rss_after_indexing: None,
+        rss_after_indexing: None,
+        peak_rss_after_persisting: None,
+        rss_after_persisting: None,
+        private_after_persisting: None,
+        edit_reanalysis: None,
+        library_symbols: Some(LibrarySymbolRun {
+            archives: 7,
+            first_search: Duration::from_millis(first),
+            repeat_search: Duration::from_millis(4),
+            class_indexes_built: built,
+            symbol_indexes_built: built,
+        }),
+    };
+    let report = render_report(&[run(9_000, 7), run(300, 0)], None);
+    assert!(report.contains("Library symbols over 7 archive(s)"));
+    assert!(report.contains("first search, cold         9.000s (7 class and 7 symbol"));
+    assert!(report.contains("first search, hot          0.300s"));
+    assert!(report.contains("warm start with libraries  0.800s"));
+    assert!(report.contains("indexes built, hot         0"));
+}
+
+#[test]
+fn the_report_says_when_retained_bytes_are_unavailable() {
+    let run = WorkspaceRun {
+        files: 3,
+        fully_parsed: Duration::from_millis(10),
+        peak_rss_after_indexing: Some(1_048_576),
+        rss_after_indexing: None,
+        peak_rss_after_persisting: Some(2_097_152),
+        rss_after_persisting: None,
+        private_after_persisting: None,
+        edit_reanalysis: None,
+        library_symbols: None,
+    };
+    let report = render_report(&[run], None);
+    assert!(report.contains("time to FullyParsed, cold  0.010s"));
+    assert!(report.contains("time to FullyParsed, warm  n/a"));
+    assert!(report.contains("RSS, every file closed     n/a"));
+    assert!(report.contains("peak RSS after persisting  2.0 MiB"));
+    assert!(report.contains("--features alloc-stats"));
+}
+
+#[test]
+fn run_workspace_rejects_missing_project_dir_without_creating_cache() {
+    let dir = tempfile::tempdir().unwrap();
+    let missing = dir.path().join("missing-project");
+    let err = run_workspace(&missing, 1, 10, false, vlie::cli::LogFormat::Human).unwrap_err();
+    assert_eq!(err.kind(), std::io::ErrorKind::NotFound);
+    assert!(!missing.exists());
+    assert!(!missing.join(".vlie/cache").exists());
+}
+
+#[test]
+fn run_child_rejects_unknown_mode() {
+    let dir = tempfile::tempdir().unwrap();
+    let err = run_child(dir.path(), "bogus", 10).unwrap_err();
+    assert!(err.to_string().contains("unknown bench mode 'bogus'"), "{err}");
+}
+
+#[test]
+fn render_report_handles_empty_runs_and_retained_queries() {
+    let retained = [QueryRetained {
+        query: "item_tree".into(),
+        files: 4,
+        mean_bytes: 128.0,
+        bytes_per_source_kib: 64.0,
+    }];
+    let report = render_report(&[], Some(&retained));
+    assert!(report.contains("Workspace of 0 file(s), 0 run(s)"), "{report}");
+    assert!(
+        report.contains("time to FullyParsed, cold  n/a"),
+        "{report}"
+    );
+    assert!(
+        report.contains("Retained per file by never-evicted queries:"),
+        "{report}"
+    );
+    assert!(report.contains("item_tree"), "{report}");
+    assert!(report.contains("over 4 file(s)"), "{report}");
+}
+
+#[test]
+fn measure_library_symbols_returns_none_for_empty_classpath() {
+    let mut db = VlieDatabase::new();
+    assert!(measure_library_symbols(&db).is_none());
+
+    let empty = vlie_salsa::ClasspathInput::new(&db, Arc::from([]));
+    db.set_classpath(empty);
+    assert!(measure_library_symbols(&db).is_none());
+}

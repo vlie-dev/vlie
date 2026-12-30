@@ -54,7 +54,7 @@ states:
 | Aspect                    | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 | ------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Implementation state      | **Implemented**                                                                                                                                                                                                                                                                                                                                                                                                                                            |
-| Owning crates and modules | `crates/vlie-stubs/src/{queries.rs, disk_cache.rs, jar.rs, jdk.rs, jdk_modules.rs, jimage.rs, prefetch.rs, class_parser.rs, class_references.rs, symbol_cache.rs, automatic_module.rs}`, `crates/vlie-store/src/lib.rs`, `crates/vlie-salsa/src/{interned.rs, inputs.rs}`, `crates/vlie-def/src/decl_queries.rs`, `crates/vlie-workspace/src/bootstrap.rs`, `crates/vlie-project/src/resolve.rs`, `crates/vlied/src/lib.rs`, `crates/vlied/src/command.rs` |
+| Owning crates and modules | `crates/vlie-stubs/src/{queries.rs, disk_cache.rs, jar.rs, jdk.rs, jdk_modules.rs, jimage.rs, prefetch.rs, class_parser.rs, class_references.rs, symbol_cache.rs, automatic_module.rs}`, `crates/vlie-store/src/lib.rs`, `crates/vlie-salsa/src/{interned.rs, inputs.rs}`, `crates/vlie-def/src/decl_queries.rs`, `crates/vlie-workspace/src/bootstrap.rs`, `crates/vlie-project/src/resolve.rs`, `crates/vlied/src/load.rs`, `crates/vlied/src/check.rs`, `crates/vlied/src/command.rs` |
 
 ## Scope
 
@@ -662,17 +662,18 @@ any syntax node; workers receive owned `JarEntry` values:
 - **Wiring.** Stub decode accounts for 0–1% of large-project analysis
   time, so the prefetch serves thundering-herd avoidance under
   concurrency and clean warm-up and phase attribution rather than raw
-  speedup. `vlie check` (`crates/vlied/src/lib.rs`) starts it during
-  workspace load and, after resolving the analyzed file set (`only`,
-  working set and severity-gated unbuilt-file exclusion), decides
-  whether to join it (`PrefetchPolicy::decide`, `REQ-8884`). It joins
-  only when the check is not a single-file `--file` check, the classpath
-  has bytes on disk, and the analyzed source bytes times 8
-  (`PREFETCH_ARCHIVE_WEIGHT`) reach the on-disk bytes of every classpath
-  archive. Otherwise the check holds the prefetch while analysis runs
-  beside it and cancels it once analysis returns. The predicate compares
-  bytes, not archive count, because decode cost per archive spans 380x.
-  A joined wait is the `prefetch` phase, outside the analysis time, and
+  speedup. `vlie check` (`crates/vlied/src/load.rs`,
+  `crates/vlied/src/check.rs`) starts it during workspace load and,
+  after resolving the analyzed file set (`only`, working set and
+  severity-gated unbuilt-file exclusion), decides whether to join it
+  (`PrefetchPolicy::decide`, `REQ-8884`). It joins only when the check
+  is not a single-file `--file` check, the classpath has bytes on disk,
+  and the analyzed source bytes times 8 (`PREFETCH_ARCHIVE_WEIGHT`)
+  reach the on-disk bytes of every classpath archive. Otherwise the
+  check holds the prefetch while analysis runs beside it and cancels it
+  once analysis returns. The predicate compares bytes, not archive
+  count, because decode cost per archive spans 380x. A joined wait is
+  the `prefetch` phase, outside the analysis time, and
   `CheckTimings::classpath_prefetch_joined` is `true` only when the
   check waited. Prefetch workers charge decode time to a background
   counter, never to `stub_decode_elapsed`, so serial `file_analysis`

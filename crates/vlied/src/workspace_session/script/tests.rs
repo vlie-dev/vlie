@@ -484,6 +484,47 @@ fn navigation_disk_snapshot_does_not_retain_a_second_workspace() {
     editor.has_applied(&root, &file, "class Unsaved884 {}");
 }
 
+#[test]
+fn attached_editor_check_computes_quick_fixes_for_text_json_and_agent() {
+    let (_dir, root, file) = folder();
+    std::fs::write(&file, "import java.util.List;\n\nclass A {}\n").unwrap();
+    let editor = Editor::open(&[&root]);
+    let mut session = WorkspaceSession::retained();
+    session.set_editor(Some(Arc::clone(&editor.endpoint)));
+
+    for format in [
+        vlie::cli::OutputFormat::Text,
+        vlie::cli::OutputFormat::Json,
+        vlie::cli::OutputFormat::Agent,
+    ] {
+        let outcome = session
+            .check(
+                crate::CheckRequest {
+                    project_dir: &root,
+                    config_path: None,
+                    jobs_flag: Some(1),
+                    scope: crate::CheckScope::WorkingSet,
+                    min_severity: None,
+                    reporting: crate::CheckReporting {
+                        strict: false,
+                        measure: crate::Measure::default(),
+                        format,
+                    },
+                },
+                |_| {},
+            )
+            .unwrap();
+        let finding = outcome
+            .diagnostics
+            .iter()
+            .find(|d| !d.fixes.is_empty())
+            .unwrap_or_else(|| {
+                panic!("expected attached editor check in {format:?} to compute quick fixes")
+            });
+        assert!(!finding.fixes.is_empty());
+    }
+}
+
 /// REQ-0665, REQ-0668: a disk edit after a command-session snapshot is captured
 /// must not leak into reads after `tx` staging on another file.
 #[test]

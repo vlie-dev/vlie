@@ -122,8 +122,8 @@ fn load_for_overlay(
     baseline_load: crate::BaselineLoad,
     on_warning: &mut dyn FnMut(&str),
 ) -> Result<(crate::Loaded, crate::LoadTimings), CheckError> {
-    let Some(call) = call else {
-        return crate::load_with_baseline(
+    let do_load = || {
+        crate::load_with_baseline(
             request.project_dir,
             request.config_path,
             request.jobs_flag,
@@ -131,32 +131,12 @@ fn load_for_overlay(
             baseline_load,
             on_warning,
         )
-        .map_err(CheckError::from);
+        .map_err(CheckError::from)
     };
-    let loaded = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        call.scoped(|| {
-            vlie_common::cancellation::checkpoint();
-            crate::load_with_baseline(
-                request.project_dir,
-                request.config_path,
-                request.jobs_flag,
-                request.min_severity,
-                baseline_load,
-                on_warning,
-            )
-        })
-    }));
-    let (loaded, timings) = match loaded {
-        Ok(loaded) => loaded?,
-        Err(payload) if call.is_cancelled() && crate::is_interruption(payload.as_ref()) => {
-            return Err(vlie_analysis::DriverError::Cancelled.into());
-        }
-        Err(payload) => std::panic::resume_unwind(payload),
+    let Some(call) = call else {
+        return do_load();
     };
-    if call.is_cancelled() {
-        return Err(vlie_analysis::DriverError::Cancelled.into());
-    }
-    Ok((loaded, timings))
+    crate::load::run_cancellable_load(call, do_load)
 }
 
 impl WorkspaceSession {

@@ -253,7 +253,7 @@ seeded by the bundled manifest (see `SPC-0790`).
 `vlie_workspace::extensions::collect_extensions` and `apply_extensions`
 load the Starlark host, compose it with the WebAssembly host, and
 install the structural `ActiveExtensions` Salsa input for both
-`vlie check` (`crates/vlied/src/lib.rs`) and `vlie lsp`
+`vlie check` (`crates/vlied/src/load/config.rs`) and `vlie lsp`
 (`crates/vlie-lsp/src/server.rs`):
 
 | Source         | Location                                         | Loading                                                                                                                 |

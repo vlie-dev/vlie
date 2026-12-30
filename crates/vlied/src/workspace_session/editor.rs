@@ -98,16 +98,11 @@ impl WorkspaceSession {
             .collect();
         let work_before = vlie_analysis::counters::work_counts();
         let checks_before = crate::check_snapshot();
-        let stats = crate::source_stats(&db, &analyzed);
+        let mut stats = crate::load::source_stats_with(&db, &analyzed, None, false);
         let decode_before = vlie_stubs::stub_decode_elapsed();
         let waves = crate::Waves {
             formats: vlie_project::FormatConfigs::new(request.config_path)?,
-            fixes: matches!(
-                format,
-                vlie::cli::OutputFormat::Text
-                    | vlie::cli::OutputFormat::Json
-                    | vlie::cli::OutputFormat::Agent
-            ),
+            fixes: crate::check::computes_fixes(format),
             size: crate::Waves::CHECK_SIZE,
             store: None,
             costs: None,
@@ -170,6 +165,7 @@ impl WorkspaceSession {
             }
             result => result?,
         };
+        stats.lines = file_timings.iter().map(|t| t.lines).sum();
         diagnostics.retain(|d| floor.is_none_or(|floor| d.severity <= floor));
         warnings.extend(
             config

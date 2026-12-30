@@ -76,8 +76,11 @@ pub fn cut(diagnostics: &mut Vec<FileDiagnostic>, limit: Option<NonZeroUsize>) -
     }
     let mut ranked: Vec<usize> = (0..diagnostics.len()).collect();
     ranked.select_nth_unstable_by(limit, |&a, &b| {
-        let (a, b) = (&diagnostics[a], &diagnostics[b]);
-        a.severity.cmp(&b.severity).then_with(|| report_order(a, b))
+        let (da, db) = (&diagnostics[a], &diagnostics[b]);
+        da.severity
+            .cmp(&db.severity)
+            .then_with(|| report_order(da, db))
+            .then(a.cmp(&b))
     });
     let mut keep = vec![true; diagnostics.len()];
     let mut files: FxHashSet<&Path> = FxHashSet::default();

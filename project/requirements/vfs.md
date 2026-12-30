@@ -274,12 +274,11 @@ checkout cause no redundant work.
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [crates/vlied/src/lib.rs, crates/vlied/src/watch/session.rs,
-  crates/vlie-vfs/src/validate.rs,
+- tests: [crates/vlie-lsp/src/disk_sync.rs,
+  crates/vlie-lsp/tests/it/lifecycle.rs, crates/vlie-vfs/src/validate.rs,
   crates/vlie-vfs/tests/pipeline_ordering.rs,
   crates/vlie-workspace/tests/changes.rs,
-  crates/vlie-lsp/src/disk_sync.rs,
-  crates/vlie-lsp/tests/it/lifecycle.rs]
+  crates/vlied/src/watch/session.rs, crates/vlied/src/watch/tests.rs]
 
 A change to a file on disk MUST propagate end to end to the
 corresponding Salsa input, whether reported by the native watcher, LSP

@@ -17,7 +17,7 @@ states: [REQ-6701]
 | Reserved codes    | `0`                                                                        |
 | Counterparts      | `1` mapped (`Counterpart::Kotlinc`) in `kind.rs`                           |
 | Gold fixtures     | One per condition under [Conditions](#conditions)                          |
-| Emitting crate    | `vlie-infer` (`src/walk/expr.rs`, registered in `crates/vlied/src/lib.rs`) |
+| Emitting crate    | `vlie-infer` (`src/walk/expr.rs`)                                          |
 
 ## Scope
 
