@@ -144,6 +144,7 @@ the functions' parameters alone.
   tests/diagnostics/kotlin/11-call-application/InvalidArgumentCount_unknown-receiver-member-call.kt,
   tests/diagnostics/kotlin/17-smart-casts/InapplicableCandidate_unrelated_types.kt,
   tests/diagnostics/kotlin/17-smart-casts/NullOnlyEqualitySmartcasts.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_alias_of_mutable_source.kt,
   tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_alias_written_by_closure.kt,
   tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_qualified_and_unstable_flow.kt,
   tests/diagnostics/kotlin/17-smart-casts/UnstableBranchValueNeedsSmartcast.kt,

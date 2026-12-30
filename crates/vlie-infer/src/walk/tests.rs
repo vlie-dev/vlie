@@ -3054,8 +3054,12 @@ fn kotlin_val_null_does_not_emit_cannot_infer_local_var_type() {
 
 #[test]
 fn kotlin_unsafe_call_on_nullable_param_emits_once() {
-    // A user-written member access on a nullable parameter is K12004.
-    let (mut db, sf) = TestDb::single_kotlin("fun f(s: String?): Int = s.length");
+    // The test database has no stdlib members. Declare the property in
+    // source so the nullable receiver diagnostic has a resolved target.
+    let (mut db, sf) = TestDb::single_kotlin(
+        "fun f(s: Text?): Int { val safe = s?.length; val unsafe = s.length; return s!!.length }
+         class Text { val length: Int = 1 }",
+    );
     db.seal_workspace();
     let count = infer_diagnostics(db.db(), sf)
         .iter()

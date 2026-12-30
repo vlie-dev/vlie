@@ -1,5 +1,5 @@
 ## Source
-//! verdict: kotlinc 2.5.0 reject h=bd6418aa41331edf ARGUMENT_TYPE_MISMATCH@7:22 UNSAFE_IMPLICIT_INVOKE_CALL@11:24 UNSAFE_IMPLICIT_INVOKE_CALL@15:24 INITIALIZER_TYPE_MISMATCH@19:50 UNRESOLVED_REFERENCE@23:33
+//! verdict: kotlinc 2.5.0 reject h=9e7a9c6c04499754 ARGUMENT_TYPE_MISMATCH@7:22 UNSAFE_IMPLICIT_INVOKE_CALL@11:24 UNSAFE_IMPLICIT_INVOKE_CALL@15:24 INITIALIZER_TYPE_MISMATCH@19:50 UNRESOLVED_REFERENCE@23:33 UNSAFE_IMPLICIT_INVOKE_CALL@27:10
 class Sink
 
 class Box
@@ -24,10 +24,21 @@ fun declared(all: List<Sink.() -> Unit>, sink: Sink) {
     all.forEach { block -> sink.it() } //~ K06004 declared-parameter-leaves-no-it
 }
 
+fun namedReceiver(block: Sink.() -> Unit, sink: Sink?) {
+    sink.block() //~ K12004 nullable-receiver
+    sink?.block()
+    if (sink != null) sink.block()
+}
+
+fun nullableReceiver(block: Sink?.() -> Unit, sink: Sink?) {
+    sink.block()
+}
+
 ## Diagnostics
-  (count: 5)
+  (count: 6)
 K11003    KInapplicableCandidate               None of the candidates for 'it' is applicable to the given arguments. Adjust the argument types, or call a matching overload.  7:15..7:28    "box.it("bad")"
 K12004    KUnsafeCall                          Only safe (?.) or non-null asserted (!!) calls are allowed on a receiver of nullable type 'Sink?'. Use '?.', assert non-null with '!!', or guard with a null check.  11:19..11:23  "sink"
 K12006    KUnsafeImplicitInvokeCall            Implicit 'invoke' on a value of nullable function type '(Sink.() -> Unit)?'. Use '?.invoke()', assert non-null with '!!', or guard with a null check.  15:19..15:28  "sink.it()"
 K08001    KTypeMismatch                        Initializer type mismatch: expected 'String', actual 'Int'. Convert the value, or change the declared type.  19:50..19:51  "n"
 K06004    KUnresolvedReference                 Unresolved reference 'it'. No callable, member, or name with this identifier is visible here. Check the spelling, add an import, or define it.  23:28..23:37  "sink.it()"
+K12004    KUnsafeCall                          Only safe (?.) or non-null asserted (!!) calls are allowed on a receiver of nullable type 'Sink?'. Use '?.', assert non-null with '!!', or guard with a null check.  27:5..27:9    "sink"

@@ -1,9 +1,10 @@
-//! verdict: kotlinc 2.5.0 reject h=0583c258b2d06150 UNSAFE_CALL@12:28 UNSAFE_CALL@23:28 UNSAFE_CALL@33:28 UNSAFE_CALL@41:28
+//! verdict: kotlinc 2.5.0 reject h=0b14b5c25b1f9f52 UNSAFE_CALL@13:28 UNSAFE_CALL@24:28 UNSAFE_CALL@34:28 UNSAFE_CALL@42:28 ARGUMENT_TYPE_MISMATCH@133:10
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 // A write to the source leaves its aliases with the old value and with what
 // is known of it. The oldest alias then stands for the others.
 fun take(i: Int) {}
+fun takeText(s: String) {}
 
 fun aliasWrittenByClosure(q: () -> Int?): Int {
     var s = q()
@@ -113,9 +114,23 @@ fun oldestAliasStandsAlone(q: () -> Int?): Int {
     s = q()
     val c = { x = 1 }
     if (x != null) return x.inc()
-    if (y != null) take(y)
+    if (y != null) {
+        take(y)
+        takeText(y)
+        y.inc()
+    }
     c()
     return 0
+}
+
+fun contradictoryNullGuard(p: Int?) {
+    if (p != null) return
+    if (p != null) {
+        take(p)
+        takeText(p)
+        p.inc()
+    }
+    take(p) //~ K11003 null-only-argument
 }
 
 fun writeToAliasKeepsSource(p: Int?, q: () -> Int?): Int {

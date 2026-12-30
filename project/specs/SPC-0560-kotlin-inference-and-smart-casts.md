@@ -1325,12 +1325,15 @@ pub(crate) enum Narrowing<'db> {
   when exactly one type lacks a nullable marker. After a successful
   `x!!`, both the expression and subsequent reads of the target are
   non-null (`REQ-2251`). `NotNull` strips nullable and platform
-  nullability. For a potentially unstable captured local, `!!` accepts
-  the declared operand type and computes its non-null result. A stable
-  narrowing contributes its type to the result. When stability is
-  undecided, a consumer that needs the narrower result demands a
-  stability check, settled when closure classification is complete
-  (`SPC-1680`).
+  nullability by making every component of an intersection non-null, as
+  FIR does. A non-null guard on a null-only value keeps `Nothing` as an
+  intersection component, so the impossible branch can use that value at
+  any expected type while retaining its declared member scope. For a
+  potentially unstable captured local, `!!` accepts the declared operand
+  type and computes its non-null result. A stable narrowing contributes
+  its type to the result. When stability is undecided, a consumer that
+  needs the narrower result demands a stability check, settled when
+  closure classification is complete (`SPC-1680`).
 - Simple and compound assignments and prefix and postfix increments and
   decrements clear every fact for the resolved target after operand
   evaluation (`REQ-2252`). In Kotlin the written value then smart casts

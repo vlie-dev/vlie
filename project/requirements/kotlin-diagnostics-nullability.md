@@ -72,6 +72,7 @@ the type inference MUST report K12003 UnexpectedSafeCall.
 - tests: [tests/diagnostics/kotlin/06-resolution/KspReceiverLexical.kt,
   tests/diagnostics/kotlin/06-resolution/LeakCanaryReceiverNested.kt,
   tests/diagnostics/kotlin/06-resolution/NullableAliasLocalUseIsFlagged.kt,
+  tests/diagnostics/kotlin/06-resolution/ImplicitItOnAReceiverFires.kt,
   tests/diagnostics/kotlin/06-resolution/TypeAliasBodyTypesKeepArgumentsIsClean.kt,
   tests/diagnostics/kotlin/10-type-inference/IncompatibleInferenceBounds_java-generic-target-fallback-mismatch.kt,
   tests/diagnostics/kotlin/11-call-application/InapplicableCandidate_implicit-receiver-function-value-tower.kt,
@@ -132,12 +133,14 @@ When a Kotlin member call or property access without a safe call or
 non-null assertion has a local or parameter receiver whose flow-narrowed
 type is nullable, the type inference MUST report K12004 UnsafeCall for
 an access to a resolved member or an extension that requires a non-null
-receiver. An unresolved member MUST NOT produce K12004 solely because
-its receiver is nullable. A completed generic call with known inferred
-type arguments and a nullable result MUST also report K12004 when
-accessed without a safe call or non-null assertion. A member extension
-property whose selected implicit dispatch receiver is nullable MUST also
-report K12004 when no safe declaration applies.
+receiver. Recovery through a selected lexical receiver-function value
+MUST also report K12004 when only a non-null version of the written
+receiver fits its receiver slot. An unresolved member MUST NOT produce
+K12004 solely because its receiver is nullable. A completed generic call
+with known inferred type arguments and a nullable result MUST also
+report K12004 when accessed without a safe call or non-null assertion. A
+member extension property whose selected implicit dispatch receiver is
+nullable MUST also report K12004 when no safe declaration applies.
 
 A resolved property, an explicit cast or a fully attributed branch
 result with a grounded nullable type MUST report K12004 when
