@@ -856,12 +856,14 @@ flowchart LR
 - **`bench keystroke`:** Measures `TokenCache::edit` followed by
   `vlie_parser::incremental_reparse`, as one keystroke runs them, for
   both `ParseMode::Full` and `ParseMode::Diet` over `--keystrokes`
-  (default `200`, at least `1`) space-insert/delete edits inside body
-  lines, comparing minimum, p50 and p95 against whole parses and
-  counting declined reparses. Defaults to generated 5,000-line Java and
-  Kotlin files with method bodies. `--file` accepts `.java`, `.kt`, and
-  `.kts` (dispatched through `parse_kotlin_script` and
-  `Language::KotlinScript`) and rejects other extensions; `--java` and
+  (default `200`, at least `1`) space-insert/delete edits on body lines
+  selected by the shared midpoint-outward incremental-reparse selector
+  (built on `vlie_parser::parse_text` and `Language::from_extension` and
+  shared with `bench lsp`), comparing minimum, p50 and p95 against whole
+  parses and counting declined reparses. Defaults to generated
+  5,000-line Java and Kotlin files with method bodies. `--file` accepts
+  `.java`, `.kt`, and `.kts` via `Language::from_extension` and
+  `vlie_parser::parse_text` and rejects other extensions; `--java` and
   `--kotlin` select custom corpus inputs. Inputs whose byte length plus
   one inserted byte exceeds `u32::MAX` are rejected before parsing.
   `--check` fails when any file and mode has a minimum reparse time
@@ -995,19 +997,27 @@ groups of 2,048 files and sweeps transient syntax trees between groups.
   `textDocument/hover` (within the warm target only under 50 ms,
   `REQ-1478`; within the hard limit up to and including 100 ms,
   `REQ-1365`), and 10 keystroke `didChange` + `foldingRange` round-trips
-  (5 ms budget). Documented `prepareRename` refusals for non-renamable
-  declarations count as valid timed responses. Unexpected error replies
-  are excluded from latency measurements and counted per method. The
-  first error per method is printed to standard error, and the report
-  gives the count with no verdict when no request succeeded. The default
-  invocation reports figures. Before sampling, the measured document and
-  any separate short formatting document each wait for a successful
-  diagnostic pull. A `-32802 ServerCancelled` response triggers another
-  pull within the same 600-second readiness deadline per document. If
-  the readiness deadline expires after a cancellation, the failure
-  includes the last cancellation response. Other error responses fail
-  the session and report the server's error. The nightly gate described
-  below enforces the budgets. Deterministic cold-start responsiveness
+  (5 ms budget) measured before closing any secondary short formatting
+  document so close-time sweeps and usage collection do not overlap
+  keystroke 0. Before timing those 10 keystrokes, `bench lsp` warms the
+  measured document with one untimed `foldingRange` request and selects
+  the line inside a method or function body nearest the middle of the
+  file where inserting and deleting a leading space reparses
+  incrementally in both full and diet modes (falling back to the
+  midpoint only when the file has no reparseable body). Documented
+  `prepareRename` refusals for non-renamable declarations count as valid
+  timed responses. Unexpected error replies are excluded from latency
+  measurements and counted per method. The first error per method is
+  printed to standard error, and the report gives the count with no
+  verdict when no request succeeded. The default invocation reports
+  figures. Before sampling, the measured document and any separate short
+  formatting document each wait for a successful diagnostic pull. A
+  `-32802 ServerCancelled` response triggers another pull within the
+  same 600-second readiness deadline per document. If the readiness
+  deadline expires after a cancellation, the failure includes the last
+  cancellation response. Other error responses fail the session and
+  report the server's error. The nightly gate described below enforces
+  the budgets. Deterministic cold-start responsiveness
   (`crates/vlie-lsp/tests/it/session.rs::static_requests_degrade_before_the_workspace_is_indexed`,
   `REQ-9894`) and Salsa invalidation
   (`crates/vlie-lsp/tests/it/invalidation.rs`, `REQ-9880`) are enforced

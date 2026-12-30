@@ -1169,16 +1169,20 @@ treated as a defect to fix rather than a reason to raise the budget:
 
 ### Memory reclamation (`REQ-4014`, `REQ-4016`)
 
-The main loop reclaims analysis memory without extra cancellation
-whenever no snapshot is outstanding and no indexing, usage collection,
-or build sync is active. Idle tick actions are skipped once shutdown
-begins:
+The main loop runs its quiet-period database reclamation actions without
+extra cancellation whenever no snapshot is outstanding, no indexing,
+usage collection, or build sync is active, and a shared background
+permit is available. A pending allocator purge marked by a 64th
+`didChange` touches no database state and cancels no snapshot, so the
+next one-second idle tick runs it independently of that guard and
+without waiting for a quiet period or a background permit. Idle ticks
+run neither once shutdown begins:
 
 | Moment                                                 | Action                                                                                                                                                                                                                                                                                                                  |
 | :----------------------------------------------------- | :---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Every 64th `didChange`                                 | Runs `gc_sweep()` immediately after applying the edit                                                                                                                                                                                                                                                                   |
+| Every 64th `didChange`                                 | Runs `gc_sweep()` immediately after applying the edit and marks an allocator purge due so the next one-second idle tick purges the writer thread's allocator pages and requests a heap purge on all shared analysis workers off the edit path without requiring a quiet period                                          |
 | No document open + 2 s quiet                           | Soft flush: clears `workspace.diagnostics` (`REQ-9897`), applies `MemoBudget::Flush` (sets bounded LRU caps to `1`), sweeps, restores pool capacities (including `[analysis] diet_trees`), and purges allocator pages (`mi_collect`); the main loop purges its heap and requests a purge on all shared analysis workers |
-| Document open + 30 s quiet                             | Runs `gc_sweep()`, retaining open-document memos up to each query's capacity                                                                                                                                                                                                                                            |
+| Document open + 30 s quiet                             | Runs `gc_sweep()`, retaining open-document memos up to each query's capacity, then purges the writer thread's allocator pages and requests a heap purge on all shared analysis workers                                                                                                                                  |
 | 5 min quiet + >250,000 Salsa structs or >100,000 memos | Clears `workspace.diagnostics` (`REQ-9897`), rebuilds `VlieDatabase` in place via `rebuild_into` (preserving `FileId`s, VFS, per-file durabilities, open documents, and published diagnostics without disk I/O), then runs a soft flush                                                                                 |
 
 The workspace owns one idle ticker, bound to its current leader.

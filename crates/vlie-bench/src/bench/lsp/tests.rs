@@ -378,3 +378,262 @@ fn run_rejects_zero_runs_and_zero_positions() {
             .contains("--runs 1")
     );
 }
+
+/// REQ-9883: `bench lsp` keystrokes must target a line inside a method or
+/// function body so the server exercises incremental body reparsing even when
+/// the file's midpoint line lies on a declaration, comment, or blank line.
+#[test]
+fn keystrokes_edit_inside_a_body_for_incremental_reparse() {
+    use std::io::{BufReader, Write};
+
+    use rowan::{TextRange, TextSize};
+    use vlie_parser::{Language, ParseMode, TextEdit};
+
+    use crate::lsp_client::tests::{connected, frame, read_frame};
+
+    let java = concat!(
+        "class MidpointOutsideBody {\n",
+        "    int first() {\n",
+        "        int a = 1;\n",
+        "        return a;\n",
+        "    }\n",
+        "\n",
+        "    // Midpoint declaration outside any method body.\n",
+        "    private int field = 42;\n",
+        "\n",
+        "    int second() {\n",
+        "        int b = 2;\n",
+        "        return b;\n",
+        "    }\n",
+        "}\n",
+    );
+    let kotlin = concat!(
+        "class MidpointOutsideBody {\n",
+        "    fun first(): Int {\n",
+        "        val a = 1\n",
+        "        return a\n",
+        "    }\n",
+        "\n",
+        "    // Midpoint declaration outside any function body.\n",
+        "    fun expr(): Int = 42\n",
+        "\n",
+        "    fun second(): Int {\n",
+        "        val b = 2\n",
+        "        return b\n",
+        "    }\n",
+        "}\n",
+    );
+
+    for (uri, language_id, language, text) in [
+        (
+            "file:///MidpointOutsideBody.java",
+            "java",
+            Language::Java,
+            java,
+        ),
+        (
+            "file:///MidpointOutsideBody.kt",
+            "kotlin",
+            Language::Kotlin,
+            kotlin,
+        ),
+    ] {
+        let (mut client, mut server) = connected();
+        let thread = std::thread::spawn(move || {
+            let mut reader = BufReader::new(server.try_clone().unwrap());
+            let mut changes = Vec::new();
+            while let Some(message) = read_frame(&mut reader) {
+                if message["method"] == "textDocument/didChange" {
+                    changes.push(message["params"]["contentChanges"][0].clone());
+                } else if message["method"] == "textDocument/foldingRange" {
+                    let reply = json!({
+                        "jsonrpc": "2.0",
+                        "id": message["id"],
+                        "result": []
+                    });
+                    server.write_all(&frame(&reply)).unwrap();
+                    if changes.len() == 10 {
+                        break;
+                    }
+                }
+            }
+            changes
+        });
+
+        client.open(uri, language_id, text).unwrap();
+        let samples = keystrokes(&mut client, uri, text).unwrap();
+        assert_eq!(samples.len(), 10, "{uri}");
+        drop(client);
+        let changes = thread.join().unwrap();
+        assert_eq!(changes.len(), 10, "{uri}");
+
+        let line_offset = |src: &str, line: usize, character: usize| -> TextSize {
+            let start = if line == 0 {
+                0
+            } else {
+                src.match_indices('\n')
+                    .nth(line - 1)
+                    .map_or(src.len(), |(idx, _)| idx + 1)
+            };
+            TextSize::try_from(start + character).unwrap()
+        };
+
+        for mode in [ParseMode::Full, ParseMode::Diet] {
+            let parsed = vlie_parser::parse_text("", text, language, mode);
+            let mut green = parsed.green().clone();
+            let mut errors = parsed.errors.to_vec();
+            let mut tokens = vlie_parser::token_cache::TokenCache::new(language, text.into());
+            for (idx, change) in changes.iter().enumerate() {
+                let current = tokens.snapshot().source_arc().clone();
+                let start = line_offset(
+                    &current,
+                    change["range"]["start"]["line"].as_u64().unwrap() as usize,
+                    change["range"]["start"]["character"].as_u64().unwrap() as usize,
+                );
+                let end = line_offset(
+                    &current,
+                    change["range"]["end"]["line"].as_u64().unwrap() as usize,
+                    change["range"]["end"]["character"].as_u64().unwrap() as usize,
+                );
+                let inserted = change["text"].as_str().unwrap();
+                let edit = TextEdit::new(TextRange::new(start, end), inserted);
+                let next: std::sync::Arc<str> =
+                    vlie_parser::apply_edits(&current, std::slice::from_ref(&edit)).into();
+                let token_edit = vlie_parser::token_cache::Edit::of(&edit).unwrap();
+                tokens.edit(next, &[token_edit]);
+                let reparsed = vlie_parser::incremental_reparse(
+                    &green,
+                    &errors,
+                    &current,
+                    &edit,
+                    tokens.snapshot(),
+                    mode,
+                );
+                let (new_green, new_errors) = reparsed.unwrap_or_else(|| {
+                    panic!(
+                        "{uri} ({mode:?}) keystroke {idx} at {:?} declined incremental body reparse",
+                        change["range"]
+                    )
+                });
+                green = new_green;
+                errors = new_errors;
+            }
+        }
+    }
+}
+
+/// REQ-9883: `keystrokes` warms `textDocument/foldingRange` once before its
+/// first timed `didChange`, targets a body line in Kotlin Script as well as
+/// Java and Kotlin, and falls back to the midpoint when a file has no bodies.
+#[test]
+fn keystrokes_warms_document_and_handles_kotlin_script_and_bodyless_files() {
+    use std::io::{BufReader, Write};
+
+    use crate::lsp_client::tests::{connected, frame, read_frame};
+
+    let script = concat!(
+        "fun first(): Int {\n",
+        "    val a = 1\n",
+        "    return a\n",
+        "}\n",
+        "\n",
+        "// Script top-level midpoint outside any function body.\n",
+        "val topLevel = 42\n",
+        "\n",
+        "fun second(): Int {\n",
+        "    val b = 2\n",
+        "    return b\n",
+        "}\n",
+    );
+    let bodyless = concat!(
+        "interface Constants {\n",
+        "    int A = 1;\n",
+        "    int B = 2;\n",
+        "    int C = 3;\n",
+        "}\n",
+    );
+
+    let script_line = keystroke_line("file:///build.gradle.kts", script);
+    assert_ne!(
+        script_line,
+        script.lines().count() / 2,
+        "Kotlin Script keystroke line must move off the top-level midpoint"
+    );
+    let script_at = rowan::TextSize::try_from(
+        script
+            .match_indices('\n')
+            .nth(script_line - 1)
+            .map_or(0, |(idx, _)| idx + 1),
+    )
+    .unwrap();
+    let script_edit = vlie_parser::TextEdit::new(rowan::TextRange::empty(script_at), " ");
+    let script_after: std::sync::Arc<str> =
+        vlie_parser::apply_edits(script, std::slice::from_ref(&script_edit)).into();
+    let mut script_tokens = vlie_parser::token_cache::TokenCache::new(
+        vlie_parser::Language::KotlinScript,
+        script.into(),
+    );
+    let script_token_edit = vlie_parser::token_cache::Edit::of(&script_edit).unwrap();
+    script_tokens.edit(script_after, &[script_token_edit]);
+    for mode in [vlie_parser::ParseMode::Full, vlie_parser::ParseMode::Diet] {
+        let parsed = vlie_parser::parse_text("", script, vlie_parser::Language::KotlinScript, mode);
+        assert!(
+            vlie_parser::incremental_reparse(
+                parsed.green(),
+                &parsed.errors,
+                script,
+                &script_edit,
+                script_tokens.snapshot(),
+                mode,
+            )
+            .is_some(),
+            "Kotlin Script line {script_line} must reparse incrementally in {mode:?}"
+        );
+    }
+    assert_eq!(
+        keystroke_line("file:///Constants.java", bodyless),
+        bodyless.lines().count() / 2
+    );
+
+    let (mut client, mut server) = connected();
+    let thread = std::thread::spawn(move || {
+        let mut reader = BufReader::new(server.try_clone().unwrap());
+        let mut methods = Vec::new();
+        let mut changes = 0usize;
+        while let Some(message) = read_frame(&mut reader) {
+            let Some(method) = message["method"].as_str() else {
+                continue;
+            };
+            methods.push(method.to_string());
+            if method == "textDocument/didChange" {
+                changes += 1;
+            } else if method == "textDocument/foldingRange" {
+                let reply = json!({
+                    "jsonrpc": "2.0",
+                    "id": message["id"],
+                    "result": []
+                });
+                server.write_all(&frame(&reply)).unwrap();
+                if changes == 10 {
+                    break;
+                }
+            }
+        }
+        methods
+    });
+
+    let uri = "file:///build.gradle.kts";
+    client.open(uri, "kotlin", script).unwrap();
+    let samples = keystrokes(&mut client, uri, script).unwrap();
+    assert_eq!(samples.len(), 10);
+    drop(client);
+    let methods = thread.join().unwrap();
+    assert_eq!(methods[0], "textDocument/didOpen");
+    assert_eq!(
+        methods[1], "textDocument/foldingRange",
+        "must warm foldingRange before the first didChange: {methods:?}"
+    );
+    assert_eq!(methods[2], "textDocument/didChange");
+    assert_eq!(methods[3], "textDocument/foldingRange");
+    assert_eq!(methods.len(), 1 + 1 + 20);
+}
