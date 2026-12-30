@@ -6336,10 +6336,12 @@ fn resolve_generic_method<'db>(
         target.is_some_and(|t| !t.has_error(ctx.db) && !type_contains_any_postponed(ctx, t));
     let kotlin_call_mode = if has_pending_callbacks && in_argument_position && !proper_target {
         super::solve::KotlinCallMode::Partial
+    } else if in_argument_position && !proper_target && !args_interact_with_postponed {
+        // A target that is still open only through the enclosing call's own
+        // variables leaves the argument to that call's constraint system.
+        super::solve::KotlinCallMode::AutoPartial
     } else if args_interact_with_postponed || target_interacts_with_postponed {
         super::solve::KotlinCallMode::PclaPostponedCall
-    } else if in_argument_position && !proper_target {
-        super::solve::KotlinCallMode::AutoPartial
     } else {
         super::solve::KotlinCallMode::Full
     };
