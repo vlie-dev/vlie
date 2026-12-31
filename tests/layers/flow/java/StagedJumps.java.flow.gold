@@ -501,6 +501,7 @@ bb10:
     declare v3
     write v3
     goto bb30
+    exc -> bb9
 bb11:
     switch -> bb10
     exc -> bb9

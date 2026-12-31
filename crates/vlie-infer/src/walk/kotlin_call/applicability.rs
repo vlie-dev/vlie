@@ -42,14 +42,18 @@ impl<'db> KotlinCandidate<'db> {
         let mut joined = Vec::new();
         let mut deferred_refs = Vec::new();
         let mut body_bounds = Vec::new();
+        let lambda_return_resolution = !expressions.is_empty()
+            && super::has_lambda_return_resolution(ctx, &self.signature.name);
         for (index, (&param, &arg)) in params.iter().zip(args).enumerate() {
             let expr = expressions.get(index).copied();
-            let arg = expr
-                .and_then(|lambda| {
+            let arg = if lambda_return_resolution {
+                expr.and_then(|lambda| {
                     crate::walk::integer_literal::contextual_lambda_type(ctx, lambda, param, arg)
                 })
-                .filter(|_| super::has_lambda_return_resolution(ctx, &self.signature.name))
-                .unwrap_or(arg);
+                .unwrap_or(arg)
+            } else {
+                arg
+            };
             let is_method_ref = expr.is_some_and(|e| {
                 matches!(ctx.bwsm.body.exprs[e], vlie_hir::Expr::MethodRef { .. })
             });
@@ -110,7 +114,7 @@ impl<'db> KotlinCandidate<'db> {
         if ctx.pcla.argument_conflicts(ctx.db, &body_bounds) {
             return false;
         }
-        if !self.check_extension_receiver(ctx, generics.as_ref(), &mut open, &mut rigid) {
+        if !self.check_extension_receiver(ctx, generics.as_ref(), &mut open) {
             return false;
         }
         if !deferred_refs.is_empty() {
@@ -145,15 +149,16 @@ impl<'db> KotlinCandidate<'db> {
                             .get(i)
                             .and_then(|&ty| ty)
                             .filter(|ty| !ty.has_error(ctx.db))
-                            .unwrap_or_else(|| {
-                                Type::new(
+                            .unwrap_or_else(|| match u16::try_from(i) {
+                                Ok(index) => Type::new(
                                     ctx.db,
                                     TypeKind::TypeParam {
                                         owner: *owner,
-                                        index: i as u16,
+                                        index,
                                     },
                                     vlie_types::Nullability::NotNull,
-                                )
+                                ),
+                                Err(_) => Type::new_error(ctx.db),
                             })
                     })
                     .collect();
@@ -191,7 +196,6 @@ impl<'db> KotlinCandidate<'db> {
         ctx: &InferenceContext<'db>,
         generics: Option<&(vlie_salsa::TypeId<'db>, Vec<Vec<Type<'db>>>)>,
         open: &mut Vec<(Type<'db>, Type<'db>)>,
-        rigid: &mut SubtypeChecker<'db>,
     ) -> bool {
         if self.extension_receiver_has_error {
             return true;
@@ -215,7 +219,6 @@ impl<'db> KotlinCandidate<'db> {
             crate::walk::resolve::rigid_type_param_owners(ctx).clone(),
         )
         .with_flexible_platform();
-        let _ = rigid;
         if checker.is_subtype(called_on, ext_recv) {
             return true;
         }
@@ -273,15 +276,13 @@ impl<'db> KotlinCandidate<'db> {
                 .iter()
                 .enumerate()
                 .map(|(i, ty)| {
-                    ty.unwrap_or_else(|| {
-                        Type::new(
+                    ty.unwrap_or_else(|| match u16::try_from(i) {
+                        Ok(index) => Type::new(
                             ctx.db,
-                            TypeKind::TypeParam {
-                                owner,
-                                index: i as u16,
-                            },
+                            TypeKind::TypeParam { owner, index },
                             vlie_types::Nullability::NotNull,
-                        )
+                        ),
+                        Err(_) => Type::new_error(ctx.db),
                     })
                 })
                 .collect();
@@ -402,17 +403,15 @@ fn substitute_callable_inputs<'db>(
                 .iter()
                 .enumerate()
                 .map(|(i, &ty)| {
+                    let Ok(idx) = u16::try_from(i) else {
+                        return ty;
+                    };
                     let var = Type::new(
                         ctx.db,
-                        TypeKind::TypeParam {
-                            owner,
-                            index: i as u16,
-                        },
+                        TypeKind::TypeParam { owner, index: idx },
                         vlie_types::Nullability::NotNull,
                     );
-                    if return_ty
-                        .is_some_and(|ret| contains_type_param(ctx.db, ret, owner, i as u16))
-                    {
+                    if return_ty.is_some_and(|ret| ret.mentions_type_param(ctx.db, owner, idx)) {
                         var
                     } else {
                         ty
@@ -421,38 +420,6 @@ fn substitute_callable_inputs<'db>(
                 .collect();
             crate::walk::call::substitute_type_params(ctx, owner, param, &filtered)
         }
-    }
-}
-
-fn contains_type_param<'db>(
-    db: &'db dyn vlie_salsa::Db,
-    ty: Type<'db>,
-    owner: vlie_salsa::TypeId<'db>,
-    index: u16,
-) -> bool {
-    match ty.kind(db) {
-        TypeKind::TypeParam { owner: o, index: i } => *o == owner && *i == index,
-        TypeKind::Applied { args, outer, .. } => {
-            args.iter()
-                .filter_map(|a| a.inner())
-                .any(|t| contains_type_param(db, t, owner, index))
-                || outer.is_some_and(|o| contains_type_param(db, o, owner, index))
-        }
-        TypeKind::Array(elem) => contains_type_param(db, *elem, owner, index),
-        TypeKind::Function {
-            receiver,
-            params,
-            ret,
-            ..
-        } => receiver
-            .iter()
-            .chain(params.iter())
-            .chain(std::iter::once(ret))
-            .any(|&t| contains_type_param(db, t, owner, index)),
-        TypeKind::Intersection(parts) => parts
-            .iter()
-            .any(|&t| contains_type_param(db, t, owner, index)),
-        _ => false,
     }
 }
 

@@ -5,7 +5,7 @@
 
 use std::sync::Arc;
 
-use rustc_hash::FxHashSet;
+use rustc_hash::{FxHashMap, FxHashSet};
 use vlie_def::{ClassKind, ClassViewKey, DeclKind, MemberDeclKind, Modifiers, Name, Visibility};
 use vlie_salsa::{Db, DeclOrigin, Language, TypeId, WellKnownType};
 
@@ -61,27 +61,50 @@ pub struct InheritedMethodClosure<'db> {
     pub methods: Vec<InheritedMethod<'db>>,
     /// All written supertypes resolved and diamond arguments are settled.
     pub complete: bool,
-    pub(super) shapes: Vec<(TypeId<'db>, Shape)>,
-    edges: Vec<(TypeId<'db>, Vec<TypeId<'db>>)>,
+    owner_index: FxHashMap<TypeId<'db>, usize>,
+    shapes: Vec<Option<Shape>>,
+    edges: Vec<Vec<TypeId<'db>>>,
 }
 
 impl<'db> InheritedMethodClosure<'db> {
+    pub(super) fn shape_of(&self, owner: TypeId<'db>) -> Option<Shape> {
+        self.owner_index
+            .get(&owner)
+            .and_then(|&idx| self.shapes.get(idx).copied().flatten())
+    }
+
     pub(super) fn direct(&self, owner: TypeId<'db>) -> &[TypeId<'db>] {
-        self.edges
-            .iter()
-            .find(|(t, _)| *t == owner)
-            .map_or(&[], |(_, edges)| edges)
+        self.owner_index
+            .get(&owner)
+            .and_then(|&idx| self.edges.get(idx))
+            .map_or(&[], Vec::as_slice)
     }
 
     pub(crate) fn reaches(&self, owner: TypeId<'db>, target: TypeId<'db>) -> bool {
-        let mut stack = vec![owner];
-        let mut seen = FxHashSet::default();
-        while let Some(t) = stack.pop() {
-            if t == target {
-                return true;
-            }
-            if seen.insert(t) {
-                stack.extend_from_slice(self.direct(t));
+        if owner == target {
+            return true;
+        }
+        let Some(&start) = self.owner_index.get(&owner) else {
+            return false;
+        };
+        let Some(&goal) = self.owner_index.get(&target) else {
+            return false;
+        };
+        let mut stack = vec![start];
+        let mut seen = vec![false; self.order.len()];
+        seen[start] = true;
+        while let Some(idx) = stack.pop() {
+            for &next in self.edges.get(idx).map_or(&[][..], Vec::as_slice) {
+                let Some(&next_idx) = self.owner_index.get(&next) else {
+                    continue;
+                };
+                if next_idx == goal {
+                    return true;
+                }
+                if !seen[next_idx] {
+                    seen[next_idx] = true;
+                    stack.push(next_idx);
+                }
             }
         }
         false
@@ -90,21 +113,31 @@ impl<'db> InheritedMethodClosure<'db> {
     /// The order javac's overload lint visits owners: superclass first,
     /// then interfaces from last declared to first.
     pub fn overload_order(&self) -> impl Iterator<Item = TypeId<'db>> + '_ {
-        let mut stack: Vec<_> = self.order.first().copied().into_iter().collect();
-        let mut seen = FxHashSet::default();
+        let mut stack: Vec<usize> = (!self.order.is_empty()).then_some(0).into_iter().collect();
+        let mut seen = vec![false; self.order.len()];
         std::iter::from_fn(move || {
-            while let Some(owner) = stack.pop() {
-                if !seen.insert(owner) {
+            while let Some(idx) = stack.pop() {
+                if seen[idx] {
                     continue;
                 }
-                let direct = self.direct(owner);
+                seen[idx] = true;
+                let direct = self.edges.get(idx).map_or(&[][..], Vec::as_slice);
                 let first_interface = direct
                     .iter()
                     .take_while(|&&id| !self.is_interface(id))
                     .count();
-                stack.extend_from_slice(&direct[first_interface..]);
-                stack.extend(direct[..first_interface].iter().rev().copied());
-                return Some(owner);
+                stack.extend(
+                    direct[first_interface..]
+                        .iter()
+                        .filter_map(|id| self.owner_index.get(id).copied()),
+                );
+                stack.extend(
+                    direct[..first_interface]
+                        .iter()
+                        .rev()
+                        .filter_map(|id| self.owner_index.get(id).copied()),
+                );
+                return Some(self.order[idx]);
             }
             None
         })
@@ -112,7 +145,7 @@ impl<'db> InheritedMethodClosure<'db> {
 
     /// Whether the given declaration belongs to an interface.
     pub fn is_interface(&self, owner: TypeId<'db>) -> bool {
-        self.shapes.contains(&(owner, Shape::Interface))
+        self.shape_of(owner) == Some(Shape::Interface)
     }
 }
 
@@ -123,17 +156,64 @@ pub fn inherited_method_closure<'db>(
     view: ClassViewKey<'db>,
     class: TypeId<'db>,
 ) -> Arc<InheritedMethodClosure<'db>> {
-    inherited_methods(db, ClosureKey::new(db, view, class))
+    let key = ClosureKey::new(db, view, class);
+    if matches!(
+        class.origin_ref(db),
+        DeclOrigin::Local { .. } | DeclOrigin::Anonymous { .. }
+    ) {
+        inherited_methods_cyclic(db, key)
+    } else {
+        inherited_methods_acyclic(db, key)
+    }
 }
 
 pub(crate) fn set_memo_capacity(db: &mut dyn Db, budget: vlie_common::MemoBudget) {
     if let Some(cap) = budget.capacity(512, 32) {
-        inherited_methods::set_lru_capacity(db, cap);
+        inherited_methods_acyclic::set_lru_capacity(db, cap);
     }
 }
 
+/// Initial value when a body-declared class's closure participates in a Salsa
+/// cycle through body inference (`REQ-1065`).
+fn inherited_methods_cycle_initial<'db>(
+    _db: &'db dyn Db,
+    _id: salsa::Id,
+    _previous: Option<&Arc<InheritedMethodClosure<'db>>>,
+    _key: ClosureKey<'db>,
+) -> Arc<InheritedMethodClosure<'db>> {
+    crate::counters::CYCLE_SEEDS.incr();
+    Arc::new(InheritedMethodClosure {
+        order: Vec::new(),
+        methods: Vec::new(),
+        complete: false,
+        owner_index: FxHashMap::default(),
+        shapes: Vec::new(),
+        edges: Vec::new(),
+    })
+}
+
+/// Closure for a local or anonymous class, whose supertypes may depend on
+/// body inference. Kept uncapped because a fixpoint query must never be
+/// LRU-evicted (`REQ-1065`).
+#[salsa::tracked(returns(clone), cycle_initial = inherited_methods_cycle_initial)]
+fn inherited_methods_cyclic<'db>(
+    db: &'db dyn Db,
+    key: ClosureKey<'db>,
+) -> Arc<InheritedMethodClosure<'db>> {
+    compute_inherited_methods(db, key)
+}
+
+/// Closure for a named source or bytecode class, which cannot depend on body
+/// inference and is safely LRU-bounded.
 #[salsa::tracked(lru = 512, returns(clone))]
-fn inherited_methods<'db>(
+fn inherited_methods_acyclic<'db>(
+    db: &'db dyn Db,
+    key: ClosureKey<'db>,
+) -> Arc<InheritedMethodClosure<'db>> {
+    compute_inherited_methods(db, key)
+}
+
+fn compute_inherited_methods<'db>(
     db: &'db dyn Db,
     key: ClosureKey<'db>,
 ) -> Arc<InheritedMethodClosure<'db>> {
@@ -141,26 +221,32 @@ fn inherited_methods<'db>(
     let mut complete = true;
     let mut edges = Vec::new();
     let mut order = Vec::new();
+    let mut owner_index = FxHashMap::default();
     let mut seen = FxHashSet::default();
     let mut stack = vec![class];
     while let Some(t) = stack.pop() {
         if !seen.insert(t) {
             continue;
         }
+        let idx = order.len();
         order.push(t);
+        owner_index.insert(t, idx);
         let supers = known_supertypes(db, view, t);
         complete &= supers.complete;
         stack.extend(supers.ids.iter().copied().rev());
-        edges.push((t, supers.ids));
+        edges.push(supers.ids);
     }
     if let Some(object) = vlie_def::resolve_type_id_in_view(db, view, "java.lang", "Object")
         && !seen.contains(&object)
     {
+        let idx = order.len();
         order.push(object);
+        owner_index.insert(object, idx);
+        edges.push(Vec::new());
     }
-    let package_of = |tid: TypeId<'db>| match tid.origin(db) {
+    let package_of = |tid: TypeId<'db>| match tid.origin_ref(db) {
         DeclOrigin::Anonymous { file, .. } | DeclOrigin::Local { file, .. } => db
-            .lookup_file(file)
+            .lookup_file(*file)
             .and_then(|sf| vlie_def::queries::file_header(db, sf).package.clone())
             .map(|p| {
                 p.segments()
@@ -171,18 +257,19 @@ fn inherited_methods<'db>(
                     .into()
             })
             .unwrap_or_default(),
-        _ => tid.fqn(db).package,
+        _ => tid.fqn_ref(db).package.clone(),
     };
     let package = package_of(class);
     let mut methods: Vec<InheritedMethod<'db>> = Vec::new();
-    let mut shapes: Vec<(TypeId<'db>, Shape)> = Vec::new();
+    let mut shapes: Vec<Option<Shape>> = Vec::with_capacity(order.len());
     let mut class_is_interface = false;
     for &t in &order {
         let Some((shape, own)) = declared_methods(db, view, class, t) else {
+            shapes.push(None);
             complete = false;
             continue;
         };
-        shapes.push((t, shape));
+        shapes.push(Some(shape));
         if t == class {
             class_is_interface = shape == Shape::Interface;
         }
@@ -191,6 +278,7 @@ fn inherited_methods<'db>(
         // 9.2), so an interface's `finalize()` overrides nothing.
         let object_seen_by_interface =
             class_is_interface && t != class && t.is(db, WellKnownType::JavaLangObject);
+        let same_package = t == class || package_of(t) == package;
         // JLS 8.4.8: a private method is never inherited, a static
         // interface method neither, and a package-private one only within
         // its package.
@@ -198,15 +286,16 @@ fn inherited_methods<'db>(
             t == class
                 || !(m.visibility == Visibility::Private
                     || shape == Shape::Interface && m.is_static
-                    || m.visibility == Visibility::PackagePrivate && package_of(t) != package
+                    || m.visibility == Visibility::PackagePrivate && !same_package
                     || object_seen_by_interface && m.visibility != Visibility::Public)
         }));
     }
     Arc::new(InheritedMethodClosure {
         order,
         methods,
-        shapes,
         complete,
+        owner_index,
+        shapes,
         edges,
     })
 }
@@ -218,11 +307,12 @@ fn known_supertypes<'db>(
     t: TypeId<'db>,
 ) -> crate::supertypes::DirectSupertypes<'db> {
     let mut supers = crate::supertypes::resolve_direct_supertypes(db, view, t);
-    if supers
-        .ids
-        .iter()
-        .any(|&s| vlie_def::type_decl_in(db, view, s).kind(db) == DeclKind::Error)
-    {
+    let is_missing = |s: TypeId<'db>| match s.origin_ref(db) {
+        DeclOrigin::Local { .. } => vlie_hir::local_class_item(db, s).is_none(),
+        DeclOrigin::Anonymous { .. } => false,
+        _ => vlie_def::type_decl_in(db, view, s).kind(db) == DeclKind::Error,
+    };
+    if supers.ids.iter().any(|&s| is_missing(s)) {
         supers.complete = false;
     }
     if !supers.complete {
@@ -233,9 +323,9 @@ fn known_supertypes<'db>(
             .is_some_and(|source| source.language(db) == Language::Java)
     };
     // Kotlin writes its superclass and interfaces in one list, in any order.
-    let item = match t.origin(db) {
-        DeclOrigin::Source(file) if java(file) => source_class(db, view, t),
-        DeclOrigin::Local { file, .. } if java(file) => vlie_hir::local_class_item(db, t),
+    let item = match t.origin_ref(db) {
+        DeclOrigin::Source(file) if java(*file) => source_class(db, view, t),
+        DeclOrigin::Local { file, .. } if java(*file) => vlie_hir::local_class_item(db, t),
         _ => None,
     };
     // javac drops a supertype a class names in the wrong clause once it
@@ -244,11 +334,15 @@ fn known_supertypes<'db>(
     let Some(item) = item.filter(|i| i.kind == ClassKind::Class) else {
         return supers;
     };
-    let is_interface = |s: TypeId<'db>| {
-        matches!(
+    let is_interface = |s: TypeId<'db>| match s.origin_ref(db) {
+        DeclOrigin::Local { .. } => vlie_hir::local_class_item(db, s).is_some_and(|item| {
+            matches!(item.kind, ClassKind::Interface | ClassKind::AnnotationDecl)
+        }),
+        DeclOrigin::Anonymous { .. } => false,
+        _ => matches!(
             vlie_def::type_decl_in(db, view, s).kind(db),
             DeclKind::Interface | DeclKind::FunInterface | DeclKind::AnnotationDecl
-        )
+        ),
     };
     let first_interface = supers.ids.len().saturating_sub(item.interfaces.len());
     supers.ids = supers
@@ -278,66 +372,66 @@ fn declared_methods<'db>(
 ) -> Option<(Shape, Vec<InheritedMethod<'db>>)> {
     let erasures =
         |index| crate::member_parameters::erased_parameter_names(db, view, class, t, index);
-    let from_items =
-        |kind: ClassKind, modifiers: Modifiers, items: Vec<(u32, vlie_def::FunctionItem)>| {
-            let shape = class_shape(kind, modifiers);
-            let methods = items
-                .into_iter()
-                .rev()
-                .map(|(index, f)| InheritedMethod {
-                    modifiers: f.modifiers,
-                    is_generic: !f.type_params.is_empty(),
-                    varargs: f
-                        .params
-                        .last()
-                        .is_some_and(|p| p.modifiers.contains(Modifiers::VARARG)),
-                    owner: t,
-                    index,
-                    erasures: erasures(index),
-                    is_abstract: match shape {
-                        Shape::Interface => {
-                            !f.modifiers.contains(Modifiers::DEFAULT)
-                                && !f.modifiers.contains(Modifiers::STATIC)
-                                && f.visibility != Visibility::Private
-                                && !f.has_body
-                        }
-                        _ => f.modifiers.contains(Modifiers::ABSTRACT),
-                    },
-                    is_static: f.modifiers.contains(Modifiers::STATIC),
-                    visibility: if kind.members_are_implicitly_public()
-                        && f.visibility == Visibility::PackagePrivate
-                    {
-                        Visibility::Public
-                    } else {
-                        f.visibility
-                    },
-                    name: f.name,
-                })
-                .collect();
-            (shape, methods)
-        };
-    match t.origin(db) {
-        DeclOrigin::Source(_) => {
-            let item = source_class(db, view, t)?;
-            let items = item
-                .members
-                .iter()
-                .enumerate()
-                .filter_map(|(i, m)| match m {
-                    vlie_def::MemberItem::Method(f) => Some((i as u32, f.clone())),
-                    _ => None,
-                })
-                .collect();
-            Some(from_items(item.kind, item.modifiers, items))
+    let from_members = |kind: ClassKind, modifiers: Modifiers, members: &[vlie_def::MemberItem]| {
+        let shape = class_shape(kind, modifiers);
+        let methods = members
+            .iter()
+            .enumerate()
+            .rev()
+            .filter_map(|(i, m)| match m {
+                vlie_def::MemberItem::Method(f) => Some((u32::try_from(i).ok()?, f)),
+                _ => None,
+            })
+            .map(|(index, f)| InheritedMethod {
+                modifiers: f.modifiers,
+                is_generic: !f.type_params.is_empty(),
+                varargs: f
+                    .params
+                    .last()
+                    .is_some_and(|p| p.modifiers.contains(Modifiers::VARARG)),
+                owner: t,
+                index,
+                erasures: erasures(index),
+                is_abstract: match shape {
+                    Shape::Interface => {
+                        !f.modifiers.contains(Modifiers::DEFAULT)
+                            && !f.modifiers.contains(Modifiers::STATIC)
+                            && f.visibility != Visibility::Private
+                            && !f.has_body
+                    }
+                    _ => f.modifiers.contains(Modifiers::ABSTRACT),
+                },
+                is_static: f.modifiers.contains(Modifiers::STATIC),
+                visibility: if kind.members_are_implicitly_public()
+                    && f.visibility == Visibility::PackagePrivate
+                {
+                    Visibility::Public
+                } else {
+                    f.visibility
+                },
+                name: f.name.clone(),
+            })
+            .collect();
+        (shape, methods)
+    };
+    match t.origin_ref(db) {
+        DeclOrigin::Source(file) => {
+            let tree = vlie_def::declarations_in(db, view, db.lookup_file(*file)?);
+            let loc = vlie_def::locate_class_path(tree, &t.fqn_ref(db).class_path)?;
+            let item = vlie_def::navigate_class_item(tree, &loc)?;
+            Some(from_members(item.kind, item.modifiers, &item.members))
         }
         DeclOrigin::Local { .. } => {
             let item = vlie_hir::local_class_item(db, t)?;
-            let items = vlie_hir::local_or_anon_methods(db, t)?;
-            Some(from_items(item.kind, item.modifiers, items))
+            Some(from_members(item.kind, item.modifiers, &item.members))
         }
         DeclOrigin::Anonymous { .. } => {
-            let items = vlie_hir::local_or_anon_methods(db, t)?;
-            Some(from_items(ClassKind::Class, Modifiers::default(), items))
+            let members = vlie_hir::local_or_anon_members(db, t)?;
+            Some(from_members(
+                ClassKind::Class,
+                Modifiers::default(),
+                &members,
+            ))
         }
         DeclOrigin::Bytecode => {
             let decl = vlie_def::type_decl_in(db, view, t);

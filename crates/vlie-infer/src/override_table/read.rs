@@ -6,18 +6,19 @@
 use super::*;
 
 /// How the signatures of one declaring type resolve.
-pub(super) struct Reader<'db> {
+pub(super) struct Reader<'a, 'db> {
     db: &'db dyn Db,
     view: ClassViewKey<'db>,
     owner: TypeId<'db>,
     imports: Option<Arc<vlie_resolve::FileImportMap<'db>>>,
-    class_names: Vec<(String, u16)>,
+    class_names: &'a [(&'a str, u16)],
     arguments: Vec<Type<'db>>,
+    outer: Option<Type<'db>>,
     java: bool,
     mapped: bool,
 }
 
-impl<'db> Reader<'db> {
+impl<'db> Reader<'_, 'db> {
     fn read(
         &self,
         reference: &TypeRef,
@@ -71,12 +72,7 @@ impl<'db> Reader<'db> {
         method_owner: Option<TypeId<'db>>,
     ) -> Type<'db> {
         let db = self.db;
-        let class_names: Vec<(&str, u16)> = self
-            .class_names
-            .iter()
-            .map(|(name, i)| (name.as_str(), *i))
-            .collect();
-        let enclosing = Some((class_names.as_slice(), self.owner));
+        let enclosing = Some((self.class_names, self.owner));
         let (names, owner) = match method_owner {
             Some(method_owner) => (method_names, method_owner),
             None => (&[][..], self.owner),
@@ -87,7 +83,8 @@ impl<'db> Reader<'db> {
             }
             None => resolve_classfile_type_ref(db, self.view, reference, names, owner, enclosing),
         };
-        substitute_owner_type_params(db, self.owner, ty, &self.arguments, None)
+        let ty = substitute_owner_type_params(db, self.owner, ty, &self.arguments, None);
+        crate::context::substitute_enclosing(db, self.outer, ty)
     }
 
     fn seen_from_kotlin(&self, ty: Type<'db>) -> Option<Type<'db>> {
@@ -104,12 +101,14 @@ impl<'db> Reader<'db> {
 }
 
 /// The functions and properties of `owner` a subclass can see, `owner`'s
-/// type variables taking `arguments`.
+/// type variables taking `arguments` and enclosing instance classes taking
+/// `outer`.
 pub(super) fn read_members<'db>(
     db: &'db dyn Db,
     view: ClassViewKey<'db>,
     owner: TypeId<'db>,
     arguments: &[Type<'db>],
+    outer: Option<Type<'db>>,
 ) -> SupertypeMembers<'db> {
     let decl = vlie_def::type_decl_in(db, view, owner);
     let interface = matches!(
@@ -129,18 +128,20 @@ pub(super) fn read_members<'db>(
             .map(|file| vlie_resolve::file_import_map(db, file)),
         _ => None,
     };
+    let class_type_params = decl.type_params(db);
+    let class_names: Vec<(&str, u16)> = class_type_params
+        .iter()
+        .enumerate()
+        .map(|(i, p)| (p.name.as_str(), i as u16))
+        .collect();
     let reader = Reader {
         db,
         view,
         owner,
         imports,
-        class_names: decl
-            .type_params(db)
-            .iter()
-            .enumerate()
-            .map(|(i, p)| (p.name.to_string(), i as u16))
-            .collect(),
+        class_names: &class_names,
         arguments: arguments.to_vec(),
+        outer,
         java,
         mapped: java && is_mapped(db, owner),
     };
@@ -200,7 +201,7 @@ pub(super) fn read_members<'db>(
 }
 
 fn source_function<'db>(
-    reader: &Reader<'db>,
+    reader: &Reader<'_, 'db>,
     index: u32,
     f: &vlie_def::FunctionItem,
     interface: bool,
@@ -298,7 +299,7 @@ fn source_final(modifiers: Modifiers, open_by_default: bool) -> bool {
 }
 
 fn source_property<'db>(
-    reader: &Reader<'db>,
+    reader: &Reader<'_, 'db>,
     index: u32,
     p: &vlie_def::PropertyItem,
     interface: bool,
@@ -359,7 +360,7 @@ fn source_property<'db>(
 }
 
 fn read_class_file<'db>(
-    reader: &Reader<'db>,
+    reader: &Reader<'_, 'db>,
     decl: &vlie_def::TypeDecl,
     interface: bool,
     out: &mut Vec<TableMember<'db>>,
@@ -389,10 +390,23 @@ fn read_class_file<'db>(
         let signature = (!property)
             .then(|| declared_signature(db, reader.view, reader.owner, index))
             .flatten();
-        let type_params = signature
-            .as_ref()
-            .map(|s| s.type_params.as_slice())
-            .unwrap_or_default();
+        let property_type_params: Vec<(String, Box<[TypeRef]>)> = if property {
+            decl.kotlin_type_parameters(index)
+                .unwrap_or_default()
+                .into_iter()
+                .map(|tp| (tp.name.to_string(), tp.bounds))
+                .collect()
+        } else {
+            Vec::new()
+        };
+        let type_params: &[(String, Box<[TypeRef]>)] = if property {
+            &property_type_params
+        } else {
+            signature
+                .as_ref()
+                .map(|s| s.type_params.as_slice())
+                .unwrap_or_default()
+        };
         let method_owner = if type_params.is_empty() {
             None
         } else {
@@ -439,12 +453,13 @@ fn read_class_file<'db>(
                         vararg,
                         default,
                     );
-                    // Metadata can write a `vararg` parameter as its array.
+                    // Metadata can write a `vararg` parameter as its array
+                    // (both reference `Array<T>` and primitive `IntArray`).
                     if vararg
                         && element.is_none()
                         && let Some(ty) = parameter.ty
-                        && let TypeKind::Applied { args, .. } = ty.kind(db)
-                        && let Some(element) = args.first().and_then(TypeArg::inner)
+                        && let Some(element) =
+                            crate::kotlin_view::array_element(db, reader.view, ty)
                     {
                         parameter.ty = Some(element);
                         parameter.erasure = parameter_erasure_name(db, reader.view, element);

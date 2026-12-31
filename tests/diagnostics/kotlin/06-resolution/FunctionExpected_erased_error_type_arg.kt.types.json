@@ -1,0 +1,15 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"bbbb034a6de7a785",
+"files":["FunctionExpected_erased_error_type_arg.kt"],
+"records":[
+["4:5-6","d","kotlin.Unit!"],
+["4:24-6:2","e",":error"],
+["5:5-8","e",":error"],
+["12:5-6","d","kotlin.Unit!"],
+["12:26-14:2","e",":error"],
+["13:5-6","e","Outer<:error>!"],
+["13:5-15","e",":error"]
+]
+}

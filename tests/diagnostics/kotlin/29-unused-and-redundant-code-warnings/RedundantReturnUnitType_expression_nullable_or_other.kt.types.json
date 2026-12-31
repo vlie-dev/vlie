@@ -50,8 +50,6 @@
 ],
 "known_differences":[
 ["5:1-31","e",["kotlin.annotation.Target!"],[],3787,"FIR annotation constructor/value attribution differs from the HIR annotation observations; retain the resolved annotation owner, element mapping and contextual target type."],
-["35:22-26","e",["Tag!"],[],3787,"FIR annotation constructor/value attribution differs from the HIR annotation observations; retain the resolved annotation owner, element mapping and contextual target type."],
-["45:16-21","x",["'Unit"],["kotlin.Unit!"],662,"Kotlin contextual target publication differs from FIR at this expression; the owning expected-type framing of assignments, operands, returns and blocks needs to supply the attributed target."],
-["51:16-22","x",["Worker.Done!"],["kotlin.Unit!"],662,"Kotlin contextual target publication differs from FIR at this expression; the owning expected-type framing of assignments, operands, returns and blocks needs to supply the attributed target."]
+["35:22-26","e",["Tag!"],[],3787,"FIR annotation constructor/value attribution differs from the HIR annotation observations; retain the resolved annotation owner, element mapping and contextual target type."]
 ]
 }

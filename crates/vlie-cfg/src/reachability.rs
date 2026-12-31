@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Reachability — a plain BFS from the entry block (not a dataflow fixpoint).
+//! Reachability — an iterative DFS from the entry block (not a dataflow fixpoint).
 
 use rustc_hash::FxHashSet;
 
@@ -45,6 +45,9 @@ pub struct UnreachableResult<'db> {
 /// Compute unreachable blocks and the expressions they contain.
 pub fn unreachable_code<'db>(cfg: &Cfg<'db>) -> UnreachableResult<'db> {
     let blocks = unreachable_blocks(cfg);
+    if blocks.is_empty() {
+        return UnreachableResult::default();
+    }
     let mut exprs: Vec<ExprId<'db>> = cfg
         .expr_block_map
         .iter()

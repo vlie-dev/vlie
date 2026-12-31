@@ -76,18 +76,22 @@ pub(super) fn reduce_integer_literal<'db>(
     if c.rel == Rel::Subtype && lhs_ilt.is_some() {
         return Some(match c.rhs.kind(db) {
             TypeKind::Intersection(_) => return None,
-            TypeKind::Captured { lower, .. } => {
-                lower.is_some_and(|rhs| policy.reduce(db, sess, Constraint { rhs, ..c }, out))
+            TypeKind::Captured { lower, .. } => lower.is_some_and(|lower| {
+                let rhs = if c.rhs.nullability(db) == Nullability::Nullable {
+                    lower.or_null(db)
+                } else {
+                    lower
+                };
+                policy.reduce(db, sess, Constraint { rhs, ..c }, out)
+            }),
+            TypeKind::Alias { expansion, .. } => {
+                let rhs = if c.rhs.nullability(db) == Nullability::Nullable {
+                    expansion.or_null(db)
+                } else {
+                    *expansion
+                };
+                policy.reduce(db, sess, Constraint { rhs, ..c }, out)
             }
-            TypeKind::Alias { expansion, .. } => policy.reduce(
-                db,
-                sess,
-                Constraint {
-                    rhs: *expansion,
-                    ..c
-                },
-                out,
-            ),
             TypeKind::Flexible { upper, .. } => {
                 policy.reduce(db, sess, Constraint { rhs: *upper, ..c }, out)
             }
@@ -102,18 +106,22 @@ pub(super) fn reduce_integer_literal<'db>(
         return Some(match c.lhs.kind(db) {
             TypeKind::Intersection(_) => return None,
             TypeKind::Captured { upper, .. } => {
-                let lhs = c.lhs.captured_upper(db).unwrap_or(*upper);
+                let next = c.lhs.captured_upper(db).unwrap_or(*upper);
+                let lhs = if c.lhs.nullability(db) == Nullability::Nullable {
+                    next.or_null(db)
+                } else {
+                    next
+                };
                 policy.reduce(db, sess, Constraint { lhs, ..c }, out)
             }
-            TypeKind::Alias { expansion, .. } => policy.reduce(
-                db,
-                sess,
-                Constraint {
-                    lhs: *expansion,
-                    ..c
-                },
-                out,
-            ),
+            TypeKind::Alias { expansion, .. } => {
+                let lhs = if c.lhs.nullability(db) == Nullability::Nullable {
+                    expansion.or_null(db)
+                } else {
+                    *expansion
+                };
+                policy.reduce(db, sess, Constraint { lhs, ..c }, out)
+            }
             TypeKind::Flexible { lower, .. } => {
                 policy.reduce(db, sess, Constraint { lhs: *lower, ..c }, out)
             }
@@ -128,16 +136,15 @@ pub(super) fn reduce_integer_literal<'db>(
         let other = if lhs_ilt.is_some() { c.rhs } else { c.lhs };
         return Some(match other.kind(db) {
             TypeKind::Alias { expansion, .. } => {
-                let next = if lhs_ilt.is_some() {
-                    Constraint {
-                        rhs: *expansion,
-                        ..c
-                    }
+                let expanded = if other.nullability(db) == Nullability::Nullable {
+                    expansion.or_null(db)
                 } else {
-                    Constraint {
-                        lhs: *expansion,
-                        ..c
-                    }
+                    *expansion
+                };
+                let next = if lhs_ilt.is_some() {
+                    Constraint { rhs: expanded, ..c }
+                } else {
+                    Constraint { lhs: expanded, ..c }
                 };
                 policy.reduce(db, sess, next, out)
             }

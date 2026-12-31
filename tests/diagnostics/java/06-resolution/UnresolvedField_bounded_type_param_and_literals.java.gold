@@ -1,0 +1,51 @@
+## Source
+//! verdict: javac 27.0.1.1 reject h=b2f6d0fe952df60f compiler.err.cant.resolve.location(compiler.misc.location.1,kindname.variable)@22:18 compiler.err.cant.deref@26:20 compiler.err.array.req.but.found@27:18 compiler.err.report.access@31:23 compiler.err.not.encl.class@35:18 compiler.err.illegal.static.intf.meth.call@39:12
+class Foo {
+    int present;
+}
+
+class Holder {
+    private static class Hidden {
+        static int V = 1;
+    }
+}
+
+interface BaseIface {
+    default void f() {}
+}
+
+interface StaticIface {
+    static void m() {}
+}
+
+class BoundedTypeParamAndLiterals implements BaseIface {
+    <T extends Foo> void missingField(T t) {
+        int x = t.missing; //~ J06006
+    }
+
+    void primitiveLiterals() {
+        int a = (1).foo; //~ J08003
+        int b = 1[0]; //~ J08004
+    }
+
+    void siblingPrivateNested() {
+        int x = Holder.Hidden.V; //~ J04004
+    }
+
+    static void interfaceSuperInStatic() {
+        BaseIface.super.f(); //~ J07003
+    }
+
+    void staticInterfaceMethodThroughInstance(StaticIface s) {
+        s.m(); //~ J07017
+    }
+}
+
+## Diagnostics
+  (count: 6)
+J06006    UnresolvedField                      Cannot resolve field 'missing' on type 'T'. Check the spelling or the receiver's type.  22:17..22:26  "t.missing"
+J08003    CannotDereference                    'int' cannot be dereferenced. Use a wrapper type, or a static helper.  26:17..26:24  "(1).foo"
+J08004    ArrayRequired                        Array required, but 'int' found. Index an array type, or use an accessor method.  27:17..27:21  "1[0]"
+J04004    InaccessibleEnclosingType            This member is declared in an inaccessible enclosing type. Make the enclosing type accessible, or reach the member through an accessible type.  31:17..31:30  "Holder.Hidden"
+J07003    NotAnEnclosingClass                  'BaseIface' is not an enclosing class here. Use the name of a class that lexically encloses this expression.  35:9..35:24   "BaseIface.super"
+J07017    StaticInterfaceMethodThroughInstance  A static method of the interface 'StaticIface' is called only through the interface's name. Write 'StaticIface.' before the method instead of the expression.  39:12..39:13  "("

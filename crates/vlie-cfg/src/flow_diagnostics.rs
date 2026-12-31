@@ -1,32 +1,27 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Flow-analysis diagnostics: resolved-call-aware non-local Kotlin
-//! `break`/`continue` validity (`K19010`/`K19011`, #233).
+//! Per-body and file-level flow-analysis diagnostics for Java and Kotlin.
 //!
-//! The syntax-only analysis (`K19001`/`K19002` in `vlie-parser`) cannot tell
-//! whether a `break`/`continue` inside a lambda or anonymous-function argument
-//! is legal, because that depends on whether the *callee* is `inline` and the
-//! bound parameter lacks `noinline`/`crossinline` — resolved-call information.
-//! This phase walks the typed HIR with a worklist, tracking enclosing loops
-//! and lambda boundaries, and flags a non-local jump only when it must cross a lambda
-//! boundary that is **not** inline-transparent. Kotlin-only: Java has no
-//! `inline` lambda concept, so a Java lambda boundary is always opaque and
-//! this check is gated off (`check_jump`) — Java's structural "outside
-//! switch or loop" check already covers it. See
-//! `project/specs/SPC-0620-control-flow-and-dataflow.md`
-//! § "Non-local jumps (Kotlin)".
+//! [`flow_diagnostics`] drives the Java CFG, dataflow, capture, try-resource,
+//! JLS 14.22 completion, switch-exhaustiveness, and liveness passes, and
+//! delegates Kotlin bodies to [`crate::kotlin_flow`]. [`file_flow_diagnostics`]
+//! aggregates every body in a file together with Java blank-`final` field and
+//! class-initializer checks. See
+//! `project/specs/SPC-0620-control-flow-and-dataflow.md`.
 
 use std::sync::Arc;
 
+use rustc_hash::{FxHashMap, FxHashSet};
 use vlie_common::{Diagnostic, DiagnosticKind};
 use vlie_hir::{
     BindingId, Body, BodySourceMap, BodyWithSourceMap, Expr, ExprId, FunctionLoc, HirNode,
-    each_child, each_pat_expr, file_functions, function_body,
+    InferenceResult, each_child, each_pat_expr, file_functions, function_body,
 };
 use vlie_infer::inference;
 use vlie_salsa::{Db, SourceFile};
 
+use crate::definite_assignment::SolvedDefiniteAssignment;
 use crate::effective_finality::{CapturedUse, Reassigned, inner_class_uses};
 
 /// The Java diagnostics flow analysis reports. Each one's check inspects the
@@ -49,10 +44,10 @@ const JAVA_CODES: &[DiagnosticKind] = &[
     DiagnosticKind::VariableMightNotBeInitialized,
 ];
 
-/// Compute the flow-analysis diagnostics for a function body.
+/// Compute the flow-analysis diagnostics for a single Java or Kotlin body.
 ///
-/// Salsa query: depends on the body, the inference result (for resolved call
-/// targets), and the callees' item trees (for `inline` modifiers).
+/// Salsa query: depends on the body, its inference result, and the file's flow
+/// graph and resolution facts.
 #[salsa::tracked(returns(clone), lru = 128)]
 pub fn flow_diagnostics<'db>(db: &'db dyn Db, func: FunctionLoc<'db>) -> Arc<[Diagnostic]> {
     let bwsm = function_body(db, func);
@@ -97,10 +92,13 @@ pub fn flow_diagnostics<'db>(db: &'db dyn Db, func: FunctionLoc<'db>) -> Arc<[Di
             // The pattern variables a statement doesn't introduce after it
             // are out of the tree the graph resolves locals against, as they
             // are out of name resolution's (JLS 6.3.2).
-            let inputs = crate::flow_body::JavaInputs::gather(db, func, sf, &bwsm, &infer);
-            let fim = &inputs.fim;
-            let scopes = &inputs.scopes;
-            let expected_exhaustive = &inputs.switches.expected_exhaustive;
+            let fim = vlie_resolve::file_import_map(db, sf);
+            let expected_exhaustive: FxHashSet<ExprId<'db>> =
+                infer.java_exhaustive_switches().iter().copied().collect();
+            let scopes =
+                vlie_resolve::completion::scopes_in_force(db, &fim, func, &bwsm, &|switch| {
+                    expected_exhaustive.contains(&switch)
+                });
             let Some(cfg) = ({
                 let _stage = func.stage_span(db, "cfg", "flow_diagnostics");
                 crate::body_flow_graph(db, func)
@@ -110,9 +108,14 @@ pub fn flow_diagnostics<'db>(db: &'db dyn Db, func: FunctionLoc<'db>) -> Arc<[Di
             let _stage = func.stage_span(db, "dataflow", "flow_diagnostics");
 
             // J21001: a local read where the variable is not definitely assigned
-            // on every incoming path, a lambda body's reads included.
-            for err in crate::definite_assignment_with_lambdas(&cfg).errors {
-                if let Some(range) = expr_range(&bwsm.source_map, err.use_expr) {
+            // on every incoming path, a lambda body's reads included. Solve
+            // once and reuse the results for inner-class creation checks below.
+            let da = crate::definite_assignment::solve_definite_assignment_with_lambdas(&cfg);
+            let mut seen_uninit: FxHashSet<(BindingId<'db>, ExprId<'db>)> = FxHashSet::default();
+            for &(err, _) in &da.errors_with_graph {
+                if seen_uninit.insert((err.binding, err.use_expr))
+                    && let Some(range) = expr_range(&bwsm.source_map, err.use_expr)
+                {
                     let name = bwsm.body.bindings[err.binding].name.clone();
                     out.push(Diagnostic::with_args(
                         DiagnosticKind::VariableMightNotBeInitialized,
@@ -133,25 +136,61 @@ pub fn flow_diagnostics<'db>(db: &'db dyn Db, func: FunctionLoc<'db>) -> Arc<[Di
             // javac reports a write to a `catch` parameter declared `final`
             // as one to a final parameter. A multi-catch parameter is final
             // by itself and keeps J21006.
-            let catch_parameter = |binding| {
-                bwsm.body.exprs.iter().any(|(_, e)| {
-                    matches!(e, Expr::Try { catches, .. } if catches
-                        .iter()
-                        .any(|c| c.binding == binding && c.exception_types.len() == 1))
-                })
+            let violation_rank = |v: crate::FinalViolation| -> u8 {
+                match v {
+                    crate::FinalViolation::Param => 3,
+                    crate::FinalViolation::Initialized => 2,
+                    crate::FinalViolation::MightAlreadyBeAssigned => 1,
+                    crate::FinalViolation::AssignedInLoop => 0,
+                }
             };
-            let violations = crate::graphs_with_lambdas(&cfg).into_iter().flat_map(|g| {
-                crate::final_write_violations(g, |b| {
+            let mut final_writes: Vec<crate::FinalWrite<'db>> = Vec::new();
+            let mut final_write_index: FxHashMap<(BindingId<'db>, ExprId<'db>), usize> =
+                FxHashMap::default();
+            for g in crate::graphs_with_lambdas(&cfg) {
+                for err in crate::final_write_violations(g, |b| {
                     (!bwsm.body.bindings[b].is_mutable || infer.is_final_binding(b))
                         && !bwsm.scopes.is_try_resource(b)
-                })
-            });
-            for err in violations {
+                }) {
+                    let key = (err.binding, err.write_expr);
+                    if let Some(&idx) = final_write_index.get(&key) {
+                        if violation_rank(err.violation)
+                            > violation_rank(final_writes[idx].violation)
+                        {
+                            final_writes[idx].violation = err.violation;
+                        }
+                    } else {
+                        final_write_index.insert(key, final_writes.len());
+                        final_writes.push(err);
+                    }
+                }
+            }
+            let mut single_catch_params: Option<FxHashSet<BindingId<'db>>> = None;
+            let mut is_single_catch_param = |binding: BindingId<'db>| {
+                single_catch_params
+                    .get_or_insert_with(|| {
+                        bwsm.body
+                            .exprs
+                            .iter()
+                            .filter_map(|(_, e)| match e {
+                                Expr::Try { catches, .. } => Some(catches.iter()),
+                                _ => None,
+                            })
+                            .flatten()
+                            .filter(|c| c.exception_types.len() == 1)
+                            .map(|c| c.binding)
+                            .collect()
+                    })
+                    .contains(&binding)
+            };
+            for err in final_writes {
                 if let Some(range) = expr_range(&bwsm.source_map, err.write_expr) {
                     let name = bwsm.body.bindings[err.binding].name.clone();
                     let kind = match err.violation {
                         crate::FinalViolation::Param => DiagnosticKind::FinalParameterAssignment,
-                        crate::FinalViolation::Initialized if catch_parameter(err.binding) => {
+                        crate::FinalViolation::Initialized
+                            if is_single_catch_param(err.binding) =>
+                        {
                             DiagnosticKind::FinalParameterAssignment
                         }
                         crate::FinalViolation::Initialized => DiagnosticKind::AssignmentToFinal,
@@ -171,8 +210,23 @@ pub fn flow_diagnostics<'db>(db: &'db dyn Db, func: FunctionLoc<'db>) -> Arc<[Di
             // binding declared in the enclosing method.
             let uses = inner_class_uses(db, func, &bwsm);
             let reassigned = Reassigned::new(&cfg, &uses);
-            collect_effectively_final_captures(&bwsm, scopes, &cfg, &reassigned.in_body, &mut out);
-            collect_inner_class_captures(&bwsm, &cfg, uses, &reassigned.anywhere, &mut out);
+            collect_effectively_final_captures(
+                &bwsm,
+                &scopes,
+                &infer,
+                &cfg,
+                &reassigned.in_body,
+                &mut out,
+            );
+            collect_inner_class_captures(
+                &bwsm,
+                &infer,
+                &cfg,
+                &da,
+                uses,
+                &reassigned.anywhere,
+                &mut out,
+            );
             crate::try_resources::collect_resource_variables(
                 db,
                 func,
@@ -182,10 +236,10 @@ pub fn flow_diagnostics<'db>(db: &'db dyn Db, func: FunctionLoc<'db>) -> Arc<[Di
                 &mut out,
             );
             crate::try_resources::collect_explicit_close_of_try_resources(
-                db, fim, func, &bwsm, scopes, &infer, &mut out,
+                db, &fim, func, &bwsm, &scopes, &infer, &mut out,
             );
             crate::try_resources::collect_unreferenced_resources(
-                db, func, &bwsm, scopes, &infer, &mut out,
+                db, func, &bwsm, &scopes, &infer, &mut out,
             );
 
             // J19007, J22009 and J20008 read whether a switch group or a
@@ -195,7 +249,7 @@ pub fn flow_diagnostics<'db>(db: &'db dyn Db, func: FunctionLoc<'db>) -> Arc<[Di
             // One 14.22 walk of the block and of each lambda body and switch
             // expression arm serves every judgement below.
             let walks =
-                vlie_resolve::completion::body_walks(db, fim, func, &bwsm, expected_exhaustive);
+                vlie_resolve::completion::body_walks(db, &fim, func, &bwsm, &expected_exhaustive);
             collect_completion_diagnostics(db, func, &bwsm, &walks, &mut out);
 
             // J50002 / J50003: error recovery around a `Missing` node can
@@ -240,7 +294,7 @@ pub fn flow_diagnostics<'db>(db: &'db dyn Db, func: FunctionLoc<'db>) -> Arc<[Di
                 // colon-form groups, which fall into one another and so out
                 // of the switch only past its last group, report once at the
                 // switch's closing brace, as javac does.
-                let mut closing_braces = Vec::new();
+                let mut closing_braces: FxHashSet<rowan::TextRange> = FxHashSet::default();
                 for &(switch, arm) in cfg.switch_arm_blocks.iter() {
                     // Every switch expression arm is a root of its own.
                     if !walks.of_root(arm).is_some_and(|walk| walk.reaches_end) {
@@ -254,10 +308,9 @@ pub fn flow_diagnostics<'db>(db: &'db dyn Db, func: FunctionLoc<'db>) -> Arc<[Di
                                     r.end() - rowan::TextSize::from(1),
                                     r.end(),
                                 );
-                                if closing_braces.contains(&brace) {
+                                if !closing_braces.insert(brace) {
                                     continue;
                                 }
-                                closing_braces.push(brace);
                                 brace
                             }
                             _ => continue,
@@ -287,10 +340,9 @@ pub fn flow_diagnostics<'db>(db: &'db dyn Db, func: FunctionLoc<'db>) -> Arc<[Di
                 crate::exhaustiveness::collect_exhaustiveness(
                     db,
                     func,
-                    &bwsm.body,
-                    &bwsm.source_map,
+                    &bwsm,
                     &infer,
-                    expected_exhaustive,
+                    &expected_exhaustive,
                     &mut out,
                 );
             }
@@ -357,12 +409,13 @@ fn function_returns_value<'db>(db: &'db dyn Db, func: FunctionLoc<'db>) -> bool 
         .is_some_and(|f| f.return_type.is_some())
 }
 
-/// File-level flow-analysis diagnostics (`E5xxx`), surfaced for aggregation by
+/// File-level flow-analysis diagnostics, surfaced for aggregation by
 /// `all_diagnostics`.
 ///
-/// [`flow_diagnostics`] runs per function body; this query enumerates the file's
-/// functions (see [`vlie_hir::file_functions`]) and concatenates their flow
-/// diagnostics into one file-level stream.
+/// [`flow_diagnostics`] runs per function and field-initializer body; this
+/// query enumerates the file's bodies (see [`vlie_hir::file_functions`] and
+/// [`vlie_hir::file_field_initializers`]) and appends Java field-initialization
+/// and class-initializer diagnostics.
 #[salsa::tracked(lru = 128, returns(clone))]
 pub fn file_flow_diagnostics(db: &dyn Db, file: SourceFile) -> Arc<[Diagnostic]> {
     let _span = vlie_common::phase_spans::enter(vlie_common::counters::AnalysisPhase::Flow);
@@ -396,16 +449,18 @@ pub fn file_flow_diagnostics(db: &dyn Db, file: SourceFile) -> Arc<[Diagnostic]>
 pub(crate) fn collect_effectively_final_captures<'db>(
     bwsm: &BodyWithSourceMap<'db>,
     scopes: &vlie_hir::BodyScopes<'db>,
+    infer: &InferenceResult<'db>,
     cfg: &crate::Cfg<'db>,
-    reassigned: &rustc_hash::FxHashSet<BindingId<'db>>,
+    reassigned: &FxHashSet<BindingId<'db>>,
     out: &mut Vec<Diagnostic>,
 ) {
-    use rustc_hash::{FxHashMap, FxHashSet};
-
+    let mut declared_by_graph = crate::definite_assignment::declared_in_all(cfg);
     let mut lambda_locals: FxHashMap<ExprId<'db>, FxHashSet<BindingId<'db>>> = FxHashMap::default();
     for g in crate::graphs_with_lambdas(cfg) {
         for nested in g.nested.iter() {
-            lambda_locals.insert(nested.lambda, crate::declared_in(&nested.graph));
+            if let Some(locals) = declared_by_graph.remove(&std::ptr::from_ref(&nested.graph)) {
+                lambda_locals.entry(nested.lambda).or_insert(locals);
+            }
         }
     }
 
@@ -416,6 +471,7 @@ pub(crate) fn collect_effectively_final_captures<'db>(
         body: &bwsm.body,
         scopes,
         source_map: &bwsm.source_map,
+        infer,
         reassigned,
         lambda_locals,
         frames: Vec::new(),
@@ -432,7 +488,7 @@ pub(crate) fn collect_effectively_final_captures<'db>(
 /// is walked from a root of its own. A basic `for` loop's update is a
 /// statement expression list, not a statement, so 14.22 never makes it
 /// unreachable.
-pub(crate) fn unreachable_statements<'db>(
+fn unreachable_statements<'db>(
     bwsm: &BodyWithSourceMap<'db>,
     walks: &vlie_resolve::completion::BodyWalks<'db>,
 ) -> Vec<rowan::TextRange> {
@@ -544,6 +600,7 @@ fn collect_completion_diagnostics<'db>(
             .all()
             .flat_map(|w| w.abrupt_finallies.iter())
             .filter_map(|&block| expr_range(&bwsm.source_map, block))
+            .filter(|r| !r.is_empty())
             .map(|r| rowan::TextRange::new(r.end() - rowan::TextSize::from(1), r.end()))
             .collect();
         out.extend(
@@ -561,16 +618,19 @@ fn collect_completion_diagnostics<'db>(
 /// never assign one.
 fn collect_inner_class_captures<'db>(
     bwsm: &BodyWithSourceMap<'db>,
+    infer: &InferenceResult<'db>,
     cfg: &crate::Cfg<'db>,
+    da: &SolvedDefiniteAssignment<'_, 'db>,
     uses: Vec<CapturedUse<'db>>,
-    reassigned: &rustc_hash::FxHashSet<BindingId<'db>>,
+    reassigned: &FxHashSet<BindingId<'db>>,
     out: &mut Vec<Diagnostic>,
 ) {
-    use rustc_hash::FxHashSet;
     let mut reported: FxHashSet<BindingId<'db>> = FxHashSet::default();
+    let mut pre_creation: FxHashMap<ExprId<'db>, Option<crate::BitSet>> = FxHashMap::default();
     for CapturedUse {
         binding,
         is_write,
+        is_try_resource,
         range,
         creation,
     } in uses
@@ -579,7 +639,9 @@ fn collect_inner_class_captures<'db>(
         let name = bwsm.body.bindings[binding].name.clone();
         if !is_write
             && let Some(creation) = creation
-            && let Some(assigned) = crate::definitely_assigned_before(cfg, creation)
+            && let Some(assigned) = pre_creation
+                .entry(creation)
+                .or_insert_with(|| da.definitely_assigned_before(creation))
             && let Some(i) = cfg.local_idx(binding)
             && !assigned.contains(i)
         {
@@ -590,7 +652,8 @@ fn collect_inner_class_captures<'db>(
             ));
             continue;
         }
-        if is_write && !bwsm.body.bindings[binding].is_mutable {
+        let is_final = !bwsm.body.bindings[binding].is_mutable || infer.is_final_binding(binding);
+        if is_write && is_final {
             // A `final` local is never assignable outside its own body, as
             // javac's attribution reports it.
             out.push(Diagnostic::with_args(
@@ -600,7 +663,18 @@ fn collect_inner_class_captures<'db>(
             ));
             continue;
         }
-        if is_write || (reassigned.contains(&binding) && reported.insert(binding)) {
+        if is_write {
+            reported.insert(binding);
+            out.push(Diagnostic::with_args(
+                DiagnosticKind::NonEffectivelyFinalCapture,
+                range,
+                [name, smol_str::SmolStr::new("an inner class")],
+            ));
+        } else if !is_try_resource
+            && !is_final
+            && reassigned.contains(&binding)
+            && reported.insert(binding)
+        {
             out.push(Diagnostic::with_args(
                 DiagnosticKind::NonEffectivelyFinalCapture,
                 range,
@@ -617,7 +691,7 @@ struct CaptureFrame<'db> {
     /// Whether an assignment inside it to an outer local is an error too.
     forbids_assignment: bool,
     /// The locals declared inside it, which it doesn't capture.
-    locals: rustc_hash::FxHashSet<BindingId<'db>>,
+    locals: FxHashSet<BindingId<'db>>,
 }
 
 enum CaptureTask<'db> {
@@ -631,10 +705,11 @@ struct CaptureCollector<'a, 'db> {
     body: &'a Body<'db>,
     scopes: &'a vlie_hir::BodyScopes<'db>,
     source_map: &'a BodySourceMap<'db>,
-    reassigned: &'a rustc_hash::FxHashSet<BindingId<'db>>,
-    lambda_locals: rustc_hash::FxHashMap<ExprId<'db>, rustc_hash::FxHashSet<BindingId<'db>>>,
+    infer: &'a InferenceResult<'db>,
+    reassigned: &'a FxHashSet<BindingId<'db>>,
+    lambda_locals: FxHashMap<ExprId<'db>, FxHashSet<BindingId<'db>>>,
     frames: Vec<CaptureFrame<'db>>,
-    reported: rustc_hash::FxHashSet<BindingId<'db>>,
+    reported: FxHashSet<BindingId<'db>>,
     out: &'a mut Vec<Diagnostic>,
 }
 
@@ -653,6 +728,14 @@ impl<'a, 'db> CaptureCollector<'a, 'db> {
         self.frames.last().filter(|f| !f.locals.contains(&b))
     }
 
+    /// The innermost frame, when it forbids assigning `b` because `b` is
+    /// declared outside it. Mirrors javac's `CaptureAnalyzer.letInit`, which
+    /// switches on the innermost `currentTree` only (an assignment in a switch
+    /// guard inside a lambda reports J21008 rather than J21007).
+    fn assignment_forbidding_frame(&self, b: BindingId<'db>) -> Option<&CaptureFrame<'db>> {
+        self.capturing_frame(b).filter(|f| f.forbids_assignment)
+    }
+
     fn report(&mut self, b: BindingId<'db>, at: ExprId<'db>, context: &'static str) {
         let Some(range) = expr_range(self.source_map, at) else {
             return;
@@ -666,12 +749,17 @@ impl<'a, 'db> CaptureCollector<'a, 'db> {
     }
 
     /// A read of a local; flag it when the innermost frame captures it and it
-    /// isn't effectively final, once per binding.
+    /// isn't effectively final, once per binding. A `final` local is left to
+    /// the `final` write checks, as javac reports it.
     fn maybe_capture(&mut self, b: BindingId<'db>, read: ExprId<'db>) {
         let Some(frame) = self.capturing_frame(b) else {
             return;
         };
-        if self.reported.contains(&b) || !self.reassigned.contains(&b) {
+        if !self.body.bindings[b].is_mutable
+            || self.infer.is_final_binding(b)
+            || self.reported.contains(&b)
+            || !self.reassigned.contains(&b)
+        {
             return;
         }
         let context = frame.context;
@@ -686,10 +774,10 @@ impl<'a, 'db> CaptureCollector<'a, 'db> {
         let Some(b) = self.local_at(target) else {
             return;
         };
-        let Some(frame) = self.capturing_frame(b) else {
+        let Some(frame) = self.assignment_forbidding_frame(b) else {
             return;
         };
-        if !frame.forbids_assignment || !self.body.bindings[b].is_mutable {
+        if !self.body.bindings[b].is_mutable || self.infer.is_final_binding(b) {
             return;
         }
         let context = frame.context;
@@ -783,21 +871,53 @@ impl<'a, 'db> CaptureCollector<'a, 'db> {
         }
     }
 
-    fn type_test_bindings(&self, guard: ExprId<'db>) -> rustc_hash::FxHashSet<BindingId<'db>> {
-        let mut bindings = rustc_hash::FxHashSet::default();
+    fn type_test_bindings(&self, guard: ExprId<'db>) -> FxHashSet<BindingId<'db>> {
+        let mut bindings = FxHashSet::default();
         let mut operands = vec![guard];
+        let mut pats = Vec::new();
         while let Some(expr) = operands.pop() {
             match &self.body.exprs[expr] {
                 Expr::TypeCheck {
                     expr: inner,
                     binding,
+                    pattern,
                     ..
                 } => {
                     bindings.extend(*binding);
+                    pats.extend(*pattern);
                     operands.push(*inner);
                 }
                 Expr::BinaryOp { lhs, rhs, .. } => operands.extend([*rhs, *lhs]),
-                Expr::UnaryOp { expr: inner, .. } => operands.push(*inner),
+                Expr::UnaryOp { expr: inner, .. } | Expr::Annotated { expr: inner, .. } => {
+                    operands.push(*inner);
+                }
+                Expr::If {
+                    condition,
+                    then_branch,
+                    else_branch,
+                } => {
+                    operands.extend(*else_branch);
+                    operands.push(*then_branch);
+                    operands.push(*condition);
+                }
+                _ => {}
+            }
+        }
+        while let Some(pat) = pats.pop() {
+            match &self.body.pats[pat] {
+                vlie_hir::Pat::Bind { binding, subpat } => {
+                    bindings.insert(*binding);
+                    pats.extend(*subpat);
+                }
+                vlie_hir::Pat::TypeTest { binding, .. } => {
+                    bindings.extend(*binding);
+                }
+                vlie_hir::Pat::Destructure { fields, .. } => {
+                    pats.extend(fields.iter().copied());
+                }
+                vlie_hir::Pat::Or(parts) => {
+                    pats.extend(parts.iter().copied());
+                }
                 _ => {}
             }
         }

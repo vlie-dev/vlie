@@ -324,11 +324,14 @@ fn check_inherited(
 
     let mut missing = None;
     let mut concrete_names = None;
-    // Two delegates that both have the member hide every other conflict.
+    // Two delegates that both have the member hide every other conflict,
+    // unless comparing the delegate against another member was undecided
+    // (for instance, an own declaration with an unresolved parameter type
+    // that may override both delegates).
     let mut conflict = table
         .delegated
         .iter()
-        .find(|d| d.ambiguous)
+        .find(|d| d.ambiguous && !d.uncertain)
         .map(|d| &d.member);
     for slot in table
         .slots

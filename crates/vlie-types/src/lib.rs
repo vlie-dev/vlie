@@ -16,6 +16,7 @@
 //! | A rewrite of a capture's bounds reaches the whole cycle, so its captures stay one group. | pure data structure or algorithm | REQ-2446 | `kind::capture::tests::mapping_the_bounds_of_a_capture_keeps_its_cycle_one_group` |
 //! | A capture that is its own bound is bounded by the error type. | an error path that no source file can reach | REQ-1202 | `kind::capture::tests::a_capture_that_is_its_own_bound_is_bounded_by_the_error_type` |
 //! | Following upper bounds ends for a chain that leads back into itself. | an error path that no source file can reach | REQ-1202 | `kind::capture::tests::a_chain_of_upper_bounds_that_never_ends_reads_as_the_error_type` |
+//! | `InferTy` does not implement `salsa::SalsaValue` and cannot enter Salsa outputs. | pure data structure or algorithm | REQ-2007 | `infer_ty::tests::infer_ty_does_not_implement_salsa_value` |
 
 #[cfg(test)]
 use vlie_test_support as _;

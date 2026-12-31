@@ -442,3 +442,34 @@ fun f(s: String?) { if (s == null) { use(s) } }
         assert_eq!(res.at_use(arg), Some(FlowNullability::AlwaysNull));
     }
 }
+
+#[test]
+fn mid_block_null_write_before_throw_is_visible_in_catch() {
+    let (db, sf) = TestDb::single_java(
+        r#"
+class C {
+    void mayThrow() throws Exception {}
+    void use(Object o) {}
+    void f() {
+        String s = "ok";
+        try {
+            s = null;
+            mayThrow();
+            s = "restored";
+        } catch (Exception e) {
+            use(s);
+        }
+    }
+}
+"#,
+    );
+    let func = find_java_func(&db, sf, ".f");
+    let bwsm = function_body(db.db(), func);
+    let res = nullability_flow(db.db(), func);
+    let arg = marked_arg_exprs(&bwsm.body, "use")[0];
+    assert_ne!(
+        res.at_use(arg),
+        Some(FlowNullability::NotNull),
+        "mid-block null assignment before throwing call must reach catch handler"
+    );
+}

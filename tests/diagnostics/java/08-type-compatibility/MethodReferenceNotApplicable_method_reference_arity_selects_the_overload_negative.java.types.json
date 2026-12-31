@@ -18,8 +18,6 @@
 ["17:40-47","x","java.util.function.Function<java.lang.String,Parser.Bar>"]
 ],
 "known_differences":[
-["13:46-55","s",["f(;;:void)"],[],3773,"The selected constructor signature is not published at the same written invocation site; default, delegated, qualified and anonymous constructors use special selection paths."],
-["17:29-38","x",["java.lang.Class<Parser.Bar>"],["java.lang.Class<'T>"],3777,"Capture conversion, wildcard projection or generic substitution leaves a different attributed structural type or retained solved type-argument vector."],
-["17:40-47","x",["java.util.function.Function<java.lang.String,Parser.Bar>"],["java.util.function.Function<java.lang.String,Parser.Bar>","java.util.function.Function<java.lang.String,'T>"],3775,"The Java functional expression publishes a natural function type, an ungrounded wildcard target, or a differently adapted descriptor instead of javac’s ground target attribution."]
+["13:46-55","s",["f(;;:void)"],[],3773,"The selected constructor signature is not published at the same written invocation site; default, delegated, qualified and anonymous constructors use special selection paths."]
 ]
 }

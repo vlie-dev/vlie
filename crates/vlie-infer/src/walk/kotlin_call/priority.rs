@@ -70,22 +70,26 @@ fn has_annotation<'db>(
     let Some((owner, index)) = crate::walk::call::called_member(ctx, name) else {
         return false;
     };
-    let member;
-    let (source, annotations) = match crate::walk::extension::source_function(ctx, name) {
-        Some((file, function)) => (Some(file), &function.annotations),
-        None => {
-            member = ctx.type_decl(owner).member(db, index);
-            let Some(member) = &member else {
-                return false;
-            };
-            let source = match owner.origin(db) {
-                DeclOrigin::Source(file)
-                | DeclOrigin::Local { file, .. }
-                | DeclOrigin::Anonymous { file, .. } => Some(file),
-                _ => None,
-            };
-            (source, &member.annotations)
-        }
+    if let Some((file, function)) = crate::walk::extension::source_function(ctx, name) {
+        return matches(db, Some(file), &function.annotations);
+    }
+    if let DeclOrigin::Local { file, .. } | DeclOrigin::Anonymous { file, .. } = owner.origin(db) {
+        let Some(members) = vlie_hir::local_or_anon_members(db, owner) else {
+            return false;
+        };
+        let annotations = match members.get(index as usize) {
+            Some(vlie_def::MemberItem::Method(method)) => &method.annotations,
+            Some(vlie_def::MemberItem::Constructor(constructor)) => &constructor.annotations,
+            _ => return false,
+        };
+        return matches(db, Some(file), annotations);
+    }
+    let Some(member) = ctx.type_decl(owner).member(db, index) else {
+        return false;
     };
-    matches(db, source, annotations)
+    let source = match owner.origin(db) {
+        DeclOrigin::Source(file) => Some(file),
+        _ => None,
+    };
+    matches(db, source, &member.annotations)
 }

@@ -49,7 +49,6 @@
 ["15:5-8","x",["Box<'T>!"],[],662,"Kotlin contextual target publication differs from FIR at this expression; the owning expected-type framing of assignments, operands, returns and blocks needs to supply the attributed target."],
 ["16:5-8","x",["Box<'T>!"],[],662,"Kotlin contextual target publication differs from FIR at this expression; the owning expected-type framing of assignments, operands, returns and blocks needs to supply the attributed target."],
 ["17:5-8","x",["Box<'T>!"],[],662,"Kotlin contextual target publication differs from FIR at this expression; the owning expected-type framing of assignments, operands, returns and blocks needs to supply the attributed target."],
-["18:5-8","x",["Box<'T>!"],[],662,"Kotlin contextual target publication differs from FIR at this expression; the owning expected-type framing of assignments, operands, returns and blocks needs to supply the attributed target."],
-["19:12-15","x",["Box<'T>!"],["Box<:error>!"],3790,"The erroneous or partially resolved value has a different recovery observation; preserve real value attribution and distinguish it from non-value qualifiers."]
+["18:5-8","x",["Box<'T>!"],[],662,"Kotlin contextual target publication differs from FIR at this expression; the owning expected-type framing of assignments, operands, returns and blocks needs to supply the attributed target."]
 ]
 }

@@ -60,11 +60,12 @@ pub(crate) fn enhance<'db>(
             ("java.util", "Optional", "get", 0) => (&[], &[D]),
             _ => return false,
         };
-    for (param, qualifiers) in params.iter_mut().zip(parameters) {
-        qualify(param, &mut qualifiers.iter().copied());
+    for (param, mut qualifiers) in params.iter_mut().zip(parameters.iter().copied()) {
+        qualify(param, &mut qualifiers, 0);
     }
     if let Some(ret) = ret {
-        qualify(ret, &mut result.iter().copied());
+        let mut result = result;
+        qualify(ret, &mut result, 0);
     }
     true
 }
@@ -77,45 +78,91 @@ enum Qualifier {
     DefinitelyNonNull,
 }
 
+impl Qualifier {
+    fn nullability(self) -> Nullability {
+        match self {
+            Self::Platform => Nullability::Unknown,
+            Self::Nullable => Nullability::Nullable,
+            Self::NonNull | Self::DefinitelyNonNull => Nullability::NotNull,
+        }
+    }
+}
+
+fn next_qualifier(qualifiers: &mut &[Qualifier]) -> Option<Qualifier> {
+    let (&first, rest) = qualifiers.split_first()?;
+    *qualifiers = rest;
+    Some(first)
+}
+
 /// Apply the qualifiers in signature order, visiting a wildcard's bound
 /// in the argument's position.
-fn qualify(ty: &mut TypeRef, qualifiers: &mut impl Iterator<Item = Qualifier>) {
+fn qualify(ty: &mut TypeRef, qualifiers: &mut &[Qualifier], depth: usize) {
+    const MAX_DEPTH: usize = 64;
+    if depth >= MAX_DEPTH {
+        return;
+    }
     let ty = ty.unannotated_mut();
     if let TypeRef::Wildcard {
         bound: Some((_, inner)),
     } = ty
     {
-        qualify(inner, qualifiers);
+        qualify(inner, qualifiers, depth + 1);
         return;
     }
-    let Some(qualifier) = qualifiers.next() else {
+    let Some(qualifier) = next_qualifier(qualifiers) else {
         return;
     };
+    apply_qualifier(ty, qualifier, qualifiers, depth);
+}
+
+fn apply_qualifier(
+    ty: &mut TypeRef,
+    qualifier: Qualifier,
+    qualifiers: &mut &[Qualifier],
+    depth: usize,
+) {
+    const MAX_DEPTH: usize = 64;
+    if depth >= MAX_DEPTH {
+        return;
+    }
+    let ty = ty.unannotated_mut();
     match ty {
+        TypeRef::Wildcard {
+            bound: Some((_, inner)),
+        } => apply_qualifier(inner, qualifier, qualifiers, depth + 1),
         TypeRef::Named {
             nullable,
             type_args,
             ..
         } => {
-            *nullable = match qualifier {
-                Qualifier::Platform => Nullability::Unknown,
-                Qualifier::Nullable => Nullability::Nullable,
-                _ => Nullability::NotNull,
-            };
+            *nullable = qualifier.nullability();
             for arg in type_args {
-                qualify(arg, qualifiers);
+                qualify(arg, qualifiers, depth + 1);
             }
             // Source Java type variables are named references until resolved.
             if matches!(qualifier, Qualifier::DefinitelyNonNull) {
-                *ty = TypeRef::DefinitelyNonNull(Box::new(ty.clone()));
+                let owned = std::mem::replace(ty, TypeRef::Error);
+                *ty = TypeRef::DefinitelyNonNull(Box::new(owned));
             }
+        }
+        TypeRef::Array { element, nullable } => {
+            *nullable = qualifier.nullability();
+            qualify(element, qualifiers, depth + 1);
         }
         TypeRef::TypeVariable { nullable, .. } => match qualifier {
             Qualifier::DefinitelyNonNull => exclude_null(ty),
-            Qualifier::Nullable => *nullable = Nullability::Nullable,
-            Qualifier::NonNull => *nullable = Nullability::NotNull,
-            Qualifier::Platform => *nullable = Nullability::Unknown,
+            _ => *nullable = qualifier.nullability(),
         },
+        TypeRef::DefinitelyNonNull(inner) if matches!(qualifier, Qualifier::DefinitelyNonNull) => {
+            apply_qualifier(inner, Qualifier::NonNull, qualifiers, depth + 1);
+        }
+        TypeRef::DefinitelyNonNull(_) => {
+            let TypeRef::DefinitelyNonNull(inner) = std::mem::replace(ty, TypeRef::Error) else {
+                return;
+            };
+            *ty = *inner;
+            apply_qualifier(ty, qualifier, qualifiers, depth + 1);
+        }
         _ => {}
     }
 }
@@ -124,6 +171,7 @@ fn qualify(ty: &mut TypeRef, qualifiers: &mut impl Iterator<Item = Qualifier>) {
 fn exclude_null(ty: &mut TypeRef) {
     if let TypeRef::TypeVariable { nullable, .. } = ty {
         *nullable = Nullability::NotNull;
-        *ty = TypeRef::DefinitelyNonNull(Box::new(ty.clone()));
+        let owned = std::mem::replace(ty, TypeRef::Error);
+        *ty = TypeRef::DefinitelyNonNull(Box::new(owned));
     }
 }

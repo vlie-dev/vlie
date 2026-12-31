@@ -10,9 +10,7 @@ use vlie_types::{Type, TypeArg, TypeKind};
 
 use crate::SubtypeChecker;
 
-use super::{
-    MemberRead, erasure, member_parameters, mentions_error, read_as_member, type_variable_owners,
-};
+use super::{MemberRead, erasure, member_parameters, mentions_error, read_as_member};
 
 /// The return type of one method, read as a member of some class.
 struct MemberReturn<'db> {
@@ -31,12 +29,8 @@ struct MemberReturn<'db> {
 impl<'db> MemberReturn<'db> {
     /// Whether the return type names one of the method's own type variables.
     fn names_method_variable(&self, db: &'db dyn Db) -> bool {
-        let Some(method_owner) = self.method_owner else {
-            return false;
-        };
-        let mut owners = FxHashSet::default();
-        type_variable_owners(db, self.ty, &mut owners);
-        owners.contains(&method_owner)
+        self.method_owner
+            .is_some_and(|method_owner| self.ty.mentions_type_param_of(db, method_owner))
     }
 }
 
@@ -96,18 +90,26 @@ fn member_return<'db>(
 // A lower bound involving a method variable cannot be judged by erasing
 // the enclosing class alone.
 fn under_super<'db>(db: &'db dyn Db, ty: Type<'db>, owner: TypeId<'db>) -> bool {
+    if !ty.has_type_param(db) {
+        return false;
+    }
     let mut stack = vec![ty];
+    let mut visited = FxHashSet::default();
     while let Some(t) = stack.pop() {
+        if !t.has_type_param(db) || !visited.insert(t) {
+            continue;
+        }
         match t.kind(db) {
-            TypeKind::Array(element) => stack.push(*element),
+            TypeKind::Array(element)
+            | TypeKind::Alias {
+                expansion: element, ..
+            } => stack.push(*element),
             TypeKind::Applied { args, outer, .. } => {
                 stack.extend(outer.iter().copied());
                 for arg in args.iter() {
                     match arg {
                         TypeArg::Contravariant(bound) => {
-                            let mut owners = FxHashSet::default();
-                            type_variable_owners(db, *bound, &mut owners);
-                            if owners.contains(&owner) {
+                            if bound.mentions_type_param_of(db, owner) {
                                 return true;
                             }
                         }
@@ -115,6 +117,27 @@ fn under_super<'db>(db: &'db dyn Db, ty: Type<'db>, owner: TypeId<'db>) -> bool 
                         TypeArg::Star => {}
                     }
                 }
+            }
+            TypeKind::Intersection(parts) => stack.extend(parts.iter().copied()),
+            TypeKind::Flexible { lower, upper } => {
+                stack.push(*lower);
+                stack.push(*upper);
+            }
+            TypeKind::Function {
+                receiver,
+                params,
+                ret,
+                ..
+            } => {
+                stack.extend(receiver.iter().copied());
+                stack.extend(params.iter().copied());
+                stack.push(*ret);
+            }
+            captured @ TypeKind::Captured { lower, .. } => {
+                if lower.is_some_and(|bound| bound.mentions_type_param_of(db, owner)) {
+                    return true;
+                }
+                stack.extend(captured.capture_bounds());
             }
             _ => {}
         }
@@ -250,6 +273,9 @@ pub(crate) fn returns_compatible<'db>(
     x: Type<'db>,
     y: Type<'db>,
 ) -> Option<bool> {
+    if mentions_error(db, x) || mentions_error(db, y) {
+        return None;
+    }
     if x == y {
         return Some(true);
     }
@@ -283,6 +309,7 @@ pub(crate) fn declared_return<'db>(
             return None;
         }
         let view = vlie_def::ClassViewKey::of_file(db, fim.file);
-        read_result(db, view, owner, member_index, &read)
+        let ty = read_result(db, view, owner, member_index, &read)?;
+        (!mentions_error(db, ty)).then_some(ty)
     })
 }

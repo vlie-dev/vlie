@@ -113,15 +113,12 @@
 ],
 "known_differences":[
 ["16:15-26:6","e",["a(kotlin.Any!)!"],["kotlin.Unit!","a(kotlin.Any!)!"],3792,"Anonymous/local classifier attribution differs in identity, supertypes, approximation or corresponding source value; retain the actual classifier/value type."],
-["19:20-21","x",["'T"],[],662,"Kotlin contextual target publication differs from FIR at this expression; the owning expected-type framing of assignments, operands, returns and blocks needs to supply the attributed target."],
-["24:20-21","x",["'T"],[],662,"Kotlin contextual target publication differs from FIR at this expression; the owning expected-type framing of assignments, operands, returns and blocks needs to supply the attributed target."],
 ["32:50-38:2","e",[":error"],["Unrelated!"],3789,"The rejected invocation has a different recovery candidate/result or attributable signature; preserve K2-compatible rejected-call attribution independently of its diagnostic."],
 ["36:5-16","e",[":error"],["Unrelated!"],3789,"The rejected invocation has a different recovery candidate/result or attributable signature; preserve K2-compatible rejected-call attribution independently of its diagnostic."],
 ["36:5-16","t",["t(:error)"],[],3789,"The rejected invocation has a different recovery candidate/result or attributable signature; preserve K2-compatible rejected-call attribution independently of its diagnostic."],
 ["36:5-16","s",["f(;:error;:error)"],[],3789,"The rejected invocation has a different recovery candidate/result or attributable signature; preserve K2-compatible rejected-call attribution independently of its diagnostic."],
 ["36:14-15","x",[":error"],[],3790,"The erroneous or partially resolved value has a different recovery observation; preserve real value attribution and distinguish it from non-value qualifiers."],
 ["45:24-28","x",["'T"],[],662,"Kotlin contextual target publication differs from FIR at this expression; the owning expected-type framing of assignments, operands, returns and blocks needs to supply the attributed target."],
-["57:24-34","x",["kotlin.Int!"],[],662,"Kotlin contextual target publication differs from FIR at this expression; the owning expected-type framing of assignments, operands, returns and blocks needs to supply the attributed target."],
 ["60:16-30","x",["kotlin.Int!"],[],662,"Kotlin contextual target publication differs from FIR at this expression; the owning expected-type framing of assignments, operands, returns and blocks needs to supply the attributed target."]
 ]
 }

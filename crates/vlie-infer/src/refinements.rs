@@ -180,32 +180,72 @@ impl<'db> FlowFacts<'db> {
                 .and_then(|(old, new)| place.replace_prefix(old, new.clone()))
         };
         let narrowings = Arc::make_mut(&mut self.narrowings);
-        *narrowings = std::mem::take(narrowings)
-            .into_iter()
-            .filter_map(|(place, facts)| remap(&place).map(|key| (key, facts)))
-            .collect();
+        let old_narrowings = std::mem::take(narrowings);
+        for (place, facts) in old_narrowings {
+            if let Some(key) = remap(&place) {
+                let entry = narrowings.entry(key).or_default();
+                for fact in facts {
+                    if !entry.contains(&fact) {
+                        entry.push(fact);
+                    }
+                }
+            }
+        }
         let implications = Arc::make_mut(&mut self.implications);
-        *implications = std::mem::take(implications)
-            .into_iter()
-            .filter_map(|(place, mut imp)| {
-                let key = remap(&place)?;
+        let old_implications = std::mem::take(implications);
+        for (place, mut imp) in old_implications {
+            if let Some(key) = remap(&place) {
                 imp.map_targets(&remap);
-                (!imp.is_empty()).then_some((key, imp))
-            })
-            .collect();
+                if !imp.is_empty() {
+                    implications.entry(key).or_default().extend_from(&imp);
+                }
+            }
+        }
     }
 
     fn clear_dependent_targets(&mut self, target: &NarrowTarget<'db>) {
         if self.aliases.is_alias(target) {
-            return;
+            let representative = self.aliases.representative(target);
+            // Copy the representative's own narrowings onto `target` before
+            // detaching so `target` keeps its own facts for the capture
+            // stability check (while value-derived implications on `target`
+            // are still cleared below because a closure reassignment can break
+            // them, leaving the representative's implications intact).
+            let narrowings = self.narrowings.get(&representative).cloned();
+            drop(Arc::make_mut(&mut self.aliases).detach_for_closure(target));
+            let detached = self.aliases.representative(target);
+            if detached != representative
+                && let Some(facts) = narrowings
+            {
+                let entry = Arc::make_mut(&mut self.narrowings)
+                    .entry(detached)
+                    .or_default();
+                for fact in facts {
+                    if !entry.contains(&fact) {
+                        entry.push(fact);
+                    }
+                }
+            }
         }
         let target = self.aliases.representative(target);
-        Arc::make_mut(&mut self.narrowings)
-            .retain(|place, _| place == &target || !place.is_within(&target));
-        Arc::make_mut(&mut self.implications).retain(|place, imp| {
-            imp.clear_written(&target);
-            !place.is_within(&target) && !imp.is_empty()
-        });
+        if self
+            .narrowings
+            .keys()
+            .any(|place| place != &target && place.is_within(&target))
+        {
+            Arc::make_mut(&mut self.narrowings)
+                .retain(|place, _| place == &target || !place.is_within(&target));
+        }
+        if self
+            .implications
+            .iter()
+            .any(|(place, imp)| place.is_within(&target) || imp.depends_on(&target))
+        {
+            Arc::make_mut(&mut self.implications).retain(|place, imp| {
+                imp.clear_written(&target);
+                !place.is_within(&target) && !imp.is_empty()
+            });
+        }
     }
 
     fn push_fact(&mut self, target: &NarrowTarget<'db>, fact: Narrowing<'db>) {
@@ -234,7 +274,7 @@ impl<'db> FlowFacts<'db> {
             .filter(|place| depends_on_change(place))
             .cloned()
             .collect();
-        affected.sort_by_key(|place| crate::context::narrow_target_sort_key(db, place));
+        affected.sort_by(|a, b| crate::context::cmp_narrow_target(db, a, b));
         for place in affected {
             if let Some(facts) = Arc::make_mut(&mut self.narrowings).remove(&place) {
                 for fact in facts {
@@ -248,7 +288,7 @@ impl<'db> FlowFacts<'db> {
             .filter(|place| depends_on_change(place))
             .cloned()
             .collect();
-        affected.sort_by_key(|place| crate::context::narrow_target_sort_key(db, place));
+        affected.sort_by(|a, b| crate::context::cmp_narrow_target(db, a, b));
         for place in affected {
             if let Some(imp) = Arc::make_mut(&mut self.implications).remove(&place) {
                 Arc::make_mut(&mut self.implications)
@@ -272,15 +312,20 @@ impl<'db> FlowFacts<'db> {
         for (place, representative) in other.aliases.ordered() {
             self.link(db, place, representative);
         }
+        for place in other.aliases.closure_detached() {
+            if !self.aliases.is_alias(place) {
+                Arc::make_mut(&mut self.aliases).mark_closure_detached(place.clone());
+            }
+        }
         let mut narrowings: Vec<_> = other.narrowings.iter().collect();
-        narrowings.sort_by_key(|(target, _)| crate::context::narrow_target_sort_key(db, target));
+        narrowings.sort_by(|(a, _), (b, _)| crate::context::cmp_narrow_target(db, a, b));
         for (target, facts) in narrowings {
             for fact in facts {
                 self.push_fact(target, fact.clone());
             }
         }
         let mut implications: Vec<_> = other.implications.iter().collect();
-        implications.sort_by_key(|(target, _)| crate::context::narrow_target_sort_key(db, target));
+        implications.sort_by(|(a, _), (b, _)| crate::context::cmp_narrow_target(db, a, b));
         for (place, imp) in implications {
             let mut imp = imp.clone();
             imp.map_targets(&|target| Some(self.aliases.representative(target)));
@@ -305,6 +350,20 @@ struct PendingTryEdges<'db> {
     finally_exceptional: FlowNodeId,
 }
 
+/// O(1) persistent checkpoint of `InferenceFlow` for speculative call trials.
+pub(crate) struct RefinementCheckpoint<'db> {
+    nodes_len: usize,
+    current: FlowNodeId,
+    current_facts: FlowFacts<'db>,
+    pending_len: usize,
+    try_regions_len: usize,
+    loop_regions_len: usize,
+    #[cfg(debug_assertions)]
+    points_len: usize,
+    #[cfg(debug_assertions)]
+    nonlocal_loop_jumps_len: usize,
+}
+
 /// The graph of value facts built as the Java and Kotlin inference walk
 /// attributes a body. Its edges retain the persistent flow of their source;
 /// a merge derives its facts from the reachable incoming edges.
@@ -317,6 +376,43 @@ pub(crate) struct InferenceFlow<'db> {
 }
 
 impl<'db> InferenceFlow<'db> {
+    /// Capture an O(1) persistent checkpoint of the active flow state so a
+    /// rejected speculative call trial can roll back without cloning flow maps.
+    pub(crate) fn checkpoint(&self) -> RefinementCheckpoint<'db> {
+        RefinementCheckpoint {
+            nodes_len: self.graph.nodes.len(),
+            current: self.graph.current,
+            current_facts: self.graph.current().clone(),
+            pending_len: self.graph.pending.len(),
+            try_regions_len: self.graph.try_regions.len(),
+            loop_regions_len: self.graph.loop_regions.len(),
+            #[cfg(debug_assertions)]
+            points_len: self.graph.points.len(),
+            #[cfg(debug_assertions)]
+            nonlocal_loop_jumps_len: self.graph.nonlocal_loop_jumps.len(),
+        }
+    }
+
+    /// Restore the flow state captured by `Self::checkpoint` in O(1) time.
+    pub(crate) fn restore(&mut self, checkpoint: RefinementCheckpoint<'db>) {
+        #[cfg(debug_assertions)]
+        {
+            debug_assert_eq!(self.graph.points.len(), checkpoint.points_len);
+            debug_assert_eq!(
+                self.graph.nonlocal_loop_jumps.len(),
+                checkpoint.nonlocal_loop_jumps_len
+            );
+        }
+        self.graph.nodes.truncate(checkpoint.nodes_len);
+        self.graph.current = checkpoint.current;
+        *self.graph.current_mut() = checkpoint.current_facts;
+        self.graph.pending.truncate(checkpoint.pending_len);
+        self.graph.try_regions.truncate(checkpoint.try_regions_len);
+        self.graph
+            .loop_regions
+            .truncate(checkpoint.loop_regions_len);
+    }
+
     #[cfg(test)]
     pub(crate) fn new(db: &'db dyn Db, view: vlie_def::ClassViewKey<'db>) -> Self {
         Self::with_skeleton(db, view, Arc::new(vlie_hir::flow::FlowSkeleton::default()))
@@ -353,6 +449,15 @@ impl<'db> InferenceFlow<'db> {
     /// Whether this place is a local copy of another value.
     pub(crate) fn is_alias(&self, target: &NarrowTarget<'db>) -> bool {
         self.graph.current().aliases.is_alias(target)
+    }
+
+    /// Whether this place is a local copy of another value or was detached
+    /// from its alias class only by a closure write.
+    pub(crate) fn is_alias_or_closure_detached(&self, target: &NarrowTarget<'db>) -> bool {
+        self.graph
+            .current()
+            .aliases
+            .is_alias_or_closure_detached(target)
     }
 
     /// Record value-derived implications for `binding` in the current layer.
@@ -460,6 +565,17 @@ impl<'db> InferenceFlow<'db> {
         layer
             .narrowings
             .contains_key(&layer.aliases.representative(target))
+    }
+
+    /// Whether `target` has an active type-test (`is T`) narrowing in the
+    /// current layer, excluding `NotNull`-only narrowings such as a safe call's
+    /// receiver non-null assumption.
+    pub(crate) fn has_type_narrowing(&self, target: &NarrowTarget<'db>) -> bool {
+        let layer = self.graph.current();
+        layer
+            .narrowings
+            .get(&layer.aliases.representative(target))
+            .is_some_and(|facts| facts.iter().any(|f| matches!(f, Narrowing::IsType(_))))
     }
 
     /// Whether a fact about an implicit receiver itself is in force.
@@ -584,11 +700,16 @@ impl<'db> InferenceFlow<'db> {
                 then_layer.clone()
             }
             Some(else_l) => {
-                let mut merged = FlowFacts {
-                    aliases: Arc::new(then_layer.aliases.join(
+                let aliases = if Arc::ptr_eq(&then_layer.aliases, &else_l.aliases) {
+                    Arc::clone(&then_layer.aliases)
+                } else {
+                    Arc::new(then_layer.aliases.join(
                         &else_l.aliases,
                         ancestor.map(|layer| layer.aliases.as_ref()),
-                    )),
+                    ))
+                };
+                let mut merged = FlowFacts {
+                    aliases,
                     ..FlowFacts::default()
                 };
                 let mut places: FxHashSet<_> = then_layer
@@ -613,11 +734,15 @@ impl<'db> InferenceFlow<'db> {
                     places.insert(place.clone());
                 }
                 let mut places: Vec<_> = places.into_iter().collect();
-                places.sort_by_key(|target| crate::context::narrow_target_sort_key(db, target));
+                places.sort_by(|a, b| crate::context::cmp_narrow_target(db, a, b));
+                let mut seen_merged_keys = FxHashSet::default();
                 for target in places {
+                    let key = merged.aliases.representative(&target);
+                    if !seen_merged_keys.insert(key.clone()) {
+                        continue;
+                    }
                     let left = then_layer.aliases.representative(&target);
                     let right = else_l.aliases.representative(&target);
-                    let key = merged.aliases.representative(&target);
                     if let (Some(then_ns), Some(else_ns)) = (
                         then_layer.narrowings.get(&left),
                         else_l.narrowings.get(&right),
@@ -1073,3 +1198,248 @@ fn apply_narrowing<'db>(
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod regression_tests {
+    use vlie_salsa::{DeclOrigin, FqName, TestDb};
+    use vlie_types::{InferTy, Nullability, PrimitiveType};
+
+    use crate::context::InferenceContext;
+
+    use super::*;
+
+    #[test]
+    fn clear_target_merges_colliding_remapped_narrowings_and_implications() {
+        let db = TestDb::default();
+        let db = db.db();
+        let local =
+            |index| NarrowTarget::Local(la_arena::Idx::from_raw(la_arena::RawIdx::from_u32(index)));
+        let a = local(0);
+        let b = local(1);
+        let c = local(2);
+        let d = local(3);
+        let a_p = NarrowTarget::qualified(a.clone(), ["p".into()]);
+        let b_p = NarrowTarget::qualified(b.clone(), ["p".into()]);
+
+        let int_ty = Type::new_primitive(db, PrimitiveType::Int);
+        let mut facts = FlowFacts::default();
+        facts.link(db, &b, &a);
+        Arc::make_mut(&mut facts.narrowings)
+            .insert(a_p.clone(), smallvec::smallvec![Narrowing::NotNull]);
+        Arc::make_mut(&mut facts.narrowings)
+            .insert(b_p.clone(), smallvec::smallvec![Narrowing::IsType(int_ty)]);
+        Arc::make_mut(&mut facts.implications).insert(
+            a_p,
+            VariableImplications {
+                on_not_null: vec![(c.clone(), Narrowing::NotNull)],
+                ..VariableImplications::default()
+            },
+        );
+        Arc::make_mut(&mut facts.implications).insert(
+            b_p.clone(),
+            VariableImplications {
+                on_not_null: vec![(d.clone(), Narrowing::NotNull)],
+                ..VariableImplications::default()
+            },
+        );
+
+        facts.clear_target(&a);
+
+        let merged_narrowings = facts
+            .narrowings
+            .get(&b_p)
+            .expect("remapped narrowings preserved");
+        assert!(merged_narrowings.contains(&Narrowing::NotNull));
+        assert!(merged_narrowings.contains(&Narrowing::IsType(int_ty)));
+
+        let merged_implications = facts
+            .implications
+            .get(&b_p)
+            .expect("remapped implications preserved");
+        assert!(
+            merged_implications
+                .on_not_null
+                .contains(&(c, Narrowing::NotNull))
+        );
+        assert!(
+            merged_implications
+                .on_not_null
+                .contains(&(d, Narrowing::NotNull))
+        );
+    }
+
+    #[test]
+    fn clear_dependent_targets_preserves_aliased_target_narrowings() {
+        let db = TestDb::default();
+        let db = db.db();
+        let local =
+            |index| NarrowTarget::Local(la_arena::Idx::from_raw(la_arena::RawIdx::from_u32(index)));
+        let p = local(0);
+        let x = local(1);
+        let q = local(2);
+        let p_item = NarrowTarget::qualified(p.clone(), ["item".into()]);
+        let x_item = NarrowTarget::qualified(x.clone(), ["item".into()]);
+
+        let mut facts = FlowFacts::default();
+        facts.link(db, &x, &p);
+        facts.push_fact(&x, Narrowing::NotNull);
+        facts.push_fact(&x_item, Narrowing::NotNull);
+        Arc::make_mut(&mut facts.implications).insert(
+            p.clone(),
+            VariableImplications {
+                on_not_null: vec![(q.clone(), Narrowing::NotNull)],
+                ..VariableImplications::default()
+            },
+        );
+
+        facts.clear_dependent_targets(&x);
+
+        assert!(!facts.aliases.is_alias(&x));
+        assert!(
+            facts
+                .narrowings
+                .get(&x)
+                .is_some_and(|ns| ns.contains(&Narrowing::NotNull)),
+            "detached alias `x` must retain its own NotNull narrowing"
+        );
+        assert!(
+            !facts.narrowings.contains_key(&x_item),
+            "dependent property narrowing `x.item` must be cleared"
+        );
+        assert!(
+            facts
+                .narrowings
+                .get(&p)
+                .is_some_and(|ns| ns.contains(&Narrowing::NotNull)),
+            "representative `p` must keep its own NotNull narrowing"
+        );
+        assert!(
+            facts
+                .narrowings
+                .get(&p_item)
+                .is_some_and(|ns| ns.contains(&Narrowing::NotNull)),
+            "representative `p.item` must remain intact"
+        );
+        assert!(
+            facts
+                .implications
+                .get(&p)
+                .is_some_and(|imp| imp.on_not_null.contains(&(q, Narrowing::NotNull))),
+            "representative `p` must retain its implications"
+        );
+        assert!(
+            !facts.implications.contains_key(&x),
+            "reassigned alias `x` must not retain value-derived implications"
+        );
+    }
+
+    #[test]
+    fn typealias_nullable_nothing_comparison_narrows_subject() {
+        let (mut db, file) =
+            TestDb::single_kotlin("typealias N = Nothing?\nfun f(x: Any?, n: N) = x != n");
+        db.seal_workspace();
+        let db = db.db();
+
+        let alias_id = vlie_salsa::TypeId::new(
+            db,
+            DeclOrigin::Source(file.file_id(db)),
+            FqName::from_segments("", &["N"]),
+        );
+        let alias_nullable_nothing = Type::new(
+            db,
+            TypeKind::Alias {
+                alias_id,
+                expansion: Type::null_type(db),
+            },
+            Nullability::NotNull,
+        );
+        assert!(is_null_only_type(db, alias_nullable_nothing));
+
+        let non_null_nothing = Type::new(db, TypeKind::Never, Nullability::NotNull);
+        let nullable_alias_of_nothing = Type::new(
+            db,
+            TypeKind::Alias {
+                alias_id,
+                expansion: non_null_nothing,
+            },
+            Nullability::Nullable,
+        );
+        assert!(is_null_only_type(db, nullable_alias_of_nothing));
+
+        let non_null_alias_of_nothing = Type::new(
+            db,
+            TypeKind::Alias {
+                alias_id,
+                expansion: non_null_nothing,
+            },
+            Nullability::NotNull,
+        );
+        assert!(!is_null_only_type(db, non_null_alias_of_nothing));
+
+        let func = vlie_hir::FunctionLoc::of_member(
+            db,
+            file.file_id(db),
+            vlie_def::ItemLoc::top_level(1),
+            0,
+        );
+        let hir = vlie_hir::function_body(db, func);
+        let imports = vlie_resolve::import_map::file_import_map(db, file);
+        let mut ctx = InferenceContext::new(db, func, hir, imports);
+        let body_expr = ctx.bwsm.body.body_expr.expect("body expr");
+        let vlie_hir::Expr::BinaryOp { rhs, .. } = ctx.bwsm.body.exprs[body_expr] else {
+            panic!("expected binary comparison");
+        };
+        ctx.in_progress
+            .record_expr(rhs, InferTy::Resolved(alias_nullable_nothing));
+
+        let (positive, negative) = extract_narrowings(&ctx, body_expr, &|_| None);
+        let x = NarrowTarget::Local(la_arena::Idx::from_raw(la_arena::RawIdx::from_u32(0)));
+        assert!(positive.contains(&(x.clone(), Narrowing::NotNull)));
+        assert!(negative.contains(&(x, Narrowing::Null)));
+    }
+
+    #[test]
+    fn true_or_rhs_does_not_leak_rhs_negative_narrowings() {
+        for source in [
+            "fun f(x: Any) = true || x is String",
+            "fun f(x: Any) = false && x is String",
+        ] {
+            let (mut db, file) = TestDb::single_kotlin(source);
+            db.seal_workspace();
+            let db = db.db();
+            let func = vlie_hir::FunctionLoc::of_member(
+                db,
+                file.file_id(db),
+                vlie_def::ItemLoc::top_level(0),
+                0,
+            );
+            let hir = vlie_hir::function_body(db, func);
+            let imports = vlie_resolve::import_map::file_import_map(db, file);
+            let ctx = InferenceContext::new(db, func, hir, imports);
+            let string_id = vlie_salsa::TypeId::new(
+                db,
+                DeclOrigin::Error,
+                FqName::from_segments("kotlin", &["String"]),
+            );
+            let string_ty = Type::new(
+                db,
+                TypeKind::Applied {
+                    base: string_id,
+                    args: Box::new([]),
+                    outer: None,
+                },
+                Nullability::NotNull,
+            );
+            let body_expr = ctx.bwsm.body.body_expr.expect("body expr");
+            let (positive, negative) = extract_narrowings(&ctx, body_expr, &|_| Some(string_ty));
+            assert!(
+                positive.is_empty(),
+                "{source}: leaked positive {positive:?}"
+            );
+            assert!(
+                negative.is_empty(),
+                "{source}: leaked negative {negative:?}"
+            );
+        }
+    }
+}

@@ -9,6 +9,7 @@ use vlie_types::{InferTy, InferVarFlavour, InferVarId, Type, TypeKind};
 
 use crate::context::{DeferredAssignability, InferenceContext, LambdaReceiver};
 use crate::infer::kotlin::KotlinPolicy;
+use crate::infer::kotlin::bounds_check::contains_unresolved_type;
 use crate::infer::{
     Bound, BoundKind, BoundSource, CompletionMode, InferenceSession, KotlinCompletionMode,
     PendingCheckpoint,
@@ -50,8 +51,7 @@ impl<'db> BodyNamespace<'db> {
 
     fn expression(self, expr: ExprId<'db>) -> u32 {
         let raw = expr.into_raw().into_u32();
-        debug_assert!(raw < self.count);
-        self.first + raw
+        self.first.saturating_add(raw)
     }
 }
 
@@ -79,7 +79,7 @@ impl<'db> Pcla<'db> {
         let namespace = BodyNamespace {
             body,
             first: 0,
-            count: u32::try_from(expressions).expect("HIR expression count"),
+            count: u32::try_from(expressions).unwrap_or(u32::MAX),
         };
         let mut session = InferenceSession::new(view);
         session.nullable_occurrences = true;
@@ -98,13 +98,9 @@ impl<'db> Pcla<'db> {
 
     /// Identity of an invocation parameter in the current HIR body.
     pub(crate) fn variable(&self, call: ExprId<'db>, index: u16) -> InferVarId {
-        debug_assert!(index < 256);
-        let expression = self.namespace.expression(call);
-        assert!(
-            expression <= u32::MAX >> 8,
-            "postponed expression identity overflow"
-        );
-        InferVarId::new((expression << 8) | u32::from(index))
+        let expression = self.namespace.expression(call).min(u32::MAX >> 8);
+        let slot = u32::from(index.min(u16::from(u8::MAX)));
+        InferVarId::new((expression << 8) | slot)
     }
 
     /// The invocation owning an open variable, if it belongs to this body.
@@ -140,12 +136,9 @@ impl<'db> Pcla<'db> {
         let namespace = BodyNamespace {
             body,
             first: self.next_expression,
-            count: u32::try_from(expressions).expect("HIR expression count"),
+            count: u32::try_from(expressions).unwrap_or(u32::MAX),
         };
-        let next_expression = namespace
-            .first
-            .checked_add(namespace.count)
-            .expect("postponed expression namespace overflow");
+        let next_expression = namespace.first.saturating_add(namespace.count);
         self.next_expression = next_expression;
         let mut namespaces = self.namespaces.clone();
         namespaces.push(namespace);
@@ -192,20 +185,25 @@ impl<'db> Pcla<'db> {
         for (id, bound) in child.session.pending_bounds().skip(previous_count) {
             if connected.contains(&id) {
                 self.session.push_bound(id, bound);
-                if bound.kind == BoundKind::Equal && !bound.ty.has_solver_state(db) {
+                if bound.kind == BoundKind::Equal
+                    && !bound.ty.has_solver_state(db)
+                    && !contains_unresolved_type(db, bound.ty)
+                {
                     receiver_fixes.push((id, bound.ty));
                 }
             }
         }
-        let fixed: Vec<_> = child
+        let mut fixed: Vec<_> = child
             .completed
             .into_iter()
             .filter(|(id, ty)| {
                 connected.contains(id)
                     && self.completed.get(id) != Some(ty)
                     && !ty.has_solver_state(db)
+                    && !contains_unresolved_type(db, *ty)
             })
             .collect();
+        fixed.sort_by_key(|(id, _)| id.0);
         self.complete(&fixed);
         receiver_fixes.extend(fixed);
         receiver_fixes
@@ -301,20 +299,12 @@ impl<'db> Pcla<'db> {
     /// Register all variable occurrences before adding a constraint to the
     /// base system. The candidate receives a copy for incorporation.
     fn register_type(&mut self, db: &'db dyn vlie_salsa::Db, ty: Type<'db>) {
-        let referenced = std::cell::RefCell::new(Vec::new());
-        super::call::replace_infer_vars(db, ty, &|id, occurrence| {
-            if matches!(
-                occurrence.kind(db),
-                TypeKind::InferVar {
-                    flavour: InferVarFlavour::BuilderReceiver,
-                    ..
-                }
-            ) {
-                referenced.borrow_mut().push(id);
-            }
-            occurrence
-        });
-        for id in referenced.into_inner() {
+        if !ty.has_infer_var(db) {
+            return;
+        }
+        let mut referenced = Vec::new();
+        collect_builder_vars(db, ty, &mut referenced);
+        for id in referenced {
             self.session
                 .register_var(id, InferVarFlavour::BuilderReceiver);
         }
@@ -328,7 +318,7 @@ impl<'db> Pcla<'db> {
         mut bound: Bound<'db>,
         expr: ExprId<'db>,
     ) -> bool {
-        if bound.ty.has_error(db) {
+        if contains_unresolved_type(db, bound.ty) {
             return false;
         }
         bound.source = BoundSource::BuilderBody(self.namespace.expression(expr));
@@ -575,7 +565,9 @@ impl<'db> Pcla<'db> {
         let proper: Vec<_> = bounds
             .iter()
             .copied()
-            .filter(|(_, bound)| !bound.ty.has_solver_state(db) && !bound.ty.has_error(db))
+            .filter(|(_, bound)| {
+                !bound.ty.has_solver_state(db) && !contains_unresolved_type(db, bound.ty)
+            })
             .collect();
         if proper.is_empty() {
             return false;
@@ -610,7 +602,7 @@ impl<'db> Pcla<'db> {
             matches!(bound.kind, BoundKind::Lower | BoundKind::Equal)
                 && !bound.source.is_from_declared_bound()
                 && candidate.is_ground(db, bound.ty)
-                && !bound.ty.has_error(db)
+                && !contains_unresolved_type(db, bound.ty)
         });
         candidate.solve(
             db,
@@ -621,7 +613,7 @@ impl<'db> Pcla<'db> {
             return None;
         }
         let ty = candidate.substitute(db, candidate.var(id)?.instantiation?);
-        (!ty.has_error(db) && !ty.has_solver_state(db)).then_some((ty, lower))
+        (!contains_unresolved_type(db, ty) && !ty.has_solver_state(db)).then_some((ty, lower))
     }
 
     /// An open callback result constrained above by Unit already has the
@@ -747,7 +739,11 @@ pub(super) fn fix_implicit_receivers<'db>(
     let db = ctx.db;
     for (&scope, receiver) in &mut ctx.lambda_receiver_scopes {
         let ty = super::call::replace_infer_vars(db, receiver.ty, &|other, ty| {
-            if other == id { fixed } else { ty }
+            if other == id {
+                InferenceSession::occurrence(db, ty, fixed)
+            } else {
+                ty
+            }
         });
         if ty != receiver.ty {
             ctx.pcla.before_receiver_change(scope, Some(*receiver));
@@ -756,8 +752,10 @@ pub(super) fn fix_implicit_receivers<'db>(
     }
 }
 
-/// K2 considers an unfixed variable exposed directly by an explicit receiver,
-/// including through flexibility or a definitely non-null intersection.
+/// The builder-inference receiver variable exposed directly by `ty`,
+/// unwrapping definitely non-null intersections, platform (`Flexible`) types
+/// from Java generics (such as `E!` substituted with a builder variable), and
+/// transparent type aliases.
 fn receiver_variable<'db>(db: &'db dyn vlie_salsa::Db, ty: Type<'db>) -> Option<InferVarId> {
     let mut work = vec![ty];
     let mut visited = FxHashSet::default();
@@ -770,16 +768,21 @@ fn receiver_variable<'db>(db: &'db dyn vlie_salsa::Db, ty: Type<'db>) -> Option<
                 id,
                 flavour: InferVarFlavour::BuilderReceiver,
             } => return Some(*id),
-            TypeKind::Flexible { lower, .. } => work.push(*lower),
             TypeKind::Intersection(parts) => work.extend(parts.iter().rev().copied()),
+            TypeKind::Flexible { lower, upper } => {
+                work.push(*upper);
+                work.push(*lower);
+            }
+            TypeKind::Alias { expansion, .. } => work.push(*expansion),
             _ => {}
         }
     }
     None
 }
 
-/// A selected callable on a still unfixed explicit PCLA receiver receives
-/// K2's TypeVariableAsExplicitReceiver diagnostic at the receiver source.
+/// K2 considers an unfixed builder variable exposed directly by an explicit
+/// receiver illegal; a selected callable on such a receiver receives K2's
+/// `TypeVariableAsExplicitReceiver` diagnostic at the receiver source.
 pub(super) fn unfixed_explicit_receiver<'db>(
     ctx: &InferenceContext<'db>,
     receiver: ExprId<'db>,
@@ -866,6 +869,101 @@ pub(super) fn register_body_variables<'db>(
     }
 }
 
+/// Collect every `BuilderReceiver` inference variable mentioned in `ty` via a
+/// read-only DAG-memoized iterative traversal.
+fn collect_builder_vars<'db>(
+    db: &'db dyn vlie_salsa::Db,
+    ty: Type<'db>,
+    out: &mut Vec<InferVarId>,
+) {
+    if !ty.has_infer_var(db) {
+        return;
+    }
+    let mut visited = FxHashSet::default();
+    let mut work = vec![ty];
+    while let Some(cur) = work.pop() {
+        db.unwind_if_revision_cancelled();
+        if !cur.has_infer_var(db) || !visited.insert(cur) {
+            continue;
+        }
+        if let Some(ew) = cur.warning_enhancement(db) {
+            work.push(ew.ty);
+        }
+        match cur.kind(db) {
+            TypeKind::InferVar {
+                id,
+                flavour: InferVarFlavour::BuilderReceiver,
+            } => out.push(*id),
+            TypeKind::Applied { args, outer, .. } => {
+                if let Some(outer) = outer {
+                    work.push(*outer);
+                }
+                for arg in args.iter().rev() {
+                    if let Some(inner) = arg.inner() {
+                        work.push(inner);
+                    }
+                }
+            }
+            TypeKind::Array(elem) => work.push(*elem),
+            TypeKind::Function {
+                receiver,
+                params,
+                ret,
+                ..
+            } => {
+                work.push(*ret);
+                for param in params.iter().rev() {
+                    work.push(*param);
+                }
+                if let Some(receiver) = receiver {
+                    work.push(*receiver);
+                }
+            }
+            TypeKind::Intersection(parts) => {
+                for part in parts.iter().rev() {
+                    work.push(*part);
+                }
+            }
+            TypeKind::Flexible { lower, upper } => {
+                work.push(*upper);
+                work.push(*lower);
+            }
+            TypeKind::Alias { expansion, .. } => work.push(*expansion),
+            captured @ TypeKind::Captured { .. } => {
+                work.extend(captured.capture_bounds());
+            }
+            _ => {}
+        }
+    }
+}
+
+/// Replace `BuilderReceiver` variables in `ty` that already have local aliases
+/// in `session`, without triggering additional component imports.
+fn substitute_aliased_vars<'db>(
+    db: &'db dyn vlie_salsa::Db,
+    session: &InferenceSession<'db>,
+    ty: Type<'db>,
+) -> Type<'db> {
+    if !ty.has_infer_var(db) {
+        return ty;
+    }
+    super::call::replace_infer_vars(db, ty, &|id, occurrence| {
+        if matches!(
+            occurrence.kind(db),
+            TypeKind::InferVar {
+                flavour: InferVarFlavour::BuilderReceiver,
+                ..
+            }
+        ) && let Some(local) = session.known_postponed_alias(id)
+        {
+            return session
+                .var_type(db, local)
+                .with_top_nullability(db, occurrence.nullability(db));
+        }
+        occurrence
+    })
+}
+
 /// Import related body variables into a candidate's own namespace and keep
 /// their constraints alongside ordinary candidate constraints. Existing aliases
 /// already belong to this candidate (possibly an enclosing or joined call).
@@ -888,8 +986,8 @@ fn import_component<'db>(
     session.postponed_alias(id);
     for (external, bound) in component.pending_bounds() {
         if imported.contains(&external) {
-            let ty = translate_type(ctx, session, bound.ty);
-            if !ty.has_error(ctx.db) {
+            let ty = substitute_aliased_vars(ctx.db, session, bound.ty);
+            if !contains_unresolved_type(ctx.db, ty) {
                 let local = session.postponed_alias(external);
                 session.push_bound(local, Bound { ty, ..bound });
             }
@@ -904,37 +1002,18 @@ pub(super) fn translate_type<'db>(
     session: &mut InferenceSession<'db>,
     ty: Type<'db>,
 ) -> Type<'db> {
-    let referenced = std::cell::RefCell::new(Vec::new());
-    super::call::replace_infer_vars(ctx.db, ty, &|id, occurrence| {
-        if matches!(
-            occurrence.kind(ctx.db),
-            TypeKind::InferVar {
-                flavour: InferVarFlavour::BuilderReceiver,
-                ..
-            }
-        ) {
-            referenced.borrow_mut().push(id);
-        }
-        occurrence
-    });
-    for id in referenced.into_inner() {
+    if !ty.has_infer_var(ctx.db) {
+        return ty;
+    }
+    let mut referenced = Vec::new();
+    collect_builder_vars(ctx.db, ty, &mut referenced);
+    if referenced.is_empty() {
+        return ty;
+    }
+    for id in referenced {
         import_component(ctx, session, id);
     }
-    super::call::replace_infer_vars(ctx.db, ty, &|id, occurrence| {
-        if matches!(
-            occurrence.kind(ctx.db),
-            TypeKind::InferVar {
-                flavour: InferVarFlavour::BuilderReceiver,
-                ..
-            }
-        ) && let Some(local) = session.known_postponed_alias(id)
-        {
-            return session
-                .var_type(ctx.db, local)
-                .with_top_nullability(ctx.db, occurrence.nullability(ctx.db));
-        }
-        occurrence
-    })
+    substitute_aliased_vars(ctx.db, session, ty)
 }
 
 /// Import the invocation's body bounds. Joined calls attribute these bounds
@@ -968,7 +1047,7 @@ pub(super) fn import_bounds<'db>(
         } else {
             translate_type(ctx, session, bound.ty)
         };
-        if ty.has_error(ctx.db) {
+        if contains_unresolved_type(ctx.db, ty) {
             continue;
         }
         session.push_bound(
@@ -1020,7 +1099,10 @@ pub(super) fn export_bounds<'db>(
                     occurrence.nullability(ctx.db),
                 )
             });
-            if !missing.get() && !ty.has_error(ctx.db) && !ty.has_transient_capture(ctx.db) {
+            if !missing.get()
+                && !contains_unresolved_type(ctx.db, ty)
+                && !ty.has_transient_capture(ctx.db)
+            {
                 bounds.push((external, Bound { ty, ..*bound }));
             }
         }
@@ -1041,7 +1123,8 @@ pub(super) fn substitutions<'db>(
                 return None;
             }
             let ty = session.substitute(ctx.db, session.var(local)?.instantiation?);
-            (!ty.has_error(ctx.db) && !ty.has_solver_state(ctx.db)).then_some((external, ty))
+            (!contains_unresolved_type(ctx.db, ty) && !ty.has_solver_state(ctx.db))
+                .then_some((external, ty))
         })
         .collect();
     solved.sort_by_key(|(id, _)| id.0);
@@ -1059,7 +1142,7 @@ pub(crate) fn complete_body_variables<'db>(
             let Ok(index) = u8::try_from(index) else {
                 continue;
             };
-            if !ty.has_solver_state(ctx.db) && !ty.has_error(ctx.db) {
+            if !ty.has_solver_state(ctx.db) && !contains_unresolved_type(ctx.db, ty) {
                 let id = ctx.pcla.variable(call, u16::from(index));
                 solved.insert(id, ty);
             }
@@ -1067,4 +1150,79 @@ pub(crate) fn complete_body_variables<'db>(
     }
     solved.extend(ctx.pcla.completed.iter().map(|(&id, &ty)| (id, ty)));
     solved
+}
+
+#[cfg(test)]
+mod tests {
+    use vlie_resolve::import_map::file_import_map;
+    use vlie_salsa::TestDb;
+    use vlie_types::Nullability;
+
+    use super::*;
+
+    #[test]
+    fn pcla_preserves_kotlin_any_bounds_and_nullable_implicit_receiver() {
+        let (mut db, sf) = TestDb::single_kotlin("fun test() { val x = 1 }");
+        db.seal_workspace();
+        let db = db.db();
+        let func = vlie_hir::file_functions(db, sf)[0];
+        let bwsm = vlie_hir::function_body(db, func);
+        let expr_id = bwsm
+            .body
+            .exprs
+            .iter()
+            .next()
+            .map(|(id, _)| id)
+            .expect("body has expression");
+        let scope = bwsm.scopes.scope_of(expr_id);
+        let fim = file_import_map(db, sf);
+        let mut ctx = InferenceContext::new(db, func, bwsm, fim);
+
+        let any = crate::kotlin_view::builtin(db, ctx.view, "Any");
+        let string_ty = crate::kotlin_view::builtin(db, ctx.view, "String");
+        let var_id = ctx.pcla.variable(expr_id, 0);
+
+        // `record` must keep `kotlin.Any` bounds (whose synthetic `TypeId` has
+        // `has_error == true`).
+        assert!(
+            ctx.pcla.record(
+                db,
+                var_id,
+                Bound::lower(any, BoundSource::Receiver),
+                expr_id,
+            ),
+            "Pcla::record must accept kotlin.Any"
+        );
+
+        // `substitutions` must preserve `kotlin.Any` solutions.
+        let mut sess = InferenceSession::new(ctx.view);
+        sess.nullable_occurrences = true;
+        let local = sess.postponed_alias(var_id);
+        sess.fix(db, &KotlinPolicy, local, any);
+        assert_eq!(substitutions(&ctx, &sess, None), vec![(var_id, any)]);
+
+        // `fix_implicit_receivers` must preserve `?` on a nullable variable
+        // occurrence (`α?` fixed to `String` becomes `String?`).
+        let nullable_var = Type::new(
+            db,
+            TypeKind::InferVar {
+                id: var_id,
+                flavour: InferVarFlavour::BuilderReceiver,
+            },
+            Nullability::Nullable,
+        );
+        bind_receiver(
+            &mut ctx,
+            scope,
+            LambdaReceiver {
+                lambda: expr_id,
+                ty: nullable_var,
+            },
+        );
+        fix_implicit_receivers(&mut ctx, var_id, string_ty);
+        assert_eq!(
+            ctx.lambda_receiver_scopes.get(&scope).map(|r| r.ty),
+            Some(string_ty.or_null(db))
+        );
+    }
 }

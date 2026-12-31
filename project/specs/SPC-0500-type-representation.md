@@ -259,8 +259,12 @@ captures, `crates/vlie-types/src/kind/capture.rs`:
 - **Arrays**: Lowering, inference, and `jvm_projection` construct
   `TypeKind::Array(Primitive(Int))` for Java primitive arrays. Kotlin's
   arrays are classes, `Applied(kotlin.IntArray)` and
-  `Applied(kotlin.Array, [T])`, and `kotlin_view::java_type_for_kotlin`
-  reads a Java array as one.
+  `Applied(kotlin.Array, [T])`. `kotlin_view::java_type_for_kotlin`
+  reads a Java primitive array as `Applied(kotlin.<Prim>Array)` and a
+  Java reference array `T[]` as
+  `TypeKind::Flexible { lower: Applied(kotlin.Array, [Invariant(T)]), upper: Applied(kotlin.Array, [Covariant(T)]) }`
+  carrying the array's nullability so both invariant and covariant
+  Kotlin arrays convert cleanly while reads remain invariant.
 - **Intersection types**. `TypeKind::Intersection` represents the joint
   bounds produced by `instanceof` narrowing, declared bounds and casts,
   wildcard capture (`star_capture_bound` and
@@ -269,12 +273,28 @@ captures, `crates/vlie-types/src/kind/capture.rs`:
   components for `T <: A & B`. Member lookup searches components in
   order. `parameterized_supertypes` includes each applied component and
   its parameterized ancestors in first-visit order (SPC-0510).
-- **Flexible types**: `SubtypeChecker`, `TypePrinter`, and structural
-  walkers handle `TypeKind::Flexible { lower, upper }`. Kotlin
-  constraint reduction uses it for temporary lower and equality bounds
-  on a platform inference variable, preserving the actual nullable
-  argument as the upper end (SPC-0570). Declared platform types use
-  `Nullability::Unknown` on an ordinary `TypeKind`.
+- **Flexible types**: Vlie uses two complementary representations for
+  Java-to-Kotlin platform flexibility (`REQ-7460`):
+  - **Ordinary declared Java platform types** (`String!`, `Integer!`,
+    `List<T!>!`) carry `Nullability::Unknown` on their ordinary
+    `TypeKind` (alongside optional `Type::warning_enhancement` for
+    warn-mode annotations), avoiding dual-bound wrappers on every
+    unannotated Java reference.
+  - **`TypeKind::Flexible { lower, upper }`** represents intervals whose
+    lower and upper bounds differ in more than top-level nullability,
+    and is produced in two places: (1)
+    `kotlin_view::java_type_for_kotlin` constructs
+    `(Array<T!>..Array<out T!>?)` (preserving explicit
+    `@NonNull`/`@Nullable` outer nullability when present) whenever
+    Kotlin reads a Java reference array `T[]`, and (2) Kotlin constraint
+    reduction (`infer/kotlin.rs`) constructs temporary
+    `(non_null(S?)..S?)` lower and equality bounds on a platform
+    inference variable `α!` (`SPC-0570`). `SubtypeChecker`,
+    `TypePrinter`, `java_nullability`, and Kotlin or language-neutral
+    structural walkers handle `TypeKind::Flexible` for both producers;
+    `java_view::kotlin_type_for_java` unwraps it back to its JVM array
+    type so Java-only analyses (such as `castability.rs` and
+    `Type::is_reifiable`) never see `TypeKind::Flexible`.
 - **Warning-mode enhancements**: `Type::warning_enhancement` carries an
   optional `WarningEnhancement<'db>` (`ty: Type<'db>` plus
   `origin: WarningEnhancementOrigin`, distinguishing `JavaAnnotation`
@@ -366,14 +386,13 @@ captures, `crates/vlie-types/src/kind/capture.rs`:
   type again.
 - **Reifiability and nullability helpers**: `Type` provides
   `is_reifiable`, `with_nullability_stripped`,
-  `with_platform_nullability`, `with_nullability_everywhere`, and
-  `contains_platform_nullability`. The latter detects
-  `Nullability::Unknown` at any level. Deep nullability changes preserve
-  types whose nullability is canonical and preserve `TypeKind::Never`'s
-  nullability when stripping to `Nullability::Unknown` so `null`
-  continues to fail against primitives and Kotlin `Nothing?` keeps
-  Kotlin null semantics. Deep platform rewrites also preserve an
-  inference variable's occurrence nullability.
+  `with_nullability_everywhere`, and `contains_platform_nullability`.
+  The latter detects `Nullability::Unknown` at any level. Deep
+  nullability changes preserve types whose nullability is canonical and
+  preserve `TypeKind::Never`'s nullability when stripping to
+  `Nullability::Unknown` so `null` continues to fail against primitives
+  and Kotlin `Nothing?` keeps Kotlin null semantics. Deep platform
+  rewrites also preserve an inference variable's occurrence nullability.
 
 ### Nullability
 
@@ -405,7 +424,7 @@ carried directly on every `Type` (REQ-2001, REQ-7461).
   bounds differ in more than nullability, or if Java nullability
   annotations (such as JSpecify) become universal enough in the corpus
   that `Unknown` stops producing actionable interop warnings.
-- **Subtyping vs. assignability**: `Nullability::is_assignable_to`
+- **Subtyping vs. assignability**: `Nullability::is_subtype_of`
   (`crates/vlie-types/src/nullability.rs`) and
   `SubtypeChecker::check_subtype` reject `Unknown(T) -> NotNull(T)`.
   `SubtypeChecker::check_assignable`
@@ -561,7 +580,7 @@ and `kotlin_view::java_type_for_kotlin`:
 | `int`, `void`                                 | `kotlin.Int`, `kotlin.Unit`                                                                                               |
 | `Integer`                                     | `kotlin.Int!`                                                                                                             |
 | `String`, `Object`, `Number`, `Comparable<T>` | `kotlin.String!`, `kotlin.Any!`, `kotlin.Number!`, `kotlin.Comparable<T>!`                                                |
-| `int[]`, `T[]`                                | `kotlin.IntArray!`, `kotlin.Array<T>!`                                                                                    |
+| `int[]`, `T[]`                                | `kotlin.IntArray!`, `TypeKind::Flexible { lower: kotlin.Array<T!>, upper: kotlin.Array<out T!>? }`                        |
 | `java.util.List<T>` and its siblings          | `java.util.List<T>!`, which is both a `kotlin.collections.List<T>` and a `kotlin.collections.MutableList<T>` (`SPC-0530`) |
 
 `kotlin.collections.List` and `kotlin.collections.MutableList` are
@@ -598,7 +617,9 @@ emits to bytecode (REQ-9914). Two layers cooperate:
 2. **`vlie_infer::java_view::kotlin_type_for_java`**: Converts
    Kotlin-inferred types (such as expression-bodied function return
    types from `inferred_member_return_type`) into JVM types when read
-   from a Java expression. A Java primitive array keeps its element.
+   from a Java expression. A Java primitive array keeps its element, and
+   a Kotlin `TypeKind::Flexible` Java reference array unwraps through
+   its lower bound back to `TypeKind::Array` with its outer nullability.
 
 | Kotlin declaration type                                         | Java sees                                                                        |
 | --------------------------------------------------------------- | -------------------------------------------------------------------------------- |
@@ -654,8 +675,8 @@ pub enum InferTy<'db> {
 
 - `InferTy` lives strictly inside body inference
   (`vlie-infer/src/table.rs`) and never appears in a Salsa query output
-  (REQ-2007). It derives `salsa::SalsaValue` despite not being stored in
-  Salsa.
+  (REQ-2007). It does not derive `salsa::SalsaValue`, so the compiler
+  rejects storing it in any Salsa query output.
 - `InferenceTable::resolve_completely` resolves every `InferTy` to a
   ground `Type<'db>` at fixup:
 - `LongLiteral` and `FloatLiteral` always resolve to `Primitive(Long)`

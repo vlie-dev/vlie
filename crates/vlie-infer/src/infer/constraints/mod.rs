@@ -199,7 +199,12 @@ fn reduce_structural_inner<'db>(ctx: &mut ReduceCtx<'_, 'db>, mut c: Constraint<
                 if !seen_captures.insert(lhs) {
                     return true;
                 }
-                lhs = lhs.captured_upper(db).unwrap_or(*upper);
+                let next = lhs.captured_upper(db).unwrap_or(*upper);
+                lhs = if lhs.nullability(db) == Nullability::Nullable {
+                    next.or_null(db)
+                } else {
+                    next
+                };
             }
             return ctx.reduce(Constraint { lhs, ..c });
         }
@@ -211,7 +216,13 @@ fn reduce_structural_inner<'db>(ctx: &mut ReduceCtx<'_, 'db>, mut c: Constraint<
                     return true;
                 }
                 match lower {
-                    Some(lower) => rhs = *lower,
+                    Some(lower) => {
+                        rhs = if rhs.nullability(db) == Nullability::Nullable {
+                            lower.or_null(db)
+                        } else {
+                            *lower
+                        };
+                    }
                     None => return false,
                 }
             }
@@ -567,7 +578,7 @@ fn reduce_type_argument<'db>(
             };
             (
                 *t,
-                raw(db, object).with_platform_nullability(db),
+                raw(db, object).with_nullability_stripped(db),
                 Rel::Equal,
             )
         }
@@ -777,7 +788,7 @@ fn star_projection_upper_bound<'db>(
         }
         let mut resolved = Vec::with_capacity(raw_bounds.len());
         for bound in raw_bounds {
-            if bound.has_error(db) {
+            if super::contains_unresolved_type(db, bound) {
                 continue;
             }
             let instantiated = instantiate_star_bound(db, view, owner, bound, owner_args, visiting);
@@ -822,6 +833,11 @@ fn star_projection_upper_bound<'db>(
                     .any(|t| t.nullability(db) == Nullability::NotNull)
                 {
                     Nullability::NotNull
+                } else if minimal
+                    .iter()
+                    .all(|t| t.nullability(db) == Nullability::Unknown)
+                {
+                    Nullability::Unknown
                 } else {
                     Nullability::Nullable
                 };
@@ -837,6 +853,16 @@ fn star_projection_upper_bound<'db>(
     result.unwrap_or_else(any_nullable)
 }
 
+/// Maximum recursive substitution depth inside [`instantiate_star_bound_with_polarity`].
+const MAX_STAR_BOUND_DEPTH: usize = 32;
+
+struct StarBoundCtx<'a, 'db> {
+    db: &'db dyn Db,
+    view: vlie_def::ClassViewKey<'db>,
+    owner: TypeId<'db>,
+    owner_args: &'a [TypeArg<'db>],
+}
+
 /// Substitute `owner`'s type parameters inside a star-projected upper bound
 /// using the enclosing type's actual arguments `owner_args`, preserving
 /// sibling projections (`*`, `out`, `in`) when they land in type arguments.
@@ -848,21 +874,33 @@ fn instantiate_star_bound<'db>(
     owner_args: &[TypeArg<'db>],
     visiting: &mut FxHashSet<(TypeId<'db>, usize)>,
 ) -> Type<'db> {
-    instantiate_star_bound_with_polarity(db, view, owner, ty, owner_args, true, visiting)
+    let ctx = StarBoundCtx {
+        db,
+        view,
+        owner,
+        owner_args,
+    };
+    instantiate_star_bound_with_polarity(&ctx, ty, true, 0, visiting)
 }
 
 fn instantiate_star_bound_with_polarity<'db>(
-    db: &'db dyn Db,
-    view: vlie_def::ClassViewKey<'db>,
-    owner: TypeId<'db>,
+    ctx: &StarBoundCtx<'_, 'db>,
     ty: Type<'db>,
-    owner_args: &[TypeArg<'db>],
     covariant: bool,
+    depth: usize,
     visiting: &mut FxHashSet<(TypeId<'db>, usize)>,
 ) -> Type<'db> {
-    if !ty.mentions_type_param_of(db, owner) {
+    let db = ctx.db;
+    db.unwind_if_revision_cancelled();
+    if !ty.mentions_type_param_of(db, ctx.owner) {
         return ty;
     }
+    if depth >= MAX_STAR_BOUND_DEPTH {
+        return Type::new_error(db);
+    }
+    let view = ctx.view;
+    let owner = ctx.owner;
+    let owner_args = ctx.owner_args;
     let null = ty.nullability(db);
     let lift_null = |t: Type<'db>, n: Nullability| match n {
         Nullability::Nullable => t.or_null(db),
@@ -901,9 +939,7 @@ fn instantiate_star_bound_with_polarity<'db>(
         }
         TypeKind::Applied { base, args, outer } => {
             let new_outer = outer.map(|o| {
-                instantiate_star_bound_with_polarity(
-                    db, view, owner, o, owner_args, covariant, visiting,
-                )
+                instantiate_star_bound_with_polarity(ctx, o, covariant, depth + 1, visiting)
             });
             let declared_params = vlie_hir::class_type_params(db, view, *base);
             let new_args: Box<[TypeArg<'db>]> = args
@@ -914,13 +950,11 @@ fn instantiate_star_bound_with_polarity<'db>(
                         .get(arg_idx)
                         .map_or(vlie_def::Variance::Invariant, |tp| tp.variance);
                     instantiate_star_type_arg(
-                        db,
-                        view,
-                        owner,
+                        ctx,
                         arg,
                         declared_var,
-                        owner_args,
                         covariant,
+                        depth + 1,
                         visiting,
                     )
                 })
@@ -938,7 +972,11 @@ fn instantiate_star_bound_with_polarity<'db>(
         TypeKind::Array(elem) => Type::new(
             db,
             TypeKind::Array(instantiate_star_bound_with_polarity(
-                db, view, owner, *elem, owner_args, covariant, visiting,
+                ctx,
+                *elem,
+                covariant,
+                depth + 1,
+                visiting,
             )),
             null,
         ),
@@ -951,20 +989,26 @@ fn instantiate_star_bound_with_polarity<'db>(
             db,
             TypeKind::Function {
                 receiver: receiver.map(|r| {
-                    instantiate_star_bound_with_polarity(
-                        db, view, owner, r, owner_args, !covariant, visiting,
-                    )
+                    instantiate_star_bound_with_polarity(ctx, r, !covariant, depth + 1, visiting)
                 }),
                 params: params
                     .iter()
                     .map(|p| {
                         instantiate_star_bound_with_polarity(
-                            db, view, owner, *p, owner_args, !covariant, visiting,
+                            ctx,
+                            *p,
+                            !covariant,
+                            depth + 1,
+                            visiting,
                         )
                     })
                     .collect(),
                 ret: instantiate_star_bound_with_polarity(
-                    db, view, owner, *ret, owner_args, covariant, visiting,
+                    ctx,
+                    *ret,
+                    covariant,
+                    depth + 1,
+                    visiting,
                 ),
                 suspend: *suspend,
             },
@@ -977,7 +1021,11 @@ fn instantiate_star_bound_with_polarity<'db>(
                     .iter()
                     .map(|p| {
                         instantiate_star_bound_with_polarity(
-                            db, view, owner, *p, owner_args, covariant, visiting,
+                            ctx,
+                            *p,
+                            covariant,
+                            depth + 1,
+                            visiting,
                         )
                     })
                     .collect(),
@@ -988,10 +1036,18 @@ fn instantiate_star_bound_with_polarity<'db>(
             db,
             TypeKind::Flexible {
                 lower: instantiate_star_bound_with_polarity(
-                    db, view, owner, *lower, owner_args, covariant, visiting,
+                    ctx,
+                    *lower,
+                    covariant,
+                    depth + 1,
+                    visiting,
                 ),
                 upper: instantiate_star_bound_with_polarity(
-                    db, view, owner, *upper, owner_args, covariant, visiting,
+                    ctx,
+                    *upper,
+                    covariant,
+                    depth + 1,
+                    visiting,
                 ),
             },
             null,
@@ -1003,21 +1059,19 @@ fn instantiate_star_bound_with_polarity<'db>(
 /// Instantiate one type argument inside a star-projected upper bound,
 /// preserving the projection (`*`, `out`, `in`) of a sibling type parameter
 /// rather than stripping it into an invariant argument.
-#[expect(
-    clippy::too_many_arguments,
-    reason = "type-argument projection substitution carries db, view, owner, variance, and cycle set"
-)]
 fn instantiate_star_type_arg<'db>(
-    db: &'db dyn Db,
-    view: vlie_def::ClassViewKey<'db>,
-    owner: TypeId<'db>,
+    ctx: &StarBoundCtx<'_, 'db>,
     arg: &TypeArg<'db>,
     declared_var: vlie_def::Variance,
-    owner_args: &[TypeArg<'db>],
     covariant: bool,
+    depth: usize,
     visiting: &mut FxHashSet<(TypeId<'db>, usize)>,
 ) -> TypeArg<'db> {
     use vlie_def::Variance;
+    let db = ctx.db;
+    let view = ctx.view;
+    let owner = ctx.owner;
+    let owner_args = ctx.owner_args;
     let lift_null = |t: Type<'db>, n: Nullability| match n {
         Nullability::Nullable => t.or_null(db),
         Nullability::Unknown if t.nullability(db) == Nullability::NotNull => {
@@ -1070,7 +1124,7 @@ fn instantiate_star_type_arg<'db>(
                 Variance::Covariant | Variance::Invariant => covariant,
             };
             TypeArg::Invariant(instantiate_star_bound_with_polarity(
-                db, view, owner, *t, owner_args, polarity, visiting,
+                ctx, *t, polarity, depth, visiting,
             ))
         }
         TypeArg::Covariant(t) => {
@@ -1088,7 +1142,7 @@ fn instantiate_star_type_arg<'db>(
                 };
             }
             TypeArg::Covariant(instantiate_star_bound_with_polarity(
-                db, view, owner, *t, owner_args, covariant, visiting,
+                ctx, *t, covariant, depth, visiting,
             ))
         }
         TypeArg::Contravariant(t) => {
@@ -1101,7 +1155,7 @@ fn instantiate_star_type_arg<'db>(
                 };
             }
             TypeArg::Contravariant(instantiate_star_bound_with_polarity(
-                db, view, owner, *t, owner_args, !covariant, visiting,
+                ctx, *t, !covariant, depth, visiting,
             ))
         }
     }

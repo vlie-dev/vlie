@@ -30,8 +30,6 @@
 ["35:39-62","x","MapLike.Helper<'K,'V,MapLike.StrongEntry<'K,'V>,MapLike.StrongSegment<'K,'V>>"]
 ],
 "known_differences":[
-["24:20-40","s",["f(;;:void)"],[],3773,"The selected constructor signature is not published at the same written invocation site; default, delegated, qualified and anonymous constructors use special selection paths."],
-["31:39-62","x",["MapLike.Helper<'K,'V,MapLike.StrongEntry<'K,'V>,MapLike.StrongSegment<'K,'V>>"],["MapLike.Helper<'K,'V,'E,'S>"],3777,"Capture conversion, wildcard projection or generic substitution leaves a different attributed structural type or retained solved type-argument vector."],
-["35:39-62","x",["MapLike.Helper<'K,'V,MapLike.StrongEntry<'K,'V>,MapLike.StrongSegment<'K,'V>>"],["MapLike.Helper<'K,'V,'E,'S>"],3777,"Capture conversion, wildcard projection or generic substitution leaves a different attributed structural type or retained solved type-argument vector."]
+["24:20-40","s",["f(;;:void)"],[],3773,"The selected constructor signature is not published at the same written invocation site; default, delegated, qualified and anonymous constructors use special selection paths."]
 ]
 }

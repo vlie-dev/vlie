@@ -104,8 +104,5 @@
 ["29:20-25","x","kotlin.Char!"],
 ["29:24-25","e","kotlin.Char!"],
 ["29:24-25","x","kotlin.Char!"]
-],
-"known_differences":[
-["21:22-29","s",["f(kotlin.String?;kotlin.Any?;kotlin.String!)"],["f(;kotlin.Any?;kotlin.String!)"],3764,"The intrinsic operator has different or missing selected signature/operand target facts; record the actual built-in convention attribution."]
 ]
 }

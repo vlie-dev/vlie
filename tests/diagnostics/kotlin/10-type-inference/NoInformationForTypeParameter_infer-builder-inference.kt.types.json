@@ -42,7 +42,6 @@
 ],
 "known_differences":[
 ["14:13-25","s",["f(;;Builder<'T>!)"],[],3785,"The selected invocation signature is present on only one side at the written call; preserve the selected member and its complete substituted signature in lowering facts."],
-["15:5-6","x",["Builder<'T>!"],[],662,"Kotlin contextual target publication differs from FIR at this expression; the owning expected-type framing of assignments, operands, returns and blocks needs to supply the attributed target."],
-["16:12-21","x",["kotlin.collections.List<'T>!"],["kotlin.collections.List<:error>!"],3789,"The selected invocation or its recovery has a different error/result type or signature; retain the attributed candidate, including on rejected application paths."]
+["15:5-6","x",["Builder<'T>!"],[],662,"Kotlin contextual target publication differs from FIR at this expression; the owning expected-type framing of assignments, operands, returns and blocks needs to supply the attributed target."]
 ]
 }

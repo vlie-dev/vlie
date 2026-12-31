@@ -196,6 +196,35 @@ pub(super) fn bare_java_property_call<'db>(
     })
 }
 
+/// Unwrap `TypeKind::Alias` (with cycle guard) and `TypeKind::Flexible`
+/// layers while preserving outer nullability.
+pub(super) fn unwrap_callable_type<'db>(
+    db: &'db dyn vlie_salsa::Db,
+    mut ty: Type<'db>,
+) -> Type<'db> {
+    let mut nullable = ty.nullability(db) == Nullability::Nullable;
+    let mut depth = 0;
+    while depth < 16 {
+        match ty.kind(db) {
+            TypeKind::Alias { expansion, .. } => {
+                ty = *expansion;
+                nullable |= ty.nullability(db) == Nullability::Nullable;
+                depth += 1;
+            }
+            TypeKind::Flexible { lower, .. } => {
+                ty = *lower;
+                depth += 1;
+            }
+            _ => break,
+        }
+    }
+    if nullable && ty.nullability(db) != Nullability::Nullable {
+        ty.with_top_nullability(db, Nullability::Nullable)
+    } else {
+        ty
+    }
+}
+
 /// Whether a value of type `value` is a function or has an `invoke` of its
 /// own that takes the arguments of `call`.
 pub(super) fn invokes_itself<'db>(
@@ -203,24 +232,35 @@ pub(super) fn invokes_itself<'db>(
     call: &ReceiverCall<'_, 'db>,
     value: Type<'db>,
 ) -> bool {
-    if matches!(value.kind(ctx.db), TypeKind::Function { .. }) {
-        return function_value_params(ctx, call.expr_id, value, call.arg_tys.len()).is_some_and(
-            |(params, ret)| {
+    let unwrapped = unwrap_callable_type(ctx.db, value);
+    if matches!(unwrapped.kind(ctx.db), TypeKind::Function { .. }) {
+        return function_value_params(ctx, call.expr_id, unwrapped, call.arg_tys.len())
+            .is_some_and(|(params, ret)| {
                 super::bare_call::takes_arguments(
                     ctx,
                     call,
-                    super::call::function_invoke_candidate(ctx, value, params, ret),
+                    super::call::function_invoke_candidate(ctx, unwrapped, params, ret),
                 )
-            },
-        );
+            });
     }
-    member_invokes(ctx, call, value)
-        .into_iter()
-        .any(|(invoke, accessible)| {
-            accessible
-                && takes_callback_shapes(ctx, call, invoke.clone())
-                && super::bare_call::takes_arguments(ctx, call, invoke)
-        })
+    let invokes = member_invokes(ctx, call, unwrapped);
+    if invokes.is_empty() {
+        return false;
+    }
+    let witnesses = if call.type_args.is_empty() {
+        Vec::new()
+    } else {
+        super::overload::explicit_type_arg_types(
+            ctx,
+            call.type_args,
+            ctx.expr_position(call.expr_id),
+        )
+    };
+    invokes.into_iter().any(|(invoke, accessible)| {
+        accessible
+            && takes_callback_shapes(ctx, call, invoke.clone())
+            && super::bare_call::takes_arguments_with_witnesses(ctx, call, invoke, &witnesses)
+    })
 }
 
 /// The `invoke` operators the class of `value` has, each with whether the body
@@ -392,6 +432,7 @@ pub(super) fn function_value_params<'db>(
     value: Type<'db>,
     count: usize,
 ) -> Option<(Vec<Type<'db>>, Type<'db>)> {
+    let value = unwrap_callable_type(ctx.db, value);
     let TypeKind::Function {
         receiver,
         params,
@@ -502,30 +543,43 @@ pub(super) fn inaccessible_invoke<'db>(
     call: &ReceiverCall<'_, 'db>,
     value: Type<'db>,
 ) -> Option<(vlie_salsa::TypeId<'db>, u32)> {
+    let value = unwrap_callable_type(ctx.db, value);
     if matches!(value.kind(ctx.db), TypeKind::Function { .. }) {
         return None;
     }
-    member_invokes(ctx, call, value)
-        .into_iter()
-        .find_map(|(invoke, accessible)| {
-            let ResolvedName::Member {
-                owner,
-                member_index,
-            } = invoke.name
-            else {
-                return None;
-            };
-            (!accessible
-                && takes_callback_shapes(ctx, call, invoke.clone())
-                && super::bare_call::takes_arguments(ctx, call, invoke))
-            .then_some((owner, member_index))
-        })
+    let invokes = member_invokes(ctx, call, value);
+    if invokes.is_empty() {
+        return None;
+    }
+    let witnesses = if call.type_args.is_empty() {
+        Vec::new()
+    } else {
+        super::overload::explicit_type_arg_types(
+            ctx,
+            call.type_args,
+            ctx.expr_position(call.expr_id),
+        )
+    };
+    invokes.into_iter().find_map(|(invoke, accessible)| {
+        let ResolvedName::Member {
+            owner,
+            member_index,
+        } = invoke.name
+        else {
+            return None;
+        };
+        (!accessible
+            && takes_callback_shapes(ctx, call, invoke.clone())
+            && super::bare_call::takes_arguments_with_witnesses(ctx, call, invoke, &witnesses))
+        .then_some((owner, member_index))
+    })
 }
 
 /// Whether a value of type `value` may have an `invoke` of its own that isn't
 /// known: the members of its class, or of one that extends, aren't all known, as
 /// those of a compiled class other than a Kotlin builtin.
 pub(super) fn may_have_unknown_invoke<'db>(ctx: &InferenceContext<'db>, value: Type<'db>) -> bool {
+    let value = unwrap_callable_type(ctx.db, value);
     if matches!(value.kind(ctx.db), TypeKind::Function { .. })
         || crate::kotlin_view::primitive_of(ctx.db, value).is_some()
         || crate::kotlin_view::is_unit(ctx.db, ctx.view, value)
@@ -586,7 +640,10 @@ pub(super) fn extension_property_call<'db>(
         }
         if !allow_extension_invoke
             || !unrestricted
-            || matches!(value.kind(ctx.db), TypeKind::Function { .. })
+            || matches!(
+                unwrap_callable_type(ctx.db, value).kind(ctx.db),
+                TypeKind::Function { .. }
+            )
         {
             return false;
         }
@@ -753,7 +810,7 @@ pub(super) fn refused_receiver_function_properties<'db>(
 /// Whether `ty` is a function type with a receiver.
 pub(super) fn is_receiver_function<'db>(ctx: &InferenceContext<'db>, ty: Type<'db>) -> bool {
     matches!(
-        ty.kind(ctx.db),
+        unwrap_callable_type(ctx.db, ty).kind(ctx.db),
         TypeKind::Function {
             receiver: Some(_),
             ..
@@ -792,6 +849,7 @@ pub(super) fn receiver_function_params<'db>(
     value: Type<'db>,
     receiver: Type<'db>,
 ) -> Option<(&'db [Type<'db>], Type<'db>)> {
+    let value = unwrap_callable_type(ctx.db, value);
     let TypeKind::Function {
         receiver: Some(formal),
         params,
@@ -833,8 +891,12 @@ pub(super) fn takes_receiver<'db>(
     let InferTy::Resolved(ty) = value else {
         return matches!(value, InferTy::Var(_));
     };
-    let mut pending: smallvec::SmallVec<[Type<'db>; 1]> = smallvec::smallvec![*ty];
+    let mut pending: smallvec::SmallVec<[Type<'db>; 4]> = smallvec::smallvec![*ty];
+    let mut visited = rustc_hash::FxHashSet::default();
     while let Some(ty) = pending.pop() {
+        if visited.len() >= 64 || !visited.insert(ty) {
+            continue;
+        }
         match ty.kind(ctx.db) {
             TypeKind::Function {
                 receiver: Some(receiver),
@@ -895,6 +957,7 @@ fn extension_value_selection<'db>(
     callee: Type<'db>,
     receiver: Type<'db>,
 ) -> Option<KotlinSelection<'db>> {
+    let callee = unwrap_callable_type(ctx.db, callee);
     let (params, ret) = receiver_function_params(ctx, callee, receiver)?;
     let mut candidate = super::call::function_invoke_candidate(ctx, callee, params.to_vec(), ret);
     if let TypeKind::Function {
@@ -921,17 +984,21 @@ fn extension_value_selection<'db>(
 
 /// The function type as which a value of the type `value` is called on a
 /// receiver: for a reference to an extension function, the one it is besides
-/// its reflection class, and `value` itself for any other.
+/// its reflection class, and `value` itself (unwrapped through aliases and
+/// flexible bounds) for any other.
 pub(super) fn extension_function_of<'db>(
     ctx: &InferenceContext<'db>,
     value: Type<'db>,
 ) -> Type<'db> {
-    let TypeKind::Intersection(parts) = value.kind(ctx.db) else {
-        return value;
+    let unwrapped = unwrap_callable_type(ctx.db, value);
+    let TypeKind::Intersection(parts) = unwrapped.kind(ctx.db) else {
+        return unwrapped;
     };
+    let nullable = unwrapped.nullability(ctx.db) == Nullability::Nullable;
     parts
         .iter()
         .copied()
+        .map(|part| unwrap_callable_type(ctx.db, part))
         .find(|part| {
             matches!(
                 part.kind(ctx.db),
@@ -941,7 +1008,14 @@ pub(super) fn extension_function_of<'db>(
                 }
             )
         })
-        .unwrap_or(value)
+        .map(|part| {
+            if nullable && part.nullability(ctx.db) != Nullability::Nullable {
+                part.with_top_nullability(ctx.db, Nullability::Nullable)
+            } else {
+                part
+            }
+        })
+        .unwrap_or(unwrapped)
 }
 
 /// Whether a lexical function value is applicable at this extension level.
@@ -1006,11 +1080,12 @@ pub(super) fn extension_value_call<'db>(
         }
         // A selected receiver-function value proves the receiver mismatch
         // even when the ordinary callable tower has no candidate.
-        if actual.nullability(ctx.db) == Nullability::Nullable
+        if (actual.nullability(ctx.db) == Nullability::Nullable
+            || crate::kotlin_view::holds_null(ctx.db, ctx.view, actual))
             && receiver_function_params(
                 ctx,
                 callee,
-                actual.with_top_nullability(ctx.db, Nullability::NotNull),
+                crate::kotlin_view::non_null(ctx.db, ctx.view, actual),
             )
             .is_some()
         {
@@ -1020,10 +1095,31 @@ pub(super) fn extension_value_call<'db>(
             } = ctx.bwsm.body.exprs[call.expr_id]
             {
                 let ty = InferTy::Resolved(actual);
-                if infix {
-                    super::flow::report_unsafe_infix_call(ctx, receiver, &ty);
-                } else {
-                    super::flow::report_unsafe_call(ctx, call.expr_id, receiver, &ty);
+                if actual.nullability(ctx.db) == Nullability::Nullable {
+                    if infix {
+                        super::flow::report_unsafe_infix_call(ctx, receiver, &ty);
+                    } else {
+                        super::flow::report_unsafe_call(ctx, call.expr_id, receiver, &ty);
+                    }
+                } else if !super::flow::is_java(ctx)
+                    && !ctx.safe_call_inner.contains_key(&call.expr_id)
+                    && !ctx.expr_range(call.expr_id).is_empty()
+                    && !matches!(actual.kind(ctx.db), TypeKind::Never | TypeKind::Error)
+                {
+                    let display = ctx.type_printer().display_type(actual);
+                    let range = ctx.expr_diagnostic_range(receiver);
+                    let kind = if infix {
+                        vlie_common::DiagnosticKind::KUnsafeInfixCall
+                    } else {
+                        vlie_common::DiagnosticKind::KUnsafeCall
+                    };
+                    ctx.in_progress
+                        .diagnostics
+                        .push(vlie_common::Diagnostic::with_args(
+                            kind,
+                            range,
+                            [smol_str::SmolStr::new(&display)],
+                        ));
                 }
             }
             return Some(InferTy::Resolved(*ret));
@@ -1107,15 +1203,16 @@ fn refused_implicit_it_call<'db>(
         return ctx.error_ty();
     };
     super::implicit_it::note_smart_cast(ctx, call.expr_id, it, ty);
+    let unwrapped = unwrap_callable_type(ctx.db, ty);
     if let TypeKind::Function {
         receiver,
         params,
         ret,
         ..
-    } = ty.kind(ctx.db)
+    } = unwrapped.kind(ctx.db)
     {
         report_nullable_function(ctx, call, ty);
-        diagnose_function_value_arity(ctx, call, ty);
+        diagnose_function_value_arity(ctx, call, unwrapped);
         settle_function_value_args(ctx, call.expr_id, call.args, *receiver, params);
         return InferTy::Resolved(*ret);
     }
@@ -1131,8 +1228,12 @@ pub(super) fn report_nullable_function<'db>(
     call: &ReceiverCall<'_, 'db>,
     callee: Type<'db>,
 ) {
-    if !matches!(callee.kind(ctx.db), TypeKind::Function { .. })
-        || callee.nullability(ctx.db) != Nullability::Nullable
+    if callee.has_error(ctx.db) {
+        return;
+    }
+    let unwrapped = unwrap_callable_type(ctx.db, callee);
+    if !matches!(unwrapped.kind(ctx.db), TypeKind::Function { .. })
+        || unwrapped.nullability(ctx.db) != Nullability::Nullable
     {
         return;
     }
@@ -1186,19 +1287,43 @@ pub(super) fn invoke_member_callee<'db>(
     {
         return Some(result);
     }
-    if cast.ty.nullability(ctx.db) == Nullability::Nullable {
-        return None;
-    }
-    let result = value_call(ctx, call, cast.ty)?;
-    if cast.declared.nullability(ctx.db) == Nullability::Nullable {
+    if cast.declared.nullability(ctx.db) == Nullability::Nullable
+        && invoked_by_extension(ctx, call, cast.declared)
+    {
         let invoke = ReceiverCall {
             method_name: ConventionName::Invoke.as_str(),
             ..*call
         };
-        if super::extension::type_extension_call(ctx, &invoke, cast.declared, false).is_some() {
+        if let Some((function, result)) =
+            super::extension::type_extension_call(ctx, &invoke, cast.declared, false)
+        {
+            if !super::flow::is_java(ctx) {
+                let args: Vec<Type<'db>> = call
+                    .arg_tys
+                    .iter()
+                    .map(|arg| super::overload::arg_type(ctx, arg))
+                    .collect();
+                super::convention::check_invoke_modifier(ctx, call.expr_id, cast.declared, &args);
+            }
+            if let ResolvedName::Member {
+                owner,
+                member_index,
+            }
+            | ResolvedName::Extension {
+                receiver: owner,
+                member_index,
+            } = function
+            {
+                ctx.invoked_operators
+                    .insert(call.expr_id, (owner, member_index));
+            }
             return Some(result);
         }
     }
+    if cast.ty.nullability(ctx.db) == Nullability::Nullable {
+        return None;
+    }
+    let result = value_call(ctx, call, cast.ty)?;
     ctx.in_progress.diagnostics.push(report);
     Some(result)
 }
@@ -1212,6 +1337,7 @@ pub(super) fn function_invocations<'db>(
     call: ExprId<'db>,
     value: Type<'db>,
 ) -> Vec<Candidate<'db>> {
+    let value = unwrap_callable_type(ctx.db, value);
     let TypeKind::Function {
         receiver,
         params,
@@ -1310,7 +1436,7 @@ pub(super) fn value_call<'db>(
     let extension = extension_function_of(ctx, value);
     let value = match extension.kind(ctx.db) {
         TypeKind::Function { params, .. } if params.len() == call.args.len() => extension,
-        _ => value,
+        _ => unwrap_callable_type(ctx.db, value),
     };
     if let TypeKind::Function {
         receiver,
@@ -1319,9 +1445,19 @@ pub(super) fn value_call<'db>(
         ..
     } = value.kind(ctx.db)
     {
-        let taken = function_invocations(ctx, call.expr_id, value)
-            .into_iter()
-            .find(|invoke| super::bare_call::takes_arguments(ctx, call, invoke.clone()));
+        let invocations = function_invocations(ctx, call.expr_id, value);
+        let witnesses = if call.type_args.is_empty() {
+            Vec::new()
+        } else {
+            super::overload::explicit_type_arg_types(
+                ctx,
+                call.type_args,
+                ctx.expr_position(call.expr_id),
+            )
+        };
+        let taken = invocations.into_iter().find(|invoke| {
+            super::bare_call::takes_arguments_with_witnesses(ctx, call, invoke.clone(), &witnesses)
+        });
         if let Some(invoke) = taken {
             return Some(super::call::type_value_call(ctx, call, &invoke));
         }
@@ -1427,4 +1563,71 @@ pub(super) fn operator_call<'db>(
     let (function, result) = super::extension::type_extension_call(ctx, call, receiver, false)?;
     super::call::record_call_resolution(ctx, call.expr_id, &function);
     Some(result)
+}
+
+#[cfg(test)]
+mod tests {
+    use vlie_common::DiagnosticKind;
+    use vlie_salsa::TestDb;
+
+    #[test]
+    fn nullable_function_type_with_error_never_prints_error_in_unsafe_invoke() {
+        let mut db = TestDb::new();
+        let (sf, _) = db.add_kotlin(
+            "fun caller(f: ((Missing) -> Unit)?) {
+                 f()
+             }",
+        );
+        db.seal_workspace();
+        let diags = crate::type_diagnostics(db.db(), sf);
+        assert!(
+            !diags
+                .iter()
+                .any(|d| d.kind == DiagnosticKind::KUnsafeImplicitInvokeCall),
+            "nullable function type containing unresolved type must not emit K12006 with <error>: {diags:?}"
+        );
+    }
+
+    #[test]
+    fn typealias_receiver_function_value_works_on_receiver_and_bare_call() {
+        let mut db = TestDb::new();
+        let (sf, _) = db.add_kotlin(
+            "class A
+             typealias Action = A.() -> A
+             fun receiverCall(a: A, action: Action): A = a.action()
+             fun bareCall(a: A, action: Action): A = action(a)
+             fun A.implicitReceiver(action: Action): A = action()",
+        );
+        db.seal_workspace();
+        let diags = crate::type_diagnostics(db.db(), sf);
+        assert!(
+            diags.is_empty(),
+            "typealias receiver-function value should resolve on receiver and bare calls: {diags:?}"
+        );
+    }
+
+    #[test]
+    fn nullable_bounded_type_param_receiver_function_value_reports_unsafe_call() {
+        let mut db = TestDb::new();
+        let (sf, _) = db.add_kotlin(
+            "class A
+             fun <T : A?> bounded(x: T, f: A.() -> Unit) {
+                 x.f()
+             }
+             fun <T> unbounded(x: T, f: Any.() -> Unit) {
+                 x.f()
+             }",
+        );
+        db.seal_workspace();
+        let diags = crate::type_diagnostics(db.db(), sf);
+        let unsafe_calls: Vec<_> = diags
+            .iter()
+            .filter(|d| d.kind == DiagnosticKind::KUnsafeCall)
+            .collect();
+        assert_eq!(
+            unsafe_calls.len(),
+            2,
+            "expected K12004 for both nullable-bounded <T : A?> and unbounded <T> receiver-function values: {diags:?}"
+        );
+    }
 }

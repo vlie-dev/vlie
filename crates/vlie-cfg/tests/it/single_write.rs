@@ -520,3 +520,41 @@ fun edited() { var x = 1; x = 2 }
         assert!(binding_names(&stable_bwsm.body, &stable_res.single_write_locals).contains("keep"));
     }
 }
+
+#[test]
+fn empty_block_and_inner_class_writes_preserve_multi_write_state() {
+    let (db, sf) = TestDb::single_java(
+        r#"
+class C {
+    int f;
+    void emptyBranch(boolean cond) {
+        int x = 0;
+        if (cond) {
+        }
+        x = 1;
+    }
+    void innerClassWrite() {
+        f = 1;
+        Runnable r = new Runnable() {
+            public void run() { f = 2; }
+        };
+        r.run();
+    }
+}
+"#,
+    );
+    let empty_branch = find_java_func(&db, sf, ".emptyBranch");
+    let bwsm = function_body(db.db(), empty_branch);
+    let res = single_write_analysis(db.db(), empty_branch);
+    assert!(
+        !binding_names(&bwsm.body, &res.single_write_locals).contains("x"),
+        "a vacuous block between two writes must not reset possibly_written"
+    );
+
+    let inner_write = find_java_func(&db, sf, ".innerClassWrite");
+    let inner_res = single_write_analysis(db.db(), inner_write);
+    assert!(
+        !field_names(db.db(), sf, &inner_res.single_write_fields).contains("f"),
+        "a field written again inside an anonymous class must not be single-write"
+    );
+}

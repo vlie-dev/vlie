@@ -86,9 +86,6 @@
 ["21:28-29","x",":int"]
 ],
 "known_differences":[
-["13:44-54","x",["java.util.Collection<+java.lang.Integer>"],["java.util.Collection<+'E>"],3777,"Capture conversion, wildcard projection or generic substitution leaves a different attributed structural type or retained solved type-argument vector."],
-["14:41-52","x",["java.util.Collection<+java.lang.Long>"],["java.util.Collection<+'E>"],3777,"Capture conversion, wildcard projection or generic substitution leaves a different attributed structural type or retained solved type-argument vector."],
-["15:43-55","x",["java.util.Collection<+java.lang.Number>"],["java.util.Collection<+'E>"],3777,"Capture conversion, wildcard projection or generic substitution leaves a different attributed structural type or retained solved type-argument vector."],
 ["17:21-23","e",["java.util.List<+java.lang.Number>"],["java.util.List<c(,java.lang.Number)>"],3777,"Capture conversion, wildcard projection or generic substitution leaves a different attributed structural type or retained solved type-argument vector."],
 ["19:21-23","e",["java.util.List<+java.lang.Number>"],["java.util.List<c(,java.lang.Number)>"],3777,"Capture conversion, wildcard projection or generic substitution leaves a different attributed structural type or retained solved type-argument vector."],
 ["21:21-23","e",["java.util.List<+java.lang.Number>"],["java.util.List<c(,java.lang.Number)>"],3777,"Capture conversion, wildcard projection or generic substitution leaves a different attributed structural type or retained solved type-argument vector."]

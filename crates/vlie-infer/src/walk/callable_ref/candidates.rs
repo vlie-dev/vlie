@@ -51,6 +51,10 @@ pub(super) struct RefSite<'a, 'db> {
 pub(super) struct RefCandidate<'db> {
     /// Class and member index to record in `method_ref_resolutions`, if any.
     pub(super) member: Option<(TypeId<'db>, u32)>,
+    /// Constructed class for an implicit default constructor
+    /// (`ResolvedName::Type(class)`), recorded in `path_resolutions` when
+    /// selected.
+    pub(super) ctor_class: Option<TypeId<'db>>,
     /// Unbound receiver parameter type (prepended before `value_params`).
     pub(super) receiver_param: Option<Type<'db>>,
     /// Value parameter types (with class type arguments substituted, or naming
@@ -220,31 +224,30 @@ pub(super) fn collect_candidates<'db>(
     } else {
         ReceiverMode::Type
     };
-    let lookup_ty =
-        if mode == ReceiverMode::Value && self_ty.nullability(ctx.db) == Nullability::Nullable {
-            Type::new(ctx.db, self_ty.kind(ctx.db).clone(), Nullability::NotNull)
-        } else {
-            self_ty
-        };
     let effective_receiver = match mode {
-        ReceiverMode::Value | ReceiverMode::Singleton => lookup_ty,
-        ReceiverMode::Type => effective_unbound_receiver(ctx, lookup_ty, site.expected_first_param),
+        ReceiverMode::Value | ReceiverMode::Singleton => self_ty,
+        ReceiverMode::Type => effective_unbound_receiver(ctx, self_ty, site.expected_first_param),
+    };
+    let lookup_ty = if mode == ReceiverMode::Value
+        && effective_receiver.nullability(ctx.db) == Nullability::Nullable
+    {
+        Type::new(
+            ctx.db,
+            effective_receiver.kind(ctx.db).clone(),
+            Nullability::NotNull,
+        )
+    } else {
+        effective_receiver
     };
     let mut candidates_complete = !self_ty.has_infer_var(ctx.db)
         && !effective_receiver.has_infer_var(ctx.db)
-        && class_members_complete(ctx, array_as_applied(ctx, effective_receiver));
+        && class_members_complete(ctx, array_as_applied(ctx, lookup_ty));
     let mut candidates = Vec::new();
-    collect_qualified_members(
-        ctx,
-        effective_receiver,
-        mode,
-        site.method_name,
-        &mut candidates,
-    );
+    collect_qualified_members(ctx, lookup_ty, mode, site.method_name, &mut candidates);
     collect_qualified_properties(
         ctx,
         site.expr_id,
-        effective_receiver,
+        lookup_ty,
         mode,
         site.method_name,
         &mut candidates,
@@ -290,12 +293,23 @@ fn collect_unqualified<'db>(
                 candidates_complete: false,
             };
         }
-        if let Some(cand) = local_function_candidate(ctx, first) {
-            candidates.push(cand);
+        let mut all_readable = true;
+        for resolved in &names {
+            if matches!(
+                resolved,
+                ResolvedName::Local(_) | ResolvedName::Captured { .. }
+            ) && super::super::call::is_local_function_declaration(ctx, resolved)
+            {
+                if let Some(cand) = local_function_candidate(ctx, resolved) {
+                    candidates.push(cand);
+                } else {
+                    all_readable = false;
+                }
+            }
         }
         // The name denotes a local function even when its signature cannot
         // be represented as a callable-reference candidate.
-        let candidates_complete = !candidates.is_empty();
+        let candidates_complete = all_readable && !candidates.is_empty();
         return CallableCandidates {
             candidates,
             constructor_failure: None,
@@ -408,17 +422,21 @@ fn effective_unbound_receiver<'db>(
     if first.has_error(ctx.db) || first.has_infer_var(ctx.db) {
         return qualifier;
     }
-    if matches!(first.kind(ctx.db), TypeKind::Applied { base: b, args: a, .. } if b == base && !a.is_empty())
+    let nullability = qualifier.nullability(ctx.db);
+    let matched = if matches!(first.kind(ctx.db), TypeKind::Applied { base: b, args: a, .. } if b == base && !a.is_empty())
     {
-        return first;
-    }
-    crate::supertypes::parameterized_supertypes(ctx.db, ctx.view, first)
-        .iter()
-        .copied()
-        .find(|s| {
-            matches!(s.kind(ctx.db), TypeKind::Applied { base: b, args: a, .. } if b == base && !a.is_empty())
-        })
-        .unwrap_or(qualifier)
+        Some(first)
+    } else {
+        crate::supertypes::parameterized_supertypes(ctx.db, ctx.view, first)
+            .iter()
+            .copied()
+            .find(|s| {
+                matches!(s.kind(ctx.db), TypeKind::Applied { base: b, args: a, .. } if b == base && !a.is_empty())
+            })
+    };
+    matched.map_or(qualifier, |ty| {
+        Type::new(ctx.db, ty.kind(ctx.db).clone(), nullability)
+    })
 }
 
 fn collect_qualified_members<'db>(
@@ -610,6 +628,9 @@ fn collect_nested_constructors<'db>(
     if mode == ReceiverMode::Value && !is_inner {
         return None;
     }
+    if is_inner && receiver.nullability(ctx.db) == Nullability::Nullable {
+        return None;
+    }
     let receiver_param = (mode == ReceiverMode::Type && is_inner).then_some(receiver);
     let outer_for_ctor = is_inner.then_some(receiver);
     collect_class_constructors_with_outer(ctx, nested, receiver_param, outer_for_ctor, out)
@@ -627,6 +648,7 @@ fn property_candidate<'db>(
         !ty.has_error(ctx.db) && receiver_param.is_none_or(|r| !r.has_error(ctx.db));
     RefCandidate {
         member,
+        ctor_class: None,
         receiver_param,
         value_params: Vec::new(),
         param_meta: None,
@@ -652,6 +674,10 @@ pub(super) fn from_function_candidate<'db>(
     is_extension: bool,
 ) -> RefCandidate<'db> {
     let member = super::member_of(ctx, &candidate.name);
+    let ctor_class = match candidate.name {
+        ResolvedName::Type(class) if kind == CallableKind::Constructor => Some(class),
+        _ => None,
+    };
     let (param_meta, vararg_is_element) =
         super::super::kotlin_call::effective_kotlin_parameters(ctx, &candidate.name)
             .map_or((None, false), |(p, elem)| (Some(p), elem));
@@ -672,6 +698,7 @@ pub(super) fn from_function_candidate<'db>(
     );
     RefCandidate {
         member,
+        ctor_class,
         receiver_param,
         value_params: candidate.params,
         param_meta,

@@ -1,0 +1,14 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"d38bf15730d30167",
+"files":["StaticInterfaceMethodThroughInstance_with_xlint_static.java"],
+"records":[
+["13:9-10","e","StaticIface"],
+["13:9-14","e",":void"],
+["13:9-14","s","f(;;:void)"],
+["15:9-12","e","StaticCls"],
+["15:9-16","e",":void"],
+["15:9-16","s","f(;;:void)"]
+]
+}

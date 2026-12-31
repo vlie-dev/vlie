@@ -78,8 +78,9 @@ fn deeply_nested_return_is_checked_on_the_default_stack() {
         .unwrap();
 }
 
-fn k19009_texts(source: &str) -> Vec<(usize, String)> {
-    let (db, file) = TestDb::single_kotlin(source);
+fn disallowed_return_texts(source: &str) -> Vec<(usize, String)> {
+    let (mut db, file) = TestDb::single_kotlin(source);
+    db.seal_workspace();
     let mut hits = Vec::new();
     for func in file_functions(db.db(), file) {
         for diag in vlie_cfg::flow_diagnostics(db.db(), func).iter() {
@@ -137,7 +138,7 @@ inline fun inlineFunWithInvokeNonInline(noinline s: (p: Int) -> Unit) {
 }
 "#;
     assert_eq!(
-        k19009_texts(source),
+        disallowed_return_texts(source),
         vec![
             (23, "s".to_string()),
             (24, "s".to_string()),
@@ -147,7 +148,7 @@ inline fun inlineFunWithInvokeNonInline(noinline s: (p: Int) -> Unit) {
 }
 
 #[test]
-fn generic_and_unresolved_callees_do_not_report_false_k19009() {
+fn generic_and_unresolved_callees_do_not_reject_inlinable_param_forwarding() {
     let source = r#"inline fun <T> id(x: T): T = x
 inline fun acceptAny(x: Any) {}
 class Box<T> {
@@ -162,7 +163,10 @@ inline fun genericForward(box: Box<() -> Unit>, block: () -> Unit) {
     }()
 }
 "#;
-    assert_eq!(k19009_texts(source), Vec::<(usize, String)>::new());
+    assert_eq!(
+        disallowed_return_texts(source),
+        Vec::<(usize, String)>::new()
+    );
 }
 
 #[test]
@@ -173,7 +177,10 @@ fn infix_extension_function_param_anchors_on_identifier() {
     }()
 }
 "#;
-    assert_eq!(k19009_texts(source), vec![(3, "block".to_string())]);
+    assert_eq!(
+        disallowed_return_texts(source),
+        vec![(3, "block".to_string())]
+    );
 }
 
 #[test]

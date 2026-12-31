@@ -14,9 +14,5 @@
 ["22:16-17","e","kotlin.Int!"],
 ["22:16-17","x","kotlin.Int!"],
 ["29:24-30:6","e","kotlin.Unit!"]
-],
-"known_differences":[
-["14:16-17","x",["kotlin.Int!"],["kotlin.Result!"],662,"Kotlin contextual target publication differs from FIR at this expression; the owning expected-type framing of assignments, operands, returns and blocks needs to supply the attributed target."],
-["22:16-17","x",["kotlin.Int!"],["kotlin.Result!"],662,"Kotlin contextual target publication differs from FIR at this expression; the owning expected-type framing of assignments, operands, returns and blocks needs to supply the attributed target."]
 ]
 }

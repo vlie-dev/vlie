@@ -16,15 +16,16 @@ pub enum Nullability {
 }
 
 impl Nullability {
-    /// Whether a value of `self` nullability is assignable to a target of
-    /// `target` nullability, ignoring the underlying type. See the
-    /// Nullability Rules table in the type representation specification
+    /// Whether `self` is a subtype of `target` nullability, ignoring the
+    /// underlying type. See the Nullability Rules table in the type
+    /// representation specification
     /// (`project/specs/SPC-0500-type-representation.md`).
     ///
-    /// Only `NotNull` targets reject a non-`NotNull` source — `Nullable` and
-    /// `Unknown` targets accept anything, since Java does not statically
-    /// enforce nullability on unannotated or platform types.
-    pub fn is_assignable_to(self, target: Nullability) -> bool {
+    /// Only `NotNull` supertypes reject a non-`NotNull` subtype — `Nullable`
+    /// and `Unknown` supertypes accept any nullability, while platform
+    /// coercion (`Unknown` to `NotNull`) belongs to assignability rather than
+    /// subtyping.
+    pub fn is_subtype_of(self, target: Nullability) -> bool {
         target != Nullability::NotNull || self == Nullability::NotNull
     }
 }
@@ -35,23 +36,23 @@ mod tests {
     use Nullability::*;
 
     #[test]
-    fn not_null_assignable_to_everything() {
-        assert!(NotNull.is_assignable_to(NotNull));
-        assert!(NotNull.is_assignable_to(Nullable));
-        assert!(NotNull.is_assignable_to(Unknown));
+    fn not_null_is_subtype_of_everything() {
+        assert!(NotNull.is_subtype_of(NotNull));
+        assert!(NotNull.is_subtype_of(Nullable));
+        assert!(NotNull.is_subtype_of(Unknown));
     }
 
     #[test]
-    fn nullable_assignable_only_to_non_not_null_targets() {
-        assert!(!Nullable.is_assignable_to(NotNull));
-        assert!(Nullable.is_assignable_to(Nullable));
-        assert!(Nullable.is_assignable_to(Unknown));
+    fn nullable_is_subtype_only_of_non_not_null_targets() {
+        assert!(!Nullable.is_subtype_of(NotNull));
+        assert!(Nullable.is_subtype_of(Nullable));
+        assert!(Nullable.is_subtype_of(Unknown));
     }
 
     #[test]
-    fn unknown_assignable_only_to_non_not_null_targets() {
-        assert!(!Unknown.is_assignable_to(NotNull));
-        assert!(Unknown.is_assignable_to(Nullable));
-        assert!(Unknown.is_assignable_to(Unknown));
+    fn unknown_is_subtype_only_of_non_not_null_targets() {
+        assert!(!Unknown.is_subtype_of(NotNull));
+        assert!(Unknown.is_subtype_of(Nullable));
+        assert!(Unknown.is_subtype_of(Unknown));
     }
 }

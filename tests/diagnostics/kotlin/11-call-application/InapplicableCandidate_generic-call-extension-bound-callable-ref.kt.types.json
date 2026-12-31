@@ -24,8 +24,5 @@
 ["11:23-27","e","kotlin.collections.MutableList<'T>!"],
 ["11:23-35","e","f(;kotlin.collections.Collection<'T>!;kotlin.Unit!)!"],
 ["11:23-35","x","f(;kotlin.collections.List<'T>!;kotlin.Unit!)!"]
-],
-"known_differences":[
-["11:12-36","x",["kotlin.collections.List<'T>!"],["kotlin.collections.List<:error>!"],3789,"The selected invocation or its recovery has a different error/result type or signature; retain the attributed candidate, including on rejected application paths."]
 ]
 }

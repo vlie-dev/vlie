@@ -75,9 +75,11 @@ pub struct Cfg<'db> {
     /// `SwitchExpressionNoResultExpressions`.
     pub switch_no_result: Box<[ExprId<'db>]>,
     /// The graphs of the lambda bodies this body contains, each reached by a
-    /// [`CfgOp::Nested`] at the point the lambda appears. A lambda body runs
-    /// zero or more times, later, so it isn't part of this graph's paths; it
-    /// starts from the state where it appears (JLS 16.1.10).
+    /// [`CfgOp::Nested`] at the point the lambda appears. Stored lambdas run
+    /// later and start from the state where they appear (JLS 16.1.10); Kotlin
+    /// in-place callbacks (`invoked_in_place` / `called_in_place`) also flow
+    /// assignments back into the enclosing graph and may leave via
+    /// [`CfgOp::NestedExit`].
     pub nested: Box<[NestedGraph<'db>]>,
     /// Whether this is a lambda body's graph. No local declared outside a
     /// lambda is definitely unassigned before its body (JLS 16.1.10), so its
@@ -178,11 +180,6 @@ pub enum CfgOp<'db> {
     /// Any other side-effecting / value expression with no local read/write
     /// relevance (calls, literals, field access, …).
     Expr(ExprId<'db>),
-    /// A resource acquired by a try-with-resources / `use` binding. Reserved
-    /// for resource-leak analysis; emitted by the builder for `try (R r = …)`.
-    ResourceOpen(BindingId<'db>),
-    /// The matching close of a [`CfgOp::ResourceOpen`].
-    ResourceClose(BindingId<'db>),
     /// The block lies on an edge no run takes, though 14.22 keeps the code it
     /// leads to reachable: the one a constant condition can't take (JLS
     /// 16.1.1), the one past a switch expression whose arms all end abruptly,
@@ -300,16 +297,40 @@ impl<'db> Cfg<'db> {
 
     /// Whether the body can complete normally ([`Cfg::normal_exits`]).
     pub fn completes_normally(&self) -> bool {
-        !self.normal_exits(&crate::reachable_blocks(self)).is_empty()
+        let reachable = crate::reachable_blocks(self);
+        self.normal_exits_iter(&reachable).next().is_some()
     }
 
     /// Whether a reachable path falls off the body, without an explicit
     /// return or a non-local jump.
     pub fn reaches_body_end(&self) -> bool {
         let reachable = crate::reachable_blocks(self);
-        self.normal_exits(&reachable).into_iter().any(|block| {
+        self.normal_exits_iter(&reachable).any(|block| {
             matches!(self.blocks[block].terminator, Terminator::Goto(target) if target == self.exit)
         })
+    }
+
+    fn normal_exits_iter<'a>(
+        &'a self,
+        reachable: &'a FxHashSet<BasicBlockId<'db>>,
+    ) -> impl Iterator<Item = BasicBlockId<'db>> + 'a {
+        let nonlocal: FxHashSet<_> = self
+            .nonlocal_exits
+            .iter()
+            .map(|(_, block)| *block)
+            .collect();
+        self.predecessors(self.exit)
+            .iter()
+            .copied()
+            .filter(move |pred| {
+                reachable.contains(pred)
+                    && !nonlocal.contains(pred)
+                    && match self.blocks[*pred].terminator {
+                        Terminator::Goto(target) => target == self.exit,
+                        Terminator::Return { .. } => true,
+                        _ => false,
+                    }
+            })
     }
 
     /// Number of tracked locals (bit-vector width for dataflow).
@@ -365,15 +386,19 @@ impl<'db> Cfg<'db> {
     pub fn traversal(&self) -> Traversal<'db> {
         let mut visited: FxHashSet<BasicBlockId<'db>> = FxHashSet::default();
         let mut postorder = Vec::with_capacity(self.blocks.len());
-        self.postorder_from(self.entry, false, &mut visited, &mut postorder);
-        let reachable = visited.clone();
-        if !self.dead_predecessors.is_empty() {
-            visited.clear();
-            postorder.clear();
+        let reachable = if self.dead_predecessors.is_empty() {
+            self.postorder_from(self.entry, false, &mut visited, &mut postorder);
+            visited.clone()
+        } else {
+            let reachable = crate::reachable_blocks(self);
             self.postorder_from(self.entry, true, &mut visited, &mut postorder);
-        }
+            reachable
+        };
         for (id, _) in self.blocks.iter() {
-            if !visited.contains(&id) && self.predecessors(id).is_empty() {
+            if !visited.contains(&id)
+                && self.predecessors(id).is_empty()
+                && self.dead_predecessors(id).is_empty()
+            {
                 self.postorder_from(id, true, &mut visited, &mut postorder);
             }
         }
@@ -399,25 +424,27 @@ impl<'db> Cfg<'db> {
         order: &mut Vec<BasicBlockId<'db>>,
     ) {
         // Iterative DFS with an explicit stack so deeply nested bodies do not
-        // overflow the native stack.
-        let mut stack: Vec<(BasicBlockId<'db>, usize)> = vec![(root, 0)];
-        visited.insert(root);
-        while let Some((block, child)) = stack.last().copied() {
+        // overflow the native stack. Cache each frame's successors once so
+        // wide `Switch` terminators stay O(out_degree) rather than O(out_degree^2).
+        let succs_of = |block: BasicBlockId<'db>| {
             let mut succs = self.successors(block);
             if dead_edges {
                 succs.extend(self.blocks[block].dead_successor);
             }
-            if child < succs.len() {
-                stack
-                    .last_mut()
-                    .expect("invariant: stack is non-empty inside the while-let")
-                    .1 += 1;
-                let next = succs[child];
+            succs
+        };
+        let mut stack: Vec<(BasicBlockId<'db>, SmallVec<[BasicBlockId<'db>; 4]>, usize)> =
+            vec![(root, succs_of(root), 0)];
+        visited.insert(root);
+        while let Some((block, succs, child)) = stack.last_mut() {
+            if *child < succs.len() {
+                let next = succs[*child];
+                *child += 1;
                 if visited.insert(next) {
-                    stack.push((next, 0));
+                    stack.push((next, succs_of(next), 0));
                 }
             } else {
-                order.push(block);
+                order.push(*block);
                 stack.pop();
             }
         }
@@ -457,9 +484,12 @@ pub(crate) fn compute_predecessors<'db>(
         preds.insert(id, SmallVec::new());
     }
     for (id, block) in blocks.iter() {
+        // `blocks.iter()` yields `id` in strictly ascending arena order, so
+        // duplicate edges from the same block always appear at the end of
+        // `list`, avoiding an O(in_degree) scan per edge.
         for succ in block.successors() {
             if let Some(list) = preds.get_mut(succ)
-                && !list.contains(&id)
+                && list.last() != Some(&id)
             {
                 list.push(id);
             }

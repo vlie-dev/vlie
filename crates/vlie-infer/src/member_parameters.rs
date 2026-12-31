@@ -112,8 +112,10 @@ pub(crate) type DeclaredTypeParam = (String, Box<[TypeRef]>);
 
 /// Resolves `type_ref` in the scope of member `member_index` of `owner`, with
 /// both the declaring class's type parameters (including enclosing classes)
-/// and the member's own type parameters in scope. Returns `None` if any type
-/// inside `type_ref` fails to resolve.
+/// and the member's own type parameters in scope. Strips nullability to
+/// [`Nullability::Unknown`] at every level (matching Java signature reading;
+/// use `resolve_kotlin_member_type_ref` to preserve Kotlin nullability).
+/// Returns `None` if any type inside `type_ref` fails to resolve.
 pub fn resolve_member_type_ref<'db>(
     db: &'db dyn Db,
     fim: &FileImportMap<'db>,
@@ -124,6 +126,12 @@ pub fn resolve_member_type_ref<'db>(
     read_as_member(db, fim, owner, owner, member_index, |read| {
         (read.resolve)(type_ref)
     })
+}
+
+/// Converts a declaration-order type-parameter index into a `u16` below the
+/// capture self-placeholder bit (`0x8000`).
+fn type_param_index(i: usize) -> Option<u16> {
+    u16::try_from(i).ok().filter(|&idx| idx < 0x8000)
 }
 
 /// Resolves a Kotlin `type_ref` (such as a contract `is T` target type) in the
@@ -153,7 +161,7 @@ pub(crate) fn resolve_kotlin_member_type_ref<'db>(
         .type_params
         .iter()
         .enumerate()
-        .map(|(i, (name, _))| (name.as_str(), i as u16))
+        .filter_map(|(i, (name, _))| Some((name.as_str(), type_param_index(i)?)))
         .collect();
     let class_names = reading.class_names();
     let ty = reading.resolve_declared(type_ref, &class_names, &method_names, method_owner);
@@ -187,15 +195,36 @@ pub fn adapt_member_type<'db>(
         return Some(ty);
     }
     let to_view = vlie_def::ClassViewKey::of_file(db, to.file);
-    if from.owner != to.owner
-        && let Some(reach) = crate::override_return::owner_reach(db, to_view, to.owner, from.owner)
-    {
-        ty = match reach {
-            Some(args) => substitute_owner_type_params(db, from.owner, ty, &args, None),
-            None => erasure(db, to_view, ty)?,
-        };
+    if from.owner != to.owner {
+        if let Some(reach) = crate::override_return::owner_reach(db, to_view, to.owner, from.owner)
+        {
+            ty = match reach {
+                Some(args) => {
+                    let enclosing = if from.owner.fqn_ref(db).class_path.len() > 1 {
+                        crate::override_return::owner_enclosing(db, to_view, to.owner, from.owner)
+                    } else {
+                        None
+                    };
+                    crate::context::substitute_enclosing(
+                        db,
+                        enclosing,
+                        substitute_owner_type_params(db, from.owner, ty, &args, None),
+                    )
+                }
+                None => erasure(db, to_view, ty)?,
+            };
+        } else if std::iter::successors(Some(from.owner), |c| {
+            vlie_def::enclosing_class_type_id_in(db, to_view, *c)
+        })
+        .any(|owner| ty.mentions_type_param_of(db, owner))
+        {
+            return None;
+        }
     }
     if from.owner == to.owner && from.index == to.index {
+        return Some(ty);
+    }
+    if !ty.has_type_param(db) {
         return Some(ty);
     }
     let from_view = vlie_def::ClassViewKey::of_file(db, from.file);
@@ -204,15 +233,22 @@ pub fn adapt_member_type<'db>(
     if !from_sig.type_params.is_empty() {
         let from_method_owner =
             vlie_hir::method_type_param_owner(db, from.file, from.owner, from.index)?;
-        let to_method_owner = vlie_hir::method_type_param_owner(db, to.file, to.owner, to.index)?;
-        ty = rename_owner_type_params(
-            db,
-            from_method_owner,
-            to_method_owner,
-            to_sig.type_params.len(),
-            ty,
-            None,
-        );
+        if ty.mentions_type_param_of(db, from_method_owner) {
+            if to_sig.type_params.is_empty() {
+                ty = erasure(db, to_view, ty)?;
+            } else {
+                let to_method_owner =
+                    vlie_hir::method_type_param_owner(db, to.file, to.owner, to.index)?;
+                ty = rename_owner_type_params(
+                    db,
+                    from_method_owner,
+                    to_method_owner,
+                    to_sig.type_params.len(),
+                    ty,
+                    None,
+                );
+            }
+        }
     }
     Some(ty)
 }
@@ -308,10 +344,10 @@ pub(crate) fn clash_parameters_in_view<'db>(
                 bounds
                     .iter()
                     .flat_map(|b| match b {
-                        TypeRef::Intersection(parts) => parts.to_vec(),
-                        other => vec![other.clone()],
+                        TypeRef::Intersection(parts) => parts.as_ref(),
+                        other => std::slice::from_ref(other),
                     })
-                    .map(|b| (read.resolve)(&b))
+                    .map(|b| (read.resolve)(b))
                     .collect::<Option<Box<[_]>>>()
             })
             .collect::<Option<Box<[_]>>>()?;
@@ -382,7 +418,7 @@ fn read_as_member_in_view<'db, R>(
         .type_params
         .iter()
         .enumerate()
-        .map(|(i, (name, _))| (name.as_str(), i as u16))
+        .filter_map(|(i, (name, _))| Some((name.as_str(), type_param_index(i)?)))
         .collect();
     let class_names = reading.class_names();
     let resolve_partial = |r: &TypeRef| {
@@ -449,8 +485,13 @@ impl<'db> OwnerReading<'db> {
             .type_params(db)
             .iter()
             .enumerate()
-            .map(|(i, tp)| (tp.name.to_string(), i as u16))
+            .filter_map(|(i, tp)| Some((tp.name.to_string(), type_param_index(i)?)))
             .collect();
+        let enclosing = if owner.fqn_ref(db).class_path.len() > 1 {
+            crate::override_return::owner_enclosing(db, view, class, owner)
+        } else {
+            None
+        };
         Some(Self {
             db,
             view,
@@ -458,7 +499,7 @@ impl<'db> OwnerReading<'db> {
             owner_imports,
             class_names,
             args: owner_arguments(db, view, class, owner)?,
-            enclosing: crate::override_return::owner_enclosing(db, view, class, owner),
+            enclosing,
         })
     }
 
@@ -556,7 +597,7 @@ pub fn member_field_type<'db>(
     let TypeKind::Applied {
         base: class,
         args: receiver_args,
-        ..
+        outer,
     } = receiver.kind(db)
     else {
         return None;
@@ -602,8 +643,9 @@ pub fn member_field_type<'db>(
     let ty = reading
         .instantiate(declared)
         .filter(|ty| !mentions_error(db, *ty))?;
+    let ty = crate::context::substitute_enclosing(db, *outer, ty);
     if receiver_args.is_empty() {
-        return Some(ty);
+        return (!mentions_error(db, ty)).then_some(ty);
     }
     // The class's own type variables, which the reading above leaves in
     // place, take the receiver's arguments.
@@ -915,6 +957,7 @@ pub fn erased_parameter_names_given<'db>(
         method_params: &signature.type_params,
         class_params: &class_params,
         args,
+        owner_imports: std::cell::OnceCell::new(),
     };
     signature
         .params
@@ -985,9 +1028,19 @@ struct Eraser<'a, 'db> {
     method_params: &'a [DeclaredTypeParam],
     class_params: &'a [vlie_def::TypeParamDecl],
     args: Option<&'a [Type<'db>]>,
+    owner_imports: std::cell::OnceCell<Option<std::sync::Arc<FileImportMap<'db>>>>,
 }
 
 impl<'db> Eraser<'_, 'db> {
+    fn owner_imports(&self, file: vlie_common::FileId) -> Option<&FileImportMap<'db>> {
+        self.owner_imports
+            .get_or_init(|| {
+                let sf = self.db.lookup_file(file)?;
+                Some(vlie_resolve::file_import_map(self.db, sf))
+            })
+            .as_deref()
+    }
+
     /// The erasure by name of `ty`, a parameter type the declaration leaves
     /// to inference, `owner`'s type variables taking their arguments.
     fn erase_type(&self, ty: Type<'db>) -> Option<String> {
@@ -1003,20 +1056,56 @@ impl<'db> Eraser<'_, 'db> {
     /// aliases and type-variable bounds until their erasure is named.
     fn erase_ref(
         &self,
-        r: &TypeRef,
+        mut r: &TypeRef,
         depth: u8,
-        nullability: Option<Nullability>,
+        mut nullability: Option<Nullability>,
     ) -> Option<String> {
-        match r.unannotated() {
-            TypeRef::Primitive(p) => Some(format!("{p:?}")),
-            TypeRef::Array { element, .. } => {
-                Some(format!("{}[]", self.erase_ref(element, depth, None)?))
+        /// Maximum annotated/definitely-non-null/intersection wrapper steps
+        /// peeled by [`Self::erase_ref`].
+        const MAX_ERASE_WRAPPER_DEPTH: usize = 64;
+        /// Maximum recursive type-alias expansions followed by [`Self::erase_ref`].
+        const MAX_ERASE_ALIAS_DEPTH: u8 = 8;
+        let mut array_dims = 0usize;
+        let mut wrapper_depth = 0usize;
+        loop {
+            match r {
+                TypeRef::Annotated { inner, .. } => {
+                    wrapper_depth += 1;
+                    if wrapper_depth > MAX_ERASE_WRAPPER_DEPTH {
+                        return None;
+                    }
+                    r = inner;
+                }
+                TypeRef::Array { element, .. } => {
+                    array_dims += 1;
+                    nullability = None;
+                    r = element;
+                }
+                TypeRef::DefinitelyNonNull(inner) => {
+                    wrapper_depth += 1;
+                    if wrapper_depth > MAX_ERASE_WRAPPER_DEPTH {
+                        return None;
+                    }
+                    nullability = nullability.or(Some(Nullability::NotNull));
+                    r = inner;
+                }
+                TypeRef::Intersection(parts) => {
+                    wrapper_depth += 1;
+                    if wrapper_depth > MAX_ERASE_WRAPPER_DEPTH {
+                        return None;
+                    }
+                    r = parts.first()?;
+                }
+                _ => break,
             }
+        }
+        let mut base = match r {
+            TypeRef::Primitive(p) => format!("{p:?}"),
             TypeRef::TypeVariable { name, nullable } => self.erase_variable(
                 name.as_str(),
                 depth,
                 nullability.or_else(|| (*nullable == Nullability::Nullable).then_some(*nullable)),
-            )?,
+            )??,
             TypeRef::Named {
                 qualifier,
                 name,
@@ -1033,50 +1122,50 @@ impl<'db> Eraser<'_, 'db> {
                             .or_else(|| (*nullable == Nullability::Nullable).then_some(*nullable)),
                     )
                 {
-                    return erased;
-                }
-                match self.owner.origin(self.db) {
-                    DeclOrigin::Source(_) => {
-                        if let Some(expanded) = self.expand_alias(self.owner, r) {
-                            if depth > 8 {
-                                return None;
+                    erased?
+                } else {
+                    match self.owner.origin(self.db) {
+                        DeclOrigin::Source(_) => {
+                            if let Some(expanded) = self.expand_alias(self.owner, r) {
+                                if depth > MAX_ERASE_ALIAS_DEPTH {
+                                    return None;
+                                }
+                                self.erase_ref(&expanded, depth + 1, nullability)?
+                            } else {
+                                let tid = vlie_resolve::resolve_type_ref_in_class_in(
+                                    self.db, self.view, self.owner, r,
+                                )?;
+                                canonical_name(
+                                    self.db,
+                                    self.view.target_platform(self.db),
+                                    tid,
+                                    nullability.unwrap_or(*nullable),
+                                )
                             }
-                            return self.erase_ref(&expanded, depth + 1, nullability);
                         }
-                        let tid = vlie_resolve::resolve_type_ref_in_class_in(
-                            self.db, self.view, self.owner, r,
-                        )?;
-                        Some(canonical_name(
-                            self.db,
-                            self.view.target_platform(self.db),
-                            tid,
-                            nullability.unwrap_or(*nullable),
-                        ))
-                    }
-                    // A local or anonymous class's simple names resolve to a
-                    // member type it, or a local or anonymous class around
-                    // it, declares or inherits, which shadows an import
-                    // (JLS 6.4.1), and otherwise in the member class around
-                    // it. A name only its declaring body declares, such as
-                    // another local class, doesn't resolve, which leaves the
-                    // erasure unknown.
-                    DeclOrigin::Local { file, .. } | DeclOrigin::Anonymous { file, .. } => {
-                        if qualifier.is_empty()
-                            && type_args.is_empty()
-                            && let Some(sf) = self.db.lookup_file(file)
-                        {
-                            let fim = vlie_resolve::file_import_map(self.db, sf);
-                            if let Some(crate::supertypes::SignatureTypeName::TypeVariable {
-                                owner: tp_owner,
-                                index,
-                            }) = crate::supertypes::body_class_signature_name(
-                                self.db,
-                                self.view,
-                                &fim,
-                                self.owner,
-                                crate::supertypes::SignatureScope::Members,
-                                name.as_str(),
-                            ) {
+                        // A local or anonymous class's simple names resolve to a
+                        // member type it, or a local or anonymous class around
+                        // it, declares or inherits, which shadows an import
+                        // (JLS 6.4.1), and otherwise in the member class around
+                        // it. A name only its declaring body declares, such as
+                        // another local class, doesn't resolve, which leaves the
+                        // erasure unknown.
+                        DeclOrigin::Local { file, .. } | DeclOrigin::Anonymous { file, .. } => {
+                            if qualifier.is_empty()
+                                && type_args.is_empty()
+                                && let Some(fim) = self.owner_imports(file)
+                                && let Some(crate::supertypes::SignatureTypeName::TypeVariable {
+                                    owner: tp_owner,
+                                    index,
+                                }) = crate::supertypes::body_class_signature_name(
+                                    self.db,
+                                    self.view,
+                                    fim,
+                                    self.owner,
+                                    crate::supertypes::SignatureScope::Members,
+                                    name.as_str(),
+                                )
+                            {
                                 let ty = Type::new(
                                     self.db,
                                     TypeKind::TypeParam {
@@ -1085,52 +1174,69 @@ impl<'db> Eraser<'_, 'db> {
                                     },
                                     nullability.unwrap_or(*nullable),
                                 );
-                                return parameter_erasure_name(self.db, self.view, ty);
+                                parameter_erasure_name(self.db, self.view, ty)?
+                            } else {
+                                let mut named = self.owner;
+                                let mut member_hit = None;
+                                while vlie_hir::is_local_or_anonymous(self.db, named) {
+                                    if qualifier.is_empty()
+                                        && let Some(member) = crate::supertypes::nested_type_in(
+                                            self.db,
+                                            self.view,
+                                            named,
+                                            name.as_str(),
+                                        )
+                                    {
+                                        member_hit = Some(canonical_name(
+                                            self.db,
+                                            self.view.target_platform(self.db),
+                                            member,
+                                            nullability.unwrap_or(*nullable),
+                                        ));
+                                        break;
+                                    }
+                                    named = crate::supertypes::lexically_enclosing_class(
+                                        self.db, named,
+                                    )?;
+                                }
+                                if let Some(hit) = member_hit {
+                                    hit
+                                } else if let Some(expanded) = self.expand_alias(named, r) {
+                                    if depth > 8 {
+                                        return None;
+                                    }
+                                    self.erase_ref(&expanded, depth + 1, nullability)?
+                                } else {
+                                    let tid = vlie_resolve::resolve_type_ref_in_class_in(
+                                        self.db, self.view, named, r,
+                                    )?;
+                                    canonical_name(
+                                        self.db,
+                                        self.view.target_platform(self.db),
+                                        tid,
+                                        nullability.unwrap_or(*nullable),
+                                    )
+                                }
                             }
                         }
-                        let mut named = self.owner;
-                        while vlie_hir::is_local_or_anonymous(self.db, named) {
-                            if qualifier.is_empty()
-                                && let Some(member) = crate::supertypes::nested_type_in(
-                                    self.db,
-                                    self.view,
-                                    named,
-                                    name.as_str(),
-                                )
-                            {
-                                return Some(canonical_name(
-                                    self.db,
-                                    self.view.target_platform(self.db),
-                                    member,
-                                    nullability.unwrap_or(*nullable),
-                                ));
+                        _ => {
+                            let cap = qualifier
+                                .iter()
+                                .map(|n| n.as_str().len() + 1)
+                                .sum::<usize>()
+                                + name.as_str().len();
+                            let mut dotted = String::with_capacity(cap);
+                            for seg in qualifier {
+                                dotted.push_str(seg.as_str());
+                                dotted.push('.');
                             }
-                            named = crate::supertypes::lexically_enclosing_class(self.db, named)?;
+                            dotted.push_str(name.as_str());
+                            canonical_erased_name_owned(
+                                dotted,
+                                self.view.target_platform(self.db),
+                                nullability.unwrap_or(*nullable),
+                            )
                         }
-                        if let Some(expanded) = self.expand_alias(named, r) {
-                            if depth > 8 {
-                                return None;
-                            }
-                            return self.erase_ref(&expanded, depth + 1, nullability);
-                        }
-                        let tid = vlie_resolve::resolve_type_ref_in_class_in(
-                            self.db, self.view, named, r,
-                        )?;
-                        Some(canonical_name(
-                            self.db,
-                            self.view.target_platform(self.db),
-                            tid,
-                            nullability.unwrap_or(*nullable),
-                        ))
-                    }
-                    _ => {
-                        let dotted: Vec<&str> =
-                            qualifier.iter().chain([name]).map(|n| n.as_str()).collect();
-                        Some(canonical_erased_name(
-                            &dotted.join("."),
-                            self.view.target_platform(self.db),
-                            nullability.unwrap_or(*nullable),
-                        ))
                     }
                 }
             }
@@ -1145,15 +1251,17 @@ impl<'db> Eraser<'_, 'db> {
                     + usize::from(receiver.is_some())
                     + params.len()
                     + usize::from(*suspend);
-                Some(format!("kotlin.jvm.functions.Function{arity}"))
+                format!("kotlin.jvm.functions.Function{arity}")
             }
-            TypeRef::Annotated { inner, .. } => self.erase_ref(inner, depth, nullability),
-            TypeRef::DefinitelyNonNull(inner) => {
-                self.erase_ref(inner, depth, nullability.or(Some(Nullability::NotNull)))
+            _ => return None,
+        };
+        if array_dims > 0 {
+            base.reserve(array_dims * 2);
+            for _ in 0..array_dims {
+                base.push_str("[]");
             }
-            TypeRef::Intersection(parts) => self.erase_ref(parts.first()?, depth, nullability),
-            _ => None,
         }
+        Some(base)
     }
 
     /// Expand a Kotlin alias in the declaring source scope before resolving
@@ -1204,14 +1312,19 @@ impl<'db> Eraser<'_, 'db> {
                 Some(t) => *t,
                 None => return Some(None),
             },
-            None => Type::new(
-                self.db,
-                TypeKind::TypeParam {
-                    owner: self.owner,
-                    index: index as u16,
-                },
-                Nullability::NotNull,
-            ),
+            None => {
+                let Some(idx) = type_param_index(index) else {
+                    return Some(None);
+                };
+                Type::new(
+                    self.db,
+                    TypeKind::TypeParam {
+                        owner: self.owner,
+                        index: idx,
+                    },
+                    Nullability::NotNull,
+                )
+            }
         };
         let ty = nullability.map_or(ty, |nullability| {
             ty.with_top_nullability(self.db, nullability)
@@ -1228,20 +1341,21 @@ pub fn parameter_erasure_name<'db>(
     view: vlie_def::ClassViewKey<'db>,
     ty: Type<'db>,
 ) -> Option<String> {
-    let erased = erasure(db, view, ty)?;
-    match erased.kind(db) {
-        TypeKind::Applied { base, .. } => Some(canonical_name(
-            db,
-            view.target_platform(db),
-            *base,
-            erased.nullability(db),
-        )),
-        TypeKind::Array(element) => {
-            Some(format!("{}[]", parameter_erasure_name(db, view, *element)?))
+    let (leaf, array_nullabilities) = erase_peeling_arrays(db, view, ty)?;
+    let mut name = match leaf.kind(db) {
+        TypeKind::Applied { base, .. } => {
+            canonical_name(db, view.target_platform(db), *base, leaf.nullability(db))
         }
-        TypeKind::Primitive(p) => Some(format!("{p:?}")),
-        _ => None,
+        TypeKind::Primitive(p) => format!("{p:?}"),
+        _ => return None,
+    };
+    if !array_nullabilities.is_empty() {
+        name.reserve(array_nullabilities.len() * 2);
+        for _ in 0..array_nullabilities.len() {
+            name.push_str("[]");
+        }
     }
+    Some(name)
 }
 
 /// The canonical name of `tid` (JLS 6.7), a Kotlin type by the JVM type it
@@ -1252,24 +1366,30 @@ fn canonical_name(
     tid: TypeId<'_>,
     nullable: Nullability,
 ) -> String {
-    let fqn = tid.fqn(db);
-    let dotted: Vec<&str> = (!fqn.package.is_empty())
-        .then_some(fqn.package.as_str())
-        .into_iter()
-        .chain(fqn.class_path.iter().map(|s| s.as_str()))
-        .collect();
-    canonical_erased_name(&dotted.join("."), platform, nullable)
+    let fqn = tid.fqn_ref(db);
+    let cap = fqn.package.len() + fqn.class_path.iter().map(|s| s.len() + 1).sum::<usize>();
+    let mut dotted = String::with_capacity(cap);
+    if !fqn.package.is_empty() {
+        dotted.push_str(fqn.package.as_str());
+    }
+    for seg in &fqn.class_path {
+        if !dotted.is_empty() {
+            dotted.push('.');
+        }
+        dotted.push_str(seg.as_str());
+    }
+    canonical_erased_name_owned(dotted, platform, nullable)
 }
 
 /// The JVM representation of a Kotlin named type in parameter position.
 /// Nullability distinguishes a primitive value from its boxed wrapper;
 /// specialized arrays retain the primitive element even when nullable.
-fn canonical_erased_name(
-    dotted: &str,
+fn canonical_erased_name_owned(
+    dotted: String,
     platform: vlie_salsa::TargetPlatform,
     nullable: Nullability,
 ) -> String {
-    if platform.uses_jvm() {
+    if platform.uses_jvm() && dotted.starts_with("kotlin.") {
         if let Some(primitive) = dotted
             .strip_prefix("kotlin.")
             .and_then(vlie_types::PrimitiveType::from_kotlin_name)
@@ -1286,8 +1406,12 @@ fn canonical_erased_name(
         {
             return format!("{primitive:?}[]");
         }
+        let mapped = vlie_def::jvm_mapped_name(&dotted, platform);
+        if mapped != dotted {
+            return mapped.to_owned();
+        }
     }
-    vlie_def::jvm_mapped_name(dotted, platform).to_owned()
+    dotted
 }
 
 /// The source class item that declares `owner`.
@@ -1381,29 +1505,51 @@ fn descriptor_arity<'db>(
 
 /// Adds to `out` the owner of every type variable `ty` names.
 fn type_variable_owners<'db>(db: &'db dyn Db, ty: Type<'db>, out: &mut FxHashSet<TypeId<'db>>) {
-    match ty.kind(db) {
-        TypeKind::TypeParam { owner, .. } => {
-            out.insert(*owner);
+    if !ty.has_type_param(db) {
+        return;
+    }
+    let mut stack = vec![ty];
+    let mut visited = FxHashSet::default();
+    while let Some(cur) = stack.pop() {
+        if !cur.has_type_param(db) || !visited.insert(cur) {
+            continue;
         }
-        TypeKind::Array(element) => type_variable_owners(db, *element, out),
-        TypeKind::Applied { args, outer, .. } => {
-            for arg in args.iter() {
-                if let TypeArg::Invariant(t) | TypeArg::Covariant(t) | TypeArg::Contravariant(t) =
-                    arg
-                {
-                    type_variable_owners(db, *t, out);
+        match cur.kind(db) {
+            TypeKind::TypeParam { owner, .. } => {
+                out.insert(*owner);
+            }
+            TypeKind::Array(element)
+            | TypeKind::Alias {
+                expansion: element, ..
+            } => stack.push(*element),
+            TypeKind::Applied { args, outer, .. } => {
+                stack.extend(args.iter().filter_map(TypeArg::inner));
+                if let Some(outer) = outer {
+                    stack.push(*outer);
                 }
             }
-            if let Some(outer) = outer {
-                type_variable_owners(db, *outer, out);
+            TypeKind::Function {
+                receiver,
+                params,
+                ret,
+                ..
+            } => {
+                if let Some(recv) = receiver {
+                    stack.push(*recv);
+                }
+                stack.extend(params.iter().copied());
+                stack.push(*ret);
             }
-        }
-        TypeKind::Intersection(parts) => {
-            for part in parts.iter() {
-                type_variable_owners(db, *part, out);
+            TypeKind::Intersection(parts) => stack.extend(parts.iter().copied()),
+            TypeKind::Flexible { lower, upper } => {
+                stack.push(*lower);
+                stack.push(*upper);
             }
+            captured @ TypeKind::Captured { .. } => {
+                stack.extend(captured.capture_bounds());
+            }
+            _ => {}
         }
-        _ => {}
     }
 }
 
@@ -1431,37 +1577,113 @@ fn erasure<'db>(
     view: vlie_def::ClassViewKey<'db>,
     ty: Type<'db>,
 ) -> Option<Type<'db>> {
+    let (mut result, array_nullabilities) = erase_peeling_arrays(db, view, ty)?;
+    for nullability in array_nullabilities.into_iter().rev() {
+        result = Type::new(db, TypeKind::Array(result), nullability);
+    }
+    Some(result)
+}
+
+/// Peels array dimensions and transparent/intersection/capture wrappers
+/// iteratively, returning the erased leaf type and outer-to-inner array
+/// nullabilities.
+fn erase_peeling_arrays<'db>(
+    db: &'db dyn Db,
+    view: vlie_def::ClassViewKey<'db>,
+    mut cur: Type<'db>,
+) -> Option<(Type<'db>, Vec<Nullability>)> {
+    const MAX_UNWRAP_DEPTH: usize = 32;
+    let mut array_nullabilities = Vec::new();
+    let mut unwrap_depth = 0usize;
+    let mut seen_captures: Vec<Type<'db>> = Vec::new();
+
     // Erasure changes the class a type names, not its nullness: a Java
     // return read with the platform nullness erases to one that has it, so
     // an implementation's `Person` meets the erased `Named` as javac's
     // nullness-free types do.
-    let nullability = ty.nullability(db);
-    let applied =
-        |base: TypeId<'db>| crate::supertypes::erased_class_type(db, view, base, nullability);
-    match ty.kind(db) {
-        TypeKind::Applied { base, .. } => Some(applied(*base)),
-        TypeKind::Array(element) => Some(Type::new(
-            db,
-            TypeKind::Array(erasure(db, view, *element)?),
-            nullability,
-        )),
-        TypeKind::TypeParam { owner, index } => {
-            match crate::declared_bounds::type_param_bound_classes(db, view, *owner, *index).first()
-            {
-                Some(bound) => Some(applied(*bound)),
-                None if crate::declared_bounds::type_param_bound_siblings(
+    let leaf = loop {
+        let nullability = cur.nullability(db);
+        let applied =
+            |base: TypeId<'db>| crate::supertypes::erased_class_type(db, view, base, nullability);
+        match cur.kind(db) {
+            TypeKind::Applied { base, .. } => break applied(*base),
+            TypeKind::Array(element) => {
+                array_nullabilities.push(nullability);
+                cur = *element;
+            }
+            TypeKind::TypeParam { owner, index } => {
+                let erased = match crate::declared_bounds::type_param_bound_classes(
                     db, view, *owner, *index,
                 )
-                .is_empty() =>
+                .first()
                 {
-                    vlie_def::resolve_type_id_in_view(db, view, "java.lang", "Object").map(applied)
-                }
-                None => None,
+                    Some(bound) => applied(*bound),
+                    None if crate::declared_bounds::type_param_bound_siblings(
+                        db, view, *owner, *index,
+                    )
+                    .is_empty() =>
+                    {
+                        applied(vlie_def::resolve_type_id_in_view(
+                            db,
+                            view,
+                            "java.lang",
+                            "Object",
+                        )?)
+                    }
+                    None => return None,
+                };
+                break erased;
             }
+            TypeKind::Primitive(_) => break cur.with_nullability_stripped(db),
+            TypeKind::Flexible { lower, .. } => {
+                unwrap_depth += 1;
+                if unwrap_depth > MAX_UNWRAP_DEPTH {
+                    return None;
+                }
+                cur = lower.with_top_nullability(db, nullability);
+            }
+            TypeKind::Alias { expansion, .. } => {
+                unwrap_depth += 1;
+                if unwrap_depth > MAX_UNWRAP_DEPTH {
+                    return None;
+                }
+                cur = if nullability == Nullability::Nullable {
+                    expansion.or_null(db)
+                } else {
+                    *expansion
+                };
+            }
+            TypeKind::Intersection(parts) => {
+                unwrap_depth += 1;
+                if unwrap_depth > MAX_UNWRAP_DEPTH {
+                    return None;
+                }
+                // JLS §4.6: the erasure of an intersection type is the erasure
+                // of its leftmost component.
+                let first = *parts.first()?;
+                cur = first.with_top_nullability(db, nullability);
+            }
+            TypeKind::Captured { .. } => {
+                unwrap_depth += 1;
+                if unwrap_depth > MAX_UNWRAP_DEPTH || seen_captures.contains(&cur) {
+                    return None;
+                }
+                seen_captures.push(cur);
+                let upper = cur.captured_upper(db)?;
+                cur = if nullability == Nullability::Nullable {
+                    upper.or_null(db)
+                } else if upper.nullability(db) == Nullability::NotNull
+                    && nullability == Nullability::Unknown
+                {
+                    upper.with_top_nullability(db, Nullability::Unknown)
+                } else {
+                    upper
+                };
+            }
+            _ => return None,
         }
-        TypeKind::Primitive(_) => Some(ty.with_nullability_stripped(db)),
-        _ => None,
-    }
+    };
+    Some((leaf, array_nullabilities))
 }
 
 #[cfg(test)]
@@ -1530,5 +1752,90 @@ mod tests {
                 "{nullability:?}"
             );
         }
+    }
+
+    #[test]
+    fn adapt_member_type_allows_method_type_params_without_subtyping_between_owners() {
+        let mut tdb = TestDb::new();
+        let (_, java_file) =
+            tdb.add_java("package p;\npublic interface Readable {\n    <T> T get(int index);\n}\n");
+        let (_, kt_file) = tdb.add_kotlin(
+            "class Row<X> : p.Readable {\n    override fun <U : Any?> get(index: Int): U? = null\n}\n",
+        );
+        tdb.seal_workspace();
+
+        let db = tdb.db();
+        let view = vlie_def::ClassViewKey::of_file(db, kt_file);
+        let java_owner =
+            vlie_def::resolve_type_id_in_view(db, view, "p", "Readable").expect("p.Readable");
+        let kt_owner = vlie_def::resolve_type_id_in_view(db, view, "", "Row").expect("Row");
+        let java_method_owner =
+            vlie_hir::method_type_param_owner(db, java_file, java_owner, 0).expect("java method");
+        let kt_method_owner =
+            vlie_hir::method_type_param_owner(db, kt_file, kt_owner, 0).expect("kt method");
+
+        // Adapting in the reverse direction (Row -> Readable, where Readable
+        // is not a subtype of Row) still succeeds for a method type param `U`.
+        let method_tp = Type::new(
+            db,
+            TypeKind::TypeParam {
+                owner: kt_method_owner,
+                index: 0,
+            },
+            Nullability::NotNull,
+        );
+        let adapted = adapt_member_type(
+            db,
+            MemberRef {
+                file: kt_file,
+                owner: kt_owner,
+                index: 0,
+            },
+            MemberRef {
+                file: java_file,
+                owner: java_owner,
+                index: 0,
+            },
+            method_tp,
+        );
+        assert_eq!(
+            adapted,
+            Some(Type::new(
+                db,
+                TypeKind::TypeParam {
+                    owner: java_method_owner,
+                    index: 0,
+                },
+                Nullability::NotNull,
+            ))
+        );
+
+        // Adapting `Row`'s own class type parameter `X` to `Readable` (not a
+        // subtype of `Row`) still returns `None`.
+        let class_tp = Type::new(
+            db,
+            TypeKind::TypeParam {
+                owner: kt_owner,
+                index: 0,
+            },
+            Nullability::NotNull,
+        );
+        assert_eq!(
+            adapt_member_type(
+                db,
+                MemberRef {
+                    file: kt_file,
+                    owner: kt_owner,
+                    index: 0,
+                },
+                MemberRef {
+                    file: java_file,
+                    owner: java_owner,
+                    index: 0,
+                },
+                class_tp,
+            ),
+            None
+        );
     }
 }

@@ -59,8 +59,5 @@
 ["20:61-80","e","kotlin.Boolean!"],
 ["20:61-80","x","kotlin.Boolean!"],
 ["20:76-80","e","kotlin.Boolean!"]
-],
-"known_differences":[
-["12:24-14:86","x",["probe.Rule.Chain!"],[],662,"Kotlin contextual target publication differs from FIR at this expression; the owning expected-type framing of assignments, operands, returns and blocks needs to supply the attributed target."]
 ]
 }

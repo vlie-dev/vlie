@@ -13,7 +13,7 @@
 //! completes. Only the field bindings are reported here; the locals of a
 //! constructor's body are checked by the constructor's own flow analysis.
 
-use rustc_hash::FxHashSet;
+use rustc_hash::{FxHashMap, FxHashSet};
 use vlie_common::{Diagnostic, DiagnosticKind};
 use vlie_def::{Item, MemberItem, queries::item_tree};
 use vlie_hir::{FieldInit, FieldInitBody, FunctionLoc, JavaFieldInitLowering};
@@ -40,6 +40,7 @@ pub(crate) fn java_field_init_diagnostics(db: &dyn Db, file: SourceFile) -> Vec<
         })
         .collect();
     let mut out: Vec<Diagnostic> = Vec::new();
+    let mut seen: FxHashSet<(&'static str, rowan::TextRange)> = FxHashSet::default();
     while let Some((item_loc, class)) = classes.pop() {
         for (index, member) in class.members.iter().enumerate() {
             if let MemberItem::Nested(inner) = member {
@@ -75,7 +76,7 @@ pub(crate) fn java_field_init_diagnostics(db: &dyn Db, file: SourceFile) -> Vec<
                 continue;
             };
             for d in check(db, loc, &init, kind) {
-                if !out.iter().any(|o| o.kind == d.kind && o.range == d.range) {
+                if seen.insert((d.kind.code(), d.range)) {
                     out.push(d);
                 }
             }
@@ -85,7 +86,7 @@ pub(crate) fn java_field_init_diagnostics(db: &dyn Db, file: SourceFile) -> Vec<
     // the same rules (JLS 8.3.1.2, 15.9.5).
     for (scope, kind, init) in lowering.local_class_inits() {
         for d in check(db, scope, &init, kind) {
-            if !out.iter().any(|o| o.kind == d.kind && o.range == d.range) {
+            if seen.insert((d.kind.code(), d.range)) {
                 out.push(d);
             }
         }
@@ -140,11 +141,12 @@ fn synthetic_expected_exhaustive<'db>(
             break;
         }
         let orig_bwsm = vlie_hir::function_body(db, orig_func);
+        let orig_base = vlie_hir::body_base_offset(db, orig_func);
         pending.retain(|(synth_id, ptr)| {
             let Some(orig_expr) = orig_bwsm.source_map.expr_for_file_range(
                 ptr.file_range(rowan::TextSize::default()),
                 ptr.kind(),
-                vlie_hir::body_base_offset(db, orig_func),
+                orig_base,
             ) else {
                 return true;
             };
@@ -176,6 +178,9 @@ fn synthetic_uncovered_groups<'db>(
             Some((switch, ptr))
         })
         .collect();
+    if pending.is_empty() {
+        return FxHashSet::default();
+    }
     let mut uncovered = FxHashSet::default();
     let origins = vlie_hir::file_functions(db, sf)
         .into_iter()
@@ -239,7 +244,10 @@ fn check<'db>(
     );
     let scopes = vlie_resolve::completion::scopes_in_force(db, &fim, loc, bwsm, &is_enhanced);
     let cfg = crate::cfg(&bwsm.body, &scopes, &constants, &switches);
-    let fields: FxHashSet<_> = init.fields.iter().map(|(b, _)| *b).collect();
+    let mut fields: FxHashMap<vlie_hir::BindingId<'db>, rowan::TextRange> = FxHashMap::default();
+    for &(b, r) in &init.fields {
+        fields.entry(b).or_insert(r);
+    }
     let name = |b: vlie_hir::BindingId<'_>| bwsm.body.bindings[b].name.clone();
     // A delegated constructor's assignments report at its invocation.
     let range = |e| {
@@ -254,7 +262,7 @@ fn check<'db>(
     for err in definite_assignment(&cfg).errors {
         // A field read in the early construction context is J24002's, as
         // javac reports `cant.ref.before.ctor.called` there and no flow error.
-        if fields.contains(&err.binding)
+        if fields.contains_key(&err.binding)
             && let Some(r) = range(err.use_expr)
             && !init.early.is_some_and(|early| early.contains_range(r))
         {
@@ -266,7 +274,7 @@ fn check<'db>(
         }
     }
 
-    for w in final_write_violations(&cfg, |b| fields.contains(&b)) {
+    for w in final_write_violations(&cfg, |b| fields.contains_key(&b)) {
         let code = match w.violation {
             FinalViolation::MightAlreadyBeAssigned => {
                 DiagnosticKind::FinalVariableMightAlreadyBeAssigned
@@ -289,7 +297,7 @@ fn check<'db>(
             crate::definite_assignment::unassigned_at_normal_completion(&cfg, &candidates)
         };
         for b in unassigned {
-            let declared = init.fields.iter().find(|(f, _)| *f == b).map(|(_, r)| *r);
+            let declared = fields.get(&b).copied();
             let (code, at) = match kind {
                 FieldInit::Constructor(_) | FieldInit::PluginConstructor(_) => {
                     (DiagnosticKind::VariableMightNotBeInitialized, init.end)

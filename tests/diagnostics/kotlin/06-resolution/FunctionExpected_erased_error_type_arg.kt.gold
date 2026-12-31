@@ -1,0 +1,22 @@
+## Source
+//! verdict: kotlinc 2.5.0 reject h=ed3de5dded47cdda UNRESOLVED_REFERENCE@4:14 UNRESOLVED_REFERENCE@5:5 UNRESOLVED_REFERENCE@12:16 UNRESOLVED_REFERENCE@13:7
+class Box<T>
+
+fun f(b: Box<Missing>) { //~ K06001
+    b() //~ K06007
+}
+
+class Outer<T> {
+    class Nested
+}
+
+fun g(o: Outer<Missing>) { //~ K06001
+    o.Nested() //~ K06006
+}
+
+## Diagnostics
+  (count: 4)
+K06001    KUnresolvedTypeRef                   Unresolved reference 'Missing' in type position. Import the type, add the dependency, or correct the name.  4:14..4:21    "Missing"
+K06007    KFunctionExpected                    Expression 'b' of type 'Box' cannot be invoked as a function — no 'invoke()' operator is found. Remove the call parentheses, or provide an 'invoke' operator.  5:5..5:8      "b()"
+K06001    KUnresolvedTypeRef                   Unresolved reference 'Missing' in type position. Import the type, add the dependency, or correct the name.  12:16..12:23  "Missing"
+K06006    KNestedClassViaInstance              Nested class 'Nested' accessed via an instance reference. Qualify it with the class name: 'Outer.Nested'.  13:5..13:15   "o.Nested()"

@@ -94,11 +94,16 @@ fn eval_one_counted<'db>(
     match &hir.body.exprs[expr_id] {
         Expr::FieldAccess { receiver, .. } => {
             push_post(stack, PostStep::Expr(expr_id));
-            // A field access's receiver is a standalone expression in both
-            // languages (JLS 15.11.1), as a call's is: `int a =
-            // pair.apply(f)._2;` gives `apply` no target, nor does Kotlin's
-            // `val a: Int = make(sink).length` give `make` one.
-            super::drive::sched_child_with_expected(stack, *receiver, Expected::Nothing);
+            // A safe call's receiver is already evaluated and settled by
+            // `sched_safe_chain`; re-scheduling it here would re-apply an
+            // unstable smart cast before the selector resolves.
+            if !ctx.safe_call_inner.contains_key(&expr_id) {
+                // A field access's receiver is a standalone expression in both
+                // languages (JLS 15.11.1), as a call's is: `int a =
+                // pair.apply(f)._2;` gives `apply` no target, nor does Kotlin's
+                // `val a: Int = make(sink).length` give `make` one.
+                super::drive::sched_child_with_expected(stack, *receiver, Expected::Nothing);
+            }
         }
 
         Expr::Index { base, index } => {
@@ -259,7 +264,7 @@ fn eval_one_counted<'db>(
             if ctx.lambda_depth == 0 {
                 use crate::context::ReturnExpectation;
                 match (&ctx.fn_return, &value) {
-                    (ReturnExpectation::Value(ty), None) => {
+                    (ReturnExpectation::Value(ty), None) if !ty.has_error(ctx.db) => {
                         let want = ctx.type_printer().display_type(*ty);
                         ctx.in_progress
                             .diagnostics
@@ -488,7 +493,7 @@ fn eval_one_counted<'db>(
             push_post(stack, PostStep::Expr(expr_id));
             if let Some(f) = finally {
                 push_post(stack, PostStep::TryAfterFinally(*f));
-                sched_child(stack, *f);
+                sched_child_with_expected(stack, *f, Expected::Nothing);
                 push_post(stack, PostStep::TryBeforeFinally);
             } else {
                 push_post(stack, PostStep::TryFinish);
@@ -504,13 +509,15 @@ fn eval_one_counted<'db>(
         Expr::Synchronized { lock, body } => {
             push_post(stack, PostStep::Expr(expr_id));
             sched_child(stack, *body);
-            sched_child(stack, *lock);
+            sched_child_with_expected(stack, *lock, Expected::Nothing);
         }
 
-        Expr::NotNullAssert(inner)
-        | Expr::Spread(inner)
-        | Expr::Annotated { expr: inner, .. }
-        | Expr::ClassRef(ClassRefTarget::Expr(inner)) => {
+        Expr::ClassRef(ClassRefTarget::Expr(inner)) => {
+            push_post(stack, PostStep::Expr(expr_id));
+            sched_child_with_expected(stack, *inner, Expected::Nothing);
+        }
+
+        Expr::NotNullAssert(inner) | Expr::Spread(inner) | Expr::Annotated { expr: inner, .. } => {
             push_post(stack, PostStep::Expr(expr_id));
             sched_child(stack, *inner);
         }
@@ -518,7 +525,7 @@ fn eval_one_counted<'db>(
         Expr::StringConcat(parts) => {
             push_post(stack, PostStep::Expr(expr_id));
             for &p in parts.iter().rev() {
-                sched_child(stack, p);
+                sched_child_with_expected(stack, p, Expected::Nothing);
             }
         }
 
@@ -1091,7 +1098,7 @@ pub(super) fn post_expr<'db>(
             if let (Some(v), Some(inferred)) = (*value, inferred_val) {
                 if !super::flow::is_java(ctx) {
                     let declared = if owner_lambda.is_none() {
-                        super::entry::kotlin_declared_return_ty(ctx)
+                        super::entry::kotlin_written_return_ty(ctx)
                     } else {
                         match super::func::kotlin_return_target(ctx, expr_id).ty() {
                             Some(&InferTy::Resolved(ty)) => Some(ty),
@@ -1450,11 +1457,14 @@ pub(super) fn post_expr<'db>(
             }
             let kotlin = !super::flow::is_java(ctx);
             let expected_elem = expected_elem.filter(|&expected| {
-                !kotlin
-                    || elements.iter().all(|&element| {
-                        let actual = super::overload::arg_type(ctx, &ctx.expr_ty(element));
-                        SubtypeChecker::new(ctx.db, ctx.view).is_assignable(actual, expected)
-                    })
+                if !kotlin {
+                    return true;
+                }
+                let mut checker = SubtypeChecker::new(ctx.db, ctx.view);
+                elements.iter().all(|&element| {
+                    let actual = super::overload::arg_type(ctx, &ctx.expr_ty(element));
+                    checker.is_assignable(actual, expected)
+                })
             });
             let component_known = element_type.is_some() || expected_elem.is_some();
             let elem = if let Some(et) = element_type {
@@ -1579,6 +1589,9 @@ pub(super) fn post_expr<'db>(
             ..
         } => {
             super::unstable_smartcast::take_declared(ctx, *body);
+            for catch in catches.iter() {
+                super::unstable_smartcast::take_declared(ctx, catch.body);
+            }
             let mut ty = ctx.expr_ty(*body);
             let finally_diverges = finally.is_some_and(|f| {
                 let fin_ty = ctx.expr_ty(f);
@@ -1589,38 +1602,31 @@ pub(super) fn post_expr<'db>(
                     false
                 }
             });
-            // A catch that completes normally also reaches the continuation.
-            if !finally_diverges
-                && super::flow::is_never(ctx, &ty)
-                && let Some(exit) = catches
-                    .iter()
-                    .map(|c| ctx.expr_ty(c.body))
-                    .find(|exit| !super::flow::is_never(ctx, exit))
-            {
-                ty = exit;
-            }
-            // A type argument that the body leaves open is the one a catch
-            // knows, as for any branching expression.
-            if !super::flow::is_java(ctx)
-                && let InferTy::Resolved(open) = ty
-            {
-                let completed =
-                    catches
+            if !finally_diverges {
+                if !super::flow::is_java(ctx) {
+                    let branches = std::iter::once(*body).chain(catches.iter().map(|c| c.body));
+                    if branches.clone().any(|b| {
+                        matches!(ctx.expr_ty(b), InferTy::Resolved(r) if r.nullability(ctx.db) == Nullability::Nullable)
+                    }) {
+                        for branch in branches.clone() {
+                            super::unstable_smartcast::settle_in_nullable_value(ctx, branch);
+                        }
+                    }
+                    ty = super::branch_join::of_branches(ctx, expr_id, branches);
+                } else if super::flow::is_never(ctx, &ty)
+                    && let Some(exit) = catches
                         .iter()
-                        .fold(open, |ty, catch| match ctx.expr_ty(catch.body) {
-                            InferTy::Resolved(other) => {
-                                super::branch_join::complete(ctx, ty, other)
-                            }
-                            _ => ty,
-                        });
-                ty = InferTy::Resolved(completed);
-                ty = super::branch_join::complete_nested(ctx, expr_id, ty);
-                let branches = std::iter::once(*body).chain(catches.iter().map(|c| c.body));
-                super::branch_join::inform_calls(ctx, branches, &ty);
+                        .map(|c| ctx.expr_ty(c.body))
+                        .find(|exit| !super::flow::is_never(ctx, exit))
+                {
+                    // A catch that completes normally also reaches the continuation.
+                    ty = exit;
+                }
             }
             ctx.in_progress.record_expr(expr_id, ty);
             if !finally_diverges {
-                super::unstable_smartcast::carry_to(ctx, expr_id, [*body], false);
+                let branches = std::iter::once(*body).chain(catches.iter().map(|c| c.body));
+                super::unstable_smartcast::carry_to(ctx, expr_id, branches, false);
             }
         }
         Expr::Synchronized { lock, body } => {
@@ -1838,12 +1844,13 @@ pub(super) fn post_expr<'db>(
             ..
         } => {
             let r = *r;
-            // K12011: a bound callable reference (`s::length`) on a
-            // nullable receiver.
             let recv_ty = ctx.expr_ty(r);
-            super::flow::check_unsafe_callable_reference(ctx, r, &recv_ty);
             let ty =
                 infer_method_ref_combine(ctx, expr_id, Some(r), type_ref.as_ref(), method_name);
+            // K12011: a bound callable reference (`s::length`) on a
+            // nullable receiver (unless it resolved to a nullable-receiver
+            // extension such as `String?.ext`).
+            super::flow::check_unsafe_callable_reference(ctx, expr_id, r, &recv_ty);
             ctx.in_progress.record_expr(expr_id, ty);
         }
 
@@ -2364,7 +2371,20 @@ fn synchronized_on_value_based<'db>(
     let Some(&keyword) = ctx.bwsm.source_map.statement_keyword_in_body(&statement) else {
         return;
     };
-    let name = ctx.type_printer().display_type(ty);
+    let display_ty = if super::entry::has_unprintable_type(ctx.db, ty) {
+        Type::new(
+            ctx.db,
+            TypeKind::Applied {
+                base: *base,
+                args: Box::default(),
+                outer: None,
+            },
+            ty.nullability(ctx.db),
+        )
+    } else {
+        ty
+    };
+    let name = ctx.type_printer().display_type(display_ty);
     ctx.in_progress
         .diagnostics
         .push(vlie_common::Diagnostic::with_args(
@@ -2409,7 +2429,20 @@ fn maybe_emit_abstract_instantiation<'db>(
     if !is_abstract_kind {
         return;
     }
-    let name = ctx.type_printer().display_type(ty);
+    let display_ty = if super::entry::has_unprintable_type(ctx.db, ty) {
+        Type::new(
+            ctx.db,
+            TypeKind::Applied {
+                base: *base,
+                args: Box::default(),
+                outer: None,
+            },
+            ty.nullability(ctx.db),
+        )
+    } else {
+        ty
+    };
+    let name = ctx.type_printer().display_type(display_ty);
     ctx.in_progress
         .diagnostics
         .push(vlie_common::Diagnostic::with_args(
@@ -2502,7 +2535,9 @@ fn maybe_emit_assign_platform_coercion<'db>(
     let Some(InferTy::Resolved(declared)) = ctx.binding_types.get(&binding).cloned() else {
         return;
     };
-    if declared.nullability(ctx.db) != Nullability::NotNull {
+    if declared.nullability(ctx.db) != Nullability::NotNull
+        || crate::kotlin_view::holds_null(ctx.db, ctx.view, declared)
+    {
         return;
     }
     let InferTy::Resolved(actual) = ctx.expr_ty(value) else {
@@ -2510,6 +2545,8 @@ fn maybe_emit_assign_platform_coercion<'db>(
     };
     if actual.nullability(ctx.db) != Nullability::Unknown
         || actual.warning_enhancement(ctx.db).is_some()
+        || super::entry::has_unprintable_type(ctx.db, actual)
+        || super::entry::has_unprintable_type(ctx.db, declared)
     {
         return;
     }
@@ -2950,7 +2987,7 @@ fn operand_is_unnarrowable<'db>(ctx: &InferenceContext<'db>, operand: ExprId<'db
 
 /// Report K23001 for each `catch` parameter type that is not a subtype of
 /// `kotlin.Throwable`, anchored on the parameter name.
-pub(super) fn check_catch_parameter_throwable<'db>(
+fn check_catch_parameter_throwable<'db>(
     ctx: &mut InferenceContext<'db>,
     catch: &vlie_hir::CatchClause<'db>,
     exc_ty: &InferTy<'db>,

@@ -60,8 +60,7 @@ pub(crate) fn check_deprecated_uses(ctx: &mut InferenceContext<'_>) {
     let preview_checked = preview_disabled || reflective;
     let auxiliary = ctx.check_enabled(DiagnosticKind::AuxiliaryClassUse);
     let unreadable = ctx.check_enabled(DiagnosticKind::ClassFileUnreadable);
-    let unloadable =
-        super::flow::is_java(ctx) && ctx.check_enabled(DiagnosticKind::CannotAccessClassFile);
+    let unloadable = ctx.check_enabled(DiagnosticKind::CannotAccessClassFile);
     let profile = vlie_salsa::compact_profile_of(ctx.db, ctx.func.file(ctx.db));
     let proprietary = ctx.check_enabled(DiagnosticKind::InternalProprietaryApiUse);
     if !removal
@@ -99,9 +98,13 @@ pub(crate) fn check_deprecated_uses(ctx: &mut InferenceContext<'_>) {
         return;
     }
     let ordinary = ordinary && !use_site_deprecated(ctx);
+    let check_deprecation = removal || ordinary;
     for (id, used) in uses {
         if preview_checked {
             report_preview_api(ctx, id, &used, preview_disabled, reflective);
+        }
+        if !check_deprecation {
+            continue;
         }
         let (owner, deprecation, label, class) = match &used {
             Used::Member(owner, index, label) => (
@@ -141,7 +144,9 @@ pub(crate) fn check_deprecated_uses(ctx: &mut InferenceContext<'_>) {
             .diagnostics
             .push(Diagnostic::with_args(kind, at, [label, class]));
     }
-    report_inferred_variable_types(ctx, removal, ordinary);
+    if check_deprecation {
+        report_inferred_variable_types(ctx, removal, ordinary);
+    }
 }
 
 /// J30001 and J30002 for a deprecated class in the type javac infers for a
@@ -157,11 +162,10 @@ pub(crate) fn check_deprecated_uses(ctx: &mut InferenceContext<'_>) {
 fn report_inferred_variable_types(ctx: &mut InferenceContext<'_>, removal: bool, ordinary: bool) {
     let sites = std::sync::Arc::clone(ctx.sites());
     for &(binding, at) in sites.java().inferred_type_variables_in_body().iter() {
-        let Some(InferTy::Resolved(ty)) = ctx
+        let Some(ty) = ctx
             .binding_types
             .get(&binding)
             .map(|t| ctx.table.resolve_completely(t.clone(), None, ctx.db))
-            .map(InferTy::Resolved)
         else {
             continue;
         };
@@ -196,31 +200,46 @@ fn named_classes<'db>(
     ty: vlie_types::Type<'db>,
     out: &mut Vec<TypeId<'db>>,
 ) {
-    match ty.kind(ctx.db) {
-        TypeKind::Applied { base, args, .. } => {
-            let mut selected = vec![*base];
-            while let Some(enclosing) = selected
-                .last()
-                .and_then(|tid| vlie_def::enclosing_class_type_id_in(ctx.db, ctx.view, *tid))
-            {
-                selected.push(enclosing);
-            }
-            for tid in selected.into_iter().rev() {
-                if !out.contains(&tid) {
-                    out.push(tid);
-                }
-            }
-            for arg in args.iter() {
-                if let vlie_types::TypeArg::Invariant(t)
-                | vlie_types::TypeArg::Covariant(t)
-                | vlie_types::TypeArg::Contravariant(t) = arg
-                {
-                    named_classes(ctx, *t, out);
-                }
-            }
+    const MAX_DEPTH: usize = 64;
+    let mut visited = rustc_hash::FxHashSet::default();
+    let mut seen_tids = rustc_hash::FxHashSet::default();
+    let mut work = vec![(ty, 0usize)];
+    while let Some((current, depth)) = work.pop() {
+        if depth >= MAX_DEPTH || !visited.insert(current) {
+            continue;
         }
-        TypeKind::Array(element) => named_classes(ctx, *element, out),
-        _ => {}
+        match current.kind(ctx.db) {
+            TypeKind::Applied { base, args, .. } => {
+                let mut selected = vec![*base];
+                let mut enclosing_seen = rustc_hash::FxHashSet::default();
+                enclosing_seen.insert(*base);
+                while selected.len() < MAX_DEPTH
+                    && let Some(enclosing) = selected.last().and_then(|tid| {
+                        vlie_def::enclosing_class_type_id_in(ctx.db, ctx.view, *tid)
+                    })
+                {
+                    if !enclosing_seen.insert(enclosing) {
+                        break;
+                    }
+                    selected.push(enclosing);
+                }
+                for tid in selected.into_iter().rev() {
+                    if seen_tids.insert(tid) {
+                        out.push(tid);
+                    }
+                }
+                for arg in args.iter().rev() {
+                    if let vlie_types::TypeArg::Invariant(t)
+                    | vlie_types::TypeArg::Covariant(t)
+                    | vlie_types::TypeArg::Contravariant(t) = arg
+                    {
+                        work.push((*t, depth + 1));
+                    }
+                }
+            }
+            TypeKind::Array(element) => work.push((*element, depth + 1)),
+            _ => {}
+        }
     }
 }
 
@@ -231,18 +250,16 @@ fn named_classes<'db>(
 /// the CST check `DeprecatedTypeUseCheck`'s concern.
 fn report_unreadable<'db>(ctx: &mut InferenceContext<'db>, uses: &[(ExprId<'db>, Used<'db>)]) {
     for (id, used) in uses {
+        // The class is reported where its name is written: a member's
+        // qualifier is a use of its own type, which `uses` lists apart.
         let tid = match used {
-            Used::Type(tid) | Used::Member(tid, ..) | Used::Constructor(tid, _) => *tid,
+            Used::Type(tid) | Used::Constructor(tid, _) => *tid,
+            Used::Member(..) => continue,
         };
         let Some(reason) = vlie_def::class_file_unreadable(ctx.db, tid, ctx.func.file(ctx.db))
         else {
             continue;
         };
-        // The class is reported where its name is written: a member's
-        // qualifier is a use of its own type, which `uses` lists apart.
-        if !matches!(used, Used::Type(_) | Used::Constructor(..)) {
-            continue;
-        }
         let at = ctx.expr_diagnostic_range(*id);
         if at.is_empty() {
             continue;
@@ -473,9 +490,7 @@ fn report_restricted<'db>(ctx: &mut InferenceContext<'db>) {
         }
         let name = ctx
             .type_decl(owner)
-            .members(ctx.db)
-            .iter()
-            .find(|m| m.member_index == index)
+            .member(ctx.db, index)
             .map(|m| SmolStr::new(m.name.as_str()))
             .unwrap_or_default();
         found.push((id, matches!(expr, Expr::MethodRef { .. }), owner, name));
@@ -685,13 +700,57 @@ fn same_outermost_class(ctx: &InferenceContext<'_>, owner: TypeId<'_>) -> bool {
     let tree = ctx.declarations(sf);
     let outermost = vlie_def::compute_fqn(file, tree, &vlie_def::ItemLoc::top_level(loc.top_level));
     let fqn = owner.fqn(ctx.db);
-    fqn.package == outermost.package && fqn.class_path.first() == outermost.class_path.first()
+    fqn.package == outermost.package
+        && fqn
+            .class_path
+            .first()
+            .is_some_and(|first| Some(first) == outermost.class_path.first())
+}
+
+/// Whether `annotations` carry `@Deprecated` or `@java.lang.Deprecated`.
+fn has_deprecated_annotation(annotations: &[vlie_def::Annotation]) -> bool {
+    annotations.iter().any(|a| {
+        a.name.as_str() == "Deprecated"
+            && a.qualifier
+                .as_deref()
+                .is_none_or(|q| q.len() == 2 && q[0].as_str() == "java" && q[1].as_str() == "lang")
+    })
 }
 
 /// Whether the body belongs to a method, constructor, field or enum
 /// constant that is deprecated, or is declared inside one, or to a class
 /// that is or is nested in one.
 fn use_site_deprecated(ctx: &InferenceContext<'_>) -> bool {
+    let mut func = ctx.func;
+    while let Some(step) = func.inner_step(ctx.db) {
+        if let Some(member) = vlie_hir::inner_member_item(ctx.db, func) {
+            let deprecated = match &member {
+                vlie_def::MemberItem::Method(m) => has_deprecated_annotation(&m.annotations),
+                vlie_def::MemberItem::Constructor(c) => has_deprecated_annotation(&c.annotations),
+                _ => false,
+            };
+            if deprecated {
+                return true;
+            }
+        }
+        if let Some(field) = vlie_hir::inner_field_item(ctx.db, func)
+            && has_deprecated_annotation(&field.annotations)
+        {
+            return true;
+        }
+        let parent = func.parent(ctx.db);
+        if let vlie_hir::InnerClass::Local(index) = step.class {
+            let parent_body = vlie_hir::function_body(ctx.db, parent);
+            if let Some(tid) =
+                vlie_hir::local_class_type_id(ctx.db, &parent_body.body, parent, index)
+                && vlie_hir::local_class_item(ctx.db, tid)
+                    .is_some_and(|item| has_deprecated_annotation(&item.annotations))
+            {
+                return true;
+            }
+        }
+        func = parent;
+    }
     let file = ctx.func.file(ctx.db);
     let Some(sf) = ctx.db.lookup_file(file) else {
         return false;
@@ -725,4 +784,69 @@ fn use_site_deprecated(ctx: &InferenceContext<'_>) -> bool {
     }
     (0..=loc.nesting.len())
         .any(|depth| ctx.type_decl(class_at(depth)).deprecation(ctx.db) != Deprecation::None)
+}
+
+#[cfg(test)]
+mod tests {
+    use vlie_common::DiagnosticKind;
+    use vlie_salsa::TestDb;
+
+    fn enable_deprecation(db: &mut TestDb) {
+        let kind = DiagnosticKind::DeprecatedApiUse;
+        let config = vlie_salsa::DiagnosticsConfig::new(
+            db.db(),
+            Default::default(),
+            Default::default(),
+            std::collections::BTreeMap::from([(kind.code().to_string(), kind.default_severity())]),
+            Default::default(),
+            true,
+            None,
+            None,
+        );
+        db.db_mut().set_diagnostics_config(config);
+    }
+
+    #[test]
+    fn deprecated_local_class_suppresses_deprecation_warning() {
+        let mut db = TestDb::new();
+        db.add_java("package java.lang; public class Object {}");
+        db.add_java("package java.lang; public @interface Deprecated { boolean forRemoval() default false; }");
+        db.add_java("package p; public class Old { @Deprecated public static void legacy() {} }");
+        let (sf, _) = db.add_java(
+            "
+            package q;
+            import p.Old;
+
+            class Use {
+                void host() {
+                    @Deprecated
+                    class Suppressed {
+                        void call() {
+                            Old.legacy();
+                        }
+                    }
+                    class Active {
+                        void call() {
+                            Old.legacy();
+                        }
+                    }
+                    new Suppressed().call();
+                    new Active().call();
+                }
+            }
+            ",
+        );
+        enable_deprecation(&mut db);
+        db.seal_workspace();
+        let diags: Vec<_> = crate::type_diagnostics(db.db(), sf)
+            .iter()
+            .filter(|d| d.kind == DiagnosticKind::DeprecatedApiUse)
+            .cloned()
+            .collect();
+        assert_eq!(
+            diags.len(),
+            1,
+            "expected J30002 only from non-deprecated local class: {diags:?}"
+        );
+    }
 }

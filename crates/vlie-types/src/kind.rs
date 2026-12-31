@@ -154,9 +154,14 @@ pub enum TypeKind<'db> {
     /// it for any other type, which substitution gives, as that type made
     /// non-null.
     Intersection(Box<[Type<'db>]>),
-    /// A type interval, including a nullable argument's flexible bound on
-    /// a platform inference variable. Subtyping uses `lower` on the subtype
-    /// side and `upper` on the supertype side.
+    /// A type interval whose lower and upper bounds differ in more than
+    /// top-level nullability: Kotlin's reading of a Java reference array
+    /// `(Array<T!>..Array<out T!>?)`, and a nullable argument's temporary
+    /// lower/equality bound `(non_null(S?)..S?)` on a platform inference
+    /// variable during Kotlin constraint reduction. Ordinary declared Java
+    /// platform types use [`Nullability::Unknown`] on their own `TypeKind`.
+    /// Subtyping uses `lower` on the subtype side and `upper` on the
+    /// supertype side.
     Flexible { lower: Type<'db>, upper: Type<'db> },
     /// A type alias reference. Transparent for subtyping — checkers should
     /// unwrap to `expansion` — but preserved as `Alias` for display so error
@@ -640,12 +645,14 @@ impl<'db> Type<'db> {
         InferTy::Resolved(self)
     }
 
-    /// This type with its nullness removed at every level: the top, and
-    /// recursively every type argument, wildcard bound, array element,
-    /// intersection component and function signature position takes the
-    /// unannotated state, [`Nullability::Unknown`]. The null type and the
-    /// kinds whose nullability is canonical, such as a primitive, keep their
-    /// own, so `null` still converts to no primitive.
+    /// This type with its nullness stripped to the platform state
+    /// ([`Nullability::Unknown`]) at every level: the top, and recursively
+    /// every type argument, wildcard bound, array element, intersection
+    /// component and function signature position take `Nullability::Unknown`.
+    /// The null type (`Never`), inference variables, and kinds whose
+    /// nullability is canonical (such as primitives and `Error`) keep their
+    /// own nullability, so `null` still converts to no primitive and Java
+    /// inferred types accept `null` wherever their declared counterparts do.
     ///
     /// Java annotations do not participate in subtyping (JLS §4.10), so two
     /// types that differ only in where a `@NonNull`/`@Nullable` was written
@@ -654,15 +661,6 @@ impl<'db> Type<'db> {
     /// system, so only a caller that has established a platform (`Unknown`)
     /// side should reach for this.
     pub fn with_nullability_stripped(self, db: &'db dyn vlie_salsa::Db) -> Self {
-        self.with_nullability_everywhere(db, Nullability::Unknown)
-    }
-
-    /// This type with the platform nullability, [`Nullability::Unknown`], at
-    /// every level, as a Java type has: Java's type system has no nullness
-    /// (JLS 4.1), so a type Java inference builds, from a boxed literal for
-    /// example, must accept `null` wherever its declared counterpart does.
-    /// The null type and `Error` keep their own nullability.
-    pub fn with_platform_nullability(self, db: &'db dyn vlie_salsa::Db) -> Self {
         self.with_nullability_everywhere(db, Nullability::Unknown)
     }
 
@@ -981,8 +979,8 @@ impl<'db> Type<'db> {
             }
             TypeKind::Array(elem) => elem.is_reifiable(db),
             TypeKind::Alias { expansion, .. } => expansion.is_reifiable(db),
-            TypeKind::Flexible { upper, .. } => upper.is_reifiable(db),
-            TypeKind::Function { .. }
+            TypeKind::Flexible { .. }
+            | TypeKind::Function { .. }
             | TypeKind::IntegerLiteral(_)
             | TypeKind::TypeParam { .. }
             | TypeKind::Intersection(_)
@@ -1074,7 +1072,7 @@ mod tests {
         {
             let ty = Type::new(db, kind, Nullability::NotNull);
             assert_eq!(
-                ty.with_platform_nullability(db),
+                ty.with_nullability_stripped(db),
                 Type::new(db, expected, Nullability::Unknown),
                 "{:?}",
                 ty.kind(db)
@@ -1480,7 +1478,7 @@ mod tests {
             flavour: InferVarFlavour::Invocation,
         };
         let var = Type::new(db, kind.clone(), Nullability::NotNull);
-        assert_eq!(var.with_platform_nullability(db), var);
+        assert_eq!(var.with_nullability_stripped(db), var);
         assert_eq!(
             var.with_top_nullability(db, Nullability::Unknown),
             Type::new(db, kind, Nullability::Unknown)

@@ -43,19 +43,39 @@ fn integer_bits<'db>(db: &'db dyn Db, ty: Type<'db>, unsigned: bool) -> Option<u
     }
 }
 
-/// Whether `constant` can be the integer type of `bits` bits: each constant
-/// can be one of 32 and of 64, one with a value a narrower one that holds
-/// it, and the result of an operator, which has none, neither.
+/// Whether `constant` can be the integer type of `bits` bits: a known value
+/// must fall within the signed or unsigned range of `bits` (8, 16, 32, or 64),
+/// and the result of an operator (`value: None`) fits 32- and 64-bit types
+/// alone.
 fn fits(constant: IntegerConstant, bits: u32) -> bool {
-    if bits >= 32 {
-        return true;
+    match bits {
+        8 => {
+            let (min, max) = if constant.unsigned {
+                (0, i64::from(u8::MAX))
+            } else {
+                (i64::from(i8::MIN), i64::from(i8::MAX))
+            };
+            constant.value.is_some_and(|v| (min..=max).contains(&v))
+        }
+        16 => {
+            let (min, max) = if constant.unsigned {
+                (0, i64::from(u16::MAX))
+            } else {
+                (i64::from(i16::MIN), i64::from(i16::MAX))
+            };
+            constant.value.is_some_and(|v| (min..=max).contains(&v))
+        }
+        32 => {
+            let (min, max) = if constant.unsigned {
+                (0, i64::from(u32::MAX))
+            } else {
+                (i64::from(i32::MIN), i64::from(i32::MAX))
+            };
+            constant.value.is_none_or(|v| (min..=max).contains(&v))
+        }
+        64 => true,
+        _ => false,
     }
-    let (min, max) = if constant.unsigned {
-        (0, (1_i64 << bits) - 1)
-    } else {
-        (-(1_i64 << (bits - 1)), (1_i64 << (bits - 1)) - 1)
-    };
-    constant.value.is_some_and(|v| (min..=max).contains(&v))
 }
 
 /// Whether `ty` is one of the unsigned integer types where `unsigned`, and
@@ -76,20 +96,33 @@ pub(crate) fn accepts_constant<'db>(
 }
 
 /// The constant standing for both of two untyped ones of one signedness: the
-/// one fewer integer types hold, without a value when either has none.
-/// `None` for a signed and an unsigned constant, which share no integer type.
+/// one fewer integer types hold, preferring an unknown value on equal fit sets,
+/// and breaking equal-fit known-value ties deterministically by `max` so the
+/// join is commutative. `None` for a signed and an unsigned constant, which
+/// share no integer type.
 pub(crate) fn common_constant(a: IntegerConstant, b: IntegerConstant) -> Option<IntegerConstant> {
     if a.unsigned != b.unsigned {
         return None;
     }
-    let held = |c| [8, 16].into_iter().filter(|bits| fits(c, *bits)).count();
-    Some(
-        if a.value.is_none() || b.value.is_some() && held(a) <= held(b) {
-            a
-        } else {
-            b
+    let held = |c| {
+        [8, 16, 32, 64]
+            .into_iter()
+            .filter(|bits| fits(c, *bits))
+            .count()
+    };
+    let chosen = match held(a).cmp(&held(b)) {
+        std::cmp::Ordering::Less => a,
+        std::cmp::Ordering::Greater => b,
+        std::cmp::Ordering::Equal => match (a.value, b.value) {
+            (None, _) => a,
+            (_, None) => b,
+            (Some(av), Some(bv)) => IntegerConstant {
+                value: Some(av.max(bv)),
+                unsigned: a.unsigned,
+            },
         },
-    )
+    };
+    Some(chosen)
 }
 
 impl<'db> super::SubtypeChecker<'db> {
@@ -100,7 +133,10 @@ impl<'db> super::SubtypeChecker<'db> {
         sup: Type<'db>,
     ) -> bool {
         if let TypeKind::IntegerLiteral(other) = sup.kind(self.db) {
-            return constant.unsigned == other.unsigned;
+            return constant.unsigned == other.unsigned
+                && [8, 16, 32, 64]
+                    .into_iter()
+                    .all(|bits| !fits(*other, bits) || fits(constant, bits));
         }
         let bare = sup.with_nullability_stripped(self.db);
         match integer_bits(self.db, bare, constant.unsigned) {
@@ -266,5 +302,63 @@ mod tests {
         assert_eq!(checker.jls_lub(&[long, one]), long);
         assert_eq!(checker.jls_lub(&[one, byte]), byte);
         assert_eq!(checker.jls_lub(&[one, wide]), wide);
+    }
+
+    #[test]
+    fn common_constant_is_commutative_and_enforces_32_bit_bounds() {
+        let db = TestDb::new();
+        let db = db.db();
+        let mut checker = SubtypeChecker::new(db, ClassViewKey::POOL);
+        let one = IntegerConstant {
+            value: Some(1),
+            unsigned: false,
+        };
+        let two = IntegerConstant {
+            value: Some(2),
+            unsigned: false,
+        };
+        assert_eq!(common_constant(one, two), common_constant(two, one));
+        assert_eq!(common_constant(one, two), Some(two));
+
+        let big_signed = IntegerConstant {
+            value: Some(i64::from(i32::MAX) + 1),
+            unsigned: false,
+        };
+        assert!(!fits(big_signed, 32));
+        assert!(fits(big_signed, 64));
+        let int_ty = value_type(db, ClassViewKey::POOL, PrimitiveType::Int);
+        let long_ty = value_type(db, ClassViewKey::POOL, PrimitiveType::Long);
+        let big_ty = constant(db, big_signed.value);
+        assert!(!checker.is_subtype(big_ty, int_ty));
+        assert!(checker.is_subtype(big_ty, long_ty));
+
+        let big_unsigned = IntegerConstant {
+            value: Some(i64::from(u32::MAX) + 1),
+            unsigned: true,
+        };
+        assert!(!fits(big_unsigned, 32));
+        assert!(fits(big_unsigned, 64));
+        let uint_ty = builtin(db, ClassViewKey::POOL, "UInt");
+        let ulong_ty = builtin(db, ClassViewKey::POOL, "ULong");
+        let big_u_ty = constant_of(db, big_unsigned.value, true);
+        assert!(!checker.is_subtype(big_u_ty, uint_ty));
+        assert!(checker.is_subtype(big_u_ty, ulong_ty));
+
+        // Fit-set containment on IntegerLiteral <: IntegerLiteral.
+        let small_ty = constant(db, Some(1));
+        let mid_ty = constant(db, Some(300));
+        assert!(checker.is_subtype(small_ty, mid_ty));
+        assert!(!checker.is_subtype(mid_ty, small_ty));
+        assert!(checker.is_subtype(mid_ty, big_ty));
+        assert!(!checker.is_subtype(big_ty, mid_ty));
+
+        // Operator result (fits 32, 64) joined with 64-bit-only value keeps the
+        // narrower 64-bit-only constant regardless of operand order.
+        let op = IntegerConstant {
+            value: None,
+            unsigned: false,
+        };
+        assert_eq!(common_constant(op, big_signed), Some(big_signed));
+        assert_eq!(common_constant(big_signed, op), Some(big_signed));
     }
 }

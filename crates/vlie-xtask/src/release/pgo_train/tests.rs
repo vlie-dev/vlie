@@ -202,10 +202,11 @@ fn the_profile_is_complete_once_its_writer_has_ended() -> Result<()> {
     let mut input = writer.stdin.take();
     let waited = wait_for_writer(&profile, TIMEOUT, Duration::from_millis(1), || {
         looks += 1;
+        let running = writer.try_wait()?.is_none();
         if looks == 3 {
             drop(input.take());
         }
-        Ok(writer.try_wait()?.is_none())
+        Ok(running)
     })?;
     assert!(looks > 3 && waited < TIMEOUT);
     assert_eq!(fs::read_to_string(&profile)?, "half done");

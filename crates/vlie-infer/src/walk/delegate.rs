@@ -68,18 +68,12 @@ pub(super) fn lookup_operator<'db>(
     name: &str,
     args: &[Type<'db>],
 ) -> OperatorLookup<'db> {
-    let TypeKind::Applied {
-        base,
-        args: type_args,
-        ..
-    } = receiver.kind(ctx.db)
-    else {
-        return OperatorLookup::Missing;
-    };
     let arity = args.len();
-    let supers = crate::parameterized_supertypes(ctx.db, ctx.view, receiver);
-    let members =
-        super::kotlin_call::receiver_members(ctx, *base, type_args, Some(receiver), &supers, name);
+    let classes = super::receivers::member_classes(ctx, receiver);
+    let members: Vec<_> = super::kotlin_call::members_of_classes(ctx, &classes, name, false)
+        .into_iter()
+        .map(|(_, member)| member)
+        .collect();
     let applicable: Vec<&Candidate<'db>> = members
         .iter()
         .map(|member| &member.candidate)
@@ -96,7 +90,7 @@ pub(super) fn lookup_operator<'db>(
 
     // Of several extensions of other types that source declares, kotlinc says
     // that none applies, and a lone one is no function of the delegate.
-    let mut none_applicable = !members.is_empty() || extensions_named(ctx, at, name) > 1;
+    let mut none_applicable = !members.is_empty();
     let mut extensions: Vec<Extension<'db>> = Vec::new();
     for name in super::call::extensions_in_scope(ctx, at, name, receiver) {
         if let ResolvedName::Local(binding) = name.name {
@@ -156,7 +150,7 @@ pub(super) fn lookup_operator<'db>(
         return member_outcome(ctx, &applicable, args);
     }
     if extensions.is_empty() {
-        return if none_applicable {
+        return if none_applicable || extensions_named(ctx, at, name) > 1 {
             OperatorLookup::NoneApplicable
         } else {
             OperatorLookup::Missing
@@ -241,12 +235,13 @@ fn extension_outcome<'db>(
             pool = applicable;
         }
     }
+    let mut checker = SubtypeChecker::new(ctx.db, ctx.view);
     let best: Vec<&Extension<'db>> = pool
         .iter()
         .copied()
         .filter(|one| {
             pool.iter()
-                .all(|other| receiver_is_as_specific(ctx, one.formal, other.formal))
+                .all(|other| receiver_is_as_specific(ctx, &mut checker, one.formal, other.formal))
         })
         .collect();
     let candidates: Vec<&Candidate<'db>> = best
@@ -453,13 +448,14 @@ fn extensions_named<'db>(ctx: &InferenceContext<'db>, at: ExprId<'db>, name: &st
 /// type parameter isn't compared, and counts as specific enough.
 fn receiver_is_as_specific<'db>(
     ctx: &InferenceContext<'db>,
+    checker: &mut SubtypeChecker<'db>,
     one: Type<'db>,
     other: Type<'db>,
 ) -> bool {
     one == other
         || one.has_type_param(ctx.db)
         || other.has_type_param(ctx.db)
-        || SubtypeChecker::new(ctx.db, ctx.view).is_subtype(one, other)
+        || checker.is_subtype(one, other)
 }
 
 /// The type that declares `candidate`, a method.
@@ -710,7 +706,10 @@ pub(super) fn check_delegate_contract<'db>(
     // A literal is a delegate too, of its default type.
     let delegate_ty = ctx.expr_ty(delegate_expr);
     let delegate_type = super::overload::arg_type(ctx, &delegate_ty);
-    if !matches!(delegate_type.kind(ctx.db), TypeKind::Applied { .. }) {
+    if matches!(
+        delegate_type.kind(ctx.db),
+        TypeKind::Error | TypeKind::InferVar { .. } | TypeKind::Never
+    ) {
         return None;
     }
     let range = ctx.expr_diagnostic_range(delegate_expr);
@@ -736,17 +735,16 @@ pub(super) fn check_delegate_contract<'db>(
         &provide_args,
     );
     let accessors = match provided {
-        OperatorLookup::Found(InferTy::Resolved(provided), functions, _, pairs) => {
+        OperatorLookup::Found(InferTy::Resolved(provided), functions, false, pairs) => {
             record_delegate_operators(ctx, delegate_expr, functions);
             record_delegate_constraints(ctx, delegate_expr, pairs);
             match provided.kind(ctx.db) {
-                TypeKind::Applied { .. } => provided,
-                TypeKind::Error => return None,
-                _ => delegate_type,
+                TypeKind::Error | TypeKind::InferVar { .. } | TypeKind::Never => return None,
+                _ => provided,
             }
         }
         // kotlinc takes the delegate itself where `provideDelegate` doesn't
-        // resolve, an ambiguous one included.
+        // resolve, lacks the `operator` modifier, or is ambiguous.
         _ => delegate_type,
     };
 
@@ -761,7 +759,7 @@ pub(super) fn check_delegate_contract<'db>(
             push_contract_error(ctx, kinds.missing, range, &["getValue"]);
             None
         }
-        OperatorLookup::NoneApplicable => {
+        OperatorLookup::NoneApplicable | OperatorLookup::Found(_, _, true, _) => {
             push_contract_error(ctx, kinds.none_applicable, range, &["getValue"]);
             None
         }
@@ -769,7 +767,7 @@ pub(super) fn check_delegate_contract<'db>(
             push_ambiguity_error(ctx, range, "getValue");
             None
         }
-        OperatorLookup::Found(ty, functions, _, pairs) => {
+        OperatorLookup::Found(ty, functions, false, pairs) => {
             record_delegate_operators(ctx, delegate_expr, functions);
             let applicable = !pairs.is_empty();
             record_delegate_constraints(ctx, delegate_expr, pairs);
@@ -832,6 +830,10 @@ pub(super) fn check_delegate_contract<'db>(
             None
         }
         && let Some(comparison) = comparison
+        && !comparison.has_infer_var(ctx.db)
+        && !declared.has_infer_var(ctx.db)
+        && crate::kotlin_view::type_is_known_for_comparison(ctx.db, comparison)
+        && crate::kotlin_view::type_is_known_for_comparison(ctx.db, *declared)
         && !SubtypeChecker::new(ctx.db, ctx.view).is_assignable(comparison, *declared)
     {
         let printer = ctx.type_printer();
@@ -852,13 +854,13 @@ pub(super) fn check_delegate_contract<'db>(
             OperatorLookup::Missing => {
                 push_contract_error(ctx, kinds.missing, range, &["setValue"]);
             }
-            OperatorLookup::NoneApplicable => {
+            OperatorLookup::NoneApplicable | OperatorLookup::Found(_, _, true, _) => {
                 push_contract_error(ctx, kinds.none_applicable, range, &["setValue"]);
             }
             OperatorLookup::Ambiguous => {
                 push_ambiguity_error(ctx, range, "setValue");
             }
-            OperatorLookup::Found(_, functions, _, pairs) => {
+            OperatorLookup::Found(_, functions, false, pairs) => {
                 record_delegate_operators(ctx, delegate_expr, functions);
                 record_delegate_constraints(ctx, delegate_expr, pairs);
             }
@@ -879,6 +881,8 @@ pub(super) fn prepare_delegate_constraint<'db>(
     is_property: bool,
 ) -> Option<()> {
     ctx.delegate_constraints.remove(&delegate_expr);
+    let call_expr = ctx.bwsm.body.unannotated(delegate_expr)?;
+    ctx.delegate_constraints.remove(&call_expr);
     if super::flow::is_java(ctx) {
         return None;
     }
@@ -893,7 +897,7 @@ pub(super) fn prepare_delegate_constraint<'db>(
         method_name,
         args,
         ..
-    } = &ctx.bwsm.body.exprs[delegate_expr]
+    } = &ctx.bwsm.body.exprs[call_expr]
     else {
         return None;
     };
@@ -903,7 +907,7 @@ pub(super) fn prepare_delegate_constraint<'db>(
     };
     let candidates = match super::func::call_candidates(
         ctx,
-        delegate_expr,
+        call_expr,
         receiver_ty.as_ref(),
         method_name.as_str(),
         args,
@@ -955,7 +959,7 @@ pub(super) fn prepare_delegate_constraint<'db>(
         kproperty_star_type(ctx).unwrap_or_else(|| Type::new_never(ctx.db, Nullability::NotNull));
     let effective_delegate = match lookup_operator(
         ctx,
-        delegate_expr,
+        call_expr,
         identity,
         "provideDelegate",
         &[this_ref, property],
@@ -969,7 +973,7 @@ pub(super) fn prepare_delegate_constraint<'db>(
     };
     let OperatorLookup::Found(InferTy::Resolved(get_ret), _, false, pairs) = lookup_operator(
         ctx,
-        delegate_expr,
+        call_expr,
         effective_delegate,
         "getValue",
         &[this_ref, property],
@@ -980,7 +984,7 @@ pub(super) fn prepare_delegate_constraint<'db>(
         return None;
     }
     ctx.delegate_constraints.insert(
-        delegate_expr,
+        call_expr,
         crate::context::DelegateConstraint {
             base,
             getter_result: get_ret,
@@ -1022,6 +1026,7 @@ fn probe_delegate_receiver_ty<'db>(
     ctx: &InferenceContext<'db>,
     recv_expr: ExprId<'db>,
 ) -> Option<InferTy<'db>> {
+    let recv_expr = ctx.bwsm.body.unannotated(recv_expr).unwrap_or(recv_expr);
     if let Some(ty) = ctx.in_progress.expr_tys.get(recv_expr) {
         return Some(ty.clone());
     }

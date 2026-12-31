@@ -134,9 +134,6 @@
 ],
 "known_differences":[
 ["75:26-77:11","t",["t(java.lang.String,java.lang.Integer)"],["t(java.lang.String)"],3777,"Capture conversion, wildcard projection or generic substitution leaves a different attributed structural type or retained solved type-argument vector."],
-["75:26-77:11","s",["f(;java.lang.String,java.lang.Integer,java.util.function.BiConsumer<java.lang.String,java.lang.Integer>;:void)"],["f(;java.lang.String,'U,java.util.function.BiConsumer<java.lang.String,'U>;:void)"],3777,"Capture conversion, wildcard projection or generic substitution leaves a different attributed structural type or retained solved type-argument vector."],
-["75:37-41","x",["java.lang.String"],["'T"],3777,"Capture conversion, wildcard projection or generic substitution leaves a different attributed structural type or retained solved type-argument vector."],
-["75:43-45","x",["java.lang.Integer"],["'U"],3777,"Capture conversion, wildcard projection or generic substitution leaves a different attributed structural type or retained solved type-argument vector."],
-["75:47-77:10","x",["java.util.function.BiConsumer<java.lang.String,java.lang.Integer>"],["java.util.function.BiConsumer<java.lang.String,java.lang.Integer>","java.util.function.BiConsumer<'T,'U>"],3775,"The Java functional expression publishes a natural function type, an ungrounded wildcard target, or a differently adapted descriptor instead of javac’s ground target attribution."]
+["75:26-77:11","s",["f(;java.lang.String,java.lang.Integer,java.util.function.BiConsumer<java.lang.String,java.lang.Integer>;:void)"],["f(;java.lang.String,'U,java.util.function.BiConsumer<java.lang.String,'U>;:void)"],3777,"Capture conversion, wildcard projection or generic substitution leaves a different attributed structural type or retained solved type-argument vector."]
 ]
 }

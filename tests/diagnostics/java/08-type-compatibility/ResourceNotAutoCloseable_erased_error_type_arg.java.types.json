@@ -1,0 +1,12 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"de40fa63a56cb044",
+"files":["ResourceNotAutoCloseable_erased_error_type_arg.java"],
+"records":[
+["6:14-15","e",":error"]
+],
+"known_differences":[
+["6:14-15","e",[":error"],["Custom<:error>"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."]
+]
+}

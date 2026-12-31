@@ -5,10 +5,7 @@ use rustc_hash::FxHashMap;
 use vlie_salsa::{DeclOrigin, FqName, TypeId};
 use vlie_types::{InferTy, Nullability, Type, TypeKind};
 
-use crate::context::{
-    Expected, InferenceContext, ReturnExpectation, resolve_type_ref_impl,
-    resolve_type_ref_with_owner,
-};
+use crate::context::{Expected, InferenceContext, ReturnExpectation, resolve_type_ref_with_owner};
 
 use super::expr::infer_expr;
 use super::flow::infer_pat;
@@ -113,10 +110,23 @@ pub(super) fn java_get_class_type<'db>(
 
 // ── Entry point ──────────────────────────────────────────────────────────
 
-/// Look up the declared parameter types for the function being inferred.
+/// Whether `ty` contains `TypeKind::Error` or `TypeKind::InferVar`, which
+/// [`crate::TypePrinter`] would render as `<error>` or `<postponed>`.
 ///
-/// Returns one `InferTy` per parameter in signature order. Falls back to fresh
-/// Vars for any params that can't be resolved (e.g., missing source).
+/// Unlike [`Type::has_error`], this does not treat stdlib-less modeled Kotlin
+/// builtins (`DeclOrigin::Error`) as unprintable.
+pub(super) fn has_unprintable_type<'db>(db: &'db dyn vlie_salsa::Db, ty: Type<'db>) -> bool {
+    if ty.has_infer_var(db) {
+        return true;
+    }
+    if !ty.has_error(db) {
+        return false;
+    }
+    !crate::kotlin_view::type_graph_all(db, ty, |cur, _| {
+        !matches!(cur.kind(db), TypeKind::Error | TypeKind::InferVar { .. })
+    })
+}
+
 /// Resolve the enclosing method/constructor's declared return expectation for
 /// the `return`-value checks (J20004/J20005). Java only; Kotlin functions
 /// return [`ReturnExpectation::Unknown`]. An anonymous-class method reads its
@@ -152,7 +162,7 @@ fn lookup_return_expectation<'db>(ctx: &InferenceContext<'db>) -> ReturnExpectat
                     .type_params
                     .iter()
                     .enumerate()
-                    .map(|(i, tp)| (tp.name.as_str(), i as u16))
+                    .filter_map(|(i, tp)| Some((tp.name.as_str(), u16::try_from(i).ok()?)))
                     .collect();
                 let ty = if anonymous.is_some() {
                     let own = (!method_tp_names.is_empty())
@@ -173,7 +183,7 @@ fn lookup_return_expectation<'db>(ctx: &InferenceContext<'db>) -> ReturnExpectat
                     let cls_tp_names: Vec<(&str, u16)> = cls_tp
                         .iter()
                         .enumerate()
-                        .map(|(i, tp)| (tp.name.as_str(), i as u16))
+                        .filter_map(|(i, tp)| Some((tp.name.as_str(), u16::try_from(i).ok()?)))
                         .collect();
                     crate::context::resolve_type_ref_with_type_params(
                         ctx.db,
@@ -228,6 +238,10 @@ fn java_field_type<'db>(ctx: &InferenceContext<'db>) -> Option<Type<'db>> {
     ))
 }
 
+/// Look up the declared parameter types for the function being inferred.
+///
+/// Returns one `InferTy` per parameter in signature order. Falls back to fresh
+/// Vars for any params that can't be resolved (e.g., missing source).
 fn lookup_param_types<'db>(ctx: &InferenceContext<'db>) -> Vec<InferTy<'db>> {
     use crate::context::resolve_type_ref_with_type_params;
     use vlie_def::{Item, MemberItem, TypeParam, navigate_class_item};
@@ -256,7 +270,7 @@ fn lookup_param_types<'db>(ctx: &InferenceContext<'db>) -> Vec<InferTy<'db>> {
                 .type_params
                 .iter()
                 .enumerate()
-                .map(|(i, tp)| (tp.name.as_str(), i as u16))
+                .filter_map(|(i, tp)| Some((tp.name.as_str(), u16::try_from(i).ok()?)))
                 .collect();
             let method_owner = (!method_tp_names.is_empty())
                 .then(|| super::resolve::own_type_param_owner(ctx))
@@ -265,14 +279,10 @@ fn lookup_param_types<'db>(ctx: &InferenceContext<'db>) -> Vec<InferTy<'db>> {
             let cls_tp_arc = owner
                 .map(|o| vlie_hir::class_type_params(ctx.db, ctx.view, o))
                 .unwrap_or_default();
-            let cls_tp_names_owned: Vec<(String, u16)> = cls_tp_arc
+            let cls_tp_names: Vec<(&str, u16)> = cls_tp_arc
                 .iter()
                 .enumerate()
-                .map(|(i, tp)| (tp.name.to_string(), i as u16))
-                .collect();
-            let cls_tp_names: Vec<(&str, u16)> = cls_tp_names_owned
-                .iter()
-                .map(|(s, i)| (s.as_str(), *i))
+                .filter_map(|(i, tp)| Some((tp.name.as_str(), u16::try_from(i).ok()?)))
                 .collect();
             // Carried through whenever an enclosing class exists at all, not
             // only when it has type parameters of its own — a param/return
@@ -315,15 +325,19 @@ fn lookup_param_types<'db>(ctx: &InferenceContext<'db>) -> Vec<InferTy<'db>> {
             None if ctx.func.inner_class(ctx.db).is_some() => {
                 let class = super::resolve::innermost_class(ctx)?;
                 body_class = vlie_hir::local_class_item(ctx.db, class)?;
-                body_class.members.first()?
+                body_class
+                    .members
+                    .first()
+                    .filter(|m| matches!(m, MemberItem::Constructor(_)))?
             }
             // A property's value and a class's initialization see the
             // parameters of the primary constructor, which the member list
             // puts first.
             None => match ctx.func.class_member(ctx.db, tree) {
-                None | Some(MemberItem::Property(_)) => {
-                    navigate_class_item(tree, item_loc)?.members.first()?
-                }
+                None | Some(MemberItem::Property(_)) => navigate_class_item(tree, item_loc)?
+                    .members
+                    .first()
+                    .filter(|m| matches!(m, MemberItem::Constructor(_)))?,
                 Some(member) => member,
             },
         };
@@ -337,7 +351,7 @@ fn lookup_param_types<'db>(ctx: &InferenceContext<'db>) -> Vec<InferTy<'db>> {
         let method_tp_names: Vec<(&str, u16)> = method_type_params
             .iter()
             .enumerate()
-            .map(|(i, tp)| (tp.name.as_str(), i as u16))
+            .filter_map(|(i, tp)| Some((tp.name.as_str(), u16::try_from(i).ok()?)))
             .collect();
         let method_owner = (!method_tp_names.is_empty())
             .then(|| super::resolve::own_type_param_owner(ctx))
@@ -346,14 +360,10 @@ fn lookup_param_types<'db>(ctx: &InferenceContext<'db>) -> Vec<InferTy<'db>> {
         let cls_tp_arc = owner
             .map(|o| vlie_hir::class_type_params(ctx.db, ctx.view, o))
             .unwrap_or_default();
-        let cls_tp_names_owned: Vec<(String, u16)> = cls_tp_arc
+        let cls_tp_names: Vec<(&str, u16)> = cls_tp_arc
             .iter()
             .enumerate()
-            .map(|(i, tp)| (tp.name.to_string(), i as u16))
-            .collect();
-        let cls_tp_names: Vec<(&str, u16)> = cls_tp_names_owned
-            .iter()
-            .map(|(s, i)| (s.as_str(), *i))
+            .filter_map(|(i, tp)| Some((tp.name.as_str(), u16::try_from(i).ok()?)))
             .collect();
         // Carried through whenever an enclosing class exists at all, not
         // only when it has type parameters of its own — a param/return type
@@ -415,44 +425,58 @@ fn parameter_type_in_body<'db>(
 
 /// A type in the signature of `ctx.func`, a member of an anonymous or local
 /// class, as its scopes name it (JLS 6.3): a method's own type parameters
-/// `own` (owned by `own_owner`) first, then the class's own type parameters
-/// and member types, inherited ones included, and those of the classes
-/// around it in the body (`resolve::inner_signature_type_name`), then the
-/// type parameters of the method that declares the class, then the
-/// enclosing class's, which a static declaring
-/// method shuts out (JLS 8.1.3). One extra scope is all the resolver takes,
-/// so a generic inner method sees the declaring method's parameters and not
-/// the class's, which then stay unresolved. A field passes no `own`.
+/// `own` first, then the class's own type parameters and member types,
+/// inherited ones included, and those of the classes around it in the body
+/// (`resolve::inner_signature_type_name`), then the type parameters of the
+/// declaring top-level function, method, constructor, or property, then the
+/// enclosing class's, which a static declaring context shuts out (JLS 8.1.3).
+/// A field passes no `own`.
 pub(super) fn resolve_inner_signature_type<'db>(
     ctx: &InferenceContext<'db>,
     own: Option<(&[(&str, u16)], TypeId<'db>)>,
     type_ref: &vlie_def::TypeRef,
 ) -> Type<'db> {
-    use vlie_def::MemberItem;
+    use vlie_def::{MemberItem, Modifiers};
     let owner = super::resolve::enclosing_owner_type_id(ctx);
-    let declaring = ctx.db.lookup_file(ctx.func.file(ctx.db)).and_then(|sf| {
-        match ctx.func.class_member(ctx.db, ctx.declarations(sf)) {
-            Some(MemberItem::Method(m)) => Some(m.clone()),
-            _ => None,
-        }
-    });
-    let declaring_names: Vec<(&str, u16)> = declaring
-        .as_ref()
-        .map(|m| {
-            m.type_params
-                .iter()
-                .enumerate()
-                .map(|(i, tp)| (tp.name.as_str(), i as u16))
-                .collect()
+    let (declaring_type_params, static_context): (Box<[vlie_def::TypeParam]>, bool) = ctx
+        .db
+        .lookup_file(ctx.func.file(ctx.db))
+        .map(|sf| {
+            let tree = ctx.declarations(sf);
+            if let Some(member) = ctx.func.class_member(ctx.db, tree) {
+                match member {
+                    MemberItem::Method(m) => (
+                        m.type_params.clone(),
+                        m.modifiers.contains(Modifiers::STATIC),
+                    ),
+                    MemberItem::Constructor(c) => (c.type_params.clone(), false),
+                    MemberItem::Property(p) => (
+                        p.type_params.clone(),
+                        p.modifiers.contains(Modifiers::STATIC),
+                    ),
+                    MemberItem::Field(f) => {
+                        (Box::default(), f.modifiers.contains(Modifiers::STATIC))
+                    }
+                    MemberItem::Initializer(i) => (Box::default(), i.is_static),
+                    _ => (Box::default(), false),
+                }
+            } else if let Some(f) = ctx.func.function_item(ctx.db, tree) {
+                (f.type_params.clone(), false)
+            } else if let Some(p) = ctx.func.property_item(ctx.db, tree) {
+                (p.type_params.clone(), false)
+            } else {
+                (Box::default(), false)
+            }
         })
-        .unwrap_or_default();
-    let declaring_owner = declaring
-        .as_ref()
-        .filter(|m| !m.type_params.is_empty())
-        .and_then(|_| super::resolve::declaring_method_type_param_owner(ctx));
-    let static_context = declaring
-        .as_ref()
-        .is_some_and(|m| m.modifiers.contains(vlie_def::Modifiers::STATIC));
+        .unwrap_or_else(|| (Box::default(), false));
+    let declaring_names: Vec<(&str, u16)> = declaring_type_params
+        .iter()
+        .enumerate()
+        .filter_map(|(i, tp)| Some((tp.name.as_str(), u16::try_from(i).ok()?)))
+        .collect();
+    let declaring_owner = (!declaring_names.is_empty())
+        .then(|| super::resolve::declaring_method_type_param_owner(ctx))
+        .flatten();
     let cls_tp = owner
         .filter(|_| !static_context)
         .map(|o| vlie_hir::class_type_params(ctx.db, ctx.view, o))
@@ -460,18 +484,25 @@ pub(super) fn resolve_inner_signature_type<'db>(
     let cls_names: Vec<(&str, u16)> = cls_tp
         .iter()
         .enumerate()
-        .map(|(i, tp)| (tp.name.as_str(), i as u16))
+        .filter_map(|(i, tp)| Some((tp.name.as_str(), u16::try_from(i).ok()?)))
         .collect();
-    // The class's own scope, its member types inherited ones included, and
-    // those of the local and anonymous classes around it. Keeping `own` only
-    // for the inner member's own type parameters preserves JLS 6.4.1
-    // precedence: inner member > inner class (`class_scope`) > declaring
-    // method / enclosing class (`enclosing`).
-    let class_scope = |name: &str| super::resolve::inner_signature_type_name(ctx, name);
+    // Preserve JLS 6.4.1 precedence: inner member (`own`) > inner class and
+    // declaring function/constructor/property (`class_scope`) > enclosing
+    // class (`enclosing`), without dropping enclosing class type parameters
+    // when the declaring member is itself generic.
+    let class_scope = |name: &str| {
+        super::resolve::inner_signature_type_name(ctx, name).or_else(|| {
+            let decl_owner = declaring_owner?;
+            declaring_names.iter().find_map(|&(n, index)| {
+                (n == name).then_some(crate::context::BodyTypeName::TypeVariable {
+                    owner: decl_owner,
+                    index,
+                })
+            })
+        })
+    };
     let own = own.filter(|(names, _)| !names.is_empty());
-    let enclosing = declaring_owner
-        .map(|decl_owner| (declaring_names.as_slice(), decl_owner))
-        .or_else(|| owner.map(|o| (cls_names.as_slice(), o)));
+    let enclosing = owner.map(|o| (cls_names.as_slice(), o));
     crate::context::resolve_type_ref_with_optional_type_params_scoped(
         ctx.db,
         ctx.fim(),
@@ -552,6 +583,16 @@ pub(super) fn in_scope_type_param_names<'db>(
     names
 }
 
+/// Whether `body` is a Kotlin block body (`{ ... }`), whose final expression
+/// is discarded rather than returned.
+fn is_kotlin_block_body<'db>(ctx: &InferenceContext<'db>, body: vlie_hir::ExprId<'db>) -> bool {
+    ctx.bwsm
+        .source_map
+        .expr_source(body)
+        .and_then(|ptr| ptr.as_ref())
+        .is_some_and(|ptr| ptr.kind() == vlie_common::SyntaxKind::KT_BLOCK)
+}
+
 /// The type the Kotlin function or getter under inference declares for its
 /// result, which its expression body and each `return` meet. A Unit-valued
 /// expression body gives nested calls a real contextual target; a block
@@ -573,13 +614,11 @@ fn kotlin_result_target<'db>(
             super::resolve::resolve_type_ref_in_body_scope(ctx, &written, None)
         }
     };
-    let block = ctx.bwsm.body.body_expr.is_some_and(|body| {
-        ctx.bwsm
-            .source_map
-            .expr_source(body)
-            .and_then(|ptr| ptr.as_ref())
-            .is_some_and(|ptr| ptr.kind() == vlie_common::SyntaxKind::KT_BLOCK)
-    });
+    let block = ctx
+        .bwsm
+        .body
+        .body_expr
+        .is_some_and(|body| is_kotlin_block_body(ctx, body));
     (!declared.has_error(ctx.db)
         && (!block || !crate::kotlin_view::is_unit(ctx.db, ctx.view, declared)))
     .then_some(declared)
@@ -587,10 +626,11 @@ fn kotlin_result_target<'db>(
 
 /// The result type the Kotlin function under inference writes.
 fn written_result_type<'db>(ctx: &InferenceContext<'db>) -> Option<vlie_def::TypeRef> {
-    if let Some(vlie_def::MemberItem::Method(method)) =
-        vlie_hir::inner_member_item(ctx.db, ctx.func)
-    {
-        return method.return_type;
+    if ctx.func.inner_class(ctx.db).is_some() {
+        return match vlie_hir::inner_member_item(ctx.db, ctx.func) {
+            Some(vlie_def::MemberItem::Method(method)) => method.return_type,
+            _ => None,
+        };
     }
     let file = ctx.db.lookup_file(ctx.func.file(ctx.db))?;
     let function = ctx.func.function_item(ctx.db, ctx.declarations(file))?;
@@ -614,24 +654,27 @@ fn kotlin_result_is_written<'db>(
     }
 }
 
-/// The declared return type of the Kotlin function under inference, resolved
-/// against the item tree. `None` when there is no explicit return type (Kotlin
-/// infers it), the function is Java, an anonymous-class method, or the resolved
-/// type is `Unit`/`Error`. Used for the return-position `K12002` check.
-pub(super) fn kotlin_declared_return_ty<'db>(ctx: &InferenceContext<'db>) -> Option<Type<'db>> {
-    if matches!(ctx.fim().language, vlie_common::Language::Java)
-        || ctx.func.inner_class(ctx.db).is_some()
-    {
+/// The written return type of the Kotlin function under inference, resolved in
+/// the body's scope, including `Unit`. `None` when omitted, Java, or
+/// unresolved/erroneous.
+pub(super) fn kotlin_written_return_ty<'db>(ctx: &InferenceContext<'db>) -> Option<Type<'db>> {
+    if super::flow::is_java(ctx) {
         return None;
     }
-    let sf = ctx.db.lookup_file(ctx.func.file(ctx.db))?;
-    let tree = ctx.declarations(sf);
-    let tr = ctx.func.function_item(ctx.db, tree)?.return_type.as_ref()?;
-    let ty = resolve_type_ref_impl(ctx.db, ctx.fim(), tr);
-    if matches!(ty.kind(ctx.db), TypeKind::Unit | TypeKind::Error) {
+    let tr = written_result_type(ctx)?;
+    let ty = super::resolve::resolve_type_ref_in_body_scope(ctx, &tr, None);
+    if !crate::kotlin_view::type_is_known_for_comparison(ctx.db, ty) || ty.has_infer_var(ctx.db) {
         return None;
     }
     Some(ty)
+}
+
+/// The declared return type of the Kotlin function under inference, resolved
+/// in the body's scope. `None` when there is no explicit return type (Kotlin
+/// infers it), the function is Java, or the resolved type is `Unit` or
+/// unresolved/erroneous. Used for return-position checks (`K12002`/`K46001`).
+pub(super) fn kotlin_declared_return_ty<'db>(ctx: &InferenceContext<'db>) -> Option<Type<'db>> {
+    kotlin_written_return_ty(ctx).filter(|&ty| !crate::kotlin_view::is_unit(ctx.db, ctx.view, ty))
 }
 
 /// Emit `K12002` `NullForNonNullType` when `value` is a `null` **literal**
@@ -680,11 +723,15 @@ pub(super) fn maybe_emit_return_platform_coercion<'db>(
     {
         crate::java_nullability::check_enhanced_type_mismatch(ctx, value, *actual, expected);
     }
-    if expected.nullability(ctx.db) != Nullability::NotNull {
+    if expected.nullability(ctx.db) != Nullability::NotNull
+        || crate::kotlin_view::holds_null(ctx.db, ctx.view, expected)
+    {
         return;
     }
     if actual.nullability(ctx.db) != Nullability::Unknown
         || actual.warning_enhancement(ctx.db).is_some()
+        || has_unprintable_type(ctx.db, *actual)
+        || has_unprintable_type(ctx.db, expected)
     {
         return;
     }
@@ -799,7 +846,11 @@ pub(crate) fn walk_body<'db>(ctx: &mut InferenceContext<'db>) {
         maybe_emit_null_return(ctx, body_expr);
         let inferred = infer_expr(ctx, body_expr);
         if !super::flow::is_java(ctx)
-            && let Some(expected) = target.or_else(|| kotlin_declared_return_ty(ctx))
+            && let Some(expected) = target.or_else(|| {
+                (!is_kotlin_block_body(ctx, body_expr))
+                    .then(|| kotlin_declared_return_ty(ctx))
+                    .flatten()
+            })
         {
             super::unstable_smartcast::settle_for_target(ctx, body_expr, expected);
             if ctx.record_lowering_facts {
@@ -840,38 +891,39 @@ pub(crate) fn walk_body<'db>(ctx: &mut InferenceContext<'db>) {
 
     ctx.pop_expected();
 
-    // An annotation's values resolve in the body's scopes, and what is wrong
-    // with them is the semantic checks' of element values to report.
-    let reported = ctx.in_progress.diagnostics.len();
-    for value in hir.body.annotation_arguments() {
-        infer_expr(ctx, value);
-    }
-    ctx.in_progress.diagnostics.truncate(reported);
-
-    // Phase 2: resolve deferred lambdas (up to 2 passes each).
-    let deferred = std::mem::take(&mut ctx.deferred_lambdas);
-    let calls = if deferred.is_empty() {
-        FxHashMap::default()
-    } else {
-        argument_calls(ctx)
-    };
-    for mut deferred_lambda in deferred {
-        if deferred_lambda.visit_count < 2 {
-            deferred_lambda.visit_count += 1;
-            ctx.refinements.defer_continuation();
-            ctx.refinements.follow_point(deferred_lambda.entry);
-            infer_lambda_deferred(ctx, deferred_lambda.expr_id);
-            ctx.refinements.follow_continuation();
+    // Phase 2: resolve deferred lambdas (up to 2 passes each), draining any
+    // nested deferred lambdas pushed while walking a deferred body.
+    let mut visits: FxHashMap<vlie_hir::ExprId<'db>, u8> = FxHashMap::default();
+    let mut deferred_order: Vec<vlie_hir::ExprId<'db>> = Vec::new();
+    while !ctx.deferred_lambdas.is_empty() {
+        let batch = std::mem::take(&mut ctx.deferred_lambdas);
+        for deferred_lambda in batch {
+            let count = visits.entry(deferred_lambda.expr_id).or_insert_with(|| {
+                deferred_order.push(deferred_lambda.expr_id);
+                deferred_lambda.visit_count
+            });
+            if *count < 2 {
+                *count += 1;
+                ctx.refinements.defer_continuation();
+                ctx.refinements.follow_point(deferred_lambda.entry);
+                infer_lambda_deferred(ctx, deferred_lambda.expr_id);
+                ctx.refinements.follow_continuation();
+            }
         }
-        // K10006: even after Phase 2, a deferred lambda's own type may never
-        // have been unified with a concrete `Function`/SAM type (the
-        // enclosing call itself never got fixed, or the lambda really is
-        // unreachable from any inferable context). Its parameters were bound
-        // to fresh `InferenceTable` vars in `schedule_lambda`'s case C — check
-        // each one for zero bounds (never unified, no lower/upper bound) and
-        // report per parameter. Case A/B lambdas never defer, so they never
-        // reach this check.
-        report_unresolved_deferred_params(ctx, &calls, deferred_lambda.expr_id);
+    }
+    if !deferred_order.is_empty() {
+        let calls = argument_calls(ctx);
+        for expr_id in deferred_order {
+            // K10006: even after Phase 2, a deferred lambda's own type may
+            // never have been unified with a concrete `Function`/SAM type (the
+            // enclosing call itself never got fixed, or the lambda really is
+            // unreachable from any inferable context). Its parameters were
+            // bound to fresh `InferenceTable` vars in `schedule_lambda`'s
+            // case C — check each one for zero bounds (never unified, no
+            // lower/upper bound) and report per parameter. Case A/B lambdas
+            // never defer, so they never reach this check.
+            report_unresolved_deferred_params(ctx, &calls, expr_id);
+        }
     }
     ctx.pop_return_target();
 
@@ -884,6 +936,20 @@ pub(crate) fn walk_body<'db>(ctx: &mut InferenceContext<'db>) {
         settle_kotlin_lambda_returns(ctx);
         crate::java_nullability::check_kotlin_lambda_returns(ctx);
     }
+
+    // An annotation's values resolve in the body's scopes, and what is wrong
+    // with them is the semantic checks' of element values to report. Run after
+    // popping the return target and draining Phase 2 so malformed expressions
+    // like `@Ann(return "bad")` or `@Ann({ x -> })` cannot corrupt
+    // `ctx.return_ty` or leak into Phase 2.
+    let saved_return_ty = std::mem::replace(&mut ctx.return_ty, ctx.table.fresh_var());
+    let reported = ctx.in_progress.diagnostics.len();
+    for value in hir.body.annotation_arguments() {
+        infer_expr(ctx, value);
+    }
+    ctx.in_progress.diagnostics.truncate(reported);
+    ctx.deferred_lambdas.clear();
+    ctx.return_ty = saved_return_ty;
 }
 
 /// Settle pending unstable smart-cast diagnostics (`K17001`–`K17005`) on each

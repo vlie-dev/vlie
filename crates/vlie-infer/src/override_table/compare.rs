@@ -5,29 +5,220 @@
 
 use super::*;
 
-/// Compares the types two members of one table name.
-pub struct Comparer<'db> {
+/// Read-only context shared across signature comparison helpers so
+/// [`Comparer`] can split borrows of its cached [`SubtypeChecker`]s cleanly.
+#[derive(Copy, Clone)]
+struct CompareCtx<'db> {
     db: &'db dyn Db,
     view: ClassViewKey<'db>,
+}
+
+/// Compares the types two members of one table name.
+pub struct Comparer<'db> {
+    ctx: CompareCtx<'db>,
     class: TypeId<'db>,
     checker: SubtypeChecker<'db>,
+    /// Reusable rigid-variable checker for non-generic members (rigid = `{class}`).
+    signature_checker: SubtypeChecker<'db>,
 }
 
 impl<'db> Comparer<'db> {
     /// A comparer of the members of `class`'s table, read in `view`.
     pub fn new(db: &'db dyn Db, view: ClassViewKey<'db>, class: TypeId<'db>) -> Self {
+        let rigid = rigid_owners(db, view, class);
         Self {
-            db,
-            view,
+            ctx: CompareCtx { db, view },
             class,
             checker: SubtypeChecker::new(db, view),
+            signature_checker: SubtypeChecker::with_distinct_rigid(db, view, rigid),
         }
     }
 
+    /// Whether `member` and `other` have one signature: name, kind,
+    /// receivers and value parameter types.
+    pub fn signatures(
+        &mut self,
+        member: &TableMember<'db>,
+        other: &TableMember<'db>,
+    ) -> SignatureMatch {
+        if member.name != other.name
+            || member.property != other.property
+            || member.extension != other.extension
+            || member.receivers.len() != other.receivers.len()
+            || member.parameters.len() != other.parameters.len()
+            || member.type_parameters.len() != other.type_parameters.len()
+        {
+            return SignatureMatch::Different;
+        }
+        let java = member.is_java || other.is_java;
+        // A variable-arity marker is not part of a JVM method's
+        // signature. Its table type describes the element, so compare
+        // its array shape with the fixed parameter.
+        if member.parameters.iter().zip(&other.parameters).any(|(a, b)| {
+            if a.vararg == b.vararg {
+                return false;
+            }
+            let (vararg, fixed) = if a.vararg { (a, b) } else { (b, a) };
+            matches!(
+                (vararg.erasure.as_deref(), fixed.erasure.as_deref().and_then(|e| e.strip_suffix("[]"))),
+                (Some(element), Some(component)) if element != component
+            )
+        }) {
+            return SignatureMatch::Different;
+        }
+        let ctx = self.ctx;
+        let mut generic_checker;
+        let checker = if let Some(method_owner) = member.method_owner {
+            // `Column<S>` is no `Column<EntityID<S>>`: the type variables of the
+            // class, its enclosing instance classes, and the member stand for
+            // one type each.
+            let mut rigid = rigid_owners(ctx.db, ctx.view, self.class);
+            rigid.insert(method_owner);
+            generic_checker = SubtypeChecker::with_distinct_rigid(ctx.db, ctx.view, rigid);
+            &mut generic_checker
+        } else {
+            &mut self.signature_checker
+        };
+        let mut result = ctx.type_parameters_match(checker, member, other);
+        if result == SignatureMatch::Different {
+            return result;
+        }
+        let pairs = member
+            .receivers
+            .iter()
+            .copied()
+            .zip(other.receivers.iter().copied())
+            .chain(
+                member
+                    .parameters
+                    .iter()
+                    .zip(&other.parameters)
+                    .map(|(a, b)| {
+                        (
+                            ctx.parameter_for_signature(a, b),
+                            ctx.parameter_for_signature(b, a),
+                        )
+                    }),
+            );
+        for (a, b) in pairs {
+            let (Some(a), Some(b)) = (a, b) else {
+                result = SignatureMatch::Unknown;
+                continue;
+            };
+            let b = ctx.renamed(member, other, b);
+            match ctx.parameter_types(checker, a, b, java) {
+                SignatureMatch::Different => return SignatureMatch::Different,
+                SignatureMatch::Unknown => result = SignatureMatch::Unknown,
+                SignatureMatch::Same => {}
+            }
+        }
+        result
+    }
+
+    /// Whether the parameters of two members of one signature also have the
+    /// same JVM erasures, which tells a Java `Integer` from a Kotlin `Int`
+    /// when neither overrides the other.
+    pub(super) fn same_erasures(a: &TableMember<'db>, b: &TableMember<'db>) -> bool {
+        a.parameters.iter().zip(&b.parameters).all(|(a, b)| {
+            if a.vararg == b.vararg {
+                a.erasure == b.erasure
+            } else {
+                let (vararg, fixed) = if a.vararg { (a, b) } else { (b, a) };
+                fixed.erasure.as_deref().and_then(|e| e.strip_suffix("[]"))
+                    == vararg.erasure.as_deref()
+            }
+        })
+    }
+
+    /// Whether `member`'s return or property type is a subtype of the one
+    /// `overridden` declares, `true` when either is unknown.
+    pub fn conforms(&mut self, member: &TableMember<'db>, overridden: &TableMember<'db>) -> bool {
+        let (Some(own), Some(above)) = (member.ty, overridden.ty) else {
+            return true;
+        };
+        let above = self.ctx.renamed(member, overridden, above);
+        if own == above || self.checker.is_subtype(own, above) {
+            return true;
+        }
+        (overridden.is_java && self.conforms_to_mapped(own, above))
+            || self.comparison_is_uncertain(own, above)
+    }
+
+    /// A failed subtype comparison is undecided if one of the class
+    /// hierarchies, including those of substituted arguments, is incomplete.
+    fn comparison_is_uncertain(&self, own: Type<'db>, above: Type<'db>) -> bool {
+        [own, above].into_iter().any(|ty| {
+            !crate::supertypes::comparison_hierarchy_resolved(self.ctx.db, self.ctx.view, ty)
+        })
+    }
+
+    /// Whether `own` is a subtype of `above`, a Java collection type, which
+    /// Kotlin reads as its read-only or mutable interface.
+    fn conforms_to_mapped(&mut self, own: Type<'db>, above: Type<'db>) -> bool {
+        let db = self.ctx.db;
+        if !self.is_mapped_collection(above) {
+            return false;
+        }
+        let supertypes = crate::supertypes::parameterized_supertypes(db, self.ctx.view, own);
+        std::iter::once(own)
+            .chain(supertypes.iter().copied())
+            .any(|sup| !self.ctx.erasures_differ(sup, above) && self.arguments_conform(sup, above))
+    }
+
+    /// Whether each argument of `own` fits the same argument of `above`,
+    /// whose own platform nullability accepts either.
+    fn arguments_conform(&mut self, own: Type<'db>, above: Type<'db>) -> bool {
+        let db = self.ctx.db;
+        let (TypeKind::Applied { args: own, .. }, TypeKind::Applied { args: above, .. }) =
+            (own.kind(db), above.kind(db))
+        else {
+            return false;
+        };
+        // A raw Java type states no arguments.
+        above.is_empty()
+            || own.len() == above.len()
+                && own.iter().zip(above.iter()).all(|(own, above)| {
+                    let Some(bound) = above.inner() else {
+                        return true;
+                    };
+                    let Some(own) = own.inner() else {
+                        return false;
+                    };
+                    let bound = bound.with_nullability_stripped(db);
+                    if matches!(above, TypeArg::Contravariant(_)) {
+                        self.checker.is_subtype(bound, own)
+                    } else {
+                        self.checker.is_subtype(own, bound) || self.conforms_to_mapped(own, bound)
+                    }
+                })
+    }
+
+    fn is_mapped_collection(&self, ty: Type<'db>) -> bool {
+        matches!(ty.kind(self.ctx.db), TypeKind::Applied { base, .. }
+            if matches!(base.fqn_ref(self.ctx.db).package.as_str(), "java.util" | "java.lang")
+                && vlie_def::kotlin_inherited_name(&base.fqn_ref(self.ctx.db).display()).is_some())
+    }
+
+    /// Whether `member`'s property type is exactly `overridden`'s, as a `var`
+    /// requires, `true` when either is unknown.
+    pub fn same_type(&mut self, member: &TableMember<'db>, overridden: &TableMember<'db>) -> bool {
+        let (Some(own), Some(above)) = (member.ty, overridden.ty) else {
+            return true;
+        };
+        let above = self.ctx.renamed(member, overridden, above);
+        own == above
+            || own.nullability(self.ctx.db) == above.nullability(self.ctx.db)
+                && self.checker.is_subtype(own, above)
+                && self.checker.is_subtype(above, own)
+            || self.comparison_is_uncertain(own, above)
+    }
+}
+
+impl<'db> CompareCtx<'db> {
     /// `ty`, a type `other` names, with `other`'s own type variables renamed
     /// to `member`'s (JLS 8.4.4), preserving each occurrence's nullability.
     fn renamed(
-        &self,
+        self,
         member: &TableMember<'db>,
         other: &TableMember<'db>,
         ty: Type<'db>,
@@ -52,7 +243,7 @@ impl<'db> Comparer<'db> {
     /// Whether the type parameters of the two members, which declare as many,
     /// have the same bounds, in any order.
     fn type_parameters_match(
-        &self,
+        self,
         checker: &mut SubtypeChecker<'db>,
         member: &TableMember<'db>,
         other: &TableMember<'db>,
@@ -91,7 +282,7 @@ impl<'db> Comparer<'db> {
 
     /// Whether each of the bounds `own` is one of `above` and the reverse.
     fn bounds_match(
-        &self,
+        self,
         checker: &mut SubtypeChecker<'db>,
         own: &[Type<'db>],
         above: &[Type<'db>],
@@ -103,91 +294,25 @@ impl<'db> Comparer<'db> {
         let mut result = SignatureMatch::Same;
         for (bounds, others) in [(own, above), (above, own)] {
             for &bound in bounds {
-                let matches: Vec<_> = others
-                    .iter()
-                    .map(|&other| self.parameter_types(checker, bound, other, java))
-                    .collect();
-                if matches.contains(&SignatureMatch::Same) {
+                let mut saw_same = false;
+                let mut saw_unknown = false;
+                for &other in others {
+                    match self.parameter_types(checker, bound, other, java) {
+                        SignatureMatch::Same => {
+                            saw_same = true;
+                            break;
+                        }
+                        SignatureMatch::Unknown => saw_unknown = true,
+                        SignatureMatch::Different => {}
+                    }
+                }
+                if saw_same {
                     continue;
                 }
-                if !matches.contains(&SignatureMatch::Unknown) {
+                if !saw_unknown {
                     return SignatureMatch::Different;
                 }
                 result = SignatureMatch::Unknown;
-            }
-        }
-        result
-    }
-
-    /// Whether `member` and `other` have one signature: name, kind,
-    /// receivers and value parameter types.
-    pub fn signatures(
-        &mut self,
-        member: &TableMember<'db>,
-        other: &TableMember<'db>,
-    ) -> SignatureMatch {
-        if member.name != other.name
-            || member.property != other.property
-            || member.extension != other.extension
-            || member.receivers.len() != other.receivers.len()
-            || member.parameters.len() != other.parameters.len()
-            || member.type_parameters.len() != other.type_parameters.len()
-        {
-            return SignatureMatch::Different;
-        }
-        let java = member.is_java || other.is_java;
-        // A variable-arity marker is not part of a JVM method's
-        // signature. Its table type describes the element, so compare
-        // its array shape with the fixed parameter.
-        if member.parameters.iter().zip(&other.parameters).any(|(a, b)| {
-            if a.vararg == b.vararg {
-                return false;
-            }
-            let (vararg, fixed) = if a.vararg { (a, b) } else { (b, a) };
-            matches!(
-                (vararg.erasure.as_deref(), fixed.erasure.as_deref().and_then(|e| e.strip_suffix("[]"))),
-                (Some(element), Some(component)) if element != component
-            )
-        }) {
-            return SignatureMatch::Different;
-        }
-        let pairs = member
-            .receivers
-            .iter()
-            .copied()
-            .zip(other.receivers.iter().copied())
-            .chain(
-                member
-                    .parameters
-                    .iter()
-                    .zip(&other.parameters)
-                    .map(|(a, b)| {
-                        (
-                            self.parameter_for_signature(a, b),
-                            self.parameter_for_signature(b, a),
-                        )
-                    }),
-            );
-        // `Column<S>` is no `Column<EntityID<S>>`: the type variables of the
-        // class and of the member stand for one type each.
-        let rigid: FxHashSet<_> = std::iter::once(self.class)
-            .chain(member.method_owner)
-            .collect();
-        let mut checker = SubtypeChecker::with_distinct_rigid(self.db, self.view, rigid);
-        let mut result = self.type_parameters_match(&mut checker, member, other);
-        if result == SignatureMatch::Different {
-            return result;
-        }
-        for (a, b) in pairs {
-            let (Some(a), Some(b)) = (a, b) else {
-                result = SignatureMatch::Unknown;
-                continue;
-            };
-            let b = self.renamed(member, other, b);
-            match self.parameter_types(&mut checker, a, b, java) {
-                SignatureMatch::Different => return SignatureMatch::Different,
-                SignatureMatch::Unknown => result = SignatureMatch::Unknown,
-                SignatureMatch::Same => {}
             }
         }
         result
@@ -198,7 +323,7 @@ impl<'db> Comparer<'db> {
     /// from a reference array of wrappers after Kotlin maps both elements
     /// to the same classifier.
     fn parameter_for_signature(
-        &self,
+        self,
         parameter: &TableParameter<'db>,
         other: &TableParameter<'db>,
     ) -> Option<Type<'db>> {
@@ -208,7 +333,7 @@ impl<'db> Comparer<'db> {
         }
         let db = self.db;
         if let Some(primitive) = crate::kotlin_view::primitive_of(db, element)
-            && parameter.erasure.as_deref() != Some(format!("{primitive:?}").as_str())
+            && parameter.erasure.as_deref() != Some(primitive.kotlin_name())
         {
             let base = vlie_def::kotlin_builtin_type_id_in_view(db, self.view, "Array")?;
             return Some(Type::new(
@@ -225,7 +350,7 @@ impl<'db> Comparer<'db> {
     }
 
     fn parameter_types(
-        &self,
+        self,
         checker: &mut SubtypeChecker<'db>,
         a: Type<'db>,
         b: Type<'db>,
@@ -264,7 +389,7 @@ impl<'db> Comparer<'db> {
     /// nullability comparison preserves that distinction even for a projected
     /// contravariant argument: an unconstrained Kotlin `V` can still hold null.
     /// A platform occurrence leaves the qualifier open.
-    fn definite_nullness_differs(&self, a: Type<'db>, b: Type<'db>) -> bool {
+    fn definite_nullness_differs(self, a: Type<'db>, b: Type<'db>) -> bool {
         let db = self.db;
         match (a.kind(db), b.kind(db)) {
             (TypeKind::TypeParam { .. }, TypeKind::Intersection(parts))
@@ -292,7 +417,7 @@ impl<'db> Comparer<'db> {
     /// Whether two resolved types certainly differ: in nullability, in a
     /// classifier or in one of their arguments. Types that differ only in a
     /// projection, and any pair the model can't relate, stay undecided.
-    fn distinct(&self, a: Type<'db>, b: Type<'db>) -> bool {
+    fn distinct(self, a: Type<'db>, b: Type<'db>) -> bool {
         let db = self.db;
         let expand = |mut ty: Type<'db>| {
             while let TypeKind::Alias { expansion, .. } = ty.kind(db) {
@@ -361,117 +486,136 @@ impl<'db> Comparer<'db> {
                     owner: b_owner,
                     index: b_index,
                 },
-            ) => a_owner == b_owner && a_index != b_index,
-            (TypeKind::TypeParam { .. }, TypeKind::Applied { .. } | TypeKind::Primitive(_))
-            | (TypeKind::Applied { .. } | TypeKind::Primitive(_), TypeKind::TypeParam { .. }) => {
-                true
+            ) => a_owner != b_owner || a_index != b_index,
+            (TypeKind::Function { .. }, TypeKind::Applied { base, .. }) => {
+                self.distinct_function_vs_applied(a, b, *base)
             }
+            (TypeKind::Applied { base, .. }, TypeKind::Function { .. }) => {
+                self.distinct_function_vs_applied(b, a, *base)
+            }
+            (TypeKind::Array(elem), TypeKind::Applied { base, .. }) => {
+                self.distinct_array_vs_applied(*elem, b, *base)
+            }
+            (TypeKind::Applied { base, .. }, TypeKind::Array(elem)) => {
+                self.distinct_array_vs_applied(*elem, a, *base)
+            }
+            (TypeKind::Primitive(p), TypeKind::Applied { base, .. })
+            | (TypeKind::Applied { base, .. }, TypeKind::Primitive(p)) => {
+                !is_primitive_class(db, *base, *p)
+            }
+            (TypeKind::Unit, TypeKind::Applied { base, .. })
+            | (TypeKind::Applied { base, .. }, TypeKind::Unit) => {
+                !base.is(db, WellKnownType::KotlinUnit)
+            }
+            (TypeKind::Never, TypeKind::Applied { base, .. })
+            | (TypeKind::Applied { base, .. }, TypeKind::Never) => {
+                !base.is(db, WellKnownType::KotlinNothing)
+            }
+            (
+                TypeKind::TypeParam { .. },
+                TypeKind::Applied { .. }
+                | TypeKind::Primitive(_)
+                | TypeKind::Array(_)
+                | TypeKind::Function { .. }
+                | TypeKind::Unit
+                | TypeKind::Never,
+            )
+            | (
+                TypeKind::Applied { .. }
+                | TypeKind::Primitive(_)
+                | TypeKind::Array(_)
+                | TypeKind::Function { .. }
+                | TypeKind::Unit
+                | TypeKind::Never,
+                TypeKind::TypeParam { .. },
+            )
+            | (
+                TypeKind::Primitive(_),
+                TypeKind::Array(_) | TypeKind::Function { .. } | TypeKind::Unit | TypeKind::Never,
+            )
+            | (
+                TypeKind::Array(_) | TypeKind::Function { .. } | TypeKind::Unit | TypeKind::Never,
+                TypeKind::Primitive(_),
+            )
+            | (TypeKind::Array(_), TypeKind::Function { .. } | TypeKind::Unit | TypeKind::Never)
+            | (TypeKind::Function { .. } | TypeKind::Unit | TypeKind::Never, TypeKind::Array(_))
+            | (TypeKind::Function { .. }, TypeKind::Unit | TypeKind::Never)
+            | (TypeKind::Unit | TypeKind::Never, TypeKind::Function { .. })
+            | (TypeKind::Unit, TypeKind::Never)
+            | (TypeKind::Never, TypeKind::Unit) => true,
             _ => false,
         }
     }
 
-    fn erasures_differ(&self, a: Type<'db>, b: Type<'db>) -> bool {
+    fn distinct_function_vs_applied(
+        self,
+        fn_ty: Type<'db>,
+        applied_ty: Type<'db>,
+        base: TypeId<'db>,
+    ) -> bool {
+        if crate::subtype_checker::is_kotlin_function_class(self.db, base) {
+            crate::subtype_checker::function_class(self.db, self.view, fn_ty)
+                .is_some_and(|fn_as_applied| self.distinct(fn_as_applied, applied_ty))
+        } else {
+            true
+        }
+    }
+
+    fn distinct_array_vs_applied(
+        self,
+        elem: Type<'db>,
+        applied_ty: Type<'db>,
+        base: TypeId<'db>,
+    ) -> bool {
+        if is_kotlin_array_class(self.db, base) {
+            crate::kotlin_view::array_element(self.db, self.view, applied_ty)
+                .is_some_and(|other_elem| self.distinct(elem, other_elem))
+        } else {
+            true
+        }
+    }
+
+    fn erasures_differ(self, a: Type<'db>, b: Type<'db>) -> bool {
         let db = self.db;
         let erasure =
             |ty: Type<'db>| parameter_erasure_name(db, self.view, ty.with_nullability_stripped(db));
         matches!((erasure(a), erasure(b)), (Some(a), Some(b)) if a != b)
     }
+}
 
-    /// Whether the parameters of two members of one signature also have the
-    /// same JVM erasures, which tells a Java `Integer` from a Kotlin `Int`
-    /// when neither overrides the other.
-    pub(super) fn same_erasures(a: &TableMember<'db>, b: &TableMember<'db>) -> bool {
-        a.parameters.iter().zip(&b.parameters).all(|(a, b)| {
-            if a.vararg == b.vararg {
-                a.erasure == b.erasure
-            } else {
-                let (vararg, fixed) = if a.vararg { (a, b) } else { (b, a) };
-                fixed.erasure.as_deref().and_then(|e| e.strip_suffix("[]"))
-                    == vararg.erasure.as_deref()
-            }
-        })
-    }
-
-    /// Whether `member`'s return or property type is a subtype of the one
-    /// `overridden` declares, `true` when either is unknown.
-    pub fn conforms(&mut self, member: &TableMember<'db>, overridden: &TableMember<'db>) -> bool {
-        let (Some(own), Some(above)) = (member.ty, overridden.ty) else {
-            return true;
-        };
-        let above = self.renamed(member, overridden, above);
-        if own == above || self.checker.is_subtype(own, above) {
-            return true;
+/// `class` and every enclosing instance class whose type variables are rigid
+/// inside `class`'s member signatures.
+fn rigid_owners<'db>(
+    db: &'db dyn Db,
+    view: ClassViewKey<'db>,
+    class: TypeId<'db>,
+) -> FxHashSet<TypeId<'db>> {
+    let mut rigid = FxHashSet::default();
+    let mut current = Some(class);
+    while let Some(c) = current {
+        if !rigid.insert(c) {
+            break;
         }
-        (overridden.is_java && self.conforms_to_mapped(own, above))
-            || self.comparison_is_uncertain(own, above)
+        current = vlie_def::enclosing_instance_class_in(db, view, c);
     }
+    rigid
+}
 
-    /// A failed subtype comparison is undecided if one of the class
-    /// hierarchies, including those of substituted arguments, is incomplete.
-    fn comparison_is_uncertain(&self, own: Type<'db>, above: Type<'db>) -> bool {
-        [own, above]
-            .into_iter()
-            .any(|ty| !crate::supertypes::comparison_hierarchy_resolved(self.db, self.view, ty))
-    }
+fn is_primitive_class(db: &dyn Db, base: TypeId<'_>, p: vlie_types::PrimitiveType) -> bool {
+    crate::kotlin_view::kotlin_primitive_class(db, base) == Some(p)
+        || vlie_types::PrimitiveType::from_boxed_class_name(&base.fqn_ref(db).display()) == Some(p)
+}
 
-    /// Whether `own` is a subtype of `above`, a Java collection type, which
-    /// Kotlin reads as its read-only or mutable interface.
-    fn conforms_to_mapped(&mut self, own: Type<'db>, above: Type<'db>) -> bool {
-        let db = self.db;
-        if !self.is_mapped_collection(above) {
-            return false;
-        }
-        let supertypes = crate::supertypes::parameterized_supertypes(db, self.view, own);
-        std::iter::once(own)
-            .chain(supertypes.iter().copied())
-            .any(|sup| !self.erasures_differ(sup, above) && self.arguments_conform(sup, above))
-    }
-
-    /// Whether each argument of `own` fits the same argument of `above`,
-    /// whose own platform nullability accepts either.
-    fn arguments_conform(&mut self, own: Type<'db>, above: Type<'db>) -> bool {
-        let db = self.db;
-        let (TypeKind::Applied { args: own, .. }, TypeKind::Applied { args: above, .. }) =
-            (own.kind(db), above.kind(db))
-        else {
-            return false;
-        };
-        // A raw Java type states no arguments.
-        above.is_empty()
-            || own.len() == above.len()
-                && own.iter().zip(above.iter()).all(|(own, above)| {
-                    let Some(bound) = above.inner() else {
-                        return true;
-                    };
-                    let Some(own) = own.inner() else {
-                        return false;
-                    };
-                    let bound = bound.with_nullability_stripped(db);
-                    if matches!(above, TypeArg::Contravariant(_)) {
-                        self.checker.is_subtype(bound, own)
-                    } else {
-                        self.checker.is_subtype(own, bound) || self.conforms_to_mapped(own, bound)
-                    }
-                })
-    }
-
-    fn is_mapped_collection(&self, ty: Type<'db>) -> bool {
-        matches!(ty.kind(self.db), TypeKind::Applied { base, .. }
-            if matches!(base.fqn_ref(self.db).package.as_str(), "java.util" | "java.lang")
-                && vlie_def::kotlin_inherited_name(&base.fqn_ref(self.db).display()).is_some())
-    }
-
-    /// Whether `member`'s property type is exactly `overridden`'s, as a `var`
-    /// requires, `true` when either is unknown.
-    pub fn same_type(&mut self, member: &TableMember<'db>, overridden: &TableMember<'db>) -> bool {
-        let (Some(own), Some(above)) = (member.ty, overridden.ty) else {
-            return true;
-        };
-        let above = self.renamed(member, overridden, above);
-        own == above
-            || own.nullability(self.db) == above.nullability(self.db)
-                && self.checker.is_subtype(own, above)
-                && self.checker.is_subtype(above, own)
-            || self.comparison_is_uncertain(own, above)
-    }
+fn is_kotlin_array_class(db: &dyn Db, base: TypeId<'_>) -> bool {
+    let fqn = base.fqn_ref(db);
+    let [name] = fqn.class_path.as_ref() else {
+        return false;
+    };
+    fqn.package.as_str() == "kotlin"
+        && (name.as_str() == "Array"
+            || name
+                .as_str()
+                .strip_suffix("Array")
+                .and_then(vlie_types::PrimitiveType::from_kotlin_name)
+                .is_some())
 }

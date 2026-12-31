@@ -167,12 +167,13 @@ fn report_kt_call_application<'db>(
         )
     });
     if let Some(first) = mapped.next() {
+        let single_mapped = mapped.next().is_none();
         // When a sole mapped Java candidate fails strictly due to a null
         // literal or nullable argument passed to a non-null formal parameter
         // (such as `@NullMarked` or `@NonNull`), report `K12002` / `K12001`
         // directly instead of a generic `K11003`. Kotlin scope-resolved
         // functions keep reporting `K11003` at call sites.
-        if mapped.next().is_none()
+        if single_mapped
             && candidate_is_java(ctx, &first.signature.name)
             && diagnose_kt_nullability_arg_errors(ctx, selection, args, arg_tys)
         {
@@ -185,16 +186,6 @@ fn report_kt_call_application<'db>(
         // A class-file callback remains provisional in invocation inference,
         // so a cleanly resolved
         // inapplicable callable reference reports K11003 here.
-        let single_mapped = entries
-            .iter()
-            .filter(|c| {
-                matches!(
-                    c.mapping,
-                    CandidateMapping::Mapped | CandidateMapping::Unmapped
-                )
-            })
-            .count()
-            == 1;
         if first.signature.is_generic() && single_mapped {
             let witnesses = crate::walk::overload::explicit_type_args_at(ctx, expr_id);
             let instantiated = first.signature.type_args_fit()
@@ -615,7 +606,8 @@ pub(in crate::walk) fn diagnose_kt_mapping_errors<'db>(
     }
 
     // 6. K11002: argument count violation (missing required parameter or too
-    // many arguments, including defaulted and vararg callees).
+    // many arguments, including defaulted and vararg callees). Emit only when
+    // 6. K11002: every candidate failed with wrong argument count.
     if entries.iter().all(|c| {
         matches!(
             c.mapping,
@@ -794,18 +786,42 @@ pub(in crate::walk) fn kt_arguments_are_judged<'db>(
     !args.iter().any(|a| arg_subtree_has_error_expr(ctx, *a))
 }
 
-/// Whether `ty` is a function type or a class type with one among its type
-/// arguments.
+/// Whether `ty` is a function type or contains one within its structure.
 pub(in crate::walk) fn mentions_function_type<'db>(
     db: &'db dyn vlie_salsa::Db,
     ty: Type<'db>,
 ) -> bool {
+    mentions_function_type_bounded(db, ty, 0)
+}
+
+fn mentions_function_type_bounded<'db>(
+    db: &'db dyn vlie_salsa::Db,
+    ty: Type<'db>,
+    depth: usize,
+) -> bool {
+    if depth >= 32 {
+        return false;
+    }
     match ty.kind(db) {
         TypeKind::Function { .. } => true,
-        TypeKind::Applied { args, .. } => args
+        TypeKind::Applied { args, outer, .. } => {
+            outer.is_some_and(|o| mentions_function_type_bounded(db, o, depth + 1))
+                || args
+                    .iter()
+                    .filter_map(TypeArg::inner)
+                    .any(|arg| mentions_function_type_bounded(db, arg, depth + 1))
+        }
+        TypeKind::Array(elem) => mentions_function_type_bounded(db, *elem, depth + 1),
+        TypeKind::Flexible { lower, upper } => {
+            mentions_function_type_bounded(db, *lower, depth + 1)
+                || mentions_function_type_bounded(db, *upper, depth + 1)
+        }
+        TypeKind::Alias { expansion, .. } => {
+            mentions_function_type_bounded(db, *expansion, depth + 1)
+        }
+        TypeKind::Intersection(parts) => parts
             .iter()
-            .filter_map(TypeArg::inner)
-            .any(|arg| mentions_function_type(db, arg)),
+            .any(|&part| mentions_function_type_bounded(db, part, depth + 1)),
         _ => false,
     }
 }
@@ -827,6 +843,7 @@ fn arg_subtree_has_error_expr<'db>(ctx: &InferenceContext<'db>, arg: ExprId<'db>
         let range = ctx.expr_diagnostic_range(root);
         let mut pending = vec![HirNode::Expr(root)];
         while let Some(node) = pending.pop() {
+            ctx.db.unwind_if_revision_cancelled();
             each_child(body, node, |child| pending.push(child));
             let HirNode::Expr(id) = node else {
                 continue;

@@ -197,6 +197,7 @@ fn record_local_values<'db>(
     // A local can give another its type, so repeat until none is new.
     let mut changed = true;
     while changed {
+        ctx.db.unwind_if_revision_cancelled();
         changed = false;
         for &(site, used) in &uses {
             if ctx.implicit_return_calls.contains_key(&site) {
@@ -261,7 +262,7 @@ fn local_values<'db>(
             else {
                 return Some((*binding, LocalValue::Of(*initializer)));
             };
-            let result = if ctx.bwsm.source_map.has_implicit_return(initializer) {
+            let mut result = if ctx.bwsm.source_map.has_implicit_return(initializer) {
                 *function_body
             } else if ctx.bwsm.is_function_expression(*initializer) {
                 // Its return type is declared, or `Unit`.
@@ -269,6 +270,9 @@ fn local_values<'db>(
             } else {
                 block_value(body, *function_body)?
             };
+            while let Some(next) = block_value(body, result) {
+                result = next;
+            }
             let result = safe_calls.get(&result).copied().unwrap_or(result);
             Some((*binding, LocalValue::FunctionReturning(result)))
         })
@@ -283,6 +287,10 @@ fn local_uses<'db>(
     compound_targets: &FxHashSet<ExprId<'db>>,
 ) -> Vec<(ExprId<'db>, Use<'db>)> {
     let body = &ctx.bwsm.body;
+    let local_names: FxHashSet<&str> = locals
+        .keys()
+        .map(|&binding| body.bindings[binding].name.as_str())
+        .collect();
     let local = |names: &[ResolvedName<'db>]| match names.first() {
         Some(ResolvedName::Local(binding)) if locals.contains_key(binding) => Some(*binding),
         _ => None,
@@ -303,16 +311,24 @@ fn local_uses<'db>(
                     type_ref: None,
                     method_name,
                     ..
-                } => Use::Read(local(&super::callable_ref::referenced_names(
-                    ctx,
-                    id,
-                    method_name,
-                ))?),
+                } => {
+                    if !local_names.contains(method_name.as_str()) {
+                        return None;
+                    }
+                    Use::Read(local(&super::callable_ref::referenced_names(
+                        ctx,
+                        id,
+                        method_name,
+                    ))?)
+                }
                 Expr::Call {
                     receiver: None,
                     method_name,
                     ..
                 } => {
+                    if !local_names.contains(method_name.as_str()) {
+                        return None;
+                    }
                     let scope = ctx.bwsm.scopes.expr_scopes.get(&id).copied()?;
                     let found = vlie_resolve::resolve_name_in_body(
                         ctx.db,

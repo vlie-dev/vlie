@@ -38,6 +38,18 @@ pub(crate) use checks::{
 };
 pub(crate) use sam::infer_sam_constructor_call;
 
+/// Mode-aware nullability decision for one Java type position.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub(super) struct NullabilityDecision {
+    pub(super) nullability: Nullability,
+    pub(super) level: JavaAnnotationReportLevel,
+    /// Whether `NotNull` on a `TypeParam` promotes to `T & Any` (true for
+    /// explicit `@NonNull` and JSR-305 defaults; false for JSpecify
+    /// `@NullMarked`, where a bare type variable stays `T`, as null as its
+    /// argument).
+    pub(super) definitely_non_null_type_param: bool,
+}
+
 /// Which Java declaration position a type belongs to, governing JSR-305
 /// `@TypeQualifierDefault` applicability (`PARAMETER`, `METHOD`, `FIELD`).
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
@@ -182,7 +194,10 @@ pub(crate) fn enhance_java_field_type<'db>(
     member_index: u32,
     ty: Type<'db>,
 ) -> Type<'db> {
-    if ctx.file_import_map.language == vlie_common::Language::Java {
+    if ctx.file_import_map.language == vlie_common::Language::Java
+        || vlie_def::declaring_language(ctx.db, ctx.view, owner)
+            != Some(vlie_common::Language::Java)
+    {
         return ty;
     }
     let settings = vlie_salsa::java_nullability_settings_of(ctx.db, ctx.file);
@@ -330,7 +345,11 @@ fn enhance_bytecode_type<'db>(
                     JavaAnnotationKind::DirectNullability
                 };
                 let level = settings.report_level_for(&a.fqn, kind, None);
-                Some((Nullability::NotNull, level))
+                Some(NullabilityDecision {
+                    nullability: Nullability::NotNull,
+                    level,
+                    definitely_non_null_type_param: true,
+                })
             }
             MemberNullability::Nullable => {
                 let kind = if a.is_jsr305_qualifier {
@@ -339,11 +358,17 @@ fn enhance_bytecode_type<'db>(
                     JavaAnnotationKind::DirectNullability
                 };
                 let level = settings.report_level_for(&a.fqn, kind, None);
-                Some((Nullability::Nullable, level))
+                Some(NullabilityDecision {
+                    nullability: Nullability::Nullable,
+                    level,
+                    definitely_non_null_type_param: false,
+                })
             }
-            MemberNullability::Unknown if a.explicitly_unspecified() => {
-                Some((Nullability::Unknown, JavaAnnotationReportLevel::Strict))
-            }
+            MemberNullability::Unknown if a.explicitly_unspecified() => Some(NullabilityDecision {
+                nullability: Nullability::Unknown,
+                level: JavaAnnotationReportLevel::Strict,
+                definitely_non_null_type_param: false,
+            }),
             MemberNullability::Unknown | MemberNullability::Checked => None,
         };
         let mut_dec = a
@@ -368,13 +393,21 @@ fn enhance_bytecode_type<'db>(
             } else {
                 Nullability::NotNull
             };
-            return Some((default_null, level));
+            return Some(NullabilityDecision {
+                nullability: default_null,
+                level,
+                definitely_non_null_type_param: true,
+            });
         }
         if let Some(c_fqn) = class_default_fqn
             && !matches!(current.kind(db), TypeKind::TypeParam { .. })
         {
             let level = settings.report_level_for(c_fqn, JavaAnnotationKind::JSpecifyDefault, None);
-            return Some((Nullability::NotNull, level));
+            return Some(NullabilityDecision {
+                nullability: Nullability::NotNull,
+                level,
+                definitely_non_null_type_param: false,
+            });
         }
         None
     });
@@ -471,12 +504,12 @@ fn adapt_null_marked_children<'db>(
     Type::new_with_warning(db, kind, ty.nullability(db), ty.warning_enhancement(db))
 }
 
-/// Apply resolved `(nullability, mode)` and optional `mutability` mode
-/// decisions to a flexible Java type `base`.
+/// Apply resolved nullability and optional `mutability` mode decisions to a
+/// flexible Java type `base`.
 pub(super) fn apply_top_level_decisions<'db>(
     ctx: &InferenceContext<'db>,
     base: Type<'db>,
-    null_decision: Option<(Nullability, JavaAnnotationReportLevel)>,
+    null_decision: Option<NullabilityDecision>,
     mutability_decision: Option<JavaAnnotationReportLevel>,
 ) -> Type<'db> {
     let db = ctx.db;
@@ -485,10 +518,26 @@ pub(super) fn apply_top_level_decisions<'db>(
         .with_top_nullability(db, Nullability::Unknown);
 
     // 1. Determine base-type nullability and optional warning-mode nullability.
-    let (base_null, warn_null) = match null_decision {
-        Some((n, JavaAnnotationReportLevel::Strict)) => (n, None),
-        Some((n, JavaAnnotationReportLevel::Warn)) => (Nullability::Unknown, Some(n)),
-        Some((_, JavaAnnotationReportLevel::Ignore)) | None => (Nullability::Unknown, None),
+    let (base_null, warn_null, dnn) = match null_decision {
+        Some(NullabilityDecision {
+            nullability: n,
+            level: JavaAnnotationReportLevel::Strict,
+            definitely_non_null_type_param,
+        }) => (n, None, definitely_non_null_type_param),
+        Some(NullabilityDecision {
+            nullability: n,
+            level: JavaAnnotationReportLevel::Warn,
+            definitely_non_null_type_param,
+        }) => (
+            Nullability::Unknown,
+            Some(n),
+            definitely_non_null_type_param,
+        ),
+        Some(NullabilityDecision {
+            level: JavaAnnotationReportLevel::Ignore,
+            ..
+        })
+        | None => (Nullability::Unknown, None, false),
     };
 
     // 2. Determine whether mutability converts a Java collection to read-only.
@@ -504,7 +553,7 @@ pub(super) fn apply_top_level_decisions<'db>(
         (Some(JavaAnnotationReportLevel::Strict), Some(ro)) => ro,
         _ => flex_base,
     };
-    actual_ty = apply_nullability(db, ctx.view, actual_ty, base_null);
+    actual_ty = apply_nullability(db, ctx.view, actual_ty, base_null, dnn);
 
     // Build the warning-enhanced type if either nullability or mutability is in Warn mode.
     let has_warn_null = warn_null.is_some();
@@ -519,7 +568,7 @@ pub(super) fn apply_top_level_decisions<'db>(
         _ => flex_base,
     };
     let enhanced_null = warn_null.unwrap_or(base_null);
-    enhanced_ty = apply_nullability(db, ctx.view, enhanced_ty, enhanced_null);
+    enhanced_ty = apply_nullability(db, ctx.view, enhanced_ty, enhanced_null, dnn);
 
     actual_ty.with_warning_enhancement(db, enhanced_ty, WarningEnhancementOrigin::JavaAnnotation)
 }
@@ -529,8 +578,12 @@ fn apply_nullability<'db>(
     view: vlie_def::ClassViewKey<'db>,
     ty: Type<'db>,
     nullability: Nullability,
+    definitely_non_null_type_param: bool,
 ) -> Type<'db> {
-    if nullability == Nullability::NotNull && matches!(ty.kind(db), TypeKind::TypeParam { .. }) {
+    if definitely_non_null_type_param
+        && nullability == Nullability::NotNull
+        && matches!(ty.kind(db), TypeKind::TypeParam { .. })
+    {
         // `@NonNull T` in Kotlin is `T & Any` so substituting `T -> String?`
         // settles to non-null `String`.
         return crate::kotlin_view::definitely_non_null(db, view, ty);

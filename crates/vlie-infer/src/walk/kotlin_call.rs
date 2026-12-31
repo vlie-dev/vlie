@@ -18,9 +18,9 @@ mod priority;
 mod selection;
 
 pub(super) use postponed::{
-    PostponedAtoms, Targets, branch_results, complete_kotlin_call, has_incomplete_result,
-    has_nested_branch_call, is_incomplete_result, joint_argument, lambda_tail, post_call_receiver,
-    record_nested, refresh_branch_expr, schedule_call,
+    Targets, branch_results, complete_kotlin_call, has_incomplete_result, has_nested_branch_call,
+    is_incomplete_result, joint_argument, lambda_tail, post_call_receiver, record_nested,
+    refresh_branch_expr, schedule_call,
 };
 
 pub(super) use candidate::{
@@ -37,8 +37,9 @@ pub(super) use mapping::{
     kt_candidate_params, map_arguments,
 };
 pub(super) use priority::{by_priority, has_lambda_return_resolution, has_low_priority};
-pub(super) use selection::{KotlinSelection, select_reference};
+pub(super) use selection::KotlinSelection;
 
+use rustc_hash::{FxHashMap, FxHashSet};
 use vlie_resolve::ResolvedName;
 use vlie_salsa::{TypeId, WellKnownType};
 use vlie_types::{InferTy, Nullability, Type, TypeArg, TypeKind};
@@ -158,13 +159,14 @@ fn inherited_members<'db>(
     };
     // Every root and supertype once, with the root that reaches it.
     let mut types: Vec<Type<'db>> = Vec::new();
-    let mut reached: Vec<usize> = Vec::new();
+    let mut reached: FxHashMap<Type<'db>, usize> = FxHashMap::default();
     for (index, root) in roots.iter().enumerate() {
         let own = applied(root.tid, root.args);
         for ty in std::iter::once(own).chain(root.supers.iter().copied()) {
-            if !types.contains(&ty) {
+            let prev = reached.len();
+            reached.entry(ty).or_insert(index);
+            if reached.len() > prev {
                 types.push(ty);
-                reached.push(index);
             }
         }
     }
@@ -179,13 +181,7 @@ fn inherited_members<'db>(
                     .is_some_and(|java| super::call::declares_method_named(ctx, java, method_name)))
     })
     .into_iter()
-    .map(|ty| {
-        let root = types
-            .iter()
-            .position(|t| *t == ty)
-            .map_or(0, |i| reached[i]);
-        (root, ty)
-    })
+    .map(|ty| (reached.get(&ty).copied().unwrap_or(0), ty))
     .collect();
     // Kotlin reads `java.lang.Object` as `kotlin.Any`, so the members that
     // `Any` declares come before the ones of the class file: `toString()` is
@@ -204,6 +200,7 @@ fn inherited_members<'db>(
     // Each method met, with the class type declaring it and its erased
     // parameters.
     let mut met: Vec<(Type<'db>, Vec<Type<'db>>, usize, ReceiverMember<'db>)> = Vec::new();
+    let mut seen_names: FxHashSet<ResolvedName<'db>> = FxHashSet::default();
     for (root, ty) in classes {
         let TypeKind::Applied {
             base: class,
@@ -244,7 +241,7 @@ fn inherited_members<'db>(
                     || super::call::is_extension_function(ctx, &name)
                     || (roots[root].tid != part
                         && super::resolve::jvm_only_object_member(ctx, part, member_index))
-                    || met.iter().any(|(_, _, _, m)| m.candidate.name == name)
+                    || seen_names.contains(&name)
                     || super::call::replaced_by_delegation(
                         ctx,
                         roots[root].tid,
@@ -263,34 +260,63 @@ fn inherited_members<'db>(
                     .map(|p| super::overload::erasure(ctx, *p))
                     .collect();
                 // A method overrides one of equal erasure among the members
-                // of one class. Between unrelated classes, those of two
-                // bounds, equal erasures leave two overloads: `f(List<Int>)`
-                // beside `f(List<String>)`.
-                let equivalent =
-                    met.iter()
-                        .enumerate()
-                        .find_map(|(index, (declaring, params, from, m))| {
-                            let TypeKind::Applied { base, .. } = declaring.kind(ctx.db) else {
-                                return None;
-                            };
-                            if *base == class {
-                                return None;
-                            }
-                            let inherited =
-                                *from == root || is_top(class) || extends(ctx, *declaring, class);
-                            let equivalent = if inherited {
-                                same_override_parameters(
-                                    ctx,
-                                    (&m.candidate, params),
-                                    (&candidate, &erased),
-                                )
-                            } else {
-                                same_signature(ctx, &m.candidate, &candidate)
-                            };
-                            equivalent.then_some((index, inherited))
-                        });
+                // of one class or across subtype/supertype bounds. Between
+                // unrelated classes, those of two bounds, equal erasures leave
+                // two overloads: `f(List<Int>)` beside `f(List<String>)`.
+                let mut overridden_by_existing = false;
+                let mut overrides_indices: smallvec::SmallVec<[usize; 2]> =
+                    smallvec::SmallVec::new();
+                let mut unrelated_index: Option<usize> = None;
+                for (index, (declaring, params, from, m)) in met.iter().enumerate() {
+                    let TypeKind::Applied { base, .. } = declaring.kind(ctx.db) else {
+                        continue;
+                    };
+                    if *base == class {
+                        continue;
+                    }
+                    let current_super = supertype_of(ctx, ty, *base);
+                    let existing_super = supertype_of(ctx, *declaring, class);
+                    let current_overrides = (is_top(*base) || current_super.is_some())
+                        && !(is_top(class) || existing_super.is_some());
+                    let existing_overrides = !current_overrides
+                        && (*from == root || is_top(class) || existing_super.is_some());
+                    if existing_overrides {
+                        if overrides_member(
+                            ctx,
+                            (&m.candidate, params, *declaring),
+                            (&candidate, &erased, ty),
+                            existing_super,
+                        ) {
+                            overridden_by_existing = true;
+                            break;
+                        }
+                    } else if current_overrides {
+                        if overrides_member(
+                            ctx,
+                            (&candidate, &erased, ty),
+                            (&m.candidate, params, *declaring),
+                            current_super,
+                        ) {
+                            overrides_indices.push(index);
+                        }
+                    } else if unrelated_index.is_none()
+                        && same_signature(ctx, &m.candidate, &candidate)
+                    {
+                        unrelated_index = Some(index);
+                    }
+                }
                 let selected = (ty, erased, root, ReceiverMember { candidate, outer });
-                if let Some((index, inherited)) = equivalent {
+                if overridden_by_existing {
+                    // Hidden by an overriding subtype already collected.
+                } else if let Some(&first) = overrides_indices.first() {
+                    // A subtype bound listed after its supertype bound
+                    // replaces the supertype's overridden declaration.
+                    seen_names.insert(name);
+                    met[first] = selected;
+                    for &extra in overrides_indices[1..].iter().rev() {
+                        met.remove(extra);
+                    }
+                } else if let Some(index) = unrelated_index {
                     // Across unrelated bounds the common signature exposes
                     // the visible declaration even when the other bound's
                     // declaration of that signature is inaccessible. Actual
@@ -302,13 +328,12 @@ fn inherited_members<'db>(
                                 if super::resolve::kotlin_member_hidden(
                                     ctx, roots[root].tid, *owner, *member_index))
                     };
-                    if !inherited
-                        && !reachable(met[index].2, &met[index].3)
-                        && reachable(root, &selected.3)
-                    {
+                    if !reachable(met[index].2, &met[index].3) && reachable(root, &selected.3) {
+                        seen_names.insert(name);
                         met[index] = selected;
                     }
                 } else {
+                    seen_names.insert(name);
                     met.push(selected);
                 }
             }
@@ -322,11 +347,47 @@ fn inherited_members<'db>(
         .collect()
 }
 
-/// Whether `class` is among the supertypes of the class type `sub`.
-fn extends<'db>(ctx: &InferenceContext<'db>, sub: Type<'db>, class: TypeId<'db>) -> bool {
+/// The parameterized supertype of `sub` whose base is `class`, if any.
+fn supertype_of<'db>(
+    ctx: &InferenceContext<'db>,
+    sub: Type<'db>,
+    class: TypeId<'db>,
+) -> Option<Type<'db>> {
     crate::supertypes::parameterized_supertypes(ctx.db, ctx.view, sub)
         .iter()
-        .any(|ty| matches!(ty.kind(ctx.db), TypeKind::Applied { base, .. } if *base == class))
+        .copied()
+        .find(|ty| matches!(ty.kind(ctx.db), TypeKind::Applied { base, .. } if *base == class))
+}
+
+/// Whether `sub` overrides `sup`, checking both `sup`'s own instantiation and
+/// (when an intersection bound has a more generic supertype like `Slot<T>`
+/// beside `IntSlot : Slot<Int>`) `sup` instantiated at `sub`'s supertype `sup_via`.
+fn overrides_member<'db>(
+    ctx: &InferenceContext<'db>,
+    (sub, sub_erased, sub_ty): (&Candidate<'db>, &[Type<'db>], Type<'db>),
+    (sup, sup_erased, sup_ty): (&Candidate<'db>, &[Type<'db>], Type<'db>),
+    sup_via: Option<Type<'db>>,
+) -> bool {
+    if same_override_parameters(ctx, (sub, sub_erased), (sup, sup_erased)) {
+        return true;
+    }
+    let Some(via) = sup_via.filter(|&via| via != sup_ty) else {
+        return false;
+    };
+    let site = Site::Receiver(Receiver {
+        ty: via,
+        whole: sub_ty,
+        written: None,
+    });
+    let Some(via_candidate) = Candidate::of(ctx, &sup.name, site) else {
+        return false;
+    };
+    let via_erased: Vec<Type<'db>> = via_candidate
+        .params
+        .iter()
+        .map(|p| super::overload::erasure(ctx, *p))
+        .collect();
+    same_override_parameters(ctx, (sub, sub_erased), (&via_candidate, &via_erased))
 }
 
 /// Whether two methods declare one signature: the same type parameter
@@ -347,19 +408,19 @@ fn same_signature<'db>(
             own(b),
         )
     };
-    let bounds = |candidate: &Candidate<'db>| {
+    fn bounds<'a, 'db>(candidate: &'a Candidate<'db>) -> &'a [Vec<Type<'db>>] {
         candidate
             .type_params
             .as_ref()
-            .map_or_else(Vec::new, |own| own.bounds.clone())
-    };
+            .map_or(&[], |own| own.bounds.as_slice())
+    }
     let (a_bounds, b_bounds) = (bounds(a), bounds(b));
     a.varargs == b.varargs
         && a.params.len() == b.params.len()
         && a_bounds.len() == b_bounds.len()
         && a_bounds
             .iter()
-            .zip(&b_bounds)
+            .zip(b_bounds)
             .all(|(x, y)| x.len() == y.len() && x.iter().zip(y).all(|(x, y)| same(x, y)))
         && a.params.iter().zip(&b.params).all(|(x, y)| same(x, y))
 }
@@ -521,9 +582,21 @@ fn erased_override_array<'db>(
         }
         Some(_) => None,
         None => match array.kind(ctx.db) {
-            TypeKind::Applied { base, .. } => vlie_types::PrimitiveType::ALL
-                .into_iter()
-                .find(|p| p.kotlin_array_class_name() == base.fqn_ref(ctx.db).display()),
+            TypeKind::Applied { base, .. } => {
+                let fqn = base.fqn_ref(ctx.db);
+                if fqn.package.as_str() == "kotlin"
+                    && let [class] = fqn.class_path.as_ref()
+                {
+                    vlie_types::PrimitiveType::ALL
+                        .into_iter()
+                        .find(|primitive| {
+                            primitive.kotlin_array_class_name().strip_prefix("kotlin.")
+                                == Some(class.as_str())
+                        })
+                } else {
+                    None
+                }
+            }
             _ => match element.kind(ctx.db) {
                 TypeKind::Primitive(p) => Some(*p),
                 _ => None,
@@ -579,6 +652,20 @@ fn overrides_java_method<'db>(
     }
     let root = super::resolve::identity_class_type(ctx, owner);
     let inherited = crate::inherited_method_closure(ctx.db, ctx.view, owner);
+    let mut java_methods_by_owner: FxHashMap<TypeId<'db>, smallvec::SmallVec<[u32; 2]>> =
+        FxHashMap::default();
+    for method in &inherited.methods {
+        if !method.is_static && method.name.as_str() == own.method_name.as_str() {
+            java_methods_by_owner
+                .entry(method.owner)
+                .or_default()
+                .push(method.index);
+        }
+    }
+    if java_methods_by_owner.is_empty() {
+        return false;
+    }
+    let mut non_java_owners: FxHashSet<TypeId<'db>> = FxHashSet::default();
     crate::supertypes::parameterized_supertypes(ctx.db, ctx.view, root)
         .iter()
         .copied()
@@ -586,7 +673,14 @@ fn overrides_java_method<'db>(
             let TypeKind::Applied { base, .. } = ty.kind(ctx.db) else {
                 return false;
             };
+            let Some(indices) = java_methods_by_owner.get(base) else {
+                return false;
+            };
+            if non_java_owners.contains(base) {
+                return false;
+            }
             if !super::call::owner_is_java(ctx, *base) {
+                non_java_owners.insert(*base);
                 return false;
             }
             let site = Site::Receiver(Receiver {
@@ -594,29 +688,17 @@ fn overrides_java_method<'db>(
                 whole: root,
                 written: None,
             });
-            inherited
-                .methods
-                .iter()
-                .filter(|method| {
-                    method.owner == *base
-                        && !method.is_static
-                        && method.name.as_str() == own.method_name.as_str()
+            indices.iter().any(|&member_index| {
+                let name = ResolvedName::Member {
+                    owner: *base,
+                    member_index,
+                };
+                Candidate::of(ctx, &name, site).is_some_and(|parent| {
+                    let params = erased(&parent);
+                    !params.iter().any(|ty| ty.has_error(ctx.db))
+                        && same_override_parameters(ctx, (&own, &own_params), (&parent, &params))
                 })
-                .any(|method| {
-                    let name = ResolvedName::Member {
-                        owner: *base,
-                        member_index: method.index,
-                    };
-                    Candidate::of(ctx, &name, site).is_some_and(|parent| {
-                        let params = erased(&parent);
-                        !params.iter().any(|ty| ty.has_error(ctx.db))
-                            && same_override_parameters(
-                                ctx,
-                                (&own, &own_params),
-                                (&parent, &params),
-                            )
-                    })
-                })
+            })
         })
 }
 
@@ -626,7 +708,7 @@ fn overrides_java_method<'db>(
 /// overrides the `contains(java.lang.Integer)` its type argument gives
 /// `ClosedRange`. The JVM tells a primitive from its box, which Kotlin reads
 /// as one class: so do two Java methods, and Kotlin's `Int` and `Int?`.
-pub(super) fn is_same_parameter<'db>(
+fn is_same_parameter<'db>(
     ctx: &InferenceContext<'db>,
     index: usize,
     (a_method, a): (&ResolvedName<'db>, Type<'db>),
@@ -803,12 +885,16 @@ pub(super) fn type_receiver_call_among<'db>(
         ArityFallback::Refused | ArityFallback::OrdinaryOnly => selection.applicable_candidate(),
         ArityFallback::Allowed => selection.typed_candidate(call.arg_tys.len()),
     };
-    let lookup = &lookups[0];
+    let any_incomplete_members = lookups
+        .iter()
+        .any(|l| super::receiver_bounds::has_incomplete_members(ctx, l.site));
     if fallback == ArityFallback::Allowed
         && selection.applicable_candidate().is_none()
         && super::call::is_written_receiver_call(ctx, call.expr_id)
-        && !super::receiver_bounds::has_incomplete_members(ctx, lookup.site)
-        && super::mapped_members::java_receiver(ctx, lookup.site, call.method_name).is_none()
+        && !any_incomplete_members
+        && !lookups
+            .iter()
+            .any(|l| super::mapped_members::java_receiver(ctx, l.site, call.method_name).is_some())
         && !diagnose_kt_nullability_arg_errors(ctx, &selection, call.args, call.arg_tys)
     {
         diagnose_kt_call_application(
@@ -824,8 +910,10 @@ pub(super) fn type_receiver_call_among<'db>(
     if fallback != ArityFallback::Allowed
         && chosen.is_some_and(|candidate| has_low_priority(ctx, &candidate.name))
         && (fallback == ArityFallback::OrdinaryOnly
-            || lookup.written.is_some_and(|receiver| {
-                super::extension::has_ordinary_extension(ctx, call, receiver)
+            || lookups.iter().any(|l| {
+                l.written.is_some_and(|receiver| {
+                    super::extension::has_ordinary_extension(ctx, call, receiver)
+                })
             }))
     {
         return None;
@@ -866,7 +954,7 @@ pub(super) fn type_receiver_call_among<'db>(
     // enclosing class's parameter reads.
     let outer = selected.and_then(|(_, m)| m.outer);
     let lookup = &lookups[root];
-    if super::call::is_written_receiver_call(ctx, call.expr_id) {
+    if super::call::is_written_receiver_call(ctx, call.expr_id) && !any_incomplete_members {
         kotlin_overload_ambiguity(
             ctx,
             call.expr_id,
@@ -928,7 +1016,7 @@ pub(super) fn classpath_parameters<'db>(
 
 /// Explicit type arguments restrict Kotlin function candidates before
 /// argument attribution as well as during overload selection.
-pub(super) fn explicit_type_arg_count_fits(candidate: &Candidate<'_>, count: usize) -> bool {
+fn explicit_type_arg_count_fits(candidate: &Candidate<'_>, count: usize) -> bool {
     count == 0
         || candidate
             .type_params

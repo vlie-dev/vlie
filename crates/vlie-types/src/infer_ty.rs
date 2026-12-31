@@ -30,7 +30,7 @@ impl InferenceVarId {
 /// to their expected type or their own suffix-implied default (`Int` for
 /// `IntLiteral`, `Long` for `LongLiteral`, `Float` for `FloatLiteral`,
 /// `Double` for `DoubleLiteral`).
-#[derive(Clone, Debug, PartialEq, Eq, Hash, salsa::SalsaValue)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum InferTy<'db> {
     Resolved(Type<'db>),
     Var(InferenceVarId),
@@ -80,5 +80,40 @@ mod tests {
         let db = TestDb::default();
         let ty = Type::new_primitive(db.db(), PrimitiveType::Int);
         assert_eq!(ty.into_infer_ty(), InferTy::Resolved(ty));
+    }
+
+    #[test]
+    fn infer_ty_does_not_implement_salsa_value() {
+        // Static compile-time enforcement of REQ-2007: `InferTy` must not
+        // implement `salsa::SalsaValue`. Direct-receiver resolution selects
+        // `IsSalsaValue` when `T: salsa::SalsaValue` and falls back to
+        // `NotSalsaValue` on `&Check<T>` otherwise. Checking both `Type`
+        // (positive) and `InferTy` (negative) guarantees the probe itself
+        // cannot pass vacuously.
+        struct Check<T>(std::marker::PhantomData<T>);
+        struct ImplementsSalsaValue;
+        struct DoesNotImplementSalsaValue;
+
+        trait IsSalsaValue {
+            fn probe(self) -> ImplementsSalsaValue;
+        }
+        impl<T: salsa::SalsaValue> IsSalsaValue for Check<T> {
+            fn probe(self) -> ImplementsSalsaValue {
+                ImplementsSalsaValue
+            }
+        }
+
+        trait NotSalsaValue {
+            fn probe(&self) -> DoesNotImplementSalsaValue;
+        }
+        impl<T> NotSalsaValue for Check<T> {
+            fn probe(&self) -> DoesNotImplementSalsaValue {
+                DoesNotImplementSalsaValue
+            }
+        }
+
+        let _: ImplementsSalsaValue = Check::<Type<'static>>(std::marker::PhantomData).probe();
+        let _: DoesNotImplementSalsaValue =
+            Check::<InferTy<'static>>(std::marker::PhantomData).probe();
     }
 }

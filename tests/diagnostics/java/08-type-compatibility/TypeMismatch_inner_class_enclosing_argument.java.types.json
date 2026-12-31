@@ -19,7 +19,6 @@
 ],
 "known_differences":[
 ["11:21-30","e",[":error"],["java.lang.String"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
-["11:21-30","s",["f(;;java.lang.String)"],["f(;;'T)"],3777,"Capture conversion, wildcard projection or generic substitution leaves a different attributed structural type or retained solved type-argument vector."],
 ["13:20-30","e",[":error"],["java.lang.Integer"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."]
 ]
 }

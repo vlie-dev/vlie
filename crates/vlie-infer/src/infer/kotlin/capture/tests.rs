@@ -765,6 +765,45 @@ fn captured_type_approximation_handles_deep_nesting_and_respects_capture_depth_l
 }
 
 #[test]
+fn approximate_captures_handles_depth_28_diamond_dag() {
+    let mut db = TestDb::new();
+    let (_, file_id) = db.add_kotlin(
+        "class Dog
+         class Box<T>
+         class Pair<out A, out B>",
+    );
+    db.seal_workspace();
+    let db = db.db();
+    let view = ClassViewKey::of_file(db, file_id);
+    let lookup = |name: &str| {
+        vlie_def::workspace_type_index(db)
+            .lookup("", name)
+            .first()
+            .copied()
+            .expect("declared in fixture")
+    };
+    let dog = applied(db, lookup("Dog"), vec![]);
+    let box_id = lookup("Box");
+    let pair_id = lookup("Pair");
+
+    let mut dag = captured(db, box_id, 0, dog, None, Nullability::NotNull, 0);
+    let mut expected = dog;
+    for _ in 0..28 {
+        dag = applied(
+            db,
+            pair_id,
+            vec![TypeArg::Invariant(dag), TypeArg::Invariant(dag)],
+        );
+        expected = applied(
+            db,
+            pair_id,
+            vec![TypeArg::Invariant(expected), TypeArg::Invariant(expected)],
+        );
+    }
+    assert_eq!(super::approximate_captures(db, view, dag, true), expected);
+}
+
+#[test]
 fn captured_type_gold_fixture_verdicts_match_source() {
     let fixtures = [
         (

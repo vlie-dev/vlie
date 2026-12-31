@@ -12,63 +12,90 @@ fn block_index(id: BasicBlockId<'_>) -> u32 {
     id.into_raw().into_u32()
 }
 
-fn render_op(op: &CfgOp<'_>) -> String {
+fn write_op(out: &mut String, op: &CfgOp<'_>) {
     match op {
-        CfgOp::Read(b, _) => format!("read v{}", block_index_binding(*b)),
-        CfgOp::Write(b, _) => format!("write v{}", block_index_binding(*b)),
-        CfgOp::Store(e) => format!("store e{}", e.into_raw().into_u32()),
-        CfgOp::Expr(e) => format!("expr e{}", e.into_raw().into_u32()),
-        CfgOp::ResourceOpen(b) => format!("open v{}", block_index_binding(*b)),
-        CfgOp::ResourceClose(b) => format!("close v{}", block_index_binding(*b)),
-        CfgOp::Vacuous => "vacuous".to_string(),
-        CfgOp::Declare(b) => format!("declare v{}", block_index_binding(*b)),
-        CfgOp::Unassign(b) => format!("unassign v{}", block_index_binding(*b)),
-        CfgOp::Nested(i) => format!("lambda #{i}"),
-        CfgOp::NestedExit(i, _) => format!("lambda #{i} exit"),
+        CfgOp::Read(b, _) => {
+            let _ = write!(out, "read v{}", binding_index(*b));
+        }
+        CfgOp::Write(b, _) => {
+            let _ = write!(out, "write v{}", binding_index(*b));
+        }
+        CfgOp::Store(e) => {
+            let _ = write!(out, "store e{}", e.into_raw().into_u32());
+        }
+        CfgOp::Expr(e) => {
+            let _ = write!(out, "expr e{}", e.into_raw().into_u32());
+        }
+        CfgOp::Vacuous => out.push_str("vacuous"),
+        CfgOp::Declare(b) => {
+            let _ = write!(out, "declare v{}", binding_index(*b));
+        }
+        CfgOp::Unassign(b) => {
+            let _ = write!(out, "unassign v{}", binding_index(*b));
+        }
+        CfgOp::Nested(i) => {
+            let _ = write!(out, "lambda #{i}");
+        }
+        CfgOp::NestedExit(i, _) => {
+            let _ = write!(out, "lambda #{i} exit");
+        }
     }
 }
 
-fn block_index_binding(b: vlie_hir::BindingId<'_>) -> u32 {
+fn binding_index(b: vlie_hir::BindingId<'_>) -> u32 {
     b.into_raw().into_u32()
 }
 
-fn render_terminator(t: &Terminator<'_>) -> String {
+fn write_terminator(out: &mut String, t: &Terminator<'_>) {
     match t {
-        Terminator::Goto(b) => format!("goto bb{}", block_index(*b)),
+        Terminator::Goto(b) => {
+            let _ = write!(out, "goto bb{}", block_index(*b));
+        }
         Terminator::Branch {
             then_block,
             else_block,
             ..
-        } => format!(
-            "branch -> bb{} | bb{}",
-            block_index(*then_block),
-            block_index(*else_block)
-        ),
+        } => {
+            let _ = write!(
+                out,
+                "branch -> bb{} | bb{}",
+                block_index(*then_block),
+                block_index(*else_block)
+            );
+        }
         Terminator::Switch { arms, default, .. } => {
-            let mut s = String::from("switch -> ");
+            out.push_str("switch -> ");
             for (i, (_, b)) in arms.iter().enumerate() {
                 if i > 0 {
-                    s.push_str(", ");
+                    out.push_str(", ");
                 }
-                let _ = write!(s, "bb{}", block_index(*b));
+                let _ = write!(out, "bb{}", block_index(*b));
             }
             if let Some(d) = default {
-                let _ = write!(s, ", default bb{}", block_index(*d));
+                if !arms.is_empty() {
+                    out.push_str(", ");
+                }
+                let _ = write!(out, "default bb{}", block_index(*d));
             }
-            s
         }
-        Terminator::Return { .. } => "return".to_string(),
-        Terminator::Throw { target } => format!("throw -> bb{}", block_index(*target)),
-        Terminator::Unreachable => "unreachable".to_string(),
+        Terminator::Return { .. } => out.push_str("return"),
+        Terminator::Throw { target } => {
+            let _ = write!(out, "throw -> bb{}", block_index(*target));
+        }
+        Terminator::Unreachable => out.push_str("unreachable"),
     }
 }
 
 fn render_block(out: &mut String, id: BasicBlockId<'_>, block: &BasicBlock<'_>) {
     let _ = writeln!(out, "bb{}:", block_index(id));
     for op in &block.ops {
-        let _ = writeln!(out, "    {}", render_op(op));
+        out.push_str("    ");
+        write_op(out, op);
+        out.push('\n');
     }
-    let _ = writeln!(out, "    {}", render_terminator(&block.terminator));
+    out.push_str("    ");
+    write_terminator(out, &block.terminator);
+    out.push('\n');
     if let Some(h) = block.exception {
         let _ = writeln!(out, "    exc -> bb{}", block_index(h));
     }
@@ -97,12 +124,16 @@ impl<'db> Cfg<'db> {
     /// Graphviz DOT for visualizing the graph with `dot -Tpng`.
     pub fn to_dot(&self) -> String {
         let mut out = String::from("digraph cfg {\n  node [shape=box];\n");
+        let mut label = String::new();
         for (id, block) in self.blocks.iter() {
-            let mut label = format!("bb{}\\l", block_index(id));
+            label.clear();
+            let _ = write!(label, "bb{}\\l", block_index(id));
             for op in &block.ops {
-                let _ = write!(label, "{}\\l", render_op(op));
+                write_op(&mut label, op);
+                label.push_str("\\l");
             }
-            let _ = write!(label, "{}\\l", render_terminator(&block.terminator));
+            write_terminator(&mut label, &block.terminator);
+            label.push_str("\\l");
             if let Some(h) = block.exception {
                 let _ = write!(label, "exc -> bb{}\\l", block_index(h));
             }

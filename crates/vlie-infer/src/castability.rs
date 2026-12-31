@@ -8,7 +8,7 @@
 //! One relation answers three questions that javac answers with its one
 //! `Types.isCastable`: a cast with no casting conversion (J08007), a cast the
 //! run time can't check (J09012), and an `instanceof` whose test isn't safe
-//! (J08017). A reference cast between two class types related by subclassing
+//! (J09020). A reference cast between two class types related by subclassing
 //! fails when the two meet a common class with provably distinct type
 //! arguments (JLS 4.5, javac's `disjointTypes`), and is unchecked when the
 //! target's arguments aren't implied by the operand's (javac's
@@ -16,10 +16,10 @@
 //! one is unchecked. Two unrelated classes never cast, and an interface casts
 //! to any class that isn't final, or to a final class that implements it.
 //!
-//! What can't be judged is [`Castability::Unknown`]: a boxing or unboxing cast, a
-//! function type, an intersection, an inference variable or an `Error`
-//! anywhere in either type, which the callers read as a checked cast, so a
-//! type Vlie doesn't know never makes a cast an error.
+//! What can't be judged is [`Castability::Unknown`]: a function type, an
+//! intersection, an inference variable or an `Error` anywhere in either type,
+//! which the callers read as a checked cast, so a type Vlie doesn't know never
+//! makes a cast an error.
 
 use vlie_def::ClassViewKey;
 use vlie_salsa::{Db, TypeId, WellKnownType};
@@ -88,7 +88,9 @@ pub fn is_unconditional_pattern_match<'db>(
             TypeKind::Primitive(_),
         ) => Some(false),
         (TypeKind::Applied { base: s, .. }, TypeKind::Applied { base: p, .. }) => {
-            if vlie_def::type_decl_in(db, view, *p).kind(db) == vlie_def::DeclKind::Error {
+            if vlie_def::type_decl_in(db, view, *s).kind(db) == vlie_def::DeclKind::Error
+                || vlie_def::type_decl_in(db, view, *p).kind(db) == vlie_def::DeclKind::Error
+            {
                 return None;
             }
             let erased = |c: TypeId<'db>| {
@@ -189,7 +191,7 @@ pub fn pattern_subtype_applicable<'db>(
 
 /// The primitive type whose wrapper class `class` is, or `None`.
 pub fn boxed_primitive_of(db: &dyn Db, class: TypeId<'_>) -> Option<PrimitiveType> {
-    let fqn = class.fqn(db);
+    let fqn = class.fqn_ref(db);
     if fqn.is(WellKnownType::JavaLangBoolean) {
         Some(PrimitiveType::Boolean)
     } else if fqn.is(WellKnownType::JavaLangByte) {
@@ -324,6 +326,12 @@ fn ref_to_primitive_cast<'db>(
 /// F-bounded variable's bound from recursing for ever.
 const MAX_DEPTH: u8 = 8;
 
+/// Recursion depth cap for structural type-inspection helpers (`strip`,
+/// `judgeable`, `same`, `type_variable_owners`, `all_params`, `unbounded`,
+/// `adapt`, `erasure`) so cyclic or adversarial types cannot overflow the
+/// stack.
+const MAX_TYPE_DEPTH: u8 = 32;
+
 fn cast<'db>(
     db: &'db dyn Db,
     view: ClassViewKey<'db>,
@@ -385,11 +393,25 @@ fn cast<'db>(
         // 4.10.3): the run time checks the array's class, so the cast is
         // unchecked when the element type isn't reifiable, `(E[]) Array.
         // newInstance(type, 0)` among them (javac's `visitClassType`).
-        (TypeKind::Applied { base, .. }, TypeKind::Array(_)) if is_array_supertype(db, *base) => {
-            if s.is_reifiable(db) {
+        // Any other class or interface has no casting conversion to an array.
+        (TypeKind::Applied { base, .. }, TypeKind::Array(_)) => {
+            if is_array_supertype(db, *base) {
+                if s.is_reifiable(db) {
+                    Castability::Checked
+                } else {
+                    Castability::Unchecked
+                }
+            } else {
+                Castability::Never
+            }
+        }
+        // An array type casts only to `Object`, `Cloneable`, or
+        // `java.io.Serializable` among class/interface types (JLS 4.10.3, 5.5).
+        (TypeKind::Array(_), TypeKind::Applied { base, .. }) => {
+            if is_array_supertype(db, *base) {
                 Castability::Checked
             } else {
-                Castability::Unchecked
+                Castability::Never
             }
         }
         _ => Castability::Unknown,
@@ -399,7 +421,7 @@ fn cast<'db>(
 /// Whether `class` is a supertype of every array type: `Object`,
 /// `Cloneable` or `java.io.Serializable` (JLS 4.10.3).
 pub(crate) fn is_array_supertype<'db>(db: &'db dyn Db, class: TypeId<'db>) -> bool {
-    let fqn = class.fqn(db);
+    let fqn = class.fqn_ref(db);
     fqn.is(WellKnownType::JavaLangObject)
         || fqn.is(WellKnownType::JavaLangCloneable)
         || fqn.is(WellKnownType::JavaIoSerializable)
@@ -614,8 +636,8 @@ pub(crate) fn as_sub<'db>(
     if *from_base == class {
         return Some(from);
     }
-    let count = vlie_hir::class_type_params(db, view, class).len();
-    let own: Vec<TypeArg<'db>> = (0..count as u16)
+    let count = u16::try_from(vlie_hir::class_type_params(db, view, class).len()).ok()?;
+    let own: Vec<TypeArg<'db>> = (0..count)
         .map(|index| {
             TypeArg::Invariant(Type::new(
                 db,
@@ -635,7 +657,7 @@ pub(crate) fn as_sub<'db>(
     if seen.len() != from_args.len() {
         return None;
     }
-    let mut solved: Vec<Option<TypeArg<'db>>> = vec![None; count];
+    let mut solved: Vec<Option<TypeArg<'db>>> = vec![None; usize::from(count)];
     for (v, actual) in seen.iter().zip(from_args.iter()) {
         adapt(db, v, actual, class, &mut |index, arg| {
             bind_argument(db, &mut solved, index, arg)
@@ -734,6 +756,20 @@ fn adapt<'db>(
     class: TypeId<'db>,
     bind: &mut impl FnMut(u16, &TypeArg<'db>) -> Option<()>,
 ) -> Option<()> {
+    adapt_depth(db, pattern, actual, class, bind, 0)
+}
+
+fn adapt_depth<'db>(
+    db: &'db dyn Db,
+    pattern: &TypeArg<'db>,
+    actual: &TypeArg<'db>,
+    class: TypeId<'db>,
+    bind: &mut impl FnMut(u16, &TypeArg<'db>) -> Option<()>,
+    depth: u8,
+) -> Option<()> {
+    if depth >= MAX_TYPE_DEPTH {
+        return Some(());
+    }
     let (p, a) = match (pattern, actual) {
         (TypeArg::Invariant(p), _) => {
             if let TypeKind::TypeParam { owner, index } = p.kind(db)
@@ -764,16 +800,17 @@ fn adapt<'db>(
             },
         ) if pb == ab && pargs.len() == aargs.len() => {
             for (pa, aa) in pargs.iter().zip(aargs.iter()) {
-                adapt(db, pa, aa, class, bind)?;
+                adapt_depth(db, pa, aa, class, bind, depth + 1)?;
             }
             Some(())
         }
-        (TypeKind::Array(pe), TypeKind::Array(ae)) => adapt(
+        (TypeKind::Array(pe), TypeKind::Array(ae)) => adapt_depth(
             db,
             &TypeArg::Invariant(*pe),
             &TypeArg::Invariant(*ae),
             class,
             bind,
+            depth + 1,
         ),
         _ => Some(()),
     }
@@ -842,9 +879,18 @@ fn as_super<'db>(
 /// The type arguments of a class type and of each class type enclosing it,
 /// outermost first (javac's `allparams`).
 fn all_params<'db>(db: &'db dyn Db, ty: Type<'db>) -> Vec<TypeArg<'db>> {
+    all_params_depth(db, ty, 0)
+}
+
+fn all_params_depth<'db>(db: &'db dyn Db, ty: Type<'db>, depth: u8) -> Vec<TypeArg<'db>> {
+    if depth >= MAX_TYPE_DEPTH {
+        return Vec::new();
+    }
     match ty.kind(db) {
         TypeKind::Applied { args, outer, .. } => {
-            let mut params = outer.map(|o| all_params(db, o)).unwrap_or_default();
+            let mut params = outer
+                .map(|o| all_params_depth(db, o, depth + 1))
+                .unwrap_or_default();
             params.extend(args.iter().cloned());
             params
         }
@@ -898,14 +944,30 @@ fn as_wildcard_within<'db>(
         return TypeArg::Star;
     }
     if let Some(lower) = lower {
+        let outside = within.len();
+        within.push(*t);
         let mut lower = *lower;
         while let TypeKind::Captured { lower: deeper, .. } = lower.kind(db) {
+            if within.contains(&lower) {
+                within.truncate(outside);
+                return TypeArg::Star;
+            }
+            within.push(lower);
             match deeper {
                 Some(deeper) => lower = *deeper,
-                None => return TypeArg::Star,
+                None => {
+                    within.truncate(outside);
+                    return TypeArg::Star;
+                }
             }
         }
-        return TypeArg::Contravariant(rewrite_captures(db, lower, depth + 1, within));
+        let wildcard = if within.contains(&lower) {
+            TypeArg::Star
+        } else {
+            TypeArg::Contravariant(rewrite_captures(db, lower, depth + 1, within))
+        };
+        within.truncate(outside);
+        return wildcard;
     }
     let outside = within.len();
     let mut upper = *t;
@@ -965,12 +1027,13 @@ fn rewrite_captures<'db>(
             TypeArg::Star => TypeArg::Star,
         })
         .collect();
+    let outer = outer.map(|o| rewrite_captures(db, o, depth + 1, within));
     Type::new(
         db,
         TypeKind::Applied {
             base: *base,
             args,
-            outer: *outer,
+            outer,
         },
         t.nullability(db),
     )
@@ -1111,28 +1174,40 @@ fn upper_bound<'db>(
 /// How a cast goes that must go as each of several casts does: never when
 /// one never does, unknown when one is unknown, and unchecked when one is.
 fn all_of(casts: impl Iterator<Item = Castability>) -> Castability {
-    let casts: Vec<Castability> = casts.collect();
-    if casts.contains(&Castability::Never) {
-        Castability::Never
-    } else if casts.contains(&Castability::Unknown) {
-        Castability::Unknown
-    } else if casts.contains(&Castability::Unchecked) {
-        Castability::Unchecked
-    } else {
-        Castability::Checked
+    let mut acc = Castability::Checked;
+    for cast in casts {
+        match cast {
+            Castability::Never => return Castability::Never,
+            Castability::Unknown => acc = Castability::Unknown,
+            Castability::Unchecked if acc == Castability::Checked => acc = Castability::Unchecked,
+            Castability::Unchecked | Castability::Checked => {}
+        }
     }
+    acc
 }
 
 /// The erasure of a reference type (JLS 4.6), as `not_soft_subtype` relaxes
 /// a type variable's bound.
 fn erasure<'db>(db: &'db dyn Db, view: ClassViewKey<'db>, ty: Type<'db>) -> Type<'db> {
+    erasure_depth(db, view, ty, 0)
+}
+
+fn erasure_depth<'db>(
+    db: &'db dyn Db,
+    view: ClassViewKey<'db>,
+    ty: Type<'db>,
+    depth: u8,
+) -> Type<'db> {
+    if depth >= MAX_TYPE_DEPTH {
+        return ty;
+    }
     match ty.kind(db) {
         TypeKind::Applied { base, .. } => {
             crate::supertypes::erased_class_type(db, view, *base, Nullability::NotNull)
         }
         TypeKind::Array(elem) => Type::new(
             db,
-            TypeKind::Array(erasure(db, view, *elem)),
+            TypeKind::Array(erasure_depth(db, view, *elem, depth + 1)),
             Nullability::NotNull,
         ),
         _ => ty,
@@ -1160,10 +1235,22 @@ fn is_type_variable<'db>(db: &'db dyn Db, ty: Type<'db>) -> bool {
 /// bound is within `B` counts, as `NodeList<? extends Node>` of a
 /// `NodeList<N extends Node>` does.
 fn unbounded<'db>(db: &'db dyn Db, view: ClassViewKey<'db>, ty: Type<'db>) -> bool {
+    unbounded_depth(db, view, ty, 0)
+}
+
+fn unbounded_depth<'db>(
+    db: &'db dyn Db,
+    view: ClassViewKey<'db>,
+    ty: Type<'db>,
+    depth: u8,
+) -> bool {
+    if depth >= MAX_TYPE_DEPTH {
+        return false;
+    }
     let TypeKind::Applied { base, args, outer } = ty.kind(db) else {
         return true;
     };
-    outer.is_none_or(|o| unbounded(db, view, o))
+    outer.is_none_or(|o| unbounded_depth(db, view, o, depth + 1))
         && args.iter().enumerate().all(|(index, arg)| {
             arg.is_unbounded_wildcard(db)
                 || matches!(arg, TypeArg::Covariant(bound)
@@ -1239,6 +1326,18 @@ fn type_variable_owners<'db>(
     ty: Type<'db>,
     out: &mut rustc_hash::FxHashSet<TypeId<'db>>,
 ) {
+    type_variable_owners_depth(db, ty, out, 0);
+}
+
+fn type_variable_owners_depth<'db>(
+    db: &'db dyn Db,
+    ty: Type<'db>,
+    out: &mut rustc_hash::FxHashSet<TypeId<'db>>,
+    depth: u8,
+) {
+    if depth >= MAX_TYPE_DEPTH {
+        return;
+    }
     match ty.kind(db) {
         TypeKind::TypeParam { owner, .. } => {
             out.insert(*owner);
@@ -1248,17 +1347,17 @@ fn type_variable_owners<'db>(
                 if let TypeArg::Invariant(t) | TypeArg::Covariant(t) | TypeArg::Contravariant(t) =
                     arg
                 {
-                    type_variable_owners(db, *t, out);
+                    type_variable_owners_depth(db, *t, out, depth + 1);
                 }
             }
             if let Some(outer) = outer {
-                type_variable_owners(db, *outer, out);
+                type_variable_owners_depth(db, *outer, out, depth + 1);
             }
         }
-        TypeKind::Array(elem) => type_variable_owners(db, *elem, out),
+        TypeKind::Array(elem) => type_variable_owners_depth(db, *elem, out, depth + 1),
         captured @ TypeKind::Captured { .. } => {
             for bound in captured.capture_bounds() {
-                type_variable_owners(db, bound, out);
+                type_variable_owners_depth(db, bound, out, depth + 1);
             }
         }
         _ => {}
@@ -1269,13 +1368,22 @@ fn type_variable_owners<'db>(
 /// classes and without nullness, which no Java type has, so one class
 /// reached through two classpath entries stays one type.
 pub(crate) fn same<'db>(db: &'db dyn Db, a: Type<'db>, b: Type<'db>) -> bool {
+    same_depth(db, a, b, 0)
+}
+
+fn same_depth<'db>(db: &'db dyn Db, a: Type<'db>, b: Type<'db>, depth: u8) -> bool {
     if a == b {
         return true;
+    }
+    if depth >= MAX_TYPE_DEPTH {
+        return false;
     }
     let same_arg = |x: &TypeArg<'db>, y: &TypeArg<'db>| match (x, y) {
         (TypeArg::Invariant(x), TypeArg::Invariant(y))
         | (TypeArg::Covariant(x), TypeArg::Covariant(y))
-        | (TypeArg::Contravariant(x), TypeArg::Contravariant(y)) => same(db, *x, *y),
+        | (TypeArg::Contravariant(x), TypeArg::Contravariant(y)) => {
+            same_depth(db, *x, *y, depth + 1)
+        }
         (TypeArg::Star, TypeArg::Star) => true,
         _ => false,
     };
@@ -1292,16 +1400,16 @@ pub(crate) fn same<'db>(db: &'db dyn Db, a: Type<'db>, b: Type<'db>) -> bool {
                 outer: bo,
             },
         ) => {
-            (ab == bb || ab.fqn(db) == bb.fqn(db))
+            (ab == bb || ab.fqn_ref(db) == bb.fqn_ref(db))
                 && aa.len() == ba.len()
                 && aa.iter().zip(ba.iter()).all(|(x, y)| same_arg(x, y))
                 && match (ao, bo) {
-                    (Some(x), Some(y)) => same(db, *x, *y),
+                    (Some(x), Some(y)) => same_depth(db, *x, *y, depth + 1),
                     (None, None) => true,
                     _ => false,
                 }
         }
-        (TypeKind::Array(x), TypeKind::Array(y)) => same(db, *x, *y),
+        (TypeKind::Array(x), TypeKind::Array(y)) => same_depth(db, *x, *y, depth + 1),
         (TypeKind::Primitive(x), TypeKind::Primitive(y)) => x == y,
         (
             TypeKind::TypeParam {
@@ -1313,31 +1421,38 @@ pub(crate) fn same<'db>(db: &'db dyn Db, a: Type<'db>, b: Type<'db>) -> bool {
                 index: bi,
             },
         ) => ao == bo && ai == bi,
-        (TypeKind::Captured { .. }, TypeKind::Captured { .. }) => strip(db, a) == strip(db, b),
+        (TypeKind::Captured { .. }, TypeKind::Captured { .. }) => {
+            strip_depth(db, a, depth + 1) == strip_depth(db, b, depth + 1)
+        }
         _ => false,
     }
 }
 
-/// `ty` with every nullness made `NotNull`, a flexible type read as its
-/// upper bound and an alias as its expansion.
+/// `ty` with every nullness made `NotNull` and an alias read as its expansion.
 fn strip<'db>(db: &'db dyn Db, ty: Type<'db>) -> Type<'db> {
+    strip_depth(db, ty, 0)
+}
+
+fn strip_depth<'db>(db: &'db dyn Db, ty: Type<'db>, depth: u8) -> Type<'db> {
+    if depth >= MAX_TYPE_DEPTH {
+        return ty;
+    }
     let strip_arg = |a: &TypeArg<'db>| match a {
-        TypeArg::Invariant(t) => TypeArg::Invariant(strip(db, *t)),
-        TypeArg::Covariant(t) => TypeArg::Covariant(strip(db, *t)),
-        TypeArg::Contravariant(t) => TypeArg::Contravariant(strip(db, *t)),
+        TypeArg::Invariant(t) => TypeArg::Invariant(strip_depth(db, *t, depth + 1)),
+        TypeArg::Covariant(t) => TypeArg::Covariant(strip_depth(db, *t, depth + 1)),
+        TypeArg::Contravariant(t) => TypeArg::Contravariant(strip_depth(db, *t, depth + 1)),
         TypeArg::Star => TypeArg::Star,
     };
     let kind = match ty.kind(db) {
-        TypeKind::Flexible { upper, .. } => return strip(db, *upper),
-        TypeKind::Alias { expansion, .. } => return strip(db, *expansion),
+        TypeKind::Alias { expansion, .. } => return strip_depth(db, *expansion, depth + 1),
         TypeKind::Applied { base, args, outer } => TypeKind::Applied {
             base: *base,
             args: args.iter().map(strip_arg).collect(),
-            outer: outer.map(|o| strip(db, o)),
+            outer: outer.map(|o| strip_depth(db, o, depth + 1)),
         },
-        TypeKind::Array(elem) => TypeKind::Array(strip(db, *elem)),
+        TypeKind::Array(elem) => TypeKind::Array(strip_depth(db, *elem, depth + 1)),
         captured @ TypeKind::Captured { .. } => {
-            captured.map_capture_bounds(|bound| strip(db, bound))
+            captured.map_capture_bounds(|bound| strip_depth(db, bound, depth + 1))
         }
         other => other.clone(),
     };
@@ -1348,27 +1463,176 @@ fn strip<'db>(db: &'db dyn Db, ty: Type<'db>) -> Type<'db> {
 /// captured type, the null type or a primitive array element, with no
 /// `Error`, inference variable, function type or intersection in it.
 fn judgeable<'db>(db: &'db dyn Db, ty: Type<'db>) -> bool {
+    judgeable_depth(db, ty, 0)
+}
+
+fn judgeable_depth<'db>(db: &'db dyn Db, ty: Type<'db>, depth: u8) -> bool {
+    if depth >= MAX_TYPE_DEPTH {
+        return false;
+    }
     let arg_ok = |a: &TypeArg<'db>| match a {
         TypeArg::Invariant(t) | TypeArg::Covariant(t) | TypeArg::Contravariant(t) => {
-            judgeable(db, *t)
+            judgeable_depth(db, *t, depth + 1)
         }
         TypeArg::Star => true,
     };
     match ty.kind(db) {
         TypeKind::Applied { base, args, outer } => {
-            !matches!(base.origin(db), vlie_salsa::DeclOrigin::Error)
+            !matches!(base.origin_ref(db), vlie_salsa::DeclOrigin::Error)
                 && args.iter().all(arg_ok)
-                && outer.is_none_or(|o| judgeable(db, o))
+                && outer.is_none_or(|o| judgeable_depth(db, o, depth + 1))
         }
         TypeKind::Array(elem) => {
-            matches!(elem.kind(db), TypeKind::Primitive(_)) || judgeable(db, *elem)
+            matches!(elem.kind(db), TypeKind::Primitive(_)) || judgeable_depth(db, *elem, depth + 1)
         }
         TypeKind::TypeParam { .. } | TypeKind::Never => true,
-        captured @ TypeKind::Captured { .. } => {
-            captured.capture_bounds().all(|bound| judgeable(db, bound))
-        }
-        TypeKind::Flexible { upper, .. } => judgeable(db, *upper),
-        TypeKind::Alias { expansion, .. } => judgeable(db, *expansion),
+        captured @ TypeKind::Captured { .. } => captured
+            .capture_bounds()
+            .all(|bound| judgeable_depth(db, bound, depth + 1)),
+        TypeKind::Alias { expansion, .. } => judgeable_depth(db, *expansion, depth + 1),
         _ => false,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use vlie_salsa::{DeclOrigin, FqName, TestDb};
+
+    use super::*;
+
+    fn applied<'db>(db: &'db dyn Db, base: TypeId<'db>, args: &[TypeArg<'db>]) -> Type<'db> {
+        Type::new(
+            db,
+            TypeKind::Applied {
+                base,
+                args: Box::from(args),
+                outer: None,
+            },
+            Nullability::NotNull,
+        )
+    }
+
+    #[test]
+    fn array_class_castability_follows_jls_5_5() {
+        let mut db = TestDb::new();
+        let (_, java_file) = db.add_java(
+            "package java.lang; public class Object {} public interface Cloneable {} \
+             public class String {}",
+        );
+        db.add_java("package java.io; public interface Serializable {}");
+        db.add_java("package java.util; public interface List<E> {}");
+        db.seal_workspace();
+        let db = db.db();
+        let view = ClassViewKey::of_file(db, java_file);
+        let lookup = |pkg: &str, name: &str| {
+            vlie_def::workspace_type_index(db)
+                .lookup(pkg, name)
+                .first()
+                .copied()
+                .expect("declared in fixture")
+        };
+        let object = applied(db, lookup("java.lang", "Object"), &[]);
+        let cloneable = applied(db, lookup("java.lang", "Cloneable"), &[]);
+        let serializable = applied(db, lookup("java.io", "Serializable"), &[]);
+        let string = applied(db, lookup("java.lang", "String"), &[]);
+        let string_array = Type::new(db, TypeKind::Array(string), Nullability::NotNull);
+        let list_of_string = applied(
+            db,
+            lookup("java.util", "List"),
+            &[TypeArg::Invariant(string)],
+        );
+        let non_reifiable_array =
+            Type::new(db, TypeKind::Array(list_of_string), Nullability::NotNull);
+
+        for sup in [object, cloneable, serializable] {
+            assert_eq!(
+                castability(db, view, string_array, sup),
+                Castability::Checked
+            );
+            assert_eq!(
+                castability(db, view, sup, string_array),
+                Castability::Checked
+            );
+            assert_eq!(
+                castability(db, view, sup, non_reifiable_array),
+                Castability::Unchecked
+            );
+        }
+        assert_eq!(
+            castability(db, view, string_array, string),
+            Castability::Never
+        );
+        assert_eq!(
+            castability(db, view, string, string_array),
+            Castability::Never
+        );
+    }
+
+    #[test]
+    fn unconditional_pattern_match_handles_primitives_errors_and_arrays() {
+        let mut db = TestDb::new();
+        let (_, java_file) =
+            db.add_java("package java.lang; public class Object {} public class String {}");
+        db.add_java("class Animal {} class Dog extends Animal {}");
+        db.seal_workspace();
+        let db = db.db();
+        let view = ClassViewKey::of_file(db, java_file);
+        let lookup = |pkg: &str, name: &str| {
+            vlie_def::workspace_type_index(db)
+                .lookup(pkg, name)
+                .first()
+                .copied()
+                .expect("declared in fixture")
+        };
+        let int_ty = Type::new_primitive(db, PrimitiveType::Int);
+        let long_ty = Type::new_primitive(db, PrimitiveType::Long);
+        let float_ty = Type::new_primitive(db, PrimitiveType::Float);
+        let object = applied(db, lookup("java.lang", "Object"), &[]);
+        let string = applied(db, lookup("java.lang", "String"), &[]);
+        let animal = applied(db, lookup("", "Animal"), &[]);
+        let dog = applied(db, lookup("", "Dog"), &[]);
+        let string_array = Type::new(db, TypeKind::Array(string), Nullability::NotNull);
+        let error_applied = applied(
+            db,
+            TypeId::new(
+                db,
+                DeclOrigin::Error,
+                FqName::from_segments("", &["Missing"]),
+            ),
+            &[],
+        );
+
+        assert_eq!(
+            is_unconditional_pattern_match(db, view, int_ty, long_ty),
+            Some(true)
+        );
+        assert_eq!(
+            is_unconditional_pattern_match(db, view, int_ty, float_ty),
+            Some(false)
+        );
+        assert_eq!(
+            is_unconditional_pattern_match(db, view, string, int_ty),
+            Some(false)
+        );
+        assert_eq!(
+            is_unconditional_pattern_match(db, view, dog, animal),
+            Some(true)
+        );
+        assert_eq!(
+            is_unconditional_pattern_match(db, view, animal, dog),
+            Some(false)
+        );
+        assert_eq!(
+            is_unconditional_pattern_match(db, view, string_array, object),
+            Some(true)
+        );
+        assert_eq!(
+            is_unconditional_pattern_match(db, view, error_applied, animal),
+            None
+        );
+        assert_eq!(
+            is_unconditional_pattern_match(db, view, animal, error_applied),
+            None
+        );
     }
 }

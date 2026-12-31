@@ -160,8 +160,12 @@ impl<'db> RefinementGraph<'db> {
 
     /// Trace active transfer states to the last attributed structural points.
     fn origins(&self, from: FlowNodeId) -> FxHashSet<FlowPoint<'db>> {
-        let mut seen = FxHashSet::default();
         let mut points = FxHashSet::default();
+        if let Some(point) = self.nodes[from.0].point {
+            points.insert(point);
+            return points;
+        }
+        let mut seen = FxHashSet::default();
         let mut pending = vec![from];
         while let Some(node) = pending.pop() {
             if !seen.insert(node) {
@@ -187,6 +191,9 @@ impl<'db> RefinementGraph<'db> {
     /// decisions. Dead continuations retain facts for recovery but do not
     /// contribute at a live join. Absent or repeated points may add edges.
     fn structural_path_live(&self, from: FlowNodeId, point: FlowPoint<'db>) -> Option<bool> {
+        if self.skeleton.predecessors(point).is_empty() {
+            return None;
+        }
         let origins = self.origins(from);
         if origins.contains(&point) {
             return Some(true);
@@ -313,6 +320,9 @@ impl<'db> RefinementGraph<'db> {
     /// Predecessors have smaller arena indices. Visit both histories from
     /// newest to oldest, stopping at their nearest common predecessor.
     fn common_ancestor(&self, left: FlowNodeId, right: FlowNodeId) -> Option<FlowNodeId> {
+        if left == right {
+            return Some(left);
+        }
         let mut pending = BinaryHeap::from([(left, 1_u8), (right, 2_u8)]);
         let mut seen = FxHashMap::<FlowNodeId, u8>::default();
         while let Some((node, side)) = pending.pop() {
@@ -353,10 +363,11 @@ impl<'db> RefinementGraph<'db> {
             _ => {
                 let left_facts = self.facts(left.source);
                 let right_facts = self.facts(right.source);
-                let ancestor = (!Arc::ptr_eq(&left_facts.aliases, &right_facts.aliases))
-                    .then(|| self.common_ancestor(left.source, right.source))
-                    .flatten()
-                    .map(|node| self.facts(node));
+                let ancestor = (!Arc::ptr_eq(&left_facts.aliases, &right_facts.aliases)
+                    && !(left_facts.aliases.is_empty() && right_facts.aliases.is_empty()))
+                .then(|| self.common_ancestor(left.source, right.source))
+                .flatten()
+                .map(|node| self.facts(node));
                 InferenceFlow::merge_facts_with_ancestor(
                     db,
                     view,
@@ -389,7 +400,7 @@ impl<'db> RefinementGraph<'db> {
         let joined_facts = self.facts(joined);
         let ran_facts = self.facts(ran);
         let mut narrowed: Vec<_> = ran_facts.narrowings.iter().collect();
-        narrowed.sort_by_key(|(target, _)| crate::context::narrow_target_sort_key(db, target));
+        narrowed.sort_by(|(a, _), (b, _)| crate::context::cmp_narrow_target(db, a, b));
         for (target, facts) in narrowed {
             for place in ran_facts.aliases.places_for(target) {
                 let joined = joined_facts.aliases.representative(&place);

@@ -69,7 +69,6 @@
 ["34:46-74","s",["f(;java.lang.Class<-Call>;:void)"],["f(;java.lang.Class<-:error>;:void)"],3779,"Vlie retains an error-bearing recovery type or observation while javac’s attributed value or absence differs."],
 ["35:37-63","t",["t('T)"],["t(El)"],3777,"Capture conversion, wildcard projection or generic substitution leaves a different attributed structural type or retained solved type-argument vector."],
 ["35:37-63","s",["f(;java.lang.Class<-El>;:void)"],["f(;java.lang.Class<-:error>;:void)"],3779,"Vlie retains an error-bearing recovery type or observation while javac’s attributed value or absence differs."],
-["36:46-63","t",["t('E)"],["t(java.lang.String)"],3777,"Capture conversion, wildcard projection or generic substitution leaves a different attributed structural type or retained solved type-argument vector."],
-["36:46-63","x",["java.util.List<java.lang.String>"],["java.util.List<'T>"],3777,"Capture conversion, wildcard projection or generic substitution leaves a different attributed structural type or retained solved type-argument vector."]
+["36:46-63","t",["t('E)"],["t(java.lang.String)"],3777,"Capture conversion, wildcard projection or generic substitution leaves a different attributed structural type or retained solved type-argument vector."]
 ]
 }

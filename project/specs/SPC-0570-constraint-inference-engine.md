@@ -271,7 +271,7 @@ flowchart LR
 - `Bound<'db>` holds
   `{ kind: BoundKind, ty: Type<'db>, source: BoundSource }` with
   `BoundKind::{Lower, Upper, Equal}` and
-  `BoundSource::{DeclaredBound, Argument(u16), ExpectedType, Receiver, Explicit, Incorporated, IncorporatedFromDeclaredBound}`
+  `BoundSource::{DeclaredBound, Argument(u16), ExpectedType, Receiver, Explicit, Incorporated, IncorporatedFromDeclaredBound, BuilderBody(u32)}`
   (`REQ-2405`). `DeclaredBound` holds initial declared upper bounds and
   pure declared-bound transitivity; `IncorporatedFromDeclaredBound`
   records bounds derived by crossing a concrete non-variable or compound

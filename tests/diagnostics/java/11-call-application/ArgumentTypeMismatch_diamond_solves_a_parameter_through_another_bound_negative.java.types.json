@@ -43,7 +43,6 @@
 ["17:37-60","x","java.util.ArrayList<java.lang.String>"]
 ],
 "known_differences":[
-["15:68-102","t",["t('T,'C)"],["t(java.lang.String,java.util.List<java.lang.String>)"],3777,"Capture conversion, wildcard projection or generic substitution leaves a different attributed structural type or retained solved type-argument vector."],
-["16:60-80","x",["java.util.List<java.lang.String>"],["'C"],3777,"Capture conversion, wildcard projection or generic substitution leaves a different attributed structural type or retained solved type-argument vector."]
+["15:68-102","t",["t('T,'C)"],["t(java.lang.String,java.util.List<java.lang.String>)"],3777,"Capture conversion, wildcard projection or generic substitution leaves a different attributed structural type or retained solved type-argument vector."]
 ]
 }

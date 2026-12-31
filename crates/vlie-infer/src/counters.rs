@@ -14,14 +14,13 @@
 //! counted before any ms figure means anything.
 //!
 //! These also settle the mechanism, which a profiler would only suggest.
-//! Cost grows as roughly n^1.87 in arity, and a quadratic does not come from
-//! pairwise subtyping being inherently quadratic — one pass over type
-//! arguments is linear. A square appears when the pass runs *once per type
-//! argument*. So the prediction is that
-//! [`crate::parameterized_supertypes`] calls per generic call site grow with
-//! arity today, and become constant once it is memoized per type. That is a
-//! sharper statement than a flame graph gives, and it survives as a regression
-//! invariant — see `project/research/RES-0240-parallel-analysis-plan.md`.
+//! Cost grew as roughly n^1.87 in arity before memoization, and a quadratic
+//! does not come from pairwise subtyping being inherently quadratic — one pass
+//! over type arguments is linear. A square appears when the pass runs *once
+//! per type argument*. Now that [`crate::parameterized_supertypes`] is
+//! memoized per type and view, uncached calls per generic call site stay
+//! bounded as arity grows; this counter preserves that regression invariant —
+//! see `project/research/RES-0240-parallel-analysis-plan.md`.
 //!
 //! Read them as project totals only. `vlie check` forces every body's
 //! inference before it collects any file's diagnostics, so a window around one
@@ -43,11 +42,6 @@ vlie_common::work_counters! {
 /// Total per-body inference executions in this process.
 pub fn bodies_inferred() -> u64 {
     BODIES_INFERRED.get()
-}
-
-/// Total opt-in `body_lowering_facts` query executions in this process.
-pub fn lowering_facts_bodies() -> u64 {
-    LOWERING_FACTS_BODIES.get()
 }
 
 /// Record one call-signature resolution.

@@ -27,13 +27,13 @@
 ],
 "known_differences":[
 ["9:20-27","e",[":error"],[],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
-["9:20-50","e",[":error"],["java.lang.Comparable<c(,java.lang.Comparable<*>)>"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["9:20-50","e",[":error"],["java.lang.Comparable<c(,java.lang.Object)>"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
 ["9:28-49","t",["t(java.lang.Object)"],[],3777,"The attributed call’s class/method type-argument vector is retained on only one side at the written invocation site."],
 ["9:28-49","s",["f(;java.lang.Object;java.util.List<java.lang.Object>)"],["f(;'E;java.util.List<'E>)"],3777,"Capture conversion, wildcard projection or generic substitution leaves a different attributed structural type or retained solved type-argument vector."],
 ["9:36-48","x",["java.lang.Object"],["'E"],3777,"Capture conversion, wildcard projection or generic substitution leaves a different attributed structural type or retained solved type-argument vector."],
 ["10:20-21","e",[],[":error"],3780,"The same attributed type occurs at a neighboring overlapping source range; javac and Vlie associate its written expression with different boundaries."],
 ["10:20-28","e",[":error"],[],3780,"The same attributed type occurs at a neighboring overlapping source range; javac and Vlie associate its written expression with different boundaries."],
-["10:20-51","e",[":error"],["java.lang.Comparable<c(,java.lang.Comparable<*>)>"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["10:20-51","e",[":error"],["java.lang.Comparable<c(,java.lang.Object)>"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
 ["10:29-50","t",["t(java.lang.Object)"],[],3777,"The attributed call’s class/method type-argument vector is retained on only one side at the written invocation site."],
 ["10:29-50","s",["f(;java.lang.Object;java.util.List<java.lang.Object>)"],["f(;'E;java.util.List<'E>)"],3777,"Capture conversion, wildcard projection or generic substitution leaves a different attributed structural type or retained solved type-argument vector."],
 ["10:37-49","x",["java.lang.Object"],["'E"],3777,"Capture conversion, wildcard projection or generic substitution leaves a different attributed structural type or retained solved type-argument vector."]

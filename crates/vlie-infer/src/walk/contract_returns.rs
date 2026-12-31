@@ -270,19 +270,32 @@ fn eval_contract_cond<'db>(
             }
             ContractCond::And(_) | ContractCond::Or(_) => {}
             ContractCond::IsNull { param, negated } => {
-                let Some(arg_expr) = param_expr(*param, receiver, param_to_arg) else {
-                    continue;
-                };
                 let is_null = holds ^ *negated;
-                if is_null {
-                    if let Some(target) = super::resolve_fact_target(ctx, arg_expr) {
-                        out.push((target, Narrowing::Null));
+                if let Some(arg_expr) = param_expr(*param, receiver, param_to_arg) {
+                    if is_null {
+                        if let Some(target) = super::resolve_fact_target(
+                            ctx,
+                            crate::refinements::place_read(&ctx.bwsm.body, arg_expr),
+                        ) {
+                            out.push((target, Narrowing::Null));
+                        }
+                        if let Some(facts) = ctx.call_contract_narrowings.get(&arg_expr) {
+                            out.extend(facts.on_null.iter().cloned());
+                        }
+                    } else {
+                        out.extend(crate::refinements::non_null_facts(ctx, arg_expr));
                     }
-                    if let Some(facts) = ctx.call_contract_narrowings.get(&arg_expr) {
-                        out.extend(facts.on_null.iter().cloned());
-                    }
-                } else {
-                    out.extend(crate::refinements::non_null_facts(ctx, arg_expr));
+                } else if *param == ContractParam::Receiver
+                    && let Some((target, _)) = implicit_receiver_target(ctx, expr_id, source)
+                {
+                    out.push((
+                        target,
+                        if is_null {
+                            Narrowing::Null
+                        } else {
+                            Narrowing::NotNull
+                        },
+                    ));
                 }
             }
             ContractCond::IsType {
@@ -290,23 +303,43 @@ fn eval_contract_cond<'db>(
                 target_type,
                 negated,
             } => {
-                let Some(arg_expr) = param_expr(*param, receiver, param_to_arg) else {
-                    continue;
-                };
+                let (arg_expr, implicit_target) =
+                    if let Some(arg_expr) = param_expr(*param, receiver, param_to_arg) {
+                        (Some(arg_expr), None)
+                    } else if *param == ContractParam::Receiver {
+                        let Some(implicit) = implicit_receiver_target(ctx, expr_id, source) else {
+                            continue;
+                        };
+                        (None, Some(implicit))
+                    } else {
+                        continue;
+                    };
                 let Some(ty) =
                     resolve_contract_type(ctx, expr_id, source, receiver, type_args, target_type)
                 else {
                     continue;
                 };
-                let ty = super::bare_type::complete(ctx, &ctx.expr_ty(arg_expr), ty);
                 let is_type = holds ^ *negated;
-                if is_type {
-                    out.extend(crate::refinements::type_facts(ctx, arg_expr, ty));
-                } else if let Some(target) = super::resolve_fact_target(
-                    ctx,
-                    crate::refinements::place_read(&ctx.bwsm.body, arg_expr),
-                ) {
-                    out.push((target, Narrowing::IsNotType(ty)));
+                if let Some(arg_expr) = arg_expr {
+                    let ty = super::bare_type::complete(ctx, &ctx.expr_ty(arg_expr), ty);
+                    if is_type {
+                        out.extend(crate::refinements::type_facts(ctx, arg_expr, ty));
+                    } else if let Some(target) = super::resolve_fact_target(
+                        ctx,
+                        crate::refinements::place_read(&ctx.bwsm.body, arg_expr),
+                    ) {
+                        out.push((target, Narrowing::IsNotType(ty)));
+                    }
+                } else if let Some((target, recv_ty)) = implicit_target {
+                    let ty = super::bare_type::complete(ctx, &InferTy::Resolved(recv_ty), ty);
+                    out.push((
+                        target,
+                        if is_type {
+                            Narrowing::IsType(ty)
+                        } else {
+                            Narrowing::IsNotType(ty)
+                        },
+                    ));
                 }
             }
             ContractCond::BoolParam(param) => {
@@ -330,6 +363,89 @@ fn param_expr<'db>(
         ContractParam::Receiver => receiver,
         ContractParam::Value(idx) => param_to_arg.get(idx).copied().flatten(),
     }
+}
+
+fn contract_source_name<'db>(
+    ctx: &InferenceContext<'db>,
+    expr_id: ExprId<'db>,
+    source: &ContractSource<'db>,
+) -> ResolvedName<'db> {
+    match *source {
+        ContractSource::Member {
+            owner,
+            member_index,
+        }
+        | ContractSource::Getter {
+            owner,
+            member_index,
+            ..
+        } => match ctx.in_progress.path_resolutions.get(expr_id) {
+            Some(resolved @ ResolvedName::Extension { .. }) => resolved.clone(),
+            _ => ResolvedName::Member {
+                owner,
+                member_index,
+            },
+        },
+        ContractSource::TopLevel { file, item_index } => {
+            ResolvedName::TopLevelFn { file, item_index }
+        }
+    }
+}
+
+/// Narrow target and type for an implicit `this` receiver when a contract
+/// references `ContractParam::Receiver` at a receiverless call site.
+fn implicit_receiver_target<'db>(
+    ctx: &InferenceContext<'db>,
+    expr_id: ExprId<'db>,
+    source: &ContractSource<'db>,
+) -> Option<(NarrowTarget<'db>, Type<'db>)> {
+    let resolved = contract_source_name(ctx, expr_id, source);
+    let recv_ty =
+        super::bare_call::implicit_receiver_of(ctx, expr_id, &resolved).or_else(|| {
+            ctx.in_progress
+                .dispatch_receiver_types
+                .get(&expr_id)
+                .copied()
+        })?;
+    let recv = super::receivers::lexical_receivers(ctx, expr_id)
+        .into_iter()
+        .find(|r| r.ty == recv_ty)?;
+    let target = ctx
+        .refinements
+        .representative(&NarrowTarget::Receiver(recv.id));
+    Some((target, recv.ty))
+}
+
+/// Substitute class and enclosing-class type parameters on `ty` from
+/// `receiver` and reject any uninstantiated non-rigid class type parameter
+/// that would otherwise leak into body refinements.
+fn substitute_class_and_check_leaks<'db>(
+    ctx: &InferenceContext<'db>,
+    mut ty: Type<'db>,
+    class: TypeId<'db>,
+    receiver: Option<Type<'db>>,
+) -> Option<Type<'db>> {
+    if let Some(recv_ty) = receiver {
+        if ty.has_type_param(ctx.db)
+            && let Some(owner_args) = receiver_args_for_owner(ctx, recv_ty, class)
+        {
+            ty = substitute_owner_type_params(ctx.db, class, ty, &owner_args, None);
+        }
+        if ty.has_type_param(ctx.db) {
+            ty = super::resolve::EnclosingTypes::of(ctx, class, recv_ty).substitute(ctx.db, ty);
+        }
+    }
+    if ty.has_type_param(ctx.db) {
+        let rigid = super::resolve::rigid_type_param_owners(ctx);
+        if std::iter::successors(Some(class), |owner| {
+            vlie_def::enclosing_class_type_id_in(ctx.db, ctx.view, *owner)
+        })
+        .any(|owner| !rigid.contains(&owner) && ty.mentions_type_param_of(ctx.db, owner))
+        {
+            return None;
+        }
+    }
+    Some(ty)
 }
 
 /// Resolve an `IsType` target `TypeRef` in the callee's declaration scope and
@@ -400,12 +516,12 @@ fn resolve_contract_type<'db>(
         );
         ty = substitute_owner_type_params(ctx.db, method_owner, ty, &explicit, None);
     }
-    if ty.has_type_param(ctx.db)
-        && let Some(owner) = class_owner
-        && let Some(recv_ty) = call_receiver_type(ctx, expr_id, receiver)
-        && let Some(owner_args) = receiver_args_for_owner(ctx, recv_ty, owner)
-    {
-        ty = substitute_owner_type_params(ctx.db, owner, ty, &owner_args, None);
+    if let Some(owner) = class_owner {
+        let recv_ty = ty
+            .has_type_param(ctx.db)
+            .then(|| call_receiver_type(ctx, expr_id, receiver))
+            .flatten();
+        ty = substitute_class_and_check_leaks(ctx, ty, owner, recv_ty)?;
     }
 
     if ty.has_error(ctx.db) {
@@ -521,18 +637,7 @@ fn resolve_getter_contract_type<'db>(
     }
     let receiver = dispatch.unwrap_or(receiver);
     if let Some(class) = class {
-        if let Some(arguments) = receiver_args_for_owner(ctx, receiver, class) {
-            ty = substitute_owner_type_params(ctx.db, class, ty, &arguments, None);
-        }
-        ty = super::resolve::EnclosingTypes::of(ctx, class, receiver).substitute(ctx.db, ty);
-        let rigid = super::resolve::rigid_type_param_owners(ctx);
-        if std::iter::successors(Some(class), |owner| {
-            vlie_def::enclosing_class_type_id_in(ctx.db, ctx.view, *owner)
-        })
-        .any(|owner| !rigid.contains(&owner) && ty.mentions_type_param_of(ctx.db, owner))
-        {
-            return None;
-        }
+        ty = substitute_class_and_check_leaks(ctx, ty, class, Some(receiver))?;
     }
     (!ty.has_error(ctx.db) && own.is_none_or(|own| !ty.mentions_type_param_of(ctx.db, own)))
         .then_some(ty)
@@ -585,7 +690,12 @@ fn call_receiver_type<'db>(
             _ => None,
         }
     } else {
-        super::receivers::kotlin_this(ctx, expr_id, None).map(|(_, ty)| ty)
+        ctx.in_progress
+            .dispatch_receiver_types
+            .get(&expr_id)
+            .copied()
+            .filter(|t| !t.has_error(ctx.db))
+            .or_else(|| super::receivers::kotlin_this(ctx, expr_id, None).map(|(_, ty)| ty))
     }
 }
 

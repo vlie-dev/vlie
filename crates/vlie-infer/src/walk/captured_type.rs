@@ -28,33 +28,11 @@ pub(crate) fn captured_subjects<'db>(ctx: &InferenceContext<'db>) -> Vec<ExprId<
     let body = &ctx.bwsm.body;
     let mut captured = Vec::new();
     for (_, expr) in body.exprs.iter() {
-        let (subject, value) = match expr {
-            Expr::Match { scrutinee, .. } => (*scrutinee, *scrutinee),
-            Expr::Block {
-                stmts,
-                tail: Some(tail),
-                ..
-            } => {
-                let Expr::Match { scrutinee, .. } = body.exprs[*tail] else {
-                    continue;
-                };
-                // Only a subject that the `when` declares is read this way.
-                let (Expr::LocalRef(_), [declaration]) = (&body.exprs[scrutinee], &**stmts) else {
-                    continue;
-                };
-                let Stmt::Let {
-                    initializer: Some(value),
-                    ..
-                } = &body.stmts[*declaration]
-                else {
-                    continue;
-                };
-                (scrutinee, *value)
-            }
-            _ => continue,
+        let Expr::Match { scrutinee, .. } = expr else {
+            continue;
         };
-        if type_before_approximation(ctx, value).is_some_and(|ty| is_captured(ctx, ty)) {
-            captured.push(subject);
+        if is_captured_when_subject(ctx, *scrutinee) {
+            captured.push(*scrutinee);
         }
     }
     captured
@@ -293,10 +271,10 @@ fn declared_result<'db>(
 /// `ty` as the class that has the members of a value of that type, without
 /// what says where it comes from. A Kotlin `vararg` and a Java array have an
 /// `Array<out E>`.
-fn bare_receiver<'db>(ctx: &InferenceContext<'db>, ty: Type<'db>) -> Type<'db> {
-    let mut ty = ty;
+fn bare_receiver<'db>(ctx: &InferenceContext<'db>, mut ty: Type<'db>) -> Type<'db> {
+    let mut visited: smallvec::SmallVec<[Type<'db>; 4]> = smallvec::SmallVec::new();
     loop {
-        ty = match ty.kind(ctx.db) {
+        let next = match ty.kind(ctx.db) {
             TypeKind::Flexible { lower, .. } => *lower,
             TypeKind::Alias { expansion, .. } => *expansion,
             TypeKind::Captured { .. } => match ty.captured_upper(ctx.db) {
@@ -312,6 +290,11 @@ fn bare_receiver<'db>(ctx: &InferenceContext<'db>, ty: Type<'db>) -> Type<'db> {
             }
             _ => return ty,
         };
+        if visited.contains(&ty) {
+            return ty;
+        }
+        visited.push(ty);
+        ty = next;
     }
 }
 
@@ -359,4 +342,119 @@ fn substitute_captured<'db>(
         level = outer.map(|outer| capture(ctx, outer));
     }
     Some(ty)
+}
+
+#[cfg(test)]
+mod tests {
+    use vlie_hir::FunctionLoc;
+    use vlie_salsa::{DeclOrigin, FqName, TestDb, TypeId};
+    use vlie_types::{CaptureBounds, Nullability};
+
+    use super::*;
+
+    #[test]
+    fn bare_receiver_terminates_on_mutually_bounded_captures() {
+        let mut fixture = TestDb::new();
+        let (sf, file) = fixture.add_kotlin("class Box<A : B, B : A>\nfun f() {}\n");
+        fixture.seal_workspace();
+        let db = fixture.db();
+        let func = FunctionLoc::of_member(db, file, vlie_def::ItemLoc::top_level(1), 0);
+        let bwsm = vlie_hir::function_body(db, func);
+        let fim = vlie_resolve::file_import_map(db, sf);
+        let ctx = InferenceContext::new(db, func, bwsm, fim);
+
+        let box_id = TypeId::new(
+            db,
+            DeclOrigin::Source(file),
+            FqName::from_segments("", &["Box"]),
+        );
+        let self_a = Type::capture_self_placeholder(db, box_id, 0);
+        let self_b = Type::capture_self_placeholder(db, box_id, 1);
+        let cap_a = Type::new(
+            db,
+            TypeKind::Captured {
+                owner: box_id,
+                index: 0,
+                upper: self_b,
+                lower: None,
+                site: CaptureSite::Receiver,
+                siblings: Box::new([CaptureBounds {
+                    index: 1,
+                    upper: self_a,
+                    lower: None,
+                }]),
+            },
+            Nullability::NotNull,
+        );
+        // Confirm the captures really cycle (`A -> B -> A`) before invoking `bare_receiver`.
+        let cap_b = cap_a.captured_upper(db).unwrap();
+        assert_eq!(cap_b.captured_upper(db), Some(cap_a));
+
+        let result = bare_receiver(&ctx, cap_a);
+        assert!(matches!(result.kind(db), TypeKind::Captured { .. }));
+    }
+
+    #[test]
+    fn ordinary_block_before_when_is_not_captured_subject() {
+        let mut fixture = TestDb::new();
+        let (_, file) = fixture.add_kotlin(
+            "class Box<T>(private val v: T) { fun get(): T = v }\n\
+             fun f(box: Box<out Any>) {\n\
+                 val x = box.get()\n\
+                 when (x) {\n\
+                     else -> Unit\n\
+                 }\n\
+             }\n\
+             fun g(box: Box<out Any>, other: Any) {\n\
+                 val x = box.get()\n\
+                 when (other) {\n\
+                     else -> Unit\n\
+                 }\n\
+             }\n\
+             fun h(box: Box<out Any>) {\n\
+                 when (val x = box.get()) {\n\
+                     else -> Unit\n\
+                 }\n\
+             }\n",
+        );
+        fixture.seal_workspace();
+        let db = fixture.db();
+
+        for top_level in [1, 2] {
+            let func = FunctionLoc::of_member(db, file, vlie_def::ItemLoc::top_level(top_level), 0);
+            let bwsm = vlie_hir::function_body(db, func);
+            let result = crate::inference_cyclic(db, func);
+            let scrutinee = bwsm
+                .body
+                .exprs
+                .iter()
+                .find_map(|(_, e)| match e {
+                    Expr::Match { scrutinee, .. } => Some(*scrutinee),
+                    _ => None,
+                })
+                .expect("when expression");
+            assert!(
+                !result.is_captured_subject(scrutinee),
+                "ordinary block before when (top_level={top_level}) must not be recorded as a captured subject"
+            );
+        }
+
+        // Control: a declared `when (val x = box.get())` subject IS captured.
+        let func = FunctionLoc::of_member(db, file, vlie_def::ItemLoc::top_level(3), 0);
+        let bwsm = vlie_hir::function_body(db, func);
+        let result = crate::inference_cyclic(db, func);
+        let scrutinee = bwsm
+            .body
+            .exprs
+            .iter()
+            .find_map(|(_, e)| match e {
+                Expr::Match { scrutinee, .. } => Some(*scrutinee),
+                _ => None,
+            })
+            .expect("when expression");
+        assert!(
+            result.is_captured_subject(scrutinee),
+            "declared `when (val x = box.get())` subject should be recorded as captured"
+        );
+    }
 }

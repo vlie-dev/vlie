@@ -38,7 +38,6 @@
 ],
 "known_differences":[
 ["14:9-10","x",["Box<'T>!"],[],662,"Kotlin contextual target publication differs from FIR at this expression; the owning expected-type framing of assignments, operands, returns and blocks needs to supply the attributed target."],
-["15:16-17","x",["Box<'T>!"],["Box<:error>!"],3790,"Resolution exposes a different attributed value or an extra erroneous qualifier observation; use resolved real value/qualifier classification and selected member types."],
 ["22:22-28","e",["kotlin.Unit!"],[],3784,"The attributed result or source role of a statement/lowered control-flow expression differs; retain the real Unit/bottom/value observation according to its source construct."]
 ]
 }

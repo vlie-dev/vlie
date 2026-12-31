@@ -6,7 +6,7 @@
 //! `Iterable<Foo>`, not raw `Iterable` (JLS 4.4).
 
 use vlie_def::extensions::source_declarations;
-use vlie_salsa::{Db, DeclOrigin, FqName, TypeId};
+use vlie_salsa::{Db, DeclOrigin, TypeId};
 use vlie_types::{Type, TypeKind};
 
 use crate::context::resolve_type_ref_with_type_params;
@@ -115,12 +115,12 @@ pub fn declared_bounds_as_written<'db>(
         }
         DeclOrigin::Local {
             file,
-            top_level: Some(top_level),
+            top_level,
             nesting,
             ..
         } => {
-            let loc = vlie_def::ItemLoc { top_level, nesting };
-            local_class_type_param_bound_types(db, owner, file, &loc, index)
+            let loc = top_level.map(|top_level| vlie_def::ItemLoc { top_level, nesting });
+            local_class_type_param_bound_types(db, owner, file, loc.as_ref(), index)
         }
         DeclOrigin::InnerMethodTypeParams { .. } => {
             inner_method_type_param_bound_types(db, owner, index)
@@ -219,6 +219,7 @@ pub fn bound_is_erroneous<'db>(
                         | vlie_def::DeclKind::Enum
                         | vlie_def::DeclKind::Record
                 ),
+                TypeKind::TypeParam { .. } => true,
                 _ => false,
             })
 }
@@ -403,7 +404,7 @@ fn local_class_type_param_bound_types<'db>(
     db: &'db dyn Db,
     owner: TypeId<'db>,
     file: vlie_salsa::FileId,
-    loc: &vlie_def::ItemLoc,
+    loc: Option<&vlie_def::ItemLoc>,
     index: u16,
 ) -> Option<Vec<Type<'db>>> {
     let class_item = vlie_hir::local_class_item(db, owner)?;
@@ -416,7 +417,7 @@ fn local_class_type_param_bound_types<'db>(
         .collect();
     let sf = db.lookup_file(file)?;
     let tree = source_declarations(db, sf);
-    let enclosing_owned: Option<(Vec<(String, u16)>, TypeId<'db>)> =
+    let enclosing_owned: Option<(Vec<(String, u16)>, TypeId<'db>)> = loc.and_then(|loc| {
         vlie_def::navigate_class_item(tree, loc).map(|cls| {
             (
                 cls.type_params
@@ -432,7 +433,8 @@ fn local_class_type_param_bound_types<'db>(
                     vlie_def::compute_fqn(file, tree, loc),
                 ),
             )
-        });
+        })
+    });
     let enclosing_names: Vec<(&str, u16)> = enclosing_owned
         .as_ref()
         .map(|(names, _)| names.iter().map(|(s, i)| (s.as_str(), *i)).collect())
@@ -483,36 +485,10 @@ fn class_type_param_bound_types<'db>(
         .map(|(i, tp)| (tp.name.as_str(), i as u16))
         .collect();
 
-    // The immediately-enclosing class's own type parameters, if any, so a
-    // bound written in terms of one (a nested class's type param bounded by
-    // its outer class's type param) resolves to a real `TypeParam` node
-    // rather than `Error`.
-    let enclosing_owned: Option<(Vec<(String, u16)>, TypeId<'db>)> = fqn
-        .class_path
-        .split_last()
-        .filter(|(_, rest)| !rest.is_empty())
-        .and_then(|(_, rest)| {
-            let enclosing_fqn = FqName::new(fqn.package.clone(), rest.to_vec().into_boxed_slice());
-            let enclosing_class = vlie_def::class_item_for_fqn(tree, &enclosing_fqn)?;
-            let enclosing_tid = TypeId::new(db, DeclOrigin::Source(file), enclosing_fqn);
-            Some((
-                enclosing_class
-                    .type_params
-                    .iter()
-                    .enumerate()
-                    .map(|(i, tp)| (tp.name.to_string(), i as u16))
-                    .collect(),
-                enclosing_tid,
-            ))
-        });
-    let enclosing_names: Vec<(&str, u16)> = enclosing_owned
-        .as_ref()
-        .map(|(names, _)| names.iter().map(|(s, i)| (s.as_str(), *i)).collect())
-        .unwrap_or_default();
-    let enclosing: crate::context::EnclosingTypeParams<'_, 'db> = enclosing_owned
-        .as_ref()
-        .map(|(_, tid)| (enclosing_names.as_slice(), *tid));
-
+    let view = vlie_def::ClassViewKey::of_file(db, file);
+    let enclosing_tid = vlie_def::enclosing_class_type_id_in(db, view, owner);
+    let enclosing: crate::context::EnclosingTypeParams<'_, 'db> =
+        enclosing_tid.map(|tid| (&[][..], tid));
     let fim = vlie_resolve::import_map::file_import_map(db, sf);
     Some(
         tp.bounds
@@ -725,7 +701,7 @@ pub(crate) fn applied_bound_parts_in_view<'db>(
 mod tests {
     use vlie_def::{ClassViewKey, ItemLoc, TypeRef};
     use vlie_hir::FunctionLoc;
-    use vlie_salsa::TestDb;
+    use vlie_salsa::{FqName, TestDb};
     use vlie_types::Nullability;
 
     use super::*;
@@ -807,5 +783,56 @@ mod tests {
             FqName::from_segments("p", &["C", "missing"]),
         );
         assert!(declared_bounds_as_written(db, view, missing_method, 0).is_none());
+    }
+
+    #[test]
+    fn doubly_nested_class_bound_resolves_grandparent_type_param() {
+        let mut fixture = TestDb::new();
+        let (_, file) =
+            fixture.add_java("package p; class A<T> { class B { class C<U extends T> {} } }");
+        fixture.seal_workspace();
+        let db = fixture.db();
+        let view = ClassViewKey::of_file(db, file);
+        let a_tid = TypeId::new(
+            db,
+            DeclOrigin::Source(file),
+            FqName::from_segments("p", &["A"]),
+        );
+        let c_tid = TypeId::new(
+            db,
+            DeclOrigin::Source(file),
+            FqName::from_segments("p", &["A", "B", "C"]),
+        );
+        let bounds = declared_bounds_as_written(db, view, c_tid, 0).unwrap();
+        assert_eq!(bounds.len(), 1);
+        assert!(
+            matches!(
+                bounds[0].kind(db),
+                TypeKind::TypeParam { owner, index: 0 } if *owner == a_tid
+            ),
+            "expected U's bound to resolve to A's T, got {:?}",
+            bounds[0].kind(db)
+        );
+    }
+
+    #[test]
+    fn java_type_param_as_additional_intersection_bound_is_erroneous() {
+        let mut fixture = TestDb::new();
+        fixture.add_java("package java.lang; public interface Runnable { void run(); }");
+        let (_, file) = fixture.add_java("package p; class C<T, U extends Runnable & T> {}");
+        fixture.seal_workspace();
+        let db = fixture.db();
+        let view = ClassViewKey::of_file(db, file);
+        let c_tid = TypeId::new(
+            db,
+            DeclOrigin::Source(file),
+            FqName::from_segments("p", &["C"]),
+        );
+        let bounds = declared_bounds_as_written(db, view, c_tid, 1).unwrap();
+        assert!(
+            bound_is_erroneous(db, view, c_tid, &bounds),
+            "JLS 4.4 forbids a type parameter as an additional bound after &: {:?}",
+            bounds
+        );
     }
 }

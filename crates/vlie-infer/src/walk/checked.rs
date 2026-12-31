@@ -33,6 +33,7 @@
 //!   the synthesized `finally`) are counted toward the try's thrown set for
 //!   J23003.
 
+use rustc_hash::{FxHashMap, FxHashSet};
 use smol_str::SmolStr;
 use vlie_common::{Diagnostic, DiagnosticKind, Language};
 use vlie_def::{MemberItem, TypeRef};
@@ -393,6 +394,20 @@ fn declared_method_throws<'db>(
     }))
 }
 
+/// The superclass type of an anonymous class creation, reading an inferred
+/// diamond supertype when present and falling back to the written clause.
+fn anonymous_superclass<'db>(
+    ctx: &InferenceContext<'db>,
+    anonymous_type_id: TypeId<'db>,
+) -> Option<Type<'db>> {
+    if let DeclOrigin::Anonymous { anon_index, .. } = anonymous_type_id.origin(ctx.db)
+        && let Some(&inferred) = ctx.in_progress.anonymous_supertypes.get(&anon_index)
+    {
+        return Some(inferred);
+    }
+    crate::supertypes::anonymous_class_superclass(ctx.db, anonymous_type_id)
+}
+
 /// `owner`'s type arguments as the invocation `call` sees them: from its
 /// receiver's type, the enclosing class's for an unqualified call, or the
 /// created type for a class instance creation. `None` when they can't be
@@ -408,13 +423,16 @@ fn invocation_class_args<'db>(
     // A `? super X` argument captures to a variable whose upper bound, and so
     // what a `throws` of it throws, is the declared bound and not `X`; this
     // reading gives `X`, so such a receiver leaves the variable unknown.
-    let seen_from = |expr: ExprId<'db>| match ctx.in_progress.expr_tys.get(expr) {
-        Some(InferTy::Resolved(t))
-            if !matches!(t.kind(ctx.db), TypeKind::Applied { args, .. }
-                if args.iter().any(|a| matches!(a, vlie_types::TypeArg::Contravariant(_)))) =>
+    let seen_from_type = |t: Type<'db>| {
+        if matches!(t.kind(ctx.db), TypeKind::Applied { args, .. }
+            if args.iter().any(|a| matches!(a, vlie_types::TypeArg::Contravariant(_))))
         {
-            super::resolve::owner_args_seen_from(ctx, *t, owner)
+            return None;
         }
+        super::resolve::owner_args_seen_from(ctx, t, owner)
+    };
+    let seen_from = |expr: ExprId<'db>| match ctx.in_progress.expr_tys.get(expr) {
+        Some(InferTy::Resolved(t)) => seen_from_type(*t),
         _ => None,
     };
     let args = match &ctx.bwsm.body.exprs[call] {
@@ -425,6 +443,9 @@ fn invocation_class_args<'db>(
             super::resolve::implicit_self_type_args_for_owner(ctx, owner)?
         }
         Expr::New { .. } => seen_from(call)?,
+        Expr::NewAnonymous {
+            anonymous_type_id, ..
+        } => seen_from_type(anonymous_superclass(ctx, *anonymous_type_id)?)?,
         _ => return None,
     };
     (!args.is_empty()).then_some(args)
@@ -446,6 +467,9 @@ fn invocation_receiver<'db>(
             return Some(super::resolve::implicit_receiver_for_owner(ctx, owner));
         }
         Expr::New { .. } => call,
+        Expr::NewAnonymous {
+            anonymous_type_id, ..
+        } => return anonymous_superclass(ctx, *anonymous_type_id),
         _ => return None,
     };
     match ctx.in_progress.expr_tys.get(typed) {
@@ -470,7 +494,7 @@ pub(super) fn callback_thrown<'db>(
         Expr::Lambda { body, .. } => {
             let body = *body;
             ctx.in_progress.expr_tys.get(body)?;
-            let mut walker = Walker::new(ctx, anchors, Vec::new(), true);
+            let mut walker = Walker::new(ctx, anchors, Vec::new(), true, false, false);
             walker.walk(body);
             walker.escapes
         }
@@ -525,6 +549,227 @@ fn typeref_to_tid<'db>(ctx: &InferenceContext<'db>, tr: &TypeRef) -> Option<Type
             super::resolve::enclosing_owner_type_id(ctx),
         ),
     )
+}
+
+/// Resolve a `catch` clause exception type in the enclosing body scope (so
+/// local exception classes and inherited nested exception types resolve
+/// instead of turning the handler into `HandlerFrame::Unresolved`).
+fn catch_typeref_to_tid<'db>(
+    ctx: &InferenceContext<'db>,
+    tr: &TypeRef,
+    at: Option<rowan::TextSize>,
+) -> Option<TypeId<'db>> {
+    let ty = super::resolve::resolve_type_ref_in_body_scope(ctx, tr, at);
+    base_tid(ctx.db, ty).filter(|tid| !matches!(tid.origin(ctx.db), DeclOrigin::Error))
+}
+
+/// Resolve a type reference written in a method or constructor's `throws`
+/// clause (or its type-parameter upper bounds) in declaration-header scope,
+/// excluding local classes declared inside the body itself (JLS 6.3).
+fn resolve_header_type_ref<'db>(
+    ctx: &InferenceContext<'db>,
+    tr: &TypeRef,
+    own_type_params: &[vlie_def::TypeParam],
+    is_static: bool,
+) -> Type<'db> {
+    let method_tp_names: Vec<(&str, u16)> = own_type_params
+        .iter()
+        .enumerate()
+        .filter_map(|(i, tp)| Some((tp.name.as_str(), u16::try_from(i).ok()?)))
+        .collect();
+    let method_owner = (!method_tp_names.is_empty())
+        .then(|| super::resolve::own_type_param_owner(ctx))
+        .flatten();
+    if !method_tp_names.is_empty() && method_owner.is_none() {
+        return Type::new_error(ctx.db);
+    }
+    let own = method_owner.map(|o| (method_tp_names.as_slice(), o));
+    if ctx.func.inner_class(ctx.db).is_some() {
+        return super::entry::resolve_inner_signature_type(ctx, own, tr);
+    }
+    let owner = super::resolve::enclosing_owner_type_id(ctx);
+    let cls_tp = owner
+        .filter(|_| !is_static)
+        .map(|o| vlie_hir::class_type_params(ctx.db, ctx.view, o))
+        .unwrap_or_default();
+    let cls_tp_names: Vec<(&str, u16)> = cls_tp
+        .iter()
+        .enumerate()
+        .filter_map(|(i, tp)| Some((tp.name.as_str(), u16::try_from(i).ok()?)))
+        .collect();
+    let enclosing = owner.map(|o| (cls_tp_names.as_slice(), o));
+    crate::context::resolve_type_ref_with_optional_type_params_scoped(
+        ctx.db,
+        ctx.fim(),
+        tr,
+        own,
+        enclosing,
+        None,
+    )
+}
+
+/// Resolve a declared `throws` clause into concrete exception class `TypeId`s.
+///
+/// A type variable (`TypeKind::TypeParam`, or one of `extra_type_params` when
+/// reading a constructor's `throws` from an initializer) is resolved through
+/// its declared upper bounds to check for unresolved bounds, and contributes
+/// no concrete class `TypeId` (no concrete exception class is a subtype of a
+/// type variable in JLS 11.2.3). Only a genuinely unresolved type
+/// (`TypeKind::Error` / `DeclOrigin::Error`) returns `None` so J23001 stays
+/// silent instead of cascading.
+fn resolve_throws_clause<'db>(
+    ctx: &InferenceContext<'db>,
+    throws: &[TypeRef],
+    own_type_params: &[vlie_def::TypeParam],
+    is_static: bool,
+    extra_type_params: &[vlie_def::TypeParam],
+) -> Option<Vec<TypeId<'db>>> {
+    let mut out = Vec::new();
+    for tr in throws {
+        resolve_throws_entry(
+            ctx,
+            tr,
+            own_type_params,
+            is_static,
+            extra_type_params,
+            &mut out,
+        )?;
+    }
+    Some(out)
+}
+
+fn resolve_throws_entry<'db>(
+    ctx: &InferenceContext<'db>,
+    tr: &TypeRef,
+    own_type_params: &[vlie_def::TypeParam],
+    is_static: bool,
+    extra_type_params: &[vlie_def::TypeParam],
+    out: &mut Vec<TypeId<'db>>,
+) -> Option<()> {
+    let db = ctx.db;
+    if let TypeRef::Named {
+        qualifier,
+        name,
+        type_args,
+        ..
+    } = tr.unannotated()
+        && qualifier.is_empty()
+        && type_args.is_empty()
+        && let Some(tp) = extra_type_params.iter().find(|tp| tp.name == *name)
+    {
+        return verify_extra_type_param_bounds(
+            ctx,
+            tp,
+            own_type_params,
+            is_static,
+            extra_type_params,
+        );
+    }
+    let ty = resolve_header_type_ref(ctx, tr, own_type_params, is_static);
+    match ty.kind(db) {
+        TypeKind::Applied { base, .. } => {
+            if matches!(base.origin(db), DeclOrigin::Error) {
+                return None;
+            }
+            if !out.contains(base) {
+                out.push(*base);
+            }
+            Some(())
+        }
+        TypeKind::TypeParam { owner, index } => verify_type_param_bounds(ctx, *owner, *index),
+        TypeKind::Error => None,
+        _ => None,
+    }
+}
+
+fn verify_extra_type_param_bounds<'db>(
+    ctx: &InferenceContext<'db>,
+    start: &vlie_def::TypeParam,
+    own_type_params: &[vlie_def::TypeParam],
+    is_static: bool,
+    extra_type_params: &[vlie_def::TypeParam],
+) -> Option<()> {
+    let mut seen: FxHashSet<&str> = FxHashSet::default();
+    let mut pending = vec![start];
+    while let Some(tp) = pending.pop() {
+        if !seen.insert(tp.name.as_str()) {
+            continue;
+        }
+        for bound in tp.bounds.iter() {
+            if let TypeRef::Named {
+                qualifier,
+                name,
+                type_args,
+                ..
+            } = bound.unannotated()
+                && qualifier.is_empty()
+                && type_args.is_empty()
+                && let Some(next) = extra_type_params.iter().find(|p| p.name == *name)
+            {
+                pending.push(next);
+                continue;
+            }
+            let ty = resolve_header_type_ref(ctx, bound, own_type_params, is_static);
+            verify_bound_type(ctx, ty)?;
+        }
+    }
+    Some(())
+}
+
+fn verify_type_param_bounds<'db>(
+    ctx: &InferenceContext<'db>,
+    owner: TypeId<'db>,
+    index: u16,
+) -> Option<()> {
+    let db = ctx.db;
+    let mut seen = FxHashSet::default();
+    let mut work = vec![(owner, index)];
+    while let Some((cur_owner, cur_index)) = work.pop() {
+        if !seen.insert((cur_owner, cur_index)) {
+            continue;
+        }
+        let bounds =
+            crate::declared_bounds::declared_bounds_as_written(db, ctx.view, cur_owner, cur_index)
+                .unwrap_or_else(|| {
+                    super::call::resolve_type_param_bound_types(ctx, cur_owner, cur_index)
+                });
+        for bound in bounds {
+            let mut stack = vec![bound];
+            while let Some(cur) = stack.pop() {
+                match cur.kind(db) {
+                    TypeKind::Error => return None,
+                    TypeKind::Applied { base, .. }
+                        if matches!(base.origin(db), DeclOrigin::Error) =>
+                    {
+                        return None;
+                    }
+                    TypeKind::TypeParam { owner, index } => work.push((*owner, *index)),
+                    TypeKind::Intersection(parts) => stack.extend(parts.iter().copied()),
+                    _ => {}
+                }
+            }
+        }
+    }
+    Some(())
+}
+
+fn verify_bound_type<'db>(ctx: &InferenceContext<'db>, ty: Type<'db>) -> Option<()> {
+    let db = ctx.db;
+    let mut stack = vec![ty];
+    while let Some(cur) = stack.pop() {
+        match cur.kind(db) {
+            TypeKind::Error => return None,
+            TypeKind::Applied { base, .. } if matches!(base.origin(db), DeclOrigin::Error) => {
+                return None;
+            }
+            TypeKind::TypeParam { owner, index } => {
+                verify_type_param_bounds(ctx, *owner, *index)?;
+            }
+            TypeKind::Intersection(parts) => stack.extend(parts.iter().copied()),
+            _ => {}
+        }
+    }
+    Some(())
 }
 
 /// The declared `throws` set of the constructor `new T(..)` invokes when
@@ -599,25 +844,25 @@ fn enclosing_declared_throws<'db>(ctx: &InferenceContext<'db>) -> Option<Vec<Typ
         .func
         .member(ctx.db)
         .and_then(|index| cls.members.get(index as usize));
-    let throws: &[TypeRef] = match member {
-        Some(MemberItem::Method(m)) => &m.throws,
-        Some(MemberItem::Constructor(c)) => &c.throws,
-        Some(MemberItem::Initializer(i)) if !i.is_static => {
-            return Some(instance_initializer_throws(ctx, cls));
+    match member {
+        Some(MemberItem::Method(m)) => resolve_throws_clause(
+            ctx,
+            &m.throws,
+            &m.type_params,
+            m.modifiers.contains(vlie_def::Modifiers::STATIC),
+            &[],
+        ),
+        Some(MemberItem::Constructor(c)) => {
+            resolve_throws_clause(ctx, &c.throws, &c.type_params, false, &[])
         }
+        Some(MemberItem::Initializer(i)) if !i.is_static => instance_initializer_throws(ctx, cls),
         Some(MemberItem::Field(f)) if !f.modifiers.contains(vlie_def::Modifiers::STATIC) => {
-            return Some(instance_initializer_throws(ctx, cls));
+            instance_initializer_throws(ctx, cls)
         }
         // A static initializer or a static field's initializer may throw no
         // checked exception (JLS 11.2.3).
-        _ => return Some(Vec::new()),
-    };
-    Some(
-        throws
-            .iter()
-            .filter_map(|tr| typeref_to_tid(ctx, tr))
-            .collect(),
-    )
+        _ => Some(Vec::new()),
+    }
 }
 
 /// What the member `step` of an anonymous or local class may throw (JLS
@@ -637,12 +882,23 @@ fn inner_member_throws<'db>(
         return Some(Vec::new());
     }
     if matches!(step.member, vlie_hir::InnerMember::Method(_)) {
-        let throws = match vlie_hir::inner_member_item(ctx.db, ctx.func)? {
-            vlie_def::MemberItem::Method(method) => method.throws,
-            vlie_def::MemberItem::Constructor(constructor) => constructor.throws,
-            _ => return None,
+        return match vlie_hir::inner_member_item(ctx.db, ctx.func)? {
+            vlie_def::MemberItem::Method(method) => resolve_throws_clause(
+                ctx,
+                &method.throws,
+                &method.type_params,
+                method.modifiers.contains(vlie_def::Modifiers::STATIC),
+                &[],
+            ),
+            vlie_def::MemberItem::Constructor(constructor) => resolve_throws_clause(
+                ctx,
+                &constructor.throws,
+                &constructor.type_params,
+                false,
+                &[],
+            ),
+            _ => None,
         };
-        return throws.iter().map(|tr| typeref_to_tid(ctx, tr)).collect();
     }
     if vlie_hir::is_static_inner_member(ctx.db, ctx.func) {
         return Some(Vec::new());
@@ -657,34 +913,34 @@ fn inner_member_throws<'db>(
             let body = &vlie_hir::function_body(ctx.db, creator).body;
             let class = vlie_hir::local_class_type_id(ctx.db, body, creator, local_index)?;
             let item = vlie_hir::local_class_item(ctx.db, class)?;
-            Some(instance_initializer_throws(ctx, &item))
+            instance_initializer_throws(ctx, &item)
         }
     }
 }
 
 /// What an instance initializer or instance field initializer of a named
 /// class may throw: a checked exception every constructor declares, and
-/// nothing when the class declares no constructor (JLS 11.2.3). Exception
-/// classes form a tree, so a type is covered by every constructor exactly
-/// when each declares it or a supertype of it, and the covered types are the
-/// declared types each constructor covers.
+/// nothing when the class declares no constructor (JLS 11.2.3). Returns
+/// `None` when any constructor's `throws` clause names an unresolved type.
 fn instance_initializer_throws<'db>(
     ctx: &InferenceContext<'db>,
     cls: &vlie_def::ClassItem,
-) -> Vec<TypeId<'db>> {
-    let constructors: Vec<Vec<TypeId<'db>>> = cls
+) -> Option<Vec<TypeId<'db>>> {
+    let constructors: Option<Vec<Vec<TypeId<'db>>>> = cls
         .members
         .iter()
         .filter_map(|m| match m {
-            MemberItem::Constructor(c) => Some(
-                c.throws
-                    .iter()
-                    .filter_map(|tr| typeref_to_tid(ctx, tr))
-                    .collect(),
-            ),
+            MemberItem::Constructor(c) => Some(resolve_throws_clause(
+                ctx,
+                &c.throws,
+                &[],
+                false,
+                &c.type_params,
+            )),
             _ => None,
         })
         .collect();
+    let constructors = constructors?;
     let mut checker = SubtypeChecker::new(ctx.db, ctx.view);
     let mut subtype = |sub: TypeId<'db>, sup: TypeId<'db>| {
         let mk = |t: TypeId<'db>| {
@@ -710,7 +966,7 @@ fn instance_initializer_throws<'db>(
             covered.push(candidate);
         }
     }
-    covered
+    Some(covered)
 }
 
 pub(crate) fn check_exceptions(ctx: &mut InferenceContext<'_>) {
@@ -734,7 +990,24 @@ pub(crate) fn check_exceptions(ctx: &mut InferenceContext<'_>) {
         declared.extend(sneaky);
     }
 
-    let mut walker = Walker::new(ctx, anchors, declared, false);
+    let check_unreachable_catch = ctx.check_enabled(DiagnosticKind::UnreachableCatch);
+    if check_unreachable_catch {
+        vlie_common::counters::record_check(DiagnosticKind::UnreachableCatch);
+    }
+    let check_interruptible_resource =
+        ctx.check_enabled(DiagnosticKind::TryResourceCloseMayBeInterrupted);
+    if check_interruptible_resource {
+        vlie_common::counters::record_check(DiagnosticKind::TryResourceCloseMayBeInterrupted);
+    }
+
+    let mut walker = Walker::new(
+        ctx,
+        anchors,
+        declared,
+        false,
+        check_unreachable_catch,
+        check_interruptible_resource,
+    );
     walker.walk(root);
     let Walker {
         diags, creations, ..
@@ -759,10 +1032,11 @@ fn check_multicatch_disjoint<'db>(ctx: &mut InferenceContext<'db>, anchors: &mut
         .flatten()
         .filter(|c| c.exception_types.len() > 1)
         .filter_map(|c| {
+            let at = ctx.expr_position(c.body);
             let types = c
                 .exception_types
                 .iter()
-                .map(|tr| typeref_to_tid(ctx, tr))
+                .map(|tr| catch_typeref_to_tid(ctx, tr, at))
                 .collect::<Option<Vec<_>>>()?;
             Some((c.body, types))
         })
@@ -799,6 +1073,15 @@ fn check_multicatch_disjoint<'db>(ctx: &mut InferenceContext<'db>, anchors: &mut
     ctx.in_progress.diagnostics.extend(found);
 }
 
+/// A `try` statement's active `catch` handler frame.
+enum HandlerFrame<'db> {
+    /// Every `catch` clause type resolved to a known class.
+    Known(Vec<TypeId<'db>>),
+    /// At least one `catch` clause named an unresolved type, which may cover
+    /// any checked exception thrown by the `try` body.
+    Unresolved,
+}
+
 /// Handlers, declared throws, and catch bindings belong to one method or lambda.
 #[derive(Default)]
 struct ExceptionScope<'db> {
@@ -806,8 +1089,8 @@ struct ExceptionScope<'db> {
     /// `throws`, or a lambda's function type's (JLS 11.2.3). `None` when a
     /// lambda's function type can't be read, which reports none.
     declared: Option<Vec<TypeId<'db>>>,
-    /// Stack of active `catch` handler type-sets, innermost last.
-    handlers: Vec<Vec<TypeId<'db>>>,
+    /// Stack of active `catch` handler frames, innermost last.
+    handlers: Vec<HandlerFrame<'db>>,
     /// Stack of active precise-rethrow narrowings (JLS §11.2.3), innermost
     /// last: while walking a `catch` body, its parameter's raw declared type
     /// (`Throwable`, or a multi-catch's LUB) is replaced by the actual set of
@@ -851,9 +1134,12 @@ const _: () = assert!(size_of::<WalkTask<'_, '_>>() <= 64);
 enum ThrownTask<'a, 'db> {
     Visit(HirNode<'db>),
     /// Leaves a nested `try` block: the types collected from `start` on are
-    /// what that block throws.
+    /// what `body` throws, and `known` reflects only `body` (while
+    /// `outer_known` holds the enclosing block's flag before entering `body`).
     FinishTryBody {
+        body: ExprId<'db>,
         start: usize,
+        outer_known: bool,
         catches: &'a [CatchClause<'db>],
         finally: Option<ExprId<'db>>,
     },
@@ -865,12 +1151,31 @@ enum ThrownTask<'a, 'db> {
     LeaveCatch,
 }
 
+struct ThrownState<'a, 'db> {
+    tasks: Vec<ThrownTask<'a, 'db>>,
+    thrown: Vec<TypeId<'db>>,
+    known: bool,
+}
+
+fn dedup_tids<'db>(tids: &mut Vec<TypeId<'db>>) {
+    if tids.len() <= 1 {
+        return;
+    }
+    let mut seen = FxHashSet::default();
+    tids.retain(|&t| seen.insert(t));
+}
+
 struct Walker<'a, 'db> {
     ctx: &'a InferenceContext<'db>,
     anchors: Anchors<'db>,
     scope: ExceptionScope<'db>,
     /// Collect what escapes the body into `escapes` instead of reporting it.
     collect: bool,
+    check_unreachable_catch: bool,
+    check_interruptible_resource: bool,
+    /// Memoized `(thrown, fully_known)` results of `collect_thrown` per `try`
+    /// body expression so nested `try` / try-with-resources walks stay linear.
+    thrown_cache: FxHashMap<ExprId<'db>, (Box<[TypeId<'db>]>, bool)>,
     /// The checked exceptions that escape the body, when collecting.
     escapes: Vec<TypeId<'db>>,
     diags: Vec<Diagnostic>,
@@ -885,6 +1190,8 @@ impl<'a, 'db> Walker<'a, 'db> {
         anchors: Anchors<'db>,
         declared: Vec<TypeId<'db>>,
         collect: bool,
+        check_unreachable_catch: bool,
+        check_interruptible_resource: bool,
     ) -> Self {
         Self {
             ctx,
@@ -894,6 +1201,9 @@ impl<'a, 'db> Walker<'a, 'db> {
                 ..ExceptionScope::default()
             },
             collect,
+            check_unreachable_catch,
+            check_interruptible_resource,
+            thrown_cache: FxHashMap::default(),
             escapes: Vec::new(),
             diags: Vec::new(),
             creations: Vec::new(),
@@ -919,9 +1229,12 @@ impl<'a, 'db> Walker<'a, 'db> {
         }
         // Clone-free scan of the handler stack.
         for i in 0..self.scope.handlers.len() {
-            let hit = self.scope.handlers[i]
-                .iter()
-                .any(|&c| self.anchors.subtype(db, tid, c));
+            let hit = match &self.scope.handlers[i] {
+                HandlerFrame::Unresolved => true,
+                HandlerFrame::Known(caught) => {
+                    caught.iter().any(|&c| self.anchors.subtype(db, tid, c))
+                }
+            };
             if hit {
                 return true;
             }
@@ -966,13 +1279,15 @@ impl<'a, 'db> Walker<'a, 'db> {
     ) {
         let kind = DiagnosticKind::TryResourceCloseMayBeInterrupted;
         let db = self.db();
-        if !self.ctx.check_enabled(kind) {
+        if !self.check_interruptible_resource {
             return;
         }
-        vlie_common::counters::record_check(kind);
         let Some(InferTy::Resolved(ty)) = self.ctx.binding_types.get(&binding).cloned() else {
             return;
         };
+        if ty.has_error(db) {
+            return;
+        }
         let TypeKind::Applied { base, .. } = ty.kind(db) else {
             return;
         };
@@ -1197,13 +1512,25 @@ impl<'a, 'db> Walker<'a, 'db> {
         {
             // Anonymous initializers read back what may escape at
             // their creation site (JLS 11.2.3).
-            let allowed = self.scope.declared.as_ref().map(|declared| {
-                declared
-                    .iter()
-                    .chain(self.scope.handlers.iter().flatten())
-                    .copied()
-                    .collect()
-            });
+            let allowed = if self
+                .scope
+                .handlers
+                .iter()
+                .any(|h| matches!(h, HandlerFrame::Unresolved))
+            {
+                None
+            } else {
+                self.scope.declared.as_ref().map(|declared| {
+                    declared
+                        .iter()
+                        .chain(self.scope.handlers.iter().flat_map(|h| match h {
+                            HandlerFrame::Known(caught) => caught.as_slice(),
+                            HandlerFrame::Unresolved => &[],
+                        }))
+                        .copied()
+                        .collect()
+                })
+            };
             self.creations.push((anon_index, allowed));
         }
     }
@@ -1215,11 +1542,17 @@ impl<'a, 'db> Walker<'a, 'db> {
         finally: Option<ExprId<'db>>,
         tasks: &mut Vec<WalkTask<'a, 'db>>,
     ) {
+        let ctx: &InferenceContext<'db> = self.ctx;
         let caught = catches
             .iter()
-            .flat_map(|c| c.exception_types.iter())
-            .filter_map(|tr| typeref_to_tid(self.ctx, tr))
-            .collect();
+            .flat_map(|c| {
+                let at = ctx.expr_position(c.body);
+                c.exception_types
+                    .iter()
+                    .map(move |tr| catch_typeref_to_tid(ctx, tr, at))
+            })
+            .collect::<Option<Vec<_>>>()
+            .map_or(HandlerFrame::Unresolved, HandlerFrame::Known);
 
         // J23003 includes implicit resource closes: they are invocations in
         // the finally block of a synthesized try nested inside this body.
@@ -1227,7 +1560,7 @@ impl<'a, 'db> Walker<'a, 'db> {
         // callees are unresolved. Using a catch's broad declared type when
         // the thrown set is incomplete would over-report.
         let (thrown, fully_known) = self.collect_thrown(body);
-        if fully_known {
+        if !self.collect && fully_known {
             self.check_never_thrown(&thrown, catches);
         }
 
@@ -1380,7 +1713,11 @@ impl<'a, 'db> Walker<'a, 'db> {
             if c.exception_types.len() != 1 {
                 continue;
             }
-            let Some(caught) = typeref_to_tid(self.ctx, &c.exception_types[0]) else {
+            let Some(caught) = catch_typeref_to_tid(
+                self.ctx,
+                &c.exception_types[0],
+                self.ctx.expr_position(c.body),
+            ) else {
                 continue;
             };
             if !self.anchors.is_checked(db, caught) {
@@ -1432,17 +1769,17 @@ impl<'a, 'db> Walker<'a, 'db> {
         catches: &[vlie_hir::CatchClause<'db>],
     ) {
         let db = self.db();
-        if !self.ctx.check_enabled(DiagnosticKind::UnreachableCatch) {
+        if !self.check_unreachable_catch {
             return;
         }
-        vlie_common::counters::record_check(DiagnosticKind::UnreachableCatch);
         let exception = resolve_fqn(self.ctx, "Exception");
         let mut caught_before: Vec<TypeId<'db>> = Vec::new();
         for c in catches {
+            let at = self.ctx.expr_position(c.body);
             let alternatives: Vec<TypeId<'db>> = c
                 .exception_types
                 .iter()
-                .filter_map(|tr| typeref_to_tid(self.ctx, tr))
+                .filter_map(|tr| catch_typeref_to_tid(self.ctx, tr, at))
                 .collect();
             if alternatives.len() != c.exception_types.len() {
                 // An unresolved alternative hides what this clause catches.
@@ -1506,9 +1843,10 @@ impl<'a, 'db> Walker<'a, 'db> {
         let clause_types: Vec<Vec<TypeId<'db>>> = catches
             .iter()
             .map(|c| {
+                let at = self.ctx.expr_position(c.body);
                 c.exception_types
                     .iter()
-                    .filter_map(|tr| typeref_to_tid(self.ctx, tr))
+                    .filter_map(|tr| catch_typeref_to_tid(self.ctx, tr, at))
                     .collect()
             })
             .collect();
@@ -1547,58 +1885,77 @@ impl<'a, 'db> Walker<'a, 'db> {
     /// Computes the checked-exception set the `try` block `root` can throw,
     /// subtracting nested catch handlers and applying JLS §11.2.3 precise
     /// rethrow inside nested catch clauses. The flag is `false` when an unknown
-    /// callee or constructor leaves the set incomplete.
+    /// callee or constructor leaves the set incomplete. Results are memoized
+    /// per `try` body expression so nested `try` statements stay linear.
     fn collect_thrown(&mut self, root: ExprId<'db>) -> (Vec<TypeId<'db>>, bool) {
         use ThrownTask::*;
 
-        let mut thrown = Vec::new();
-        let mut known = true;
-        let mut tasks = vec![Visit(HirNode::Expr(root))];
-        while let Some(task) = tasks.pop() {
+        if let Some((thrown, known)) = self.thrown_cache.get(&root) {
+            return (thrown.to_vec(), *known);
+        }
+
+        let mut state = ThrownState {
+            tasks: vec![Visit(HirNode::Expr(root))],
+            thrown: Vec::new(),
+            known: true,
+        };
+        while let Some(task) = state.tasks.pop() {
             match task {
-                Visit(node) => self.visit_thrown(node, &mut tasks, &mut thrown, &mut known),
+                Visit(node) => self.visit_thrown(node, &mut state),
                 FinishTryBody {
+                    body,
                     start,
+                    outer_known,
                     catches,
                     finally,
-                } => self.finish_nested_try(start, catches, finally, &mut tasks, &mut thrown),
+                } => {
+                    let mut body_thrown = state.thrown.split_off(start);
+                    dedup_tids(&mut body_thrown);
+                    let body_known = state.known;
+                    self.thrown_cache
+                        .insert(body, (body_thrown.clone().into_boxed_slice(), body_known));
+                    self.apply_nested_try_handlers(
+                        (body_thrown, body_known),
+                        outer_known,
+                        catches,
+                        finally,
+                        &mut state,
+                    );
+                }
                 EnterCatch {
                     body,
                     binding,
                     narrowed,
                 } => {
                     self.scope.precise_rethrow.push((binding, narrowed));
-                    tasks.push(LeaveCatch);
-                    tasks.push(Visit(HirNode::Expr(body)));
+                    state.tasks.push(LeaveCatch);
+                    state.tasks.push(Visit(HirNode::Expr(body)));
                 }
                 LeaveCatch => {
                     self.scope.precise_rethrow.pop();
                 }
             }
         }
-        (thrown, known)
+        dedup_tids(&mut state.thrown);
+        self.thrown_cache
+            .insert(root, (state.thrown.clone().into_boxed_slice(), state.known));
+        (state.thrown, state.known)
     }
 
-    /// Adds what `node` itself throws to `out` and schedules its operands.
-    fn visit_thrown(
-        &mut self,
-        node: HirNode<'db>,
-        tasks: &mut Vec<ThrownTask<'a, 'db>>,
-        out: &mut Vec<TypeId<'db>>,
-        known: &mut bool,
-    ) {
+    /// Adds what `node` itself throws to `state` and schedules its operands.
+    fn visit_thrown(&mut self, node: HirNode<'db>, state: &mut ThrownState<'a, 'db>) {
         let hir = &self.ctx.bwsm.body;
         if let HirNode::Expr(expr) = node {
             match &hir.exprs[expr] {
                 Expr::Throw(e) => {
                     if let Some(narrowed) = self.precise_rethrow_types(*e) {
-                        out.extend(narrowed);
+                        state.thrown.extend(narrowed);
                     } else if let Some(tid) = self.expr_tid(*e) {
                         if self.anchors.is_checked(self.db(), tid) {
-                            out.push(tid);
+                            state.thrown.push(tid);
                         }
                     } else {
-                        *known = false;
+                        state.known = false;
                     }
                 }
                 Expr::Call { .. } => {
@@ -1606,7 +1963,7 @@ impl<'a, 'db> Walker<'a, 'db> {
                         Some((owner, idx)) => method_throws(self.ctx, owner, idx, Some(expr)),
                         None => Throws::Unknown,
                     };
-                    self.add_checked(throws, out, known);
+                    self.add_checked(throws, state);
                 }
                 // A `new T(..)` throws its constructor's declared checked
                 // exceptions. Resolved when unambiguous (0 or 1 declared
@@ -1617,11 +1974,11 @@ impl<'a, 'db> Walker<'a, 'db> {
                         Some(&(owner, idx)) => method_throws(self.ctx, owner, idx, Some(expr)),
                         None => constructor_throws(self.ctx, type_ref),
                     };
-                    self.add_checked(throws, out, known);
+                    self.add_checked(throws, state);
                 }
                 // An anonymous class's constructor `throws` set is not resolved
                 // here, so a `new C(){..}` makes the set not fully known.
-                Expr::NewAnonymous { .. } => *known = false,
+                Expr::NewAnonymous { .. } => state.known = false,
                 // A lambda body does not throw into this try.
                 Expr::Lambda { .. } => return,
                 Expr::Try {
@@ -1630,63 +1987,95 @@ impl<'a, 'db> Walker<'a, 'db> {
                     finally,
                     ..
                 } => {
-                    tasks.push(ThrownTask::FinishTryBody {
-                        start: out.len(),
+                    if let Some((cached_thrown, cached_known)) =
+                        self.thrown_cache.get(body).cloned()
+                    {
+                        self.apply_nested_try_handlers(
+                            (cached_thrown.into_vec(), cached_known),
+                            state.known,
+                            catches,
+                            *finally,
+                            state,
+                        );
+                        return;
+                    }
+                    let outer_known = state.known;
+                    state.known = true;
+                    state.tasks.push(ThrownTask::FinishTryBody {
+                        body: *body,
+                        start: state.thrown.len(),
+                        outer_known,
                         catches,
                         finally: *finally,
                     });
-                    tasks.push(ThrownTask::Visit(HirNode::Expr(*body)));
+                    state.tasks.push(ThrownTask::Visit(HirNode::Expr(*body)));
                     return;
                 }
                 _ => {}
             }
         }
 
-        let first = tasks.len();
-        each_evaluated_child(hir, node, |child| tasks.push(ThrownTask::Visit(child)));
-        tasks[first..].reverse();
+        let first = state.tasks.len();
+        each_evaluated_child(hir, node, |child| {
+            state.tasks.push(ThrownTask::Visit(child));
+        });
+        state.tasks[first..].reverse();
     }
 
-    fn add_checked(&mut self, throws: Throws<'db>, out: &mut Vec<TypeId<'db>>, known: &mut bool) {
+    fn add_checked(&mut self, throws: Throws<'db>, state: &mut ThrownState<'a, 'db>) {
         let Throws::Known(tids) = throws else {
-            *known = false;
+            state.known = false;
             return;
         };
         for tid in tids {
             if self.anchors.is_checked(self.db(), tid) {
-                out.push(tid);
+                state.thrown.push(tid);
             }
         }
     }
 
     /// A nested `try` throws what its block throws that none of its catches
     /// catches, and what its catches and `finally` throw (JLS 11.2.2).
-    fn finish_nested_try(
+    fn apply_nested_try_handlers(
         &mut self,
-        start: usize,
+        (body_thrown, body_known): (Vec<TypeId<'db>>, bool),
+        outer_known: bool,
         catches: &'a [CatchClause<'db>],
         finally: Option<ExprId<'db>>,
-        tasks: &mut Vec<ThrownTask<'a, 'db>>,
-        out: &mut Vec<TypeId<'db>>,
+        state: &mut ThrownState<'a, 'db>,
     ) {
-        let thrown = out.split_off(start);
-        let caught: Vec<TypeId<'db>> = catches
+        state.known = outer_known && body_known;
+        let ctx: &InferenceContext<'db> = self.ctx;
+        let caught: Option<Vec<TypeId<'db>>> = catches
             .iter()
-            .flat_map(|c| c.exception_types.iter())
-            .filter_map(|tr| typeref_to_tid(self.ctx, tr))
+            .flat_map(|c| {
+                let at = ctx.expr_position(c.body);
+                c.exception_types
+                    .iter()
+                    .map(move |tr| catch_typeref_to_tid(ctx, tr, at))
+            })
             .collect();
-        let narrowed_clauses = self.narrowed_catch_types(&thrown, catches);
-        let db = self.db();
-        out.extend(
-            thrown
-                .into_iter()
-                .filter(|&t| !caught.iter().any(|&c| self.anchors.subtype(db, t, c))),
-        );
+        let narrowed_clauses = self.narrowed_catch_types(&body_thrown, catches);
+        match caught {
+            Some(caught) => {
+                let db = self.db();
+                state.thrown.extend(
+                    body_thrown
+                        .into_iter()
+                        .filter(|&t| !caught.iter().any(|&c| self.anchors.subtype(db, t, c))),
+                );
+            }
+            None => {
+                // An unresolved catch clause may absorb any exception from the
+                // try body, so what escapes is incomplete.
+                state.known = false;
+            }
+        }
         if let Some(finally) = finally {
-            tasks.push(ThrownTask::Visit(HirNode::Expr(finally)));
+            state.tasks.push(ThrownTask::Visit(HirNode::Expr(finally)));
         }
         for (c, narrowed) in catches.iter().zip(narrowed_clauses).rev() {
-            tasks.push(ThrownTask::EnterCatch {
+            state.tasks.push(ThrownTask::EnterCatch {
                 body: c.body,
                 binding: c.binding,
                 narrowed,
@@ -1723,5 +2112,52 @@ fn each_evaluated_child<'db>(
         Expr::TypeCheck { expr, .. } | Expr::Annotated { expr, .. } => f(HirNode::Expr(*expr)),
         Expr::ClassRef(_) => {}
         _ => each_child(body, node, f),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use vlie_common::DiagnosticKind;
+    use vlie_salsa::TestDb;
+
+    fn add_exception_stubs(db: &mut TestDb) {
+        db.add_java("package java.lang; public class Object {}");
+        db.add_java("package java.lang; public class Throwable extends Object {}");
+        db.add_java("package java.lang; public class Exception extends Throwable {}");
+        db.add_java("package java.lang; public class RuntimeException extends Exception {}");
+        db.add_java("package java.lang; public class Error extends Throwable {}");
+        db.add_java("package java.io; public class IOException extends Exception {}");
+    }
+
+    #[test]
+    fn deeply_nested_try_blocks_stay_linear() {
+        let depth = 80;
+        let mut body = String::from("io();");
+        for _ in 0..depth {
+            body = format!("try {{ {body} }} catch (IOException e) {{ throw e; }}");
+        }
+        let source = format!(
+            "
+            import java.io.IOException;
+            class Use {{
+                void io() throws IOException {{}}
+                void f() throws IOException {{
+                    {body}
+                }}
+            }}
+            "
+        );
+        let (mut db, sf) = TestDb::single_java(&source);
+        add_exception_stubs(&mut db);
+        db.seal_workspace();
+        let diags = crate::type_diagnostics(db.db(), sf);
+        assert!(
+            !diags.iter().any(|d| matches!(
+                d.kind,
+                DiagnosticKind::UnreportedCheckedException
+                    | DiagnosticKind::ExceptionNeverThrownInTry
+            )),
+            "nested try blocks with matching throws must stay clean: {diags:?}"
+        );
     }
 }

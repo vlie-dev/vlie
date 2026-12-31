@@ -4,6 +4,7 @@
 use std::cell::RefCell;
 use std::fmt::Write;
 
+use rustc_hash::FxHashMap;
 use vlie_salsa::Db;
 use vlie_types::{CaptureSite, Nullability, PrimitiveType, Type, TypeArg, TypeKind};
 
@@ -74,14 +75,24 @@ type CaptureKey<'db> = (vlie_salsa::TypeId<'db>, u16, CaptureSite);
 /// their enclosing capture.
 #[derive(Default)]
 struct CaptureState<'db> {
-    /// Capture identities in order of first appearance; the 1-based number is
-    /// `index + 1`. Keying on `(owner, index, site)` rather than the full
-    /// interned `Type` keeps one number when mutually bounded captures appear
-    /// in both their pass-1 and finalized forms.
-    assigned: Vec<CaptureKey<'db>>,
+    /// Capture identities mapped to their 1-based display number (`1`, `2`,
+    /// ...). Keying on `(owner, index, site)` rather than the full interned
+    /// `Type` keeps one number when mutually bounded captures appear in both
+    /// their pass-1 and finalized forms.
+    assigned: FxHashMap<CaptureKey<'db>, usize>,
     /// Stack of captures currently being rendered, outermost to innermost:
     /// `(capture_key, capture_number)`.
     active: Vec<(CaptureKey<'db>, usize)>,
+}
+
+/// Pops the active capture entry when dropped so Salsa cancellation unwinds
+/// leave [`CaptureState::active`] balanced.
+struct ActiveCaptureGuard<'a, 'db>(&'a RefCell<CaptureState<'db>>);
+
+impl Drop for ActiveCaptureGuard<'_, '_> {
+    fn drop(&mut self) {
+        self.0.borrow_mut().active.pop();
+    }
 }
 
 /// Converts interned [`Type`] values to human-readable strings.
@@ -158,9 +169,10 @@ impl<'db> TypePrinter<'db> {
         // such annotations, so Java-style output omits them.
         // `I? & J?` is nullable because each part is.
         let parts_say_so = nullability == Nullability::Nullable
-            && matches!(kind, TypeKind::Intersection(parts) if parts
-                .iter()
-                .all(|part| part.nullability(self.db) == Nullability::Nullable));
+            && matches!(kind, TypeKind::Intersection(parts) if !parts.is_empty()
+                && parts
+                    .iter()
+                    .all(|part| part.nullability(self.db) == Nullability::Nullable));
         let suffix = if self.use_kotlin_style && !parts_say_so {
             nullability_suffix(nullability)
         } else {
@@ -174,15 +186,15 @@ impl<'db> TypePrinter<'db> {
         if parenthesized {
             out.text("(");
         }
-        self.write_kind(out, ty, depth);
+        self.write_kind(out, ty, kind, depth);
         if parenthesized {
             out.text(")");
         }
         out.text(suffix);
     }
 
-    fn write_kind(&self, out: &mut Parts<'db>, ty: Type<'db>, depth: usize) {
-        match ty.kind(self.db) {
+    fn write_kind(&self, out: &mut Parts<'db>, ty: Type<'db>, kind: &TypeKind<'db>, depth: usize) {
+        match kind {
             TypeKind::Error => out.text("<error>"),
             // An untyped integer constant reads as its default type.
             TypeKind::IntegerLiteral(c) => out.text(if c.unsigned { "UInt" } else { "Int" }),
@@ -196,7 +208,7 @@ impl<'db> TypePrinter<'db> {
             } else {
                 "void"
             }),
-            TypeKind::Primitive(p) => out.text(&self.display_primitive(*p)),
+            TypeKind::Primitive(p) => self.write_primitive(out, *p),
             TypeKind::Applied {
                 base,
                 args,
@@ -205,11 +217,11 @@ impl<'db> TypePrinter<'db> {
                 // An inner class with its enclosing type, as javac writes it:
                 // `Outer<String>.Inner<Integer>`.
                 let simple = base
-                    .fqn(self.db)
+                    .fqn_ref(self.db)
                     .class_path
                     .last()
-                    .map(|s| s.to_string())
-                    .unwrap_or_default();
+                    .map(|s| s.as_str().to_owned())
+                    .unwrap_or_else(|| "<empty>".into());
                 self.write_type(out, *outer, depth + 1);
                 out.text(".");
                 out.named(simple, *base);
@@ -269,7 +281,7 @@ impl<'db> TypePrinter<'db> {
                 if depth + 1 >= self.max_depth {
                     out.text("...");
                 } else {
-                    self.write_kind(out, *lower, depth + 1);
+                    self.write_kind(out, *lower, lower.kind(self.db), depth + 1);
                 }
             }
             TypeKind::Alias {
@@ -292,6 +304,7 @@ impl<'db> TypePrinter<'db> {
                     return;
                 }
                 self.captures.borrow_mut().active.push((key, id));
+                let _guard = ActiveCaptureGuard(&self.captures);
                 match lower {
                     Some(lower) => {
                         out.capture_prefix(id, " of ? super ");
@@ -306,18 +319,18 @@ impl<'db> TypePrinter<'db> {
                         self.write_type(out, upper, depth + 1);
                     }
                 }
-                self.captures.borrow_mut().active.pop();
             }
         }
     }
 
     fn capture_number(&self, key: CaptureKey<'db>) -> usize {
         let mut state = self.captures.borrow_mut();
-        if let Some(pos) = state.assigned.iter().position(|&k| k == key) {
-            pos + 1
+        if let Some(&id) = state.assigned.get(&key) {
+            id
         } else {
-            state.assigned.push(key);
-            state.assigned.len()
+            let id = state.assigned.len() + 1;
+            state.assigned.insert(key, id);
+            id
         }
     }
 
@@ -343,21 +356,12 @@ impl<'db> TypePrinter<'db> {
             .map(|&(_, id)| id)
     }
 
-    fn display_primitive(&self, p: PrimitiveType) -> String {
+    fn write_primitive(&self, out: &mut Parts<'db>, p: PrimitiveType) {
         if self.use_kotlin_style {
-            format!("{}{}", self.kotlin_prefix(), kotlin_primitive(p))
+            out.text(self.kotlin_prefix());
+            out.text(kotlin_primitive(p));
         } else {
-            match p {
-                PrimitiveType::Boolean => "boolean",
-                PrimitiveType::Byte => "byte",
-                PrimitiveType::Short => "short",
-                PrimitiveType::Int => "int",
-                PrimitiveType::Long => "long",
-                PrimitiveType::Float => "float",
-                PrimitiveType::Double => "double",
-                PrimitiveType::Char => "char",
-            }
-            .into()
+            out.text(java_primitive(p));
         }
     }
 
@@ -371,6 +375,15 @@ impl<'db> TypePrinter<'db> {
     /// Java file reads a mapped Kotlin class by its JVM name (`kotlin.String`
     /// as `String`).
     fn display_class_id(&self, type_id: vlie_salsa::TypeId<'db>) -> String {
+        let package = type_id.fqn_ref(self.db).package.as_str();
+        let may_map = if self.use_kotlin_style {
+            package.starts_with("java.")
+        } else {
+            package.starts_with("kotlin")
+        };
+        if !may_map {
+            return self.display_type_id(type_id);
+        }
         let dotted = self.dotted_name(type_id);
         let mapped = if self.use_kotlin_style {
             vlie_def::kotlin_mapped_name(&dotted)
@@ -386,7 +399,8 @@ impl<'db> TypePrinter<'db> {
                 name.rsplit('.').next().unwrap_or(name).to_owned()
             }
             Some(name) => name.to_owned(),
-            None => self.display_type_id(type_id),
+            None if self.use_short_names => self.display_type_id(type_id),
+            None => dotted,
         }
     }
 
@@ -395,10 +409,10 @@ impl<'db> TypePrinter<'db> {
     fn display_type_id(&self, type_id: vlie_salsa::TypeId<'db>) -> String {
         if self.use_short_names {
             type_id
-                .fqn(self.db)
+                .fqn_ref(self.db)
                 .class_path
                 .last()
-                .map(|s| s.to_string())
+                .map(|s| s.as_str().to_owned())
                 .unwrap_or_else(|| "<empty>".into())
         } else {
             self.dotted_name(type_id)
@@ -408,7 +422,7 @@ impl<'db> TypePrinter<'db> {
     /// `package.Outer.Inner`, without the leading dot when the package is
     /// empty.
     fn dotted_name(&self, type_id: vlie_salsa::TypeId<'db>) -> String {
-        let fqn = type_id.fqn(self.db);
+        let fqn = type_id.fqn_ref(self.db);
         let mut s = String::new();
         if !fqn.package.is_empty() {
             s.push_str(fqn.package.as_str());
@@ -525,5 +539,19 @@ fn kotlin_primitive(p: PrimitiveType) -> &'static str {
         PrimitiveType::Float => "Float",
         PrimitiveType::Double => "Double",
         PrimitiveType::Char => "Char",
+    }
+}
+
+/// The Java keyword name of a JVM primitive (`int`).
+fn java_primitive(p: PrimitiveType) -> &'static str {
+    match p {
+        PrimitiveType::Boolean => "boolean",
+        PrimitiveType::Byte => "byte",
+        PrimitiveType::Short => "short",
+        PrimitiveType::Int => "int",
+        PrimitiveType::Long => "long",
+        PrimitiveType::Float => "float",
+        PrimitiveType::Double => "double",
+        PrimitiveType::Char => "char",
     }
 }

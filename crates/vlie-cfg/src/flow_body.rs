@@ -13,7 +13,7 @@
 //! built from them, so a benchmark measures a pass and not the queries beneath
 //! it. The diagnostics query doesn't run every pass the way these methods do:
 //! Java's unreachable statements (`J20001`) come from
-//! `vlie_resolve::completion::body_reachability`, not `unreachable_code`, and
+//! `vlie_resolve::completion::body_walks`, not `unreachable_code`, and
 //! liveness there only collects the locals its codes report and is skipped
 //! when they are off. The methods run each pass over every local and graph.
 
@@ -24,13 +24,12 @@ use vlie_hir::{
     BodyScopes, BodyWithSourceMap, DefKind, Expr, FunctionLoc, InferenceResult, TypedFlow,
     function_body,
 };
-use vlie_resolve::FileImportMap;
 use vlie_resolve::constant::BodyConstants;
 use vlie_salsa::{Db, SourceFile};
 
 use crate::builder::KotlinInputs;
 use crate::{Cfg, DefiniteAssignmentResult, LivenessResult, SwitchCoverage, UnreachableResult};
-use vlie_hir::flow::{FlowSkeleton, WhenCoverage, flow_skeleton};
+use vlie_hir::flow::{FlowSkeleton, flow_skeleton};
 
 type JavaConstantsProvider<'db> = fn(
     &'db dyn Db,
@@ -41,7 +40,6 @@ type JavaConstantsProvider<'db> = fn(
 
 /// The inputs of a Java graph beyond the body.
 pub(crate) struct JavaInputs<'a, 'db> {
-    pub(crate) fim: Arc<FileImportMap<'db>>,
     pub(crate) scopes: Cow<'a, BodyScopes<'db>>,
     pub(crate) constants: Arc<BodyConstants<'db>>,
     pub(crate) switches: SwitchCoverage<'db>,
@@ -81,7 +79,6 @@ impl<'a, 'db> JavaInputs<'a, 'db> {
         let constants = constants_for(db, func, bwsm, &facts);
         let scopes = vlie_resolve::completion::scopes_in_force(db, &fim, func, bwsm, &is_enhanced);
         Self {
-            fim,
             scopes,
             constants,
             switches,
@@ -103,15 +100,6 @@ impl<'a, 'db> JavaInputs<'a, 'db> {
             TypedFlow::new(skeleton, infer),
         )
     }
-
-    fn into_owned(self) -> JavaInputs<'db, 'db> {
-        JavaInputs {
-            fim: self.fim,
-            scopes: Cow::Owned(self.scopes.into_owned()),
-            constants: self.constants,
-            switches: self.switches,
-        }
-    }
 }
 
 impl<'db> KotlinInputs<'db> {
@@ -120,12 +108,6 @@ impl<'db> KotlinInputs<'db> {
         bwsm: &BodyWithSourceMap<'db>,
         infer: &InferenceResult<'db>,
     ) -> Self {
-        let mut missing_cases = Vec::new();
-        for &(when, coverage) in infer.when_coverage() {
-            if let WhenCoverage::Missing { finite } = coverage {
-                missing_cases.push((when, finite));
-            }
-        }
         let value_callees = bwsm
             .body
             .exprs
@@ -142,10 +124,7 @@ impl<'db> KotlinInputs<'db> {
                     .then_some((expr, binding))
             })
             .collect();
-        Self {
-            missing_cases,
-            value_callees,
-        }
+        Self { value_callees }
     }
 }
 
@@ -256,6 +235,15 @@ pub(crate) fn kotlin_body_cfg<'db>(
     )
 }
 
+/// Owned Java-specific inputs retained by [`FlowBody`], storing a modified
+/// scope tree only when JLS 6.3.2 filtering produced one instead of cloning
+/// `bwsm.scopes`.
+struct OwnedJavaInputs<'db> {
+    scopes_override: Option<BodyScopes<'db>>,
+    constants: Arc<BodyConstants<'db>>,
+    switches: SwitchCoverage<'db>,
+}
+
 /// One function body with the inputs its flow passes read.
 pub struct FlowBody<'db> {
     body_base: rowan::TextSize,
@@ -263,7 +251,7 @@ pub struct FlowBody<'db> {
     infer: Arc<InferenceResult<'db>>,
     skeleton: Arc<FlowSkeleton<'db>>,
     /// `None` for a Kotlin body.
-    java: Option<JavaInputs<'db, 'db>>,
+    java: Option<OwnedJavaInputs<'db>>,
     kotlin: KotlinInputs<'db>,
 }
 
@@ -278,7 +266,16 @@ impl<'db> FlowBody<'db> {
         let infer = vlie_infer::inference(db, func);
         let java = match sf.language(db) {
             vlie_common::Language::Java => {
-                Some(JavaInputs::gather(db, func, sf, &bwsm, &infer).into_owned())
+                let inputs = JavaInputs::gather(db, func, sf, &bwsm, &infer);
+                let scopes_override = match inputs.scopes {
+                    Cow::Borrowed(_) => None,
+                    Cow::Owned(scopes) => Some(scopes),
+                };
+                Some(OwnedJavaInputs {
+                    scopes_override,
+                    constants: inputs.constants,
+                    switches: inputs.switches,
+                })
             }
             vlie_common::Language::Kotlin | vlie_common::Language::KotlinScript => None,
             _ => return None,
@@ -302,25 +299,23 @@ impl<'db> FlowBody<'db> {
         self.java.is_none()
     }
 
-    pub(crate) fn bwsm(&self) -> &BodyWithSourceMap<'db> {
-        &self.bwsm
-    }
-
-    pub(crate) fn infer(&self) -> &InferenceResult<'db> {
-        &self.infer
-    }
-
     pub(crate) fn scopes(&self) -> &BodyScopes<'db> {
-        match &self.java {
-            Some(java) => &java.scopes,
-            None => &self.bwsm.scopes,
-        }
+        self.java
+            .as_ref()
+            .and_then(|java| java.scopes_override.as_ref())
+            .unwrap_or(&self.bwsm.scopes)
     }
 
     /// The body's control-flow graph.
     pub fn graph(&self) -> Cfg<'db> {
         match &self.java {
-            Some(java) => java.graph(&self.bwsm.body, &self.infer, &self.skeleton),
+            Some(java) => crate::builder::cfg_with_flow(
+                &self.bwsm.body,
+                self.scopes(),
+                &java.constants,
+                &java.switches,
+                TypedFlow::new(&self.skeleton, &self.infer),
+            ),
             None => kotlin_body_cfg(&self.bwsm, &self.infer, &self.kotlin, &self.skeleton),
         }
     }
@@ -339,10 +334,11 @@ impl<'db> FlowBody<'db> {
     /// Returns an empty list for a Kotlin body.
     pub fn java_capture_diagnostics(&self, graph: &Cfg<'db>) -> Vec<vlie_common::Diagnostic> {
         let mut diagnostics = Vec::new();
-        if let Some(java) = &self.java {
+        if self.java.is_some() {
             crate::flow::collect_effectively_final_captures(
                 &self.bwsm,
-                &java.scopes,
+                self.scopes(),
+                &self.infer,
                 graph,
                 &crate::not_effectively_final(graph),
                 &mut diagnostics,

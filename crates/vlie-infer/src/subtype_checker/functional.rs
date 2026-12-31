@@ -5,7 +5,7 @@
 //! methods an interface declares and inherits (JLS 9.8, 9.9), and the rule of
 //! the language the converted code is written in.
 
-use smol_str::SmolStr;
+use rustc_hash::FxHashMap;
 use vlie_common::{KotlincChange, TargetVersions};
 use vlie_salsa::TypeId;
 
@@ -117,7 +117,7 @@ fn is_sealed_in_java<'db>(
 /// not as an interface it converts to: a Java signature names them, and a
 /// Kotlin lambda passed there types against the function type.
 pub(crate) fn is_kotlin_function_class(db: &dyn vlie_salsa::Db, base: TypeId<'_>) -> bool {
-    let fqn = base.fqn(db);
+    let fqn = base.fqn_ref(db);
     let [name] = fqn.class_path.as_ref() else {
         return false;
     };
@@ -137,8 +137,16 @@ pub(crate) fn is_kotlin_function_class(db: &dyn vlie_salsa::Db, base: TypeId<'_>
 /// class type — which an `inline` function parameter can inline.
 pub fn is_kotlin_function_type<'db>(
     db: &'db dyn vlie_salsa::Db,
-    ty: vlie_types::Type<'db>,
+    mut ty: vlie_types::Type<'db>,
 ) -> bool {
+    let mut depth = 0u8;
+    while let vlie_types::TypeKind::Alias { expansion, .. } = ty.kind(db) {
+        if depth >= 16 {
+            return false;
+        }
+        ty = *expansion;
+        depth += 1;
+    }
     if ty.nullability(db) == vlie_types::Nullability::Nullable {
         return false;
     }
@@ -164,11 +172,12 @@ pub fn is_functional_interface<'db>(
         .map(|shape| matches!(shape, FunctionalShape::Functional { .. }))
 }
 
-/// Outcome of classifying an interface's SAM arity under a [`SamRule`].
+/// Outcome of classifying an interface's SAM target under a [`SamRule`].
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
-pub(crate) enum SamArity {
-    /// Known functional interface with exactly one abstract method of this arity.
-    Known(usize),
+pub(crate) enum SamTarget {
+    /// Known functional interface with one abstract method of this arity and
+    /// `suspend` modifier.
+    Known { arity: usize, suspend: bool },
     /// Known non-functional type (not an interface, not admitted by the rule,
     /// unresolved error declaration, or zero / multiple abstract methods).
     NotFunctional,
@@ -177,29 +186,32 @@ pub(crate) enum SamArity {
     Unknown,
 }
 
-/// Classifies `base`'s SAM arity under `rule`, distinguishing a known
+/// Classifies `base`'s SAM target under `rule`, distinguishing a known
 /// non-functional type from an admitted interface whose signatures could not
 /// be read.
-pub(crate) fn sam_arity<'db>(
+pub(crate) fn sam_target<'db>(
     db: &'db dyn vlie_salsa::Db,
     view: vlie_def::ClassViewKey<'db>,
     base: TypeId<'db>,
     rule: SamRule,
-) -> SamArity {
+) -> SamTarget {
     if !matches!(
         vlie_def::type_decl_in(db, view, base).kind(db),
         vlie_def::DeclKind::Interface | vlie_def::DeclKind::FunInterface
     ) || !rule.admits(db, view, base)
     {
-        return SamArity::NotFunctional;
+        return SamTarget::NotFunctional;
     }
     let mut methods: Vec<AbstractMethod<'_>> = Vec::new();
     if abstract_signatures(db, view, base, &mut methods).is_none() {
-        return SamArity::Unknown;
+        return SamTarget::Unknown;
     }
     match methods.as_slice() {
-        [method] => SamArity::Known(method.arity),
-        _ => SamArity::NotFunctional,
+        [method] => SamTarget::Known {
+            arity: method.arity,
+            suspend: method.suspend,
+        },
+        _ => SamTarget::NotFunctional,
     }
 }
 
@@ -267,8 +279,9 @@ pub(crate) fn functional_shape<'db>(
 /// arity and by the declaration and member that declare it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct AbstractMethod<'db> {
-    name: SmolStr,
+    name: vlie_def::Name,
     arity: usize,
+    suspend: bool,
     owner: TypeId<'db>,
     member_index: u32,
     /// The members of other declarations whose signatures are
@@ -283,6 +296,8 @@ enum MethodComparison {
     Override,
     Inherited,
 }
+
+type ErasedParamCache<'db> = FxHashMap<(TypeId<'db>, u32), Option<Box<[String]>>>;
 
 impl<'db> AbstractMethod<'db> {
     /// Whether `self` and `other`, read as members of `root`, are one
@@ -301,6 +316,7 @@ impl<'db> AbstractMethod<'db> {
         root: TypeId<'db>,
         other: &AbstractMethod<'db>,
         comparison: MethodComparison,
+        erased_cache: &mut ErasedParamCache<'db>,
     ) -> Option<bool> {
         if self.name != other.name || self.arity != other.arity {
             return Some(false);
@@ -308,17 +324,25 @@ impl<'db> AbstractMethod<'db> {
         if self.owner == other.owner && self.member_index == other.member_index {
             return Some(true);
         }
-        let erased = |m: &AbstractMethod<'db>| {
-            crate::member_parameters::erased_parameter_names(
-                db,
-                view,
-                root,
-                m.owner,
-                m.member_index,
-            )
+        let ensure_erased = |cache: &mut ErasedParamCache<'db>, m: &AbstractMethod<'db>| {
+            cache.entry((m.owner, m.member_index)).or_insert_with(|| {
+                crate::member_parameters::erased_parameter_names(
+                    db,
+                    view,
+                    root,
+                    m.owner,
+                    m.member_index,
+                )
+            });
         };
-        let own = erased(self)?;
-        let inherited = erased(other)?;
+        ensure_erased(erased_cache, self);
+        ensure_erased(erased_cache, other);
+        let own = erased_cache
+            .get(&(self.owner, self.member_index))
+            .and_then(|v| v.as_deref())?;
+        let inherited = erased_cache
+            .get(&(other.owner, other.member_index))
+            .and_then(|v| v.as_deref())?;
         if own == inherited {
             // Distinct declarations of one interface can acquire the same
             // signature in a parameterized subinterface (JLS 9.8). Their
@@ -365,6 +389,41 @@ impl<'db> AbstractMethod<'db> {
     }
 }
 
+/// Whether the directed graph `direct_edges` contains any cycle, checked in
+/// `O(V + E)` time via iterative 3-color DFS.
+fn has_cycle(direct_edges: &[Vec<usize>]) -> bool {
+    let n = direct_edges.len();
+    // 0 = unvisited, 1 = on current DFS stack, 2 = finished
+    let mut state = vec![0u8; n];
+    let mut stack: Vec<(usize, usize)> = Vec::new();
+    for start in 0..n {
+        if state[start] != 0 {
+            continue;
+        }
+        state[start] = 1;
+        stack.push((start, 0));
+        while let Some((node, edge_idx)) = stack.last_mut() {
+            let u = *node;
+            if *edge_idx < direct_edges[u].len() {
+                let v = direct_edges[u][*edge_idx];
+                *edge_idx += 1;
+                match state[v] {
+                    1 => return true,
+                    0 => {
+                        state[v] = 1;
+                        stack.push((v, 0));
+                    }
+                    _ => {}
+                }
+            } else {
+                state[u] = 2;
+                stack.pop();
+            }
+        }
+    }
+    false
+}
+
 /// Adds to `out` every abstract method `root` declares or inherits through
 /// its superinterfaces, read as members of `root`, once each, after
 /// eliminating methods overridden by a declaration (abstract or default) in a
@@ -378,49 +437,43 @@ fn abstract_signatures<'db>(
     root: TypeId<'db>,
     out: &mut Vec<AbstractMethod<'db>>,
 ) -> Option<()> {
-    // 1. Walk the superinterface closure of `root`, recording direct edges so
-    //    we can detect cycles and answer strict-subinterface reachability.
+    // 1. Walk the superinterface closure of `root` in a single pass, building
+    //    `iface_to_idx` and `direct_edges` in O(V + E).
     let mut interfaces: Vec<TypeId<'db>> = Vec::new();
+    let mut iface_to_idx: FxHashMap<TypeId<'db>, usize> = FxHashMap::default();
     let mut direct_edges: Vec<Vec<usize>> = Vec::new();
-    let mut stack: Vec<TypeId<'db>> = vec![root];
-    while let Some(iface) = stack.pop() {
-        if interfaces.contains(&iface) {
-            continue;
-        }
-        interfaces.push(iface);
-        direct_edges.push(Vec::new());
-        for &sup in vlie_resolve::resolved_interfaces_in(db, view, iface).iter() {
-            stack.push(sup);
-        }
-    }
-    for (idx, &iface) in interfaces.iter().enumerate() {
-        for &sup in vlie_resolve::resolved_interfaces_in(db, view, iface).iter() {
-            if let Some(sup_idx) = interfaces.iter().position(|&t| t == sup)
-                && !direct_edges[idx].contains(&sup_idx)
-            {
-                direct_edges[idx].push(sup_idx);
+    iface_to_idx.insert(root, 0);
+    interfaces.push(root);
+    direct_edges.push(Vec::new());
+    let mut cursor = 0;
+    while cursor < interfaces.len() {
+        let iface = interfaces[cursor];
+        let sups = vlie_resolve::resolved_interfaces_in(db, view, iface);
+        let mut edges = Vec::with_capacity(sups.len());
+        for &sup in sups.iter() {
+            let sup_idx = if let Some(&existing) = iface_to_idx.get(&sup) {
+                existing
+            } else {
+                let next = interfaces.len();
+                iface_to_idx.insert(sup, next);
+                interfaces.push(sup);
+                direct_edges.push(Vec::new());
+                next
+            };
+            if !edges.contains(&sup_idx) {
+                edges.push(sup_idx);
             }
         }
+        direct_edges[cursor] = edges;
+        cursor += 1;
     }
 
-    // Transitive reachability: `reaches[a][b]` iff `b` is reachable from `a`
-    // in >= 1 hop along `direct_edges`. Any `reaches[a][a]` signals a cycle
-    // in the superinterface hierarchy, whose functional shape is unknown.
-    let n = interfaces.len();
-    let mut reaches = vec![vec![false; n]; n];
-    for start in 0..n {
-        let mut work: Vec<usize> = direct_edges[start].clone();
-        while let Some(cur) = work.pop() {
-            if cur == start {
-                return None;
-            }
-            if reaches[start][cur] {
-                continue;
-            }
-            reaches[start][cur] = true;
-            work.extend_from_slice(&direct_edges[cur]);
-        }
+    // Any cycle in the superinterface hierarchy leaves the functional shape
+    // unknown, checked in O(V + E) before allocating any reachability matrix.
+    if has_cycle(&direct_edges) {
+        return None;
     }
+    let n = interfaces.len();
 
     // 2. Collect every non-static, non-private, non-Object instance method
     //    (both abstract and default/concrete) declared in the closure.
@@ -440,21 +493,18 @@ fn abstract_signatures<'db>(
             {
                 continue;
             }
-            let name = SmolStr::new(m.name.as_str());
-            let arity = decl.member_param_count(db, m.member_index);
+            let name = m.name.clone();
+            // A non-abstract override with unreadable arity could override an
+            // inherited abstract method, so any unreadable arity leaves the
+            // functional shape unknown.
+            let arity = decl.member_param_count(db, m.member_index)?;
             let is_abstract = m.modifiers.contains(vlie_def::Modifiers::ABSTRACT);
-            let arity = if is_abstract {
-                arity?
-            } else {
-                let Some(a) = arity else {
-                    continue;
-                };
-                a
-            };
+            let suspend = m.modifiers.contains(vlie_def::Modifiers::SUSPEND);
             all_methods.push(ClosureMethod {
                 method: AbstractMethod {
                     name,
                     arity,
+                    suspend,
                     owner: iface,
                     member_index: m.member_index,
                     merged: Vec::new(),
@@ -467,32 +517,74 @@ fn abstract_signatures<'db>(
 
     // 3. Eliminate every method overridden by a method (abstract or default)
     //    declared in a strict subinterface within the closure (JLS 9.4.1, 9.8).
-    let mut surviving_abstracts: Vec<AbstractMethod<'db>> = Vec::new();
-    for (i, cand) in all_methods.iter().enumerate() {
-        if !cand.is_abstract {
-            continue;
+    //    Skip building the V×V reachability matrix when there is only one
+    //    interface or no cross-owner `(name, arity)` collision exists.
+    let has_cross_owner_collision = n > 1 && {
+        let mut first_owner: FxHashMap<(&str, usize), usize> = FxHashMap::default();
+        let mut collision = false;
+        for m in &all_methods {
+            let key = (m.method.name.as_str(), m.method.arity);
+            match first_owner.get(&key) {
+                Some(&prev_owner) if prev_owner != m.owner_idx => {
+                    collision = true;
+                    break;
+                }
+                Some(_) => {}
+                None => {
+                    first_owner.insert(key, m.owner_idx);
+                }
+            }
         }
-        let mut overridden = false;
-        for (j, other) in all_methods.iter().enumerate() {
-            if i == j {
+        collision
+    };
+
+    let mut erased_cache: ErasedParamCache<'db> = FxHashMap::default();
+    let mut surviving_abstracts: Vec<AbstractMethod<'db>> = Vec::new();
+    if has_cross_owner_collision {
+        let mut reaches = vec![vec![false; n]; n];
+        for start in 0..n {
+            let mut work: Vec<usize> = direct_edges[start].clone();
+            while let Some(cur) = work.pop() {
+                if reaches[start][cur] {
+                    continue;
+                }
+                reaches[start][cur] = true;
+                work.extend_from_slice(&direct_edges[cur]);
+            }
+        }
+        for (i, cand) in all_methods.iter().enumerate() {
+            if !cand.is_abstract {
                 continue;
             }
-            let strictly_below = reaches[other.owner_idx][cand.owner_idx];
-            if strictly_below
-                && other.method.same_method(
-                    db,
-                    view,
-                    root,
-                    &cand.method,
-                    MethodComparison::Override,
-                )?
-            {
-                overridden = true;
-                break;
+            let mut overridden = false;
+            for (j, other) in all_methods.iter().enumerate() {
+                if i == j {
+                    continue;
+                }
+                let strictly_below = reaches[other.owner_idx][cand.owner_idx];
+                if strictly_below
+                    && other.method.same_method(
+                        db,
+                        view,
+                        root,
+                        &cand.method,
+                        MethodComparison::Override,
+                        &mut erased_cache,
+                    )?
+                {
+                    overridden = true;
+                    break;
+                }
+            }
+            if !overridden {
+                surviving_abstracts.push(cand.method.clone());
             }
         }
-        if !overridden {
-            surviving_abstracts.push(cand.method.clone());
+    } else {
+        for cand in all_methods {
+            if cand.is_abstract {
+                surviving_abstracts.push(cand.method);
+            }
         }
     }
 
@@ -500,7 +592,14 @@ fn abstract_signatures<'db>(
     for method in surviving_abstracts {
         let mut found = None;
         for (i, o) in out.iter().enumerate() {
-            if o.same_method(db, view, root, &method, MethodComparison::Inherited)? {
+            if o.same_method(
+                db,
+                view,
+                root,
+                &method,
+                MethodComparison::Inherited,
+                &mut erased_cache,
+            )? {
                 found = Some(i);
                 break;
             }
@@ -543,7 +642,11 @@ pub(crate) fn redeclares_object_method<'db>(
         ("hashCode" | "toString", Some(0)) => true,
         ("equals", Some(1)) => {
             crate::member_parameters::erased_parameter_names(db, view, owner, owner, member_index)
-                .is_none_or(|names| names.first().is_some_and(|n| n == "java.lang.Object"))
+                .is_none_or(|names| {
+                    names
+                        .first()
+                        .is_some_and(|n| n == "java.lang.Object" || n == "kotlin.Any")
+                })
         }
         _ => false,
     }

@@ -99,9 +99,6 @@ pub(crate) fn cfg_with_flow<'db>(
 /// The inference-derived facts needed by a Kotlin graph.
 #[derive(Default)]
 pub(crate) struct KotlinInputs<'db> {
-    /// The `when`s with a subject and no `else` that have a value without a
-    /// branch, each with whether the subject's domain is finite.
-    pub(crate) missing_cases: Vec<(ExprId<'db>, bool)>,
     /// Call expressions whose selected callee is a value binding in this body.
     pub(crate) value_callees: FxHashMap<ExprId<'db>, BindingId<'db>>,
 }

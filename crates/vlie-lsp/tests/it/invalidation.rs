@@ -858,7 +858,7 @@ fn trivia_only_body_edits_leave_declaration_readers_memoized() {
                 "resolution_diagnostics",
                 "type_decl",
                 "supertypes_in_view",
-                "inherited_methods",
+                "inherited_methods_acyclic",
                 "member_closure",
                 "module_graph",
             ],

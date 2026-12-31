@@ -119,15 +119,92 @@ impl<'db> Assignment<'db> {
         stored
     }
 
-    /// The type of the values the target can hold, a local variable's
-    /// declared one whatever its smart cast.
+    /// The type of the values the target can hold, a variable's or member
+    /// property's declared one whatever its smart cast.
     fn written_type(&self, ctx: &InferenceContext<'db>) -> Type<'db> {
-        ctx.resolve_local(self.target)
-            .and_then(|local| ctx.binding_types.get(&local))
-            .map_or_else(
-                || super::overload::arg_type(ctx, &self.receiver),
-                |ty| super::overload::arg_type(ctx, ty),
-            )
+        if let Some(local) = ctx.resolve_local(self.target)
+            && let Some(ty) = ctx.binding_types.get(&local)
+        {
+            return super::overload::arg_type(ctx, ty);
+        }
+        if let Some(pending) = ctx.in_progress.pending_local_smartcasts.get(&self.target) {
+            return pending.declared;
+        }
+        if let Some(unstable) = ctx.in_progress.unstable_smartcasts.get(&self.target) {
+            return unstable.declared;
+        }
+        if let Some(declared) = self.declared_member_property_type(ctx) {
+            return declared;
+        }
+        super::overload::arg_type(ctx, &self.receiver)
+    }
+
+    /// Declared type of a smart-cast member or extension property target.
+    fn declared_member_property_type(&self, ctx: &InferenceContext<'db>) -> Option<Type<'db>> {
+        if !ctx.smart_casts.contains(&self.target) {
+            return None;
+        }
+        if let Some((declared, _)) = ctx.smart_cast_declared_types.get(&self.target) {
+            return Some(*declared);
+        }
+        let (owner, member_index) = ctx
+            .in_progress
+            .field_resolutions
+            .get(self.target)
+            .copied()
+            .flatten()
+            .or_else(
+                || match ctx.in_progress.path_resolutions.get(self.target)? {
+                    ResolvedName::Member {
+                        owner,
+                        member_index,
+                    }
+                    | ResolvedName::Extension {
+                        receiver: owner,
+                        member_index,
+                    } => Some((*owner, *member_index)),
+                    _ => None,
+                },
+            )?;
+        let dispatch = ctx
+            .in_progress
+            .dispatch_receiver_types
+            .get(&self.target)
+            .copied();
+        let resolved_ext = ResolvedName::Extension {
+            receiver: owner,
+            member_index,
+        };
+        if let Some(prop) =
+            super::candidate::Candidate::extension_property(ctx, &resolved_ext, dispatch)
+        {
+            let ext_recv = match &ctx.bwsm.body.exprs[self.target] {
+                Expr::FieldAccess { receiver, .. } => {
+                    Some(super::overload::arg_type(ctx, &ctx.expr_ty(*receiver)))
+                }
+                _ => {
+                    super::extension_property::implicit_receiver_of(ctx, self.target, &resolved_ext)
+                }
+            }?;
+            let ty = super::delegate::extension_probe(ctx, &prop, ext_recv)?.probe();
+            return (!ty.has_error(ctx.db)).then_some(ty);
+        }
+        let receiver_ty = match &ctx.bwsm.body.exprs[self.target] {
+            Expr::FieldAccess { receiver, .. } => {
+                super::overload::arg_type(ctx, &ctx.expr_ty(*receiver))
+            }
+            _ => dispatch.unwrap_or_else(|| {
+                super::resolve::implicit_receiver_for_property(ctx, owner, member_index)
+            }),
+        };
+        let ty = super::resolve::member_type_from_index_via_receiver(
+            ctx,
+            owner,
+            member_index,
+            receiver_ty,
+        );
+        let resolved = super::overload::arg_type(ctx, &ty);
+        (!resolved.has_error(ctx.db)).then_some(resolved)
     }
 
     /// Take the assignment operator `assign_name` or the value operator
@@ -158,7 +235,7 @@ impl<'db> Assignment<'db> {
         }
         match (assign, value) {
             (Some(Selection::Unique(assign)), Some(Selection::Unique(value))) => {
-                self.take_applicable(ctx, *assign, assign_name, *value, &value_call);
+                self.take_applicable(ctx, *assign, assign_name, &value, &value_call);
             }
             (Some(Selection::Unique(function)), _) => {
                 self.take_assign(ctx, *function, assign_name);
@@ -171,16 +248,59 @@ impl<'db> Assignment<'db> {
                     .settle_update_receiver(ctx, &value_call, self.target)
                     .unwrap_or(function);
                 let receiver = ctx.expr_ty(self.target);
-                operator_call::record(ctx, self.expr_id, &function);
-                let stored = operator_call::result_type(ctx, &value_call, &receiver, *function);
-                if assignable(
-                    ctx,
-                    super::overload::arg_type(ctx, &stored),
-                    self.written_type(ctx),
-                ) {
-                    return Some(self.take_value(ctx, stored));
+                if let Some(resolved) = function.resolved_name() {
+                    crate::java_nullability::check_enhanced_dispatch_receiver(
+                        ctx,
+                        self.expr_id,
+                        self.target,
+                        &receiver,
+                        &crate::java_nullability::SelectedReceiverTarget {
+                            resolved,
+                            member_name: value_name.as_str(),
+                            arity: 1,
+                            is_property: false,
+                        },
+                    );
                 }
-                ctx.operator_resolutions.remove(&self.expr_id);
+                let return_target = if !self.has_indexed_set_write(ctx) {
+                    let written = self.written_type(ctx);
+                    let probed = function.probe_result_type(ctx, &value_call, Some(written));
+                    let probed_ty = super::overload::arg_type(ctx, &probed);
+                    if !ctx.reads_if(|| assignable(ctx, probed_ty, written)) {
+                        if !probed_ty.has_error(ctx.db)
+                            && !probed_ty.has_solver_state(ctx.db)
+                            && !written.has_error(ctx.db)
+                            && !written.has_solver_state(ctx.db)
+                        {
+                            let range = operator_call::operator_range(ctx, self.expr_id);
+                            if !range.is_empty() {
+                                let printer = ctx.type_printer();
+                                let (found, expected) = (
+                                    printer.display_type(probed_ty),
+                                    printer.display_type(written),
+                                );
+                                ctx.in_progress.diagnostics.push(Diagnostic::with_args(
+                                    DiagnosticKind::KTypeMismatch,
+                                    range,
+                                    [SmolStr::new(&found), SmolStr::new(&expected)],
+                                ));
+                            }
+                        }
+                        return None;
+                    }
+                    Some(written)
+                } else {
+                    None
+                };
+                operator_call::record(ctx, self.expr_id, &function);
+                let stored = operator_call::result_type_with_target(
+                    ctx,
+                    &value_call,
+                    &receiver,
+                    *function,
+                    return_target,
+                );
+                return Some(self.take_value(ctx, stored));
             }
             // kotlinc reports the assignment operator unless only the value
             // operator's name resolves.
@@ -212,12 +332,18 @@ impl<'db> Assignment<'db> {
         ctx: &mut InferenceContext<'db>,
         assign: Selected<'db>,
         assign_name: ConventionName,
-        value: Selected<'db>,
+        value: &Selected<'db>,
         value_call: &ReceiverCall<'_, 'db>,
     ) {
-        let stored = operator_call::result_type(ctx, value_call, &self.receiver, value);
-        let written = self.written_type(ctx);
-        if !assignable(ctx, super::overload::arg_type(ctx, &stored), written) {
+        let written = (!self.has_indexed_set_write(ctx)).then(|| self.written_type(ctx));
+        let stored = value.probe_result_type(ctx, value_call, written);
+        let value_assignable = match written {
+            Some(written) => {
+                ctx.reads_if(|| assignable(ctx, super::overload::arg_type(ctx, &stored), written))
+            }
+            None => true,
+        };
+        if !value_assignable {
             self.take_assign(ctx, assign, assign_name);
             return;
         }
@@ -247,12 +373,12 @@ impl<'db> Assignment<'db> {
         }
         let base = function.settle_update_receiver(ctx, &self.call(assign_name), self.target);
         let function = base.map_or(function, |base| *base);
+        let receiver = ctx.expr_ty(self.target);
         ctx.compound_assign_operators
             .insert(self.expr_id, CompoundAssignOperator::Assign);
         function.settle_arguments(ctx, &self.call(assign_name));
         operator_call::record(ctx, self.expr_id, &function);
         if let Some(resolved) = function.resolved_name() {
-            let receiver = ctx.expr_ty(self.target);
             crate::java_nullability::check_enhanced_dispatch_receiver(
                 ctx,
                 self.expr_id,
@@ -268,7 +394,7 @@ impl<'db> Assignment<'db> {
         }
         let call = self.call(assign_name);
         let java = operator_selection::is_java_method(ctx, &function);
-        let result = operator_call::result_type(ctx, &call, &self.receiver, function);
+        let result = operator_call::result_type(ctx, &call, &receiver, function);
         self.check_assign_result(ctx, assign_name, &result, java);
     }
 
@@ -285,6 +411,9 @@ impl<'db> Assignment<'db> {
             return;
         }
         let result = super::overload::arg_type(ctx, result);
+        if result.has_error(ctx.db) || result.has_solver_state(ctx.db) {
+            return;
+        }
         let range = operator_call::operator_range(ctx, self.expr_id);
         if range.is_empty() || crate::kotlin_view::is_unit(ctx.db, ctx.view, result) {
             return;
@@ -325,6 +454,19 @@ impl<'db> Assignment<'db> {
             let at = Reported::at(operator_call::operator_range(ctx, self.expr_id));
             write.settle(ctx, selection, at, WriteKind::WriteBack, None);
         }
+    }
+
+    /// Whether the target is a non-array index expression whose write-back is
+    /// judged by an operator `set` overload (so `plus` may return a type
+    /// accepted by `set` that differs from the type `get` returns).
+    fn has_indexed_set_write(&self, ctx: &InferenceContext<'db>) -> bool {
+        let Some((base, _)) = operator_call::index_target(ctx, self.target) else {
+            return false;
+        };
+        !matches!(
+            ctx.access_receiver_ty(self.target, base),
+            InferTy::Resolved(ty) if crate::kotlin_view::array_element(ctx.db, ctx.view, ty).is_some()
+        )
     }
 
     /// Whether a value of type `stored` can be written to the target: a
@@ -381,6 +523,13 @@ impl<'db> Assignment<'db> {
 /// Whether the member `member_index` of `owner` is a property or a field that
 /// can be written; `None` for any other member.
 fn is_var<'db>(ctx: &InferenceContext<'db>, owner: TypeId<'db>, member_index: u32) -> Option<bool> {
+    if let Some(members) = vlie_hir::local_or_anon_members(ctx.db, owner) {
+        return match members.get(member_index as usize)? {
+            vlie_def::MemberItem::Property(prop) => Some(prop.is_var),
+            vlie_def::MemberItem::Field(field) => Some(!field.modifiers.contains(Modifiers::FINAL)),
+            _ => None,
+        };
+    }
     let member = ctx.type_decl(owner).member(ctx.db, member_index)?;
     match member.kind {
         MemberDeclKind::Property { is_var, .. } => Some(is_var),
@@ -403,27 +552,18 @@ pub(super) fn operator_names(op: BinaryOp) -> Option<(ConventionName, Convention
 }
 
 /// Whether the value operator's `result` can be assigned back to a target of
-/// `target_ty`, compared by class: `list += x` on a `MutableList` can't take
-/// `plus`, which returns a read-only `List`. A result that names no class is
-/// never ruled out.
+/// `target_ty`, preserving type arguments, nullability, and rigid type
+/// parameters.
 fn assignable<'db>(ctx: &InferenceContext<'db>, result: Type<'db>, target_ty: Type<'db>) -> bool {
-    let (TypeKind::Applied { base, .. }, TypeKind::Applied { base: target, .. }) =
-        (result.kind(ctx.db), target_ty.kind(ctx.db))
-    else {
-        return !matches!(result.kind(ctx.db), TypeKind::Error | TypeKind::Unit);
-    };
-    let class = |base| {
-        Type::new(
-            ctx.db,
-            TypeKind::Applied {
-                base,
-                args: Box::new([]),
-                outer: None,
-            },
-            Nullability::NotNull,
-        )
-    };
-    SubtypeChecker::new(ctx.db, ctx.view).is_subtype(class(*base), class(*target))
+    if matches!(result.kind(ctx.db), TypeKind::Error) {
+        return false;
+    }
+    let mut checker = SubtypeChecker::with_rigid(
+        ctx.db,
+        ctx.view,
+        super::resolve::rigid_type_param_owners(ctx).clone(),
+    );
+    checker.is_assignable(result, target_ty)
 }
 
 /// The one operator that a compound assignment to a collection `target_ty`
@@ -439,7 +579,9 @@ fn built_in<'db>(
 ) -> Option<CompoundAssignOperator> {
     use vlie_salsa::WellKnownType as W;
 
-    if !matches!(op, BinaryOp::Add | BinaryOp::Sub) {
+    if !matches!(op, BinaryOp::Add | BinaryOp::Sub)
+        || target_ty.nullability(ctx.db) == Nullability::Nullable
+    {
         return None;
     }
     let db = ctx.db;
@@ -476,4 +618,33 @@ fn built_in<'db>(
             .iter()
             .any(|&sup| mutable(sup));
     is_mutable.then_some(CompoundAssignOperator::Assign)
+}
+
+#[cfg(test)]
+mod tests {
+    use vlie_common::DiagnosticKind;
+    use vlie_salsa::TestDb;
+
+    #[test]
+    fn value_only_compound_assign_with_incompatible_plus_return_emits_type_mismatch() {
+        let mut db = TestDb::new();
+        let (sf, _) = db.add_kotlin(
+            "class Other
+            class Box {
+                operator fun plus(n: Int): Other = Other()
+            }
+            fun use() {
+                var a = Box()
+                a += 1
+            }",
+        );
+        db.seal_workspace();
+        let diags = crate::type_diagnostics(db.db(), sf);
+        assert!(
+            diags
+                .iter()
+                .any(|d| d.kind == DiagnosticKind::KTypeMismatch),
+            "value-only `a += 1` whose `plus` returns `Other` instead of `Box` must emit type mismatch: {diags:?}"
+        );
+    }
 }

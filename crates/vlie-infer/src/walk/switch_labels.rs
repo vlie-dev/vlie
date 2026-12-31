@@ -207,6 +207,7 @@ pub(super) fn check_case_label<'db>(
         // against the selector's type, and `null` doesn't convert to a
         // primitive (JLS 14.11.1, JEP 507).
         if let InferTy::Resolved(t) = selector_ty
+            && !t.has_error(ctx.db)
             && matches!(t.kind(ctx.db), TypeKind::Primitive(_))
         {
             let args = [
@@ -233,6 +234,9 @@ pub(super) fn check_case_label<'db>(
         InferTy::DoubleLiteral => literal(PrimitiveType::Double),
         _ => return,
     };
+    if label_ty.has_error(ctx.db) {
+        return;
+    }
     let value = ctx.constant_value(label);
     let named = named(ctx, label, Some(selector));
     let converts = |ctx: &InferenceContext<'db>, to: Type<'db>| {
@@ -275,7 +279,10 @@ pub(super) fn check_case_label<'db>(
                 Some(vlie_types::constant::Operand::String) => selector == Selector::String,
                 _ => false,
             };
-            if fits && let InferTy::Resolved(selector_ty) = selector_ty {
+            if fits
+                && let InferTy::Resolved(selector_ty) = selector_ty
+                && !selector_ty.has_error(ctx.db)
+            {
                 let args = [SmolStr::new(ctx.type_printer().display_type(*selector_ty))];
                 let range = ctx.expr_diagnostic_range(label);
                 ctx.in_progress.diagnostics.push(Diagnostic::with_args(
@@ -339,7 +346,7 @@ pub(super) fn check_case_label<'db>(
                 let label_ref = boxed(ctx, label_ty);
                 let same = label_ref.with_nullability_stripped(ctx.db)
                     == selector_ty.with_nullability_stripped(ctx.db);
-                if same || !converts(ctx, selector_ty) {
+                if same || !converts(ctx, selector_ty) || selector_ty.has_error(ctx.db) {
                     return;
                 }
                 let printer = ctx.type_printer();
@@ -526,7 +533,7 @@ fn check_switch<'db>(
             match *label {
                 CaseLabelSite::Default(range) => {
                     let range = range.range_in_body();
-                    if booleans_seen == [true, true] {
+                    if boolean_selector && java_preview && booleans_seen == [true, true] {
                         found.push(Diagnostic::new(
                             DiagnosticKind::DefaultAndBothBooleanValues,
                             range,
@@ -597,7 +604,11 @@ fn check_switch<'db>(
                         TypeKind::Primitive(_) => java_preview,
                         _ => false,
                     };
-                    if !guarded && valid_for_dominance {
+                    if !guarded
+                        && valid_for_dominance
+                        && !dominated
+                        && !earlier_patterns.contains(&pattern_ty)
+                    {
                         earlier_patterns.push(pattern_ty);
                     }
                     if !is_unconditional {
@@ -621,7 +632,11 @@ fn check_switch<'db>(
                         continue;
                     };
                     let const_val = ctx.constant_value(label);
-                    if !guarded && let Some(Constant::Boolean(value)) = const_val {
+                    if !guarded
+                        && boolean_selector
+                        && java_preview
+                        && let Some(Constant::Boolean(value)) = const_val
+                    {
                         booleans_seen[usize::from(value)] = true;
                     }
                     if !earlier_patterns.is_empty()
@@ -665,4 +680,70 @@ fn check_switch<'db>(
         }
     }
     ctx.in_progress.diagnostics.extend(found);
+}
+
+#[cfg(test)]
+mod tests {
+    use vlie_common::DiagnosticKind;
+    use vlie_salsa::TestDb;
+
+    fn add_object_stub(db: &mut TestDb) {
+        db.add_java("package java.lang; public class Object {}");
+        db.add_java("package java.lang; public final class Boolean {}");
+    }
+
+    #[test]
+    fn object_switch_with_boolean_cases_and_default_does_not_report_boolean_exhaustiveness() {
+        let (mut db, sf) = TestDb::single_java(
+            "
+            class Use {
+                int test(Object obj) {
+                    switch (obj) {
+                        case true:
+                        case false:
+                        default:
+                            return 0;
+                    }
+                }
+            }
+            ",
+        );
+        add_object_stub(&mut db);
+        db.seal_workspace();
+        let diags = crate::type_diagnostics(db.db(), sf);
+        assert!(
+            !diags
+                .iter()
+                .any(|d| d.kind == DiagnosticKind::DefaultAndBothBooleanValues),
+            "Object switch must not report DefaultAndBothBooleanValues: {diags:?}"
+        );
+    }
+
+    #[test]
+    fn unresolved_case_variable_does_not_cascade_pattern_required() {
+        let (mut db, sf) = TestDb::single_java(
+            "
+            class Use {
+                int test(Object obj) {
+                    Unknown u = null;
+                    switch (obj) {
+                        case u:
+                            return 1;
+                        default:
+                            return 0;
+                    }
+                }
+            }
+            ",
+        );
+        add_object_stub(&mut db);
+        db.seal_workspace();
+        let diags = crate::type_diagnostics(db.db(), sf);
+        assert!(
+            !diags
+                .iter()
+                .any(|d| d.kind == DiagnosticKind::PatternOrEnumConstantRequired),
+            "unresolved case label must not cascade PatternOrEnumConstantRequired: {diags:?}"
+        );
+    }
 }

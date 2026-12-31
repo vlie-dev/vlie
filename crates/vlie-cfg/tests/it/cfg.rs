@@ -650,7 +650,7 @@ fn a_resource_close_keeps_the_exception_on_its_way() {
                 expr e3
                 expr e4
                 branch -> bb12 | bb13
-                exc -> bb1
+                exc -> bb11
             bb6:
                 goto bb7
                 exc -> bb5
@@ -712,6 +712,7 @@ fn try_catch_finally() {
                 declare v0
                 write v0
                 goto bb8
+                exc -> bb3
             bb5:
                 switch -> bb4
                 exc -> bb3
@@ -2518,4 +2519,396 @@ fun nullable(): Int { maybe() }
         let codes = kotlin_flow_codes(source, name);
         assert!(codes.contains(&"K20001"), "{name}: {codes:?}");
     }
+}
+
+#[test]
+fn nested_try_catch_finally_does_not_bypass_inner_finally() {
+    // JLS 14.20.2: an exception thrown inside an inner `catch` must run the
+    // inner `finally` before reaching an enclosing `catch` handler.
+    let source = r#"
+class C {
+    void f() {
+        try {
+            try { g(); } catch (Exception e) { h(); } finally { k(); }
+        } catch (Throwable t) {
+            m();
+        }
+    }
+    void g() {}
+    void h() {}
+    void k() {}
+    void m() {}
+}
+"#;
+    let (db, sf) = TestDb::single_java(source);
+    let func = collect_java_functions(&db, sf)
+        .into_iter()
+        .find(|(n, _)| n.ends_with(".f"))
+        .unwrap()
+        .1;
+    let bwsm = vlie_hir::function_body(db.db(), func);
+    let graph = vlie_cfg::body_flow_graph(db.db(), func).expect("body graph");
+    let find_call = |name: &str| {
+        bwsm.body
+            .exprs
+            .iter()
+            .find_map(|(id, expr)| match expr {
+                vlie_hir::Expr::Call { method_name, .. } if method_name.as_str() == name => {
+                    Some(id)
+                }
+                _ => None,
+            })
+            .unwrap()
+    };
+    let h_expr = find_call("h");
+    let k_expr = find_call("k");
+    let m_expr = find_call("m");
+    let h_block = *graph.expr_block_map.get(&h_expr).unwrap();
+    let m_block = *graph.expr_block_map.get(&m_expr).unwrap();
+    let k_blocks: Vec<_> = graph
+        .expr_block_map
+        .get(&k_expr)
+        .into_iter()
+        .copied()
+        .chain(
+            graph
+                .expr_copy_blocks
+                .get(&k_expr)
+                .into_iter()
+                .flatten()
+                .copied(),
+        )
+        .collect();
+    let h_exc = graph.blocks[h_block]
+        .exception
+        .expect("inner catch block must have an exception handler");
+    assert_ne!(
+        h_exc, m_block,
+        "inner catch must not jump directly to outer catch bypassing inner finally"
+    );
+    // Walking from h_exc along normal edges must reach the exceptional copy of `k()`.
+    let mut visited = rustc_hash::FxHashSet::default();
+    let mut stack = vec![h_exc];
+    let mut reaches_k = false;
+    while let Some(b) = stack.pop() {
+        if !visited.insert(b) {
+            continue;
+        }
+        if k_blocks.contains(&b) {
+            reaches_k = true;
+            break;
+        }
+        if b == m_block {
+            continue;
+        }
+        match &graph.blocks[b].terminator {
+            Terminator::Goto(t) => stack.push(*t),
+            Terminator::Branch {
+                then_block,
+                else_block,
+                ..
+            } => {
+                stack.push(*then_block);
+                stack.push(*else_block);
+            }
+            _ => {}
+        }
+    }
+    assert!(
+        reaches_k,
+        "inner catch exception target must run inner finally `k()` before outer catch"
+    );
+}
+
+#[test]
+fn duplicated_finally_deduplicates_definite_assignment_diagnostics() {
+    let source = r#"
+class C {
+    void f(boolean c) {
+        int x;
+        try {
+            if (c) return;
+        } finally {
+            int y = x;
+        }
+    }
+}
+"#;
+    let (db, sf) = TestDb::single_java(source);
+    let func = collect_java_functions(&db, sf)
+        .into_iter()
+        .find(|(n, _)| n.ends_with(".f"))
+        .unwrap()
+        .1;
+    let diags = flow_diagnostics(db.db(), func);
+    let j21001: Vec<_> = diags.iter().filter(|d| d.kind.code() == "J21001").collect();
+    assert_eq!(
+        j21001.len(),
+        1,
+        "duplicated finally copies must emit one J21001 per source site: {j21001:?}"
+    );
+}
+
+#[test]
+fn malformed_empty_finally_does_not_panic() {
+    let source = "class C { void f() { try {} finally } }";
+    let (db, sf) = TestDb::single_java(source);
+    for (_, func) in collect_java_functions(&db, sf) {
+        let _ = flow_diagnostics(db.db(), func);
+    }
+}
+
+#[test]
+fn dot_empty_switch_arms_with_default_omits_leading_comma() {
+    use la_arena::{Arena, ArenaMap};
+    use rustc_hash::FxHashMap;
+    use smallvec::SmallVec;
+    use std::sync::Arc;
+
+    let (db, sf) = TestDb::single_java("class C { void f() { int x = 1; } }");
+    let func = collect_java_functions(&db, sf)[0].1;
+    let bwsm = vlie_hir::function_body(db.db(), func);
+    let scrutinee = bwsm.body.exprs.iter().next().unwrap().0;
+    let mut blocks = Arena::default();
+    let entry = blocks.alloc(BasicBlock {
+        ops: SmallVec::new(),
+        terminator: Terminator::Switch {
+            scrutinee,
+            arms: Box::new([]),
+            default: None,
+        },
+        exception: None,
+        dead_successor: None,
+    });
+    let exit = blocks.alloc(BasicBlock {
+        ops: SmallVec::new(),
+        terminator: Terminator::Unreachable,
+        exception: None,
+        dead_successor: None,
+    });
+    blocks[entry].terminator = Terminator::Switch {
+        scrutinee,
+        arms: Box::new([]),
+        default: Some(exit),
+    };
+    let graph = Cfg {
+        blocks,
+        entry,
+        exit,
+        predecessors: ArenaMap::default(),
+        dead_predecessors: FxHashMap::default(),
+        expr_block_map: FxHashMap::default(),
+        expr_copy_blocks: FxHashMap::default(),
+        locals: Arc::from([]),
+        params: Box::new([]),
+        declared_with_value: Arc::default(),
+        switch_arm_blocks: Box::new([]),
+        switch_no_result: Box::new([]),
+        nested: Box::new([]),
+        lambda_body: false,
+        nonlocal_exits: Box::new([]),
+    };
+    let dump = graph.display();
+    assert!(
+        dump.contains("switch -> default bb1"),
+        "empty arms with default must not emit a leading comma: {dump}"
+    );
+    assert!(!dump.contains("switch -> , default"));
+}
+
+#[test]
+fn bitset_operations_are_total_on_oob_and_mismatched_widths() {
+    let mut small = BitSet::new_empty(4);
+    small.insert(1);
+    small.insert(99);
+    small.remove(99);
+    assert!(!small.contains(99));
+    assert!(small.contains(1));
+
+    let mut large = BitSet::new_empty(128);
+    large.insert(1);
+    large.insert(100);
+    small.union_with(&large);
+    assert!(small.contains(1));
+    assert!(!small.contains(100));
+
+    let mut empty_wide = BitSet::new_empty(128);
+    small.intersect_with(&empty_wide);
+    assert!(!small.contains(1));
+
+    empty_wide.union_with(&BitSet::new_full(4));
+    assert!(empty_wide.contains(0));
+    assert!(empty_wide.contains(3));
+    assert!(!empty_wide.contains(4));
+
+    // Huge width does not shift-overflow or loop forever.
+    let huge = BitSet::new_empty(usize::MAX);
+    assert!(!huge.contains(0));
+}
+
+#[test]
+fn kotlin_safe_call_method_value_callee_reports_uninitialized() {
+    let source = r#"
+class A
+fun f(x: A?) {
+    val g: A.() -> A
+    x?.g()
+}
+"#;
+    let mut db = TestDb::new();
+    let (sf, _) = db.add_kotlin(source);
+    db.seal_workspace();
+    let func = collect_kotlin_functions(&db, sf)
+        .into_iter()
+        .find(|(l, _)| l.ends_with('f'))
+        .unwrap()
+        .1;
+    let bwsm = vlie_hir::function_body(db.db(), func);
+    let graph = vlie_cfg::body_flow_graph(db.db(), func).expect("graph");
+    let da = vlie_cfg::definite_assignment(&graph);
+    let g_binding = bwsm
+        .body
+        .bindings
+        .iter()
+        .find_map(|(id, b)| (b.name.as_str() == "g").then_some(id))
+        .expect("local `g`");
+    assert!(
+        da.errors.iter().any(|u| u.binding == g_binding),
+        "safe-call method selector on callable local `g` must emit CfgOp::Read and report use-before-assignment, cfg:\n{}",
+        graph.display()
+    );
+}
+
+#[test]
+fn kotlin_tailrec_in_duplicated_finally_inside_outer_try_reports_once() {
+    let source = r#"
+tailrec fun f(c: Boolean) {
+    try {
+        try {
+            if (c) return
+        } finally {
+            f(false)
+        }
+    } catch (e: Exception) {}
+}
+"#;
+    let (db, sf) = TestDb::single_kotlin(source);
+    let func = collect_kotlin_functions(&db, sf)
+        .into_iter()
+        .find(|(n, _)| n == "f")
+        .unwrap()
+        .1;
+    let k11010: Vec<_> = flow_diagnostics(db.db(), func)
+        .iter()
+        .filter(|d| d.kind.code() == "K11010")
+        .cloned()
+        .collect();
+    assert_eq!(
+        k11010.len(),
+        1,
+        "tailrec call inside duplicated finally must report K11010 once: {k11010:?}"
+    );
+}
+
+#[test]
+fn non_exhaustive_java_switch_statement_and_kotlin_when_retain_no_match_edge() {
+    // Non-exhaustive Java switch statement (`MatchJoin::Break`): the no-match
+    // path reaches the post-switch block, leaving `x` unassigned and any
+    // following statement reachable.
+    let java_da_src =
+        "class C { int f(int a) { int x; switch (a) { case 1: x = 1; break; } return x; } }";
+    with_java(java_da_src, ".f", |bwsm| {
+        let graph = cfg_of(bwsm);
+        assert_eq!(definite_assignment(&graph).errors.len(), 1);
+    });
+    assert!(java_flow_codes(java_da_src, "f").contains(&"J21001"));
+
+    let java_reach_src = "class C { int f(int a) { switch (a) { case 1: return 1; } return 2; } }";
+    with_java(java_reach_src, ".f", |bwsm| {
+        let graph = cfg_of(bwsm);
+        assert!(unreachable_code(&graph).exprs.is_empty());
+    });
+    assert!(!java_flow_codes(java_reach_src, "f").contains(&"J20001"));
+
+    let java_open_src = "class C { void f(int a) { switch (a) { case 1: return; } } }";
+    with_java(java_open_src, ".f", |bwsm| {
+        assert!(cfg_of(bwsm).completes_normally());
+    });
+
+    // Non-exhaustive Kotlin `when` (`MatchJoin::Normal`): the no-match path
+    // reaches the post-when block for definite assignment, reachability, and
+    // normal completion.
+    let kt_da_src = "fun f(a: Int): Int { val x: Int; when (a) { 1 -> x = 1 }; return x }";
+    with_kotlin_graph(kt_da_src, "f", |_, graph| {
+        assert_eq!(definite_assignment(graph).errors.len(), 1);
+    });
+    assert!(kotlin_flow_codes(kt_da_src, "f").contains(&"K21001"));
+
+    let kt_reach_src = "fun f(a: Int): Int { when (a) { 1 -> return 1 }; return 2 }";
+    with_kotlin_graph(kt_reach_src, "f", |_, graph| {
+        assert!(unreachable_code(graph).exprs.is_empty());
+    });
+    assert!(!kotlin_flow_codes(kt_reach_src, "f").contains(&"K20003"));
+
+    let kt_open_src = "fun f(a: Int): Int { when (a) { 1 -> return 1 } }";
+    with_kotlin_graph(kt_open_src, "f", |_, graph| {
+        assert!(graph.completes_normally());
+    });
+    assert!(kotlin_flow_codes(kt_open_src, "f").contains(&"K20001"));
+}
+
+#[test]
+fn captured_try_resource_caches_owner_reassignment_across_inner_bodies() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    let source = r#"
+class C {
+    interface R { void run() throws Exception; }
+    interface Res { void close(); }
+    void f(Res r) {
+        r = null;
+        R a = new R() { public void run() throws Exception { try (r) {} } };
+        R b = new R() { public void run() throws Exception { try (r) {} } };
+        R c = new R() { public void run() throws Exception { try (r) {} } };
+        class Local implements R {
+            public void run() throws Exception { try (r) {} }
+        }
+    }
+}
+"#;
+    let owner_solves = Arc::new(AtomicUsize::new(0));
+    let hook_counter = Arc::clone(&owner_solves);
+    let mut db = TestDb::with_event_hook(move |event| {
+        if let salsa::EventKind::WillExecute { .. } = event.kind
+            && format!("{event:?}").contains("reassigned_in_body")
+        {
+            hook_counter.fetch_add(1, Ordering::Relaxed);
+        }
+    });
+    let (sf, _) = db.add_java(source);
+
+    let diags = file_flow_diagnostics(db.db(), sf);
+    let resource_errors = diags.iter().filter(|d| d.code() == "J21010").count();
+    assert_eq!(
+        resource_errors, 4,
+        "all four inner bodies must report the captured resource: {diags:?}"
+    );
+
+    let outer = collect_java_functions(&db, sf)
+        .into_iter()
+        .find(|(name, _)| name.ends_with(".f"))
+        .expect("outer method `f`")
+        .1;
+    let not_ef = not_effectively_final_locals(db.db(), outer);
+    assert!(
+        !not_ef.is_empty(),
+        "reassigned parameter `r` must be reported by `not_effectively_final_locals`"
+    );
+
+    let count = owner_solves.load(Ordering::Relaxed);
+    assert_eq!(
+        count, 1,
+        "owner `reassigned_in_body` must execute once across all 4 inner bodies and \
+         `not_effectively_final_locals`, got {count}"
+    );
 }

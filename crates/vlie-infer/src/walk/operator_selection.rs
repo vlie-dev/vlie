@@ -12,6 +12,9 @@
 //! no one function resolves to nothing, and is reported at the operator
 //! ([`super::operator_report`]).
 
+use std::cell::RefCell;
+
+use rustc_hash::FxHashMap;
 use vlie_def::{MemberDeclKind, Modifiers};
 use vlie_hir::{Expr, ExprId};
 use vlie_resolve::{ConventionName, ResolvedName};
@@ -20,8 +23,8 @@ use vlie_types::{InferTy, Nullability, Type, TypeKind};
 
 use crate::context::InferenceContext;
 
-use super::call::{ReceiverCall, SelectionLookup};
-use super::candidate::Candidate;
+use super::call::ReceiverCall;
+use super::candidate::{Candidate, Receiver, Site};
 use super::func::CallCandidates;
 use super::kotlin_call::{KotlinChoice, KotlinSelection};
 use super::overload::Applicability;
@@ -220,6 +223,11 @@ fn is_kotlin_function<'db>(
 
 /// Whether the method `member_index` of `owner` overrides one an operator can
 /// call. A supertype that didn't resolve may declare it.
+///
+/// `parameterized_supertypes` already returns the transitive supertype closure
+/// with cycle protection, so checking each ancestor's direct `operator`
+/// modifier (or Java origin) without recursing avoids stack overflow on cyclic
+/// hierarchies and exponential blowup on diamond hierarchies.
 fn overrides_operator<'db>(
     ctx: &InferenceContext<'db>,
     owner: TypeId<'db>,
@@ -232,24 +240,62 @@ fn overrides_operator<'db>(
     if !super::resolve::supertypes_fully_resolved(ctx, site) {
         return true;
     }
+    let sub_name = ResolvedName::Member {
+        owner,
+        member_index,
+    };
+    let sub_candidate = Candidate::of(ctx, &sub_name, Site::Receiver(Receiver::written(site)));
+    let sub_erased: Option<Vec<Type<'db>>> = sub_candidate.as_ref().map(|candidate| {
+        candidate
+            .params
+            .iter()
+            .map(|&param| super::overload::erasure(ctx, param))
+            .collect()
+    });
     crate::supertypes::parameterized_supertypes(ctx.db, ctx.view, site)
         .iter()
-        .filter_map(|ty| match ty.kind(ctx.db) {
-            TypeKind::Applied { base, .. } => Some(*base),
+        .filter_map(|&sup_ty| match sup_ty.kind(ctx.db) {
+            TypeKind::Applied { base, .. } if *base != owner => Some((sup_ty, *base)),
             _ => None,
         })
-        .any(|base| {
+        .any(|(sup_ty, base)| {
             super::call::declared_methods_named(ctx, base, &name)
                 .into_iter()
                 .any(|index| {
-                    method_shape(ctx, base, index).is_some_and(|(_, other)| other == arity)
-                        && is_operator(
-                            ctx,
-                            &ResolvedName::Member {
-                                owner: base,
-                                member_index: index,
-                            },
-                        )
+                    let is_direct_operator = ctx.method_modifiers(base, index).is_some_and(|m| {
+                        m.contains(Modifiers::OPERATOR) || !is_kotlin_function(ctx, base, index)
+                    });
+                    if !is_direct_operator {
+                        return false;
+                    }
+                    if !method_shape(ctx, base, index).is_some_and(|(_, other)| other == arity) {
+                        return false;
+                    }
+                    let (Some(sub), Some(sub_params)) = (&sub_candidate, &sub_erased) else {
+                        return true;
+                    };
+                    let sup_name = ResolvedName::Member {
+                        owner: base,
+                        member_index: index,
+                    };
+                    let sup_site = Site::Receiver(Receiver {
+                        ty: sup_ty,
+                        whole: site,
+                        written: Some(site),
+                    });
+                    let Some(sup) = Candidate::of(ctx, &sup_name, sup_site) else {
+                        return true;
+                    };
+                    let sup_params: Vec<Type<'db>> = sup
+                        .params
+                        .iter()
+                        .map(|&param| super::overload::erasure(ctx, param))
+                        .collect();
+                    super::kotlin_call::same_override_parameters(
+                        ctx,
+                        (sub, sub_params),
+                        (&sup, &sup_params),
+                    )
                 })
         })
 }
@@ -276,6 +322,36 @@ fn method_shape<'db>(
     }
 }
 
+/// Hashable key for caching [`Search::extension_candidate`] per [`Reached`].
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+enum ExtensionCacheKey<'db> {
+    Local(vlie_hir::BindingId<'db>),
+    Captured(vlie_hir::FunctionLoc<'db>, vlie_hir::BindingId<'db>),
+    Member(TypeId<'db>, u32, Option<Type<'db>>),
+    Extension(TypeId<'db>, u32, Option<Type<'db>>),
+    TopLevelFn(vlie_common::FileId, u32),
+}
+
+fn extension_cache_key<'db>(name: &Reached<'db>) -> Option<ExtensionCacheKey<'db>> {
+    let dispatch = name.dispatch_type();
+    Some(match name.name {
+        ResolvedName::Local(binding) => ExtensionCacheKey::Local(binding),
+        ResolvedName::Captured { owner, binding } => ExtensionCacheKey::Captured(owner, binding),
+        ResolvedName::Member {
+            owner,
+            member_index,
+        } => ExtensionCacheKey::Member(owner, member_index, dispatch),
+        ResolvedName::Extension {
+            receiver,
+            member_index,
+        } => ExtensionCacheKey::Extension(receiver, member_index, dispatch),
+        ResolvedName::TopLevelFn { file, item_index } => {
+            ExtensionCacheKey::TopLevelFn(file, item_index)
+        }
+        _ => return None,
+    })
+}
+
 /// The search for the function that one operator call calls.
 struct Search<'a, 'db> {
     ctx: &'a InferenceContext<'db>,
@@ -285,6 +361,7 @@ struct Search<'a, 'db> {
     arg_types: Vec<Type<'db>>,
     /// Whether a function without the `operator` modifier takes the call.
     any_function: bool,
+    extension_cache: RefCell<FxHashMap<ExtensionCacheKey<'db>, Option<(Candidate<'db>, bool)>>>,
 }
 
 impl<'a, 'db> Search<'a, 'db> {
@@ -304,6 +381,7 @@ impl<'a, 'db> Search<'a, 'db> {
             operand,
             arg_types,
             any_function: false,
+            extension_cache: RefCell::new(FxHashMap::default()),
         }
     }
 
@@ -366,10 +444,8 @@ impl<'a, 'db> Search<'a, 'db> {
     fn on(&self, receiver: Type<'db>) -> Selection<'db> {
         let ctx = self.ctx;
         let mut missed = Missed::default();
-        for site in super::receivers::member_classes(ctx, receiver) {
-            if let Some(found) = self.member(site, &mut missed) {
-                return found;
-            }
+        if let Some(found) = self.member_across_bounds(receiver, &mut missed) {
+            return found;
         }
         if let Some(found) = self.extension(receiver) {
             return found;
@@ -377,42 +453,55 @@ impl<'a, 'db> Search<'a, 'db> {
         // An extension can take the arguments and a value of the receiver's
         // class while the type arguments the two infer disagree, which
         // inference doesn't weigh as kotlinc does.
-        let takes = |name: &Reached<'db>| self.takes(name) && self.extension_takes_arguments(name);
-        let applies = |name: &Reached<'db>| self.extension_applies(name, receiver);
-        let taking = self.extensions(receiver, &takes);
-        if !missed.plain && !taking.is_empty() && self.extensions(receiver, &applies).is_empty() {
-            if let [single] = taking.as_slice()
-                && let Some((candidate, true)) = self.extension_candidate(single)
-                && candidate.type_params.as_ref().is_some_and(|tp| {
-                    vlie_hir::class_type_params(ctx.db, ctx.view, tp.owner)
-                        .iter()
-                        .any(|p| p.is_only_input_types)
-                })
-            {
-                return Selection::Unique(Box::new(Selected::Extension {
-                    candidate,
-                    receiver,
-                }));
+        if !missed.plain {
+            let takes =
+                |name: &Reached<'db>| self.takes(name) && self.extension_takes_arguments(name);
+            let taking = self.extensions(receiver, &takes);
+            if !taking.is_empty() {
+                let applies = |name: &Reached<'db>| self.extension_applies(name, receiver);
+                if self.extensions(receiver, &applies).is_empty() {
+                    if let [single] = taking.as_slice()
+                        && let Some((candidate, true)) = self.extension_candidate(single)
+                        && candidate.type_params.as_ref().is_some_and(|tp| {
+                            vlie_hir::class_type_params(ctx.db, ctx.view, tp.owner)
+                                .iter()
+                                .any(|p| p.is_only_input_types)
+                        })
+                    {
+                        return Selection::Unique(Box::new(Selected::Extension {
+                            candidate,
+                            receiver,
+                        }));
+                    }
+                    return Selection::Unknown;
+                }
             }
-            return Selection::Unknown;
         }
         Selection::Absent(self.miss(receiver, missed))
     }
 
-    /// The selection among the members of the class type `site`, `None` when
-    /// none takes the call, which `missed` then says more of.
-    fn member(&self, site: Type<'db>, missed: &mut Missed<'db>) -> Option<Selection<'db>> {
+    /// The selection among the visible operator members across all
+    /// [`super::receivers::member_classes`] of `receiver` in a single
+    /// [`KotlinSelection`], `None` when none takes the call.
+    fn member_across_bounds(
+        &self,
+        receiver: Type<'db>,
+        missed: &mut Missed<'db>,
+    ) -> Option<Selection<'db>> {
         let SiteMembers {
             members,
             operators,
             plain: _,
-        } = self.members(site, missed)?;
+        } = self.members_of(receiver, Some(missed));
+        if operators.is_empty() {
+            return None;
+        }
         let selection = self.among(operators);
-        self.outcome(&selection, site, |candidate| {
-            let outer = members
+        self.outcome(&selection, receiver, |candidate| {
+            let (site, outer) = members
                 .iter()
-                .find(|member| member.candidate.name == candidate.name)
-                .and_then(|member| member.outer);
+                .find(|(_, member)| member.candidate.name == candidate.name)
+                .map_or((receiver, None), |(site, member)| (*site, member.outer));
             Selected::Member {
                 candidate,
                 site,
@@ -421,51 +510,64 @@ impl<'a, 'db> Search<'a, 'db> {
         })
     }
 
-    /// The members of the class type `site` of the call's name, those an
-    /// operator can call apart from those that lack the modifier. `missed`
-    /// collects why one doesn't take the call. `None` when `site` is no class
-    /// type.
-    fn members(&self, site: Type<'db>, missed: &mut Missed<'db>) -> Option<SiteMembers<'db>> {
+    /// The members across all [`super::receivers::member_classes`] of
+    /// `receiver` of the call's name, those an operator can call apart from
+    /// those that lack the modifier. When `missed` is `Some`, collects why
+    /// members don't take the call.
+    fn members_of(
+        &self,
+        receiver: Type<'db>,
+        mut missed: Option<&mut Missed<'db>>,
+    ) -> SiteMembers<'db> {
         let ctx = self.ctx;
-        let lookup = SelectionLookup::at_site(ctx, self.call, site)?;
-        let mut members = super::kotlin_call::receiver_members(
-            ctx,
-            lookup.tid,
-            &lookup.receiver_args,
-            lookup.written,
-            &lookup.supers,
-            self.call.method_name,
-        );
+        let classes = super::receivers::member_classes(ctx, receiver);
+        let mut members =
+            super::kotlin_call::members_of_classes(ctx, &classes, self.call.method_name, false);
         let mut operators = Vec::new();
         let mut plain = Vec::new();
-        for member in &mut members {
+        for (site, member) in &mut members {
+            let TypeKind::Applied { base: site_id, .. } = site.kind(ctx.db) else {
+                continue;
+            };
             let mapped = self.map_arguments(&mut member.candidate);
             let candidate = &member.candidate;
             let hidden = matches!(candidate.name, ResolvedName::Member { owner, member_index }
-                if super::resolve::kotlin_member_hidden(ctx, lookup.tid, owner, member_index));
+                if super::resolve::kotlin_member_hidden(ctx, *site_id, owner, member_index));
             let operator = self.takes(&candidate.name);
             match (operator, hidden) {
                 (true, false) => {
-                    missed.members.push((candidate.clone(), mapped));
+                    if let Some(missed) = missed.as_deref_mut() {
+                        missed.members.push((candidate.clone(), mapped));
+                    }
                     if mapped {
                         operators.push(candidate.clone());
                     }
                 }
-                (true, true) if mapped && self.applies(candidate) => {
-                    missed.invisible.get_or_insert(candidate.name.clone());
+                (true, true) if mapped => {
+                    if let Some(missed) = missed.as_deref_mut()
+                        && missed.invisible.is_none()
+                        && self.applies(candidate)
+                    {
+                        missed.invisible = Some(candidate.name.clone());
+                    }
                 }
                 (false, false) if mapped => {
-                    missed.plain |= self.applies(candidate);
+                    if let Some(missed) = missed.as_deref_mut()
+                        && !missed.plain
+                        && self.applies(candidate)
+                    {
+                        missed.plain = true;
+                    }
                     plain.push(candidate.clone());
                 }
                 _ => {}
             }
         }
-        Some(SiteMembers {
+        SiteMembers {
             members,
             operators,
             plain,
-        })
+        }
     }
 
     /// The functions of the call's name that take it on a value of type
@@ -484,17 +586,13 @@ impl<'a, 'db> Search<'a, 'db> {
         } else {
             receiver
         };
-        for site in super::receivers::member_classes(ctx, receiver) {
-            let Some(members) = self.members(site, &mut Missed::default()) else {
-                continue;
-            };
-            if members.operators.iter().any(|c| self.takes_callbacks(c)) {
-                found.operators = Some(CallCandidates::Functions(members.operators));
-                return found;
-            }
-            if found.plain.is_none() && members.plain.iter().any(|c| self.takes_callbacks(c)) {
-                found.plain = Some(CallCandidates::Functions(members.plain));
-            }
+        let members = self.members_of(receiver, None);
+        if members.operators.iter().any(|c| self.takes_callbacks(c)) {
+            found.operators = Some(CallCandidates::Functions(members.operators));
+            return found;
+        }
+        if members.plain.iter().any(|c| self.takes_callbacks(c)) {
+            found.plain = Some(CallCandidates::Functions(members.plain));
         }
         let extensions = self.applicable_extensions(receiver, true);
         if !extensions.is_empty() {
@@ -620,19 +718,19 @@ impl<'a, 'db> Search<'a, 'db> {
         if missed.plain || !self.extensions(receiver, &plain).is_empty() {
             return Miss::NotOperator;
         }
-        let hidden = super::call::hidden_extensions_in_scope(
-            ctx,
-            self.call.expr_id,
-            self.call.method_name,
-            receiver,
-        );
-        if missed.members.is_empty()
-            && let Some(name) = hidden.into_iter().find(|name| {
+        if missed.members.is_empty() {
+            let hidden = super::call::hidden_extensions_in_scope(
+                ctx,
+                self.call.expr_id,
+                self.call.method_name,
+                receiver,
+            );
+            if let Some(name) = hidden.into_iter().find(|name| {
                 let name = Reached::on_value(ctx, self.call.expr_id, name, receiver);
                 self.takes(&name) && self.extension_applies(&name, receiver)
-            })
-        {
-            return Miss::Invisible(name);
+            }) {
+                return Miss::Invisible(name);
+            }
         }
         let extensions: Vec<_> = self
             .extensions(receiver, &|name| self.takes(name))
@@ -721,9 +819,23 @@ impl<'a, 'db> Search<'a, 'db> {
     }
 
     fn extension_candidate(&self, name: &Reached<'db>) -> Option<(Candidate<'db>, bool)> {
-        let mut candidate = super::extension::candidate(self.ctx, self.call.expr_id, name)?;
-        let mapped = self.map_arguments(&mut candidate);
-        Some((candidate, mapped))
+        let key = extension_cache_key(name);
+        if let Some(key) = key
+            && let Some(cached) = self.extension_cache.borrow().get(&key)
+        {
+            return cached.clone();
+        }
+        let result =
+            super::extension::candidate(self.ctx, self.call.expr_id, name).map(|mut candidate| {
+                let mapped = self.map_arguments(&mut candidate);
+                (candidate, mapped)
+            });
+        if let Some(key) = key {
+            self.extension_cache
+                .borrow_mut()
+                .insert(key, result.clone());
+        }
+        result
     }
 
     fn map_arguments(&self, candidate: &mut Candidate<'db>) -> bool {
@@ -777,10 +889,10 @@ struct Callable<'db> {
     plain: Option<CallCandidates<'db>>,
 }
 
-/// The members of one class type of an operator call's name.
+/// The members across all class bounds of an operator call's name.
 struct SiteMembers<'db> {
-    /// Every member of the name.
-    members: Vec<super::kotlin_call::ReceiverMember<'db>>,
+    /// Every member of the name paired with the receiver bound that reaches it.
+    members: Vec<(Type<'db>, super::kotlin_call::ReceiverMember<'db>)>,
     /// The visible operator functions that argument mapping accepts.
     operators: Vec<Candidate<'db>>,
     /// The visible functions without the modifier that it accepts.
@@ -851,6 +963,65 @@ impl<'db> Selected<'db> {
             | Selected::Extension { candidate, .. }
             | Selected::Local(candidate) => candidate.result.probe(),
         }
+    }
+
+    /// The result type of calling this operator function on `call`, probed
+    /// read-only without mutating inference state or recording an
+    /// implicit-return edge.
+    pub(super) fn probe_result_type(
+        &self,
+        ctx: &InferenceContext<'db>,
+        call: &ReceiverCall<'_, 'db>,
+        return_target: Option<Type<'db>>,
+    ) -> InferTy<'db> {
+        let (candidate, receiver, outer) = match self {
+            Selected::Member {
+                candidate, outer, ..
+            } => (candidate, None, *outer),
+            Selected::Extension {
+                candidate,
+                receiver,
+            } => (candidate, Some(*receiver), None),
+            Selected::Local(candidate) => return InferTy::Resolved(candidate.result.probe()),
+        };
+        let mut ty = candidate.result.probe();
+        if let Some(own) = &candidate.type_params {
+            let mut pairs: Vec<(Type<'db>, Type<'db>)> = Vec::new();
+            if let Some(recv) = receiver
+                && let Some(formal) = candidate.extended
+            {
+                pairs.push((formal, recv));
+            }
+            for (&param, arg) in candidate.params.iter().zip(call.arg_tys) {
+                pairs.push((param, super::overload::arg_type(ctx, arg)));
+            }
+            let return_target = return_target
+                .filter(|t| !t.has_error(ctx.db) && !t.has_solver_state(ctx.db))
+                .map(|expected| (ty, expected));
+            let problem = super::solve::Problem {
+                call: None,
+                owner: own.owner,
+                declared_bounds: own.bounds.clone(),
+                pairs,
+                return_target,
+                recorded: Vec::new(),
+                exact: Vec::new(),
+                mode: crate::infer::CompletionMode::Full,
+                exceptions: super::solve::Exceptions {
+                    throws: Vec::new(),
+                    callbacks: Vec::new(),
+                },
+            };
+            let solution = super::solve::solve(ctx, &problem);
+            if !solution.inconsistent {
+                let solved = solution.types_or_error(ctx.db);
+                ty = super::call::substitute_type_params(ctx, own.owner, ty, &solved);
+            }
+        }
+        if let Some(outer) = outer {
+            ty = crate::context::substitute_enclosing(ctx.db, Some(outer), ty);
+        }
+        InferTy::Resolved(ty)
     }
 
     /// The class member that is the function, `None` for a local one.
@@ -959,4 +1130,78 @@ pub(super) fn argument_types<'db>(
     args.iter()
         .map(|&arg| super::integer_literal::given_type(ctx, arg))
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use vlie_common::DiagnosticKind;
+    use vlie_hir::FunctionLoc;
+    use vlie_resolve::ResolvedName;
+    use vlie_salsa::{DeclOrigin, FqName, TestDb, TypeId};
+
+    use crate::context::InferenceContext;
+
+    #[test]
+    fn cyclic_inheritance_overrides_operator_does_not_stack_overflow() {
+        let mut db = TestDb::new();
+        let (_, file_id) = db.add_kotlin(
+            "open class A : B() {
+                override fun plus(x: Int): Int = x
+            }
+            open class B : A() {
+                override fun plus(x: Int): Int = x
+            }
+            fun use(a: A) { a + 1 }",
+        );
+        db.seal_workspace();
+        let db = db.db();
+        let sf = db.lookup_file(file_id).expect("source file");
+        let imports = vlie_resolve::file_import_map(db, sf);
+        let func = FunctionLoc::of_member(db, file_id, vlie_def::ItemLoc::top_level(2), 0);
+        let body = vlie_hir::function_body(db, func);
+        let ctx = InferenceContext::new(db, func, body, imports);
+        let class_a = TypeId::new(
+            db,
+            DeclOrigin::Source(file_id),
+            FqName::new(
+                smol_str::SmolStr::new_static(""),
+                vec![smol_str::SmolStr::new_static("A")].into_boxed_slice(),
+            ),
+        );
+        assert!(
+            !super::is_operator(
+                &ctx,
+                &ResolvedName::Member {
+                    owner: class_a,
+                    member_index: 0,
+                },
+            ),
+            "cyclic non-operator overrides must terminate as false without overflowing"
+        );
+    }
+
+    #[test]
+    fn override_inherits_operator_only_from_matching_parameter_signature() {
+        let mut db = TestDb::new();
+        let (sf, _) = db.add_kotlin(
+            "open class Base {
+                operator fun plus(s: String): Int = 0
+                open fun plus(n: Int): Int = n
+            }
+            class Sub : Base() {
+                override fun plus(n: Int): Int = n
+            }
+            fun use(sub: Sub) {
+                sub + 1
+            }",
+        );
+        db.seal_workspace();
+        let diags = crate::type_diagnostics(db.db(), sf);
+        assert!(
+            diags
+                .iter()
+                .any(|d| d.kind == DiagnosticKind::KOperatorModifierRequired),
+            "override fun plus(Int) must not inherit operator from plus(String): {diags:?}"
+        );
+    }
 }

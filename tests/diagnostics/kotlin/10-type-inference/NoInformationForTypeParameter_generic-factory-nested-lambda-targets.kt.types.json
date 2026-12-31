@@ -80,7 +80,6 @@
 ["25:48-68","s","f(;;kotlin.Double!)"]
 ],
 "known_differences":[
-["10:19-20","e",[],[":error"],3790,"Resolution exposes a different attributed value or an extra erroneous qualifier observation; use resolved real value/qualifier classification and selected member types."],
-["10:19-27","e",["kotlin.reflect.KClass<i(kotlin.Any!,'B)!>!"],["kotlin.reflect.KClass<'B>!"],3795,"The attributed reflection/class-literal type or its projection differs; preserve the actual resolved classifier and reflection type argument."]
+["10:19-20","e",[],[":error"],3790,"Resolution exposes a different attributed value or an extra erroneous qualifier observation; use resolved real value/qualifier classification and selected member types."]
 ]
 }

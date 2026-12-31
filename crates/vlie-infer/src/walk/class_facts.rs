@@ -89,7 +89,11 @@ pub(super) fn record<'db>(ctx: &mut InferenceContext<'db>, class: InnerClass) {
 /// publish an inference result or its diagnostics. Its ordinary inference
 /// query subsequently sees the parent's completed types.
 fn attribute_postponed_members<'db>(ctx: &mut InferenceContext<'db>, class: InnerClass) {
-    if super::flow::is_java(ctx) {
+    const MAX_LIVE_PCLA_DEPTH: usize = 32;
+    if super::flow::is_java(ctx) || ctx.live_pcla_ancestors.len() >= MAX_LIVE_PCLA_DEPTH {
+        return;
+    }
+    if ctx.live_pcla_ancestors.is_empty() && !has_open_pcla_vars(ctx, class) {
         return;
     }
     let frame = live_frame(ctx, class);
@@ -188,6 +192,43 @@ fn attribute_postponed_members<'db>(ctx: &mut InferenceContext<'db>, class: Inne
             super::pcla::fix_implicit_receivers(ctx, id, ty);
         }
     }
+}
+
+/// Fast check for whether the current body has any lexical value that might
+/// carry an open PCLA variable, avoiding constructing a [`LivePclaFrame`] for
+/// non-PCLA bodies.
+fn has_open_pcla_vars<'db>(ctx: &InferenceContext<'db>, class: InnerClass) -> bool {
+    let db = ctx.db;
+    if ctx
+        .lambda_receiver_scopes
+        .values()
+        .any(|literal| literal.ty.has_infer_var(db))
+    {
+        return true;
+    }
+    if let Some(params) = ctx.class_implicit_params.get(&class) {
+        if let vlie_hir::ImplicitParam::Typed(ty) = params.read
+            && ty.has_infer_var(db)
+        {
+            return true;
+        }
+        if params.calls.iter().any(|candidate| {
+            matches!(
+                candidate,
+                vlie_hir::CapturedIt::Parameter {
+                    param: vlie_hir::ImplicitParam::Typed(ty),
+                    ..
+                } if ty.has_infer_var(db)
+            )
+        }) {
+            return true;
+        }
+    }
+    ctx.binding_types.values().any(|ty| {
+        ctx.table
+            .peek_resolved(ty, db)
+            .is_some_and(|resolved| resolved.has_infer_var(db))
+    })
 }
 
 /// Owned facts used only by the live child pass, with existing fixed
@@ -389,7 +430,7 @@ pub(super) fn captured_local_type<'db>(
 
 /// The local classes the Kotlin block `block` declares, each with the number
 /// of the block's statements before it.
-pub(super) fn declared_in_block<'db>(
+fn declared_in_block<'db>(
     ctx: &InferenceContext<'db>,
     block: ExprId<'db>,
     stmts: &[vlie_hir::StmtId<'db>],

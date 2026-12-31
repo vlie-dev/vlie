@@ -22,7 +22,7 @@ use vlie_def::{Item, MemberItem, TypeRef};
 use vlie_hir::{Expr, ExprId};
 use vlie_resolve::{Namespace, ResolvedName};
 use vlie_salsa::{DeclOrigin, TypeId};
-use vlie_types::{InferTy, Nullability, Type, TypeKind};
+use vlie_types::{InferTy, Type, TypeKind};
 
 use crate::context::{CallableRefMeta, Expected, InferenceContext};
 
@@ -149,27 +149,6 @@ pub(super) fn infer_kotlin_callable_ref<'db>(
     type_ref: Option<&TypeRef>,
     method_name: &str,
 ) -> InferTy<'db> {
-    // K06012: `::AnnotationClass` references an annotation constructor.
-    if receiver.is_none() && type_ref.is_none() {
-        let named = TypeRef::Named {
-            qualifier: Box::new([]),
-            name: vlie_def::Name::new(method_name),
-            type_args: Box::new([]),
-            qualifier_args: Box::default(),
-            nullable: Nullability::NotNull,
-        };
-        if let Some(t) = vlie_resolve::resolve_type_ref_to_id(ctx.db, ctx.fim(), &named)
-            && ctx.type_decl(t).kind(ctx.db) == vlie_def::DeclKind::AnnotationDecl
-        {
-            ctx.in_progress
-                .diagnostics
-                .push(vlie_common::Diagnostic::new(
-                    vlie_common::DiagnosticKind::KCallableReferenceLhsNotAClass,
-                    ctx.expr_diagnostic_range(expr_id),
-                ));
-            return ctx.error_ty();
-        }
-    }
     let expected = current_expected_callable(ctx);
     infer_with_expected(
         ctx,
@@ -361,12 +340,13 @@ pub(super) fn check_against_target<'db>(
         return CallableRefFit::Unknown;
     };
     let expected_first = expected.params.as_deref().and_then(|p| p.first().copied());
+    let resolved_receiver = receiver.and_then(|r| ctx.table.peek_resolved(&ctx.expr_ty(r), ctx.db));
     let collected = collect_candidates(
         ctx,
         &RefSite {
             expr_id,
             receiver: *receiver,
-            resolved_receiver: None,
+            resolved_receiver,
             type_ref: type_ref.as_ref(),
             method_name,
             expected_first_param: expected_first,
@@ -433,12 +413,13 @@ pub(super) fn is_judgeable<'db>(ctx: &InferenceContext<'db>, expr_id: ExprId<'db
     else {
         return false;
     };
+    let resolved_receiver = receiver.and_then(|r| ctx.table.peek_resolved(&ctx.expr_ty(r), ctx.db));
     let collected = collect_candidates(
         ctx,
         &RefSite {
             expr_id,
             receiver: *receiver,
-            resolved_receiver: None,
+            resolved_receiver,
             type_ref: type_ref.as_ref(),
             method_name,
             expected_first_param: None,
@@ -502,7 +483,11 @@ fn infer_with_expected<'db>(
                     super::call::report_inaccessible_constructor(ctx, expr_id, owner, visibility);
                 }
                 Some(ConstructorFailure::NonInstantiable(kind)) => {
-                    let range = if kind == vlie_common::DiagnosticKind::KSealedClassInstantiated {
+                    let range = if matches!(
+                        kind,
+                        vlie_common::DiagnosticKind::KSealedClassInstantiated
+                            | vlie_common::DiagnosticKind::KCallableReferenceLhsNotAClass
+                    ) {
                         ctx.expr_diagnostic_range(expr_id)
                     } else {
                         ctx.selected_name_range(expr_id)
@@ -653,21 +638,34 @@ fn record_winner<'db>(
         ctx.in_progress
             .method_ref_resolutions
             .insert(expr_id, Some(member));
+    } else if let Some(class) = winner.candidate.ctor_class {
+        ctx.in_progress
+            .path_resolutions
+            .insert(expr_id, ResolvedName::Type(class));
     }
     ctx.kotlin_callable_refs.insert(
         expr_id,
-        meta_of_candidate(&winner.candidate, winner.adapted),
+        meta_of_candidate(ctx, &winner.candidate, winner.adapted),
     );
 }
 
-fn meta_of_candidate(candidate: &RefCandidate<'_>, adapted: bool) -> CallableRefMeta {
+fn meta_of_candidate<'db>(
+    ctx: &InferenceContext<'db>,
+    candidate: &RefCandidate<'db>,
+    adapted: bool,
+) -> CallableRefMeta {
     let property_mutable = match candidate.kind {
         CallableKind::Property { mutable } => Some(mutable),
         CallableKind::Function | CallableKind::Constructor => None,
     };
+    let accepts_nullable_receiver = candidate.extension_receiver.is_some_and(|r| {
+        r.nullability(ctx.db) == vlie_types::Nullability::Nullable
+            || crate::kotlin_view::holds_null(ctx.db, ctx.view, r)
+    });
     CallableRefMeta {
         property_mutable,
         adapted,
+        accepts_nullable_receiver,
     }
 }
 
@@ -706,10 +704,7 @@ fn infer_standalone<'db>(
 
 /// Whether the function `name` is a `suspend` one; `None` when neither its
 /// source nor Kotlin metadata says.
-pub(super) fn is_suspend<'db>(
-    ctx: &InferenceContext<'db>,
-    name: &ResolvedName<'db>,
-) -> Option<bool> {
+fn is_suspend<'db>(ctx: &InferenceContext<'db>, name: &ResolvedName<'db>) -> Option<bool> {
     if let Some((_, function)) = super::extension::source_function(ctx, name) {
         return Some(function.modifiers.contains(vlie_def::Modifiers::SUSPEND));
     }
@@ -722,7 +717,7 @@ pub(super) fn is_suspend<'db>(
 
 /// The class and member index a call of `function` records: a top-level
 /// function is a member of its file's facade class.
-pub(super) fn member_of<'db>(
+fn member_of<'db>(
     ctx: &InferenceContext<'db>,
     function: &ResolvedName<'db>,
 ) -> Option<(TypeId<'db>, u32)> {
@@ -749,28 +744,40 @@ pub(super) fn is_extension<'db>(ctx: &InferenceContext<'db>, name: &ResolvedName
     let Some((owner, index)) = member_of(ctx, name) else {
         return matches!(name, ResolvedName::Extension { .. });
     };
-    let decl = ctx.type_decl(owner);
-    let DeclOrigin::Source(file) = owner.origin(ctx.db) else {
-        return decl.kotlin_receiver_type(index).is_some();
-    };
-    let Some(file) = ctx.db.lookup_file(file) else {
-        return false;
-    };
-    let tree = ctx.declarations(file);
-    let receiver = if decl.is_kotlin_file_facade(ctx.db) {
-        match tree.items.get(index as usize) {
-            Some(Item::Function(function)) => function.receiver_type.as_ref(),
-            Some(Item::Property(property)) => property.receiver_type.as_ref(),
-            _ => None,
+    match owner.origin(ctx.db) {
+        DeclOrigin::Local { .. } | DeclOrigin::Anonymous { .. } => {
+            let Some(members) = vlie_hir::local_or_anon_members(ctx.db, owner) else {
+                return false;
+            };
+            match members.get(index as usize) {
+                Some(MemberItem::Method(function)) => function.receiver_type.is_some(),
+                Some(MemberItem::Property(property)) => property.receiver_type.is_some(),
+                _ => false,
+            }
         }
-    } else {
-        match vlie_def::class_item_for_fqn(tree, &owner.fqn(ctx.db))
-            .and_then(|class| class.members.get(index as usize))
-        {
-            Some(MemberItem::Method(function)) => function.receiver_type.as_ref(),
-            Some(MemberItem::Property(property)) => property.receiver_type.as_ref(),
-            _ => None,
+        DeclOrigin::Source(file) => {
+            let Some(file) = ctx.db.lookup_file(file) else {
+                return false;
+            };
+            let decl = ctx.type_decl(owner);
+            let tree = ctx.declarations(file);
+            let receiver = if decl.is_kotlin_file_facade(ctx.db) {
+                match tree.items.get(index as usize) {
+                    Some(Item::Function(function)) => function.receiver_type.as_ref(),
+                    Some(Item::Property(property)) => property.receiver_type.as_ref(),
+                    _ => None,
+                }
+            } else {
+                match vlie_def::class_item_for_fqn(tree, &owner.fqn(ctx.db))
+                    .and_then(|class| class.members.get(index as usize))
+                {
+                    Some(MemberItem::Method(function)) => function.receiver_type.as_ref(),
+                    Some(MemberItem::Property(property)) => property.receiver_type.as_ref(),
+                    _ => None,
+                }
+            };
+            receiver.is_some()
         }
-    };
-    receiver.is_some()
+        _ => ctx.type_decl(owner).kotlin_receiver_type(index).is_some(),
+    }
 }

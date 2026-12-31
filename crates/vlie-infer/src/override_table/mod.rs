@@ -161,6 +161,9 @@ pub struct DelegatedMember<'db> {
     /// Whether another delegated interface has a member of this signature,
     /// so the class can't tell which one to call.
     pub ambiguous: bool,
+    /// Whether comparing this delegated member against another declared or
+    /// delegated member was undecided.
+    pub uncertain: bool,
 }
 
 /// The inherited members of one signature that nothing among them
@@ -309,6 +312,7 @@ fn build_table<'db>(db: &'db dyn Db, key: TableKey<'db>) -> Arc<OverrideTable<'d
 
     let read_by_kotlin = kotlin_supertypes(db, view, class);
     let mut inherited = Vec::new();
+    let mut inherited_uncertain: FxHashSet<usize> = FxHashSet::default();
     // The classes each supertype inherits from, which its members override.
     let mut ancestors: FxHashMap<TypeId<'db>, FxHashSet<TypeId<'db>>> = FxHashMap::default();
     let mut java_superclass = false;
@@ -341,6 +345,10 @@ fn build_table<'db>(db: &'db dyn Db, key: TableKey<'db>) -> Arc<OverrideTable<'d
         let java = crate::kotlin_view::mapped_java_member_class(db, view, base);
         above.extend(java);
         let outside = base.fqn_ref(db).package != class.fqn_ref(db).package;
+        let base_offset = inherited.len();
+        for &pos in &read.uncertain_members {
+            inherited_uncertain.insert(base_offset + pos);
+        }
         inherited.extend(read.members.iter().cloned().map(|mut member| {
             member.inaccessible = member.package_private && outside;
             member
@@ -376,7 +384,13 @@ fn build_table<'db>(db: &'db dyn Db, key: TableKey<'db>) -> Arc<OverrideTable<'d
     }
     inherited.extend(any_members(db, view, class));
 
-    let own = read_members(db, view, class, &supertype_arguments(db, view, self_type));
+    let own = read_members(
+        db,
+        view,
+        class,
+        &supertype_arguments(db, view, self_type),
+        supertype_outer(db, self_type),
+    );
     complete &= own.complete;
     let declared = own.members;
     let delegated = delegated_members(db, view, self_type, &declared, &mut complete);
@@ -446,6 +460,7 @@ fn build_table<'db>(db: &'db dyn Db, key: TableKey<'db>) -> Arc<OverrideTable<'d
 
     let mut slots: Vec<MemberSlot> = Vec::new();
     let mut slot_names: FxHashMap<(Name, bool), Vec<usize>> = FxHashMap::default();
+    let mut member_slot: Vec<usize> = vec![usize::MAX; inherited.len()];
     for (position, member) in inherited.iter().enumerate() {
         let named = slot_names
             .entry((member.name.clone(), member.property))
@@ -456,9 +471,14 @@ fn build_table<'db>(db: &'db dyn Db, key: TableKey<'db>) -> Arc<OverrideTable<'d
                 && Comparer::same_erasures(first, member)
         });
         match found {
-            Some(slot) => slots[slot].members.push(position),
+            Some(slot) => {
+                slots[slot].members.push(position);
+                member_slot[position] = slot;
+            }
             None => {
-                named.push(slots.len());
+                let slot = slots.len();
+                named.push(slot);
+                member_slot[position] = slot;
                 slots.push(MemberSlot {
                     members: vec![position],
                     declared: false,
@@ -467,27 +487,42 @@ fn build_table<'db>(db: &'db dyn Db, key: TableKey<'db>) -> Arc<OverrideTable<'d
             }
         }
     }
-    for slot in &mut slots {
+    let mut own_by_name: FxHashMap<&Name, Vec<&TableMember<'db>>> = FxHashMap::default();
+    for member in declared.iter().chain(delegated.iter().map(|d| &d.member)) {
+        own_by_name.entry(&member.name).or_default().push(member);
+    }
+    for (slot_idx, slot) in slots.iter_mut().enumerate() {
         let all = std::mem::take(&mut slot.members);
+        let inherited_delegate_uncertain = all.iter().any(|pos| inherited_uncertain.contains(pos));
         slot.members = maximal(&all);
         let Some(&first) = slot.members.first() else {
             continue;
         };
         let visible = slot.members.iter().find(|&&m| !inherited[m].inaccessible);
         slot.declared = visible.is_some_and(|&visible| {
-            declared
-                .iter()
-                .chain(delegated.iter().map(|d| &d.member))
-                .any(|m| comparer.signatures(m, &inherited[visible]) != SignatureMatch::Different)
-        });
-        let first = &inherited[first];
-        slot.uncertain = by_name.get(&first.name).is_some_and(|named| {
-            named.iter().any(|&other| {
-                !all.contains(&other)
-                    && comparer.signatures(first, &inherited[other]) == SignatureMatch::Unknown
+            let target = &inherited[visible];
+            own_by_name.get(&target.name).is_some_and(|members| {
+                members
+                    .iter()
+                    .any(|m| comparer.signatures(m, target) != SignatureMatch::Different)
             })
         });
+        let first = &inherited[first];
+        let delegated_uncertain = delegated.iter().any(|d| {
+            d.uncertain
+                && d.member.name == first.name
+                && comparer.signatures(&d.member, first) != SignatureMatch::Different
+        });
+        slot.uncertain = delegated_uncertain
+            || inherited_delegate_uncertain
+            || by_name.get(&first.name).is_some_and(|named| {
+                named.iter().any(|&other| {
+                    member_slot[other] != slot_idx
+                        && comparer.signatures(first, &inherited[other]) == SignatureMatch::Unknown
+                })
+            });
     }
+    drop(own_by_name);
     slots.retain(|slot| !slot.members.is_empty());
 
     Arc::new(OverrideTable {
@@ -637,8 +672,7 @@ fn any_members<'db>(
     .collect()
 }
 
-/// The members one supertype declares or gains by delegation, read with its
-/// type arguments.
+/// The members one supertype declares, read with its type arguments.
 #[derive(Debug, PartialEq, Eq, salsa::SalsaValue)]
 struct SupertypeMembers<'db> {
     members: Vec<TableMember<'db>>,
@@ -647,26 +681,68 @@ struct SupertypeMembers<'db> {
     interface: bool,
 }
 
+/// The members one supertype declares or gains by delegation, preserving
+/// which delegated members had an undecided comparison so subclasses mark
+/// those inherited slots uncertain too.
+#[derive(Debug, PartialEq, Eq, salsa::SalsaValue)]
+struct ResolvedSupertypeMembers<'db> {
+    members: Vec<TableMember<'db>>,
+    uncertain_members: Vec<usize>,
+    complete: bool,
+    java: bool,
+    interface: bool,
+}
+
 #[salsa::tracked(lru = 2048, returns(clone))]
-fn supertype_members<'db>(db: &'db dyn Db, key: SupertypeKey<'db>) -> Arc<SupertypeMembers<'db>> {
+fn supertype_members<'db>(
+    db: &'db dyn Db,
+    key: SupertypeKey<'db>,
+) -> Arc<ResolvedSupertypeMembers<'db>> {
     let (view, ty) = (key.view(db), key.ty(db));
     let Some(base) = class_of(db, ty) else {
-        return Arc::new(SupertypeMembers {
+        return Arc::new(ResolvedSupertypeMembers {
             members: Vec::new(),
+            uncertain_members: Vec::new(),
             complete: false,
             java: false,
             interface: false,
         });
     };
-    let mut read = read_members(db, view, base, &supertype_arguments(db, view, ty));
+    let mut read = read_members(
+        db,
+        view,
+        base,
+        &supertype_arguments(db, view, ty),
+        supertype_outer(db, ty),
+    );
     let delegated = delegated_members(db, view, ty, &read.members, &mut read.complete);
-    read.members.extend(delegated.into_iter().map(|d| d.member));
-    Arc::new(read)
+    let mut uncertain_members = Vec::new();
+    for d in delegated {
+        let pos = read.members.len();
+        if d.uncertain {
+            uncertain_members.push(pos);
+        }
+        read.members.push(d.member);
+    }
+    Arc::new(ResolvedSupertypeMembers {
+        members: read.members,
+        uncertain_members,
+        complete: read.complete,
+        java: read.java,
+        interface: read.interface,
+    })
 }
 
 fn class_of<'db>(db: &'db dyn Db, ty: Type<'db>) -> Option<TypeId<'db>> {
     match ty.kind(db) {
         TypeKind::Applied { base, .. } => Some(*base),
+        _ => None,
+    }
+}
+
+fn supertype_outer<'db>(db: &'db dyn Db, ty: Type<'db>) -> Option<Type<'db>> {
+    match ty.kind(db) {
+        TypeKind::Applied { outer, .. } => *outer,
         _ => None,
     }
 }
@@ -690,5 +766,213 @@ fn supertype_arguments<'db>(
         vec![Type::new_error(db); parameters]
     } else {
         arguments
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use vlie_def::{declared_nested_type_id_in, resolve_type_id_in_view};
+    use vlie_salsa::TestDb;
+
+    use super::*;
+
+    #[test]
+    fn inner_class_override_substitutes_enclosing_supertype_arguments() {
+        let (mut db, sf) = TestDb::single_kotlin(
+            "open class Outer<T> {\n\
+                 abstract inner class Base {\n\
+                     abstract fun f(t: T)\n\
+                 }\n\
+             }\n\
+             class Sub<U> : Outer<U>() {\n\
+                 inner class D : Base() {\n\
+                     override fun f(t: U) {}\n\
+                 }\n\
+             }",
+        );
+        db.seal_workspace();
+        let db = db.db();
+        let view = ClassViewKey::of_file(db, sf.file_id(db));
+        let sub_id = resolve_type_id_in_view(db, view, "", "Sub").expect("Sub");
+        let d_id = declared_nested_type_id_in(db, view, sub_id, "D").expect("Sub.D");
+        let table = override_table(db, view, d_id);
+
+        assert!(table.complete);
+        let f_pos = table
+            .declared
+            .iter()
+            .position(|m| m.name.as_str() == "f")
+            .expect("declared f");
+        assert!(
+            !table.overrides[f_pos].overridden.is_empty(),
+            "D.f(t: U) must override Outer<T>.Base.f(t: T) after outer substitution: {table:?}"
+        );
+        assert!(!table.overrides[f_pos].uncertain);
+        let f_slot = table
+            .slots
+            .iter()
+            .find(|s| {
+                s.members
+                    .iter()
+                    .any(|&p| table.inherited[p].name.as_str() == "f")
+            })
+            .expect("inherited f slot");
+        assert!(f_slot.declared);
+        assert!(!f_slot.uncertain);
+    }
+
+    #[test]
+    fn delegated_overloads_with_class_and_function_params_stay_complete() {
+        let (mut db, sf) = TestDb::single_kotlin(
+            "interface Log {\n\
+                 fun log(m: String)\n\
+                 fun log(m: () -> String)\n\
+             }\n\
+             class Impl(l: Log) : Log by l",
+        );
+        db.seal_workspace();
+        let db = db.db();
+        let view = ClassViewKey::of_file(db, sf.file_id(db));
+        let impl_id = resolve_type_id_in_view(db, view, "", "Impl").expect("Impl");
+        let table = override_table(db, view, impl_id);
+
+        assert!(
+            table.complete,
+            "delegating overloads with String vs () -> String must keep table.complete"
+        );
+        assert_eq!(table.delegated.len(), 2);
+        assert!(table.delegated.iter().all(|d| !d.ambiguous && !d.uncertain));
+    }
+
+    #[test]
+    fn generic_extension_property_and_primitive_vararg_override_match() {
+        let mut db = TestDb::new();
+        db.add_java("package p; public abstract class Base { public abstract void f(int... xs); }");
+        let (_, kt_file) = db.add_kotlin(
+            "interface HasExt {\n\
+                 val <T> T.prop: T\n\
+             }\n\
+             class Sub : p.Base(), HasExt {\n\
+                 override fun f(vararg xs: Int) {}\n\
+                 override val <U> U.prop: U get() = this\n\
+             }",
+        );
+        db.seal_workspace();
+        let db = db.db();
+        let view = ClassViewKey::of_file(db, kt_file);
+        let sub_id = resolve_type_id_in_view(db, view, "", "Sub").expect("Sub");
+        let table = override_table(db, view, sub_id);
+
+        let prop_pos = table
+            .declared
+            .iter()
+            .position(|m| m.name.as_str() == "prop" && m.property)
+            .expect("declared prop");
+        assert!(
+            !table.overrides[prop_pos].overridden.is_empty(),
+            "override val <U> U.prop: U must override val <T> T.prop: T"
+        );
+
+        let f_pos = table
+            .declared
+            .iter()
+            .position(|m| m.name.as_str() == "f")
+            .expect("declared f");
+        assert!(
+            !table.overrides[f_pos].overridden.is_empty(),
+            "override fun f(vararg xs: Int) must override Java void f(int... xs)"
+        );
+
+        let int_array_id =
+            vlie_def::kotlin_builtin_type_id_in_view(db, view, "IntArray").expect("IntArray");
+        let int_array = Type::new(
+            db,
+            TypeKind::Applied {
+                base: int_array_id,
+                args: Box::new([]),
+                outer: None,
+            },
+            Nullability::NotNull,
+        );
+        let elem = crate::kotlin_view::array_element(db, view, int_array)
+            .expect("IntArray unwraps to Int");
+        assert_eq!(
+            crate::kotlin_view::primitive_of(db, elem),
+            Some(vlie_types::PrimitiveType::Int)
+        );
+    }
+
+    #[test]
+    fn uncertain_delegated_conflict_propagates_to_slot_and_subclass() {
+        let (mut db, sf) = TestDb::single_kotlin(
+            "interface A {\n\
+                 fun f(s: String)\n\
+             }\n\
+             interface B {\n\
+                 fun f(s: String)\n\
+             }\n\
+             open class C(a: A, b: B) : A by a, B by b {\n\
+                 fun f(s: Missing) {}\n\
+             }\n\
+             class Sub(a: A, b: B) : C(a, b)",
+        );
+        db.seal_workspace();
+        let db = db.db();
+        let view = ClassViewKey::of_file(db, sf.file_id(db));
+
+        let c_id = resolve_type_id_in_view(db, view, "", "C").expect("C");
+        let c_table = override_table(db, view, c_id);
+        assert!(c_table.complete);
+        let delegated_f = c_table
+            .delegated
+            .iter()
+            .find(|d| d.member.name.as_str() == "f")
+            .expect("delegated f on C");
+        assert!(delegated_f.ambiguous);
+        assert!(
+            delegated_f.uncertain,
+            "unresolved own overload must mark delegated conflict uncertain"
+        );
+        let c_f_slot = c_table
+            .slots
+            .iter()
+            .find(|s| {
+                s.members
+                    .iter()
+                    .any(|&p| c_table.inherited[p].name.as_str() == "f")
+            })
+            .expect("inherited f slot on C");
+        assert!(
+            c_f_slot.uncertain,
+            "uncertain delegated member must mark the matching slot uncertain on C"
+        );
+
+        let c_super = supertype_members(
+            db,
+            SupertypeKey::new(db, view, declared_type(db, view, c_id)),
+        );
+        assert!(
+            !c_super.uncertain_members.is_empty(),
+            "supertype_members must preserve uncertain delegated members for subclasses"
+        );
+
+        let sub_id = resolve_type_id_in_view(db, view, "", "Sub").expect("Sub");
+        let sub_table = override_table(db, view, sub_id);
+        assert!(sub_table.complete);
+        let sub_f_slot = sub_table
+            .slots
+            .iter()
+            .find(|s| {
+                s.members.iter().any(|&p| {
+                    let m = &sub_table.inherited[p];
+                    m.name.as_str() == "f"
+                        && m.parameters.first().is_some_and(|param| param.ty.is_some())
+                })
+            })
+            .expect("inherited f(String) slot on Sub");
+        assert!(
+            sub_f_slot.uncertain,
+            "uncertain delegated member inherited from C must mark Sub's slot uncertain"
+        );
     }
 }

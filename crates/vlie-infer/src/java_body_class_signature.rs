@@ -65,6 +65,13 @@ enum Named<'db> {
     Nothing,
 }
 
+/// Result of looking up a member type across a type variable's bounds.
+enum BoundMember<'db> {
+    One(TypeId<'db>),
+    Ambiguous,
+    None,
+}
+
 /// The reading of the signatures of one body class.
 struct Pass<'a, 'db> {
     db: &'db dyn Db,
@@ -106,12 +113,13 @@ impl<'db> Pass<'_, 'db> {
                 }
                 // javac selects the member type from the variable's bounds
                 // (JLS 4.9, 6.5.5.2).
-                match bounds
-                    .iter()
-                    .find_map(|b| crate::supertypes::nested_type_in(self.db, self.view, *b, member))
-                {
-                    Some(tid) => self.report_members(sig, &names, 2, tid, out),
-                    None => out.push(missing_member(sig, 1, member)),
+                match self.bound_member(&bounds, member) {
+                    BoundMember::One(tid) => self.report_members(sig, &names, 2, tid, out),
+                    BoundMember::Ambiguous => out.push(Diagnostic::new(
+                        DiagnosticKind::AmbiguousReference,
+                        sig.segments[1],
+                    )),
+                    BoundMember::None => out.push(missing_member(sig, 1, member)),
                 }
             }
             Named::OpaqueTypeVariable => {}
@@ -218,9 +226,32 @@ impl<'db> Pass<'_, 'db> {
             .any(|tp| tp.name.as_str() == name)
     }
 
+    /// The member type `member` selected from a type variable's bounds
+    /// (JLS 4.9, 6.5.5.2): unique when every bound that supplies one names the
+    /// same type, ambiguous when two bounds supply distinct types.
+    fn bound_member(&self, bounds: &[TypeId<'db>], member: &str) -> BoundMember<'db> {
+        let mut found: Option<TypeId<'db>> = None;
+        for &bound in bounds {
+            let Some(tid) = crate::supertypes::nested_type_in(self.db, self.view, bound, member)
+            else {
+                continue;
+            };
+            match found {
+                None => found = Some(tid),
+                Some(prev) if prev == tid => {}
+                Some(_) => return BoundMember::Ambiguous,
+            }
+        }
+        match found {
+            Some(tid) => BoundMember::One(tid),
+            None => BoundMember::None,
+        }
+    }
+
     /// The type variable `owner`'s `index`-th, by its declared bounds, each
     /// bound that is a type variable followed to that variable's. `seen`
-    /// holds the variables being followed, so a cycle of them ends.
+    /// holds the variables currently being followed, so a cycle of them ends
+    /// without misclassifying a non-cyclic diamond as cyclic.
     fn declared_bounds(
         &self,
         owner: TypeId<'db>,
@@ -231,6 +262,17 @@ impl<'db> Pass<'_, 'db> {
             return Named::OpaqueTypeVariable;
         }
         seen.push((owner, index));
+        let result = self.declared_bounds_inner(owner, index, seen);
+        seen.pop();
+        result
+    }
+
+    fn declared_bounds_inner(
+        &self,
+        owner: TypeId<'db>,
+        index: u16,
+        seen: &mut Vec<(TypeId<'db>, u16)>,
+    ) -> Named<'db> {
         let Some(bounds) =
             crate::declared_bounds::declared_bounds_as_written(self.db, self.view, owner, index)
         else {
@@ -239,8 +281,8 @@ impl<'db> Pass<'_, 'db> {
         let mut classes = Vec::new();
         for bound in bounds {
             let parts = match bound.kind(self.db) {
-                TypeKind::Intersection(parts) => parts.to_vec(),
-                _ => vec![bound],
+                TypeKind::Intersection(parts) => parts.as_ref(),
+                _ => std::slice::from_ref(&bound),
             };
             for part in parts {
                 match part.kind(self.db) {
@@ -271,35 +313,35 @@ impl<'db> Pass<'_, 'db> {
     ) -> Named<'db> {
         let mut classes = Vec::new();
         for bound in bounds {
-            let Some(names) = written_names(bound) else {
+            let Some(bound_names) = written_names(bound) else {
                 return Named::OpaqueTypeVariable;
             };
-            let [head, rest @ ..] = names.as_slice() else {
-                return Named::OpaqueTypeVariable;
-            };
-            let class = match self.simple(sig, scope, head, expanding) {
-                Named::Class(tid) => self.member_path(tid, rest),
-                Named::TypeVariable(of) => match rest {
-                    [] => {
-                        classes.extend(of);
-                        continue;
-                    }
-                    [member, more @ ..] => of
-                        .iter()
-                        .find_map(|b| {
-                            crate::supertypes::nested_type_in(self.db, self.view, *b, member)
-                        })
-                        .and_then(|tid| self.member_path(tid, more)),
-                },
-                Named::Nothing => (2..=names.len()).find_map(|end| {
-                    let tid = self.package_type(&names[..end])?;
-                    self.member_path(tid, &names[end..])
-                }),
-                Named::Ambiguous | Named::OpaqueTypeVariable => None,
-            };
-            match class {
-                Some(tid) => classes.push(tid),
-                None => return Named::OpaqueTypeVariable,
+            for names in bound_names {
+                let [head, rest @ ..] = names.as_slice() else {
+                    return Named::OpaqueTypeVariable;
+                };
+                let class = match self.simple(sig, scope, head, expanding) {
+                    Named::Class(tid) => self.member_path(tid, rest),
+                    Named::TypeVariable(of) => match rest {
+                        [] => {
+                            classes.extend(of);
+                            continue;
+                        }
+                        [member, more @ ..] => match self.bound_member(&of, member) {
+                            BoundMember::One(tid) => self.member_path(tid, more),
+                            BoundMember::Ambiguous | BoundMember::None => None,
+                        },
+                    },
+                    Named::Nothing => (2..=names.len()).find_map(|end| {
+                        let tid = self.package_type(&names[..end])?;
+                        self.member_path(tid, &names[end..])
+                    }),
+                    Named::Ambiguous | Named::OpaqueTypeVariable => None,
+                };
+                match class {
+                    Some(tid) => classes.push(tid),
+                    None => return Named::OpaqueTypeVariable,
+                }
             }
         }
         self.with_object(classes)
@@ -337,22 +379,33 @@ impl<'db> Pass<'_, 'db> {
     }
 }
 
-/// The names a class type `type_ref` writes, its qualifier's first; `None`
-/// for any other type.
-fn written_names(type_ref: &TypeRef) -> Option<Vec<&str>> {
-    let TypeRef::Named {
-        qualifier, name, ..
-    } = type_ref.unannotated()
-    else {
-        return None;
-    };
-    Some(
-        qualifier
-            .iter()
-            .chain(std::iter::once(name))
-            .map(|n| n.as_str())
-            .collect(),
-    )
+/// The names of each class type `type_ref` writes, flattening any intersection
+/// bound (`A & B`) in order; `None` if any component is not a named type.
+fn written_names(type_ref: &TypeRef) -> Option<Vec<Vec<&str>>> {
+    let mut out = Vec::new();
+    let mut stack = vec![type_ref];
+    while let Some(current) = stack.pop() {
+        match current.unannotated() {
+            TypeRef::Intersection(parts) => {
+                for part in parts.iter().rev() {
+                    stack.push(part);
+                }
+            }
+            TypeRef::Named {
+                qualifier, name, ..
+            } => {
+                out.push(
+                    qualifier
+                        .iter()
+                        .chain(std::iter::once(name))
+                        .map(|n| n.as_str())
+                        .collect(),
+                );
+            }
+            _ => return None,
+        }
+    }
+    Some(out)
 }
 
 /// Whether `tid` stands for a class that doesn't exist, as a single-type

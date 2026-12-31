@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 //! The results of a Kotlin branching expression, which each meet what the
-//! expression is given to: `if`, `when`, `try` and `?:`.
+//! expression is given to: `if`, `when`, and `try`.
 
 use vlie_hir::{Expr, ExprId};
 use vlie_types::{InferTy, Type};
@@ -46,12 +46,48 @@ pub(super) fn each_result_fits<'db>(
     target: Type<'db>,
 ) -> bool {
     let results = results(ctx, value);
+    if results.is_empty() || results.as_slice() == [value] {
+        return false;
+    }
     let mut checker = SubtypeChecker::new(ctx.db, ctx.view);
-    results.as_slice() != [value]
-        && results.into_iter().all(|e| {
-            matches!(
-                super::integer_literal::given_type(ctx, e),
-                InferTy::Resolved(ty) if checker.is_assignable(ty, target)
-            )
-        })
+    results.into_iter().all(|e| {
+        matches!(
+            super::integer_literal::given_type(ctx, e),
+            InferTy::Resolved(ty) if checker.is_assignable(ty, target)
+        )
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use vlie_def::ItemLoc;
+    use vlie_hir::FunctionLoc;
+    use vlie_resolve::import_map::file_import_map;
+    use vlie_salsa::TestDb;
+
+    use super::*;
+
+    #[test]
+    fn empty_when_returns_false_from_each_result_fits() {
+        let (mut fixture, sf) = TestDb::single_kotlin("fun f() { when {} }");
+        fixture.seal_workspace();
+        let db = fixture.db();
+        let func = FunctionLoc::of_member(db, sf.file_id(db), ItemLoc::top_level(0), 0);
+        let body = vlie_hir::function_body(db, func);
+        let imports = file_import_map(db, sf);
+        let mut ctx = InferenceContext::new(db, func, body, imports);
+        super::super::entry::walk_body(&mut ctx);
+        let when_expr = ctx
+            .bwsm
+            .body
+            .exprs
+            .iter()
+            .find_map(|(id, e)| matches!(e, Expr::Match { .. }).then_some(id))
+            .expect("empty when should lower to Expr::Match");
+        let target = crate::kotlin_view::top_class(db, ctx.view);
+        assert!(
+            !each_result_fits(&ctx, when_expr, target),
+            "empty when must not vacuously fit a target type"
+        );
+    }
 }

@@ -247,8 +247,10 @@ fn candidates_at<'db>(
             (!scopes.is_local_function(*a_binding)).cmp(&(!scopes.is_local_function(*b_binding)))
         } else if scopes.strictly_encloses(*a, *b) {
             Ordering::Greater
-        } else {
+        } else if scopes.strictly_encloses(*b, *a) {
             Ordering::Less
+        } else {
+            Ordering::Equal
         }
     });
     let mut bindings = bindings.into_iter().peekable();
@@ -431,7 +433,7 @@ pub(super) fn gives_no_target(ctx: &InferenceContext<'_>) -> bool {
 /// Whether nothing around the expression the walk stands at says what type
 /// it should have: it has no context that does, or only the result of a call
 /// that nothing else informs, `run { { it } }`.
-pub(super) fn asks_nothing(ctx: &InferenceContext<'_>) -> bool {
+fn asks_nothing(ctx: &InferenceContext<'_>) -> bool {
     match ctx.expected() {
         Expected::Nothing | Expected::Inferred(_) => true,
         Expected::Unknown | Expected::CallbackInputs(_) => false,
@@ -465,15 +467,45 @@ fn open_call<'db>(ctx: &InferenceContext<'db>, ty: Type<'db>) -> Option<ExprId<'
 /// to, such as `Any` or a plain interface. False for a type that can't be
 /// read far enough to tell.
 pub(super) fn is_no_target<'db>(ctx: &InferenceContext<'db>, ty: Type<'db>) -> bool {
+    is_no_target_bounded(ctx, ty, 0)
+}
+
+/// Maximum recursion depth when unwrapping aliases, flexible types,
+/// intersections, and declared type-parameter bounds in [`is_no_target`].
+const MAX_NO_TARGET_DEPTH: usize = 16;
+
+fn is_no_target_bounded<'db>(ctx: &InferenceContext<'db>, ty: Type<'db>, depth: usize) -> bool {
+    if depth >= MAX_NO_TARGET_DEPTH {
+        return false;
+    }
     match ty.kind(ctx.db) {
         TypeKind::Primitive(_) | TypeKind::Array(_) | TypeKind::Unit => true,
+        TypeKind::Alias { expansion, .. } => is_no_target_bounded(ctx, *expansion, depth + 1),
+        TypeKind::Flexible { lower, .. } => is_no_target_bounded(ctx, *lower, depth + 1),
         TypeKind::Applied { .. } => {
             matches!(target_descriptor(ty, ctx), Descriptor::NotFunctional(_))
         }
+        TypeKind::Intersection(parts) => {
+            !parts.is_empty()
+                && parts
+                    .iter()
+                    .all(|&part| is_no_target_bounded(ctx, part, depth + 1))
+        }
         TypeKind::TypeParam { owner, index } => {
-            super::call::type_param_member_bounds(ctx, *owner, *index)
-                .into_iter()
-                .all(|bound| is_no_target(ctx, bound))
+            let Some(written) = crate::declared_bounds::declared_bounds_as_written(
+                ctx.db, ctx.view, *owner, *index,
+            ) else {
+                return false;
+            };
+            if written.is_empty() {
+                // An unbounded Kotlin type parameter has implicit bound `Any?`,
+                // which rules out a functional target.
+                return true;
+            }
+            !written.iter().any(|bound| bound.has_error(ctx.db))
+                && written
+                    .into_iter()
+                    .all(|bound| is_no_target_bounded(ctx, bound, depth + 1))
         }
         TypeKind::InferVar { .. } => is_open_result(ctx, ty),
         _ => false,
@@ -578,15 +610,66 @@ fn inform<'db>(ctx: &mut InferenceContext<'db>) -> Expected<'db> {
 /// Whether the result `expr` of a branching expression may say what function
 /// type a lambda beside it has. A lambda of no parameter doesn't, nor do a
 /// literal and an expression that gives no value.
-fn informs_target<'db>(ctx: &InferenceContext<'db>, expr: ExprId<'db>) -> bool {
-    match &ctx.bwsm.body.exprs[expr] {
-        Expr::Block { tail, .. } => tail.is_some_and(|tail| informs_target(ctx, tail)),
-        Expr::Lambda { params, .. } => !params.is_empty(),
-        Expr::Literal(_)
-        | Expr::Throw(_)
-        | Expr::Return { .. }
-        | Expr::Break { .. }
-        | Expr::Continue { .. } => false,
-        _ => true,
+fn informs_target<'db>(ctx: &InferenceContext<'db>, mut expr: ExprId<'db>) -> bool {
+    loop {
+        match &ctx.bwsm.body.exprs[expr] {
+            Expr::Block {
+                tail: Some(tail), ..
+            } => expr = *tail,
+            Expr::Block { tail: None, .. } => return false,
+            Expr::Lambda { params, .. } => return !params.is_empty(),
+            Expr::Literal(_)
+            | Expr::Throw(_)
+            | Expr::Return { .. }
+            | Expr::Break { .. }
+            | Expr::Continue { .. } => return false,
+            _ => return true,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+    use vlie_hir::{Expr, FunctionLoc, Literal, LiteralKind};
+    use vlie_salsa::TestDb;
+
+    use super::informs_target;
+    use crate::context::InferenceContext;
+
+    #[test]
+    fn informs_target_handles_2000_nested_blocks_without_stack_overflow() {
+        let mut db = TestDb::new();
+        let (sf, file_id) = db.add_kotlin("fun f() {}");
+        db.seal_workspace();
+        let db_ref = db.db();
+        let func = FunctionLoc::of_member(db_ref, file_id, vlie_def::ItemLoc::top_level(0), 0);
+        let mut bwsm = (*vlie_hir::function_body(db_ref, func)).clone();
+
+        let mut literal_cur = bwsm.body.exprs.alloc(Expr::Literal(Literal {
+            kind: LiteralKind::Int(1),
+        }));
+        let mut expr_cur = bwsm.body.exprs.alloc(Expr::This { qualifier: None });
+        for _ in 0..2000 {
+            literal_cur = bwsm.body.exprs.alloc(Expr::Block {
+                stmts: Box::new([]),
+                tail: Some(literal_cur),
+                label: None,
+            });
+            expr_cur = bwsm.body.exprs.alloc(Expr::Block {
+                stmts: Box::new([]),
+                tail: Some(expr_cur),
+                label: None,
+            });
+        }
+
+        let ctx = InferenceContext::new(
+            db_ref,
+            func,
+            Arc::new(bwsm),
+            vlie_resolve::file_import_map(db_ref, sf),
+        );
+        assert!(!informs_target(&ctx, literal_cur));
+        assert!(informs_target(&ctx, expr_cur));
     }
 }

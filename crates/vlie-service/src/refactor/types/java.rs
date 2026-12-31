@@ -74,6 +74,10 @@ fn check_denotable<'db>(db: &'db dyn Db, ty: Type<'db>) -> Result<(), Unrepresen
     let mut pending = vec![(ty, false)];
     let mut captures: FxHashSet<Capture<'db>> = FxHashSet::default();
     while let Some((ty, reference)) = pending.pop() {
+        if let TypeKind::Flexible { lower, upper } = ty.kind(db) {
+            pending.extend([(*lower, reference), (*upper, reference)]);
+            continue;
+        }
         let ty = java_reading(db, ty, reference);
         let kind = ty.kind(db);
         if is_anonymous(db, kind) {

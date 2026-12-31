@@ -13,7 +13,7 @@ use vlie_hir::BindingId;
 use vlie_salsa::TypeId;
 
 /// The result of resolving a single name to its declaration.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum ResolvedName<'db> {
     /// A locally-bound variable or parameter.
     Local(BindingId<'db>),

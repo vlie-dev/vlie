@@ -11,12 +11,10 @@ use vlie_types::{Type, TypeKind};
 use crate::context::InferenceContext;
 use crate::refinements::NarrowTarget;
 
-use super::super::resolve::{
-    declared_enclosing_classes, inner_class_type, is_class_static_value, member_is_value,
-};
+use super::super::resolve::{inner_class_type, is_class_static_value, member_is_value};
 use super::{
-    class_with_members_of, companions_of, declared_extension, enclosing_receivers,
-    inner_extension_type, inner_extension_type_of,
+    class_with_members_of, companions_of, declared_extension, declared_kotlin_enclosing_receivers,
+    enclosing_receivers, inner_extension_type, inner_extension_type_of,
 };
 
 /// One implicit receiver in the Kotlin lexical tower around an expression,
@@ -27,8 +25,15 @@ pub(in crate::walk) struct ScopedReceiver<'db> {
     pub(in crate::walk) ty: Type<'db>,
     /// True for receivers whose own members `vlie-resolve` does not include in
     /// `path_candidates` (function literals, inner-class extension members,
-    /// and receivers around an enclosing local/anonymous class).
+    /// receivers around an enclosing local/anonymous class, and receivers
+    /// narrowed by a smart cast).
     pub(in crate::walk) resolves_members: bool,
+    /// True for receivers introduced by a body scope (function literals,
+    /// inner-class extension members, and receivers around an enclosing
+    /// local/anonymous class) rather than a declared enclosing class or
+    /// companion object. Kept separate from smart casts so a smart-cast
+    /// enclosing class still stops [`scoped_receivers_before`].
+    pub(in crate::walk) from_body_scope: bool,
     /// Whether a smart cast gives the receiver a type other than the declared
     /// one.
     pub(in crate::walk) smart_cast: bool,
@@ -52,6 +57,7 @@ fn own_receivers<'db>(
         id,
         ty,
         resolves_members: true,
+        from_body_scope: true,
         smart_cast: false,
     })
 }
@@ -70,24 +76,24 @@ pub(in crate::walk) fn lexical_receivers<'db>(
     if !in_inner {
         out.extend(declared_extension(ctx));
     }
-    let push_class = |out: &mut Vec<ScopedReceiver<'db>>, class: Type<'db>| {
+    let push_dispatch = |out: &mut Vec<ScopedReceiver<'db>>, class: Type<'db>| {
         if let TypeKind::Applied { base, .. } = class.kind(ctx.db) {
-            out.push(ScopedReceiver {
-                id: PropertyReceiver::Dispatch(*base),
-                ty: class,
-                resolves_members: false,
-                smart_cast: false,
-            });
-        }
-        for companion in companions_of(ctx, class) {
-            if let TypeKind::Applied { base, .. } = companion.kind(ctx.db) {
+            let id = PropertyReceiver::Dispatch(*base);
+            if !out.iter().any(|existing| existing.id == id) {
                 out.push(ScopedReceiver {
-                    id: PropertyReceiver::Dispatch(*base),
-                    ty: companion,
+                    id,
+                    ty: class,
                     resolves_members: false,
+                    from_body_scope: false,
                     smart_cast: false,
                 });
             }
+        }
+    };
+    let push_class = |out: &mut Vec<ScopedReceiver<'db>>, class: Type<'db>| {
+        push_dispatch(out, class);
+        for companion in companions_of(ctx, class) {
+            push_dispatch(out, companion);
         }
     };
     let mut inner = ctx.func;
@@ -103,6 +109,7 @@ pub(in crate::walk) fn lexical_receivers<'db>(
                 id: PropertyReceiver::Extension(site.owner),
                 ty,
                 resolves_members: true,
+                from_body_scope: true,
                 smart_cast: false,
             });
         }
@@ -111,11 +118,12 @@ pub(in crate::walk) fn lexical_receivers<'db>(
     if in_inner {
         out.extend(declared_extension(ctx));
     }
-    for class in declared_enclosing_classes(ctx) {
-        push_class(&mut out, class);
+    for class in declared_kotlin_enclosing_receivers(ctx, true) {
+        push_dispatch(&mut out, class);
     }
     // `vlie-resolve` searched a receiver's declared type only, so a receiver a
-    // smart cast narrows is asked for its members here.
+    // smart cast narrows is asked for its members here while keeping
+    // `from_body_scope` intact for boundary checks.
     for receiver in &mut out {
         let narrowed = smart_cast_receiver(ctx, receiver.id, receiver.ty);
         if narrowed != receiver.ty {
@@ -193,7 +201,7 @@ fn scoped_receivers_before_impl<'db>(
     };
     let mut out = Vec::new();
     for receiver in lexical_receivers(ctx, expr) {
-        let matches_owner = !receiver.resolves_members
+        let matches_owner = !receiver.from_body_scope
             && declaring.is_some_and(|(owner, index)| {
                 class_with_members_of(ctx, receiver.ty, owner).is_some_and(|class| {
                     matches!(class.kind(ctx.db), TypeKind::Applied { base, .. }
@@ -201,7 +209,7 @@ fn scoped_receivers_before_impl<'db>(
                 })
             });
         if matches_owner {
-            if include_matching_owner {
+            if include_matching_owner || receiver.smart_cast {
                 out.push(receiver);
             }
             break;
@@ -267,6 +275,7 @@ pub(super) fn literals_around_class<'db>(
                     .map(|entry| entry.ty)
                     .or_else(|| inferred.as_ref()?.lambda_receiver(scope))?,
                 resolves_members: true,
+                from_body_scope: true,
                 smart_cast: false,
             })
         })

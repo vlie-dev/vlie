@@ -11,7 +11,7 @@ use vlie_resolve::ResolvedName;
 use vlie_salsa::{DeclOrigin, TypeId};
 use vlie_types::{InferTy, Type, TypeKind};
 
-use crate::context::{InferenceContext, resolve_type_ref_with_type_params};
+use crate::context::{InferenceContext, resolve_type_ref_with_type_params_scoped};
 use crate::walk::candidate::{CandidateResult, OwnTypeParams};
 
 use super::candidates::{
@@ -26,9 +26,11 @@ pub(super) fn local_function_candidate<'db>(
     resolved: &ResolvedName<'db>,
 ) -> Option<RefCandidate<'db>> {
     let db = ctx.db;
-    let (bws, binding) = match *resolved {
-        ResolvedName::Local(binding) => (ctx.bwsm.clone(), binding),
-        ResolvedName::Captured { owner, binding } => (vlie_hir::function_body(db, owner), binding),
+    let (owner_func, bws, binding) = match *resolved {
+        ResolvedName::Local(binding) => (ctx.func, ctx.bwsm.clone(), binding),
+        ResolvedName::Captured { owner, binding } => {
+            (owner, vlie_hir::function_body(db, owner), binding)
+        }
         _ => return None,
     };
     let local_expr = super::super::call::local_function(&bws, binding)?;
@@ -75,8 +77,14 @@ pub(super) fn local_function_candidate<'db>(
     if let Some(sig) = signature.as_deref()
         && !sig.type_params.is_empty()
     {
+        let at = matches!(resolved, ResolvedName::Local(_))
+            .then(|| ctx.expr_position(local_expr))
+            .flatten();
         return generic_local_function_candidate(
             ctx,
+            owner_func,
+            binding,
+            at,
             &bws.body.bindings[binding].name,
             param_types,
             return_type.as_ref(),
@@ -94,6 +102,7 @@ pub(super) fn local_function_candidate<'db>(
         !fallback_ret.has_error(db) && !value_params.iter().any(|p| p.has_error(db));
     Some(RefCandidate {
         member: None,
+        ctor_class: None,
         receiver_param: None,
         value_params,
         param_meta,
@@ -116,6 +125,9 @@ pub(super) fn local_function_candidate<'db>(
 )]
 fn generic_local_function_candidate<'db>(
     ctx: &InferenceContext<'db>,
+    owner_func: vlie_hir::FunctionLoc<'db>,
+    binding: vlie_hir::BindingId<'db>,
+    at: Option<rowan::TextSize>,
     name: &str,
     param_types: &[Option<TypeRef>],
     return_type: Option<&TypeRef>,
@@ -125,23 +137,62 @@ fn generic_local_function_candidate<'db>(
     suspend: bool,
 ) -> Option<RefCandidate<'db>> {
     let db = ctx.db;
+    let scope_key = format!(
+        "{:?}/{:?}/{:?}/{:?}/{}",
+        owner_func.file(db),
+        owner_func.item_loc(db),
+        owner_func.owner(db),
+        owner_func.inner(db),
+        binding.into_raw().into_u32(),
+    );
     let owner = TypeId::new(
         db,
         DeclOrigin::Error,
-        vlie_salsa::FqName::from_segments("<kt-local-fun-ref>", &[name]),
+        vlie_salsa::FqName::from_segments("<kt-local-fun-ref>", &[scope_key.as_str(), name]),
     );
-    let tp_names_owned: Vec<(String, u16)> = sig
+    let tp_names: Vec<(&str, u16)> = sig
         .type_params
         .iter()
         .enumerate()
-        .map(|(i, tp)| (tp.name.to_string(), i as u16))
-        .collect();
-    let tp_names: Vec<(&str, u16)> = tp_names_owned
+        .map(|(i, tp)| Some((tp.name.as_str(), u16::try_from(i).ok()?)))
+        .collect::<Option<_>>()?;
+    let enclosing_owner = super::super::resolve::enclosing_owner_type_id(ctx);
+    let cls_tp_arc = enclosing_owner
+        .map(|o| vlie_hir::class_type_params(db, ctx.view, o))
+        .unwrap_or_default();
+    let cls_tp_names: Vec<(&str, u16)> = cls_tp_arc
         .iter()
-        .map(|(n, i)| (n.as_str(), *i))
+        .enumerate()
+        .filter_map(|(i, tp)| Some((tp.name.as_str(), u16::try_from(i).ok()?)))
         .collect();
+    let enclosing = enclosing_owner.map(|o| (cls_tp_names.as_slice(), o));
+    let local_lookup = |ident: &str| {
+        if let Some(found) =
+            crate::supertypes::body_scope_name(db, ctx.view, ctx.func, &ctx.bwsm.body, ident, at)
+        {
+            return Some(found);
+        }
+        let probe = TypeRef::named([], vlie_def::Name::new(ident));
+        match super::super::resolve::resolve_type_ref_in_body_scope(ctx, &probe, at).kind(db) {
+            TypeKind::TypeParam { owner, index } => {
+                Some(crate::context::BodyTypeName::TypeVariable {
+                    owner: *owner,
+                    index: *index,
+                })
+            }
+            _ => None,
+        }
+    };
     let resolve_ty = |tr: &TypeRef| {
-        let ty = resolve_type_ref_with_type_params(db, ctx.fim(), tr, &tp_names, owner, None);
+        let ty = resolve_type_ref_with_type_params_scoped(
+            db,
+            ctx.fim(),
+            tr,
+            &tp_names,
+            owner,
+            enclosing,
+            Some(&local_lookup),
+        );
         crate::context::canonicalize_type_in_view(db, ctx.view, ty)
     };
     let bounds: Vec<Vec<Type<'db>>> = sig
@@ -171,6 +222,7 @@ fn generic_local_function_candidate<'db>(
     let signature_known = compute_signature_known(db, ret, &value_params, None, None, Some(&own));
     Some(RefCandidate {
         member: None,
+        ctor_class: None,
         receiver_param: None,
         value_params,
         param_meta,
@@ -218,6 +270,11 @@ pub(super) fn collect_class_constructors_with_outer<'db>(
     let modifiers = local
         .as_ref()
         .map_or_else(|| decl.modifiers(db), |c| c.modifiers);
+    if kind == DeclKind::AnnotationDecl {
+        return Some(ConstructorFailure::NonInstantiable(
+            DiagnosticKind::KCallableReferenceLhsNotAClass,
+        ));
+    }
     if !matches!(
         kind,
         DeclKind::Class | DeclKind::Record | DeclKind::ValueClass

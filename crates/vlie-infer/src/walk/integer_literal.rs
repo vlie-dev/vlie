@@ -303,12 +303,12 @@ fn unsigned_constant<'db>(
                 args,
                 ..
             } => {
-                let [arg] = &**args else { return None };
-                match method_name.as_str() {
-                    "plus" | "minus" | "times" | "div" | "rem" | "and" | "or" | "xor" => {
+                match (method_name.as_str(), &**args) {
+                    ("inv", []) => {}
+                    ("plus" | "minus" | "times" | "div" | "rem" | "and" | "or" | "xor", [arg]) => {
                         work.push((*arg, false));
                     }
-                    "shl" | "shr" if matches!(ctx.expr_ty(*arg), InferTy::IntLiteral) => {}
+                    ("shl" | "shr", [arg]) if matches!(ctx.expr_ty(*arg), InferTy::IntLiteral) => {}
                     _ => return None,
                 }
                 work.push((*receiver, false));
@@ -337,10 +337,7 @@ fn constant<'db>(ctx: &InferenceContext<'db>, expr: ExprId<'db>) -> Option<i64> 
     let mut work = vec![(expr, 1_i64)];
     while let Some((e, sign)) = work.pop() {
         match &body.exprs[e] {
-            Expr::Literal(literal) => {
-                let LiteralKind::Int(value) = literal.kind else {
-                    return None;
-                };
+            Expr::Literal(literal) if let LiteralKind::Int(value) = literal.kind => {
                 let value = i32::try_from(value.checked_mul(sign)?).ok()?;
                 let constant = IntegerConstant {
                     value: Some(i64::from(value)),
@@ -377,4 +374,64 @@ fn constant<'db>(ctx: &InferenceContext<'db>, expr: ExprId<'db>) -> Option<i64> 
         }
     }
     found?.value
+}
+
+#[cfg(test)]
+mod tests {
+    use vlie_def::ItemLoc;
+    use vlie_hir::FunctionLoc;
+    use vlie_resolve::import_map::file_import_map;
+    use vlie_salsa::TestDb;
+
+    use super::*;
+
+    #[test]
+    fn constant_extracts_value_from_null_elvis() {
+        let (mut fixture, sf) = TestDb::single_kotlin("fun f() { val x = null ?: 1 }");
+        fixture.seal_workspace();
+        let db = fixture.db();
+        let func = FunctionLoc::of_member(db, sf.file_id(db), ItemLoc::top_level(0), 0);
+        let body = vlie_hir::function_body(db, func);
+        let imports = file_import_map(db, sf);
+        let mut ctx = InferenceContext::new(db, func, body, imports);
+        super::super::entry::walk_body(&mut ctx);
+        let elvis = ctx
+            .bwsm
+            .body
+            .exprs
+            .iter()
+            .find_map(|(id, e)| matches!(e, Expr::Elvis { .. }).then_some(id))
+            .expect("elvis expression present");
+        assert_eq!(constant(&ctx, elvis), Some(1));
+    }
+
+    #[test]
+    fn unsigned_constant_accepts_zero_arg_inv() {
+        let mut fixture = TestDb::new();
+        fixture.add_kotlin("package kotlin\nclass UInt { fun inv(): UInt = this }");
+        let (sf, file_id) = fixture.add_kotlin("fun f() { val x = 1u.inv() }");
+        fixture.seal_workspace();
+        let db = fixture.db();
+        let func = FunctionLoc::of_member(db, file_id, ItemLoc::top_level(0), 0);
+        let body = vlie_hir::function_body(db, func);
+        let imports = file_import_map(db, sf);
+        let mut ctx = InferenceContext::new(db, func, body, imports);
+        super::super::entry::walk_body(&mut ctx);
+        let inv_call = ctx
+            .bwsm
+            .body
+            .exprs
+            .iter()
+            .find_map(|(id, e)| {
+                matches!(e, Expr::Call { method_name, .. } if method_name == "inv").then_some(id)
+            })
+            .expect("1u.inv() call present");
+        assert_eq!(
+            unsigned_constant(&ctx, inv_call),
+            Some(IntegerConstant {
+                value: None,
+                unsigned: true,
+            })
+        );
+    }
 }

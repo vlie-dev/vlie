@@ -64,6 +64,14 @@ impl<'db> ConditionFacts<'db> {
                 self.outcome(!saturating).clear();
                 return self;
             }
+            // A saturating left literal short-circuits without evaluating
+            // the right operand (`true || rhs`, `false && rhs`).
+            if matches!(op, BinaryOp::And | BinaryOp::Or)
+                && bool_literal(lhs, &ctx.bwsm.body.exprs) == Some(saturating)
+            {
+                self.outcome(!saturating).clear();
+                return self;
+            }
             // A non-saturating literal leaves the other operand's value
             // unchanged. The literal itself has no writes or facts.
             if bool_literal(lhs, &ctx.bwsm.body.exprs) == Some(!saturating) {
@@ -218,8 +226,9 @@ pub(crate) fn extract_narrowings<'db>(
                     proved.negative.append(&mut facts.negative);
                     facts.positive = proved.positive;
                     facts.negative = proved.negative;
-                    if let Some(target) =
-                        resolve_fact_target(ctx, place_read(&ctx.bwsm.body, subject))
+                    if ctx.fim().language != Language::Java
+                        && let Some(target) =
+                            resolve_fact_target(ctx, place_read(&ctx.bwsm.body, subject))
                         && !facts.writes.iter().any(|w| target.is_within(w))
                         && let Some(case) = crate::when_case::case_in_progress(ctx, literal)
                     {
@@ -392,11 +401,28 @@ pub(crate) fn is_null_value<'db>(ctx: &InferenceContext<'db>, operand: ExprId<'d
 
 /// The null component of a nullable intersection is still a null-only type.
 pub(crate) fn is_null_only_type<'db>(db: &'db dyn vlie_salsa::Db, ty: Type<'db>) -> bool {
-    if ty.nullability(db) != Nullability::Nullable {
-        return false;
-    }
     let mut pending = vec![ty];
+    let mut seen = FxHashSet::default();
+    let mut first = true;
     while let Some(ty) = pending.pop() {
+        if !seen.insert(ty) {
+            continue;
+        }
+        if let TypeKind::Alias { expansion, .. } = ty.kind(db) {
+            let expanded = if ty.nullability(db) == Nullability::Nullable {
+                expansion.or_null(db)
+            } else {
+                *expansion
+            };
+            pending.push(expanded);
+            continue;
+        }
+        if first {
+            first = false;
+            if ty.nullability(db) != Nullability::Nullable {
+                return false;
+            }
+        }
         if ty.is_nullable_nothing(db) {
             return true;
         }
@@ -407,16 +433,23 @@ pub(crate) fn is_null_only_type<'db>(db: &'db dyn vlie_salsa::Db, ty: Type<'db>)
     false
 }
 
+fn assigned_targets_of<'db>(
+    ctx: &InferenceContext<'db>,
+    id: ExprId<'db>,
+) -> FxHashSet<NarrowTarget<'db>> {
+    match &ctx.bwsm.body.exprs[id] {
+        Expr::Literal(_) | Expr::LocalRef(_) | Expr::Path(_) => FxHashSet::default(),
+        _ => collect_assigned_targets(ctx, id),
+    }
+}
+
 fn atomic_facts<'db>(
     ctx: &InferenceContext<'db>,
     id: ExprId<'db>,
     checked: &dyn Fn(ExprId<'db>) -> Option<Type<'db>>,
 ) -> ConditionFacts<'db> {
     let body = &ctx.bwsm.body;
-    let mut facts = ConditionFacts {
-        writes: collect_assigned_targets(ctx, id),
-        ..ConditionFacts::default()
-    };
+    let mut facts = ConditionFacts::default();
     match &body.exprs[id] {
         Expr::TypeCheck {
             expr,
@@ -425,6 +458,7 @@ fn atomic_facts<'db>(
             negated,
             ..
         } => {
+            facts.writes = assigned_targets_of(ctx, id);
             let ty = checked(id)
                 .unwrap_or_else(|| resolve_type_ref_impl(ctx.db, ctx.fim(), target_type));
             if let Some(binding) = binding {
@@ -452,6 +486,8 @@ fn atomic_facts<'db>(
             rhs,
             op: op @ (BinaryOp::Eq | BinaryOp::Ne | BinaryOp::RefEq | BinaryOp::RefNe),
         } => {
+            let lhs_writes = assigned_targets_of(ctx, *lhs);
+            let rhs_writes = assigned_targets_of(ctx, *rhs);
             let equal = matches!(op, BinaryOp::Eq | BinaryOp::RefEq);
             if let Some(subject) = null_comparison_subject(ctx, *lhs, *rhs) {
                 facts.outcome(!equal).extend(non_null_facts(ctx, subject));
@@ -467,16 +503,21 @@ fn atomic_facts<'db>(
                         .extend(contract.on_null.iter().cloned());
                 }
                 // The right operand can assign the place the left one read.
-                if subject == *lhs {
-                    facts.clear_written(&collect_assigned_targets(ctx, *rhs));
+                if subject == *lhs && !rhs_writes.is_empty() {
+                    facts.clear_written(&rhs_writes);
                 }
+                facts.writes = lhs_writes;
+                facts.writes.extend(rhs_writes);
             } else {
                 if let Some(subject) = equality_non_null_subject(ctx, lhs, rhs) {
                     facts.outcome(equal).extend(non_null_facts(ctx, subject));
-                    if subject == *lhs && !facts.outcome(equal).is_empty() {
-                        facts.clear_written(&collect_assigned_targets(ctx, *rhs));
+                    if subject == *lhs && !facts.outcome(equal).is_empty() && !rhs_writes.is_empty()
+                    {
+                        facts.clear_written(&rhs_writes);
                     }
                 }
+                facts.writes = lhs_writes;
+                facts.writes.extend(rhs_writes);
                 let equality = match op {
                     BinaryOp::RefEq | BinaryOp::RefNe => Equality::Identity,
                     _ => Equality::Structural,
@@ -501,6 +542,7 @@ fn atomic_facts<'db>(
             }
         }
         Expr::Call { .. } | Expr::FieldAccess { .. } | Expr::SafeCall { .. } => {
+            facts.writes = assigned_targets_of(ctx, id);
             let call = match &body.exprs[id] {
                 // A comparison with a boolean literal selects the matching
                 // return contract of a safe call.
@@ -521,13 +563,16 @@ fn atomic_facts<'db>(
             }
         }
         Expr::NotNullAssert(inner) => {
+            facts.writes = assigned_targets_of(ctx, id);
             // `b!!` proves `b != null` regardless of whether the asserted
             // boolean expression evaluates to `true` or `false`.
             let asserted = non_null_facts(ctx, *inner);
             facts.positive.extend(asserted.iter().cloned());
             facts.negative.extend(asserted);
         }
-        _ => {}
+        _ => {
+            facts.writes = assigned_targets_of(ctx, id);
+        }
     }
     facts
 }

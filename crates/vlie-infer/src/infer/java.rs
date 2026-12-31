@@ -97,7 +97,7 @@ impl<'db> InferencePolicy<'db> for JavaPolicy {
         // to a primitive.
         if !is_ground
             && matches!(c.lhs.kind(db), TypeKind::Never)
-            && c.lhs.nullability(db) == Nullability::Nullable
+            && c.lhs.nullability(db) != Nullability::NotNull
         {
             return true;
         }
@@ -215,33 +215,55 @@ impl<'db> InferencePolicy<'db> for JavaPolicy {
         // both, so such a bound is an edge each way. And javac's `STUCK`
         // edge: an output of a lambda or method reference still waiting
         // depends on its inputs.
-        let bounds_mention =
-            |v: &InferVar<'db>, o| v.bounds.all().any(|b| sess.mentions(db, b.ty, o));
-        let capture_mentions = |v: &InferVar<'db>, o| {
-            v.capture.as_ref().is_some_and(|c| match &c.wildcard {
-                TypeArg::Invariant(t) | TypeArg::Covariant(t) | TypeArg::Contravariant(t) => {
-                    sess.mentions(db, *t, o)
-                }
-                TypeArg::Star => false,
-            })
-        };
-        let depends: Vec<Vec<usize>> = unsolved
+        let pos_of: rustc_hash::FxHashMap<vlie_types::InferVarId, usize> = unsolved
             .iter()
             .enumerate()
-            .map(|(i, v)| {
-                let stuck_on = sess.stuck_inputs_of(v.id);
-                (0..unsolved.len())
-                    .filter(|&j| {
-                        let o = unsolved[j];
-                        j != i
-                            && (stuck_on.contains(&o.id)
-                                || (v.capture.is_none() && bounds_mention(v, o.id))
-                                || capture_mentions(v, o.id)
-                                || (o.capture.is_some() && bounds_mention(o, v.id)))
-                    })
-                    .collect()
-            })
+            .map(|(i, v)| (v.id, i))
             .collect();
+        let mut depends: Vec<Vec<usize>> = vec![Vec::new(); unsolved.len()];
+        for (i, v) in unsolved.iter().enumerate() {
+            for input in sess.stuck_inputs_of(v.id) {
+                if let Some(&j) = pos_of.get(&input)
+                    && j != i
+                {
+                    depends[i].push(j);
+                }
+            }
+            if let Some(c) = &v.capture {
+                if let Some(t) = c.wildcard.inner() {
+                    for o in sess.vars_in(db, t) {
+                        if let Some(&j) = pos_of.get(&o)
+                            && j != i
+                        {
+                            depends[i].push(j);
+                        }
+                    }
+                }
+                for b in v.bounds.all() {
+                    for o in sess.vars_in(db, b.ty) {
+                        if let Some(&j) = pos_of.get(&o)
+                            && j != i
+                        {
+                            depends[j].push(i);
+                        }
+                    }
+                }
+            } else {
+                for b in v.bounds.all() {
+                    for o in sess.vars_in(db, b.ty) {
+                        if let Some(&j) = pos_of.get(&o)
+                            && j != i
+                        {
+                            depends[i].push(j);
+                        }
+                    }
+                }
+            }
+        }
+        for edges in &mut depends {
+            edges.sort_unstable();
+            edges.dedup();
+        }
         let component = strongly_connected_components(&depends);
         // A component is ready when none of its variables depends on a
         // variable outside it: javac's `GraphSolver` solves such a node
@@ -249,16 +271,19 @@ impl<'db> InferencePolicy<'db> for JavaPolicy {
         // fixes each `of`'s `T1` and `T2`, which depend only on each other,
         // before the `T` whose lower bounds name them, and `T` is the
         // `Tuple2<Integer, String>` their instantiations make.
-        let ready = |c: usize| {
-            (0..unsolved.len())
-                .filter(|&i| component[i] == c)
-                .all(|i| depends[i].iter().all(|&j| component[j] == c))
-        };
+        let num_components = component.iter().copied().max().map_or(0, |m| m + 1);
+        let mut component_ready = vec![true; num_components];
+        for (i, edges) in depends.iter().enumerate() {
+            let ci = component[i];
+            if component_ready[ci] && edges.iter().any(|&j| component[j] != ci) {
+                component_ready[ci] = false;
+            }
+        }
         // A variable with no bounds at all is a ready component of its own
         // that nothing informs; one with bounds goes first, as before.
         let chosen_component = (0..unsolved.len())
-            .filter(|&i| !unsolved[i].bounds.is_empty() && ready(component[i]))
-            .chain((0..unsolved.len()).filter(|&i| ready(component[i])))
+            .filter(|&i| !unsolved[i].bounds.is_empty() && component_ready[component[i]])
+            .chain((0..unsolved.len()).filter(|&i| component_ready[component[i]]))
             .map(|i| component[i])
             .next()?;
         // Within the component, javac's `solveBasic` instantiates each
@@ -324,7 +349,7 @@ impl<'db> InferencePolicy<'db> for JavaPolicy {
             {
                 fresh_type_variable(db, sess, var).map_or(Resolution::Failed, Resolution::Solved)
             }
-            Resolution::Solved(t) => Resolution::Solved(t.with_platform_nullability(db)),
+            Resolution::Solved(t) => Resolution::Solved(t.with_nullability_stripped(db)),
             // JLS 18.4: with no proper bound at all, the glb of the upper
             // bounds is the implicit `Object` (REQ-9764). A variable an
             // error-typed argument or target would have informed is dropped
@@ -346,40 +371,42 @@ impl<'db> InferencePolicy<'db> for JavaPolicy {
         &self,
         db: &'db dyn Db,
         view: vlie_def::ClassViewKey<'db>,
-        uppers: &[Type<'db>],
+        existing_uppers: &[Type<'db>],
+        added: Type<'db>,
     ) -> bool {
-        let classes: Vec<Type<'db>> = uppers
-            .iter()
-            .copied()
-            .filter(|t| match t.kind(db) {
-                TypeKind::Applied { base, .. } => matches!(
-                    vlie_def::type_decl_in(db, view, *base).kind(db),
-                    vlie_def::DeclKind::Class
-                        | vlie_def::DeclKind::ValueClass
-                        | vlie_def::DeclKind::Enum
-                        | vlie_def::DeclKind::Record
-                ),
-                _ => false,
-            })
-            .collect();
+        let is_class = |t: Type<'db>| match t.kind(db) {
+            TypeKind::Applied { base, .. } => matches!(
+                vlie_def::type_decl_in(db, view, *base).kind(db),
+                vlie_def::DeclKind::Class
+                    | vlie_def::DeclKind::ValueClass
+                    | vlie_def::DeclKind::Enum
+                    | vlie_def::DeclKind::Record
+            ),
+            _ => false,
+        };
+        if !is_class(added) {
+            return true;
+        }
+        let TypeKind::Applied { base: y, .. } = added.kind(db) else {
+            return true;
+        };
+        let added_stripped = added.with_nullability_stripped(db);
+        let y_fqn = y.fqn(db);
         let mut checker = SubtypeChecker::new(db, view);
-        classes.iter().enumerate().all(|(i, &a)| {
-            classes.iter().skip(i + 1).all(|&b| {
-                let (TypeKind::Applied { base: x, .. }, TypeKind::Applied { base: y, .. }) =
-                    (a.kind(db), b.kind(db))
-                else {
-                    return true;
-                };
-                // A Java class type has no nullness at any depth (JLS 4.1,
-                // REQ-5850): strip nested annotations before comparing.
-                let (a, b) = (
-                    a.with_nullability_stripped(db),
-                    b.with_nullability_stripped(db),
-                );
-                // One class reached through two classpath entries is one
-                // class.
-                x.fqn(db) == y.fqn(db) || checker.is_subtype(a, b) || checker.is_subtype(b, a)
-            })
+        existing_uppers.iter().copied().all(|a| {
+            if !is_class(a) {
+                return true;
+            }
+            let TypeKind::Applied { base: x, .. } = a.kind(db) else {
+                return true;
+            };
+            // A Java class type has no nullness at any depth (JLS 4.1,
+            // REQ-5850): strip nested annotations before comparing.
+            let a_stripped = a.with_nullability_stripped(db);
+            // One class reached through two classpath entries is one class.
+            x.fqn(db) == y_fqn
+                || checker.is_subtype(a_stripped, added_stripped)
+                || checker.is_subtype(added_stripped, a_stripped)
         })
     }
 
@@ -519,7 +546,7 @@ fn fresh_type_variable<'db>(
         });
     if !group.is_empty() {
         let bound = java_glb(db, sess.view, &uppers);
-        return Some(project_fresh(db, sess, bound, &group, true).with_platform_nullability(db));
+        return Some(project_fresh(db, sess, bound, &group, true).with_nullability_stripped(db));
     }
     let proper: Vec<Type<'db>> = uppers
         .into_iter()
@@ -528,7 +555,7 @@ fn fresh_type_variable<'db>(
     if proper.is_empty() {
         return object_type(db, sess.view);
     }
-    Some(java_glb(db, sess.view, &proper).with_platform_nullability(db))
+    Some(java_glb(db, sess.view, &proper).with_nullability_stripped(db))
 }
 
 /// `java.lang.Object` at Java's platform nullability, when it can be read.
@@ -1136,7 +1163,12 @@ fn project_fresh<'db>(
             let args: Box<[TypeArg<'db>]> = args
                 .iter()
                 .map(|a| match a {
-                    TypeArg::Invariant(x) | TypeArg::Covariant(x) | TypeArg::Contravariant(x)
+                    TypeArg::Contravariant(x)
+                        if group.iter().any(|o| sess.mentions(db, *x, *o)) =>
+                    {
+                        TypeArg::Star
+                    }
+                    TypeArg::Invariant(x) | TypeArg::Covariant(x)
                         if group.iter().any(|o| sess.mentions(db, *x, *o)) =>
                     {
                         projection(*x)
@@ -1160,6 +1192,22 @@ fn project_fresh<'db>(
                 },
                 t.nullability(db),
             )
+        }
+        TypeKind::Array(elem) => {
+            let projected_elem = if let Some(o) = sess.var_of(db, *elem)
+                && group.contains(&o)
+            {
+                sess.var(o)
+                    .filter(|_| expand)
+                    .and_then(|v| v.bounds.upper.first().map(|b| b.ty))
+                    .filter(|b| !b.is_bare(db, WellKnownType::JavaLangObject))
+                    .map(|b| project_fresh(db, sess, b, group, false))
+                    .or_else(|| object_type(db, sess.view))
+                    .unwrap_or(*elem)
+            } else {
+                project_fresh(db, sess, *elem, group, expand)
+            };
+            Type::new(db, TypeKind::Array(projected_elem), t.nullability(db))
         }
         TypeKind::Intersection(parts) => Type::new(
             db,
@@ -1387,7 +1435,7 @@ mod tests {
         sess.push_bound(a, Bound::equal(foo, BoundSource::Argument(1)));
         sess.incorporate(db, &JavaPolicy);
         match JavaPolicy.resolve(db, &sess, sess.var(a).unwrap(), StepSet::All) {
-            Resolution::Solved(t) => assert_eq!(t, foo.with_platform_nullability(db)),
+            Resolution::Solved(t) => assert_eq!(t, foo.with_nullability_stripped(db)),
             other => panic!("expected the equality bound to win, got {other:?}"),
         }
     }
@@ -2225,5 +2273,29 @@ mod tests {
             "nested owner 1 must stay clean, got owners {:?}",
             sess.unchecked_owners
         );
+    }
+
+    #[test]
+    fn reduce_with_ignores_java_null_type_against_infer_var() {
+        let db = TestDb::new();
+        let db = db.db();
+        let mut sess = InferenceSession::new(vlie_def::ClassViewKey::POOL);
+        let a = sess.new_var(InferVarFlavour::Invocation);
+        let mut out = Reduced::default();
+        let mut unchecked = false;
+        assert!(JavaPolicy.reduce_with(
+            db,
+            &sess,
+            Constraint {
+                lhs: Type::java_null_type(db),
+                rhs: sess.var_type(db, a),
+                rel: Rel::Compatible,
+                source: BoundSource::Argument(0),
+            },
+            &mut out,
+            &mut unchecked,
+        ));
+        assert!(out.bounds.is_empty());
+        assert!(!unchecked);
     }
 }

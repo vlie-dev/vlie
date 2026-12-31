@@ -39,12 +39,12 @@ states:
 
 ## Status
 
-| Field                    | Value                                                                                                                                                                                                                            |
-| ------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| State                    | Implemented                                                                                                                                                                                                                      |
-| Owning crate and modules | `vlie-infer`: `subtype_checker` (`mod.rs`, `lub.rs`, `primitives.rs`), `supertypes.rs`, `castability.rs`, `declared_bounds.rs`; conversion and lint callers in `walk/flow.rs`, `walk/resolve.rs`, `walk/func.rs`, `walk/lint.rs` |
-| Parent specification     | `SPC-0500` (type representation)                                                                                                                                                                                                 |
-| Related specifications   | `SPC-0530` (Kotlin core and JVM mapped types), `SPC-0570` (constraint inference engine), `SPC-0580` (applicability, capture, and target typing)                                                                                  |
+| Field                    | Value                                                                                                                                                                                                                                                                                                         |
+| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| State                    | Implemented                                                                                                                                                                                                                                                                                                   |
+| Owning crate and modules | `vlie-infer`: `subtype_checker` (`mod.rs`, `functional.rs`, `functions.rs`, `integer_literal.rs`, `lub.rs`, `primitives.rs`), `supertypes.rs`, `castability.rs`, `declared_bounds.rs`, `override_return.rs`; conversion and lint callers in `walk/flow.rs`, `walk/resolve.rs`, `walk/func.rs`, `walk/lint.rs` |
+| Parent specification     | `SPC-0500` (type representation)                                                                                                                                                                                                                                                                              |
+| Related specifications   | `SPC-0530` (Kotlin core and JVM mapped types), `SPC-0570` (constraint inference engine), `SPC-0580` (applicability, capture, and target typing)                                                                                                                                                               |
 
 Core subtyping, rigid type variables, strict containment, JLS §4.10.4
 `jls_lub` with intersections and `lcta` merging, assignability
@@ -103,7 +103,7 @@ constraint solving and overload applicability policies live in
   to. `SamRule::of(language, versions)` gives `KotlinUnsealed` for a
   Kotlin source or script whose compiler is 2.5.0 or newer (SPC-0180),
   `Kotlin` for an older one and `Java` otherwise. `functional_shape` and
-  `sam_arity` take the rule. `SamRule::Java` admits every
+  `sam_target` take the rule. `SamRule::Java` admits every
   `DeclKind::Interface` and `DeclKind::FunInterface` (JLS 9.8) that Java
   doesn't declare `sealed`, and `KotlinUnsealed` leaves that one out as
   well. The Kotlin rules select the applicability rule using
@@ -143,22 +143,25 @@ constraint solving and overload applicability policies live in
   read. The latter comparison reads source declarations through their
   own imports and class-file declarations directly in the class view.
   `functional_shape` and `is_functional_interface` return `None` for
-  that unknown state, `sam_arity` distinguishes `SamArity::Unknown` from
-  `SamArity::NotFunctional` so `SubtypeChecker::is_assignable` avoids
-  false-positive mismatches on broken overrides, and `descriptor_arity`
-  also checks that the surviving abstract method's parameter erasures
-  are readable so `J11009` skips interfaces with an unreadable lone
-  abstract method.
+  that unknown state, `sam_target` distinguishes `SamTarget::Unknown`
+  from `SamTarget::NotFunctional` (and carries the abstract method's
+  `suspend` modifier alongside its arity) so
+  `SubtypeChecker::is_assignable` avoids false-positive mismatches on
+  broken overrides and rejects `suspend` functions against non-suspend
+  SAM targets, and `descriptor_arity` also checks that the surviving
+  abstract method's parameter erasures are readable so `J11009` skips
+  interfaces with an unreadable lone abstract method.
 - **Per-compilation class view**: Every `SubtypeChecker` and
   `parameterized_supertypes` call is parameterized by the compilation's
   `ClassViewKey` so library class hierarchies, type parameters, and
   bounds come from the classpath copy that compilation reads.
   `InferenceSession`, `InferenceTable`, `InferenceFlow`,
-  `MemberParameters`, `castability`, `override_return_substitutable`,
-  `identity`, `direct_supertypes`, erasure helpers, and enclosing-type
-  helpers also carry or take the body's `ClassViewKey` so reductions,
-  LUBs, narrowings, casts, and overrides read the same library copies as
-  the walk.
+  `MemberParameters`, `castability`,
+  `implementation_return_substitutable`, `override_return`, `identity`,
+  `direct_supertypes`, erasure helpers, and enclosing-type helpers also
+  carry or take the body's `ClassViewKey` so reductions, LUBs,
+  narrowings, casts, and overrides read the same library copies as the
+  walk.
 - **Memoization boundaries**:
 - **Supertype memoization.** `parameterized_supertypes` calls the
   tracked `supertypes_in_view` with the type and the key selected by
@@ -184,9 +187,10 @@ constraint solving and overload applicability policies live in
   Salsa key interning, hashing, and lookup on every call would cost more
   than the checks they save. Moreover, nested recursive `check_subtype`
   calls depend on the active `visited` path set and checker mode flags
-  (`view`, `rigid`, `distinct_rigid`, `for_cast`, `strict`), making
-  cross-path sharing of nested results unsound (parallel to `lub_memo`
-  bypassing active `lub_in_progress`).
+  (`view`, `rigid`, `distinct_rigid`, `all_type_params_rigid`, `strict`,
+  `flexible_platform`, `sam_rule`), making cross-path sharing of nested
+  results unsound (parallel to `lub_memo` bypassing active
+  `lub_in_progress`).
 - Diagnostics are not emitted inside `SubtypeChecker`; body inference
   (`walk/flow.rs`, `walk/expr.rs`, `walk/overload.rs`) and the post-pass
   lint checker (`walk/lint.rs`) emit type-mismatch, lossy-conversion,
@@ -197,21 +201,25 @@ pub struct SubtypeChecker<'db> {
  db: &'db dyn Db,
  view: vlie_def::ClassViewKey<'db>,
  visited: FxHashSet<(Type<'db>, Type<'db>)>,
+ subtype_memo: FxHashMap<(Type<'db>, Type<'db>, u8), bool>,
+ invariant_memo: FxHashMap<(Type<'db>, Type<'db>, u8), bool>,
  rigid: Arc<FxHashSet<vlie_salsa::TypeId<'db>>>,
  lub_in_progress: Vec<Box<[Type<'db>]>>,
  lub_memo: FxHashMap<Box<[Type<'db>]>, Type<'db>>,
- for_cast: bool,
  distinct_rigid: bool,
+ all_type_params_rigid: bool,
  strict: bool,
+ flexible_platform: bool,
  sam_rule: SamRule,
 }
 
 impl<'db> SubtypeChecker<'db> {
  pub fn new(db: &'db dyn Db, view: vlie_def::ClassViewKey<'db>) -> Self;
- pub fn for_cast(db: &'db dyn Db, view: vlie_def::ClassViewKey<'db>) -> Self;
  pub fn with_rigid(db: &'db dyn Db, view: vlie_def::ClassViewKey<'db>, rigid: impl Into<Arc<FxHashSet<TypeId<'db>>>>) -> Self;
  pub fn with_distinct_rigid(db: &'db dyn Db, view: vlie_def::ClassViewKey<'db>, rigid: impl Into<Arc<FxHashSet<TypeId<'db>>>>) -> Self;
+ pub fn view(&self) -> vlie_def::ClassViewKey<'db>;
  pub fn strict(self) -> Self;
+ pub fn with_flexible_platform(self) -> Self;
  pub fn with_sam_rule(self, rule: SamRule) -> Self;
 
  pub fn kotlin_override_parameter_matches(&mut self, kotlin: Type<'db>, java: Type<'db>) -> bool;
@@ -228,9 +236,14 @@ impl<'db> SubtypeChecker<'db> {
 ### Subtyping rules
 
 `SubtypeChecker::is_subtype` guards against recursive cycles via
-`visited` (returning `false` on a cycle) and checks rules in order,
-returning on the first match (REQ-2050). `is_subtype`, `is_assignable`,
-and `unify` return `bool` and never panic (REQ-2013).
+`visited` and depth bounds (`MAX_SUBTYPE_DEPTH = 64`,
+`MAX_ALIAS_UNWRAP_DEPTH = 16`, `MAX_ENCLOSING_TYPE_ARG_DEPTH = 16`,
+returning `false` on a cycle or depth cap), memoizes non-cycle-dependent
+top-level and nested results in `subtype_memo` (evicting and clearing
+the cache on reaching `MAX_SUBTYPE_MEMO = 2048` so active comparisons on
+reused checkers stay memoized without unbounded growth), and checks
+rules in order, returning on the first match (REQ-2050). `is_subtype`,
+`is_assignable`, and `unify` return `bool` and never panic (REQ-2013).
 
 1. **Identity**: `sub == sup` in `O(1)` via Salsa interned IDs. **Alias
    transparency**: Expands `Alias { expansion, .. }` on either side and
@@ -250,9 +263,9 @@ and `unify` return `bool` and never panic (REQ-2013).
   `Type::with_nullability_everywhere` preserving `TypeKind::Never`'s
   nullability when stripping to `Nullability::Unknown` (`SPC-0500`).
 - Kotlin `Nothing` (`Never + NotNull`) and `Nothing?`
-  (`Never + Nullable`) check `sub_null.is_assignable_to(sup_null)`,
+  (`Never + Nullable`) check `sub_null.is_subtype_of(sup_null)`,
   rejecting `Nothing? <: String` and `Nothing? <: Primitive`.
-- **Rule 3b (`Nothing` bridge)**: `Applied(kotlin.Nothing)`, the type a
+- **Rule 3a (`Nothing` bridge)**: `Applied(kotlin.Nothing)`, the type a
   declaration writes, is a subtype of every type under the same
   nullability check.
 
@@ -270,14 +283,14 @@ and `unify` return `bool` and never panic (REQ-2013).
 - **Rule 4 (`java.lang.Object`)**: Every non-primitive, non-`Unit` type
   is a subtype of `Object` regardless of nullability.
 - **Rule 4b (`kotlin.Any`)**: Every type is a subtype of `kotlin.Any`
-  when `sub_null.is_assignable_to(sup_null)` holds (`String? <: Any?`,
-  not `Any`). A type variable, captured type, or intersection whose
-  bounds or components all hold null—such as an unbounded `T`,
+  when `sub_null.is_subtype_of(sup_null)` holds (`String? <: Any?`, not
+  `Any`). A type variable, captured type, or intersection whose bounds
+  or components all hold null—such as an unbounded `T`,
   `Captured(upper = Any?)`, or `I1? & I2?`—is no `Any`, whereas
   `T & Any` and mixed `I1? & I2` are (`kotlin_view::holds_null`).
 
 1. **Nullability**: Rejects immediately if
-   `!sub_null.is_assignable_to(sup_null)` (`NotNull <: Nullable`,
+   `!sub_null.is_subtype_of(sup_null)` (`NotNull <: Nullable`,
    `NotNull <: Unknown`, `Unknown <: Nullable`; rejects
    `Nullable <: NotNull` and `Unknown <: NotNull`).
 
@@ -335,13 +348,13 @@ and `unify` return `bool` and never panic (REQ-2013).
   capture-first containment (`strictly_contained`), so
   `ArrayList<? extends Number>` is not a `List<Number>` and raw
   `ArrayList` is not a `List<?>`.
-- **Cast mode**: Under `for_cast`, permits `?`, `? extends A`, and
-  `? super A` against invariant/contravariant targets when bounds
-  relate.
 - **Invariant argument compatibility**: `invariant_arg_compatible`
   accepts unresolved markers (`Error`, `InferVar`, non-rigid
   `TypeParam`), tolerates platform nullability, recurses argument-wise
-  for same-base non-empty `Applied` types and `Array` elements, and
+  for same-base non-empty `Applied` types and `Array` elements (with
+  canonicalized symmetric pair memoization in `invariant_memo`, cleared
+  on reaching `MAX_SUBTYPE_MEMO = 2048` so fresh deep comparisons on a
+  reused checker stay linear rather than exponential in depth), and
   checks exact `TypeKind` equality otherwise. Aliases on either side
   expand before the invariant comparison. The rigid type-variable guard
   applies at each invariant position, including nested array elements
@@ -371,8 +384,10 @@ and `unify` return `bool` and never panic (REQ-2013).
 - `TypeParam <: Intersection` decomposes the right-hand intersection
   universally.
 - `TypeParam <: T` checks declared upper bounds (`declared_bound_types`
-  with arguments under `strict`, raw `type_param_bound_classes`,
-  transitive sibling bounds, and cross-owner bounds).
+  with arguments, falling back to `type_param_bound_classes`, transitive
+  sibling bounds, and cross-owner bounds); in a non-null Kotlin
+  intersection (`T & Any`), type-parameter bounds are also checked with
+  top-level nullability stripped.
 - `type_parameter_upper_bounds` exposes resolved source and binary
   bounds with their type arguments and variable identities. If the
   declaration cannot be read, it uses the available nominal and
@@ -399,7 +414,9 @@ and `unify` return `bool` and never panic (REQ-2013).
   intersections succeed existentially (`A & B <: T` iff any component
   proves it) (REQ-2051). In Kotlin, when a left-hand intersection is
   non-null (`!kotlin_view::holds_null`), each nullable component also
-  proves its non-null counterpart (`I1? & I2 <: I1`).
+  proves its non-null counterpart (`I1? & I2 <: I1`), and any
+  `TypeParam` component checks its declared upper bounds with top-level
+  nullability stripped (`T & Any <: Named` when `T : Named?`).
 - **Function types** (`subtype_checker/functions.rs`): Requires equal
   `suspend` flags (REQ-8486, REQ-8487), contravariant parameters of
   matching arity, and a covariant return type (REQ-2053). An extension
@@ -565,15 +582,15 @@ converted to the Kotlin class selected by the reader's class view,
 including the modeled builtin when the view lacks the standard library
 (`SPC-0530`).
 
-| Step        | Conversion                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        | Diagnostic behavior                                                                                                                                               |
-| ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 1           | Subtyping (`check_subtype`)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       | None.                                                                                                                                                             |
-| 2           | Primitive widening (`byte -> short -> int -> long -> float -> double`, `char -> int`)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             | None.                                                                                                                                                             |
-| 3 / 3b / 3c | Boxing (`int -> Integer`), boxing + widening reference conversion (`int -> Number`/`Object`/`Intersection`), boxing to `TypeParam` or `Captured`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  | None.                                                                                                                                                             |
-| 4 / 4a      | Unboxing (`Integer -> int`), capture unboxing (via `capture_upper_bound`), type-variable unboxing through wrapper bounds and transitive variable bounds, unboxing + primitive widening (`Integer -> long`/`float`/`double`, JLS §5.3)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             | Accepts regardless of source nullability; no possible-NPE warning is emitted.                                                                                     |
-| 5           | Platform coercion (`Unknown(T) -> NotNull(T)`, excluding `Never`), including nested platform positions inside compound types (`Array`, `Applied`, `Function`, `Flexible`) when checking Kotlin assignability                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      | Kotlin emits configurable `K46001 KPlatformTypeCoercion` in inference (`walk/flow.rs`, `walk/expr.rs`, `walk/overload.rs`); Java emits none (REQ-2003, REQ-9743). |
-| 6           | Raw type coercion (JLS §5.1.9): parameterized -> raw supertype (`ArrayList<String> -> List`) and raw -> parameterized in non-strict subtyping                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     | Java emits configurable `J09011 UncheckedAssignment` (and `J09012`–`J09021` unchecked lints) in `walk/lint.rs` (REQ-2056, REQ-8478).                              |
-| 7           | SAM conversion: native `TypeKind::Function` or Kotlin applied `kotlin.FunctionN` / `SuspendFunctionN` / `KFunctionN` / `KSuspendFunctionN` (`function_value_signature`, arity validated via `checked_sub(1)`) -> `Interface`/`FunInterface` with one abstract method matching `params.len` (`functional_arity` / `functional_shape`; in Kotlin views or under `SamRule::Kotlin`, `kotlin.FunctionN` classes are compared by subtyping and never structurally SAM-converted, while Java callers SAM-convert lambdas to `kotlin.jvm.functions.FunctionN`, JLS §9.8/§9.9, excluding `Object` methods `equals(Object)`/`hashCode`/`toString`, static and private interface methods, and abstract methods overridden by a declaration in a strict subinterface, merging override-equivalent signatures, and returning unknown for cyclic superinterface hierarchies), admitted by `SamRule` (REQ-2058) | None.                                                                                                                                                             |
+| Step        | Conversion                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   | Diagnostic behavior                                                                                                                                               |
+| ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1           | Subtyping (`check_subtype`)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  | None.                                                                                                                                                             |
+| 2           | Primitive widening (`byte -> short -> int -> long -> float -> double`, `char -> int`)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        | None.                                                                                                                                                             |
+| 3 / 3b / 3c | Boxing (`int -> Integer`), boxing + widening reference conversion (`int -> Number`/`Object`/`Intersection`), boxing to `TypeParam` or `Captured`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             | None.                                                                                                                                                             |
+| 4 / 4a      | Unboxing (`Integer -> int`), capture unboxing (via `capture_upper_bound`), type-variable unboxing through wrapper bounds and transitive variable bounds, unboxing + primitive widening (`Integer -> long`/`float`/`double`, JLS §5.3)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        | Accepts regardless of source nullability; no possible-NPE warning is emitted.                                                                                     |
+| 5           | Platform coercion (`Unknown(T) -> NotNull(T)`, excluding `Never`), including nested platform positions inside compound types (`Array`, `Applied`, `Function`, `Flexible`) when checking Kotlin assignability                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 | Kotlin emits configurable `K46001 KPlatformTypeCoercion` in inference (`walk/flow.rs`, `walk/expr.rs`, `walk/overload.rs`); Java emits none (REQ-2003, REQ-9743). |
+| 6           | Raw type coercion (JLS §5.1.9): parameterized -> raw supertype (`ArrayList<String> -> List`) and raw -> parameterized in non-strict subtyping                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                | Java emits configurable `J09011 UncheckedAssignment` (and `J09012`–`J09021` unchecked lints) in `walk/lint.rs` (REQ-2056, REQ-8478).                              |
+| 7           | SAM conversion: native `TypeKind::Function` or Kotlin applied `kotlin.FunctionN` / `SuspendFunctionN` / `KFunctionN` / `KSuspendFunctionN` (`function_value_signature`, arity validated via `checked_sub(1)`) -> `Interface`/`FunInterface` with one abstract method matching `params.len` (`functional_shape`; in Kotlin views or under `SamRule::Kotlin`, `kotlin.FunctionN` classes are compared by subtyping and never structurally SAM-converted, while Java callers SAM-convert lambdas to `kotlin.jvm.functions.FunctionN`, JLS §9.8/§9.9, excluding `Object` methods `equals(Object)`/`hashCode`/`toString`, static and private interface methods, and abstract methods overridden by a declaration in a strict subinterface, merging override-equivalent signatures, and returning unknown for cyclic superinterface hierarchies), admitted by `SamRule` (REQ-2058) | None.                                                                                                                                                             |
 
 **Constant expression narrowing (JLS §5.2, §15.28)**: Checked in Java
 assignment contexts (`walk/flow.rs::check_java_conversion`, REQ-2057,

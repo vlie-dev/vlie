@@ -18,7 +18,7 @@ use crate::context::InferenceContext;
 
 pub(super) use super::source_scopes::collect_scope_defaults;
 use super::source_scopes::resolve_java_annotation;
-use super::{JavaTypeTarget, apply_top_level_decisions};
+use super::{JavaTypeTarget, NullabilityDecision, apply_top_level_decisions};
 
 /// Nullability or mutability fact resolved from one Java annotation.
 #[derive(Clone, Debug)]
@@ -167,7 +167,8 @@ impl<'a, 'db> SourceEnhanceEnv<'a, 'db> {
         (inner_ref, own_anns, element_forwarded_anns)
     }
 
-    /// Recursively enhance generic type arguments and array element types.
+    /// Recursively enhance generic type arguments, enclosing types, and array
+    /// element types.
     fn enhance_children(
         &self,
         ty: Type<'db>,
@@ -176,45 +177,87 @@ impl<'a, 'db> SourceEnhanceEnv<'a, 'db> {
     ) -> Type<'db> {
         let db = self.ctx.db;
         match (ty.kind(db), inner_ref) {
-            (TypeKind::Applied { base, args, outer }, Some(TypeRef::Named { type_args, .. }))
-                if !args.is_empty() && args.len() == type_args.len() =>
-            {
-                let new_args: Box<[TypeArg<'db>]> = args
-                    .iter()
-                    .zip(type_args.iter())
-                    .map(|(arg, arg_ref)| {
-                        let map_t =
-                            |t: Type<'db>, r: &TypeRef| self.enhance_type(t, Some(r), &[], None);
-                        match (arg, arg_ref.unannotated()) {
-                            (TypeArg::Invariant(t), _) => TypeArg::Invariant(map_t(*t, arg_ref)),
-                            (
-                                TypeArg::Covariant(t),
-                                TypeRef::Wildcard {
-                                    bound: Some((_, b)),
-                                },
-                            ) => TypeArg::Covariant(map_t(*t, b)),
-                            (TypeArg::Covariant(t), _) => TypeArg::Covariant(map_t(*t, arg_ref)),
-                            (
-                                TypeArg::Contravariant(t),
-                                TypeRef::Wildcard {
-                                    bound: Some((_, b)),
-                                },
-                            ) => TypeArg::Contravariant(map_t(*t, b)),
-                            (TypeArg::Contravariant(t), _) => {
-                                TypeArg::Contravariant(map_t(*t, arg_ref))
-                            }
-                            (TypeArg::Star, _) => TypeArg::Star,
+            (
+                TypeKind::Applied { base, args, outer },
+                Some(TypeRef::Named {
+                    qualifier,
+                    type_args,
+                    qualifier_args,
+                    ..
+                }),
+            ) if (!args.is_empty() && args.len() == type_args.len()) || outer.is_some() => {
+                let new_args: Box<[TypeArg<'db>]> =
+                    if !args.is_empty() && args.len() == type_args.len() {
+                        args.iter()
+                            .zip(type_args.iter())
+                            .map(|(arg, arg_ref)| {
+                                let map_t = |t: Type<'db>, r: &TypeRef| {
+                                    self.enhance_type(t, Some(r), &[], None)
+                                };
+                                match (arg, arg_ref.unannotated()) {
+                                    (TypeArg::Invariant(t), _) => {
+                                        TypeArg::Invariant(map_t(*t, arg_ref))
+                                    }
+                                    (
+                                        TypeArg::Covariant(t),
+                                        TypeRef::Wildcard {
+                                            bound: Some((_, b)),
+                                        },
+                                    ) => TypeArg::Covariant(map_t(*t, b)),
+                                    (TypeArg::Covariant(t), _) => {
+                                        TypeArg::Covariant(map_t(*t, arg_ref))
+                                    }
+                                    (
+                                        TypeArg::Contravariant(t),
+                                        TypeRef::Wildcard {
+                                            bound: Some((_, b)),
+                                        },
+                                    ) => TypeArg::Contravariant(map_t(*t, b)),
+                                    (TypeArg::Contravariant(t), _) => {
+                                        TypeArg::Contravariant(map_t(*t, arg_ref))
+                                    }
+                                    (TypeArg::Star, _) => TypeArg::Star,
+                                }
+                            })
+                            .collect()
+                    } else {
+                        args.clone()
+                    };
+                let new_outer = outer.map(|outer_ty| {
+                    let outer_ref = qualifier.split_last().map(|(outer_name, outer_qual)| {
+                        let outer_type_args = if qualifier_args.len() == qualifier.len() {
+                            qualifier_args.last().cloned().unwrap_or_default()
+                        } else {
+                            Box::default()
+                        };
+                        let outer_qual_args = if qualifier_args.len() == qualifier.len()
+                            && qualifier_args.len() > 1
+                        {
+                            qualifier_args[..qualifier_args.len() - 1]
+                                .to_vec()
+                                .into_boxed_slice()
+                        } else {
+                            Box::default()
+                        };
+                        TypeRef::Named {
+                            qualifier: outer_qual.to_vec().into_boxed_slice(),
+                            name: outer_name.clone(),
+                            type_args: outer_type_args,
+                            qualifier_args: outer_qual_args,
+                            nullable: Nullability::Unknown,
                         }
-                    })
-                    .collect();
-                Type::new(
+                    });
+                    self.enhance_children(outer_ty, outer_ref.as_ref(), &[])
+                });
+                Type::new_with_warning(
                     db,
                     TypeKind::Applied {
                         base: *base,
                         args: new_args,
-                        outer: *outer,
+                        outer: new_outer,
                     },
                     ty.nullability(db),
+                    ty.warning_enhancement(db),
                 )
             }
             (TypeKind::Applied { base, args, outer }, Some(TypeRef::Array { element, .. }))
@@ -238,7 +281,7 @@ impl<'a, 'db> SourceEnhanceEnv<'a, 'db> {
                         other => other.clone(),
                     })
                     .collect();
-                Type::new(
+                Type::new_with_warning(
                     db,
                     TypeKind::Applied {
                         base: *base,
@@ -246,12 +289,28 @@ impl<'a, 'db> SourceEnhanceEnv<'a, 'db> {
                         outer: *outer,
                     },
                     ty.nullability(db),
+                    ty.warning_enhancement(db),
+                )
+            }
+            (TypeKind::Flexible { lower, upper }, Some(TypeRef::Array { .. })) => {
+                let lower = self.enhance_children(*lower, inner_ref, element_forwarded_anns);
+                let upper = self.enhance_children(*upper, inner_ref, element_forwarded_anns);
+                Type::new_with_warning(
+                    db,
+                    TypeKind::Flexible { lower, upper },
+                    ty.nullability(db),
+                    ty.warning_enhancement(db),
                 )
             }
             (TypeKind::Array(elem), Some(TypeRef::Array { element, .. })) => {
                 let new_elem =
                     self.enhance_type(*elem, Some(element), element_forwarded_anns, None);
-                Type::new(db, TypeKind::Array(new_elem), ty.nullability(db))
+                Type::new_with_warning(
+                    db,
+                    TypeKind::Array(new_elem),
+                    ty.nullability(db),
+                    ty.warning_enhancement(db),
+                )
             }
             _ => ty,
         }
@@ -265,7 +324,7 @@ impl<'a, 'db> SourceEnhanceEnv<'a, 'db> {
         own_anns: &[&Annotation],
         target: Option<JavaTypeTarget>,
     ) -> (
-        Option<(Nullability, JavaAnnotationReportLevel)>,
+        Option<NullabilityDecision>,
         Option<JavaAnnotationReportLevel>,
     ) {
         let mut explicit: Option<ResolvedQualifier> = None;
@@ -302,19 +361,28 @@ impl<'a, 'db> SourceEnhanceEnv<'a, 'db> {
                     let level = self
                         .settings
                         .report_level_for(&q.fqn, q.kind, q.under_migration);
-                    (n, level)
+                    NullabilityDecision {
+                        nullability: n,
+                        level,
+                        definitely_non_null_type_param: true,
+                    }
                 })
         } else if let Some((true, ref fqn)) = self.defaults.null_marked {
             // Under `@NullMarked`, a concrete reference type is non-null, and
-            // a bare type parameter is the variable itself, as null as its
-            // argument is. Only a strict level makes that a fact: a warning
-            // has nothing to say about the variable.
+            // a bare type parameter is the variable itself (never `T & Any`),
+            // as null as its argument is. Only a strict level makes that a
+            // fact: a warning has nothing to say about the variable.
             let level =
                 self.settings
                     .report_level_for(fqn, JavaAnnotationKind::JSpecifyDefault, None);
             let is_type_param = matches!(current.kind(self.ctx.db), TypeKind::TypeParam { .. });
-            (!is_type_param || level == JavaAnnotationReportLevel::Strict)
-                .then_some((Nullability::NotNull, level))
+            (!is_type_param || level == JavaAnnotationReportLevel::Strict).then_some(
+                NullabilityDecision {
+                    nullability: Nullability::NotNull,
+                    level,
+                    definitely_non_null_type_param: false,
+                },
+            )
         } else {
             None
         };

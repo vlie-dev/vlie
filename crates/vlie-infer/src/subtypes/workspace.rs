@@ -6,7 +6,7 @@
 
 use std::sync::Arc;
 
-use rustc_hash::FxHashMap;
+use rustc_hash::{FxHashMap, FxHashSet};
 use smol_str::SmolStr;
 use vlie_def::ClassViewKey;
 use vlie_hir::Expr;
@@ -24,7 +24,10 @@ use crate::direct_supertypes;
 /// that spells none, so their named subtypes come from every file's resolved
 /// edges.
 pub fn workspace_subtypes<'db>(db: &'db dyn Db, tid: TypeId<'db>) -> Vec<TypeId<'db>> {
-    if matches!(tid.origin(db), DeclOrigin::Anonymous { .. }) {
+    if matches!(
+        tid.origin_ref(db),
+        DeclOrigin::Anonymous { .. } | DeclOrigin::Error
+    ) {
         return Vec::new();
     }
     let mut found = workspace_named_subtypes_of(db, tid);
@@ -37,11 +40,28 @@ pub(crate) fn workspace_named_subtypes_of<'db>(
     db: &'db dyn Db,
     tid: TypeId<'db>,
 ) -> Vec<TypeId<'db>> {
+    workspace_named_subtypes_in_view(db, ClassViewKey::POOL, tid)
+}
+
+/// The named direct subtypes whose supertype canonicalizes to `tid` in `view`,
+/// without reading any function bodies.
+pub(crate) fn workspace_named_subtypes_in_view<'db>(
+    db: &'db dyn Db,
+    view: ClassViewKey<'db>,
+    tid: TypeId<'db>,
+) -> Vec<TypeId<'db>> {
     let mut found = Vec::new();
-    if matches!(tid.origin(db), DeclOrigin::Anonymous { .. }) {
+    if matches!(
+        tid.origin_ref(db),
+        DeclOrigin::Anonymous { .. } | DeclOrigin::Local { .. } | DeclOrigin::Error
+    ) {
         return found;
     }
-    if let Some(name) = tid.fqn(db).class_path.last()
+    let matches_tid = |sup: TypeId<'db>| {
+        sup == tid
+            || (view != ClassViewKey::POOL && vlie_def::canonical_in_view(db, view, sup) == tid)
+    };
+    if let Some(name) = tid.fqn_ref(db).class_path.last()
         && is_spelled(db, tid)
     {
         let spelled = workspace_spelled_subtypes(db);
@@ -61,12 +81,18 @@ pub(crate) fn workspace_named_subtypes_of<'db>(
             found.extend(
                 file_named_edges(db, *source)
                     .iter()
-                    .filter(|(sup, _)| *sup == tid)
+                    .filter(|(sup, _)| matches_tid(*sup))
                     .map(|(_, sub)| *sub),
             );
         }
-    } else {
+    } else if view == ClassViewKey::POOL {
         found.extend(workspace_named_subtypes(db).get(&tid).into_iter().flatten());
+    } else {
+        for (&sup, subs) in workspace_named_subtypes(db).iter() {
+            if matches_tid(sup) {
+                found.extend(subs.iter().copied());
+            }
+        }
     }
     found
 }
@@ -138,11 +164,13 @@ fn is_implicit_root(fqn: &FqName) -> bool {
 /// by name, so it can take in an alias of another type of that name; the
 /// edges read from the files it selects still compare resolved types.
 fn spellings_through_aliases(spelled: &SpelledSubtypes, name: SmolStr) -> Vec<SmolStr> {
+    let mut seen: FxHashSet<SmolStr> = FxHashSet::default();
+    seen.insert(name.clone());
     let mut names = vec![name];
     let mut at = 0;
     while let Some(aliases) = names.get(at).map(|name| spelled.aliases.get(name)) {
         for alias in aliases.into_iter().flatten() {
-            if !names.contains(alias) {
+            if seen.insert(alias.clone()) {
                 names.push(alias.clone());
             }
         }
@@ -196,6 +224,10 @@ fn workspace_spelled_subtypes(db: &dyn Db) -> Arc<SpelledSubtypes> {
             }
         }
     }
+    for aliases in spelled.aliases.values_mut() {
+        aliases.sort_unstable();
+        aliases.dedup();
+    }
     Arc::new(spelled)
 }
 
@@ -220,7 +252,7 @@ pub(super) fn file_named_edges<'db>(
 pub fn file_named_types<'db>(db: &'db dyn Db, file: SourceFile) -> Vec<TypeId<'db>> {
     let tree = vlie_def::queries::item_tree(db, file);
     let file_id = file.file_id(db);
-    let package = file_package(db, file);
+    let package = file_package(tree);
     let mut steps: Vec<_> = tree
         .items
         .iter()
@@ -279,9 +311,8 @@ fn file_body_edges<'db>(db: &'db dyn Db, file: SourceFile) -> Arc<[(TypeId<'db>,
     edges_of(db, types)
 }
 
-/// The package `file` declares, dotted.
-fn file_package(db: &dyn Db, file: SourceFile) -> SmolStr {
-    let tree = vlie_def::queries::item_tree(db, file);
+/// The package `tree` declares, dotted.
+fn file_package(tree: &vlie_def::ItemTree) -> SmolStr {
     let segments = tree.package.iter().flat_map(|package| package.segments());
     segments
         .map(|name| name.as_str())
@@ -291,14 +322,16 @@ fn file_package(db: &dyn Db, file: SourceFile) -> SmolStr {
 }
 
 fn edges_of<'db>(db: &'db dyn Db, types: Vec<TypeId<'db>>) -> Arc<[(TypeId<'db>, TypeId<'db>)]> {
-    types
-        .into_iter()
-        .flat_map(|sub| {
-            direct_supertypes(db, ClassViewKey::POOL, sub)
-                .into_iter()
-                .map(move |sup| (sup, sub))
-        })
-        .collect()
+    let mut edges = Vec::new();
+    for sub in types {
+        let mut seen_supers = FxHashSet::default();
+        for sup in direct_supertypes(db, ClassViewKey::POOL, sub) {
+            if seen_supers.insert(sup) {
+                edges.push((sup, sub));
+            }
+        }
+    }
+    edges.into()
 }
 
 /// Every named workspace type's direct subtypes, by supertype: the reverse

@@ -69,31 +69,31 @@ pub(super) fn report<'db>(
             {
                 return;
             }
-            if matches!(miss, Miss::Receiver) {
-                match super::call::receiver_miss(
-                    ctx,
-                    call.expr_id,
-                    call.method_name,
-                    receiver,
-                    super::call::ReceiverAccess::Call,
-                )
-                .diagnostic()
-                {
-                    kind @ DiagnosticKind::KUnresolvedReference => (kind, at.unresolved),
-                    kind => (kind, at.operator),
-                }
-            } else if !super::kotlin_call::kt_arguments_are_judged(ctx, call.args, call.arg_tys) {
-                return;
-            } else {
-                match miss {
-                    Miss::Invisible(function) => {
-                        super::resolve::check_function_visible(ctx, function, at.operator);
-                        return;
+            match miss {
+                Miss::Receiver => {
+                    match super::call::receiver_miss(
+                        ctx,
+                        call.expr_id,
+                        call.method_name,
+                        receiver,
+                        super::call::ReceiverAccess::Call,
+                    )
+                    .diagnostic()
+                    {
+                        kind @ DiagnosticKind::KUnresolvedReference => (kind, at.unresolved),
+                        kind => (kind, at.operator),
                     }
-                    Miss::NotOperator => (DiagnosticKind::KOperatorModifierRequired, at.modifier),
-                    Miss::Arguments(Inapplicable::OneMember) | Miss::Receiver => return,
-                    Miss::Arguments(_) => (DiagnosticKind::KInapplicableCandidate, at.operator),
                 }
+                _ if !super::kotlin_call::kt_arguments_are_judged(ctx, call.args, call.arg_tys) => {
+                    return;
+                }
+                Miss::Invisible(function) => {
+                    super::resolve::check_function_visible(ctx, function, at.operator);
+                    return;
+                }
+                Miss::NotOperator => (DiagnosticKind::KOperatorModifierRequired, at.modifier),
+                Miss::Arguments(Inapplicable::OneMember) => return,
+                Miss::Arguments(_) => (DiagnosticKind::KInapplicableCandidate, at.operator),
             }
         }
     };

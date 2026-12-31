@@ -244,7 +244,11 @@ pub(super) fn operand<'db>(
 ) -> Option<ExprId<'db>> {
     match ctx.bwsm.body.exprs[expr_id] {
         Expr::Index { base, .. } => Some(base),
-        Expr::BinaryOp { lhs, .. } => Some(lhs),
+        Expr::BinaryOp { lhs, rhs, op } => match op {
+            BinaryOp::In | BinaryOp::NotIn => Some(rhs),
+            _ if left_receiver_convention(op).is_some() => Some(lhs),
+            _ => None,
+        },
         Expr::CompoundAssign { target, .. } => Some(target),
         Expr::Call { receiver, .. } => lowered_convention(ctx, expr_id).and(receiver),
         _ => None,
@@ -497,6 +501,9 @@ fn check_comparison_result<'db>(
         return;
     }
     let result = super::overload::arg_type(ctx, result);
+    if result.has_error(ctx.db) || result.has_solver_state(ctx.db) {
+        return;
+    }
     let range = operator_range(ctx, expr_id);
     if range.is_empty()
         || crate::kotlin_view::primitive_of(ctx.db, result) == Some(PrimitiveType::Int)
@@ -530,23 +537,27 @@ pub(super) fn record<'db>(
     }
 }
 
-/// Type `call` as a call of `function` on `receiver` under `Expected::Nothing`
-/// without overwriting the target expression's recorded `call_resolutions` or
-/// `method_type_args`. When `keep_diagnostics` is `false`, any diagnostics
-/// emitted during the call are truncated so write-backs and probes do not
-/// repeat reports already emitted for the read.
+/// Type `call` as a call of `function` on `receiver` under `return_target`
+/// (or `Expected::Nothing` when `None`) without overwriting the target
+/// expression's recorded `call_resolutions` or `method_type_args`. When
+/// `keep_diagnostics` is `false`, any diagnostics emitted during the call are
+/// truncated so write-backs and probes do not repeat reports already emitted
+/// for the read.
 fn type_selected_preserving_target<'db>(
     ctx: &mut InferenceContext<'db>,
     call: &ReceiverCall<'_, 'db>,
     receiver: &InferTy<'db>,
     function: Selected<'db>,
+    return_target: Option<Type<'db>>,
     keep_diagnostics: bool,
     recorded_as: Option<ExprId<'db>>,
 ) -> InferTy<'db> {
     let resolved = ctx.in_progress.call_resolutions.remove(call.expr_id);
     let type_args = ctx.in_progress.method_type_args.remove(&call.expr_id);
     let reported = ctx.in_progress.diagnostics.len();
-    ctx.push_expected(Expected::Nothing);
+    ctx.push_expected(return_target.map_or(Expected::Nothing, |ty| {
+        Expected::Type(InferTy::Resolved(ty))
+    }));
     let ty = function.type_call(ctx, call, receiver);
     ctx.pop_expected();
     if let Some(fact) = ctx.kotlin_invocations.get_mut(&call.expr_id)
@@ -590,7 +601,20 @@ pub(super) fn result_type<'db>(
     receiver: &InferTy<'db>,
     function: Selected<'db>,
 ) -> InferTy<'db> {
-    type_selected_preserving_target(ctx, call, receiver, function, false, None)
+    type_selected_preserving_target(ctx, call, receiver, function, None, false, None)
+}
+
+/// Like [`result_type`], with an expected `return_target` so result-dependent
+/// generic value operators (`a += b` desugared to `a = a.plus(b)`) infer
+/// against the same target type they were probed with.
+pub(super) fn result_type_with_target<'db>(
+    ctx: &mut InferenceContext<'db>,
+    call: &ReceiverCall<'_, 'db>,
+    receiver: &InferTy<'db>,
+    function: Selected<'db>,
+    return_target: Option<Type<'db>>,
+) -> InferTy<'db> {
+    type_selected_preserving_target(ctx, call, receiver, function, return_target, false, None)
 }
 
 /// Resolve the `inc` or `dec`, `convention`, that the Kotlin operator
@@ -638,6 +662,21 @@ pub(super) fn record_increment<'db>(
                     .settle_update_receiver(ctx, &call, target)
                     .unwrap_or(function);
                 let target_ty = ctx.expr_ty(target);
+                super::flow::check_unsafe_operator(ctx, expr_id, convention, target, &target_ty);
+                if let Some(resolved) = function.resolved_name() {
+                    crate::java_nullability::check_enhanced_dispatch_receiver(
+                        ctx,
+                        expr_id,
+                        target,
+                        &target_ty,
+                        &crate::java_nullability::SelectedReceiverTarget {
+                            resolved,
+                            member_name: convention.as_str(),
+                            arity: 0,
+                            is_property: false,
+                        },
+                    );
+                }
                 record(ctx, expr_id, &function);
                 result_type(ctx, &call, &target_ty, *function)
             }
@@ -813,6 +852,7 @@ impl<'db> IndexedWrite<'db> {
                     &call,
                     &self.receiver,
                     *function,
+                    None,
                     matches!(kind, WriteKind::Plain),
                     recorded_as,
                 );
@@ -870,7 +910,17 @@ pub(super) fn operator_range<'db>(ctx: &InferenceContext<'db>, expr: ExprId<'db>
         Expr::WhenIn { negated, .. } => (None, if *negated { "!in" } else { "in" }),
         // An assignment a compiler plugin turns into a call.
         Expr::Assign { target, .. } => (Some(*target), "="),
-        Expr::CompoundAssign { target, op, .. } => (Some(*target), super::flow::binary_symbol(*op)),
+        Expr::CompoundAssign { target, op, .. } => (
+            Some(*target),
+            match op {
+                BinaryOp::Add => "+=",
+                BinaryOp::Sub => "-=",
+                BinaryOp::Mul => "*=",
+                BinaryOp::Div => "/=",
+                BinaryOp::Mod => "%=",
+                _ => return ctx.expr_diagnostic_range(expr),
+            },
+        ),
         Expr::PostIncrement { target } => (Some(*target), "++"),
         Expr::PostDecrement { target } => (Some(*target), "--"),
         Expr::Call {
@@ -887,15 +937,7 @@ pub(super) fn operator_range<'db>(ctx: &InferenceContext<'db>, expr: ExprId<'db>
         ),
         _ => return ctx.expr_diagnostic_range(expr),
     };
-    let range = token_range(ctx, expr, before, symbol);
-    match (&ctx.bwsm.body.exprs[expr], range) {
-        // `+=` is the operator and `=` one token with it.
-        (Expr::CompoundAssign { .. }, Some(range)) => {
-            TextRange::at(range.start(), range.len() + TextSize::of('='))
-        }
-        (_, Some(range)) => range,
-        (_, None) => ctx.expr_diagnostic_range(expr),
-    }
+    token_range(ctx, expr, before, symbol).unwrap_or_else(|| ctx.expr_diagnostic_range(expr))
 }
 
 /// The range of `symbol` in the Kotlin expression `outer`, after its operand
@@ -911,52 +953,43 @@ fn token_range<'db>(
     let start = before.map_or(whole.start(), |operand| ctx.expr_range(operand).end());
     let green = vlie_hir::body_syntax(ctx.db, ctx.func)?;
     let root = vlie_parser::SyntaxNode::new_root(green);
-    if start > whole.end() {
+    if start >= whole.end() {
         return None;
     }
     let span = TextRange::new(start, whole.end());
     if !root.text_range().contains_range(span) {
         return None;
     }
-    let text = root.text().slice(span).to_string();
-    let mut rest = text.as_str();
-    loop {
-        rest = rest.trim_start();
-        rest = if let Some(inner) = rest.strip_prefix(')') {
-            inner
-        } else if rest.starts_with("//") {
-            rest.split_once('\n')?.1
-        } else if rest.starts_with("/*") {
-            after_block_comment(rest)?
-        } else {
-            break;
-        };
-    }
-    let at = whole.end() - TextSize::of(rest);
-    rest.starts_with(symbol)
-        .then(|| TextRange::at(at, TextSize::of(symbol)))
-}
-
-/// What follows the block comment `text` starts with; Kotlin nests them.
-fn after_block_comment(text: &str) -> Option<&str> {
-    let mut depth = 0_usize;
-    let mut rest = text;
-    loop {
-        rest = if let Some(inner) = rest.strip_prefix("/*") {
-            depth += 1;
-            inner
-        } else if let Some(inner) = rest.strip_prefix("*/") {
-            depth -= 1;
-            inner
-        } else {
-            let mut chars = rest.chars();
-            chars.next()?;
-            chars.as_str()
-        };
-        if depth == 0 {
-            return Some(rest);
+    let mut tok = vlie_parser::positioning::token_at_offset(&root, start).right_biased()?;
+    while tok.text_range().start() < whole.end() {
+        if tok.kind().is_trivia() || tok.kind() == SyntaxKind::R_PAREN {
+            tok = tok.next_token()?;
+            continue;
         }
+        let at = tok.text_range().start().max(start);
+        let mut rest = symbol;
+        let mut cur = Some(tok);
+        while !rest.is_empty() {
+            let t = cur.take()?;
+            let text = if t.text_range().start() < start {
+                let offset = usize::from(start - t.text_range().start());
+                t.text().get(offset..)?
+            } else {
+                t.text()
+            };
+            if let Some(after) = rest.strip_prefix(text) {
+                rest = after;
+                cur = t.next_token();
+            } else if text.starts_with(rest) {
+                rest = "";
+            } else {
+                return None;
+            }
+        }
+        let end = at + TextSize::of(symbol);
+        return (end <= whole.end()).then_some(TextRange::new(at, end));
     }
+    None
 }
 
 /// Whether the call of `convention` on `receiver` with the arguments `args`
@@ -975,12 +1008,21 @@ pub(super) fn is_built_in<'db>(
     use ConventionName as C;
     use PrimitiveType as P;
     let db = ctx.db;
+    let is_nullable = |ty: &InferTy<'db>| {
+        matches!(
+            ty,
+            InferTy::Resolved(ty) if ty.nullability(db) == vlie_types::Nullability::Nullable
+        )
+    };
+    if is_nullable(receiver) {
+        return false;
+    }
     let arg = args.first().map(|&arg| ctx.expr_ty(arg));
     let left = number(db, receiver);
     let is_arithmetic = |ty: Option<P>| ty.is_some_and(|ty| !matches!(ty, P::Boolean | P::Char));
     match (convention, arg.as_ref()) {
         (C::Plus, _) if matches!(receiver, InferTy::Resolved(ty) if is_string(db, *ty)) => true,
-        (C::Plus | C::Minus | C::Times | C::Div | C::Rem, Some(arg)) => {
+        (C::Plus | C::Minus | C::Times | C::Div | C::Rem, Some(arg)) if !is_nullable(arg) => {
             let right = number(db, arg);
             match left {
                 Some(P::Char) => match convention {
@@ -997,7 +1039,7 @@ pub(super) fn is_built_in<'db>(
         (C::Inc | C::Dec, _) => {
             left.is_some_and(|ty| ty != P::Boolean) || is_unsigned(db, receiver)
         }
-        (C::CompareTo, Some(arg)) => {
+        (C::CompareTo, Some(arg)) if !is_nullable(arg) => {
             let text =
                 |ty: &InferTy<'db>| matches!(ty, InferTy::Resolved(ty) if is_string(db, *ty));
             let right = number(db, arg);

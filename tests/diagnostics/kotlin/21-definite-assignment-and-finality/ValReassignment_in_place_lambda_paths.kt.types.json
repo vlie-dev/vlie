@@ -272,10 +272,6 @@
 ["107:11-18","s","f(;;kotlin.Int!)"]
 ],
 "known_differences":[
-["37:32-48:2","e",["kotlin.Any!"],["kotlin.Unit!"],3757,"The common or joined type differs after branch, ordinary nested call or contextual constraint completion; preserve the actual jointly inferred result."],
-["39:5-47:6","e",["kotlin.Any!"],["kotlin.Unit!"],3757,"The common or joined type differs after branch, ordinary nested call or contextual constraint completion; preserve the actual jointly inferred result."],
-["50:42-58:2","e",["kotlin.Any!"],["kotlin.Unit!"],3757,"The common or joined type differs after branch, ordinary nested call or contextual constraint completion; preserve the actual jointly inferred result."],
-["52:5-57:6","e",["kotlin.Any!"],["kotlin.Unit!"],3757,"The common or joined type differs after branch, ordinary nested call or contextual constraint completion; preserve the actual jointly inferred result."],
 ["60:1-54","e",["kotlin.OptIn!"],[],3787,"FIR annotation constructor/value attribution differs from the HIR annotation observations; retain the resolved annotation owner, element mapping and contextual target type."],
 ["60:8-14","e",[],[":error"],3790,"The erroneous or partially resolved value has a different recovery observation; preserve real value attribution and distinguish it from non-value qualifiers."],
 ["60:8-24","e",[],[":error"],3790,"The erroneous or partially resolved value has a different recovery observation; preserve real value attribution and distinguish it from non-value qualifiers."],

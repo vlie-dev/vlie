@@ -95,30 +95,41 @@ pub fn param_requires_identity(
     ) {
         return true;
     }
-    let annotations = match owner.origin(db) {
-        DeclOrigin::Source(file) => db.lookup_file(file).and_then(|sf| {
+    let check = |scope: Option<TypeId<'_>>, member: &vlie_def::MemberItem| -> bool {
+        let params = match member {
+            vlie_def::MemberItem::Method(m) => &m.params,
+            vlie_def::MemberItem::Constructor(c) => &c.params,
+            _ => return false,
+        };
+        params.get(param).is_some_and(|p| {
+            p.annotations
+                .iter()
+                .any(|a| names_annotation(db, owner, scope, a, "jdk.internal", "RequiresIdentity"))
+        })
+    };
+    match owner.origin(db) {
+        DeclOrigin::Source(file) => db.lookup_file(file).is_some_and(|sf| {
             let tree = vlie_def::declarations_in(db, vlie_def::ClassViewKey::of_file(db, from), sf);
-            let loc = vlie_def::locate_class_path(tree, &owner.fqn(db).class_path)?;
-            let class = vlie_def::navigate_class_item(tree, &loc)?;
-            let params = match class.members.get(member_index as usize)? {
-                vlie_def::MemberItem::Method(m) => &m.params,
-                vlie_def::MemberItem::Constructor(c) => &c.params,
-                _ => return None,
+            let Some(loc) = vlie_def::locate_class_path(tree, &owner.fqn_ref(db).class_path) else {
+                return false;
             };
-            Some(params.get(param)?.annotations.clone())
+            let Some(class) = vlie_def::navigate_class_item(tree, &loc) else {
+                return false;
+            };
+            class
+                .members
+                .get(member_index as usize)
+                .is_some_and(|member| check(Some(owner), member))
         }),
         DeclOrigin::Local { .. } | DeclOrigin::Anonymous { .. } => {
-            vlie_hir::local_or_anon_member_method(db, owner, member_index)
-                .and_then(|m| Some(m.params.get(param)?.annotations.clone()))
+            vlie_hir::local_or_anon_members(db, owner).is_some_and(|members| {
+                members
+                    .get(member_index as usize)
+                    .is_some_and(|member| check(None, member))
+            })
         }
-        _ => None,
-    };
-    let scope = matches!(owner.origin(db), DeclOrigin::Source(_)).then_some(owner);
-    annotations.is_some_and(|annotations| {
-        annotations
-            .iter()
-            .any(|a| names_annotation(db, owner, scope, a, "jdk.internal", "RequiresIdentity"))
-    })
+        _ => false,
+    }
 }
 
 /// The value-based class `ty` gives a type parameter that requires
@@ -134,56 +145,58 @@ pub fn value_based_where_identity_expected<'db>(
     view: vlie_def::ClassViewKey<'db>,
     ty: Type<'db>,
 ) -> Option<Type<'db>> {
-    visit(db, view, ty, &mut FxHashSet::default())
-}
-
-fn visit<'db>(
-    db: &'db dyn Db,
-    view: vlie_def::ClassViewKey<'db>,
-    ty: Type<'db>,
-    seen: &mut FxHashSet<Type<'db>>,
-) -> Option<Type<'db>> {
-    match ty.kind(db) {
-        TypeKind::Applied { base, args, outer } => {
-            for (index, arg) in args.iter().enumerate() {
-                if let TypeArg::Invariant(arg) = arg
-                    && is_value_based_class(db, view, *arg)
-                    && type_param_requires_identity(db, view, *base, index)
-                {
-                    return Some(*arg);
+    const MAX_DEPTH: usize = 64;
+    let mut seen = FxHashSet::default();
+    let mut work = vec![(ty, 0usize)];
+    while let Some((cur, depth)) = work.pop() {
+        if depth >= MAX_DEPTH || !seen.insert(cur) {
+            continue;
+        }
+        match cur.kind(db) {
+            TypeKind::Applied { base, args, outer } => {
+                for (index, arg) in args.iter().enumerate() {
+                    if let TypeArg::Invariant(arg) = arg
+                        && is_value_based_class(db, view, *arg)
+                        && type_param_requires_identity(db, view, *base, index)
+                    {
+                        return Some(*arg);
+                    }
+                }
+                for arg in args.iter().rev() {
+                    if let Some(inner) = arg.inner() {
+                        work.push((inner, depth + 1));
+                    }
+                }
+                if let Some(outer) = outer {
+                    work.push((*outer, depth + 1));
                 }
             }
-            outer.and_then(|o| visit(db, view, o, seen)).or_else(|| {
-                args.iter().find_map(|arg| match arg {
-                    TypeArg::Invariant(t) | TypeArg::Covariant(t) | TypeArg::Contravariant(t) => {
-                        visit(db, view, *t, seen)
-                    }
-                    TypeArg::Star => None,
-                })
-            })
-        }
-        TypeKind::Array(element) => visit(db, view, *element, seen),
-        TypeKind::TypeParam { owner, index } => {
-            if !seen.insert(ty) {
-                return None;
+            TypeKind::Array(element)
+            | TypeKind::Alias {
+                expansion: element, ..
+            } => {
+                work.push((*element, depth + 1));
             }
-            match crate::declared_bounds::declared_bounds_as_written(db, view, *owner, *index)?
-                .as_slice()
-            {
-                [bound] => visit(db, view, *bound, seen),
-                _ => None,
+            TypeKind::TypeParam { owner, index } => {
+                if let Some(bounds) =
+                    crate::declared_bounds::declared_bounds_as_written(db, view, *owner, *index)
+                    && let [bound] = bounds.as_slice()
+                {
+                    work.push((*bound, depth + 1));
+                }
             }
-        }
-        TypeKind::Captured { lower, .. } => {
-            if !seen.insert(ty) {
-                return None;
+            TypeKind::Captured { lower, .. } => {
+                if let Some(lower) = lower {
+                    work.push((*lower, depth + 1));
+                }
+                if let Some(upper) = cur.captured_upper(db) {
+                    work.push((upper, depth + 1));
+                }
             }
-            visit(db, view, ty.captured_upper(db)?, seen)
-                .or_else(|| lower.and_then(|l| visit(db, view, l, seen)))
+            _ => {}
         }
-        TypeKind::Alias { expansion, .. } => visit(db, view, *expansion, seen),
-        _ => None,
     }
+    None
 }
 
 /// Whether `ty` is a class type whose class is value-based, as javac's
@@ -191,19 +204,38 @@ fn visit<'db>(
 pub fn is_value_based_class<'db>(
     db: &'db dyn Db,
     view: vlie_def::ClassViewKey<'db>,
-    ty: Type<'db>,
+    mut ty: Type<'db>,
 ) -> bool {
-    match ty.kind(db) {
-        TypeKind::Applied { base, .. } => is_value_based(db, view, *base),
-        TypeKind::Alias { expansion, .. } => is_value_based_class(db, view, *expansion),
-        _ => false,
+    const MAX_ALIAS_DEPTH: usize = 32;
+    for _ in 0..MAX_ALIAS_DEPTH {
+        match ty.kind(db) {
+            TypeKind::Applied { base, .. } => return is_value_based(db, view, *base),
+            TypeKind::Alias { expansion, .. } => ty = *expansion,
+            _ => return false,
+        }
+    }
+    false
+}
+
+fn origin_file(mut origin: &DeclOrigin) -> Option<vlie_salsa::FileId> {
+    loop {
+        match origin {
+            DeclOrigin::Source(file)
+            | DeclOrigin::MethodTypeParams { file, .. }
+            | DeclOrigin::Local { file, .. }
+            | DeclOrigin::Anonymous { file, .. } => return Some(*file),
+            DeclOrigin::InnerMethodTypeParams { class_origin, .. } => {
+                origin = class_origin;
+            }
+            _ => return None,
+        }
     }
 }
 
 /// Whether `annotation`, written on a declaration of `owner`, names
 /// `<package>.<simple>`: its name resolves there in the scope of `scope`,
 /// or, resolving to no type, it is written qualified by `package` or bare
-/// under a single-type or on-demand import from it.
+/// under a same-package declaration or single-type or on-demand import from it.
 pub(crate) fn names_annotation(
     db: &dyn Db,
     owner: TypeId<'_>,
@@ -215,15 +247,18 @@ pub(crate) fn names_annotation(
     if annotation.name.as_str() != simple {
         return false;
     }
-    let qualifier = annotation.qualifier.clone().unwrap_or_default();
-    let type_ref = vlie_def::TypeRef::named(qualifier.clone(), annotation.name.clone());
-    if let Some(resolved) =
-        scope.and_then(|scope| vlie_resolve::resolve_type_ref_in_class(db, scope, &type_ref))
-    {
-        let fqn = resolved.fqn(db);
-        return fqn.package.as_str() == package
-            && fqn.class_path.len() == 1
-            && fqn.class_path[0].as_str() == simple;
+    let qualifier = annotation.qualifier.as_deref().unwrap_or(&[]);
+    if let Some(scope) = scope {
+        let type_ref = vlie_def::TypeRef::named(
+            Box::<[vlie_def::Name]>::from(qualifier),
+            annotation.name.clone(),
+        );
+        if let Some(resolved) = vlie_resolve::resolve_type_ref_in_class(db, scope, &type_ref) {
+            let fqn = resolved.fqn_ref(db);
+            return fqn.package.as_str() == package
+                && fqn.class_path.len() == 1
+                && fqn.class_path[0].as_str() == simple;
+        }
     }
     let is_package = |path: &[vlie_def::Name]| {
         path.iter()
@@ -231,28 +266,146 @@ pub(crate) fn names_annotation(
             .eq(package.split('.'))
     };
     if !qualifier.is_empty() {
-        return is_package(&qualifier);
+        return is_package(qualifier);
     }
-    let (DeclOrigin::Source(file)
-    | DeclOrigin::MethodTypeParams { file, .. }
-    | DeclOrigin::Local { file, .. }
-    | DeclOrigin::Anonymous { file, .. }) = owner.origin(db)
-    else {
+    let Some(file) = origin_file(owner.origin_ref(db)) else {
         return false;
     };
     let Some(sf) = db.lookup_file(file) else {
         return false;
     };
-    vlie_def::queries::item_tree(db, sf)
-        .imports
-        .iter()
-        .any(|import| match import {
-            vlie_def::ImportItem::Named {
-                path, alias: None, ..
-            } => path
-                .split_last()
-                .is_some_and(|(last, prefix)| last.as_str() == simple && is_package(prefix)),
-            vlie_def::ImportItem::Star { path, .. } => is_package(path),
-            _ => false,
-        })
+    let tree = vlie_def::queries::item_tree(db, sf);
+    let in_same_package = if package.is_empty() {
+        tree.package.is_none()
+    } else {
+        tree.package
+            .as_ref()
+            .is_some_and(|pkg| is_package(pkg.segments()))
+    };
+    if in_same_package {
+        return true;
+    }
+    tree.imports.iter().any(|import| match import {
+        vlie_def::ImportItem::Named {
+            path, alias: None, ..
+        } => path
+            .split_last()
+            .is_some_and(|(last, prefix)| last.as_str() == simple && is_package(prefix)),
+        vlie_def::ImportItem::Star { path, .. } => is_package(path),
+        _ => false,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use vlie_def::{ClassViewKey, ItemLoc, resolve_type_id_in_view};
+    use vlie_hir::FunctionLoc;
+    use vlie_salsa::TestDb;
+    use vlie_types::Nullability;
+
+    use super::*;
+
+    #[test]
+    fn value_based_where_identity_expected_finds_nested_and_handles_deep_arrays() {
+        let mut db = TestDb::new();
+        let (_, file) = db.add_java(
+            "@jdk.internal.ValueBased final class Val {}\n\
+             class Plain {}\n\
+             class Holder<@jdk.internal.RequiresIdentity T> {}\n",
+        );
+        db.seal_workspace();
+        let db = db.db();
+        let view = ClassViewKey::of_file(db, file);
+        let val_id = resolve_type_id_in_view(db, view, "", "Val").expect("Val");
+        let plain_id = resolve_type_id_in_view(db, view, "", "Plain").expect("Plain");
+        let holder_id = resolve_type_id_in_view(db, view, "", "Holder").expect("Holder");
+
+        let val_ty = Type::new(
+            db,
+            TypeKind::Applied {
+                base: val_id,
+                args: Box::new([]),
+                outer: None,
+            },
+            Nullability::NotNull,
+        );
+        let plain_ty = Type::new(
+            db,
+            TypeKind::Applied {
+                base: plain_id,
+                args: Box::new([]),
+                outer: None,
+            },
+            Nullability::NotNull,
+        );
+        let holder_val = Type::new(
+            db,
+            TypeKind::Applied {
+                base: holder_id,
+                args: Box::new([TypeArg::Invariant(val_ty)]),
+                outer: None,
+            },
+            Nullability::NotNull,
+        );
+        let holder_plain = Type::new(
+            db,
+            TypeKind::Applied {
+                base: holder_id,
+                args: Box::new([TypeArg::Invariant(plain_ty)]),
+                outer: None,
+            },
+            Nullability::NotNull,
+        );
+
+        assert_eq!(
+            value_based_where_identity_expected(db, view, holder_val),
+            Some(val_ty)
+        );
+        assert_eq!(
+            value_based_where_identity_expected(
+                db,
+                view,
+                Type::new(db, TypeKind::Array(holder_val), Nullability::NotNull)
+            ),
+            Some(val_ty)
+        );
+        assert_eq!(
+            value_based_where_identity_expected(db, view, holder_plain),
+            None
+        );
+
+        // Deeply nested arrays beyond the depth cap terminate cleanly.
+        let mut deep = holder_val;
+        for _ in 0..100 {
+            deep = Type::new(db, TypeKind::Array(deep), Nullability::NotNull);
+        }
+        assert_eq!(value_based_where_identity_expected(db, view, deep), None);
+    }
+
+    #[test]
+    fn param_requires_identity_detects_source_and_local_class_params() {
+        let mut db = TestDb::new();
+        db.add_java("package java.lang; public class Object {}");
+        let (_, file) = db.add_java(
+            "class Host {\n\
+                 void top(@jdk.internal.RequiresIdentity Object a, Object b) {\n\
+                     class Local {\n\
+                         void inner(@jdk.internal.RequiresIdentity Object x, Object y) {}\n\
+                     }\n\
+                 }\n\
+             }\n",
+        );
+        db.seal_workspace();
+        let db = db.db();
+        let view = ClassViewKey::of_file(db, file);
+        let host = resolve_type_id_in_view(db, view, "", "Host").expect("Host");
+        assert!(param_requires_identity(db, file, host, 0, 0));
+        assert!(!param_requires_identity(db, file, host, 0, 1));
+
+        let func = FunctionLoc::of_member(db, file, ItemLoc::top_level(0), 0);
+        let bwsm = vlie_hir::function_body(db, func);
+        let local = vlie_hir::local_class_type_id(db, &bwsm.body, func, 0).expect("Local");
+        assert!(param_requires_identity(db, file, local, 0, 0));
+        assert!(!param_requires_identity(db, file, local, 0, 1));
+    }
 }

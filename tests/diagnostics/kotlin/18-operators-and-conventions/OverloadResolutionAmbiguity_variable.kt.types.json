@@ -54,12 +54,8 @@
 ],
 "known_differences":[
 ["17:75-30:2","e",["kotlin.Unit!"],["V!"],3784,"The attributed result or source role of a statement/lowered control-flow expression differs; retain the real Unit/bottom/value observation according to its source construct."],
-["20:17-26","x",[],["V!"],662,"Kotlin contextual target publication differs from FIR at this expression; the owning expected-type framing of assignments, operands, returns and blocks needs to supply the attributed target."],
-["21:15-24","x",[],["V!"],662,"Kotlin contextual target publication differs from FIR at this expression; the owning expected-type framing of assignments, operands, returns and blocks needs to supply the attributed target."],
 ["22:5-9","s",[],["f(;kotlin.Int!;V!)"],3785,"The selected invocation signature is present on only one side at the written call; preserve the selected member and its complete substituted signature in lowering facts."],
-["22:13-22","x",[],["V!"],662,"Kotlin contextual target publication differs from FIR at this expression; the owning expected-type framing of assignments, operands, returns and blocks needs to supply the attributed target."],
 ["23:11-12","x",["kotlin.Int!"],[],662,"Kotlin contextual target publication differs from FIR at this expression; the owning expected-type framing of assignments, operands, returns and blocks needs to supply the attributed target."],
-["23:17-26","x",[],["V!"],662,"Kotlin contextual target publication differs from FIR at this expression; the owning expected-type framing of assignments, operands, returns and blocks needs to supply the attributed target."],
 ["24:5-10","e",[],["V!"],3783,"One source attribution path omits this written value observation; provide its real source-range mapping from the corresponding attributed expression."],
 ["24:5-23","e",[],["kotlin.Unit!"],3783,"The convention call is represented at this written operator or indexed update range in the HIR attribution; FIR gives its generated call a synthetic source and supplies no corresponding real-source observation."],
 ["24:5-23","s",[],["f(;V!;kotlin.Unit!)"],3783,"The convention call is represented at this written operator or indexed update range in the HIR attribution; FIR gives its generated call a synthetic source and supplies no corresponding real-source observation."],

@@ -12,7 +12,7 @@
 use std::cell::Cell;
 
 use vlie_common::FileId;
-use vlie_def::{FunctionItem, Item, KotlinValueParam, MemberItem};
+use vlie_def::{FunctionItem, Item, MemberItem};
 use vlie_hir::{ExprId, FunctionLoc, MemberId};
 use vlie_resolve::ResolvedName;
 use vlie_salsa::{Db, DeclOrigin};
@@ -77,16 +77,55 @@ pub(super) fn receiver_class<'db>(
         ResolvedName::Member {
             owner,
             member_index,
-        } => ctx.type_decl(owner).kotlin_receiver_type(member_index),
+        }
+        | ResolvedName::Extension {
+            receiver: owner,
+            member_index,
+        } => ctx
+            .type_decl(owner)
+            .kotlin_receiver_type(member_index)
+            .map(|written| (owner, member_index, written)),
         _ => None,
     };
     let class = match library {
-        Some(written) => vlie_resolve::resolve_type_ref_to_id(ctx.db, ctx.fim(), &written)?,
+        Some((owner, member_index, written)) => {
+            if let Some(mut resolved) = crate::member_parameters::resolve_kotlin_member_type_ref(
+                ctx.db,
+                ctx.fim(),
+                owner,
+                member_index,
+                &written,
+            ) {
+                while let TypeKind::Alias { expansion, .. } = resolved.kind(ctx.db) {
+                    resolved = *expansion;
+                }
+                match resolved.kind(ctx.db) {
+                    TypeKind::Applied { base, .. } => *base,
+                    _ => return None,
+                }
+            } else {
+                vlie_resolve::resolve_type_ref_to_id(ctx.db, ctx.fim(), &written)?
+            }
+        }
         None => {
             let (file, function) = source_function(ctx, name)?;
             let receiver = function.receiver_type.as_ref()?;
             let imports = vlie_resolve::file_import_map(ctx.db, ctx.db.lookup_file(file)?);
-            vlie_resolve::resolve_type_ref_to_id(ctx.db, &imports, receiver)?
+            match *name {
+                ResolvedName::Member { owner, .. }
+                | ResolvedName::Extension {
+                    receiver: owner, ..
+                } if !ctx.type_decl(owner).is_kotlin_file_facade(ctx.db) => {
+                    let fqn = owner.fqn(ctx.db);
+                    vlie_resolve::resolve_type_ref_to_id_in_class_scope(
+                        ctx.db,
+                        &imports,
+                        receiver,
+                        &fqn.class_path,
+                    )?
+                }
+                _ => vlie_resolve::resolve_type_ref_to_id(ctx.db, &imports, receiver)?,
+            }
         }
     };
     Some(crate::supertypes::erased_class_type(
@@ -227,30 +266,6 @@ pub(super) fn has_ordinary_extension<'db>(
     receiver: Type<'db>,
 ) -> bool {
     !call_names(ctx, call, receiver, ArityFallback::OrdinaryOnly).is_empty()
-}
-
-/// The source-level value parameters of a Kotlin extension read from a class file.
-pub(super) fn library_value_parameters<'db>(
-    ctx: &InferenceContext<'db>,
-    name: &ResolvedName<'db>,
-) -> Option<Vec<KotlinValueParam>> {
-    let (ResolvedName::Member {
-        owner,
-        member_index,
-    }
-    | ResolvedName::Extension {
-        receiver: owner,
-        member_index,
-    }) = *name
-    else {
-        return None;
-    };
-    let declaration = ctx.type_decl(owner);
-    let (has_receiver, _) = declaration.member_kotlin_param_shape(ctx.db, member_index)?;
-    if !has_receiver {
-        return None;
-    }
-    declaration.member_kotlin_value_params(ctx.db, member_index)
 }
 
 /// The first extension level with a function that accepts the supplied arguments,
@@ -398,17 +413,34 @@ pub(super) fn takes_receiver<'db>(
             .into_iter()
             .any(|member| super::bare_call::takes_arguments(ctx, call, member))
     };
+    let function_takes = |mut ty: Type<'db>| {
+        while let TypeKind::Alias { expansion, .. } = ty.kind(ctx.db) {
+            ty = *expansion;
+        }
+        match ty.kind(ctx.db) {
+            TypeKind::Function {
+                receiver: Some(formal),
+                ..
+            } => SubtypeChecker::with_rigid(
+                ctx.db,
+                ctx.view,
+                super::resolve::rigid_type_param_owners(ctx).clone(),
+            )
+            .is_subtype(receiver, *formal),
+            _ => false,
+        }
+    };
     let extension = |name: &Reached<'db>| match &name.name {
         ResolvedName::Local(binding) => match ctx.binding_types.get(binding) {
-            Some(InferTy::Resolved(function)) => match function.kind(ctx.db) {
-                TypeKind::Function {
-                    receiver: Some(formal),
-                    ..
-                } => SubtypeChecker::new(ctx.db, ctx.view).is_subtype(receiver, *formal),
-                _ => false,
-            },
+            Some(InferTy::Resolved(function)) => function_takes(*function),
             _ => false,
         },
+        ResolvedName::Captured { owner, binding } => {
+            match super::class_facts::captured_local_type(ctx, *owner, *binding) {
+                Some(InferTy::Resolved(function)) => function_takes(function),
+                _ => false,
+            }
+        }
         _ => Candidate::extension_function(ctx, name, name.site(ctx)).is_some_and(|function| {
             super::delegate::extension_probe(ctx, &function, receiver).is_some()
         }),
@@ -625,12 +657,7 @@ impl<'db> ImplicitReceivers<'db> {
                 vlie_resolve::file_import_map(db, file),
             );
             around.extend(super::receivers::extension_type(&ctx, None));
-            if super::receivers::is_in_class(&ctx) {
-                for class in kotlin_implicit_class_receivers(&ctx) {
-                    around.push(class);
-                    around.extend(super::receivers::companions_of(&ctx, class));
-                }
-            }
+            around.extend(super::receivers::kotlin_enclosing_class_and_companion_receivers(&ctx));
             around.extend(
                 super::receivers::receivers_around_class(&ctx)
                     .into_iter()
@@ -674,28 +701,6 @@ pub fn implicit_receivers_at<'db>(
     ImplicitReceivers::of_body(db, func).at(db, &body.scopes, scope, inferred)
 }
 
-/// The enclosing class instance receivers in scope for `ctx.func`, stopping
-/// at any non-`inner` nested class (which has no outer class instance in
-/// Kotlin) while preserving each class's identity type parameters.
-fn kotlin_implicit_class_receivers<'db>(ctx: &InferenceContext<'db>) -> Vec<Type<'db>> {
-    let all = super::resolve::implicit_receiver_candidates(ctx);
-    let mut out = Vec::with_capacity(all.len());
-    for class in all {
-        out.push(class);
-        let TypeKind::Applied { base, .. } = class.kind(ctx.db) else {
-            break;
-        };
-        if !ctx
-            .type_decl(*base)
-            .modifiers(ctx.db)
-            .contains(vlie_def::Modifiers::INNER)
-        {
-            break;
-        }
-    }
-    out
-}
-
 /// Which top-level `candidates` can resolve the call expression `call` in
 /// `func`, one answer for each in their order.
 ///
@@ -715,10 +720,16 @@ pub fn callables_applicable_to_call<'db>(
         return vec![false; candidates.len()];
     };
     let body = vlie_hir::function_body(db, func);
+    if (call.into_raw().into_u32() as usize) >= body.body.exprs.len() {
+        return vec![false; candidates.len()];
+    }
     let call = match &body.body.exprs[call] {
         vlie_hir::Expr::SafeCall { call, .. } => *call,
         _ => call,
     };
+    if (call.into_raw().into_u32() as usize) >= body.body.exprs.len() {
+        return vec![false; candidates.len()];
+    }
     let vlie_hir::Expr::Call {
         args, type_args, ..
     } = &body.body.exprs[call]
@@ -802,9 +813,10 @@ fn callable_applicable<'db>(
                 if super::delegate::receiver_solution(ctx, &ext, recv_ty).is_none() {
                     return false;
                 }
-                let Some(cand) = candidate(ctx, call, &Reached::declared(fn_name)) else {
+                let Some(mut cand) = candidate(ctx, call, &Reached::declared(fn_name)) else {
                     return false;
                 };
+                cand.called_on = Some(recv_ty);
                 cand
             } else {
                 let Some(cand) = Candidate::of(ctx, &fn_name, Site::Declared) else {
@@ -831,10 +843,10 @@ fn callable_applicable<'db>(
                 let Some(ext) = Candidate::extension_property(ctx, &name, None) else {
                     return false;
                 };
-                if super::delegate::receiver_solution(ctx, &ext, recv_ty).is_none() {
+                let Some(probed) = super::delegate::extension_probe(ctx, &ext, recv_ty) else {
                     return false;
-                }
-                ext.result.probe()
+                };
+                probed.probe()
             } else {
                 let Some(ty) = top_level_property_type(ctx, member) else {
                     return false;
@@ -875,11 +887,20 @@ fn top_level_property_type<'db>(
             let type_ref = decl
                 .kotlin_return_type(member.index)
                 .or_else(|| decl.member_type_ref(db, member.index))?;
-            Some(crate::context::resolve_type_ref_impl(
+            crate::member_parameters::resolve_kotlin_member_type_ref(
                 db,
                 ctx.fim(),
+                member.owner,
+                member.index,
                 &type_ref,
-            ))
+            )
+            .or_else(|| {
+                Some(crate::context::resolve_type_ref_impl(
+                    db,
+                    ctx.fim(),
+                    &type_ref,
+                ))
+            })
         }
         _ => None,
     }
@@ -942,4 +963,99 @@ fn receiver_type_args<'db>(
             .collect()
     };
     Some(type_args)
+}
+
+#[cfg(test)]
+mod tests {
+    use vlie_hir::{Expr, ExprId, FunctionLoc, MemberId};
+    use vlie_salsa::{DeclOrigin, FqName, TestDb, TypeId};
+
+    use super::{ExtensionKind, callables_applicable_to_call};
+
+    #[test]
+    fn callables_applicable_to_call_with_out_of_bounds_expr_id_does_not_panic() {
+        let mut db = TestDb::new();
+        let (_, file_id) = db.add_kotlin("fun f() {}");
+        db.seal_workspace();
+        let db = db.db();
+        let func = FunctionLoc::of_member(db, file_id, vlie_def::ItemLoc::top_level(0), 0);
+        let invalid = ExprId::from_raw(la_arena::RawIdx::from_u32(999));
+        let owner = TypeId::new(db, DeclOrigin::Source(file_id), FqName::empty());
+        let out = callables_applicable_to_call(
+            db,
+            func,
+            invalid,
+            None,
+            &[(MemberId::new(owner, 0), ExtensionKind::Function)],
+        );
+        assert_eq!(out, vec![false]);
+    }
+
+    #[test]
+    fn callables_applicable_to_call_checks_generic_extension_receiver_against_argument() {
+        let mut db = TestDb::new();
+        let (_, ext_file) = db.add_file_at(
+            "/w/ext/Ext.kt",
+            "package ext
+             class Box<T>
+             class A
+             class B
+             fun <T> Box<T>.foo(x: T) {}",
+            vlie_salsa::Language::Kotlin,
+        );
+        let (_, use_file) = db.add_file_at(
+            "/w/use/Use.kt",
+            "package use
+             import ext.Box
+             import ext.A
+             import ext.B
+             fun mismatch(box: Box<A>, b: B) { box.foo(b) }
+             fun matches(box: Box<A>, a: A) { box.foo(a) }",
+            vlie_salsa::Language::Kotlin,
+        );
+        db.seal_workspace();
+        let db = db.db();
+        let facade = TypeId::new(
+            db,
+            DeclOrigin::Source(ext_file),
+            FqName::new(
+                smol_str::SmolStr::new_static("ext"),
+                vec![smol_str::SmolStr::new_static("ExtKt")].into_boxed_slice(),
+            ),
+        );
+        let ext_candidate = [(MemberId::new(facade, 3), ExtensionKind::Function)];
+
+        let check = |item_index: u32| {
+            let func =
+                FunctionLoc::of_member(db, use_file, vlie_def::ItemLoc::top_level(item_index), 0);
+            let body = vlie_hir::function_body(db, func);
+            let inferred = crate::inference_cyclic(db, func);
+            let (call_id, recv_id) = body
+                .body
+                .exprs
+                .iter()
+                .find_map(|(id, expr)| match expr {
+                    Expr::Call {
+                        receiver: Some(recv),
+                        method_name,
+                        ..
+                    } if method_name == "foo" => Some((id, *recv)),
+                    _ => None,
+                })
+                .expect("foo call");
+            let recv_ty = inferred.expr_types.get(recv_id).expect("receiver type");
+            callables_applicable_to_call(db, func, call_id, Some(recv_ty), &ext_candidate)
+        };
+
+        assert_eq!(
+            check(0),
+            vec![false],
+            "generic extension `fun <T> Box<T>.foo(x: T)` must reject `Box<A>().foo(B())`"
+        );
+        assert_eq!(
+            check(1),
+            vec![true],
+            "generic extension `fun <T> Box<T>.foo(x: T)` must accept `Box<A>().foo(A())`"
+        );
+    }
 }

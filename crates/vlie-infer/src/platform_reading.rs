@@ -21,8 +21,8 @@
 
 use rustc_hash::FxHashMap;
 use vlie_def::ClassViewKey;
-use vlie_salsa::Db;
-use vlie_types::{Type, TypeArg, TypeKind, WarningEnhancement};
+use vlie_salsa::{Db, DeclOrigin};
+use vlie_types::{CaptureBounds, Type, TypeArg, TypeKind, WarningEnhancement};
 
 /// `ty` as `view`'s compilation reads it: each workspace class at any depth
 /// that the view reads from its platform replaced by that platform class,
@@ -106,10 +106,40 @@ fn canonicalize_in_view<'db>(
             }
             continue;
         }
-        let updated = replace(db, view, current, project_java, |t| mapped[&t]);
+        let updated = replace(db, view, current, project_java, |t| {
+            mapped.get(&t).copied().unwrap_or(t)
+        });
         mapped.insert(current, updated);
     }
-    mapped[&ty]
+    mapped.get(&ty).copied().unwrap_or(ty)
+}
+
+fn is_class_origin(origin: &DeclOrigin) -> bool {
+    matches!(
+        origin,
+        DeclOrigin::Source(_) | DeclOrigin::Bytecode | DeclOrigin::Error
+    )
+}
+
+fn unchanged_with_warning<'db>(
+    db: &'db dyn Db,
+    ty: Type<'db>,
+    orig_warning: Option<WarningEnhancement<'db>>,
+    warning: Option<WarningEnhancement<'db>>,
+) -> Type<'db> {
+    match warning {
+        Some(ew) if orig_warning != Some(ew) => ty.with_warning_enhancement(db, ew.ty, ew.origin),
+        _ => ty,
+    }
+}
+
+fn map_arg<'db>(arg: &TypeArg<'db>, recur: impl Fn(Type<'db>) -> Type<'db>) -> TypeArg<'db> {
+    match arg {
+        TypeArg::Invariant(t) => TypeArg::Invariant(recur(*t)),
+        TypeArg::Covariant(t) => TypeArg::Covariant(recur(*t)),
+        TypeArg::Contravariant(t) => TypeArg::Contravariant(recur(*t)),
+        TypeArg::Star => TypeArg::Star,
+    }
 }
 
 fn replace<'db>(
@@ -119,7 +149,8 @@ fn replace<'db>(
     project_java: bool,
     recur: impl Fn(Type<'db>) -> Type<'db> + Copy,
 ) -> Type<'db> {
-    let warning = ty.warning_enhancement(db).map(|ew| WarningEnhancement {
+    let orig_warning = ty.warning_enhancement(db);
+    let warning = orig_warning.map(|ew| WarningEnhancement {
         ty: recur(ew.ty),
         origin: ew.origin,
     });
@@ -132,58 +163,225 @@ fn replace<'db>(
         };
     }
     let kind = match ty.kind(db) {
-        TypeKind::Applied { base, args, outer } => TypeKind::Applied {
-            base: vlie_def::canonical_in_view(db, view, *base),
-            args: args
+        TypeKind::Applied { base, args, outer } => {
+            let new_base = vlie_def::canonical_in_view(db, view, *base);
+            let new_outer = outer.map(recur);
+            let args_changed = args
                 .iter()
-                .map(|a| match a {
-                    TypeArg::Invariant(t) => TypeArg::Invariant(recur(*t)),
-                    TypeArg::Covariant(t) => TypeArg::Covariant(recur(*t)),
-                    TypeArg::Contravariant(t) => TypeArg::Contravariant(recur(*t)),
-                    TypeArg::Star => TypeArg::Star,
-                })
-                .collect(),
-            outer: outer.map(recur),
-        },
-        TypeKind::Array(e) => TypeKind::Array(recur(*e)),
+                .any(|a| a.inner().is_some_and(|t| recur(t) != t));
+            if new_base == *base && new_outer == *outer && !args_changed {
+                return unchanged_with_warning(db, ty, orig_warning, warning);
+            }
+            let new_args = if args_changed {
+                args.iter().map(|a| map_arg(a, recur)).collect()
+            } else {
+                args.clone()
+            };
+            TypeKind::Applied {
+                base: new_base,
+                args: new_args,
+                outer: new_outer,
+            }
+        }
+        TypeKind::Array(e) => {
+            let new_e = recur(*e);
+            if new_e == *e {
+                return unchanged_with_warning(db, ty, orig_warning, warning);
+            }
+            TypeKind::Array(new_e)
+        }
         TypeKind::Intersection(parts) => {
-            TypeKind::Intersection(parts.iter().map(|p| recur(*p)).collect())
+            if !parts.iter().any(|&p| recur(p) != p) {
+                return unchanged_with_warning(db, ty, orig_warning, warning);
+            }
+            TypeKind::Intersection(parts.iter().map(|&p| recur(p)).collect())
         }
         TypeKind::Function {
             receiver,
             params,
             ret,
             suspend,
-        } => TypeKind::Function {
-            receiver: receiver.map(recur),
-            params: params.iter().map(|p| recur(*p)).collect(),
-            ret: recur(*ret),
-            suspend: *suspend,
-        },
-        TypeKind::Flexible { lower, upper } => TypeKind::Flexible {
-            lower: recur(*lower),
-            upper: recur(*upper),
-        },
-        captured @ TypeKind::Captured { .. } => captured.map_capture_bounds(recur),
+        } => {
+            let new_receiver = receiver.map(recur);
+            let new_ret = recur(*ret);
+            let params_changed = params.iter().any(|&p| recur(p) != p);
+            if new_receiver == *receiver && new_ret == *ret && !params_changed {
+                return unchanged_with_warning(db, ty, orig_warning, warning);
+            }
+            let new_params = if params_changed {
+                params.iter().map(|&p| recur(p)).collect()
+            } else {
+                params.clone()
+            };
+            TypeKind::Function {
+                receiver: new_receiver,
+                params: new_params,
+                ret: new_ret,
+                suspend: *suspend,
+            }
+        }
+        TypeKind::Flexible { lower, upper } => {
+            let new_lower = recur(*lower);
+            let new_upper = recur(*upper);
+            if new_lower == *lower && new_upper == *upper {
+                return unchanged_with_warning(db, ty, orig_warning, warning);
+            }
+            TypeKind::Flexible {
+                lower: new_lower,
+                upper: new_upper,
+            }
+        }
+        TypeKind::TypeParam { owner, index } => {
+            let new_owner = if is_class_origin(owner.origin_ref(db)) {
+                vlie_def::canonical_in_view(db, view, *owner)
+            } else {
+                *owner
+            };
+            if new_owner == *owner {
+                return unchanged_with_warning(db, ty, orig_warning, warning);
+            }
+            TypeKind::TypeParam {
+                owner: new_owner,
+                index: *index,
+            }
+        }
+        TypeKind::Captured {
+            owner,
+            index,
+            upper,
+            lower,
+            site,
+            siblings,
+        } => {
+            let new_owner = if is_class_origin(owner.origin_ref(db)) {
+                vlie_def::canonical_in_view(db, view, *owner)
+            } else {
+                *owner
+            };
+            let new_upper = recur(*upper);
+            let new_lower = lower.map(recur);
+            let siblings_changed = siblings
+                .iter()
+                .any(|s| recur(s.upper) != s.upper || s.lower.map(recur) != s.lower);
+            if new_owner == *owner
+                && new_upper == *upper
+                && new_lower == *lower
+                && !siblings_changed
+            {
+                return unchanged_with_warning(db, ty, orig_warning, warning);
+            }
+            let new_siblings = if siblings_changed {
+                siblings
+                    .iter()
+                    .map(|s| CaptureBounds {
+                        index: s.index,
+                        upper: recur(s.upper),
+                        lower: s.lower.map(recur),
+                    })
+                    .collect()
+            } else {
+                siblings.clone()
+            };
+            TypeKind::Captured {
+                owner: new_owner,
+                index: *index,
+                upper: new_upper,
+                lower: new_lower,
+                site: *site,
+                siblings: new_siblings,
+            }
+        }
         TypeKind::Alias {
             alias_id,
             expansion,
-        } => TypeKind::Alias {
-            alias_id: *alias_id,
-            expansion: recur(*expansion),
-        },
-        _ => {
-            return match warning {
-                Some(ew) if ty.warning_enhancement(db) != Some(ew) => {
-                    ty.with_warning_enhancement(db, ew.ty, ew.origin)
-                }
-                _ => ty,
-            };
+        } => {
+            let new_alias_id = vlie_def::canonical_in_view(db, view, *alias_id);
+            let new_expansion = recur(*expansion);
+            if new_alias_id == *alias_id && new_expansion == *expansion {
+                return unchanged_with_warning(db, ty, orig_warning, warning);
+            }
+            TypeKind::Alias {
+                alias_id: new_alias_id,
+                expansion: new_expansion,
+            }
         }
+        _ => return unchanged_with_warning(db, ty, orig_warning, warning),
     };
-    if &kind == ty.kind(db) && warning == ty.warning_enhancement(db) {
-        ty
-    } else {
-        Type::new_with_warning(db, kind, ty.nullability(db), warning)
+    Type::new_with_warning(db, kind, ty.nullability(db), warning)
+}
+
+#[cfg(test)]
+mod tests {
+    use vlie_def::resolve_type_id_in_view;
+    use vlie_salsa::TestDb;
+    use vlie_types::{Nullability, PrimitiveType, WarningEnhancementOrigin};
+
+    use super::*;
+
+    #[test]
+    fn canonicalize_type_in_view_projects_java_types_and_preserves_warning_enhancement() {
+        let (mut db, sf) = TestDb::single_kotlin("class Box");
+        db.seal_workspace();
+        let db = db.db();
+        let view = ClassViewKey::of_file(db, sf.file_id(db));
+        let box_id = resolve_type_id_in_view(db, view, "", "Box").expect("Box");
+        let box_ty = Type::new(
+            db,
+            TypeKind::Applied {
+                base: box_id,
+                args: Box::new([]),
+                outer: None,
+            },
+            Nullability::NotNull,
+        );
+        let java_int = Type::new_primitive(db, PrimitiveType::Int);
+        let java_int_array = Type::new(db, TypeKind::Array(java_int), Nullability::NotNull);
+
+        let kotlin_int = canonicalize_type_in_view(db, view, java_int);
+        assert_eq!(
+            crate::kotlin_view::primitive_of(db, kotlin_int),
+            Some(PrimitiveType::Int)
+        );
+        assert!(matches!(kotlin_int.kind(db), TypeKind::Applied { .. }));
+
+        // Unchanged base type carrying a Java-typed WarningEnhancement must
+        // project the enhancement's type while preserving the base type.
+        let enhanced = box_ty.with_warning_enhancement(
+            db,
+            java_int_array,
+            WarningEnhancementOrigin::JavaAnnotation,
+        );
+        let canonical = canonicalize_type_in_view(db, view, enhanced);
+        let ew = canonical
+            .warning_enhancement(db)
+            .expect("warning enhancement preserved");
+        assert_eq!(ew.origin, WarningEnhancementOrigin::JavaAnnotation);
+        assert_eq!(
+            crate::kotlin_view::array_element(db, view, ew.ty)
+                .and_then(|e| crate::kotlin_view::primitive_of(db, e)),
+            Some(PrimitiveType::Int)
+        );
+    }
+
+    #[test]
+    fn canonicalize_identities_in_view_survives_deep_nesting_without_projecting_primitives() {
+        let (mut db, sf) = TestDb::single_kotlin("class Box");
+        db.seal_workspace();
+        let db = db.db();
+        let view = ClassViewKey::of_file(db, sf.file_id(db));
+        let java_int = Type::new_primitive(db, PrimitiveType::Int);
+
+        assert_eq!(
+            canonicalize_identities_in_view(db, view, java_int),
+            java_int
+        );
+
+        let mut deep = java_int;
+        for _ in 0..200 {
+            deep = Type::new(db, TypeKind::Array(deep), Nullability::NotNull);
+        }
+        let projected = canonicalize_type_in_view(db, view, deep);
+        assert!(matches!(projected.kind(db), TypeKind::Flexible { .. }));
+        assert!(!projected.has_java_type(db));
     }
 }

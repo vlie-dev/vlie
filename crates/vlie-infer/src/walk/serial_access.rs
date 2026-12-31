@@ -56,22 +56,24 @@ pub(crate) fn check_serializable_access(ctx: &mut InferenceContext<'_>) {
             _ => None,
         })
         .collect();
-    ctx.serializable_functions = ctx
+    let mut serializable_cache = FxHashMap::default();
+    let serializable_functions: FxHashSet<ExprId<'_>> = ctx
         .bwsm
         .body
         .exprs
         .iter()
         .filter(|(_, expr)| matches!(expr, Expr::Lambda { .. } | Expr::MethodRef { .. }))
-        .filter(|(id, _)| targets_serializable(ctx, &casts, *id))
+        .filter(|(id, _)| targets_serializable(ctx, &casts, *id, &mut serializable_cache))
         .map(|(id, _)| id)
         .collect();
+    ctx.serializable_functions = serializable_functions;
     let lambdas: Vec<rowan::TextRange> = ctx
         .serializable_functions
         .iter()
         .map(|&id| ctx.expr_diagnostic_range(id))
         .filter(|range| !range.is_empty())
         .collect();
-    let entry = entry_context(ctx);
+    let entry = entry_context(ctx, &mut serializable_cache);
     let in_serializable_class = element && entry.serializable;
     if lambdas.is_empty() && !in_serializable_class && !entry.lambda {
         return;
@@ -89,7 +91,9 @@ pub(crate) fn check_serializable_access(ctx: &mut InferenceContext<'_>) {
         if !in_lambda && !in_serializable_class {
             continue;
         }
-        if is_serializable(ctx, owner) || !effectively_non_public(ctx, owner, index) {
+        if is_serializable(ctx, owner, &mut serializable_cache)
+            || !effectively_non_public(ctx, owner, index)
+        {
             continue;
         }
         let kind = if in_lambda {
@@ -116,18 +120,30 @@ pub(crate) fn check_serializable_access(ctx: &mut InferenceContext<'_>) {
     ctx.in_progress.diagnostics.extend(out);
 }
 
-/// The member a use names: a called method, a selected field, or a field
-/// named alone. A local, a parameter, `this` and `super` name none.
+/// The member a use names: a called method, a referenced method, a selected
+/// field, or a field named alone. A local, a parameter, `this` and `super`
+/// name none.
 fn used_member<'db>(
     ctx: &InferenceContext<'db>,
     id: ExprId<'db>,
     expr: &Expr<'db>,
 ) -> Option<(TypeId<'db>, u32, SmolStr)> {
     let named = |(owner, index): (TypeId<'db>, u32)| {
-        let name = ctx
-            .type_decl(owner)
-            .member(ctx.db, index)
-            .map(|m| SmolStr::new(m.name.as_str()))?;
+        let name = match owner.origin(ctx.db) {
+            vlie_salsa::DeclOrigin::Local { .. } | vlie_salsa::DeclOrigin::Anonymous { .. } => {
+                vlie_hir::local_or_anon_members(ctx.db, owner)?
+                    .get(index as usize)
+                    .and_then(|m| match m {
+                        vlie_def::MemberItem::Method(m) => Some(SmolStr::new(m.name.as_str())),
+                        vlie_def::MemberItem::Field(f) => Some(SmolStr::new(f.name.as_str())),
+                        _ => None,
+                    })?
+            }
+            _ => ctx
+                .type_decl(owner)
+                .member(ctx.db, index)
+                .map(|m| SmolStr::new(m.name.as_str()))?,
+        };
         Some((owner, index, name))
     };
     match expr {
@@ -141,6 +157,13 @@ fn used_member<'db>(
         Expr::FieldAccess { .. } => ctx
             .in_progress
             .field_resolutions
+            .get(id)
+            .copied()
+            .flatten()
+            .and_then(named),
+        Expr::MethodRef { method_name, .. } if method_name != "new" => ctx
+            .in_progress
+            .method_ref_resolutions
             .get(id)
             .copied()
             .flatten()
@@ -165,6 +188,7 @@ fn targets_serializable<'db>(
     ctx: &InferenceContext<'db>,
     casts: &FxHashMap<ExprId<'db>, ExprId<'db>>,
     id: ExprId<'db>,
+    cache: &mut FxHashMap<TypeId<'db>, bool>,
 ) -> bool {
     let cast_target = casts
         .get(&id)
@@ -175,8 +199,8 @@ fn targets_serializable<'db>(
     let Some(ty) = cast_target.or_else(|| ctx.functional_targets.get(&id).copied()) else {
         return false;
     };
-    let serializable = |ty: Type<'db>| match ty.kind(ctx.db) {
-        TypeKind::Applied { base, .. } => is_serializable(ctx, *base),
+    let mut serializable = |ty: Type<'db>| match ty.kind(ctx.db) {
+        TypeKind::Applied { base, .. } => is_serializable(ctx, *base, cache),
         _ => false,
     };
     match ty.kind(ctx.db) {
@@ -202,7 +226,10 @@ struct EntryContext {
 /// context passes inward through every local and anonymous class. A member
 /// class gets its environment from `Enter`, before any of this is set, so
 /// the walk stops at the class the item tree declares.
-fn entry_context(ctx: &InferenceContext<'_>) -> EntryContext {
+fn entry_context<'db>(
+    ctx: &InferenceContext<'db>,
+    cache: &mut FxHashMap<TypeId<'db>, bool>,
+) -> EntryContext {
     let db = ctx.db;
     let mut entry = EntryContext::default();
     let mut func = ctx.func;
@@ -228,7 +255,7 @@ fn entry_context(ctx: &InferenceContext<'_>) -> EntryContext {
                     .map(|info| info.declaration_site.range_in_body()),
             ),
         };
-        if class.is_some_and(|class| is_serializable(ctx, class)) {
+        if class.is_some_and(|class| is_serializable(ctx, class, cache)) {
             entry.serializable = true;
         }
         if let Some(site) = site {
@@ -249,30 +276,55 @@ fn entry_context(ctx: &InferenceContext<'_>) -> EntryContext {
         func = parent;
     }
     // Every body on the path shares the item-tree member, whose class this is.
-    if super::resolve::enclosing_owner_type_id(ctx).is_some_and(|class| is_serializable(ctx, class))
+    if super::resolve::enclosing_owner_type_id(ctx)
+        .is_some_and(|class| is_serializable(ctx, class, cache))
     {
         entry.serializable = true;
     }
     entry
 }
 
-/// Whether `class` is `java.io.Serializable` or a subtype of it.
-fn is_serializable(ctx: &InferenceContext<'_>, class: TypeId<'_>) -> bool {
+/// Whether `class` is `java.io.Serializable` or a subtype of it, memoized in
+/// `cache` for the duration of the check.
+fn is_serializable<'db>(
+    ctx: &InferenceContext<'db>,
+    class: TypeId<'db>,
+    cache: &mut FxHashMap<TypeId<'db>, bool>,
+) -> bool {
+    if let Some(&cached) = cache.get(&class) {
+        return cached;
+    }
     let mut seen = FxHashSet::default();
     let mut stack = vec![class];
+    let mut found = false;
     while let Some(current) = stack.pop() {
         if !seen.insert(current) {
             continue;
         }
+        if let Some(&cached) = cache.get(&current) {
+            if cached {
+                found = true;
+                break;
+            }
+            continue;
+        }
         if current.is(ctx.db, vlie_salsa::WellKnownType::JavaIoSerializable) {
-            return true;
+            found = true;
+            break;
         }
         // A local or anonymous class's supertypes come from its lowering.
         stack.extend(crate::supertypes::direct_supertypes(
             ctx.db, ctx.view, current,
         ));
     }
-    false
+    if found {
+        cache.insert(class, true);
+    } else {
+        for tid in seen {
+            cache.insert(tid, false);
+        }
+    }
+    found
 }
 
 /// Whether the member, or a class enclosing it, isn't public
@@ -280,33 +332,49 @@ fn is_serializable(ctx: &InferenceContext<'_>, class: TypeId<'_>) -> bool {
 /// package, which no class belongs to: the unnamed package is another
 /// package, so a member there counts.
 fn effectively_non_public(ctx: &InferenceContext<'_>, owner: TypeId<'_>, index: u32) -> bool {
-    let fqn = owner.fqn(ctx.db);
-    let member_public = ctx
-        .type_decl(owner)
+    if matches!(
+        owner.origin(ctx.db),
+        vlie_salsa::DeclOrigin::Local { .. } | vlie_salsa::DeclOrigin::Anonymous { .. }
+    ) {
+        return true;
+    }
+    let owner_decl = ctx.type_decl(owner);
+    let member_public = owner_decl
         .member(ctx.db, index)
         .is_some_and(|m| m.visibility == Visibility::Public);
     if !member_public {
         return true;
     }
-    // The owner and each class enclosing it, innermost first.
-    let mut classes = Vec::new();
-    let Some(mut current) =
-        vlie_def::resolve_type_id_from(ctx.db, ctx.file, &fqn.package, &fqn.class_path[0])
+    if owner_decl.visibility(ctx.db) != Visibility::Public {
+        return true;
+    }
+    let fqn = owner.fqn(ctx.db);
+    let Some((first, rest)) = fqn.class_path.split_first() else {
+        return true;
+    };
+    let Some((_, middle)) = rest.split_last() else {
+        return false;
+    };
+    // Walk the classes enclosing the owner, outermost first; `owner` itself
+    // was already checked above.
+    let Some(mut current) = vlie_def::resolve_type_id_from(ctx.db, ctx.file, &fqn.package, first)
     else {
         return false;
     };
-    classes.push(current);
-    for segment in &fqn.class_path[1..] {
+    if ctx.type_decl(current).visibility(ctx.db) != Visibility::Public {
+        return true;
+    }
+    for segment in middle {
         let Some(next) = vlie_def::declared_nested_type_id_in(ctx.db, ctx.view, current, segment)
         else {
             break;
         };
+        if ctx.type_decl(next).visibility(ctx.db) != Visibility::Public {
+            return true;
+        }
         current = next;
-        classes.push(next);
     }
-    classes
-        .iter()
-        .any(|class| ctx.type_decl(*class).visibility(ctx.db) != Visibility::Public)
+    false
 }
 
 /// Whether `package` is one javac restricts a serializable lambda's access
@@ -316,4 +384,107 @@ fn restricted_package(package: &str) -> bool {
         || package.starts_with("javax.")
         || package.starts_with("sun.")
         || package.contains(".internal.")
+}
+
+#[cfg(test)]
+mod tests {
+    use vlie_common::DiagnosticKind;
+    use vlie_salsa::TestDb;
+
+    fn enable_serial_access(db: &mut TestDb) {
+        let kinds = [
+            DiagnosticKind::AccessToMemberFromSerializableLambda,
+            DiagnosticKind::AccessToMemberFromSerializableElement,
+        ];
+        let config = vlie_salsa::DiagnosticsConfig::new(
+            db.db(),
+            Default::default(),
+            Default::default(),
+            kinds
+                .iter()
+                .map(|kind| (kind.code().to_string(), kind.default_severity()))
+                .collect(),
+            Default::default(),
+            true,
+            None,
+            None,
+        );
+        db.db_mut().set_diagnostics_config(config);
+    }
+
+    fn add_serial_stubs(db: &mut TestDb) {
+        db.add_java("package java.lang; public class Object {}");
+        db.add_java("package java.lang; public interface Runnable { void run(); }");
+        db.add_java("package java.io; public interface Serializable {}");
+    }
+
+    #[test]
+    fn serializable_method_reference_reports_non_public_member_access() {
+        let (mut db, sf) = TestDb::single_java(
+            "
+            package java.util;
+            import java.io.Serializable;
+
+            public class Foo {
+                static void nonPublicMethod() {}
+
+                void test() {
+                    Runnable r = (Runnable & Serializable) Foo::nonPublicMethod;
+                }
+            }
+            ",
+        );
+        add_serial_stubs(&mut db);
+        enable_serial_access(&mut db);
+        db.seal_workspace();
+        let diags: Vec<_> = crate::type_diagnostics(db.db(), sf)
+            .iter()
+            .filter(|d| {
+                matches!(
+                    d.kind,
+                    DiagnosticKind::AccessToMemberFromSerializableLambda
+                        | DiagnosticKind::AccessToMemberFromSerializableElement
+                )
+            })
+            .cloned()
+            .collect();
+        assert!(
+            !diags.is_empty(),
+            "expected J31015/J31016 on serializable method reference Foo::nonPublicMethod"
+        );
+    }
+
+    #[test]
+    fn anonymous_and_local_owner_members_do_not_panic() {
+        let (mut db, sf) = TestDb::single_java(
+            "
+            package p;
+            import java.io.Serializable;
+
+            public class Host implements Serializable {
+                void test() {
+                    class Local {
+                        public void helper() {}
+                    }
+                    Local local = new Local();
+                    local.helper();
+                    var anon = new Object() {
+                        public void ping() {}
+                    };
+                    anon.ping();
+                }
+            }
+            ",
+        );
+        add_serial_stubs(&mut db);
+        enable_serial_access(&mut db);
+        db.seal_workspace();
+        let diags = crate::type_diagnostics(db.db(), sf);
+        assert!(
+            diags
+                .iter()
+                .any(|d| d.kind == DiagnosticKind::AccessToMemberFromSerializableElement),
+            "expected J31016 for local/anonymous non-public member access: {diags:?}"
+        );
+    }
 }

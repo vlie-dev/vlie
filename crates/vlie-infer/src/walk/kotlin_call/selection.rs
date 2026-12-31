@@ -8,7 +8,7 @@ use vlie_resolve::ResolvedName;
 use vlie_types::{InferTy, Type};
 
 use crate::context::InferenceContext;
-use crate::walk::candidate::{Candidate, KotlinArgumentMapping};
+use crate::walk::candidate::Candidate;
 use crate::walk::overload::{arg_type, callback_shapes_fit};
 
 use super::candidate::KotlinCandidate;
@@ -143,7 +143,9 @@ impl<'db> KotlinSelection<'db> {
         if discriminate_generics && !selection.is_unique(ctx) {
             // Without a unique most-specific declaration, as declared or
             // converted, K2 ranks every generic one below the non-generic
-            // ones. A callable reference takes no part in this.
+            // ones (before pruning dominated candidates so a non-generic
+            // overload like `f(Any)` still beats incomparable generic ones).
+            // A callable reference takes no part in this.
             let non_generic: Vec<_> = selection
                 .applicable
                 .iter()
@@ -151,13 +153,14 @@ impl<'db> KotlinSelection<'db> {
                 .filter(|&i| selection.candidates[i].signature.type_params.is_none())
                 .collect();
             if !non_generic.is_empty() && non_generic.len() < selection.applicable.len() {
+                let prev_best = selection.best;
                 let all = std::mem::replace(&mut selection.applicable, non_generic);
                 selection.best = selection.find_best(ctx);
                 if selection.is_unique(ctx) {
                     return selection;
                 }
                 selection.applicable = all;
-                selection.best = selection.find_best(ctx);
+                selection.best = prev_best;
             }
         }
         if selection.compare_converted && !selection.is_unique(ctx) {
@@ -256,18 +259,26 @@ impl<'db> KotlinSelection<'db> {
     }
 
     /// The evaluated candidates of the level, preferring those whose
-    /// type-parameter count matches the call's explicit type arguments when
-    /// any exist and falling back to all candidates otherwise.
+    /// type-parameter count matches the call's explicit type arguments and
+    /// which are accessible when any exist, falling back to all matching or
+    /// all candidates otherwise.
     pub(super) fn recovery_entries(&self) -> Vec<&KotlinCandidate<'db>> {
         let matching: Vec<_> = self
             .candidates
             .iter()
             .filter(|c| c.signature.type_args_fit())
             .collect();
-        if matching.is_empty() {
+        let pool = if matching.is_empty() {
             self.candidates.iter().collect()
         } else {
             matching
+        };
+        if pool.iter().any(|c| c.signature.accessible) {
+            pool.into_iter()
+                .filter(|c| c.signature.accessible)
+                .collect()
+        } else {
+            pool
         }
     }
 
@@ -339,24 +350,13 @@ impl<'db> KotlinSelection<'db> {
                     (&winner.effective_params, &other.effective_params),
                     (Some(a), Some(b)) if winner.equivalent_generic_parameters(ctx, other, a, b)
                 );
-            let projection_key = |candidate: &KotlinCandidate<'db>| {
-                candidate
-                    .signature
-                    .kotlin_mapping
-                    .as_ref()
-                    .map(KotlinArgumentMapping::projection_key)
-            };
             i == best
                 || winner.signature.name == other.signature.name
                 || !other.at_least_as_specific(ctx, winner, self.compare_converted)
                 || winner.rank() < other.rank()
                 || (same_params
                     && winner.rank() == other.rank()
-                    && ((winner.signature.method_name != vlie_def::CONSTRUCTOR_NAME
-                        && projection_key(winner) == projection_key(other)
-                        && winner.parameters == other.parameters
-                        && winner.signature.params == other.signature.params)
-                        || duplicate_library_projection(ctx, winner, other)))
+                    && duplicate_library_projection(ctx, winner, other))
         })
     }
 }
@@ -372,21 +372,49 @@ fn duplicate_library_projection<'db>(
     winner: &KotlinCandidate<'db>,
     other: &KotlinCandidate<'db>,
 ) -> bool {
-    let (ResolvedName::Member { owner: owner_a, .. }, ResolvedName::Member { owner: owner_b, .. }) =
-        (&winner.signature.name, &other.signature.name)
-    else {
+    let extract = |name: &ResolvedName<'db>| match *name {
+        ResolvedName::Member {
+            owner,
+            member_index,
+        }
+        | ResolvedName::Extension {
+            receiver: owner,
+            member_index,
+        } => Some((owner, member_index)),
+        _ => None,
+    };
+    let (Some((owner_a, member_a)), Some((owner_b, member_b))) = (
+        extract(&winner.signature.name),
+        extract(&other.signature.name),
+    ) else {
         return false;
     };
     if owner_a == owner_b
+        || winner.dispatch_receiver.is_some()
+        || other.dispatch_receiver.is_some()
         || !matches!(owner_a.origin_ref(ctx.db), vlie_salsa::DeclOrigin::Bytecode)
         || !matches!(owner_b.origin_ref(ctx.db), vlie_salsa::DeclOrigin::Bytecode)
         || owner_a.fqn_ref(ctx.db).package != owner_b.fqn_ref(ctx.db).package
     {
         return false;
     }
+    let decl_owner_a = ctx.type_decl(owner_a);
+    let decl_owner_b = ctx.type_decl(owner_b);
+    if !decl_owner_a.is_kotlin_file_facade(ctx.db) || !decl_owner_b.is_kotlin_file_facade(ctx.db) {
+        return false;
+    }
+    let (Some((has_recv_a, _)), Some((has_recv_b, _))) = (
+        decl_owner_a.member_kotlin_param_shape(ctx.db, member_a),
+        decl_owner_b.member_kotlin_param_shape(ctx.db, member_b),
+    ) else {
+        return false;
+    };
+    if has_recv_a != has_recv_b {
+        return false;
+    }
     let (Some(meta_a), Some(meta_b)) = (
-        crate::walk::extension::library_value_parameters(ctx, &winner.signature.name),
-        crate::walk::extension::library_value_parameters(ctx, &other.signature.name),
+        decl_owner_a.member_kotlin_value_params(ctx.db, member_a),
+        decl_owner_b.member_kotlin_value_params(ctx.db, member_b),
     ) else {
         return false;
     };
@@ -425,15 +453,28 @@ fn duplicate_library_projection<'db>(
     }
 }
 
-/// Select a receiver member used by a Kotlin callable-reference lookup.
-pub(in crate::walk) fn select_reference<'db>(
-    ctx: &InferenceContext<'db>,
-    names: &[ResolvedName<'db>],
-    args: &[Type<'db>],
-    receiver: Option<Type<'db>>,
-) -> Option<ResolvedName<'db>> {
-    let candidates = crate::walk::overload::candidate_param_lists(ctx, names, false, receiver);
-    KotlinSelection::select(ctx, candidates, None, args, &[], &[], false)
-        .applicable_candidate()
-        .map(|c| c.name.clone())
+#[cfg(test)]
+mod tests {
+    use vlie_common::DiagnosticKind;
+    use vlie_salsa::TestDb;
+
+    #[test]
+    fn ambiguous_overloads_with_differing_omitted_default_types_report_ambiguity() {
+        let mut db = TestDb::new();
+        let (sf, _) = db.add_kotlin(
+            "fun f(a: Int, b: String = \"\"): Int = 1
+             fun f(a: Int, b: Long = 0L): Int = 2
+             fun caller() {
+                 f(1)
+             }",
+        );
+        db.seal_workspace();
+        let diags = crate::type_diagnostics(db.db(), sf);
+        assert!(
+            diags
+                .iter()
+                .any(|d| d.kind == DiagnosticKind::KOverloadResolutionAmbiguity),
+            "expected overload resolution ambiguity for overloads differing in omitted-default types: {diags:?}"
+        );
+    }
 }

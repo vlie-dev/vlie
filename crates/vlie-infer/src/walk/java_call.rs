@@ -106,35 +106,35 @@ pub(super) fn polymorphic_result<'db>(
 /// a conditional or `switch` argument whose results meet the parameter one
 /// by one (JLS 18.2.1), in argument order, so each pair knows the
 /// expression it stands for.
-pub(super) struct Arguments<'db> {
+struct Arguments<'db> {
     /// Each pair's formal parameter, in the callee's placeholders.
-    pub(super) formals: Vec<Type<'db>>,
+    formals: Vec<Type<'db>>,
     /// The `(parameter, argument)` pairs the solve reads. A pair whose
     /// argument isn't attributed yet carries `Error`, and one whose formal is
     /// a bare type variable of the callee carries nothing at all, `Error` on
     /// both sides, until the variable is resolved (JLS 18.5.2.2).
-    pub(super) pairs: Vec<(Type<'db>, Type<'db>)>,
+    pairs: Vec<(Type<'db>, Type<'db>)>,
     /// The expression each pair stands for.
-    pub(super) exprs: Vec<ExprId<'db>>,
+    exprs: Vec<ExprId<'db>>,
     /// The index of the argument each pair belongs to.
-    pub(super) positions: Vec<usize>,
+    positions: Vec<usize>,
     /// The pairs whose expression adds more than its type: a nested
     /// invocation's open context, an attributed lambda, or an attributed
     /// method reference.
-    pub(super) joined: Vec<Joined<'db>>,
+    joined: Vec<Joined<'db>>,
     /// The callee's variables resolved before an argument that waited on
     /// them was attributed, each with its instantiation.
-    pub(super) exact: Vec<(u16, Type<'db>)>,
+    exact: Vec<(u16, Type<'db>)>,
     /// The implicitly typed lambdas and inexact method references not
     /// attributed yet, each with its pair.
-    pub(super) pending: Vec<(usize, ExprId<'db>)>,
+    pending: Vec<(usize, ExprId<'db>)>,
 }
 
 impl<'db> Arguments<'db> {
     /// The arguments `args`, of types `arg_types`, of an invocation of a
     /// method whose type parameters `owner` owns and whose formal parameters
     /// are `params`, variable arity when `varargs`.
-    pub(super) fn of(
+    fn of(
         ctx: &InferenceContext<'db>,
         owner: TypeId<'db>,
         params: &[Type<'db>],
@@ -235,18 +235,26 @@ impl<'db> Arguments<'db> {
 
     /// The index of the argument the pair `pair` belongs to, for a report
     /// that names the argument.
-    pub(super) fn argument_of_pair(&self, pair: usize) -> Option<usize> {
+    fn argument_of_pair(&self, pair: usize) -> Option<usize> {
         self.positions.get(pair).copied()
     }
 
     /// Whether every pair that stands for its argument's type alone has a
     /// known one: a contradiction found with one unknown could be about
-    /// what that argument would have said (invariant 1).
-    pub(super) fn standalone_known(&self, ctx: &InferenceContext<'db>) -> bool {
+    /// what that argument would have said (invariant 1). A formal parameter
+    /// with an error type only disqualifies the call when it mentions a type
+    /// parameter of `owner` (so inference for `owner` depends on that formal);
+    /// unrelated erroneous formals leave the remaining pairs judgeable.
+    fn standalone_known(&self, ctx: &InferenceContext<'db>, owner: TypeId<'db>) -> bool {
         self.pairs.iter().enumerate().all(|(k, (param, arg))| {
+            if let Some(formal) = self.formals.get(k)
+                && formal.has_error(ctx.db)
+            {
+                return !formal.mentions_type_param_of(ctx.db, owner);
+            }
             self.joined.iter().any(|j| j.pair == k)
                 || self.pending.iter().any(|(p, _)| *p == k)
-                || param.has_error(ctx.db)
+                || matches!(param.kind(ctx.db), TypeKind::Error)
                 || (!arg.has_error(ctx.db) && !super::call::type_contains_any_postponed(ctx, *arg))
         })
     }
@@ -354,7 +362,7 @@ struct Owner<'db> {
 /// its results join the bound set. `problem` builds the invocation's own
 /// problem in full mode from its pairs and fixed variables, its target
 /// included.
-pub(super) fn attribute_in_order<'db>(
+fn attribute_in_order<'db>(
     ctx: &mut InferenceContext<'db>,
     owner: TypeId<'db>,
     count: usize,
@@ -363,7 +371,7 @@ pub(super) fn attribute_in_order<'db>(
 ) {
     let db = ctx.db;
     // Each argument is attributed once, whatever its attribution added.
-    let mut handled: Vec<ExprId<'db>> = Vec::new();
+    let mut handled: rustc_hash::FxHashSet<ExprId<'db>> = rustc_hash::FxHashSet::default();
     loop {
         let waiting: Vec<Waiting<'db>> = waiting_arguments(arguments)
             .into_iter()
@@ -390,7 +398,7 @@ pub(super) fn attribute_in_order<'db>(
         }
         let owners: Vec<Owner<'db>> = waiting
             .iter()
-            .map(|w| owner_of(arguments, w, owner, count, &sol))
+            .map(|w| owner_of(db, arguments, w, owner, count, &sol))
             .collect();
         let inputs: Vec<Vec<u16>> = owners
             .iter()
@@ -412,49 +420,61 @@ pub(super) fn attribute_in_order<'db>(
                 })
             })
             .collect();
-        let decided_by_another = |i: usize| {
-            (0..waiting.len()).any(|j| {
-                j != i
-                    && inputs[i].iter().any(|&input| {
-                        outputs[j].iter().any(|&output| {
-                            sol.influence
-                                .reaches((owners[i].call, input), (owners[j].call, output))
+        let decided: Vec<bool> = (0..waiting.len())
+            .map(|i| {
+                (0..waiting.len()).any(|j| {
+                    j != i
+                        && inputs[i].iter().any(|&input| {
+                            outputs[j].iter().any(|&output| {
+                                sol.influence
+                                    .reaches((owners[i].call, input), (owners[j].call, output))
+                            })
                         })
-                    })
+                })
             })
-        };
+            .collect();
         // In a cycle, where each waiting argument's inputs reach another's
         // outputs, the first goes, its inputs resolved whatever informed them
         // (JLS 18.5.2.2), as javac picks the first of a strongly connected
-        // component.
-        let cycle = (0..waiting.len()).all(decided_by_another);
-        let next = if cycle {
-            0
+        // component. Outside a cycle, return when an input variable is blind
+        // rather than substituting its default resolution from `o.resolved`
+        // (which would turn an unresolved argument's variable into `Object`
+        // and cause cascading member-not-found errors).
+        let self_cyclic = |i: usize| {
+            inputs[i].iter().any(|&input| {
+                outputs[i].iter().any(|&output| {
+                    sol.influence
+                        .reaches((owners[i].call, input), (owners[i].call, output))
+                })
+            })
+        };
+        let cycle = decided.iter().all(|&d| d);
+        let (next, use_resolved) = if cycle {
+            (0, true)
+        } else if let Some(&next) = ready
+            .iter()
+            .find(|&&i| inputs[i].is_empty() && !decided[i])
+            .or_else(|| ready.iter().find(|&&i| !decided[i]))
+            .or_else(|| ready.first())
+        {
+            (next, false)
+        } else if let Some(next) = (0..waiting.len()).find(|&i| !decided[i] && self_cyclic(i))
+            && arguments.standalone_known(ctx, owners[next].owner)
+        {
+            (next, true)
         } else {
-            // Prioritize callbacks with no input inference variables first,
-            // matching javac's `argumentsAcceptable` attributing non-stuck
-            // callbacks in B2 before stuck callbacks whose inputs depend on
-            // return-target incorporation (B3).
-            let Some(&next) = ready
-                .iter()
-                .find(|&&i| inputs[i].is_empty() && !decided_by_another(i))
-                .or_else(|| ready.iter().find(|&&i| !decided_by_another(i)))
-                .or_else(|| ready.first())
-            else {
-                return;
-            };
-            next
+            return;
         };
         let w = &waiting[next];
         let o = &owners[next];
-        if cycle
+        if use_resolved
             && !inputs[next]
                 .iter()
                 .all(|&v| o.resolved.get(usize::from(v)).copied().flatten().is_some())
         {
             return;
         }
-        let instantiation = if cycle { &o.resolved } else { &o.solved };
+        let instantiation = if use_resolved { &o.resolved } else { &o.solved };
         let subst: Vec<Type<'db>> = (0..o.count)
             .map(|i| {
                 let index = u16::try_from(i).unwrap_or(u16::MAX);
@@ -472,7 +492,7 @@ pub(super) fn attribute_in_order<'db>(
             .collect();
         let added = attribute_waiting(ctx, w.arg, target, open, o.owner);
         let (path, pair, arg) = (w.path.clone(), w.pair, w.arg);
-        handled.push(arg);
+        handled.insert(arg);
         apply_attribution(arguments, &path, pair, arg, added, fixed);
     }
 }
@@ -563,7 +583,9 @@ fn raw_generic_constructor_reference<'db>(
         return None;
     }
     let tid = site.tid;
-    let count = vlie_hir::class_type_params(db, ctx.view, tid).len();
+    let count = vlie_hir::class_type_params(db, ctx.view, tid)
+        .len()
+        .min(usize::from(u16::MAX));
     if count == 0 {
         return None;
     }
@@ -573,7 +595,7 @@ fn raw_generic_constructor_reference<'db>(
                 db,
                 ctx.view,
                 tid,
-                u16::try_from(i).unwrap_or(0),
+                u16::try_from(i).unwrap_or(u16::MAX),
             )
             .unwrap_or_default()
         })
@@ -812,6 +834,7 @@ fn collect_nested_waiting<'db>(
 /// The invocation the waiting argument `w` belongs to, with its variables
 /// as `sol` resolved them.
 fn owner_of<'db>(
+    db: &'db dyn vlie_salsa::Db,
     arguments: &Arguments<'db>,
     w: &Waiting<'db>,
     owner: TypeId<'db>,
@@ -832,7 +855,8 @@ fn owner_of<'db>(
                 .formals
                 .get(w.pair)
                 .copied()
-                .unwrap_or_else(|| arguments.pairs[w.pair].0),
+                .or_else(|| arguments.pairs.get(w.pair).map(|p| p.0))
+                .unwrap_or_else(|| Type::new_error(db)),
             solved: sol.inputs.clone(),
             resolved: sol.resolutions.clone(),
         },
@@ -895,7 +919,7 @@ fn placeholder<'db>(db: &'db dyn vlie_salsa::Db, owner: TypeId<'db>, index: u16)
 /// Types the method reference `arg` against `target`, a function type, as
 /// its compile-time declaration for that function type gives it (JLS
 /// 15.13.1, 15.13.2), and records it; `None` when it has no type.
-pub(super) fn type_method_ref<'db>(
+fn type_method_ref<'db>(
     ctx: &mut InferenceContext<'db>,
     arg: ExprId<'db>,
     target: Type<'db>,
@@ -939,8 +963,6 @@ pub(super) struct Inferred<'db> {
     pub(super) ty: InferTy<'db>,
     /// The type arguments, `Error` where nothing resolved one.
     pub(super) type_args: Vec<Type<'db>>,
-    /// Whether the bound set was consistent.
-    pub(super) consistent: bool,
     /// Whether each inferred type argument is denotable (`Check.checkDenotable`).
     pub(super) denotable: Vec<bool>,
 }
@@ -949,8 +971,8 @@ pub(super) struct Inferred<'db> {
 /// `candidate`, with no explicit type arguments (JLS 18.5.2): its arguments,
 /// typed `arg_types` before selection, meet the formals in one inference
 /// context with the nested invocations whose context joined it and the
-/// target; the check phase attributes what waited ([`attribute_in_order`])
-/// and [`finish`] types each argument against its instantiated formal. An
+/// target; the check phase attributes what waited (`attribute_in_order`)
+/// and `finish` types each argument against its instantiated formal. An
 /// invocation in argument position with no proper target keeps its context
 /// open for the enclosing one, with what still waits, and its type is no
 /// answer until that one is inferred.
@@ -1171,7 +1193,7 @@ pub(super) fn infer_generic_invocation<'db>(
     if sol.unsettled {
         super::call::report_unsettled_inference(ctx, expr_id);
     }
-    let known = arguments.standalone_known(ctx);
+    let known = arguments.standalone_known(ctx, owner);
     // What selection concluded from a context this call kept no longer
     // holds once the call is typed again.
     ctx.formal_fits
@@ -1228,50 +1250,57 @@ pub(super) fn infer_generic_invocation<'db>(
     // be what the contradiction is about, so a call with one reports nothing
     // (invariant 1). A call whose diagnosis already reported that no method
     // applies is inferred only to recover.
-    let mismatched = sol
-        .mismatched_argument
-        .and_then(|pair| arguments.argument_of_pair(usize::from(pair)));
+    let mismatched = sol.mismatched_argument.and_then(|pair| {
+        let pair = usize::from(pair);
+        Some((pair, arguments.argument_of_pair(pair)?))
+    });
     let recovering = applicability == super::overload::Applicability::NoneApplies;
     if sol.inconsistent && known && !diamond && !recovering {
         match mismatched {
-            Some(k) if !sol.violates_declared_bound => {
-                let printer = ctx.type_printer();
-                let want = params
-                    .get(k)
-                    .map(|t| printer.display_type(*t))
-                    .unwrap_or_default();
-                // A lambda or method reference waited for the check phase,
-                // which typed it against its formal: that type is what failed.
-                let attributed = args.get(k).and_then(|&a| match ctx.expr_ty(a) {
-                    InferTy::Resolved(t) => Some(t),
-                    _ => None,
-                });
-                let got = arg_types
-                    .get(k)
+            Some((pair, k)) if !sol.violates_declared_bound => {
+                let want_ty = arguments
+                    .formals
+                    .get(pair)
                     .copied()
-                    .into_iter()
-                    .chain(attributed)
-                    .find(|t| !t.has_error(ctx.db))
-                    .map(|t| printer.display_type(t))
-                    .unwrap_or_else(|| "its function type".to_string());
-                let range = match &ctx.bwsm.body.exprs[expr_id] {
-                    Expr::New { .. } | Expr::NewAnonymous { .. } => {
-                        ctx.creation_head_range(expr_id)
-                    }
-                    _ => ctx.invocation_range(expr_id),
-                };
-                ctx.in_progress
-                    .diagnostics
-                    .push(vlie_common::Diagnostic::with_args(
-                        vlie_common::DiagnosticKind::ArgumentTypeMismatch,
-                        range,
-                        [
-                            smol_str::SmolStr::new((k + 1).to_string()),
-                            candidate.method_name.clone(),
-                            smol_str::SmolStr::new(want),
-                            smol_str::SmolStr::new(got),
-                        ],
-                    ));
+                    .or_else(|| params.get(k).copied());
+                if let Some(want_ty) = want_ty
+                    && !want_ty.has_error(ctx.db)
+                {
+                    let printer = ctx.type_printer();
+                    let want = printer.display_type(want_ty);
+                    // A lambda or method reference waited for the check phase,
+                    // which typed it against its formal: that type is what failed.
+                    let attributed = args.get(k).and_then(|&a| match ctx.expr_ty(a) {
+                        InferTy::Resolved(t) => Some(t),
+                        _ => None,
+                    });
+                    let got = arg_types
+                        .get(k)
+                        .copied()
+                        .into_iter()
+                        .chain(attributed)
+                        .find(|t| !t.has_error(ctx.db))
+                        .map(|t| printer.display_type(t))
+                        .unwrap_or_else(|| "its function type".to_string());
+                    let range = match &ctx.bwsm.body.exprs[expr_id] {
+                        Expr::New { .. } | Expr::NewAnonymous { .. } => {
+                            ctx.creation_head_range(expr_id)
+                        }
+                        _ => ctx.invocation_range(expr_id),
+                    };
+                    ctx.in_progress
+                        .diagnostics
+                        .push(vlie_common::Diagnostic::with_args(
+                            vlie_common::DiagnosticKind::ArgumentTypeMismatch,
+                            range,
+                            [
+                                smol_str::SmolStr::new((k + 1).to_string()),
+                                candidate.method_name.clone(),
+                                smol_str::SmolStr::new(want),
+                                smol_str::SmolStr::new(got),
+                            ],
+                        ));
+                }
             }
             _ => super::call::report_inference_failure(ctx, expr_id, sol.violates_declared_bound),
         }
@@ -1329,7 +1358,6 @@ pub(super) fn infer_generic_invocation<'db>(
     Some(Inferred {
         ty,
         type_args: solved,
-        consistent: !sol.inconsistent,
         denotable: sol.denotable,
     })
 }
@@ -1373,7 +1401,7 @@ fn applies_unchecked<'db>(
 /// reference and each nested invocation or diamond are typed against their
 /// formal, so the types recorded for them are this inference's, never a
 /// provisional one's (REQ-5831).
-pub(super) fn finish<'db>(
+fn finish<'db>(
     ctx: &mut InferenceContext<'db>,
     call: ExprId<'db>,
     owner: TypeId<'db>,
@@ -1559,146 +1587,155 @@ fn finish_lambda<'db>(
     formal: Type<'db>,
     generic: bool,
 ) {
-    let Expr::Lambda { body, .. } = ctx.bwsm.body.exprs[lambda] else {
-        return;
-    };
-    let Some((params, ret)) = super::func::extract_sam_signature(formal, ctx) else {
-        return;
-    };
-    let implicit = super::func::lambda_is_implicitly_typed(ctx, lambda)
-        && !lambda_takes_no_parameters(ctx, lambda);
-    if implicit {
-        if params.iter().any(|p| p.has_error(ctx.db))
-            && !ctx.attributed_lambdas.contains_key(&lambda)
-        {
-            return;
-        }
-        if !super::func::attribute_java_lambda_once(ctx, lambda, formal, false) {
-            return;
-        }
-    }
-    let ret = super::resolve::project_invocation_captures(ctx.db, ctx.view, ret);
-    let formal = super::resolve::project_callback_type(ctx.db, ctx.view, formal);
-    ctx.lambda_targets.insert(lambda, ret);
-    ctx.functional_targets.insert(lambda, formal);
-    if ctx.record_lowering_facts {
-        let fn_ty = Type::new(
-            ctx.db,
-            TypeKind::Function {
-                receiver: None,
-                params: params
-                    .iter()
-                    .map(|p| super::resolve::project_invocation_captures(ctx.db, ctx.view, *p))
-                    .collect(),
-                ret,
-                suspend: false,
-            },
-            vlie_types::Nullability::NotNull,
-        );
-        ctx.sam_conversions.insert(lambda, (fn_ty, formal));
-    }
-    if implicit {
-        ctx.in_progress
-            .record_expr(lambda, InferTy::Resolved(formal));
-    } else if let InferTy::Resolved(ty) = ctx.recorded_ty(lambda) {
-        // Explicit and zero-parameter lambdas have a native function type.
-        // Keep their parameter types, but use the result the joint solve
-        // established in place of the provisional body result.
-        let ty = match ty.kind(ctx.db) {
-            TypeKind::Function {
-                receiver,
-                params,
-                suspend,
-                ..
-            } if !ret.has_error(ctx.db) && !super::call::type_contains_any_postponed(ctx, ret) => {
-                Type::new(
-                    ctx.db,
-                    TypeKind::Function {
-                        receiver: *receiver,
-                        params: params.clone(),
-                        ret,
-                        suspend: *suspend,
-                    },
-                    ty.nullability(ctx.db),
-                )
-            }
-            _ => ty,
+    let mut worklist = vec![(lambda, formal, generic)];
+    while let Some((lambda, formal, generic)) = worklist.pop() {
+        let Expr::Lambda { body, .. } = ctx.bwsm.body.exprs[lambda] else {
+            continue;
         };
-        let ty = super::resolve::project_callback_type(ctx.db, ctx.view, ty);
-        ctx.in_progress.record_expr(lambda, InferTy::Resolved(ty));
-    }
-    if generic {
-        ctx.lambda_inference_sites.insert(lambda, call);
-    }
-    if crate::kotlin_view::is_unit(ctx.db, ctx.view, ret)
-        || ret.has_error(ctx.db)
-        || super::call::type_contains_any_postponed(ctx, ret)
-    {
-        return;
-    }
-    let results = super::func::lambda_result_expressions(ctx, body).unwrap_or_default();
-    for result in results {
-        ctx.invocation_lambda_results.insert(result, call);
-        for leaf in super::overload::result_leaves(ctx, result) {
-            ctx.invocation_lambda_results.insert(leaf, call);
-            // A result is in an assignment context whose target is the
-            // function type's result (JLS 15.27.3): a lambda or method
-            // reference there takes that type as its target, and a generic
-            // invocation is typed against it.
-            match &ctx.bwsm.body.exprs[leaf] {
-                Expr::Lambda { .. } => {
-                    finish_lambda(ctx, call, leaf, ret, false);
-                    continue;
+        let Some((params, ret)) = super::func::extract_sam_signature(formal, ctx) else {
+            continue;
+        };
+        let implicit = super::func::lambda_is_implicitly_typed(ctx, lambda)
+            && !lambda_takes_no_parameters(ctx, lambda);
+        if implicit {
+            if params.iter().any(|p| p.has_error(ctx.db))
+                && !ctx.attributed_lambdas.contains_key(&lambda)
+            {
+                continue;
+            }
+            if !super::func::attribute_java_lambda_once(ctx, lambda, formal, false) {
+                continue;
+            }
+        }
+        let ret = super::resolve::project_invocation_captures(ctx.db, ctx.view, ret);
+        let formal = super::resolve::project_callback_type(ctx.db, ctx.view, formal);
+        ctx.lambda_targets.insert(lambda, ret);
+        ctx.functional_targets.insert(lambda, formal);
+        if ctx.record_lowering_facts {
+            let fn_ty = Type::new(
+                ctx.db,
+                TypeKind::Function {
+                    receiver: None,
+                    params: params
+                        .iter()
+                        .map(|p| super::resolve::project_invocation_captures(ctx.db, ctx.view, *p))
+                        .collect(),
+                    ret,
+                    suspend: false,
+                },
+                vlie_types::Nullability::NotNull,
+            );
+            ctx.sam_conversions.insert(lambda, (fn_ty, formal));
+        }
+        if implicit {
+            ctx.in_progress
+                .record_expr(lambda, InferTy::Resolved(formal));
+        } else if let InferTy::Resolved(ty) = ctx.recorded_ty(lambda) {
+            // Explicit and zero-parameter lambdas have a native function type.
+            // Keep their parameter types, but use the result the joint solve
+            // established in place of the provisional body result.
+            let ty = match ty.kind(ctx.db) {
+                TypeKind::Function {
+                    receiver,
+                    params,
+                    suspend,
+                    ..
+                } if !ret.has_error(ctx.db)
+                    && !super::call::type_contains_any_postponed(ctx, ret) =>
+                {
+                    Type::new(
+                        ctx.db,
+                        TypeKind::Function {
+                            receiver: *receiver,
+                            params: params.clone(),
+                            ret,
+                            suspend: *suspend,
+                        },
+                        ty.nullability(ctx.db),
+                    )
                 }
-                Expr::MethodRef { .. } => {
-                    type_method_ref(ctx, leaf, ret);
-                    if !ctx.propagated_invocations.contains(&call)
-                        && let Some((_, inner_ret)) = super::func::extract_sam_signature(ret, ctx)
-                        && !crate::kotlin_view::is_unit(ctx.db, ctx.view, inner_ret)
-                        && let Some(own) = super::func::exact_method_ref_function_type(ctx, leaf)
-                        && let TypeKind::Function { ret: mref_ret, .. } = own.kind(ctx.db)
-                        && super::overload::unchecked_conversion(ctx, *mref_ret, inner_ret)
+                _ => ty,
+            };
+            let ty = super::resolve::project_callback_type(ctx.db, ctx.view, ty);
+            ctx.in_progress.record_expr(lambda, InferTy::Resolved(ty));
+        }
+        if generic {
+            ctx.lambda_inference_sites.insert(lambda, call);
+        }
+        if crate::kotlin_view::is_unit(ctx.db, ctx.view, ret)
+            || ret.has_error(ctx.db)
+            || super::call::type_contains_any_postponed(ctx, ret)
+        {
+            continue;
+        }
+        let results = super::func::lambda_result_expressions(ctx, body).unwrap_or_default();
+        let mut nested_lambdas = Vec::new();
+        for result in results {
+            ctx.invocation_lambda_results.insert(result, call);
+            for leaf in super::overload::result_leaves(ctx, result) {
+                ctx.invocation_lambda_results.insert(leaf, call);
+                // A result is in an assignment context whose target is the
+                // function type's result (JLS 15.27.3): a lambda or method
+                // reference there takes that type as its target, and a generic
+                // invocation is typed against it.
+                match &ctx.bwsm.body.exprs[leaf] {
+                    Expr::Lambda { .. } => {
+                        nested_lambdas.push((leaf, ret, false));
+                        continue;
+                    }
+                    Expr::MethodRef { .. } => {
+                        type_method_ref(ctx, leaf, ret);
+                        if !ctx.propagated_invocations.contains(&call)
+                            && let Some((_, inner_ret)) =
+                                super::func::extract_sam_signature(ret, ctx)
+                            && !crate::kotlin_view::is_unit(ctx.db, ctx.view, inner_ret)
+                            && let Some(own) =
+                                super::func::exact_method_ref_function_type(ctx, leaf)
+                            && let TypeKind::Function { ret: mref_ret, .. } = own.kind(ctx.db)
+                            && super::overload::unchecked_conversion(ctx, *mref_ret, inner_ret)
+                        {
+                            mark_invocation_unchecked(ctx, call);
+                        }
+                        continue;
+                    }
+                    _ => {}
+                }
+                if is_poly(ctx, leaf) {
+                    if let Some(t) = super::call::retype_and_record_poly_argument(ctx, leaf, ret)
+                        && !ctx.propagated_invocations.contains(&call)
+                        && super::overload::unchecked_conversion(ctx, t, ret)
                     {
                         mark_invocation_unchecked(ctx, call);
                     }
                     continue;
                 }
-                _ => {}
-            }
-            if is_poly(ctx, leaf) {
-                if let Some(t) = super::call::retype_and_record_poly_argument(ctx, leaf, ret)
+                if let InferTy::Resolved(t) = ctx.expr_ty(leaf)
                     && !ctx.propagated_invocations.contains(&call)
                     && super::overload::unchecked_conversion(ctx, t, ret)
                 {
+                    // A lambda argument's result that converts only via unchecked
+                    // conversion makes the enclosing invocation unchecked
+                    // (`J09017`, JLS §15.12.2.6) rather than reporting `J09011` on
+                    // the result expression inside the lambda.
                     mark_invocation_unchecked(ctx, call);
                 }
-                continue;
             }
-            if let InferTy::Resolved(t) = ctx.expr_ty(leaf)
-                && !ctx.propagated_invocations.contains(&call)
-                && super::overload::unchecked_conversion(ctx, t, ret)
-            {
-                // A lambda argument's result that converts only via unchecked
-                // conversion makes the enclosing invocation unchecked
-                // (`J09017`, JLS §15.12.2.6) rather than reporting `J09011` on
-                // the result expression inside the lambda.
-                mark_invocation_unchecked(ctx, call);
+            // A reference conditional or switch expression in the lambda's
+            // assignment context has the type of its final target (JLS 15.25.3,
+            // 15.28.1). Its earlier attribution could only see open variables.
+            let poly_result = match ctx.bwsm.body.exprs[result] {
+                Expr::If { .. } => super::call::conditional_operand_types(ctx, result).is_some(),
+                Expr::Match {
+                    is_expression: true,
+                    ..
+                } => true,
+                _ => false,
+            };
+            if poly_result {
+                ctx.in_progress.record_expr(result, InferTy::Resolved(ret));
             }
         }
-        // A reference conditional or switch expression in the lambda's
-        // assignment context has the type of its final target (JLS 15.25.3,
-        // 15.28.1). Its earlier attribution could only see open variables.
-        let poly_result = match ctx.bwsm.body.exprs[result] {
-            Expr::If { .. } => super::call::conditional_operand_types(ctx, result).is_some(),
-            Expr::Match {
-                is_expression: true,
-                ..
-            } => true,
-            _ => false,
-        };
-        if poly_result {
-            ctx.in_progress.record_expr(result, InferTy::Resolved(ret));
-        }
+        worklist.extend(nested_lambdas.into_iter().rev());
     }
 }
 
@@ -1831,7 +1868,7 @@ fn mark_if_unchecked<'db>(
 /// them, `owner`'s type variables may name: an invocation of a generic
 /// method is checked by its own inference (`resolve_generic_method`), so
 /// here each argument at a formal naming none of them is checked against
-/// it, the way the inference's [`finish`] checks the rest (JLS 15.12.2.6):
+/// it, the way the inference's `finish` checks the rest (JLS 15.12.2.6):
 /// a lambda is attributed, a method reference typed and a nested generic
 /// invocation or diamond typed against it. A variable-arity invocation
 /// passes each trailing argument as an element (JLS 15.12.4.2).
@@ -1934,11 +1971,35 @@ pub(super) fn type_selection_among<'db>(
     if let [lookup] = lookups.as_slice() {
         return type_receiver_selection(ctx, lookup).map(|result| (lookup.site, result));
     }
+    #[derive(Copy, Clone, PartialEq, Eq, Hash)]
+    enum CandidateKey<'db> {
+        Member(TypeId<'db>, u32),
+        Extension(TypeId<'db>, u32),
+        TopLevelFn(vlie_common::FileId, u32),
+    }
+
     // Each candidate with the index of the lookup that reaches it.
+    let mut seen: rustc_hash::FxHashSet<CandidateKey<'db>> = rustc_hash::FxHashSet::default();
     let mut met: Vec<(usize, Candidate<'db>)> = Vec::new();
     for (i, lookup) in lookups.iter().enumerate() {
         for name in super::call::receiver_call_candidates(ctx, lookup.tid, call.method_name) {
-            if met.iter().any(|(_, c)| c.name == name) {
+            let key = match name {
+                ResolvedName::Member {
+                    owner,
+                    member_index,
+                } => Some(CandidateKey::Member(owner, member_index)),
+                ResolvedName::Extension {
+                    receiver,
+                    member_index,
+                } => Some(CandidateKey::Extension(receiver, member_index)),
+                ResolvedName::TopLevelFn { file, item_index } => {
+                    Some(CandidateKey::TopLevelFn(file, item_index))
+                }
+                _ => None,
+            };
+            if key.is_some_and(|k| seen.contains(&k))
+                || (key.is_none() && met.iter().any(|(_, c)| c.name == name))
+            {
                 continue;
             }
             let site =
@@ -1946,6 +2007,9 @@ pub(super) fn type_selection_among<'db>(
             let Some(candidate) = Candidate::of(ctx, &name, site) else {
                 continue;
             };
+            if let Some(k) = key {
+                seen.insert(k);
+            }
             // Equal parameter erasures do not identify a declaration;
             // most-specific selection considers covariant abstract results
             // across the bounds (JLS 15.12.2.5).
@@ -2001,7 +2065,7 @@ pub(super) fn type_selection_among<'db>(
 /// the part declaring it; or as a member of its own class type when no
 /// supertype reaches it, as an interface has `Object`'s public methods (JLS
 /// 9.2).
-fn type_member_through<'db>(
+pub(super) fn type_member_through<'db>(
     ctx: &mut InferenceContext<'db>,
     lookup: &super::call::SelectionLookup<'_, 'db>,
     owner: TypeId<'db>,
@@ -2089,7 +2153,7 @@ fn type_member_through<'db>(
 /// `explicit.param.do.not.conform.to.bounds`, and among the inapplicable
 /// candidates of J11002 when it isn't, and a call typed with no applicable
 /// candidate prefers one that fits
-/// ([`super::overload::recovery_candidate`]).
+/// ([`super::overload::CallSelection::typed_candidate`]).
 pub(super) fn with_explicit_type_args<'db>(
     ctx: &InferenceContext<'db>,
     lists: Vec<Candidate<'db>>,
@@ -2149,4 +2213,160 @@ fn explicit_type_args_within_bounds<'db>(
                 || super::overload::permits_unchecked_conversion(ctx, witness_plain, bound_plain)
         })
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use vlie_common::{DiagnosticKind, depth};
+    use vlie_salsa::TestDb;
+    use vlie_types::TypeKind;
+
+    fn add_java_lang_stubs(db: &mut TestDb) {
+        db.add_java("package java.lang; public class Object {}");
+        db.add_java("package java.lang; public interface CharSequence {}");
+        db.add_java("package java.lang; public final class String implements CharSequence {}");
+        db.add_java("package java.lang; public abstract class Number {}");
+        db.add_java("package java.lang; public final class Integer extends Number {}");
+    }
+
+    #[test]
+    fn self_cyclic_unary_operator_callback_is_attributed() {
+        let (mut db, sf) = TestDb::single_java(
+            "interface UnaryOperator<T> {
+                 T apply(T t);
+             }
+             class Use {
+                 static <T> T apply(UnaryOperator<T> op) { return null; }
+                 void f() {
+                     var r = apply(x -> \"hi\");
+                 }
+             }",
+        );
+        add_java_lang_stubs(&mut db);
+        db.seal_workspace();
+
+        let tree = vlie_def::queries::item_tree(db.db(), sf);
+        let func = vlie_hir::file_functions(db.db(), sf)
+            .into_iter()
+            .find(|&f| {
+                f.function_item(db.db(), tree)
+                    .is_some_and(|i| i.name.as_str() == "f")
+            })
+            .expect("Use.f");
+        let body = vlie_hir::function_body(db.db(), func);
+        let inference = crate::inference_cyclic(db.db(), func);
+        assert!(
+            inference.diagnostics.is_empty(),
+            "unexpected diagnostics: {:?}",
+            inference.diagnostics
+        );
+        let object_id = vlie_def::workspace_type_index(db.db()).lookup("java.lang", "Object")[0];
+        for name in ["r", "x"] {
+            let binding = body
+                .body
+                .bindings
+                .iter()
+                .find_map(|(id, b)| (b.name.as_str() == name).then_some(id))
+                .expect("binding");
+            let ty = inference.binding_types.get(binding).expect("binding type");
+            assert!(
+                matches!(ty.kind(db.db()), TypeKind::Applied { base, .. } if *base == object_id),
+                "expected {name} to have type Object, got {ty:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn generic_varargs_mismatch_reports_non_empty_want() {
+        let (mut db, sf) = TestDb::single_java(
+            "interface Fn<A, B> {
+                 B apply(A a);
+             }
+             class Use {
+                 static <T> void run(T first, Fn<T, String>... fns) {}
+                 void f() {
+                     run(\"hi\", x -> x, x -> 1);
+                 }
+             }",
+        );
+        add_java_lang_stubs(&mut db);
+        db.seal_workspace();
+
+        let tree = vlie_def::queries::item_tree(db.db(), sf);
+        let func = vlie_hir::file_functions(db.db(), sf)
+            .into_iter()
+            .find(|&f| {
+                f.function_item(db.db(), tree)
+                    .is_some_and(|i| i.name.as_str() == "f")
+            })
+            .expect("Use.f");
+        let inference = crate::inference_cyclic(db.db(), func);
+        let mismatch = inference
+            .diagnostics
+            .iter()
+            .find(|d| d.kind == DiagnosticKind::ArgumentTypeMismatch)
+            .expect("expected J11003 ArgumentTypeMismatch for mismatched varargs callback");
+        let want = mismatch.args.get(2).map(|s| s.as_str()).unwrap_or("");
+        assert!(
+            !want.is_empty(),
+            "expected non-empty formal type in J11003, got {:?}",
+            mismatch.args
+        );
+        assert!(
+            !mismatch.message().contains("<error>"),
+            "diagnostic leaked <error>: {}",
+            mismatch.message()
+        );
+    }
+
+    #[test]
+    fn deeply_nested_lambdas_do_not_overflow_stack_in_finish_lambda() {
+        let nesting = 200;
+        let chain = format!("{}null", "() -> ".repeat(nesting));
+        let source = format!(
+            "interface F {{
+                 F get();
+             }}
+             class Use {{
+                 static <T> T id(T x) {{ return x; }}
+                 void f() {{
+                     F r = id({chain});
+                 }}
+             }}"
+        );
+        let (db, sf) = std::thread::Builder::new()
+            .stack_size(depth::stack_size())
+            .spawn(move || {
+                let (mut db, sf) = TestDb::single_java(&source);
+                add_java_lang_stubs(&mut db);
+                db.seal_workspace();
+                let func = vlie_hir::file_functions(db.db(), sf)
+                    .last()
+                    .copied()
+                    .expect("Use.f");
+                let _ = vlie_hir::function_body(db.db(), func);
+                (db, sf)
+            })
+            .expect("spawn warm thread")
+            .join()
+            .expect("join warm thread");
+
+        std::thread::Builder::new()
+            .name("deep-nested-lambdas-inference".into())
+            .spawn(move || {
+                let func = vlie_hir::file_functions(db.db(), sf)
+                    .last()
+                    .copied()
+                    .expect("Use.f");
+                let inference = crate::inference_cyclic(db.db(), func);
+                assert!(
+                    inference.diagnostics.is_empty(),
+                    "unexpected diagnostics: {:?}",
+                    inference.diagnostics
+                );
+            })
+            .expect("spawn inference thread")
+            .join()
+            .expect("join inference thread");
+    }
 }

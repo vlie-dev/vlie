@@ -91,6 +91,9 @@ impl<'db> Callee<'_, 'db> {
                 known_arg_tys,
             ),
             Self::Value(params) => {
+                if params.len() != known_arg_tys.len() {
+                    return false;
+                }
                 let mut checker = crate::subtype_checker::SubtypeChecker::new(ctx.db, ctx.view);
                 params
                     .iter()
@@ -136,9 +139,9 @@ pub(super) struct CallSite<'a, 'db> {
 }
 
 impl<'db> CallSite<'_, 'db> {
-    /// Whether `callee` takes the arguments by their shape.
+    /// Whether `callee` takes the arguments by their shape and known types.
     fn fits(&self, ctx: &InferenceContext<'db>, callee: &Callee<'_, 'db>) -> bool {
-        callee.takes(ctx, self.expr_id, self.args, self.no_known_args)
+        callee.takes(ctx, self.expr_id, self.args, self.known_args)
     }
 
     /// Whether `callee` says what the arguments are, though the call may not
@@ -149,6 +152,18 @@ impl<'db> CallSite<'_, 'db> {
             .types
             .is_empty()
     }
+}
+
+fn unwrap_alias<'db>(db: &'db dyn vlie_salsa::Db, mut ty: Type<'db>) -> Type<'db> {
+    let mut depth = 0;
+    while depth < 16 {
+        let TypeKind::Alias { expansion, .. } = ty.kind(db) else {
+            break;
+        };
+        ty = *expansion;
+        depth += 1;
+    }
+    ty
 }
 
 /// What the call `site`, on a receiver of the type `receiver_ty`, passes its
@@ -173,18 +188,31 @@ pub(super) fn callee<'a, 'db>(
     };
     let scoped = |ty: &InferTy<'db>| {
         matches!(ty, InferTy::Resolved(value)
-            if crate::walk::invoke::scoped_extension_so_far(ctx, site.expr_id, *value, &[]))
+            if crate::walk::invoke::scoped_extension_so_far(ctx, site.expr_id, *value, site.known_args))
     };
-    let value = match (site.receiver, &receiver_ty) {
+    let function = Callee::Function(receiver_ty, site.name);
+    let mut is_scoped_ext = None;
+    let mut function_fits = None;
+    let value = match (site.receiver, &function) {
         (None, _) => match crate::walk::implicit_it::implicit_it(ctx, site.expr_id) {
             Some(it) => crate::walk::implicit_it::callee_type(ctx, site.expr_id, it)
                 .map(|ty| called(InferTy::Resolved(ty))),
             None => value_in_scope(ctx, site.expr_id, site.name)
-                .filter(|ty| scoped(ty) || !site.fits(ctx, &Callee::Function(None, site.name)))
+                .filter(|ty| {
+                    let s = scoped(ty);
+                    is_scoped_ext = Some(s);
+                    if s {
+                        true
+                    } else {
+                        let fits = site.fits(ctx, &function);
+                        function_fits = Some(fits);
+                        !fits
+                    }
+                })
                 .map(called),
         },
         // A literal is an object of its default type.
-        (Some(_), Some(ty)) if !matches!(ty, InferTy::Var(_)) => {
+        (Some(_), Callee::Function(Some(ty), _)) if !matches!(ty, InferTy::Var(_)) => {
             let ty = crate::walk::overload::arg_type(ctx, ty);
             called_through_receiver(
                 ctx,
@@ -198,7 +226,6 @@ pub(super) fn callee<'a, 'db>(
         }
         _ => None,
     };
-    let function = Callee::Function(receiver_ty, site.name);
     let Some(CalledValue {
         ty: InferTy::Resolved(value),
         takes_receiver,
@@ -206,16 +233,17 @@ pub(super) fn callee<'a, 'db>(
     else {
         return function;
     };
+    let unwrapped = unwrap_alias(ctx.db, value);
     // A type that is not known yet names no `invoke`.
     if matches!(
-        value.kind(ctx.db),
+        unwrapped.kind(ctx.db),
         TypeKind::Error | TypeKind::InferVar { .. }
     ) {
         return function;
     }
     if let TypeKind::Function {
         receiver, params, ..
-    } = value.kind(ctx.db)
+    } = unwrapped.kind(ctx.db)
     {
         // An extension function type takes its receiver before the call's dot
         // or as the first argument.
@@ -235,14 +263,23 @@ pub(super) fn callee<'a, 'db>(
             ConventionName::Invoke.as_str(),
         )
     };
+    let has_known = site.known_args.iter().any(Option::is_some);
     let classes = crate::walk::receivers::member_classes(ctx, value);
     let own = classes.iter().copied().find(|&class| {
-        !crate::walk::bare_call::invoke_candidates(ctx, site.expr_id, class, args).is_empty()
+        let candidates = crate::walk::bare_call::invoke_candidates(ctx, site.expr_id, class, args);
+        if has_known {
+            candidates.iter().any(|c| {
+                crate::walk::func::candidate_fits_known_args(ctx, c, args, site.known_args)
+            })
+        } else {
+            !candidates.is_empty()
+        }
     });
     if let Some(class) = own {
         return invoke(class);
     }
-    if site.receiver.is_none() && scoped(&InferTy::Resolved(value)) {
+    if site.receiver.is_none() && is_scoped_ext.unwrap_or_else(|| scoped(&InferTy::Resolved(value)))
+    {
         return invoke(value);
     }
     let mut callees = vec![function];
@@ -254,7 +291,16 @@ pub(super) fn callee<'a, 'db>(
     // its arguments are.
     let chosen = callees
         .iter()
-        .position(|callee| site.fits(ctx, callee))
+        .enumerate()
+        .position(|(i, callee)| {
+            if i == 0
+                && let Some(fits) = function_fits
+            {
+                fits
+            } else {
+                site.fits(ctx, callee)
+            }
+        })
         .or_else(|| callees.iter().position(|callee| site.recovers(ctx, callee)))
         .unwrap_or(0);
     callees.swap_remove(chosen)

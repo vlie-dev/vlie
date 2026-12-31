@@ -1,7 +1,7 @@
 {
 "schema":2,
 "compilers":{"javac":"27.0.1.1"},
-"source_hash":"23af7c67efca9f00",
+"source_hash":"a02debd577e57fee",
 "files":["ConcreteInheritanceConflict_intersection_types.java"],
 "records":[
 ["41:20-47","e","i(Intersections.First,Intersections.Generic<java.lang.String>)"],

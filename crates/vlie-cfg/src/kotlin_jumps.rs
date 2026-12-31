@@ -4,7 +4,7 @@
 //! Kotlin jumps out of lambdas and functions: `break` and `continue` across a
 //! lambda, and a `return` its lambda doesn't allow.
 
-use rustc_hash::FxHashSet;
+use rustc_hash::{FxHashMap, FxHashSet};
 use vlie_common::{Diagnostic, DiagnosticKind, SyntaxKind};
 use vlie_def::queries::item_tree;
 use vlie_def::{InlineParamKind, Modifiers};
@@ -34,6 +34,9 @@ pub(crate) fn collect<'db>(
         infer,
         clean_parse,
         inlinable_params,
+        target_versions: None,
+        implicit_expression_type: None,
+        value_call_ranges: None,
         out,
     }
     .walk();
@@ -129,6 +132,13 @@ struct Walker<'a, 'db> {
     /// enclosing `inline` function when `func` is a member of a nested object
     /// literal or local class.
     inlinable_params: FxHashSet<(FunctionLoc<'db>, BindingId<'db>)>,
+    /// Lazily cached target versions for `func`'s file.
+    target_versions: Option<vlie_common::TargetVersions>,
+    /// Lazily cached result of whether `func` has an expression body with no
+    /// written return type.
+    implicit_expression_type: Option<bool>,
+    /// Lazily built map of `ValueCall` convention sites for `func`'s body.
+    value_call_ranges: Option<FxHashMap<ExprId<'db>, rowan::TextRange>>,
     out: &'a mut Vec<Diagnostic>,
 }
 
@@ -143,9 +153,27 @@ impl<'a, 'db> Walker<'a, 'db> {
                 Task::VisitStmt(stmt) => self.schedule_children(HirNode::Stmt(stmt), &mut tasks),
                 Task::VisitArgument { expr, call, index } => {
                     let literal = unannotated(&self.bwsm.body, expr);
-                    if let Expr::Lambda { body, .. } = &self.bwsm.body.exprs[literal] {
+                    if matches!(&self.bwsm.body.exprs[literal], Expr::Lambda { .. }) {
+                        // Schedule annotation argument expressions outside the
+                        // lambda frame, then schedule all lambda children
+                        // (including parameter defaults) inside it.
+                        let start = tasks.len();
+                        let mut cur = expr;
+                        while let Expr::Annotated {
+                            expr: inner,
+                            annotations,
+                        } = &self.bwsm.body.exprs[cur]
+                        {
+                            for ann in annotations.iter() {
+                                for &arg in ann.arguments.iter() {
+                                    tasks.push(Task::Visit(arg));
+                                }
+                            }
+                            cur = *inner;
+                        }
+                        tasks[start..].reverse();
                         tasks.push(Task::PopFrame);
-                        tasks.push(Task::Visit(*body));
+                        self.schedule_children(HirNode::Expr(literal), &mut tasks);
                         tasks.push(Task::PushFrame(self.lambda_frame(literal, call, index)));
                     } else {
                         tasks.push(Task::Visit(expr));
@@ -319,14 +347,20 @@ impl<'a, 'db> Walker<'a, 'db> {
 
         // No enclosing loop at all is a "jump outside loop" — reported by the
         // syntax analysis (K19001/K19002), not here.
-        let gated = crossed_inline
-            && !resolve_target_versions(self.db, self.func.file(self.db))
-                .kotlin_feature_enabled("BreakContinueInInlineLambdas");
+        if !found_target {
+            return;
+        }
         let kind = match (crossed_opaque, is_break) {
-            _ if !found_target => return,
             (true, true) => DiagnosticKind::KNonLocalBreakInNonInlineLambda,
             (true, false) => DiagnosticKind::KNonLocalContinueInNonInlineLambda,
-            (false, _) if gated => DiagnosticKind::KBreakContinueInInlineLambdaBelowMinVersion,
+            (false, _)
+                if crossed_inline
+                    && !self
+                        .target_versions()
+                        .kotlin_feature_enabled("BreakContinueInInlineLambdas") =>
+            {
+                DiagnosticKind::KBreakContinueInInlineLambdaBelowMinVersion
+            }
             (false, _) => return,
         };
         if let Some(range) = self.expr_range(jump) {
@@ -375,34 +409,49 @@ impl<'a, 'db> Walker<'a, 'db> {
         }
         // Every frame crossed (if any) was an inline-transparent lambda: a
         // legal return to the target function.
-        if crossed_lambda
-            && target.unwrap_or_else(|| self.body_has_implicit_expression_type())
-            && self.returns_through_lambdas_forbidden()
-        {
-            self.report(DiagnosticKind::KReturnInFunctionWithExpressionBody, ret);
+        if crossed_lambda {
+            let implicit = match target {
+                Some(implicit) => implicit,
+                None => self.body_has_implicit_expression_type(),
+            };
+            if implicit && self.returns_through_lambdas_forbidden() {
+                self.report(DiagnosticKind::KReturnInFunctionWithExpressionBody, ret);
+            }
         }
+    }
+
+    fn target_versions(&mut self) -> &vlie_common::TargetVersions {
+        self.target_versions
+            .get_or_insert_with(|| resolve_target_versions(self.db, self.func.file(self.db)))
     }
 
     /// Whether the body under analysis is a function's or a getter's
     /// expression body with no written return type.
-    fn body_has_implicit_expression_type(&self) -> bool {
-        let Some(sf) = self.db.lookup_file(self.func.file(self.db)) else {
-            return false;
-        };
-        let tree = item_tree(self.db, sf);
-        if let Some(function) = self.func.declaration(self.db, tree) {
-            return function.has_expression_body && function.return_type.is_none();
+    fn body_has_implicit_expression_type(&mut self) -> bool {
+        if let Some(cached) = self.implicit_expression_type {
+            return cached;
         }
-        getter_type(self.db, self.func, tree).is_some_and(|(_, ty)| ty.is_none())
-            && self
-                .bwsm
-                .body
-                .body_expr
-                .is_some_and(|body| !is_block(self.bwsm, body))
+        let computed = self
+            .db
+            .lookup_file(self.func.file(self.db))
+            .is_some_and(|sf| {
+                let tree = item_tree(self.db, sf);
+                if let Some(function) = self.func.declaration(self.db, tree) {
+                    return function.has_expression_body && function.return_type.is_none();
+                }
+                getter_type(self.db, self.func, tree).is_some_and(|(_, ty)| ty.is_none())
+                    && self
+                        .bwsm
+                        .body
+                        .body_expr
+                        .is_some_and(|body| !is_block(self.bwsm, body))
+            });
+        self.implicit_expression_type = Some(computed);
+        computed
     }
 
-    fn returns_through_lambdas_forbidden(&self) -> bool {
-        let versions = resolve_target_versions(self.db, self.func.file(self.db));
+    fn returns_through_lambdas_forbidden(&mut self) -> bool {
+        let versions = self.target_versions();
         versions.kotlin_feature_enabled("AllowReturnInExpressionBodyWithExplicitType")
             && versions
                 .kotlin_feature_enabled("ForbidReturnInExpressionBodyWithoutExplicitTypeEdgeCases")
@@ -422,14 +471,21 @@ impl<'a, 'db> Walker<'a, 'db> {
             .map(|ptr| ptr.range_in_body())
     }
 
-    fn value_call_range(&self, call_expr: ExprId<'db>) -> Option<rowan::TextRange> {
-        self.bwsm
-            .source_map
-            .convention_sites()
-            .iter()
-            .find(|site| site.expr == call_expr && site.kind == ConventionSiteKind::ValueCall)
-            .map(|site| site.range_in_body())
-            .or_else(|| self.expr_range(call_expr))
+    fn value_call_range(&mut self, call_expr: ExprId<'db>) -> Option<rowan::TextRange> {
+        let range = self
+            .value_call_ranges
+            .get_or_insert_with(|| {
+                let mut map = FxHashMap::default();
+                for site in self.bwsm.source_map.convention_sites() {
+                    if site.kind == ConventionSiteKind::ValueCall {
+                        map.entry(site.expr).or_insert_with(|| site.range_in_body());
+                    }
+                }
+                map
+            })
+            .get(&call_expr)
+            .copied();
+        range.or_else(|| self.expr_range(call_expr))
     }
 
     /// Whether a non-local return targeting `owner` is legal at the current
@@ -596,6 +652,10 @@ fn collect_inlinable_params<'db>(
     let tree = vlie_def::queries::item_tree(db, sf);
     let mut current = func;
     loop {
+        let inner = current.inner_step(db).map(|step| step.member);
+        let is_setter = matches!(inner, Some(InnerMember::Accessor { setter: true, .. }))
+            || matches!(current.owner(db), BodyOwner::Accessor { setter: true, .. })
+                && inner.is_none();
         if let Some(decl) = current.declaration(db, tree)
             && decl.modifiers.is_inline()
         {
@@ -613,8 +673,11 @@ fn collect_inlinable_params<'db>(
                     &mut out,
                 );
             }
-        } else if matches!(current.owner(db), BodyOwner::Accessor { setter: true, .. })
-            && let Some(prop) = current.property_item(db, tree)
+        } else if is_setter
+            && let Some(prop) = current
+                .property_item(db, tree)
+                .map(std::borrow::Cow::Borrowed)
+                .or_else(|| vlie_hir::inner_property_item(db, current).map(std::borrow::Cow::Owned))
             && (prop.modifiers.is_inline()
                 || prop
                     .accessors
@@ -629,7 +692,7 @@ fn collect_inlinable_params<'db>(
                 collect_setter_inlinable_params(db, current, &owner_body, &owner_infer, &mut out);
             }
         }
-        if current.inner_step(db).is_none() {
+        if inner.is_none() {
             break;
         }
         current = current.parent(db);

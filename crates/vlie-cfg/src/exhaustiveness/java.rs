@@ -6,8 +6,8 @@
 use rustc_hash::{FxHashMap, FxHashSet};
 use vlie_def::{ClassViewKey, DeclKind, MemberDeclKind, Modifiers};
 use vlie_hir::{
-    Body, DefKind, Expr, ExprId, FunctionLoc, InferenceResult, LiteralKind, MatchArm, MemberId,
-    Pat, PatId, TypeRefSource,
+    Body, BodyWithSourceMap, DefKind, Expr, ExprId, FunctionLoc, InferenceResult, LiteralKind,
+    MatchArm, MemberId, Pat, PatId, TypeRefSource,
 };
 use vlie_resolve::import_map::FileImportMap;
 use vlie_salsa::{Db, DeclOrigin, FileId, Language, TypeId};
@@ -53,11 +53,13 @@ pub(super) struct Coverage<'a, 'db> {
     db: &'db dyn Db,
     func: FunctionLoc<'db>,
     fim: &'a FileImportMap<'db>,
+    bwsm: Option<&'a BodyWithSourceMap<'db>>,
     body: &'a Body<'db>,
     infer: &'a InferenceResult<'db>,
     from: FileId,
     view: ClassViewKey<'db>,
     preview: bool,
+    sealed_classes: bool,
 }
 
 /// A pattern row describes one product of values. `Any` covers the current
@@ -97,7 +99,34 @@ impl<'db> Column<'db> {
 }
 
 impl<'a, 'db> Coverage<'a, 'db> {
+    /// Gather the class view and language level for this body's coverage pass,
+    /// reusing the caller's lowered [`BodyWithSourceMap`] for guard and
+    /// constant evaluation.
+    pub(super) fn with_body(
+        db: &'db dyn Db,
+        func: FunctionLoc<'db>,
+        fim: &'a FileImportMap<'db>,
+        bwsm: &'a BodyWithSourceMap<'db>,
+        infer: &'a InferenceResult<'db>,
+        from: FileId,
+    ) -> Self {
+        let versions = vlie_salsa::resolve_target_versions(db, from);
+        Self {
+            db,
+            func,
+            fim,
+            bwsm: Some(bwsm),
+            body: &bwsm.body,
+            infer,
+            from,
+            view: ClassViewKey::of_file(db, from),
+            preview: versions.java_preview,
+            sealed_classes: vlie_common::JavaFeature::SealedClasses.parsed_in(&versions),
+        }
+    }
+
     /// Gather the class view and language level for this body's coverage pass.
+    #[cfg(test)]
     pub(super) fn new(
         db: &'db dyn Db,
         func: FunctionLoc<'db>,
@@ -106,15 +135,18 @@ impl<'a, 'db> Coverage<'a, 'db> {
         infer: &'a InferenceResult<'db>,
         from: FileId,
     ) -> Self {
+        let versions = vlie_salsa::resolve_target_versions(db, from);
         Self {
             db,
             func,
             fim,
+            bwsm: None,
             body,
             infer,
             from,
             view: ClassViewKey::of_file(db, from),
-            preview: vlie_salsa::resolve_target_versions(db, from).java_preview,
+            preview: versions.java_preview,
+            sealed_classes: vlie_common::JavaFeature::SealedClasses.parsed_in(&versions),
         }
     }
 
@@ -214,15 +246,25 @@ impl<'a, 'db> Coverage<'a, 'db> {
     }
 
     fn restricts(&self, arm: &MatchArm<'db>) -> bool {
-        arm.guard.is_some()
-            && vlie_resolve::constant::is_restricting_guard_with(
-                self.db,
-                self.func,
-                &vlie_hir::function_body(self.db, self.func),
-                self.fim,
-                arm.guard,
-                &vlie_infer::InferredFacts,
-            )
+        if arm.guard.is_none() {
+            return false;
+        }
+        let fallback;
+        let bwsm = match self.bwsm {
+            Some(bwsm) => bwsm,
+            None => {
+                fallback = vlie_hir::function_body(self.db, self.func);
+                &fallback
+            }
+        };
+        vlie_resolve::constant::is_restricting_guard_with(
+            self.db,
+            self.func,
+            bwsm,
+            self.fim,
+            arm.guard,
+            &vlie_infer::InferredFacts,
+        )
     }
 
     fn collect_constant(
@@ -239,12 +281,19 @@ impl<'a, 'db> Coverage<'a, 'db> {
             return Some(());
         }
         if self.preview && self.primitive(selector) == Some(PrimitiveType::Boolean) {
-            let bwsm = vlie_hir::function_body(self.db, self.func);
+            let fallback;
+            let bwsm = match self.bwsm {
+                Some(bwsm) => bwsm,
+                None => {
+                    fallback = vlie_hir::function_body(self.db, self.func);
+                    &fallback
+                }
+            };
             if let vlie_types::constant::Constant::Boolean(value) =
                 vlie_resolve::constant::constant_value_with(
                     self.db,
                     self.func,
-                    &bwsm,
+                    bwsm,
                     self.fim,
                     expr,
                     &vlie_infer::InferredFacts,
@@ -503,9 +552,7 @@ impl<'a, 'db> Coverage<'a, 'db> {
         let Some(root) = self.class_id(selector) else {
             return Some(None);
         };
-        if !vlie_common::JavaFeature::SealedClasses
-            .parsed_in(&vlie_salsa::resolve_target_versions(self.db, self.from))
-        {
+        if !self.sealed_classes {
             return Some(None);
         }
         let decl = vlie_def::type_decl_in(self.db, self.view, root);
@@ -571,9 +618,12 @@ impl<'a, 'db> Coverage<'a, 'db> {
 
     /// Return the record pattern's components only if it tests the precise
     /// subject class. A record is final, so no other record class can cover
-    /// the whole subject of an open column.
+    /// the whole subject of an open column. Like javac's exhaustiveness check,
+    /// this compares erasures (base class identity) without re-checking type
+    /// arguments.
     fn record_fields(&self, pat: PatId<'db>, subject: Type<'db>) -> Option<Option<&[PatId<'db>]>> {
-        let base = self.class_id(self.pattern_type(pat)?)?;
+        let pat_ty = self.pattern_type(pat)?;
+        let base = self.class_id(pat_ty)?;
         if self.class_id(subject) != Some(base) {
             return Some(None);
         }
@@ -605,20 +655,27 @@ impl<'a, 'db> Coverage<'a, 'db> {
         budget: &mut CoverageBudget,
     ) -> Option<Matrix<'db>> {
         let mut components = None;
+        let mut row_fields: Vec<Option<&[PatId<'db>]>> = Vec::with_capacity(matrix.rows.len());
         for row in &matrix.rows {
-            if let Some(Cell::Record(pat)) = row.last()
-                && let Some(fields) = self.record_fields(*pat, subject)?
-            {
-                budget.charge(fields.len())?;
-                let types = self.component_types(fields)?;
-                if components
-                    .as_ref()
-                    .is_some_and(|previous| previous != &types)
-                {
-                    return None;
+            let matched = if let Some(Cell::Record(pat)) = row.last() {
+                if let Some(fields) = self.record_fields(*pat, subject)? {
+                    budget.charge(fields.len())?;
+                    let types = self.component_types(fields)?;
+                    if components
+                        .as_ref()
+                        .is_some_and(|previous| previous != &types)
+                    {
+                        return None;
+                    }
+                    components = Some(types);
+                    Some(fields)
+                } else {
+                    None
                 }
-                components = Some(types);
-            }
+            } else {
+                None
+            };
+            row_fields.push(matched);
         }
         let types = components.unwrap_or_default();
         // Total rows expand to one cell per component. Reserve the upper
@@ -628,11 +685,11 @@ impl<'a, 'db> Coverage<'a, 'db> {
             matrix.rows.len(),
         )?;
         let mut rows = Vec::new();
-        for mut row in matrix.rows {
+        for (mut row, fields) in matrix.rows.into_iter().zip(row_fields) {
             match row.pop()? {
                 Cell::Any => row.extend(std::iter::repeat_n(Cell::Any, types.len())),
-                Cell::Record(pat) => {
-                    let Some(fields) = self.record_fields(pat, subject)? else {
+                Cell::Record(_) => {
+                    let Some(fields) = fields else {
                         continue;
                     };
                     for &field in fields {

@@ -208,7 +208,7 @@ pub(crate) struct Candidate<'db> {
     pub(super) cls_subst: Option<ClsSubst<'db>>,
     /// How the call's explicit type arguments fit its type parameters; one
     /// that doesn't fit makes it applicable in no phase (JLS 15.12.2.1); see
-    /// [`super::overload::with_explicit_type_args`].
+    /// [`super::java_call::with_explicit_type_args`].
     pub(super) type_arg_fit: TypeArgFit,
     /// The implicit receiver that dispatches a member extension of a generic
     /// class, whose type arguments the candidate's types name.
@@ -250,15 +250,6 @@ pub(super) struct KotlinArgumentMapping<'db> {
     /// Formals in declaration order before projection, retained only when an
     /// opt-in lowering consumer needs the actual selected signature.
     pub(super) declaration_params: Option<Box<[Type<'db>]>>,
-}
-
-impl<'db> KotlinArgumentMapping<'db> {
-    /// The projected mapping used to determine overload equivalence. The
-    /// declaration-order signature is retained for opted-in lowering facts
-    /// and has no bearing on the specificity of the projected arguments.
-    pub(super) fn projection_key(&self) -> (usize, bool, Option<Type<'db>>) {
-        (self.omitted_defaults, self.varargs, self.vararg_element)
-    }
 }
 
 impl<'db> Candidate<'db> {
@@ -341,15 +332,7 @@ impl<'db> Candidate<'db> {
         };
         let (receiver, _) = super::call::declared_extension_receiver(ctx, name)?;
         let declared = Declared::member(ctx, owner, member_index, Some(&receiver))?;
-        let site = super::receivers::class_with_members_of(ctx, dispatch, owner)
-            .map(|ty| {
-                Site::Receiver(Receiver {
-                    ty,
-                    whole: dispatch,
-                    written: Some(dispatch),
-                })
-            })
-            .unwrap_or(Site::Declared);
+        let site = Site::dispatched(ctx, dispatch, owner);
         Some(Self::from_declared(ctx, name, site, declared))
     }
 
@@ -378,30 +361,25 @@ impl<'db> Candidate<'db> {
     }
 
     /// The operator function `name`, an extension found in scope, with its
-    /// receiver as the first parameter ([`Self::operator_function`]).
+    /// receiver as the first parameter (`Self::operator_function`).
     pub(super) fn operator_extension(
         ctx: &InferenceContext<'db>,
         name: &super::receivers::Reached<'db>,
     ) -> Option<Self> {
         if !name.is_dispatched() {
-            return Self::operator_function(ctx, name, None);
+            return Self::operator_function(ctx, name);
         }
         super::operator_selection::is_operator(ctx, name)
             .then(|| Self::extension_function(ctx, name, name.site(ctx)))
             .flatten()
     }
 
-    /// A Kotlin operator function is a member of the type it applies to or
-    /// an extension found in scope. For an extension, resolve its receiver as
-    /// the first parameter so every operand constrains the same generic types.
-    pub(super) fn operator_function(
-        ctx: &InferenceContext<'db>,
-        name: &ResolvedName<'db>,
-        receiver: Option<Receiver<'db>>,
-    ) -> Option<Self> {
+    /// A Kotlin operator extension function found in scope, resolving its
+    /// receiver as the first parameter so every operand constrains the same
+    /// generic types.
+    fn operator_function(ctx: &InferenceContext<'db>, name: &ResolvedName<'db>) -> Option<Self> {
         use vlie_def::{Item, MemberItem, Modifiers, Visibility};
 
-        let site = receiver.map_or(Site::Declared, Site::Receiver);
         let (file, index, class) = match *name {
             ResolvedName::TopLevelFn { file, item_index } => (file, item_index, None),
             ResolvedName::Member {
@@ -419,13 +397,11 @@ impl<'db> Candidate<'db> {
                     // parameters; without it, the receiver is the first JVM
                     // parameter already. The operator flag isn't always
                     // available for compiled Kotlin.
-                    DeclOrigin::Bytecode if facade == receiver.is_none() => {
-                        let extended = facade
-                            .then(|| ctx.type_decl(owner).kotlin_receiver_type(member_index))
-                            .flatten();
+                    DeclOrigin::Bytecode if facade => {
+                        let extended = ctx.type_decl(owner).kotlin_receiver_type(member_index);
                         let declared =
                             Declared::member(ctx, owner, member_index, extended.as_ref())?;
-                        return Some(Self::from_declared(ctx, name, site, declared));
+                        return Some(Self::from_declared(ctx, name, Site::Declared, declared));
                     }
                     _ => return None,
                 }
@@ -445,7 +421,7 @@ impl<'db> Candidate<'db> {
             };
             f
         };
-        if function.receiver_type.is_some() != receiver.is_none()
+        if function.receiver_type.is_none()
             || !function.modifiers.contains(Modifiers::OPERATOR)
             || function.params.iter().any(|p| p.has_default)
             || (function.visibility == Visibility::Private
@@ -457,7 +433,7 @@ impl<'db> Candidate<'db> {
             Some(owner) => Declared::member(ctx, owner, index, function.receiver_type.as_ref())?,
             None => Declared::top_level(ctx, file, index, true)?,
         };
-        Some(Self::from_declared(ctx, name, site, declared))
+        Some(Self::from_declared(ctx, name, Site::Declared, declared))
     }
 
     fn from_declared(
@@ -623,10 +599,10 @@ impl<'db> Candidate<'db> {
             ..own
         });
         let result = match (owner, site) {
-            (Some(owner), Site::Receiver(r)) => {
-                declared.result.map(|t| receiver_result(ctx, owner, t, r))
-            }
-            _ => declared.result.map(substitute),
+            (Some(owner), Site::Receiver(r)) => declared
+                .result
+                .map(|t| enclosing.substitute(ctx.db, receiver_result(ctx, owner, t, r))),
+            _ => declared.result.map(read),
         };
         Candidate {
             name: name.clone(),
@@ -1141,7 +1117,7 @@ impl<'db> Declared<'db> {
             .type_params
             .iter()
             .enumerate()
-            .map(|(i, (name, _))| (name.as_str(), i as u16))
+            .filter_map(|(i, (name, _))| u16::try_from(i).ok().map(|idx| (name.as_str(), idx)))
             .collect();
         let resolve = |r: &TypeRef| -> Type<'db> {
             let declared = match method_owner {
@@ -1244,7 +1220,7 @@ impl<'db> Declared<'db> {
             .type_params
             .iter()
             .enumerate()
-            .map(|(i, (name, _))| (name.as_str(), i as u16))
+            .filter_map(|(i, (name, _))| u16::try_from(i).ok().map(|idx| (name.as_str(), idx)))
             .collect();
         let class = (!decl.is_kotlin_file_facade(ctx.db)).then_some(owner);
         let class_params = class
@@ -1253,7 +1229,7 @@ impl<'db> Declared<'db> {
         let class_names: Vec<(&str, u16)> = class_params
             .iter()
             .enumerate()
-            .map(|(i, p)| (p.name.as_str(), i as u16))
+            .filter_map(|(i, p)| u16::try_from(i).ok().map(|idx| (p.name.as_str(), idx)))
             .collect();
         let resolve = |r: &TypeRef| {
             let ty = if local.is_some() {
@@ -1281,7 +1257,11 @@ impl<'db> Declared<'db> {
                     None => resolve_type_ref_with_owner(ctx.db, imports, r, class),
                 }
             };
-            crate::context::canonicalize_type_in_view(ctx.db, ctx.view, ty)
+            if source.is_some() || local.is_some() {
+                crate::platform_reading::canonicalize_identities_in_view(ctx.db, ctx.view, ty)
+            } else {
+                crate::context::canonicalize_type_in_view(ctx.db, ctx.view, ty)
+            }
         };
         // An omitted type is a result only the chosen property's reader
         // depends on, as a function's is.
@@ -1328,10 +1308,10 @@ impl<'db> Declared<'db> {
                     bounds
                         .iter()
                         .flat_map(|b| match b {
-                            TypeRef::Intersection(parts) => parts.to_vec(),
-                            other => vec![other.clone()],
+                            TypeRef::Intersection(parts) => &parts[..],
+                            other => std::slice::from_ref(other),
                         })
-                        .map(|b| resolve(&b))
+                        .map(resolve)
                         .collect()
                 })
                 .collect(),
@@ -1433,7 +1413,14 @@ pub(super) fn class_file_thrown_params<'db>(
         return Vec::new();
     }
     let mut thrown = vec![false; class_params.len()];
+    let mut remaining = class_params.len();
     for member in ctx.type_decl(class).members(ctx.db).iter() {
+        if !matches!(
+            member.kind,
+            vlie_def::MemberDeclKind::Method { .. } | vlie_def::MemberDeclKind::Constructor { .. }
+        ) {
+            continue;
+        }
         let Some(signature) = declared_signature(ctx.db, ctx.view, class, member.member_index)
         else {
             continue;
@@ -1443,14 +1430,24 @@ pub(super) fn class_file_thrown_params<'db>(
             if signature.type_params.iter().any(|(own, _)| own == name) {
                 continue;
             }
-            if let Some(index) = class_params.iter().position(|p| p.name.as_str() == name) {
+            if let Some(index) = class_params.iter().position(|p| p.name.as_str() == name)
+                && !thrown[index]
+            {
                 thrown[index] = true;
+                remaining -= 1;
+                if remaining == 0 {
+                    break;
+                }
             }
         }
+        if remaining == 0 {
+            break;
+        }
     }
-    (0u16..)
-        .zip(thrown)
-        .filter_map(|(index, thrown)| thrown.then_some(index))
+    thrown
+        .into_iter()
+        .enumerate()
+        .filter_map(|(i, t)| t.then(|| u16::try_from(i).ok()).flatten())
         .collect()
 }
 
@@ -1464,7 +1461,7 @@ fn throws_type_params(signature: &DeclaredSignature) -> Vec<u16> {
         .iter()
         .enumerate()
         .filter(|(_, (name, _))| named.contains(&name.as_str()))
-        .map(|(i, _)| i as u16)
+        .filter_map(|(i, _)| u16::try_from(i).ok())
         .collect()
 }
 
@@ -1488,39 +1485,87 @@ mod argument_mapping_tests {
             ..mapping.clone()
         };
         assert_ne!(mapping, recorded);
-        assert_eq!(mapping.projection_key(), recorded.projection_key());
 
         let different_declaration = KotlinArgumentMapping {
             declaration_params: Some(Box::new([Type::new_error(db)])),
             ..recorded.clone()
         };
         assert_ne!(recorded, different_declaration);
-        assert_eq!(
-            recorded.projection_key(),
-            different_declaration.projection_key()
-        );
+    }
+}
 
-        let different_defaults = KotlinArgumentMapping {
-            omitted_defaults: 2,
-            ..recorded.clone()
-        };
-        assert_ne!(
-            recorded.projection_key(),
-            different_defaults.projection_key()
+#[cfg(test)]
+mod tests {
+    use vlie_salsa::TestDb;
+    use vlie_types::{TypeArg, TypeKind};
+
+    #[test]
+    fn inner_class_generic_method_substitutes_enclosing_type_param_in_result() {
+        let (mut db, sf) = TestDb::single_java(
+            "class Pair<A, B> {}
+             class Outer<T> {
+                 class Inner {
+                     <U> Pair<T, U> make(U u) { return null; }
+                 }
+             }
+             class Use {
+                 void f(Outer<String>.Inner inner) {
+                     Pair<String, Integer> p = inner.make(1);
+                     var inferred = inner.make(1);
+                 }
+             }",
         );
-        let different_element = KotlinArgumentMapping {
-            vararg_element: Some(Type::new_never(db, Nullability::NotNull)),
-            ..recorded.clone()
-        };
-        assert_ne!(
-            recorded.projection_key(),
-            different_element.projection_key()
+        db.add_java("package java.lang; public class Object {}");
+        db.add_java("package java.lang; public final class String {}");
+        db.add_java("package java.lang; public abstract class Number {}");
+        db.add_java("package java.lang; public final class Integer extends Number {}");
+        db.seal_workspace();
+
+        let tree = vlie_def::queries::item_tree(db.db(), sf);
+        let func = vlie_hir::file_functions(db.db(), sf)
+            .into_iter()
+            .find(|&f| {
+                f.function_item(db.db(), tree)
+                    .is_some_and(|i| i.name.as_str() == "f")
+            })
+            .expect("Use.f");
+        let body = vlie_hir::function_body(db.db(), func);
+        let inference = crate::inference_cyclic(db.db(), func);
+        assert!(
+            inference.diagnostics.is_empty(),
+            "unexpected diagnostics: {:?}",
+            inference.diagnostics
         );
-        let different_vararg = KotlinArgumentMapping {
-            varargs: false,
-            vararg_element: None,
-            ..mapping
+        let binding = body
+            .body
+            .bindings
+            .iter()
+            .find_map(|(id, b)| (b.name.as_str() == "inferred").then_some(id))
+            .expect("inferred binding");
+        let ty = inference.binding_types.get(binding).expect("inferred type");
+        let string_id = vlie_def::workspace_type_index(db.db()).lookup("java.lang", "String")[0];
+        let integer_id = vlie_def::workspace_type_index(db.db()).lookup("java.lang", "Integer")[0];
+        let TypeKind::Applied { args, .. } = ty.kind(db.db()) else {
+            panic!("expected Pair<String, Integer>, got {ty:?}");
         };
-        assert_ne!(recorded.projection_key(), different_vararg.projection_key());
+        assert_eq!(args.len(), 2, "expected 2 type args, got {args:?}");
+        assert!(
+            matches!(
+                args[0],
+                TypeArg::Invariant(t)
+                    if matches!(t.kind(db.db()), TypeKind::Applied { base, .. } if *base == string_id)
+            ),
+            "expected first type arg String, got {:?}",
+            args[0]
+        );
+        assert!(
+            matches!(
+                args[1],
+                TypeArg::Invariant(t)
+                    if matches!(t.kind(db.db()), TypeKind::Applied { base, .. } if *base == integer_id)
+            ),
+            "expected second type arg Integer, got {:?}",
+            args[1]
+        );
     }
 }

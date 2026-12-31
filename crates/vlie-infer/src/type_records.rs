@@ -757,6 +757,20 @@ impl<'db> Collector<'_, 'db> {
     }
 
     fn semantic(&self, ty: Type<'db>, captures: &[Type<'db>]) -> SemanticType {
+        self.semantic_bounded(ty, captures, 0)
+    }
+
+    fn semantic_bounded(
+        &self,
+        ty: Type<'db>,
+        captures: &[Type<'db>],
+        depth: usize,
+    ) -> SemanticType {
+        /// Maximum type-tree depth translated into a [`SemanticType`].
+        const MAX_SEMANTIC_TYPE_DEPTH: usize = 512;
+        if depth >= MAX_SEMANTIC_TYPE_DEPTH {
+            return SemanticType::new(SemanticShape::Error, TypeNullability::Unknown);
+        }
         let db = self.db;
         let kotlin = self.language.is_kotlin();
         let nullability = match ty.nullability(db) {
@@ -764,7 +778,7 @@ impl<'db> Collector<'_, 'db> {
             Nullability::Nullable => TypeNullability::Nullable,
             Nullability::Unknown => TypeNullability::Unknown,
         };
-        let convert = |t| self.semantic(t, captures);
+        let next_depth = depth + 1;
         let nominal = |name| SemanticShape::Nominal {
             name,
             arguments: Vec::new(),
@@ -785,11 +799,14 @@ impl<'db> Collector<'_, 'db> {
                 if matches!(base.origin(db), DeclOrigin::Anonymous { .. }) =>
             {
                 let direct = crate::direct_supertypes(db, self.view, *base);
-                let types = crate::parameterized_supertypes(db, self.view, ty).iter().copied()
+                let types = crate::parameterized_supertypes(db, self.view, ty)
+                    .iter()
+                    .copied()
                     .filter(|super_ty| {
                         matches!(super_ty.kind(db), TypeKind::Applied { base, .. } if direct.contains(base))
                     })
-                    .map(convert).collect();
+                    .map(|t| self.semantic_bounded(t, captures, next_depth))
+                    .collect();
                 SemanticShape::Anonymous { types }
             }
             TypeKind::Applied { base, args, outer } => {
@@ -816,14 +833,18 @@ impl<'db> Collector<'_, 'db> {
                         };
                         SemanticArgument {
                             variance,
-                            ty: arg.inner().map(convert),
+                            ty: arg
+                                .inner()
+                                .map(|t| self.semantic_bounded(t, captures, next_depth)),
                         }
                     })
                     .collect();
+                let outer =
+                    outer.map(|ty| Box::new(self.semantic_bounded(ty, captures, next_depth)));
                 SemanticShape::Nominal {
                     name,
                     arguments,
-                    outer: outer.map(|ty| Box::new(convert(ty))),
+                    outer,
                 }
             }
             TypeKind::Array(element) if kotlin => match element.kind(db) {
@@ -834,25 +855,35 @@ impl<'db> Collector<'_, 'db> {
                     name: "kotlin.Array".into(),
                     arguments: vec![SemanticArgument {
                         variance: TypeVariance::Invariant,
-                        ty: Some(convert(*element)),
+                        ty: Some(self.semantic_bounded(*element, captures, next_depth)),
                     }],
                     outer: None,
                 },
             },
             TypeKind::Array(element) => SemanticShape::Array {
-                element: Box::new(convert(*element)),
+                element: Box::new(self.semantic_bounded(*element, captures, next_depth)),
             },
             TypeKind::Function {
                 receiver,
                 params,
                 ret,
                 suspend,
-            } => SemanticShape::Function {
-                parameters: params.iter().copied().map(convert).collect(),
-                result: Box::new(convert(*ret)),
-                receiver: receiver.map(|ty| Box::new(convert(ty))),
-                suspend: *suspend,
-            },
+            } => {
+                let parameters = params
+                    .iter()
+                    .copied()
+                    .map(|t| self.semantic_bounded(t, captures, next_depth))
+                    .collect();
+                let result = Box::new(self.semantic_bounded(*ret, captures, next_depth));
+                let receiver =
+                    receiver.map(|ty| Box::new(self.semantic_bounded(ty, captures, next_depth)));
+                SemanticShape::Function {
+                    parameters,
+                    result,
+                    receiver,
+                    suspend: *suspend,
+                }
+            }
             TypeKind::TypeParam { owner, index } => {
                 let name = vlie_hir::class_type_params(db, self.view, *owner)
                     .get(usize::from(*index))
@@ -860,25 +891,34 @@ impl<'db> Collector<'_, 'db> {
                 SemanticShape::TypeParameter { name }
             }
             TypeKind::Intersection(parts) => SemanticShape::Intersection {
-                types: parts.iter().copied().map(convert).collect(),
+                types: parts
+                    .iter()
+                    .copied()
+                    .map(|t| self.semantic_bounded(t, captures, next_depth))
+                    .collect(),
             },
-            TypeKind::Flexible { lower, upper } => SemanticShape::Flexible {
-                lower: Box::new(convert(*lower)),
-                upper: Box::new(convert(*upper)),
-            },
-            TypeKind::Alias { expansion, .. } => return convert(*expansion),
+            TypeKind::Flexible { lower, upper } => {
+                let lower = Box::new(self.semantic_bounded(*lower, captures, next_depth));
+                let upper = Box::new(self.semantic_bounded(*upper, captures, next_depth));
+                SemanticShape::Flexible { lower, upper }
+            }
+            TypeKind::Alias { expansion, .. } => {
+                return self.semantic_bounded(*expansion, captures, next_depth);
+            }
             TypeKind::Captured { .. } if captures.contains(&ty) => SemanticShape::CaptureRef,
             TypeKind::Captured { upper, lower, .. } => {
                 let mut within = captures.to_vec();
                 within.push(ty);
                 let lower =
                     lower.filter(|value| kotlin || !matches!(value.kind(db), TypeKind::Never));
-                SemanticShape::Captured {
-                    lower: lower.map(|value| Box::new(self.semantic(value, &within))),
-                    upper: Box::new(
-                        self.semantic(ty.captured_upper(db).unwrap_or(*upper), &within),
-                    ),
-                }
+                let lower =
+                    lower.map(|value| Box::new(self.semantic_bounded(value, &within, next_depth)));
+                let upper = Box::new(self.semantic_bounded(
+                    ty.captured_upper(db).unwrap_or(*upper),
+                    &within,
+                    next_depth,
+                ));
+                SemanticShape::Captured { lower, upper }
             }
         };
         let nullability = if !kotlin
@@ -1032,18 +1072,19 @@ impl<'db> Collector<'_, 'db> {
 }
 
 fn collect_bindings<'db>(body: &Body<'db>, pat: PatId<'db>, out: &mut Vec<BindingId<'db>>) {
-    match &body.pats[pat] {
-        Pat::Bind { binding, subpat } => {
-            out.push(*binding);
-            if let Some(sub) = subpat {
-                collect_bindings(body, *sub, out);
+    let mut pending = vec![pat];
+    while let Some(pat) = pending.pop() {
+        match &body.pats[pat] {
+            Pat::Bind { binding, subpat } => {
+                out.push(*binding);
+                if let Some(sub) = subpat {
+                    pending.push(*sub);
+                }
             }
-        }
-        Pat::Destructure { fields, .. } => {
-            for &field in fields {
-                collect_bindings(body, field, out);
+            Pat::Destructure { fields, .. } => {
+                pending.extend(fields.iter().rev().copied());
             }
+            _ => {}
         }
-        _ => {}
     }
 }

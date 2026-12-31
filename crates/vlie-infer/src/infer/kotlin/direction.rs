@@ -76,6 +76,7 @@ pub(super) fn resolve_direction<'db>(
     let Some(return_type) = sess.return_type() else {
         return ResolveDirection::Unknown;
     };
+    let return_type = sess.substitute(db, return_type);
     if sess.is_ground(db, return_type) {
         return ResolveDirection::Unknown;
     }
@@ -776,5 +777,36 @@ mod tests {
         };
         assert_eq!(parts.len(), 2);
         assert!(parts.contains(&i1) && parts.contains(&i2));
+    }
+
+    #[test]
+    fn resolve_direction_follows_fixed_return_type_variable() {
+        let mut db = TestDb::new();
+        let (_, file_id) = db.add_kotlin("class Consumer<in T>");
+        db.seal_workspace();
+        let db = db.db();
+        let view = ClassViewKey::of_file(db, file_id);
+        let consumer = vlie_def::workspace_type_index(db)
+            .lookup("", "Consumer")
+            .first()
+            .copied()
+            .expect("Consumer declared");
+
+        let mut sess = InferenceSession::new(view);
+        sess.nullable_occurrences = true;
+        let alpha = sess.new_var(InferVarFlavour::Invocation);
+        let beta = sess.new_var(InferVarFlavour::Invocation);
+        sess.set_return_type(sess.var_type(db, alpha));
+        let consumer_beta = applied(
+            db,
+            consumer,
+            vec![TypeArg::Invariant(sess.var_type(db, beta))],
+        );
+        sess.fix(db, &KotlinPolicy, alpha, consumer_beta);
+
+        assert_eq!(
+            resolve_direction(db, &sess, beta),
+            ResolveDirection::ToSupertype
+        );
     }
 }

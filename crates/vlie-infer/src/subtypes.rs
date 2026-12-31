@@ -16,7 +16,7 @@ use crate::direct_supertypes;
 
 mod workspace;
 
-pub(crate) use workspace::workspace_named_subtypes_of;
+pub(crate) use workspace::workspace_named_subtypes_in_view;
 pub use workspace::{file_named_types, warm_subtypes, workspace_subtypes};
 
 /// The named subclasses of a sealed type available in a Kotlin compilation.
@@ -52,10 +52,10 @@ pub fn kotlin_sealed_subtypes<'db>(
         if !decl.modifiers(db).is_sealed() {
             return None;
         }
-        let types = workspace_named_subtypes_of(db, tid)
+        let types = workspace_named_subtypes_in_view(db, view, tid)
             .into_iter()
-            .filter(|sub| match sub.origin(db) {
-                DeclOrigin::Source(file) => vlie_def::compilation_sees(db, from, file),
+            .filter(|sub| match sub.origin_ref(db) {
+                DeclOrigin::Source(file) => vlie_def::compilation_sees(db, from, *file),
                 _ => false,
             })
             .collect();
@@ -153,6 +153,13 @@ fn is_closed_source<'db>(db: &'db dyn Db, file: SourceFile, tid: TypeId<'db>) ->
         return false;
     };
     let modifiers = class.modifiers;
+    if modifiers.contains(Modifiers::EXPECT) {
+        return false;
+    }
+    let sealed_closed = modifiers.is_sealed()
+        && (file.language(db).is_kotlin()
+            || vlie_resolve::permitted_subtypes_with_completeness(db, tid, file.file_id(db))
+                .is_some_and(|(_, complete)| complete));
     match class.kind {
         // A class can implement an annotation interface (JLS 9.6).
         ClassKind::AnnotationDecl => false,
@@ -162,9 +169,9 @@ fn is_closed_source<'db>(db: &'db dyn Db, file: SourceFile, tid: TypeId<'db>) ->
             true
         }
         // A lambda can implement an interface that only its modifiers hide.
-        ClassKind::Interface => modifiers.is_sealed(),
+        ClassKind::Interface => sealed_closed,
         ClassKind::Class => {
-            modifiers.is_sealed()
+            sealed_closed
                 || modifiers.contains(Modifiers::FINAL)
                 // Only its own file can extend a private class.
                 || class.visibility == Visibility::Private
@@ -205,9 +212,12 @@ fn file_library_types<'db>(db: &'db dyn Db, file: SourceFile) -> Arc<[TypeId<'db
             .iter()
             .map(|(sup, _)| *sup),
     );
-    types.retain(|tid| matches!(tid.origin(db), DeclOrigin::Bytecode));
+    types.retain(|tid| matches!(tid.origin_ref(db), DeclOrigin::Bytecode));
     // The imports come from a hash map, so their order says nothing.
-    types.sort_unstable_by_key(|tid| tid.fqn(db).display());
+    types.sort_unstable_by(|a, b| {
+        let (af, bf) = (a.fqn_ref(db), b.fqn_ref(db));
+        (af.package.as_str(), &af.class_path).cmp(&(bf.package.as_str(), &bf.class_path))
+    });
     types.dedup();
     types.into()
 }
@@ -227,11 +237,13 @@ fn classpath_subtypes<'db>(db: &'db dyn Db) -> Arc<FxHashMap<TypeId<'db>, Vec<Ty
     let mut seen: FxHashSet<TypeId<'db>> = FxHashSet::default();
     let mut index: FxHashMap<TypeId<'db>, Vec<TypeId<'db>>> = FxHashMap::default();
     while let Some(sub) = queue.pop() {
+        db.unwind_if_revision_cancelled();
         if !seen.insert(sub) {
             continue;
         }
+        let mut seen_supers: FxHashSet<TypeId<'db>> = FxHashSet::default();
         for sup in direct_supertypes(db, ClassViewKey::POOL, sub) {
-            if matches!(sup.origin(db), DeclOrigin::Bytecode) {
+            if matches!(sup.origin_ref(db), DeclOrigin::Bytecode) && seen_supers.insert(sup) {
                 index.entry(sup).or_default().push(sub);
                 queue.push(sup);
             }

@@ -95,8 +95,8 @@ smart casts and Kotlin-specific language features live in `SPC-0560`.
   §18.5.2.2 check-phase dependency ordering (`attribute_in_order`), and
   generic invocation solving (`infer_generic_invocation`).
 - **`walk/call.rs`**: Implements `infer_call_combine`, receiver and
-  supertype method lookup (`lookup_method_in_type`,
-  `lookup_method_in_type_direct`), constructor diagnosis
+  supertype method lookup (`lookup_method_in_type`, `SelectionLookup`,
+  `type_through_receiver`), constructor diagnosis
   (`diagnose_constructor_call`), diamond candidate construction and
   solving (`diamond_constructor_candidates`, `solve_diamond`).
 - **`walk/java_property.rs`**: Finds the property Kotlin makes of a Java
@@ -236,7 +236,8 @@ invocation inference has a `Candidate<'db>` signature:
 - Stores `name: ResolvedName`, `method_name`,
   `type_params: Option<OwnTypeParams>`, `params`, `result`, `varargs`,
   `polymorphic_signature`, `throws`, `thrown`, `accessible`,
-  `is_abstract`, and `cls_subst`.
+  `is_abstract`, `cls_subst`, `kotlin_mapping`, `type_arg_fit`,
+  `dispatch`, `called_on`, and `extended`.
 - Raw receivers erase `type_params`, `params`, `result`, and `thrown`
   per JLS §4.8.
 - Class-level type parameters (`cls_subst`, capture-converted on Java
@@ -616,20 +617,22 @@ enclosing implicit receiver also leaves the tower inconclusive. Argument
 application and overload ambiguity diagnostics cannot be decided by the
 recovered extension candidates in these cases. Extension-function values
 and local extension functions (`walk/extension.rs::receiver_accepts`)
-reuse `receiver_bound_classes` as a class-only prefilter against the
-receiver's erased nullable classifier, leaving `Open` and `Unresolved`
-receivers unrestricted. An invocation of a receiver-function value with
-an implicit or written extension receiver keeps both the actual receiver
-and its declared slot on the candidate. The selected candidate supplies
-that pair to builder inference (SPC-0560). For library extensions, the
-ambiguity check can group mapped declarations with equal parameter
-lists, vararg status, and default counts when each is at least as
-specific as the other. The mapped projection comparison uses the default
-count, vararg status, and vararg element type. Recording the
-declaration-order parameter types for lowering facts does not affect
-this comparison. Receiver specificity compares the declared extension
-receiver types, using the receiver classifier when its declared type is
-unresolved.
+check full `SubtypeChecker::is_assignable` (type arguments included)
+when both the receiver and bound are free of error and solver state,
+falling back to `receiver_bound_classes` as a class-only prefilter
+against the receiver's erased nullable classifier, leaving `Open` and
+`Unresolved` receivers unrestricted. An invocation of a
+receiver-function value with an implicit or written extension receiver
+keeps both the actual receiver and its declared slot on the candidate.
+The selected candidate supplies that pair to builder inference
+(SPC-0560). For library extensions, the ambiguity check can group mapped
+declarations with equal parameter lists, vararg status, and default
+counts when each is at least as specific as the other. The mapped
+projection comparison uses the default count, vararg status, and vararg
+element type. Recording the declaration-order parameter types for
+lowering facts does not affect this comparison. Receiver specificity
+compares the declared extension receiver types, using the receiver
+classifier when its declared type is unresolved.
 
 Kotlin specificity compares parameter types by subtyping, reading a
 platform subtype at its non-null bound. On the JVM a flexible primitive
@@ -822,8 +825,8 @@ source function of another file is no candidate.
   declared methods read signatures via
   `vlie_hir::local_or_anon_member_method` (including generic methods),
   and a local class constructor's explicit or implicit `super(...)` call
-  resolves its superclass through `supertypes::local_supertypes` /
-  `local_superclass`, which keep the type arguments of its clause.
+  resolves its superclass through `supertypes::local_supertypes`, which
+  keeps the type arguments of its clause.
 - After Java overload selection, `infer_call_combine` checks whether the
   selected method needs an instance. A simple call uses the nearest
   enclosing class that declares or inherits the method. A type qualifier
@@ -856,10 +859,10 @@ source function of another file is no candidate.
   class-file constructors.
 - **Cross-hierarchy selection and ordering**:
 - `CallMembers` filters out inaccessible members, private supertype
-  methods, and interface statics; `inherited_overload_owner` checks the
-  combined candidate set across the hierarchy first so a stricter
-  inherited overload (such as `put(long, long)`) beats a looser subclass
-  overload (`put(Long, Long)`).
+  methods, and interface statics, searching the combined candidate set
+  across the hierarchy first so a stricter inherited overload (such as
+  `put(long, long)`) beats a looser subclass overload
+  (`put(Long, Long)`).
 - `overriders_first` orders supertypes so an overriding subinterface
   answers before an overridden superinterface (REQ-5716). A member that
   a class overrides by delegating an interface with `by` is no candidate
@@ -888,10 +891,9 @@ source function of another file is no candidate.
   `nested_call_fits`) checks nested generic calls, diamonds, and
   reference conditionals read-only (`&InferenceContext`) without writing
   provisional expression types or diagnostics. After selection chooses a
-  winner, the check phase invokes `retype_and_record_poly_argument`
-  (`retype_poly_argument`) to re-type poly arguments against the
-  selected candidate's formal parameter and record final expression
-  types (REQ-2322, REQ-2323).
+  winner, the check phase invokes `retype_and_record_poly_argument` to
+  re-type poly arguments against the selected candidate's formal
+  parameter and record final expression types (REQ-2322, REQ-2323).
 - **Field and property access (`walk/resolve.rs::infer_field_access`)**:
   Handles captured receivers, type-parameter bounds, primitive
   dereference (`J08003`), Java array `.length` (including `J04004`),
@@ -994,12 +996,12 @@ source function of another file is no candidate.
   unwrapped element type `T` (matching `Candidate::params`).
 - **Propagation and consumer invariants**:
   `vlie-resolve::bytecode_member_arity`,
-  `vlie-infer::member_parameters::declared_signature`, `Candidate::of`,
-  and `walk/func.rs::own_candidate_param_refs` all key off
-  `Modifiers::VARARG` (`Candidate::varargs`). Every declaration origin
-  and every consumer that builds, substitutes, or compares parameter
-  lists must preserve `Modifiers::VARARG`, because dropping or ignoring
-  the flag silently treats `T...` as `T[]` (which JLS §8.4.2
+  `vlie-infer::member_parameters::declared_signature`, and
+  `Candidate::of` all key off `Modifiers::VARARG`
+  (`Candidate::varargs`). Every declaration origin and every consumer
+  that builds, substitutes, or compares parameter lists must preserve
+  `Modifiers::VARARG`, because dropping or ignoring the flag silently
+  treats `T...` as `T[]` (which JLS §8.4.2
   signature/override-equivalence in `MethodSignature` and synthesized
   record fields and accessors for varargs record components deliberately
   rely upon). Preserving the flag also lets `J11004`
@@ -1022,10 +1024,9 @@ source function of another file is no candidate.
 - **Source and bytecode expansion**: Both source and classpath callees
   walk `parameterized_supertypes` to the declaring ancestor via unified
   `Candidate::of` (`walk/candidate.rs`, REQ-2344) and
-  `resolve_call_targets` / `class_call_signature` (`walk/func.rs`),
-  converting wildcard receiver arguments through
-  `java_captured_type_args` (Java) or `type_args_as_solved` (Kotlin,
-  REQ-2345). For Java, vararg element expansion happens in the check
+  `resolve_call_targets` (`walk/func.rs`), converting wildcard receiver
+  arguments through `java_captured_type_args` (Java) or
+  `type_args_as_solved` (Kotlin, REQ-2345). For Java, vararg element
   phase (`walk/java_call.rs::formal_at`, REQ-2331, REQ-8550, REQ-8552)
   rather than pre-selection, while a single trailing array-typed
   argument takes the direct array pass per JLS §15.12.4.2 (REQ-2332).
@@ -1036,8 +1037,9 @@ source function of another file is no candidate.
   (`arg_count == declared.len`), `vararg_slot_takes_element`
   distinguishes direct-array/`null` pass (array type), element pass
   (element type), or undecided (`None`, pushing no guess).
-- `lookup_method_in_type_direct` compares applicable candidates with JLS
-  §15.12.2.5 specificity over fixed and variadic shapes (REQ-2334).
+- `type_through_receiver` (`java_call::type_receiver_selection`)
+  compares applicable candidates with JLS §15.12.2.5 specificity over
+  fixed and variadic shapes (REQ-2334).
 
 ### Constructors and diamond inference
 

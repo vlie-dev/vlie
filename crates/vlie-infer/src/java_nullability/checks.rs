@@ -67,8 +67,7 @@ pub(crate) fn check_enhanced_type_mismatch<'db>(
     if !checker.is_assignable(actual, expected) {
         return;
     }
-    let mut enhanced_checker = SubtypeChecker::new(db, ctx.view).with_sam_rule(ctx.sam_rule());
-    if enhanced_checker.is_assignable(enhanced_actual, enhanced_expected) {
+    if checker.is_assignable(enhanced_actual, enhanced_expected) {
         return;
     }
     let range = ctx.expr_diagnostic_range(expr);
@@ -83,8 +82,7 @@ pub(crate) fn check_enhanced_type_mismatch<'db>(
         actual.enhanced_for_warning_with_origin(db, WarningEnhancementOrigin::JavaAnnotation);
     let java_expected =
         expected.enhanced_for_warning_with_origin(db, WarningEnhancementOrigin::JavaAnnotation);
-    let mut java_checker = SubtypeChecker::new(db, ctx.view).with_sam_rule(ctx.sam_rule());
-    let caused_by_java_ann = !java_checker.is_assignable(java_actual, java_expected);
+    let caused_by_java_ann = !checker.is_assignable(java_actual, java_expected);
     let (kind, report_actual, report_expected) = if caused_by_java_ann {
         (
             DiagnosticKind::KTypeMismatchBasedOnJavaAnnotations,
@@ -245,14 +243,8 @@ pub(crate) fn check_enhanced_dispatch_receiver<'db>(
                     ));
                 }
             }
-        } else if !selected_target_available_on_read_only(
-            ctx,
-            access_expr,
-            enhanced,
-            *enhanced_base,
-            target,
-        ) && ctx
-            .check_enabled(DiagnosticKind::KReceiverMutabilityMismatchBasedOnJavaAnnotations)
+        } else if !selected_target_available_on_read_only(ctx, enhanced, *enhanced_base, target)
+            && ctx.check_enabled(DiagnosticKind::KReceiverMutabilityMismatchBasedOnJavaAnnotations)
         {
             vlie_common::counters::record_check(
                 DiagnosticKind::KReceiverMutabilityMismatchBasedOnJavaAnnotations,
@@ -281,7 +273,7 @@ pub(crate) fn check_enhanced_builtin_operator_receiver<'db>(
     if ctx.file_import_map.language == vlie_common::Language::Java {
         return;
     }
-    if !ctx.check_enabled(DiagnosticKind::KTypeMismatchBasedOnJavaAnnotations)
+    if !ctx.check_enabled(DiagnosticKind::KReceiverNullabilityMismatchBasedOnJavaAnnotations)
         && !ctx
             .check_enabled(DiagnosticKind::KNullabilityMismatchBasedOnExplicitTypeArgumentsForJava)
     {
@@ -417,7 +409,7 @@ pub(crate) fn check_kotlin_lambda_returns<'db>(ctx: &mut InferenceContext<'db>) 
             continue;
         };
         let mut returned = Vec::new();
-        collect_lambda_returned_exprs(&ctx.bwsm, body, &mut returned);
+        collect_lambda_returned_exprs(ctx, lambda, body, &mut returned);
         for ret_expr in returned {
             let InferTy::Resolved(actual) = ctx.table.shallow_resolve(ctx.expr_ty(ret_expr)) else {
                 continue;
@@ -467,28 +459,12 @@ fn extension_receiver_accepts_nullable<'db>(
 /// selected signature rather than member name alone.
 fn selected_target_available_on_read_only<'db>(
     ctx: &InferenceContext<'db>,
-    access_expr: ExprId<'db>,
     enhanced: Type<'db>,
     ro_base: TypeId<'db>,
     target: &SelectedReceiverTarget<'_, 'db>,
 ) -> bool {
     let db = ctx.db;
     if matches!(target.member_name, "toString" | "equals" | "hashCode") && target.arity <= 1 {
-        return true;
-    }
-    // If the call resolved to a Kotlin extension (e.g. `List<T>.asReversed()`
-    // vs `MutableCollection<T>.plusAssign(T)`), test whether the selected
-    // extension's own receiver accepts the read-only collection.
-    let extension = crate::walk::Reached::on_value(ctx, access_expr, target.resolved, enhanced);
-    if let Some(ext) = Candidate::extension_function(ctx, &extension, extension.site(ctx)) {
-        let Some(&ext_recv) = ext.params.first() else {
-            return true;
-        };
-        if let TypeKind::Applied { base: ext_base, .. } = ext_recv.kind(db)
-            && is_mutable_kotlin_collection(db, *ext_base)
-        {
-            return false;
-        }
         return true;
     }
 
@@ -793,6 +769,264 @@ mod tests {
         assert_eq!(
             finalized_enh_only.enhanced_for_warning(db.db()),
             expected_enhanced
+        );
+    }
+
+    #[test]
+    fn builtin_operator_on_warn_nullable_integer_reports_receiver_mismatch_when_only_receiver_check_enabled()
+     {
+        use std::collections::{BTreeMap, BTreeSet};
+        use vlie_common::DiagnosticKind;
+        use vlie_hir::FunctionLoc;
+        use vlie_salsa::DiagnosticsConfig;
+
+        let mut db = TestDb::new();
+        db.add_java("package java.lang; public class Object {}");
+        db.add_java("package java.lang; public class Number extends Object {}");
+        db.add_java("package java.lang; public final class Integer extends Number {}");
+        db.add_java(
+            "package javax.annotation;\n\
+             public enum When { ALWAYS, UNKNOWN, MAYBE, NEVER }\n\
+             public @interface Nonnull { When when() default When.ALWAYS; }\n",
+        );
+        db.add_java("package javax.annotation.meta; public @interface TypeQualifierNickname {}");
+        db.add_java(
+            "package kotlin.annotations.jvm;\n\
+             public enum MigrationStatus { STRICT, WARN, IGNORE }\n\
+             public @interface UnderMigration { MigrationStatus status(); }\n",
+        );
+        db.add_java(
+            "package a;\n\
+             import javax.annotation.*;\n\
+             import javax.annotation.meta.*;\n\
+             import kotlin.annotations.jvm.*;\n\
+             @TypeQualifierNickname\n\
+             @Nonnull(when = When.MAYBE)\n\
+             @UnderMigration(status = MigrationStatus.WARN)\n\
+             public @interface MyNullable {}\n",
+        );
+        db.add_java(
+            "package a;\n\
+             public class Box {\n\
+                 @MyNullable public static Integer get() { return null; }\n\
+             }\n",
+        );
+        let (kt, _) = db.add_kotlin("import a.Box\nfun f(): Int = Box.get() + 1\n");
+        db.seal_workspace();
+
+        // Disable K12013 and K12016 while keeping only K12014 enabled.
+        let disabled: BTreeSet<String> = [
+            DiagnosticKind::KTypeMismatchBasedOnJavaAnnotations,
+            DiagnosticKind::KNullabilityMismatchBasedOnExplicitTypeArgumentsForJava,
+            DiagnosticKind::KReceiverMutabilityMismatchBasedOnJavaAnnotations,
+        ]
+        .into_iter()
+        .map(|k| k.code().to_owned())
+        .collect();
+        let config = DiagnosticsConfig::new(
+            db.db(),
+            disabled,
+            BTreeSet::new(),
+            BTreeMap::new(),
+            BTreeMap::new(),
+            true,
+            None,
+            None,
+        );
+        db.db_mut().set_diagnostics_config(config);
+
+        let func = FunctionLoc::of_member(
+            db.db(),
+            kt.file_id(db.db()),
+            vlie_def::ItemLoc::top_level(0),
+            0,
+        );
+        let result = crate::inference_cyclic(db.db(), func);
+        assert!(
+            result.diagnostics.iter().any(|d| {
+                d.kind == DiagnosticKind::KReceiverNullabilityMismatchBasedOnJavaAnnotations
+            }),
+            "expected K12014 when only K12014 is enabled, got: {:?}",
+            result.diagnostics
+        );
+    }
+
+    #[test]
+    fn java_source_null_marked_reference_array_enhances_element_type() {
+        use vlie_common::DiagnosticKind;
+        use vlie_hir::FunctionLoc;
+
+        let mut db = TestDb::new();
+        db.add_java("package java.lang; public class Object {}");
+        db.add_java("package java.lang; public final class String extends Object {}");
+        db.add_kotlin("package kotlin\nclass Array<T>\n");
+        db.add_java("package a; public class Box {}");
+        db.add_java(
+            "package org.jspecify.annotations;\n\
+             public @interface NullMarked {}\n",
+        );
+        db.add_java(
+            "package org.jspecify.annotations;\n\
+             public @interface Nullable {}\n",
+        );
+        db.add_java(
+            "package a;\n\
+             import org.jspecify.annotations.*;\n\
+             @NullMarked\n\
+             public class Arrays {\n\
+                 public static @Nullable Box[] nullableElements() { return null; }\n\
+                 public static Box[] nonNullElements() { return null; }\n\
+             }\n",
+        );
+        let (kt, _) = db.add_kotlin(
+            "import a.Arrays\n\
+             import a.Box\n\
+             fun f() {\n\
+                 val a = Arrays.nonNullElements()\n\
+                 val b = Arrays.nullableElements()\n\
+                 val ok: Array<Box> = a\n\
+                 val bad: Array<Box> = b\n\
+             }\n",
+        );
+        db.seal_workspace();
+
+        let func = FunctionLoc::of_member(
+            db.db(),
+            kt.file_id(db.db()),
+            vlie_def::ItemLoc::top_level(0),
+            0,
+        );
+        let bwsm = vlie_hir::function_body(db.db(), func);
+        let result = crate::inference_cyclic(db.db(), func);
+        let view = vlie_def::ClassViewKey::of_file(db.db(), kt.file_id(db.db()));
+        let call_elem_nullability = |method: &str| {
+            let call = bwsm
+                .body
+                .exprs
+                .iter()
+                .find_map(|(id, e)| match e {
+                    vlie_hir::Expr::Call { method_name, .. } if method_name.as_str() == method => {
+                        Some(id)
+                    }
+                    _ => None,
+                })
+                .expect("call expression");
+            let ty = result.expr_types.get(call).expect("inferred call type");
+            let elem = crate::kotlin_view::array_element(db.db(), view, ty).expect("array element");
+            elem.nullability(db.db())
+        };
+        assert_eq!(
+            call_elem_nullability("nonNullElements"),
+            Nullability::NotNull,
+            "@NullMarked Java source String[] must enhance element to NotNull"
+        );
+        assert_eq!(
+            call_elem_nullability("nullableElements"),
+            Nullability::Nullable,
+            "@Nullable String[] in @NullMarked Java source must enhance element to Nullable"
+        );
+        let mismatch_count = result
+            .diagnostics
+            .iter()
+            .filter(|d| {
+                matches!(
+                    d.kind,
+                    DiagnosticKind::KTypeMismatch
+                        | DiagnosticKind::KNullabilityMismatch
+                        | DiagnosticKind::KTypeMismatchBasedOnJavaAnnotations
+                )
+            })
+            .count();
+        assert_eq!(
+            mismatch_count, 1,
+            "nonNullElements() should fit Array<String> while nullableElements() should fail element nullability, got: {:?}",
+            result.diagnostics
+        );
+    }
+
+    #[test]
+    fn non_local_return_inside_sam_constructor_lambda_does_not_emit_mismatch() {
+        use vlie_common::DiagnosticKind;
+        use vlie_hir::FunctionLoc;
+
+        let mut db = TestDb::new();
+        db.add_java("package java.lang; public class Object {}");
+        db.add_java("package java.lang; public final class String extends Object {}");
+        db.add_kotlin("package kotlin\nclass Array<T>\n");
+        db.add_java(
+            "package java.util.function;\n\
+             @FunctionalInterface\n\
+             public interface Supplier<T> { T get(); }\n",
+        );
+        let (kt, _) = db.add_kotlin(
+            "import java.util.function.Supplier\n\
+             inline fun runBlock(block: () -> String?): String? = block()\n\
+             fun f(cond: Boolean): String? {\n\
+                 return runBlock outer@ {\n\
+                     val s: Supplier<String> = Supplier {\n\
+                         if (cond) return@outer null\n\
+                         \"ok\"\n\
+                     }\n\
+                     s.get()\n\
+                 }\n\
+             }\n\
+             fun g(cond: Boolean): Supplier<String> = Supplier {\n\
+                 if (cond) return@Supplier null\n\
+                 \"ok\"\n\
+             }\n",
+        );
+        let kt_file = kt.file_id(db.db());
+        let comp_id = vlie_salsa::CompilationId {
+            module: "m".into(),
+            name: "main".into(),
+        };
+        let compilation = vlie_salsa::Compilation {
+            kotlinc: Some(std::sync::Arc::new(vlie_salsa::KotlincOptions {
+                language_version: Some(vlie_common::KotlinVersion::V2_1),
+                ..vlie_salsa::KotlincOptions::default()
+            })),
+            ..vlie_salsa::Compilation::default()
+        };
+        let input = vlie_salsa::FileCompilations::new(
+            db.db(),
+            std::collections::BTreeMap::from([(kt_file, comp_id.clone())]),
+            std::collections::BTreeMap::from([(comp_id, compilation)]),
+        );
+        db.db_mut().set_file_compilations(input);
+        db.seal_workspace();
+
+        let func = FunctionLoc::of_member(
+            db.db(),
+            kt.file_id(db.db()),
+            vlie_def::ItemLoc::top_level(1),
+            0,
+        );
+        let result = crate::inference_cyclic(db.db(), func);
+        assert!(
+            !result.diagnostics.iter().any(|d| matches!(
+                d.kind,
+                DiagnosticKind::KNullabilityMismatch
+                    | DiagnosticKind::KTypeMismatchWhenFlexibilityChanges
+            )),
+            "non-local return@outer null must not trigger K12001/K12017 on inner Supplier<String>, got: {:?}",
+            result.diagnostics
+        );
+
+        let local_ret = FunctionLoc::of_member(
+            db.db(),
+            kt.file_id(db.db()),
+            vlie_def::ItemLoc::top_level(2),
+            0,
+        );
+        let local_result = crate::inference_cyclic(db.db(), local_ret);
+        assert!(
+            local_result.diagnostics.iter().any(|d| matches!(
+                d.kind,
+                DiagnosticKind::KNullabilityMismatch
+                    | DiagnosticKind::KTypeMismatchWhenFlexibilityChanges
+            )),
+            "local return@Supplier null should trigger K12001/K12017, got: {:?}",
+            local_result.diagnostics
         );
     }
 }

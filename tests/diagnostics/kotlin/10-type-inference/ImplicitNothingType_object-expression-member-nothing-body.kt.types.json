@@ -31,8 +31,6 @@
 ["13:45-68","s","f(;;java.lang.IllegalStateException!)"]
 ],
 "known_differences":[
-["7:49-12:2","e",["a(Source<'R>!)!"],["a(Source<'R>!,kotlin.Any!)!"],3792,"Anonymous/local classifier attribution differs in identity, supertypes, approximation or corresponding source value; retain the actual classifier/value type."],
-["9:52-56","x",["'R?"],[],662,"Kotlin contextual target publication differs from FIR at this expression; the owning expected-type framing of assignments, operands, returns and blocks needs to supply the attributed target."],
-["10:16-32","x",["'R?"],[],662,"Kotlin contextual target publication differs from FIR at this expression; the owning expected-type framing of assignments, operands, returns and blocks needs to supply the attributed target."]
+["7:49-12:2","e",["a(Source<'R>!)!"],["a(Source<'R>!,kotlin.Any!)!"],3792,"Anonymous/local classifier attribution differs in identity, supertypes, approximation or corresponding source value; retain the actual classifier/value type."]
 ]
 }

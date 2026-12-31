@@ -41,7 +41,6 @@
 ["21:14-15","x","kotlin.Any?"]
 ],
 "known_differences":[
-["14:5-6","x",["Box<'T>!"],[],662,"Kotlin contextual target publication differs from FIR at this expression; the owning expected-type framing of assignments, operands, returns and blocks needs to supply the attributed target."],
-["15:12-13","x",["Box<'T>!"],["Box<:error>!"],3790,"Resolution exposes a different attributed value or an extra erroneous qualifier observation; use resolved real value/qualifier classification and selected member types."]
+["14:5-6","x",["Box<'T>!"],[],662,"Kotlin contextual target publication differs from FIR at this expression; the owning expected-type framing of assignments, operands, returns and blocks needs to supply the attributed target."]
 ]
 }

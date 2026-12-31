@@ -84,7 +84,6 @@
 ["2:5-23","e",["kotlin.jvm.JvmName!"],[],3787,"FIR annotation constructor/value attribution differs from the HIR annotation observations; retain the resolved annotation owner, element mapping and contextual target type."],
 ["5:5-23","e",["kotlin.jvm.JvmName!"],[],3787,"FIR annotation constructor/value attribution differs from the HIR annotation observations; retain the resolved annotation owner, element mapping and contextual target type."],
 ["12:32-33","e",[],[":error"],3790,"Resolution exposes a different attributed value or an extra erroneous qualifier observation; use resolved real value/qualifier classification and selected member types."],
-["12:32-40","e",["kotlin.reflect.KClass<i(kotlin.Any!,'B)!>!"],["kotlin.reflect.KClass<'B>!"],3795,"The attributed reflection/class-literal type or its projection differs; preserve the actual resolved classifier and reflection type argument."],
 ["18:26-41","s",["f(kotlin.CharSequence!;kotlin.CharArray!,kotlin.Boolean!,kotlin.Int!;kotlin.collections.List<kotlin.String!>!)"],["f(kotlin.CharSequence!;x(kotlin.Array<kotlin.Char!>!,kotlin.Array<+kotlin.Char!>?),kotlin.Boolean!,kotlin.Int!;kotlin.collections.List<kotlin.String!>!)"],3782,"The published platform bounds, nested projections or Kotlin/Java mapped type differ from FIR; preserve the actual flexible lower and upper bounds through member substitution and contextual conversion."]
 ]
 }

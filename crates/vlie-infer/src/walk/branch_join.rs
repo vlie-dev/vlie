@@ -27,13 +27,16 @@ pub(super) fn of_branches<'db>(
     let mut open = Vec::new();
     for branch in branches {
         open.push(branch);
-        let ty = ctx.expr_ty(branch);
+        let ty = ctx.table.shallow_resolve(ctx.expr_ty(branch));
         if is_unknown(ctx, &ty) {
             // A branching expression has no type when its own branches are
             // lambdas with none in common, and a lambda beside it doesn't
             // give it one. So the values inside it count.
             let results = super::unstable_smartcast::results(ctx, branch);
-            types.extend(results.into_iter().map(|result| ctx.expr_ty(result)));
+            for result in results {
+                let result_ty = ctx.table.shallow_resolve(ctx.expr_ty(result));
+                types.push(result_ty);
+            }
         } else {
             types.push(ty);
         }
@@ -52,9 +55,11 @@ pub(super) fn complete_nested<'db>(
     expr: ExprId<'db>,
     joined: InferTy<'db>,
 ) -> InferTy<'db> {
-    let InferTy::Resolved(mut target) = joined else {
+    let joined = ctx.table.shallow_resolve(joined);
+    let InferTy::Resolved(target) = &joined else {
         return joined;
     };
+    let mut target = *target;
     if target.has_error(ctx.db)
         || is_nothing(ctx, &joined)
         || ctx.call_arguments.contains(&expr)
@@ -94,24 +99,29 @@ pub(super) fn inform_calls<'db>(
     branches: impl IntoIterator<Item = ExprId<'db>>,
     joined: &InferTy<'db>,
 ) {
-    let InferTy::Resolved(joined) = *joined else {
+    let InferTy::Resolved(joined) = ctx.table.shallow_resolve(joined.clone()) else {
         return;
     };
     if ctx.kotlin_nested_no_information.is_empty() {
         return;
     }
-    let mut informed: Vec<ExprId<'db>> = branches
-        .into_iter()
-        .flat_map(|branch| super::unstable_smartcast::results(ctx, branch))
-        .filter(|&result| match ctx.expr_ty(result) {
-            InferTy::Resolved(open) => is_informed(ctx, open, joined),
-            _ => false,
-        })
-        .collect();
+    let mut informed: Vec<ExprId<'db>> = Vec::new();
+    for branch in branches {
+        for result in super::unstable_smartcast::results(ctx, branch) {
+            if let InferTy::Resolved(open) = ctx.table.shallow_resolve(ctx.expr_ty(result))
+                && is_informed(ctx, open, joined)
+            {
+                informed.push(result);
+            }
+        }
+    }
     while let Some(call) = informed.pop() {
         ctx.kotlin_nested_no_information.remove(&call);
         if let Expr::Call { args, .. } = &ctx.bwsm.body.exprs[call] {
-            informed.extend(args.iter().copied());
+            let args = args.to_vec();
+            for arg in args {
+                informed.extend(super::unstable_smartcast::results(ctx, arg));
+            }
         }
     }
 }
@@ -149,6 +159,7 @@ pub(super) fn of_types<'db>(
     let mut joined: Option<InferTy<'db>> = None;
     let mut has_unknown = false;
     for ty in types {
+        let ty = ctx.table.shallow_resolve(ty);
         if is_unknown(ctx, &ty) {
             has_unknown = true;
             continue;
@@ -158,6 +169,7 @@ pub(super) fn of_types<'db>(
             continue;
         };
         let both = super::flow::lub_infer(ctx, before, ty);
+        let both = ctx.table.shallow_resolve(both);
         // Two known types with none in common leave nothing for a third one
         // to decide.
         if is_unknown(ctx, &both) {
@@ -171,13 +183,13 @@ pub(super) fn of_types<'db>(
 }
 
 /// Whether `ty` is that of null or of no value.
-fn is_nothing<'db>(ctx: &InferenceContext<'db>, ty: &InferTy<'db>) -> bool {
-    matches!(ty, InferTy::Resolved(ty) if matches!(ty.kind(ctx.db), TypeKind::Never)
-        || crate::kotlin_view::non_null(ctx.db, ctx.view, *ty).is_nothing(ctx.db))
+fn is_nothing<'db>(ctx: &mut InferenceContext<'db>, ty: &InferTy<'db>) -> bool {
+    matches!(ctx.table.shallow_resolve(ty.clone()), InferTy::Resolved(ty) if matches!(ty.kind(ctx.db), TypeKind::Never)
+        || crate::kotlin_view::non_null(ctx.db, ctx.view, ty).is_nothing(ctx.db))
 }
 
-fn is_unknown<'db>(ctx: &InferenceContext<'db>, ty: &InferTy<'db>) -> bool {
-    matches!(ty, InferTy::Resolved(ty) if matches!(ty.kind(ctx.db), TypeKind::Error))
+fn is_unknown<'db>(ctx: &mut InferenceContext<'db>, ty: &InferTy<'db>) -> bool {
+    matches!(ctx.table.shallow_resolve(ty.clone()), InferTy::Resolved(ty) if matches!(ty.kind(ctx.db), TypeKind::Error))
 }
 
 /// The type of an expression whose value is an `a` or a `b`.
@@ -241,7 +253,12 @@ pub(super) fn complete<'db>(
             .copied()
             .find(of_class)
     };
-    let Some(TypeKind::Applied { args: known, .. }) = known.map(|known| known.kind(db)) else {
+    let Some(TypeKind::Applied {
+        args: known,
+        outer: known_outer,
+        ..
+    }) = known.map(|known| known.kind(db))
+    else {
         return ty;
     };
     if known.len() != args.len() {
@@ -252,12 +269,16 @@ pub(super) fn complete<'db>(
         .zip(known.iter())
         .map(|(arg, known)| complete_argument(ctx, arg, known))
         .collect();
+    let outer = match (*outer, *known_outer) {
+        (Some(outer), Some(known_outer)) => Some(complete(ctx, outer, known_outer)),
+        (outer, _) => outer,
+    };
     Type::new(
         db,
         TypeKind::Applied {
             base: *base,
             args,
-            outer: *outer,
+            outer,
         },
         ty.nullability(db),
     )

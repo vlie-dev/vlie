@@ -252,7 +252,16 @@ impl<'a, 'db> CfgBuilder<'a, 'db> {
                     .filter_map(|edge| entered_expression(edge.target))
             })
             .collect();
-        let catch_blocks: Vec<_> = catch_points.iter().map(|_| self.new_block()).collect();
+        // An exception in a catch entry block must reach this try's
+        // exceptional finally copy when present rather than bypassing it to
+        // an enclosing handler (JLS 14.20.2).
+        let catch_exc = finally
+            .map(|copies| copies.exceptional)
+            .or_else(|| self.handler_stack.last().copied());
+        let catch_blocks: Vec<_> = catch_points
+            .iter()
+            .map(|_| self.blocks.alloc(crate::cfg::empty_block(catch_exc)))
+            .collect();
         let outer_handler = self.handler_stack.last().copied().unwrap_or(self.exit);
         let exception_target = |point| match point {
             FlowPoint::FinallyEnter { clause, .. } => finally
@@ -264,19 +273,11 @@ impl<'a, 'db> CfgBuilder<'a, 'db> {
             self.edge_by_kind(point, Edge::Throw)
                 .map(|edge| exception_target(edge.target))
         });
-        let catch_dispatch = dispatch_point.map(|point| {
+        let catch_dispatch = dispatch_point.map(|_| {
             let dispatch = self.new_block();
-            // Catch order is the predecessor's outgoing edge order.
-            let arms = self
-                .successors(point)
-                .into_iter()
-                .filter(|edge| edge.kind == Edge::Catch)
-                .filter_map(|edge| {
-                    let target = entered_expression(edge.target)?;
-                    let index = catch_points.iter().position(|&body| body == target)?;
-                    Some((None, catch_blocks[index]))
-                })
-                .collect();
+            // `catch_points` and `catch_blocks` are already in the dispatch
+            // point's outgoing edge order.
+            let arms = catch_blocks.iter().map(|&b| (None, b)).collect();
             self.set_terminator(
                 dispatch,
                 Terminator::Switch {
@@ -408,6 +409,9 @@ impl<'a, 'db> CfgBuilder<'a, 'db> {
         // A resource close suppresses its own exception when another one
         // is on its way (JLS 14.20.3.1). Both paths re-raise the original.
         let raise = state.closes_resource.then(|| self.new_block());
+        if let Some(raise) = raise {
+            self.blocks[copies.exceptional].exception = Some(raise);
+        }
         self.handler_stack.extend(raise);
         self.tasks
             .push(Task::ExceptionalFinallyDone { state, raise });

@@ -1,0 +1,21 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"332afe09f7185e40",
+"files":["TypeArguments_class_header_scope_and_raw_sam.java"],
+"records":[
+["13:9-10","e","'N"],
+["13:9-22","e",":void"],
+["13:9-22","s","f(;;:void)"],
+["17:23-47","e","java.lang.Iterable"],
+["17:23-47","s","f(;;java.util.Iterator)"],
+["17:23-47","x","java.lang.Iterable"],
+["17:29-36","e","java.util.List<java.lang.String>"],
+["17:29-47","e","java.util.Iterator<java.lang.String>"],
+["17:29-47","s","f(;;java.util.Iterator<java.lang.String>)"],
+["17:29-47","x","java.util.Iterator"]
+],
+"known_differences":[
+["17:23-47","e",["java.lang.Iterable"],["f(;;java.util.Iterator<java.lang.String>)"],3775,"The Java functional expression publishes a natural function type, an ungrounded wildcard target, or a differently adapted descriptor instead of javac’s ground target attribution."]
+]
+}

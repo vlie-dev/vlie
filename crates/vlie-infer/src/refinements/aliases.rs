@@ -23,10 +23,18 @@ pub(super) struct Aliases<'db> {
     /// Needed at joins to distinguish surviving copies from independent new
     /// assignments to the same pair of places on both paths.
     writes: FxHashMap<NarrowTarget<'db>, usize>,
+    /// Aliases detached only because a closure may write them. They no longer
+    /// share a representative with their source, yet remain copies for the
+    /// unstable-alias guard check until a direct write replaces them.
+    closure_detached: FxHashSet<NarrowTarget<'db>>,
     next_order: usize,
 }
 
 impl<'db> Aliases<'db> {
+    pub(super) fn is_empty(&self) -> bool {
+        self.links.is_empty() && self.writes.is_empty() && self.closure_detached.is_empty()
+    }
+
     /// A property read follows its longest aliased receiver prefix as well
     /// as any direct copy of the property itself.
     fn prefix_link(&self, place: &NarrowTarget<'db>) -> Option<(&NarrowTarget<'db>, &Alias<'db>)> {
@@ -45,25 +53,48 @@ impl<'db> Aliases<'db> {
     }
 
     pub(super) fn representative(&self, place: &NarrowTarget<'db>) -> NarrowTarget<'db> {
+        if self.links.is_empty() {
+            return place.clone();
+        }
         let mut current = place.clone();
         let mut seen = FxHashSet::default();
-        while let Some((prefix, alias)) = self.prefix_link(&current) {
+        let max_steps = self.links.len().saturating_mul(2).max(16);
+        for _ in 0..max_steps {
+            let Some((prefix, alias)) = self.prefix_link(&current) else {
+                return current;
+            };
             // Links built by `link` are acyclic. The guard also bounds
             // receiver-prefix chains during recovery and finally overlays.
-            if !seen.insert(prefix) {
+            if !seen.insert(current.clone()) {
                 return place.clone();
             }
             let Some(replacement) = current.replace_prefix(prefix, alias.representative.clone())
             else {
-                break;
+                return current;
             };
             current = replacement;
         }
-        current
+        place.clone()
     }
 
     pub(super) fn is_alias(&self, place: &NarrowTarget<'db>) -> bool {
         self.prefix_link(place).is_some()
+    }
+
+    pub(super) fn is_alias_or_closure_detached(&self, place: &NarrowTarget<'db>) -> bool {
+        self.is_alias(place)
+            || self
+                .closure_detached
+                .iter()
+                .any(|candidate| place.is_within(candidate))
+    }
+
+    pub(super) fn closure_detached(&self) -> impl Iterator<Item = &NarrowTarget<'db>> {
+        self.closure_detached.iter()
+    }
+
+    pub(super) fn mark_closure_detached(&mut self, place: NarrowTarget<'db>) {
+        self.closure_detached.insert(place);
     }
 
     /// Relate two places whose current values are known equal. The caller
@@ -111,6 +142,7 @@ impl<'db> Aliases<'db> {
                     touched.push(key.clone());
                 }
             }
+            self.closure_detached.remove(&place);
             self.links.insert(
                 place.clone(),
                 Alias {
@@ -163,15 +195,25 @@ impl<'db> Aliases<'db> {
         &self,
         value: &NarrowTarget<'db>,
     ) -> impl Iterator<Item = NarrowTarget<'db>> + '_ {
+        const MAX_ALIAS_PLACES: usize = 64;
+        const MAX_ALIAS_PATH_LEN: usize = 16;
+        if self.links.is_empty() {
+            return smallvec::smallvec![value.clone()].into_iter();
+        }
         let value = self.representative(value);
-        let mut places = vec![value.clone()];
+        let max_path_len = value.path_len().saturating_add(MAX_ALIAS_PATH_LEN);
+        let mut places: SmallVec<[NarrowTarget<'db>; 1]> = smallvec::smallvec![value.clone()];
         let mut seen: FxHashSet<_> = places.iter().cloned().collect();
         let aliases = self.ordered();
         let mut next = 0;
         while let Some(current) = places.get(next).cloned() {
             next += 1;
             for &(place, representative) in &aliases {
+                if places.len() >= MAX_ALIAS_PLACES {
+                    return places.into_iter();
+                }
                 if let Some(name) = current.replace_prefix(representative, place.clone())
+                    && name.path_len() <= max_path_len
                     && !seen.contains(&name)
                     && self.representative(&name) == value
                 {
@@ -186,7 +228,21 @@ impl<'db> Aliases<'db> {
     pub(super) fn affects(&self, written: &NarrowTarget<'db>) -> bool {
         self.links.iter().any(|(place, alias)| {
             place.is_within(written) || alias.representative.is_within(written)
-        })
+        }) || self
+            .closure_detached
+            .iter()
+            .any(|place| place.is_within(written))
+    }
+
+    /// Detach `written` from its alias class because a closure may write it,
+    /// while recording that it originated as an alias for guard stability.
+    pub(super) fn detach_for_closure(
+        &mut self,
+        written: &NarrowTarget<'db>,
+    ) -> FxHashMap<NarrowTarget<'db>, NarrowTarget<'db>> {
+        let replacements = self.detach(written);
+        self.closure_detached.insert(written.clone());
+        replacements
     }
 
     /// Cut the written places out of their value classes. Each representative
@@ -195,6 +251,8 @@ impl<'db> Aliases<'db> {
         &mut self,
         written: &NarrowTarget<'db>,
     ) -> FxHashMap<NarrowTarget<'db>, NarrowTarget<'db>> {
+        self.closure_detached
+            .retain(|place| !place.is_within(written));
         self.writes.insert(written.clone(), self.next_order);
         self.next_order += 1;
         let mut replacements = FxHashMap::<NarrowTarget<'db>, NarrowTarget<'db>>::default();
@@ -311,6 +369,18 @@ impl<'db> Aliases<'db> {
                 drop(joined.link(place.clone(), &representative));
             }
         }
+        for place in self
+            .closure_detached
+            .iter()
+            .chain(other.closure_detached.iter())
+        {
+            if !joined.is_alias(place)
+                && self.is_alias_or_closure_detached(place)
+                && other.is_alias_or_closure_detached(place)
+            {
+                joined.closure_detached.insert(place.clone());
+            }
+        }
         joined
     }
 }
@@ -339,5 +409,64 @@ mod tests {
         drop(aliases.detach(&second));
         assert_eq!(aliases.representative(&first_property), value);
         assert_ne!(aliases.representative(&second_property), value);
+    }
+
+    #[test]
+    fn mutual_prefix_links_terminate_cleanly_in_representative_and_places_for() {
+        let local =
+            |index| NarrowTarget::Local(la_arena::Idx::from_raw(la_arena::RawIdx::from_u32(index)));
+        let a = local(0);
+        let b = local(1);
+        let a_y = NarrowTarget::qualified(a.clone(), ["y".into()]);
+        let b_x = NarrowTarget::qualified(b.clone(), ["x".into()]);
+
+        let mut aliases = Aliases::default();
+        aliases.links.insert(
+            a.clone(),
+            Alias {
+                representative: b_x,
+                order: 0,
+            },
+        );
+        aliases.links.insert(
+            b.clone(),
+            Alias {
+                representative: a_y,
+                order: 1,
+            },
+        );
+        aliases.next_order = 2;
+
+        // Expanding `a -> b.x -> a.y.x -> ...` must hit the cycle/step guard and return cleanly.
+        assert_eq!(aliases.representative(&a), a);
+        assert_eq!(aliases.representative(&b), b);
+        let places: Vec<_> = aliases.places_for(&a).collect();
+        assert!(places.contains(&a));
+        assert!(places.len() <= 64);
+
+        // Wide prefix chains must also respect the hard cap without combinatorial blowup.
+        let mut wide = Aliases::default();
+        let root = local(0);
+        for i in 1..=20 {
+            let alias = local(i);
+            let target = NarrowTarget::qualified(root.clone(), ["p".into()]);
+            wide.links.insert(
+                alias,
+                Alias {
+                    representative: target,
+                    order: i as usize,
+                },
+            );
+        }
+        wide.links.insert(
+            NarrowTarget::qualified(root.clone(), ["q".into()]),
+            Alias {
+                representative: root.clone(),
+                order: 0,
+            },
+        );
+        wide.next_order = 21;
+        let expanded: Vec<_> = wide.places_for(&root).collect();
+        assert!(expanded.len() <= 64);
     }
 }
