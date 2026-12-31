@@ -25,7 +25,7 @@ keywords:
     target,
     declarations,
   ]
-vlie-skill-version: 0.0.4-pre-alpha
+vlie-skill-version: 0.0.5-pre-alpha
 ---
 
 # Vlie MCP queries and transactions

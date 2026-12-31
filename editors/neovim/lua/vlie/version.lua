@@ -3,4 +3,4 @@
 
 -- The server release this plugin targets (REQ-9965): the workspace version.
 -- Release preparation writes it (cargo xtask release-notes).
-return '0.0.4-pre-alpha'
+return '0.0.5-pre-alpha'

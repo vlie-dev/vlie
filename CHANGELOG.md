@@ -12,14 +12,208 @@ schemas, extension APIs, LSP custom requests) only with an entry under a
 
 ## [Unreleased]
 
+## [0.0.5-pre-alpha] - 2026-12-31
+
+Vlie reports far fewer false errors, above all in Kotlin, because it now
+infers types and resolves calls much more like the compilers do. It also
+imports Bazel projects, and baselines and settings by path let you adopt
+it in an existing codebase step by step.
+
 ### Breaking
 
-- Kotlin 2.0 is the oldest supported language version. A project that
-  declares an older one is analyzed by the rules of 2.0, without a
+- **Kotlin 2.0 is the oldest supported language version.** A project
+  that declares an older one is analyzed by the rules of 2.0, without a
   promise that the result matches the compiler of that version.
   Libraries built by any Kotlin release from 1.0 are still read.
-- The codes `K27001`–`K27004`, `K27007`, `K27008`, `K27010` and `K27012`
-  are retired: no supported version can report them.
+- **Retired codes.** `K27001`–`K27004`, `K27007`, `K27008`, `K27010` and
+  `K27012` are gone, because no supported version can report them.
+  Remove them from your configuration and suppressions.
+- **Newer default language versions.** A project whose build and
+  `.vlie.toml` name no version is now analyzed as Java 27 and Kotlin
+  2.5, where it used to be Java 25 and Kotlin 2.4. To keep the old ones,
+  set `java_version` and `kotlin_version` under `[project]` in
+  `.vlie.toml`.
+- **Projects need a new sync.** A project model written by 0.0.4 counts
+  as out of date. In a trusted workspace the next command syncs by
+  itself. In an untrusted one it stops with exit code 2, so run
+  `vlie sync --trust` once, or pass `--no-sync` to use the old model.
+- **A sync passes fewer environment variables to the build.** Maven,
+  Gradle and Bazel now get only system, proxy, JVM, Android, Kotlin and
+  build tool variables. If your build reads others, such as a repository
+  password, name them in `.vlie.toml`, for example
+  `environment = ["NEXUS_USER", "NEXUS_PASSWORD"]` under `[sync]`.
+- **Unreadable sources stop a check.** `vlie check` now exits with 2
+  when it can't read a source file or directory of the workspace. It
+  used to skip it. Fix the permissions, or remove the file.
+- **More Javadoc errors.** In a build that turns on `-Xdoclint`, Vlie
+  now also checks references and tags in Javadoc comments, as `javac`
+  does (`J28023`–`J28033`). Fix them, or change `-Xdoclint` in the
+  build.
+- **`--base` is only for `check`, `run` and `eval`.** `vlie rename` and
+  the navigation commands, such as `vlie refs` and `vlie hover`, now
+  refuse it with exit code 2. They never read the other revision, so
+  leave the option out.
+- **Update both sides of a daemon at an address.** A 0.0.4 `vlie` can't
+  use a 0.0.5 daemon, or the other way round. If a container uses a
+  daemon on the host, update both together.
+- **Update editor plugins together with Vlie.** The 0.0.4 plugins for VS
+  Code, coc.nvim and Neovim refuse a 0.0.5 `vlie`, because the editor
+  protocol went from 9 to 12. The new plugins still work with an older
+  `vlie`.
+
+### Added
+
+#### Languages and checks
+
+- Java 26 and 27, and Kotlin 2.5. Vlie now covers Java 8 to 27 and
+  Kotlin 2.0 to 2.5, and Kotlin checks follow the compiler version of
+  the build.
+- Kotlin code that ignores the nullability annotations of a Java library
+  gets warnings (`K12013`–`K12017`), as from the compiler.
+- Kotlin reports declarations of a package that clash across files, and
+  checks overrides against classes from libraries.
+- A Kotlin file with a syntax error still gets the other diagnostics.
+
+#### Build tools
+
+- `vlie sync` imports Java and Kotlin targets of Bazel 7 to 9, and
+  Android targets as plain JVM code. After a change to a `BUILD` file or
+  a macro, it reads only the affected targets again. To import a part of
+  the repository, pass `--bazel-target <PATTERN>` or set `targets` under
+  `[sync.bazel]`.
+- A `[sync]` table in `.vlie.toml` sets the timeout, offline mode, Maven
+  profiles and properties, and Gradle properties and init scripts. Each
+  has an option of `vlie sync`, such as `--maven-profile` and
+  `--gradle-property`. With `daemon = true` under `[sync.maven]`, a sync
+  uses Maven Daemon if it is on `PATH`.
+- When a download fails, the sync names the host, the cause and the
+  settings file to check, and prints no credentials. `vlie doctor` shows
+  which settings file and proxy apply.
+- When a command syncs first, it shows the progress on stderr.
+
+#### Adopting Vlie in a project
+
+- A baseline hides the diagnostics you already have. Record it with
+  `vlie check --all --format json --limit 0 --output baseline.jsonl`,
+  then pass `--baseline baseline.jsonl`, or set `baseline` under
+  `[lint]` in `.vlie.toml` to use it in the editor too. It matches the
+  file, the code and the message, so moved lines don't matter.
+- `[lint.groups]` sets the level of a whole group of diagnostics, such
+  as `style` or `java/unused`. `vlie check --list-groups` lists the
+  groups and shows which setting decides.
+- `exclude` under `[lint]` turns off lints and compiler warnings for the
+  paths you list. `[[lint.overrides]]` sets other levels for some paths,
+  such as tests.
+- Vlie obeys suppressions written for other tools, such as Error Prone,
+  PMD, SonarQube, detekt and Android Lint, where it has the same check.
+  `// vlie:ignore` also works at the end of a line. Compiler errors
+  can't be suppressed this way.
+- When a project has no `.vlie.toml`, `config.toml` in your user
+  configuration directory, such as `~/.config/vlie`, supplies your own
+  defaults.
+
+#### Installation
+
+- `.deb` and `.rpm` packages for x64 and arm64, for systems with glibc
+  2.35 or later. No package repository serves them, so download each
+  version from the release.
+- `cargo install` builds `vlie` and `vlied` from a release tag. It needs
+  Rust 1.100.1 or later.
+- Vlie tells you about a new release, once for each version, on the
+  terminal or in the editor. For this it asks GitHub at most once a day,
+  and sends no identifier, project data or installed version. It doesn't
+  ask in CI, in offline mode or when an editor uses its bundled server.
+  To turn it off, set `release_check = false` in your user `config.toml`
+  or `VLIE_NO_RELEASE_CHECK=1` in the environment.
+
+#### Editors and MCP
+
+- The editor offers to sync a Bazel project when you open it.
+- In VS Code, `vlie.syncLoginShell` gives a sync the variables of your
+  login shell, and `vlie.syncEnvironmentFile` those of a file. Both help
+  when you start the editor from the desktop.
+- `vlie mcp` works with a daemon that has mapped paths or limited
+  directories. It can read and preview changes there, but not commit
+  them, and it uses the saved files and the last sync.
+
+### Changed
+
+- When a sync couldn't get all dependencies or generated sources of a
+  module, Vlie no longer reports names it can't find there. Modules with
+  everything in place still get these errors.
+- `compact` output keeps each diagnostic on one line, also when its
+  message has several.
+
+### Fixed
+
+- **Kotlin calls.** Lambdas, builders, callable references, overloads
+  and conversions to Java interfaces get the types the compiler gives
+  them, so many false type errors and unresolved names are gone.
+- **Kotlin smart casts.** They now follow safe calls and casts,
+  contracts, loops, Boolean variables and comparisons.
+- **Kotlin names.** Vlie finds more extensions, companion members, Java
+  static members and synthetic properties, and the serializers that
+  `kotlinx.serialization` generates.
+- **Java inference.** Wildcards, raw types, method references and
+  constructors of generic records no longer cause many of the false
+  errors they did.
+- **Java flow and patterns.** Vlie follows `javac` more closely on
+  `switch` over sealed types and records, on pattern variables, and on
+  forward references and initializers.
+- **Kotlin from Java.** Java code sees the default constructors and
+  `internal` members of Kotlin classes as the compiler does.
+- **Maven.** A sync finds a custom local repository and tells generated
+  test sources from main ones. It generates no sources again for a built
+  project that hasn't changed.
+- **Gradle.** A sync gets the test classpaths of Kotlin and Android
+  modules right. An error in your own code no longer makes the project
+  count as partly synced.
+- **JDKs for Gradle.** A Gradle sync also finds JDKs in the usual system
+  directories and those that SDKMAN and mise installed.
+- **Windows.** VS Code fills in new files, and updates the class name
+  and package when you rename or move one. `vlie mcp` no longer hangs
+  when it shares the daemon, and mapped paths work.
+- **Large and unusual code.** Very large projects, deeply nested code
+  and long chains of `+` no longer crash Vlie, nor does a damaged index.
+- **Skipped folders.** Vlie no longer leaves out a source folder because
+  its name only resembles an excluded one.
+- **`--config`.** `vlie fmt` and `vlie refactor` now format by the file
+  you name.
+- **Kotlin editing.** Completion works after `?.`, and renaming an
+  `internal` member keeps its Java callers correct.
+
+### Known issues
+
+- Kotlin analysis still reports false errors in real projects, so don't
+  fail a build on Kotlin results yet. In the last full comparison with
+  the compiler, on 29 December and before the last fixes, there were
+  still many, though far fewer than two days earlier.
+- Java code that compiles can still get a few false errors.
+- Vlie misses some errors that the compilers report. In Kotlin these
+  include some values of the wrong type in returns, assignments and
+  conditions, and in Java some invalid overrides and casts. Keep
+  compiling your project.
+- Kotlin name-based destructuring without new names can report a false
+  unresolved call.
+- For Java 27, some warnings still follow the rules of Java 25.
+- A command whose environment variables differ from the daemon's, as in
+  another terminal, runs in a process of its own. It doesn't reuse the
+  warm analysis or see an editor's unsaved text. `vlie rename` and
+  `vlie refactor` always run this way.
+- The TCP connection to a daemon isn't encrypted, so keep it on the
+  local machine or a container network. An editor session with a daemon
+  at an address doesn't reconnect.
+- With mapped paths or limited directories, the daemon refuses
+  `vlie sync` and `vlie trust`, and the options `--base`, `--staged` and
+  `--changed-since`. It doesn't load the project's own extensions, and
+  checks there read the saved files.
+- The Alpine x64 and ARM64 VS Code packages have not been verified in
+  Dev Containers.
+- On Windows, the installer can't replace `vlied.exe` while the daemon
+  runs. Close your editors and run `vlie daemon stop` before you
+  upgrade.
+- Zed downloads the server without checking its checksum, and its sync
+  task needs `vlie` on `PATH` and a language server restart afterwards.
 
 ## [0.0.4-pre-alpha] - 2026-12-27
 

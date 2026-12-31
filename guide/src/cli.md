@@ -86,9 +86,9 @@ modifying the working tree, editor overlays, or cached stores:
 vlie check --base main
 ```
 
-`--base <REF>` also works on `vlie eval`, `vlie run`, navigation
-commands, and unconfined MCP `vlie_eval` calls. Vlie refuses refs whose
-build or extension configuration files differ from the working tree.
+`--base <REF>` also works on `vlie eval`, `vlie run` and unconfined MCP
+`vlie_eval` calls. Vlie refuses refs whose build or extension
+configuration files differ from the working tree.
 
 ### Output formats, watch mode, and baselines
 
