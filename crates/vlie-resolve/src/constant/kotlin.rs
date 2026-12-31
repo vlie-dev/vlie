@@ -658,10 +658,12 @@ impl<'a, 'db> Evaluator<'a, 'db> {
     fn limit(&self, receiver: ExprId<'db>, name: &str) -> Option<Constant> {
         let (at, segments) = self.collect_path(receiver)?;
         let const_type = match self.resolve_segments_raw(at, &segments) {
-            PathResolution::Resolved(names) => match names.first()? {
-                ResolvedName::Type(tid) => builtin_const_type(self.db, *tid)?,
-                _ => return None,
-            },
+            PathResolution::Resolved(names) => {
+                let ResolvedName::Type(tid) = *names.first()? else {
+                    return None;
+                };
+                builtin_const_type(self.db, tid)?
+            }
             PathResolution::NeedsInference { .. } => return None,
             PathResolution::Unresolved => {
                 // Synthetic Kotlin builtins (when `kotlin-stdlib` is absent

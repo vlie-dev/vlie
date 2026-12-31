@@ -521,7 +521,7 @@ pub fn carry_item_trees(db: &mut dyn Db, store: Option<&Arc<CheckoutStore>>, fil
         }
         let reading = reading(file.language(db), file.path(db));
         let key = entry_key(index.table(), &hash, reading, || [0; 16]).into_boxed_slice();
-        if !trees.contains_key(&key) {
+        if let std::collections::hash_map::Entry::Vacant(entry) = trees.entry(key) {
             let bytes = match index.encode(db, file) {
                 Ok(bytes) => bytes,
                 Err(error) => {
@@ -529,7 +529,7 @@ pub fn carry_item_trees(db: &mut dyn Db, store: Option<&Arc<CheckoutStore>>, fil
                     continue;
                 }
             };
-            trees.insert(key, bytes.into_boxed_slice());
+            entry.insert(bytes.into_boxed_slice());
         }
         handles.push((file, hash));
     }

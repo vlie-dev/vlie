@@ -395,9 +395,10 @@ impl CuClassIndex<'_> {
 
         // 4. On-demand wildcard import matching `[package..., declared]`.
         for import in self.imports {
-            let prefix = match import {
-                ImportItem::Star { path } | ImportItem::StaticStar { path } => path,
-                _ => continue,
+            let (ImportItem::Star { path: prefix } | ImportItem::StaticStar { path: prefix }) =
+                import
+            else {
+                continue;
             };
             let mut expanded = Vec::with_capacity(prefix.len() + full_ref.len());
             expanded.extend_from_slice(prefix);

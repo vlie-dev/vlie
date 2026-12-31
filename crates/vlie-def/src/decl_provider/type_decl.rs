@@ -29,6 +29,9 @@ use super::{
     SYNTHETIC_ENUM_ENTRIES_INDEX, TypeParamDecl,
 };
 
+/// Cached sibling-type-parameter bound indices, indexed by parameter position.
+type BoundVarsTable = Box<[Arc<[u16]>]>;
+
 /// The declaration of a type, as `type_decl` returns it: one of a closed set
 /// of kinds, with its members built once and indexed.
 ///
@@ -48,7 +51,7 @@ pub struct TypeDecl {
     /// Cached sibling-type-parameter bound indices for every parameter of this
     /// declaration, indexed by parameter position. Built once in `O(P + B)`
     /// from pure declaration data and shared across compilation and JVM views.
-    type_param_bound_vars: Arc<OnceLock<Box<[Arc<[u16]>]>>>,
+    type_param_bound_vars: Arc<OnceLock<BoundVarsTable>>,
     /// A bytecode declaration's JVM member view, shared by Java readers.
     /// Thread-safe via `OnceLock`: initialized once from immutable stub data.
     jvm_view: OnceLock<Option<Arc<Self>>>,

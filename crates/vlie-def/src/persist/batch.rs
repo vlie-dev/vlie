@@ -80,7 +80,8 @@ impl Batch {
         self.files
             .iter()
             .zip(&self.retained)
-            .filter_map(|((_, entry), &keep)| keep.then(|| entry.clone()))
+            .filter(|&(_, &keep)| keep)
+            .map(|((_, entry), _)| entry.clone())
             .collect()
     }
 

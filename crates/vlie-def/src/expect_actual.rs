@@ -308,12 +308,13 @@ pub fn workspace_expect_actual_index(db: &dyn Db) -> Arc<[ExpectActualDecl]> {
             .filter_map(PendingItem::from_item)
             .map(|item| (item, Vec::new(), false))
             .collect();
-        let mut file_meta: Option<(
-            SmolStr,
-            Option<CompilationId>,
-            Arc<[CompilationId]>,
-            vlie_common::TargetPlatform,
-        )> = None;
+        struct FileMeta {
+            package: SmolStr,
+            compilation: Option<CompilationId>,
+            ancestors: Arc<[CompilationId]>,
+            platform: vlie_common::TargetPlatform,
+        }
+        let mut file_meta: Option<FileMeta> = None;
 
         while let Some((item, owners, inherited_expect)) = pending.pop() {
             let Some((name, modifiers, kind, ast_id)) = item.shape() else {
@@ -371,7 +372,7 @@ pub fn workspace_expect_actual_index(db: &dyn Db) -> Arc<[ExpectActualDecl]> {
                     ..Signature::default()
                 },
             };
-            let (package, compilation, ancestors, platform) = file_meta.get_or_insert_with(|| {
+            let meta = file_meta.get_or_insert_with(|| {
                 let package: SmolStr = tree
                     .package
                     .as_ref()
@@ -390,15 +391,20 @@ pub fn workspace_expect_actual_index(db: &dyn Db) -> Arc<[ExpectActualDecl]> {
                     _ => Arc::default(),
                 };
                 let platform = vlie_salsa::target_platform_of(db, file_id);
-                (package, compilation, ancestors, platform)
+                FileMeta {
+                    package,
+                    compilation,
+                    ancestors,
+                    platform,
+                }
             });
-            signature.normalize(&tree.imports, package, *platform);
+            signature.normalize(&tree.imports, &meta.package, meta.platform);
             out.push(ExpectActualDecl {
-                package: package.clone(),
+                package: meta.package.clone(),
                 name: SmolStr::new(name),
                 kind,
-                compilation: compilation.clone(),
-                ancestors: Arc::clone(ancestors),
+                compilation: meta.compilation.clone(),
+                ancestors: Arc::clone(&meta.ancestors),
                 owners,
                 signature,
                 file: file_id,

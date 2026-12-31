@@ -41,6 +41,15 @@ pub(super) fn companion_appended_scans() -> usize {
     COMPANION_APPENDED_SCANS.with(Cell::get)
 }
 
+struct CompanionContext<'a> {
+    companion: &'a ClassItem,
+    projected: &'a ClassItem,
+    outer: &'a ItemLoc,
+    index: u32,
+    path: &'a [Name],
+    appended_range: Range<usize>,
+}
+
 impl Projector<'_> {
     /// The projection of `class`, the Kotlin class at `loc` whose class path
     /// is `path`.
@@ -164,12 +173,14 @@ impl Projector<'_> {
                     if nested.kind == ClassKind::CompanionObject {
                         let appended_range = appended_start..self.appended.len();
                         self.companion_statics(
-                            nested,
-                            &projected,
-                            loc,
-                            index as u32,
-                            &nested_path,
-                            appended_range,
+                            CompanionContext {
+                                companion: nested,
+                                projected: &projected,
+                                outer: loc,
+                                index: index as u32,
+                                path: &nested_path,
+                                appended_range,
+                            },
                             &mut members,
                         );
                     }
@@ -285,16 +296,15 @@ impl Projector<'_> {
     /// The static members a companion object puts on its outer class: the
     /// field holding it, its `const`, `@JvmField` and `lateinit` properties'
     /// fields, and a static copy of each `@JvmStatic` member.
-    fn companion_statics(
-        &mut self,
-        companion: &ClassItem,
-        projected: &ClassItem,
-        outer: &ItemLoc,
-        index: u32,
-        path: &[Name],
-        appended_range: Range<usize>,
-        members: &mut Members,
-    ) {
+    fn companion_statics(&mut self, ctx: CompanionContext<'_>, members: &mut Members) {
+        let CompanionContext {
+            companion,
+            projected,
+            outer,
+            index,
+            path,
+            appended_range,
+        } = ctx;
         let saved_wildcards = self.wildcards;
         let saved_scope = std::mem::replace(&mut self.class_scope, path.to_vec());
         let saved_type_params = std::mem::take(&mut self.type_params);

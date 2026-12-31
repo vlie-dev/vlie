@@ -116,12 +116,12 @@ pub(super) fn mangle(jvm: &mut JvmName, hash: Option<&str>, module: Option<&str>
 /// The module suffix of a non-top-level internal declaration. Published API
 /// members retain their accessible base name, and a missing or empty module
 /// yields no suffix.
-pub(super) fn internal_module_suffix<'a>(
-    module: Option<&'a str>,
+pub(super) fn internal_module_suffix(
+    module: Option<&str>,
     container: Container,
     visibility: Visibility,
     published_api: bool,
-) -> Option<&'a str> {
+) -> Option<&str> {
     module.filter(|m| {
         !m.is_empty()
             && container != Container::TopLevel
