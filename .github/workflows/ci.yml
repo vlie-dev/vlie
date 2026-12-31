@@ -179,7 +179,7 @@ jobs:
 
   guide:
     name: User guide
-    needs: [changes, binaries]
+    needs: changes
     if: ${{ !failure() && !cancelled() && needs.changes.outputs.guide == 'true' }}
     uses: ./.github/workflows/guide.yml
 

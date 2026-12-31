@@ -1,8 +1,8 @@
 # SPDX-FileCopyrightText: 2026 Vlie Development Team
 # SPDX-License-Identifier: Apache-2.0
 #
-# The user guide, published at https://vlie.dev. `mise run guide` builds it,
-# checks its links and runs its verified commands.
+# The user guide, published at https://vlie.dev. `mise run guide` builds it
+# and checks its links and pages.
 
 [book]
 title = "Vlie user guide"

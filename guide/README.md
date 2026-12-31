@@ -7,15 +7,18 @@ The pages under `src/` are built with
 ```sh
 mise install                # mdBook and lychee, among the other tools
 mise run guide-links        # build into target/guide and check links
-mise run guide-test         # run the verified commands
+mise run guide-pages        # check the pages against their sources
+mise run guide-test         # also run the verified commands
 ```
 
 ## Verified commands
 
-Mark a shell block `console verified` to run it in CI. It runs in a
-fresh copy of the Maven project and of the Gradle project under
-[`projects/`](projects/), so it must hold for both. The harness first
-builds each project, so a change to one must keep it compiling.
+Mark a shell block `console verified` to run it with
+`mise run guide-test`. CI doesn't run it, so do this after you change a
+command. It runs in a fresh copy of the Maven project and of the Gradle
+project under [`projects/`](projects/), so it must hold for both. The
+harness first builds each project, so a change to one must keep it
+compiling.
 
 ````markdown
 ```console verified exit=1
@@ -33,8 +36,8 @@ $ vlie check
 - Every command exits 0; `exit=N` states the status of the block's last
   command.
 - `VLIE_SOURCE` names the checkout, for commands that install from it.
-- `needs=PROGRAM` skips the block where `PROGRAM` is not on `PATH`. CI
-  sets `VLIE_TEST_REQUIRE`, which fails it instead.
+- `needs=PROGRAM` skips the block where `PROGRAM` is not on `PATH`. With
+  `VLIE_TEST_REQUIRE` set, it fails instead.
 
 A page's run starts with a `~/.vimrc`, and Emacs, Neovim and Helix
 configuration, as a user may have. A page that overwrites one fails.
@@ -43,9 +46,9 @@ configuration, as a user may have. A page that overwrites one fails.
 
 Each directory under `editors/` has a page `src/editors/<name>.md`,
 listed in `src/SUMMARY.md` and linked from the directory's `README.md`
-as `https://vlie.dev/editors/<name>`. `guide-test` fails without them.
+as `https://vlie.dev/editors/<name>`. `guide-pages` fails without them.
 
-`guide-test` also compares the tables of
+`guide-pages` also compares the tables of
 [`src/supported-platforms.md`](src/supported-platforms.md) with the
 files their values come from, so change both together.
 

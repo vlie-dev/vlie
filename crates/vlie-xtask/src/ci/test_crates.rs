@@ -20,6 +20,12 @@ pub(crate) struct TestCratesArgs {
     /// The folder of the archives, `nextest-<crate>.tar.zst`.
     #[arg(long, env = "ARCHIVES")]
     archives: PathBuf,
+    /// The nextest filterset that picks the tests. Empty picks all.
+    #[arg(long, env = "FILTER", default_value = "")]
+    filter: String,
+    /// The part of the picked tests to run, as `slice:1/3`. Empty runs all.
+    #[arg(long, env = "PARTITION", default_value = "")]
+    partition: String,
 }
 
 /// Runs every crate, so the failures of one don't hide those of the next.
@@ -30,7 +36,7 @@ pub(crate) fn run(args: &TestCratesArgs) -> Result<ExitCode> {
     ensure!(!crates.is_empty(), "no crate is named");
     for krate in crates {
         println!("::group::{krate}");
-        let status = command(&root, &args.archives, krate)
+        let status = command(&root, args, krate)
             .status()
             .context("running cargo-nextest")?;
         println!("::endgroup::");
@@ -46,8 +52,8 @@ pub(crate) fn run(args: &TestCratesArgs) -> Result<ExitCode> {
     })
 }
 
-/// The `ci` profile runs every test of the archive past a failure.
-fn command(root: &Path, archives: &Path, krate: &str) -> Command {
+/// The `ci` profile runs the picked tests of the archive past a failure.
+fn command(root: &Path, args: &TestCratesArgs, krate: &str) -> Command {
     let mut command = Command::new("cargo-nextest");
     command
         .args([
@@ -59,8 +65,16 @@ fn command(root: &Path, archives: &Path, krate: &str) -> Command {
             ".",
         ])
         .arg("--archive-file")
-        .arg(archives.join(format!("nextest-{krate}.tar.zst")))
+        .arg(args.archives.join(format!("nextest-{krate}.tar.zst")))
         .current_dir(root);
+    for (option, value) in [
+        ("--filterset", &args.filter),
+        ("--partition", &args.partition),
+    ] {
+        if !value.is_empty() {
+            command.args([option, value]);
+        }
+    }
     // The machine has a Java of its own. A test that reads it instead of the
     // JDK its crate should name must fail, not pass with the wrong one.
     if std::env::var_os("KOTLIN_STDLIB").is_none() {
@@ -74,13 +88,24 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_crate_runs_every_test_of_its_archive() {
-        let command = command(Path::new("/repo"), Path::new("/archives"), "vlie-cfg");
-        let arguments: Vec<_> = command.get_args().map(|a| a.to_string_lossy()).collect();
+    fn a_job_runs_its_part_of_the_archive_or_all_of_it() {
+        let arguments = |filter: &str, partition: &str| {
+            let args = TestCratesArgs {
+                crates: "vlie-cfg".to_owned(),
+                archives: PathBuf::from("/archives"),
+                filter: filter.to_owned(),
+                partition: partition.to_owned(),
+            };
+            let command = command(Path::new("/repo"), &args, "vlie-cfg");
+            let arguments: Vec<_> = command.get_args().map(|a| a.to_string_lossy()).collect();
+            arguments.join(" ")
+        };
+        let all = "nextest run --profile ci --workspace-remap . --archive-file \
+                   /archives/nextest-vlie-cfg.tar.zst";
+        assert_eq!(arguments("", ""), all);
         assert_eq!(
-            arguments.join(" "),
-            "nextest run --profile ci --workspace-remap . --archive-file \
-             /archives/nextest-vlie-cfg.tar.zst"
+            arguments("not (test(/bazel/))", "slice:1/3"),
+            format!("{all} --filterset not (test(/bazel/)) --partition slice:1/3")
         );
     }
 }

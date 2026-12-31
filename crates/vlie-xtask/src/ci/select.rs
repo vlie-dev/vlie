@@ -100,8 +100,7 @@ impl Selection {
                     fuzz: queue && scope.run_fuzz,
                     deny: scope.run_deny,
                     grammars: scope.run_grammars,
-                    // Its verified commands run the built `vlie`.
-                    guide: scope.run_guide || (queue && scope.run_rust),
+                    guide: scope.run_guide,
                     editors: scope.editors.iter().copied().collect(),
                     warm: false,
                 }
@@ -109,14 +108,12 @@ impl Selection {
         }
     }
 
-    /// Whether a job runs the built `vlie` without the tests: the guide, and
-    /// the editors that start a server.
+    /// Whether a job runs the built `vlie` without the tests: those of the editors
+    /// that start a server.
     fn debug(&self) -> bool {
-        self.guide
-            || self
-                .editors
-                .iter()
-                .any(|editor| matches!(editor, Editor::Vscode | Editor::Neovim | Editor::Vim))
+        self.editors
+            .iter()
+            .any(|editor| matches!(editor, Editor::Vscode | Editor::Neovim | Editor::Vim))
     }
 
     /// The jobs of `ci.yml` that must succeed, by id.
@@ -281,7 +278,7 @@ mod tests {
     #[test]
     fn the_queue_runs_the_full_gate_of_a_rust_change() {
         let selection = select(Event::MergeGroup, &["crates/vlie-ext-abi/src/lib.rs"]);
-        assert!(selection.full && selection.fuzz && selection.guide);
+        assert!(selection.full && selection.fuzz && !selection.guide);
         assert!(!selection.deny && !selection.grammars && selection.editors.is_empty());
     }
 
@@ -318,7 +315,7 @@ mod tests {
     fn a_client_builds_the_server_only_when_it_starts_one() {
         let zed = select(Event::PullRequest, &["editors/zed/src/lib.rs"]);
         assert_eq!(zed.editors, [Editor::Zed]);
-        assert_eq!(zed.expected(), "changes policies binaries editors guide");
+        assert_eq!(zed.expected(), "changes policies editors guide");
         let sublime = Selection {
             editors: vec![Editor::Sublime],
             ..Selection::default()

@@ -271,12 +271,16 @@ depends = ["guide-build"]
 run = 'lychee --offline --include-fragments --no-progress --root-dir "$PWD/target/guide" target/guide'
 description = "Fail on a broken internal link in the built user guide"
 
+[tasks.guide-pages]
+run = "{{vars.xtask}} guide-test --pages-only"
+description = "Fail when a page of the user guide is unlisted or differs from its sources"
+
 [tasks.guide-test]
 run = ["cargo build --locked --bin vlie --bin vlied", "{{vars.xtask}} guide-test"]
 description = "Run the user guide's verified commands on a Maven and a Gradle project"
 
 [tasks.guide]
-depends = ["guide-links", "guide-test"]
+depends = ["guide-links", "guide-pages"]
 description = "Run every check the user guide's CI job runs"
 
 [tasks.corpus-download]

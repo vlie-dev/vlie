@@ -1,5 +1,5 @@
 # Checks the Helix configuration (editors/helix). `editors.yml` calls it. The
-# check reads the configuration alone. `guide.yml` opens it in Helix.
+# check reads the configuration alone, and starts no Helix.
 name: "Editor: Helix"
 
 on:

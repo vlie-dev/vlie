@@ -3,7 +3,8 @@
 #
 # `cargo xtask test-jobs` lists the jobs: all of them for a `full` run, and
 # otherwise, as on a pull request, those that the change can break most
-# directly. A crate whose tests start a tool has a job of its own, the other
+# directly. A crate whose tests start a tool has a job of its own, or several
+# when its manifest splits its tests, the other
 # crates share jobs of about the same size, and so do the gold fixtures. No list
 # of crates is kept here.
 #
@@ -254,9 +255,9 @@ jobs:
         if: contains(matrix.tools, 'maven')
         run: tools/attempt.sh "Maven plugins" mise run maven-test-repository
       # Saved before the tests run, and only once the fill step has proved that
-      # the repository serves them. Two jobs use it, and one saves it.
+      # the repository serves them. Several jobs use it, and one saves it.
       - name: Save the Maven repository of the sync tests
-        if: matrix.name == 'vlie-project' && github.ref == 'refs/heads/main' && steps.maven-cache.outputs.cache-hit != 'true'
+        if: matrix.name == 'vlie' && github.ref == 'refs/heads/main' && steps.maven-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.m2/repository
@@ -288,6 +289,9 @@ jobs:
         with:
           path: ~/.cache/bazel-android-disk-cache
           key: bazel-android-disk-cache-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('crates/vlie-project/tests/fixtures/bazel-android/**', 'mise.lock') }}
+          # Bazel looks each output up by a hash of what it was made from, so
+          # an older cache saves all but what changed.
+          restore-keys: bazel-android-disk-cache-v1-${{ runner.os }}-${{ runner.arch }}-
       # Android's SDK and toolchain repositories are expensive to resolve on
       # a cold runner, and rules_android compiles its build tools from source.
       # Do both before the test deadline, in the workspace the integration test
@@ -325,6 +329,8 @@ jobs:
         run: mise run ci:test-crates
         env:
           CRATES: ${{ matrix.crates }}
+          FILTER: ${{ matrix.filter }}
+          PARTITION: ${{ matrix.partition }}
           ARCHIVES: ${{ runner.temp }}/archives
           XDG_CONFIG_HOME: ${{ runner.temp }}/nextest-config
       # The crate that prepares Android fills the whole cache.

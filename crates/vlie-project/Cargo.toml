@@ -10,7 +10,15 @@ description = "Project model: convention detection and source root discovery for
 
 # What the tests start: CI installs it in this crate's job only.
 [package.metadata.vlie]
-test-tools = ["android", "bazel", "gradle", "gradle-5", "jdk", "jdk-11", "maven"]
+# The real Gradle and Maven builds take most of the time, so several jobs share
+# them. The Bazel tests wait for their Android tools, so they have their own.
+test-tools = ["gradle", "gradle-5", "jdk", "jdk-11", "maven"]
+test-jobs = 3
+
+[package.metadata.vlie.test-group]
+name = "Bazel"
+filter = "test(/bazel/)"
+test-tools = ["android", "bazel", "jdk"]
 
 [lints]
 workspace = true

@@ -128,13 +128,9 @@ fn every_job_that_runs_an_editor_takes_the_pinned_one() -> Result<()> {
         .map(|(editor, jobs)| (editor.as_str(), jobs.join(" ")))
         .collect();
     let expected = [
-        ("emacs", "editor-emacs/checks guide/guide"),
-        ("helix", "guide/guide"),
-        (
-            "neovim",
-            "editor-neovim/checks editor-neovim/end-to-end guide/guide",
-        ),
-        ("vim", "editor-vim/plugins guide/guide"),
+        ("emacs", "editor-emacs/checks"),
+        ("neovim", "editor-neovim/checks editor-neovim/end-to-end"),
+        ("vim", "editor-vim/plugins"),
     ];
     let expected = expected.map(|(editor, jobs)| (editor, jobs.to_owned()));
     assert_eq!(used, expected);
@@ -173,7 +169,7 @@ fn one_job_saves_each_cache() -> Result<()> {
             }
         }
     }
-    for editor in ["emacs", "helix", "neovim", "vim"] {
+    for editor in ["emacs", "neovim", "vim"] {
         assert!(savers.contains_key(editor), "nothing saves {editor}");
     }
     for (key, jobs) in &savers {
@@ -391,7 +387,7 @@ root=${0%/*}
 case "$*" in
     "-C editors/neovim current neovim") echo "0.1 0.2" ;;
     "-C editors/neovim bin-paths neovim@"*) echo "$root/${4#*@}/programs" ;;
-    "-C $RUNNER_TEMP use --global "*) echo "$5" > "$root/used" ;;
+    "config set --global --type string tools.neovim "*) echo "$7" > "$root/used" ;;
     *) exit 1 ;;
 esac
 "#,
@@ -401,7 +397,6 @@ esac
             ("DIRECTORY", "editors/neovim"),
             ("TOOL", "neovim"),
             ("RELEASE", release),
-            ("RUNNER_TEMP", "/the job's folder"),
         ];
         run_step(path, bin, "GITHUB_PATH", &env)
     };
@@ -409,7 +404,7 @@ esac
         let (output, written) = run(release)?;
         assert!(output.status.success(), "{release}");
         let used = fs::read_to_string(bin.join("used"))?;
-        assert_eq!(used.trim_end(), format!("neovim@{expected}"), "{release}");
+        assert_eq!(used.trim_end(), expected, "{release}");
         let expected = bin.join(expected).join("programs");
         assert_eq!(Path::new(written.trim_end()), expected, "{release}");
     }

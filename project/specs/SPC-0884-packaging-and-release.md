@@ -873,6 +873,9 @@ project that does not build fails the run.
 - A block marked `needs=PROGRAM` is skipped, and reported, when
   `PROGRAM` is not on `PATH`; with `VLIE_TEST_REQUIRE` set it fails the
   run.
+- `--pages-only` runs no block. It makes only the checks of the pages
+  below, which need neither a `vlie` nor a project.
+  `mise run guide-pages` runs it.
 - A verified block in a language other than `console`, a word other than
   `verified`, `exit=N` and `needs=PROGRAM` after a `console`, `sh`,
   `bash` or `shell` language, an empty `needs=`, a block with no
@@ -911,15 +914,13 @@ difference; a unit test of `vlie-xtask` runs the same comparison.
 | Editors                             | `engines.vscode`, the Neovim plugin's version check and `engines.coc` of `coc-vlie`; the clients with a `README.md` under `editors/` must be exactly those with a row |
 | How long a release gets fixes       | The supported versions table of `SECURITY.md`, whose section links to the page                                                                                        |
 
-`.github/workflows/guide.yml` runs the link check and the verified
-commands against the `vlie` the commit builds, with `VLIE_TEST_REQUIRE`
-set. The editor pages run in Neovim, Vim, Emacs, and Helix, which
-`setup-editor` takes from its cache at the versions that the editors'
-own checks use. `ci.yml` calls it for a pull request that changes
-`guide/`, a `.github/workflows/` file the page takes values from,
-`guide.yml`, `mise.toml`, `SECURITY.md` or anything under `editors/`,
-for a merge group that changes any of those, `ci.yml` or what the Rust
-checks read, and for a full run. `nightly.yml` calls it each night.
+`.github/workflows/guide.yml` runs the link check and the checks of the
+pages. No workflow runs the verified commands. The job builds no `vlie`
+and opens no editor. `ci.yml` calls it for a pull request or a merge
+group that changes `guide/`, a `.github/workflows/` file the page takes
+values from, `guide.yml`, `ci.yml`, `mise.toml`, `SECURITY.md` or
+anything under `editors/`, and for a full run. `nightly.yml` calls it
+each night.
 
 The `site` job of `release-publish.yml` builds the site of the tagged
 commit, checks its links and deploys it with GitHub Pages after the

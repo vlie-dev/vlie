@@ -6,6 +6,7 @@
 //! before a toolchain is installed.
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::num::NonZeroUsize;
 use std::path::Path;
 
 use anyhow::{Context, Result};
@@ -13,6 +14,7 @@ use serde::Deserialize;
 use toml::{Table, Value};
 
 use super::jobs::TestTool;
+use super::jobs::split::{TestGroup, TestSplit};
 
 /// What the graph needs of one package.
 pub(super) struct Package {
@@ -35,6 +37,31 @@ pub(super) struct TestNeeds {
     /// The programs of other workspace crates that the crate's tests start.
     #[serde(default)]
     test_binaries: Vec<String>,
+    /// How many jobs share the crate's tests, if one isn't enough.
+    test_jobs: Option<NonZeroUsize>,
+    /// Tests that run in a job of their own, apart from the others.
+    test_group: Option<TestGroup>,
+}
+
+impl TestNeeds {
+    /// How the tests are spread over several jobs, if they are.
+    fn split(&self) -> Option<TestSplit> {
+        if self.test_jobs.is_none() && self.test_group.is_none() {
+            return None;
+        }
+        Some(TestSplit {
+            jobs: self.test_jobs.unwrap_or(NonZeroUsize::MIN),
+            tools: self.test_tools.clone(),
+            group: self.test_group.clone(),
+        })
+    }
+
+    /// What any test of the crate starts.
+    fn all_tools(&self) -> Vec<TestTool> {
+        let group = self.test_group.iter().flat_map(|group| &group.test_tools);
+        let tools: BTreeSet<_> = self.test_tools.iter().chain(group).copied().collect();
+        tools.into_iter().collect()
+    }
 }
 
 #[derive(Deserialize)]
@@ -107,6 +134,9 @@ pub(crate) struct WorkspaceGraph {
     /// The programs of other packages each package's tests start, for those
     /// that name any.
     pub(super) test_binaries: BTreeMap<String, Vec<String>>,
+    /// How the tests of a package are spread over several jobs, for those whose
+    /// tests are.
+    pub(super) test_splits: BTreeMap<String, TestSplit>,
 }
 
 impl WorkspaceGraph {
@@ -129,10 +159,15 @@ impl WorkspaceGraph {
         let mut reverse_deps: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
         let mut test_tools = BTreeMap::new();
         let mut test_binaries = BTreeMap::new();
+        let mut test_splits = BTreeMap::new();
 
         for package in packages {
-            if !package.tests.test_tools.is_empty() {
-                test_tools.insert(package.name.clone(), package.tests.test_tools);
+            let tools = package.tests.all_tools();
+            if !tools.is_empty() {
+                test_tools.insert(package.name.clone(), tools);
+            }
+            if let Some(split) = package.tests.split() {
+                test_splits.insert(package.name.clone(), split);
             }
             if !package.tests.test_binaries.is_empty() {
                 test_binaries.insert(package.name.clone(), package.tests.test_binaries);
@@ -152,6 +187,7 @@ impl WorkspaceGraph {
             reverse_deps,
             all_packages,
             test_tools,
+            test_splits,
             test_binaries,
         }
     }
@@ -233,7 +269,7 @@ pub(super) mod tests {
             Package {
                 tests: TestNeeds {
                     test_tools: vec![TestTool::Bazel],
-                    test_binaries: Vec::new(),
+                    ..TestNeeds::default()
                 },
                 ..package("vlie-project", &["vlie-parser"])
             },
@@ -294,7 +330,33 @@ windows = "1"
             [TestTool::Gradle, TestTool::Jdk11]
         );
         assert_eq!(package.tests.test_binaries, ["vlie"]);
+        assert_eq!(package.tests.split(), None);
         let unknown = "[package]\nname = \"a\"\n[package.metadata.vlie]\ntools = []\n";
         assert!(Package::parse("", unknown).is_err());
+    }
+
+    #[test]
+    fn a_group_of_tests_has_tools_of_its_own() {
+        let manifest = r#"
+[package]
+name = "a"
+[package.metadata.vlie]
+test-tools = ["gradle", "jdk"]
+test-jobs = 2
+[package.metadata.vlie.test-group]
+name = "Bazel"
+filter = "test(/bazel/)"
+test-tools = ["bazel", "jdk"]
+"#;
+        let package = Package::parse("crates/a", manifest).expect("a package");
+        assert_eq!(
+            package.tests.all_tools(),
+            [TestTool::Bazel, TestTool::Gradle, TestTool::Jdk]
+        );
+        let split = package.tests.split().expect("several jobs");
+        assert_eq!(split.jobs.get(), 2);
+        assert_eq!(split.tools, [TestTool::Gradle, TestTool::Jdk]);
+        let none = manifest.replace("test-jobs = 2", "test-jobs = 0");
+        assert!(Package::parse("crates/a", &none).is_err());
     }
 }

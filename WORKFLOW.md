@@ -58,12 +58,14 @@ grammar or editor checks. The merge queue and the nightly run get every
 test.
 
 A crate whose tests start a tool, such as Gradle or `kotlinc`, gets a
-test job of its own. The other crates share jobs of about the same size,
-and so do the gold fixtures. `cargo xtask test-jobs` lists the jobs from
-the tests in the built binaries and the fixture folders, so a new crate
-or topic needs no change to a workflow. If a crate's tests start a tool
-or look for a JDK, name it under `[package.metadata.vlie]` in the
-crate's manifest: only the jobs of such crates install it.
+test job of its own, or several if its manifest splits its tests
+(`test-jobs` and `test-group`). The other crates share jobs of about the
+same size, and so do the gold fixtures. `cargo xtask test-jobs` lists
+the jobs from the tests in the built binaries and the fixture folders,
+so a new crate or topic needs no change to a workflow. If a crate's
+tests start a tool or look for a JDK, name it under
+`[package.metadata.vlie]` in the crate's manifest: only the jobs of such
+crates install it.
 
 Merge Queue runs every test on the synthetic merge commit, including
 applicable dependency, grammar, and editor checks. It skips the Rust
@@ -117,7 +119,7 @@ and you can start by hand:
 | `first-use.yml`      | Performance: First use         | First-use diagnostic latency and clean installation  |
 | `fuzz.yml`           | Test: Fuzzing                  | An hour of fuzzing for each target in `fuzz/`        |
 | `grammars.yml`       | Check: Grammars                | The grammars and editing rules                       |
-| `guide.yml`          | Check: User guide              | The user guide's links and verified commands         |
+| `guide.yml`          | Check: User guide              | The user guide's links and pages                     |
 | `kotlin-probes.yml`  | Performance: Kotlin probes     | `bench check` and `bench edit` on Kotlin probes      |
 | `lsp-budgets.yml`    | Performance: Language server   | Language server and reparse latency, editing memory  |
 | `memory.yml`         | Performance: Memory            | The memory budgets of the server and the batch check |

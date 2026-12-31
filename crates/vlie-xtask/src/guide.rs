@@ -17,7 +17,8 @@
 //!
 //! `VLIE_SOURCE` names the checkout, for the commands that install from it.
 //! A block marked `needs=PROGRAM` is skipped when `PROGRAM` is not on `PATH`,
-//! unless `VLIE_TEST_REQUIRE` is set, as in CI.
+//! unless `VLIE_TEST_REQUIRE` is set. CI runs no block: it only checks the pages
+//! (`--pages-only`).
 
 use std::env;
 use std::ffi::{OsStr, OsString};
@@ -65,6 +66,10 @@ pub(crate) struct GuideTestArgs {
     /// [default: `target/debug/vlie`].
     #[arg(long)]
     vlie: Option<PathBuf>,
+    /// Only check that the pages are listed and agree with their sources, and
+    /// run no command.
+    #[arg(long)]
+    pages_only: bool,
 }
 
 /// One verified block of a page.
@@ -90,6 +95,9 @@ struct Step {
 pub(crate) fn run(args: GuideTestArgs) -> Result<()> {
     let root = workspace_root()?;
     support::check(&root)?;
+    if args.pages_only {
+        return Ok(());
+    }
     let binary = args
         .vlie
         .unwrap_or_else(|| root.join("target/debug").join(exe_name("vlie")));

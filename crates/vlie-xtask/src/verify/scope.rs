@@ -216,7 +216,7 @@ fn affects_dependencies(path: &str) -> bool {
 
 /// Whether the job of the user guide reads `path`. It checks the page of the
 /// supported platforms against the files its values come from and that each
-/// client has a page, and it runs those pages' setup from `editors/`.
+/// client in `editors/` has a page.
 fn affects_guide(path: &str) -> bool {
     path.starts_with("guide/")
         || path.starts_with("editors/")
@@ -229,7 +229,6 @@ fn affects_guide(path: &str) -> bool {
                 | ".github/workflows/ci.yml"
                 | ".github/workflows/guide.yml"
                 | ".github/workflows/release-build.yml"
-                | ".github/workflows/binaries.yml"
                 | "tests/toolchains/sync/mise.toml"
         )
 }

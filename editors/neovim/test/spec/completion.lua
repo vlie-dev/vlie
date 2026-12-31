@@ -68,6 +68,23 @@ local SELECTED = {
   ]],
 }
 
+--- What the editor shows, for a failure that comes from its state.
+local STATE = [[
+  local blink = package.loaded['blink.cmp'] and require('blink.cmp')
+  return vim.inspect({
+    mode = vim.fn.mode(1),
+    line = vim.api.nvim_get_current_line(),
+    popup = vim.fn.pumvisible() == 1,
+    blink = blink and {
+      visible = blink.is_menu_visible(),
+      items = vim.tbl_map(function(item) return item.label end, blink.get_items()),
+    },
+    wire = vim.tbl_map(function(e)
+      return { e.method, e.answered, e.error, e.result and #(e.result.items or e.result) }
+    end, _G.wire),
+  })
+]]
+
 --- Record what crosses the wire for the commands and resolves.
 local RECORD = [[
   local client = vim.lsp.get_clients({ name = 'vlie' })[1]
@@ -176,7 +193,10 @@ local function drive(engine, child)
     vim.rpcrequest(child, 'nvim_input', '<C-n>')
     vim.wait(100)
   end
-  H.eq(lua(SELECTED[engine]), 'AbBeta', 'the selection')
+  local selected = lua(SELECTED[engine])
+  if selected ~= 'AbBeta' then
+    error(('selected %q, not AbBeta: %s'):format(selected, lua(STATE)))
+  end
   vim.rpcrequest(child, 'nvim_input', '<C-y>')
   local ok = vim.wait(20000, function()
     return lua([[

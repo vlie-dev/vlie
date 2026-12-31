@@ -2,15 +2,15 @@
 # in any folder of the job. The editors come from a cache whose key
 # holds their versions, in the editor's `mise.toml` and `mise.lock`, and the
 # runner image, so a run with a full cache downloads none of them. One job saves
-# each editor's cache, on `main` only: `guide.yml` that of Helix, and the
-# editor's own workflow those of Emacs, Neovim, and Vim. A release job sets
-# `cache` to false: a run of another branch could have filled the cache.
+# each editor's cache, in the editor's own workflow, and on `main` only. A
+# release job sets `cache` to false: a run of another branch could have filled
+# the cache.
 name: Set up an editor
 description: Install a pinned editor from the cache or its publisher
 
 inputs:
   editor:
-    description: "emacs, helix, neovim, or vim"
+    description: "emacs, neovim, or vim"
     required: true
   release:
     description: "For Neovim: oldest or stable, which are pinned, or nightly"
@@ -34,7 +34,7 @@ runs:
       run: |
         case "$EDITOR_NAME" in
           emacs | vim) tool="conda:$EDITOR_NAME" ;;
-          helix | neovim) tool="$EDITOR_NAME" ;;
+          neovim) tool="$EDITOR_NAME" ;;
           *) echo "::error::no pinned editor $EDITOR_NAME"; exit 1 ;;
         esac
         # The nightly build has no version to pin or to cache. Only Linux jobs
@@ -83,7 +83,6 @@ runs:
         test -d "$path" || { echo "::error::$TOOL has no $RELEASE release installed"; exit 1; }
         # `mise exec` drops this path, and finds an editor only if a
         # configuration names it. The one in the editor's folder doesn't apply
-        # elsewhere. In the checkout, this command would also update its lock
-        # file over the network.
-        mise -C "$RUNNER_TEMP" use --global "$TOOL@$version"
+        # elsewhere. This only writes the runner's own one, and installs nothing.
+        mise config set --global --type string "tools.$TOOL" "$version"
         echo "$path" >> "$GITHUB_PATH"

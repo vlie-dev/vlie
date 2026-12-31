@@ -11,7 +11,8 @@
 //! `[package.metadata.vlie]`. The same list decides which test archives are
 //! written (`archives`).
 //!
-//! A crate that starts a tool has a job of its own. The others share jobs of
+//! A crate that starts a tool has a job of its own, or several when its manifest
+//! splits its tests ([`split`]). The others share jobs of
 //! about the same number of tests, apart by whether they read a JDK, so a job
 //! downloads no JDK that none of its tests opens. The gold fixtures are dealt
 //! out in turn, which spreads each topic over all of the gold jobs.
@@ -28,6 +29,10 @@ use super::graph::WorkspaceGraph;
 use super::scope::ChangeScope;
 use super::{EditScope, archives, selection};
 use crate::workspace::workspace_root;
+
+pub(super) mod split;
+
+use split::{TestSplit, crate_jobs};
 
 /// Arguments for `cargo xtask test-jobs`.
 #[derive(Args)]
@@ -106,13 +111,6 @@ impl TestTool {
     }
 }
 
-/// The most jobs that the crates without a tool of their own share.
-const SHARED_JOBS: usize = 3;
-/// The same for the crates that read a JDK and start no tool.
-const SHARED_JDK_JOBS: usize = 4;
-/// A job that crates share gets about this many tests before another starts, so
-/// a small change doesn't start several machines.
-const TESTS_PER_JOB: usize = 250;
 /// The most jobs of the gold fixtures, and how many each gets before another
 /// one starts.
 const GOLD_JOBS: usize = 8;
@@ -125,38 +123,8 @@ pub(super) struct CrateTests {
     tools: Vec<TestTool>,
     /// The number of its tests, which stands for the time they take.
     tests: usize,
-}
-
-/// A job that runs the tests of some crates.
-#[derive(Debug, PartialEq, Eq, Serialize)]
-pub(super) struct CrateJob {
-    name: String,
-    /// The crates, separated by spaces.
-    pub(super) crates: String,
-    tools: BTreeSet<TestTool>,
-    /// The tools to install, by their names in `mise.toml`.
-    mise: String,
-    /// The tools to install from `tests/toolchains/sync`.
-    sync: String,
-}
-
-impl CrateJob {
-    fn new(name: String, mut crates: Vec<CrateTests>) -> Self {
-        crates.sort_by(|a, b| a.krate.cmp(&b.krate));
-        let tools: BTreeSet<_> = crates.iter().flat_map(|c| c.tools.clone()).collect();
-        let named = |pin: fn(TestTool) -> Option<&'static str>| {
-            let names: Vec<_> = tools.iter().filter_map(|tool| pin(*tool)).collect();
-            names.join(" ")
-        };
-        let names: Vec<_> = crates.iter().map(|c| c.krate.as_str()).collect();
-        Self {
-            name,
-            crates: names.join(" "),
-            mise: named(TestTool::mise),
-            sync: named(TestTool::sync_toolchain),
-            tools,
-        }
-    }
+    /// How its tests are spread over several jobs, if they are.
+    split: Option<TestSplit>,
 }
 
 /// The tests of the workspace, as nextest lists them.
@@ -254,48 +222,8 @@ pub(super) fn tested_crates(
             krate: krate.to_owned(),
             tools: graph.test_tools.get(krate).cloned().unwrap_or_default(),
             tests,
+            split: graph.test_splits.get(krate).cloned(),
         })
-        .collect()
-}
-
-/// The jobs that run the tests of `crates`, each crate in one of them.
-fn crate_jobs(crates: Vec<CrateTests>) -> Vec<CrateJob> {
-    let mut jobs = Vec::new();
-    let mut plain = Vec::new();
-    let mut with_jdk = Vec::new();
-    for krate in crates {
-        match krate.tools.as_slice() {
-            [] => plain.push(krate),
-            [TestTool::Jdk] => with_jdk.push(krate),
-            _ => jobs.push(CrateJob::new(krate.krate.clone(), vec![krate])),
-        }
-    }
-    jobs.extend(shared_jobs("Crates", plain, SHARED_JOBS));
-    jobs.extend(shared_jobs("Crates with a JDK", with_jdk, SHARED_JDK_JOBS));
-    jobs
-}
-
-/// Spreads `crates` over at most `most` jobs: the crate with the most tests
-/// first, each to the job with the fewest so far.
-fn shared_jobs(name: &str, mut crates: Vec<CrateTests>, most: usize) -> Vec<CrateJob> {
-    let tests: usize = crates.iter().map(|c| c.tests).sum();
-    let count = tests.div_ceil(TESTS_PER_JOB).min(most).min(crates.len());
-    if count == 0 {
-        return Vec::new();
-    }
-    crates.sort_by(|a, b| b.tests.cmp(&a.tests).then_with(|| a.krate.cmp(&b.krate)));
-    let mut shares: Vec<(usize, Vec<CrateTests>)> = vec![(0, Vec::new()); count];
-    for krate in crates {
-        // The first of equal ones, so the same list always gives the same jobs.
-        if let Some((tests, share)) = shares.iter_mut().min_by_key(|(tests, _)| *tests) {
-            *tests += krate.tests;
-            share.push(krate);
-        }
-    }
-    shares
-        .into_iter()
-        .enumerate()
-        .map(|(index, (_, share))| CrateJob::new(format!("{name} {} of {count}", index + 1), share))
         .collect()
 }
 
@@ -424,6 +352,7 @@ pub(crate) fn plan(args: &TestJobsArgs) -> Result<String> {
 pub(super) mod tests {
     use serde_json::json;
 
+    use super::split::CrateJob;
     use super::*;
 
     pub(in super::super) fn workspace() -> (PathBuf, WorkspaceGraph) {
@@ -476,7 +405,7 @@ pub(super) mod tests {
     }
 
     #[test]
-    fn a_full_run_tests_every_crate_in_one_job() {
+    fn a_full_run_tests_every_crate() {
         let (_, graph) = workspace();
         let list = listing(&graph);
         let tested = tested_crates(&list, &graph, None);
@@ -485,7 +414,18 @@ pub(super) mod tests {
         let jobs = crate_jobs(tested);
         let mut run = crates(&jobs);
         run.sort_unstable();
+        // Only the parts of a crate that is split name it more than once.
+        assert_eq!(
+            run.iter().filter(|name| **name == "vlie-project").count(),
+            4
+        );
+        run.dedup();
         assert_eq!(run, expected);
+        let whole = jobs.iter().filter(|job| job.crates != "vlie-project");
+        assert!(whole.clone().count() > 1);
+        for job in whole {
+            assert_eq!((&*job.filter, &*job.partition), ("", ""), "{}", job.name);
+        }
     }
 
     /// Neither a JDK nor a tool is installed for a crate that starts none.
@@ -497,54 +437,30 @@ pub(super) mod tests {
             for krate in job.crates.split(' ') {
                 let named = graph.test_tools.get(krate).cloned().unwrap_or_default();
                 let named: BTreeSet<_> = named.into_iter().collect();
-                assert_eq!(job.tools, named, "{krate} in {}", job.name);
+                if graph.test_splits.contains_key(krate) {
+                    assert!(job.tools.is_subset(&named), "{krate} in {}", job.name);
+                } else {
+                    assert_eq!(job.tools, named, "{krate} in {}", job.name);
+                }
             }
         }
-        let of = |krate: &str| {
+        let of = |name: &str| {
             let mut jobs = jobs.iter();
-            jobs.find(|job| job.crates == krate)
-                .expect("a job of its own")
+            jobs.find(|job| job.name == name).expect("a job of its own")
         };
-        let project = of("vlie-project");
-        assert_eq!(project.name, "vlie-project");
-        assert_eq!(project.mise, "bazel gradle maven");
-        assert_eq!(project.sync, "gradle java");
+        let bazel = of("vlie-project Bazel");
+        assert_eq!((&*bazel.mise, &*bazel.sync), ("bazel", ""));
+        assert!(bazel.tools.contains(&TestTool::Android));
+        for part in 1..=3 {
+            let builds = of(&format!("vlie-project {part} of 3"));
+            assert_eq!(
+                (&*builds.mise, &*builds.sync),
+                ("gradle maven", "gradle java")
+            );
+            assert!(!builds.tools.contains(&TestTool::Android));
+        }
         assert_eq!(of("vlie-oracle").mise, "kotlin");
         assert_eq!(of("vlie-xtask").mise, "");
-    }
-
-    #[test]
-    fn crates_share_jobs_of_about_the_same_size() {
-        let krate = |name: &str, tests| CrateTests {
-            krate: name.to_owned(),
-            tools: Vec::new(),
-            tests,
-        };
-        let list = [
-            krate("a", 900),
-            krate("b", 500),
-            krate("c", 400),
-            krate("d", 300),
-            krate("e", 200),
-        ];
-        let shares = |crates: &[CrateTests]| -> Vec<(String, String)> {
-            let jobs = shared_jobs("Crates", crates.to_vec(), 3);
-            jobs.into_iter().map(|job| (job.name, job.crates)).collect()
-        };
-        let expected = [
-            ("Crates 1 of 3", "a"),
-            ("Crates 2 of 3", "b e"),
-            ("Crates 3 of 3", "c d"),
-        ];
-        let expected = expected.map(|(name, crates)| (name.to_owned(), crates.to_owned()));
-        assert_eq!(shares(&list), expected);
-        // A few tests start one machine, not three.
-        let few = [krate("a", 20), krate("b", 30)];
-        assert_eq!(
-            shares(&few),
-            [("Crates 1 of 1".to_owned(), "a b".to_owned())]
-        );
-        assert!(shares(&[]).is_empty());
     }
 
     #[test]

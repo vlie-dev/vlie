@@ -113,8 +113,8 @@ jobs:
 
   guide:
     name: User guide
-    needs: [gate, binaries]
-    if: ${{ !cancelled() && needs.gate.outputs.run == 'true' }}
+    needs: [gate]
+    if: needs.gate.outputs.run == 'true'
     uses: ./.github/workflows/guide.yml
 
   platforms:

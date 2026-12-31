@@ -86,10 +86,17 @@ fn the_jobs_are_those_of_the_plan() -> Result<()> {
         test["strategy"]["matrix"]["include"],
         "${{ fromJSON(needs.prepare.outputs.crates) }}"
     );
-    // The archives hold the tests of the crates, and the job runs all of them.
+    // The archives hold the tests of the crates, and a job runs all of them or
+    // the part that the list gives it.
     let run = running(test, "ci:test-crates")?;
     assert_eq!(run["run"], "mise run ci:test-crates");
-    assert_eq!(run["env"]["CRATES"], "${{ matrix.crates }}");
+    for (name, value) in [
+        ("CRATES", "${{ matrix.crates }}"),
+        ("FILTER", "${{ matrix.filter }}"),
+        ("PARTITION", "${{ matrix.partition }}"),
+    ] {
+        assert_eq!(run["env"][name], value);
+    }
 
     let gold = &jobs["gold"];
     assert_eq!(gold["name"], "Gold fixtures ${{ matrix.share }}");
@@ -237,11 +244,15 @@ fn a_step_for_a_tool_names_one_of_a_manifest() -> Result<()> {
     }
     for manifest in manifests.iter().filter(|path| path.is_file()) {
         let table: toml::Table = toml::from_str(&fs::read_to_string(manifest)?)?;
-        let tools = table
+        let needs = table
             .get("package")
-            .and_then(|package| package.get("metadata")?.get("vlie")?.get("test-tools"));
-        for tool in tools.and_then(toml::Value::as_array).into_iter().flatten() {
-            named.insert(tool.as_str().context("a tool's name")?.to_owned());
+            .and_then(|package| package.get("metadata")?.get("vlie"));
+        let group = needs.and_then(|needs| needs.get("test-group"));
+        for table in needs.into_iter().chain(group) {
+            let tools = table.get("test-tools").and_then(toml::Value::as_array);
+            for tool in tools.into_iter().flatten() {
+                named.insert(tool.as_str().context("a tool's name")?.to_owned());
+            }
         }
     }
 

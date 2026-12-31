@@ -283,11 +283,22 @@ crates or fixtures is kept by hand.
 - **Crates** — `binaries.yml` builds every test once, with the features
   unified for the whole workspace, and lists them with
   `cargo nextest list`. A crate whose tests start a tool has a job of
-  its own, named after it. The other crates share jobs: one for each 250
-  tests, at most three for the crates that read no JDK and at most four
-  for those that do. The crate with the most tests is placed first, each
-  in the job with the fewest so far. Each crate is in one job, so all
-  jobs together run each test once.
+  its own, named after it, or several if its manifest splits its tests.
+  The other crates share jobs: one for each 250 tests, at most three for
+  the crates that read no JDK and at most four for those that do. The
+  crate with the most tests is placed first, each in the job with the
+  fewest so far.
+- **A split crate** — under `[package.metadata.vlie]`, `test-jobs` says
+  how many jobs share the crate's tests, and the table `test-group`
+  names tests that have a job of their own: its `name`, the nextest
+  `filter` that picks them, and their `test-tools`
+  (`crates/vlie-xtask/src/verify/jobs/split.rs`). The other jobs get the
+  opposite filter and one slice each of what it picks, so all jobs
+  together run each test once, and a new test needs no entry. The jobs
+  read the same archive and install only the tools of their own tests.
+  `vlie-project` is split into three jobs for its Gradle and Maven
+  builds and one for Bazel, the only one that prepares the Android
+  tools.
 - **Gold fixtures** — the fixtures of `tests/diagnostics/` and
   `tests/pipeline/` share jobs of their own, one for each 150 fixtures
   and at most eight. They are dealt out in turn, which spreads the

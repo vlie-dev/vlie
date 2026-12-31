@@ -620,8 +620,8 @@ until the user sets `semantic_tokens` or `semanticTokens.enable`.
   nightly build of Neovim is never cached. Each download has a time
   limit and three attempts, and a job whose attempts all fail names the
   download. One job saves each cache, on `main` only:
-  `editor-emacs.yml`, the `plugins` job of `editor-vim.yml`, the oldest
-  leg of `editor-neovim.yml`, and `guide.yml` for Helix.
+  `editor-emacs.yml`, the `plugins` job of `editor-vim.yml`, and the
+  oldest leg of `editor-neovim.yml`.
 
   `.github/workflows/editors.yml` calls one workflow per editor,
   `editor-<name>.yml`, and all have the same jobs. The jobs run the
