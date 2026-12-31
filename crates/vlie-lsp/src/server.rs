@@ -4,8 +4,9 @@
 //! The server's state and its handlers.
 //!
 //! Notifications and main-loop events mutate the database; requests read
-//! from snapshots or run disk-only work without a snapshot (REQ-1305). The capabilities in the `initialize` result
-//! are exactly the ones the server answers (REQ-9813), and each feature
+//! from snapshots or run disk-only work without a snapshot (REQ-1305).
+//! The capabilities in the `initialize` result are exactly the ones the
+//! server answers (REQ-9813), and each feature
 //! decision adds its own as it lands.
 
 use std::ops::ControlFlow;
@@ -293,6 +294,31 @@ struct PeerChanged {
 
 struct RehomeWorkspace;
 
+/// Owned inputs to a trust decision. Capturing or comparing these values
+/// touches no filesystem; probing a root may read the user trust list.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct FolderTrustProbe {
+    policy: vlie_project::TrustPolicy,
+    config_dir: Option<PathBuf>,
+    confined: bool,
+}
+
+impl FolderTrustProbe {
+    /// Whether this policy and the current trust list authorize the root.
+    pub(crate) fn is_trusted(&self, root: &Path) -> bool {
+        if self.confined {
+            return false;
+        }
+        match self.policy {
+            vlie_project::TrustPolicy::ClientTrusted => true,
+            vlie_project::TrustPolicy::ClientUntrusted => false,
+            vlie_project::TrustPolicy::UserList => {
+                vlie_project::is_workspace_trusted_in(root, self.config_dir.as_deref())
+            }
+        }
+    }
+}
+
 /// Everything the handlers share.
 pub struct ServerState {
     pub(crate) workspace: WorkspaceData,
@@ -462,21 +488,22 @@ impl ServerState {
         self.trust_config_dir = trust_config_dir;
     }
 
-    /// Whether `root` is trusted for build and extension execution: an explicit
-    /// `initializationOptions.trusted` overrides the per-user trust list;
-    /// omitting it falls back to [`vlie_project::is_workspace_trusted`].
+    /// Capture the policy and configuration location for an owned trust probe.
+    pub(crate) fn folder_trust_probe(&self) -> FolderTrustProbe {
+        FolderTrustProbe {
+            policy: self.client_trust,
+            config_dir: self
+                .trust_config_dir
+                .clone()
+                .or_else(vlie_common::user_config_dir),
+            confined: vlie_common::filesystem::is_confined(),
+        }
+    }
+
+    /// Whether `root` is trusted for build and extension execution.
+    /// An explicit client policy overrides the user list.
     pub(crate) fn is_folder_trusted(&self, root: &Path) -> bool {
-        if vlie_common::filesystem::is_confined() {
-            return false;
-        }
-        match self.client_trust {
-            vlie_project::TrustPolicy::ClientTrusted => true,
-            vlie_project::TrustPolicy::ClientUntrusted => false,
-            vlie_project::TrustPolicy::UserList => match self.trust_config_dir.as_deref() {
-                Some(dir) => vlie_project::is_workspace_trusted_in(root, Some(dir)),
-                None => vlie_project::is_workspace_trusted(root),
-            },
-        }
+        self.folder_trust_probe().is_trusted(root)
     }
 
     /// Mark the write about to happen as an internal change, not a
@@ -728,7 +755,10 @@ impl ServerState {
 }
 
 /// Modern workspace folders take precedence over the legacy root fields.
-#[expect(deprecated, reason = "initialize accepts the legacy rootUri and rootPath fields")]
+#[expect(
+    deprecated,
+    reason = "initialize accepts the legacy rootUri and rootPath fields"
+)]
 fn initialization_roots(params: &InitializeParams) -> Vec<PathBuf> {
     match &params.workspace_folders_initialize_params.workspace_folders {
         Some(WorkspaceFolders::WorkspaceFolderList(folders)) => folders

@@ -577,31 +577,168 @@ async fn open_build_file_asks_a_capable_client_to_show_it() {
     assert_eq!(shown["params"]["uri"], json!(pom.0), "{shown}");
 }
 
-/// REQ-9825: a client without `window.showDocument` gets the build file's
-/// location as the command's result, and no request it can't answer.
+/// Start a command session with an explicitly attached daemon actor when
+/// supplied. Initialization and following requests are ordered on each wire.
+async fn build_file_session(
+    root: &Path,
+    capabilities: Value,
+    actor: Option<std::sync::Arc<vlie_lsp::session::WorkspaceActor>>,
+) -> TestClient {
+    let (mut client, _server) = crate::session::start_configured(None, move |state| {
+        if let Some(actor) = actor {
+            let endpoint = vlie_lsp::session::SessionEndpoint::new(move |endpoint, _, _| {
+                endpoint.set_actor(actor.clone());
+                Ok(())
+            });
+            endpoint.attach(state);
+        }
+    });
+    let initialized = client
+        .request(
+            1,
+            "initialize",
+            json!({
+                "rootUri": vlie_lsp::uri::from_path(root).0,
+                "capabilities": capabilities,
+                "initializationOptions": {"trusted": false},
+                "trace": "off"
+            }),
+        )
+        .await;
+    assert!(initialized.get("result").is_some(), "{initialized}");
+    client.notify("initialized", json!({})).await;
+    client
+}
+
+/// REQ-9825: every descriptor wins over all lower-priority descriptors,
+/// in both standalone and explicitly attached daemon sessions. A minimal
+/// client gets the location without a window/showDocument request.
 #[tokio::test]
 async fn open_build_file_answers_a_minimal_client_with_the_location() {
-    let (mut client, workspace) = session(&[], json!({}), false).await;
-    for (index, name) in [
-        "build.gradle.kts", "build.gradle", "pom.xml", "settings.gradle.kts",
-        "settings.gradle", "MODULE.bazel", "WORKSPACE.bazel", "WORKSPACE",
-        "BUILD.bazel", "BUILD",
-    ].into_iter().enumerate() {
-        let path = workspace.path().join(name);
-        std::fs::write(&path, "").unwrap();
-        let ran = client
-            .request(
-                2 + i64::try_from(index).unwrap(),
-                "workspace/executeCommand",
-                json!({"command": "vlie.openBuildFile", "arguments": []}),
-            )
-            .await;
-        assert_eq!(ran["result"]["uri"], json!(vlie_lsp::uri::from_path(&path).0), "{ran}");
-        std::fs::remove_file(path).unwrap();
+    use vlie_lsp::session::WorkspaceActor;
+
+    for actor in [None, Some(WorkspaceActor::new().unwrap())] {
+        let workspace = tempfile::tempdir().unwrap();
+        let mut client = build_file_session(workspace.path(), json!({}), actor).await;
+        for (index, name) in [
+            "BUILD",
+            "BUILD.bazel",
+            "WORKSPACE",
+            "WORKSPACE.bazel",
+            "MODULE.bazel",
+            "settings.gradle",
+            "settings.gradle.kts",
+            "pom.xml",
+            "build.gradle",
+            "build.gradle.kts",
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let path = workspace.path().join(name);
+            std::fs::write(&path, "").unwrap();
+            let ran = client
+                .request(
+                    2 + i64::try_from(index).unwrap(),
+                    "workspace/executeCommand",
+                    json!({"command": "vlie.openBuildFile", "arguments": []}),
+                )
+                .await;
+            assert_eq!(
+                ran["result"]["uri"],
+                json!(vlie_lsp::uri::from_path(&path).0),
+                "{name}: {ran}"
+            );
+        }
+        assert!(
+            client
+                .skipped
+                .iter()
+                .all(|m| m["method"] != "window/showDocument"),
+            "{:?}",
+            client.skipped
+        );
     }
+}
+
+/// REQ-9825: a disk result's editor effect and response belong to its
+/// originating connection even when two editors share a workspace actor.
+#[tokio::test]
+async fn open_build_file_delivers_to_its_own_shared_connection() {
+    use vlie_lsp::session::WorkspaceActor;
+
+    let workspace = tempfile::tempdir().unwrap();
+    let outer = workspace.path();
+    let inner = outer.join("inner");
+    std::fs::create_dir(&inner).unwrap();
+    let actor = WorkspaceActor::new().unwrap();
+    let capabilities = json!({"window": {"showDocument": {"support": true}}});
+    let mut first = build_file_session(outer, capabilities.clone(), Some(actor.clone())).await;
+    let mut second = build_file_session(&inner, capabilities, Some(actor)).await;
+    // Both connections are attached before submitting work.
     assert!(
-        client.skipped.iter().all(|m| m["method"] != "window/showDocument"),
-        "{:?}", client.skipped
+        second
+            .request(2, "vlie/metrics", Value::Null)
+            .await
+            .get("result")
+            .is_some()
+    );
+    assert!(
+        first
+            .request(2, "vlie/metrics", Value::Null)
+            .await
+            .get("result")
+            .is_some()
+    );
+    let pom = outer.join("pom.xml");
+    let gradle = inner.join("build.gradle.kts");
+    std::fs::write(&pom, "").unwrap();
+    std::fs::write(&gradle, "").unwrap();
+    let command = |document: &Path| {
+        json!({
+            "command": "vlie.openBuildFile",
+            "arguments": [vlie_lsp::uri::from_path(document).0]
+        })
+    };
+    let (outer_result, inner_result) = tokio::join!(
+        first.request(
+            3,
+            "workspace/executeCommand",
+            command(&outer.join("A.java"))
+        ),
+        second.request(4, "workspace/executeCommand", command(&inner.join("B.kt")))
+    );
+    assert_eq!(
+        outer_result.get("result"),
+        Some(&Value::Null),
+        "{outer_result}"
+    );
+    assert_eq!(
+        inner_result.get("result"),
+        Some(&Value::Null),
+        "{inner_result}"
+    );
+    let shown = first.server_request("window/showDocument").await;
+    assert_eq!(
+        shown["params"]["uri"],
+        json!(vlie_lsp::uri::from_path(&pom).0)
+    );
+    let shown = second.server_request("window/showDocument").await;
+    assert_eq!(
+        shown["params"]["uri"],
+        json!(vlie_lsp::uri::from_path(&gradle).0)
+    );
+    assert!(
+        first
+            .skipped
+            .iter()
+            .all(|m| m.get("method").is_some() || m["id"] != 4)
+    );
+    assert!(
+        second
+            .skipped
+            .iter()
+            .all(|m| m.get("method").is_some() || m["id"] != 3)
     );
 }
 
@@ -1195,15 +1332,24 @@ async fn a_declined_show_document_reports_the_failure() {
     let caps = json!({"window": {"showDocument": {"support": true}}});
     let (mut client, _workspace) = session(&[POM], caps, false).await;
     client.withheld.push("window/showDocument".to_owned());
-    let response = client.request(2, "workspace/executeCommand", json!({
-        "command": "vlie.openBuildFile", "arguments": []
-    })).await;
+    let response = client
+        .request(
+            2,
+            "workspace/executeCommand",
+            json!({
+                "command": "vlie.openBuildFile", "arguments": []
+            }),
+        )
+        .await;
     assert_eq!(response["result"], Value::Null);
     let request = client.server_request("window/showDocument").await;
     client.answer(&request, &json!({"success": false}));
     loop {
         let notice = client.notification("window/logMessage").await;
-        if notice["params"]["message"].as_str().is_some_and(|message| message.contains("didn't show a document")) {
+        if notice["params"]["message"]
+            .as_str()
+            .is_some_and(|message| message.contains("didn't show a document"))
+        {
             assert_eq!(notice["params"]["type"], 2);
             break;
         }

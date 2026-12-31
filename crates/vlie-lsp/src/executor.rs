@@ -66,8 +66,8 @@ use vlie_salsa::VlieDatabase;
 
 pub(crate) use self::jobs::Jobs;
 pub(crate) use self::jobs::{
-    on_disk, on_each_job, on_job, on_job_if, spawn_disk_job, spawn_external_job, spawn_job, spawn_prepared,
-    spawn_resuming_job,
+    on_disk, on_each_job, on_job, on_job_if, spawn_disk_job, spawn_external_job, spawn_job,
+    spawn_prepared, spawn_resuming_job,
 };
 /// Register the executor's deferred snapshot and disk delivery turns.
 pub(crate) fn register(router: &mut crate::router::Router<ServerState>) {

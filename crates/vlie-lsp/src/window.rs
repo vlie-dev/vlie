@@ -358,7 +358,7 @@ pub fn ask_to_sync(state: &mut ServerState, path: PathBuf, hash: vlie_common::Co
         return;
     }
     // The folder that holds the build file is the one to sync.
-    let Some(root) = crate::workspace::folder_holding(&state.roots, &path) else {
+    let Some(root) = vlie_project::folder_holding(&state.roots, &path) else {
         return;
     };
     if !state.is_folder_trusted(&root) {
@@ -641,9 +641,14 @@ mod tests {
         worker.report("Stale", Some(20));
         worker.end("Stale end");
         log_info(&client, "barrier");
-        wire.until(|message| message["method"] == "window/logMessage").await;
-        let kinds: Vec<_> = wire.seen().iter()
-            .filter(|message| message["method"] == "$/progress" && message["params"]["token"] == name)
+        wire.until(|message| message["method"] == "window/logMessage")
+            .await;
+        let kinds: Vec<_> = wire
+            .seen()
+            .iter()
+            .filter(|message| {
+                message["method"] == "$/progress" && message["params"]["token"] == name
+            })
             .map(|message| message["params"]["value"]["kind"].as_str().unwrap())
             .collect();
         assert_eq!(kinds, ["begin", "report", "end"]);
@@ -667,26 +672,54 @@ mod wire_tests {
     async fn review_window_refused_progress_is_silent_and_telemetry_is_opt_in() {
         for telemetry in [false, true] {
             let mut wire = Wire::serve(|_| {});
-            wire.initialize_with(json!({"processId": null, "rootUri": null, "trace": "messages",
-                "initializationOptions": {"telemetry": telemetry},
-                "capabilities": {"window": {"workDoneProgress": true}, "textDocument": {
-                    "references": {"dynamicRegistration": true}
-                }}
-            })).await;
-            let create = wire.until(|message| message["method"] == "window/workDoneProgress/create").await;
+            wire.initialize_with(
+                json!({"processId": null, "rootUri": null, "trace": "messages",
+                    "initializationOptions": {"telemetry": telemetry},
+                    "capabilities": {"window": {"workDoneProgress": true}, "textDocument": {
+                        "references": {"dynamicRegistration": true}
+                    }}
+                }),
+            )
+            .await;
+            let create = wire
+                .until(|message| message["method"] == "window/workDoneProgress/create")
+                .await;
             let token = create["params"]["token"].clone();
-            assert!(token.as_str().is_some_and(|token| token.starts_with("vlie/")));
+            assert!(
+                token
+                    .as_str()
+                    .is_some_and(|token| token.starts_with("vlie/"))
+            );
             assert_eq!(create["params"], json!({"token": token}));
             wire.send(json!({"jsonrpc": "2.0", "id": create["id"],
-                "error": {"code": -32603, "message": "declined"}})).await;
+                "error": {"code": -32603, "message": "declined"}}))
+                .await;
             // Full-semantic references registration follows the indexing
             // telemetry in the writer turn, establishing an output barrier.
-            let registered = wire.until(|message| message["method"] == "client/registerCapability").await;
-            assert!(registered["params"]["registrations"].as_array().unwrap().iter()
-                .any(|registration| registration["method"] == "textDocument/references"));
-            wire.send(json!({"jsonrpc": "2.0", "id": registered["id"], "result": null})).await;
-            assert!(!wire.seen().iter().any(|message| message["method"] == "$/progress" && message["params"]["token"] == token));
-            let events: Vec<_> = wire.seen().iter().filter(|message| message["method"] == "telemetry/event").collect();
+            let registered = wire
+                .until(|message| message["method"] == "client/registerCapability")
+                .await;
+            assert!(
+                registered["params"]["registrations"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .any(|registration| registration["method"] == "textDocument/references")
+            );
+            wire.send(json!({"jsonrpc": "2.0", "id": registered["id"], "result": null}))
+                .await;
+            assert!(
+                !wire
+                    .seen()
+                    .iter()
+                    .any(|message| message["method"] == "$/progress"
+                        && message["params"]["token"] == token)
+            );
+            let events: Vec<_> = wire
+                .seen()
+                .iter()
+                .filter(|message| message["method"] == "telemetry/event")
+                .collect();
             assert_eq!(events.len(), usize::from(telemetry), "{events:?}");
             if let Some(event) = events.first() {
                 let params = &event["params"];
@@ -705,12 +738,22 @@ mod wire_tests {
         let (client, mut wire) = Wire::capture();
         let uri = Uri("file:///workspace/pom.xml".to_owned());
         show_document(&client, uri.clone());
-        let request = wire.until(|message| message["method"] == "window/showDocument").await;
+        let request = wire
+            .until(|message| message["method"] == "window/showDocument")
+            .await;
         assert_eq!(request["params"], json!({"uri": uri, "takeFocus": true}));
-        wire.send(json!({"jsonrpc": "2.0", "id": request["id"], "result": {"success": false}})).await;
-        let warning = wire.until(|message| message["method"] == "window/logMessage").await;
+        wire.send(json!({"jsonrpc": "2.0", "id": request["id"], "result": {"success": false}}))
+            .await;
+        let warning = wire
+            .until(|message| message["method"] == "window/logMessage")
+            .await;
         assert_eq!(warning["params"]["type"], 2);
-        assert!(warning["params"]["message"].as_str().unwrap().contains("didn't show a document"));
+        assert!(
+            warning["params"]["message"]
+                .as_str()
+                .unwrap()
+                .contains("didn't show a document")
+        );
     }
 
     #[tokio::test]
@@ -734,18 +777,33 @@ mod wire_tests {
             });
         });
         wire.initialize().await;
-        for (index, level) in ["off", "messages", "verbose", "off"].into_iter().enumerate() {
+        for (index, level) in ["off", "messages", "verbose", "off"]
+            .into_iter()
+            .enumerate()
+        {
             wire.notify("$/setTrace", json!({"value": level})).await;
             let id = (index as i64) + 1;
             wire.send_request(id, "test/traceProbe", Value::Null).await;
-            wire.until(|message| message["method"] == "window/logMessage" && message["params"]["message"] == "trace barrier").await;
+            wire.until(|message| {
+                message["method"] == "window/logMessage"
+                    && message["params"]["message"] == "trace barrier"
+            })
+            .await;
             assert_eq!(wire.response(id).await["result"], Value::Null);
-            let trace = wire.seen().iter().find(|message| message["method"] == "$/logTrace" && message["params"]["message"] == "trace probe");
-            let debug = wire.seen().iter().find(|message| message["method"] == "window/logMessage" && message["params"]["message"] == "debug probe");
+            let trace = wire.seen().iter().find(|message| {
+                message["method"] == "$/logTrace" && message["params"]["message"] == "trace probe"
+            });
+            let debug = wire.seen().iter().find(|message| {
+                message["method"] == "window/logMessage"
+                    && message["params"]["message"] == "debug probe"
+            });
             assert_eq!(trace.is_some(), level != "off");
             assert_eq!(debug.is_some(), level != "off");
             if let Some(trace) = trace {
-                assert_eq!(trace["params"].get("verbose"), (level == "verbose").then_some(&json!("verbose detail")));
+                assert_eq!(
+                    trace["params"].get("verbose"),
+                    (level == "verbose").then_some(&json!("verbose detail"))
+                );
             }
             if let Some(debug) = debug {
                 assert_eq!(debug["params"]["type"], 5);
@@ -753,5 +811,4 @@ mod wire_tests {
             wire.forget_seen();
         }
     }
-
 }

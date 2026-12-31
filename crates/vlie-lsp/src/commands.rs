@@ -125,7 +125,7 @@ fn folders_of(
     let Some(path) = command_document(arguments)? else {
         return Ok(state.roots.clone());
     };
-    Ok(crate::workspace::folder_holding(&state.roots, &path)
+    Ok(vlie_project::folder_holding(&state.roots, &path)
         .into_iter()
         .collect())
 }
@@ -135,16 +135,23 @@ fn command_document(arguments: &[Value]) -> Result<Option<std::path::PathBuf>, R
     let argument = match arguments {
         [] => return Ok(None),
         [argument] => argument,
-        _ => return Err(ResponseError::new(ErrorCode::INVALID_PARAMS, "expected at most one document URI")),
+        _ => {
+            return Err(ResponseError::new(
+                ErrorCode::INVALID_PARAMS,
+                "expected at most one document URI",
+            ));
+        }
     };
     argument
         .as_str()
         .and_then(|uri| crate::uri::to_path(&Uri::from(uri)))
         .map(Some)
-        .ok_or_else(|| ResponseError::new(
-            ErrorCode::INVALID_PARAMS,
-            "the command's document must be a file URI",
-        ))
+        .ok_or_else(|| {
+            ResponseError::new(
+                ErrorCode::INVALID_PARAMS,
+                "the command's document must be a file URI",
+            )
+        })
 }
 
 /// `vlie.sync [document]`: sync the project model of the folder holding
@@ -185,10 +192,9 @@ fn show_references(_: &mut ServerState, arguments: &[Value]) -> Ran {
 
 /// `vlie.openBuildFile [document]`: show the build file of the folder
 /// holding the document, or the first folder with a build file (REQ-9825).
-/// A client that
-/// declares `window.showDocument` is asked to open it and the command
-/// answers `null`; any other gets the file's location as the command's
-/// result, for it to open itself.
+/// A client that declares `window.showDocument` is asked to open it and
+/// the command answers `null`; any other gets the file's location as the
+/// command's result, for it to open itself.
 fn open_build_file(state: &mut ServerState, arguments: &[Value]) -> Ran {
     let document = match command_document(arguments) {
         Ok(document) => document,
@@ -218,7 +224,8 @@ fn open_build_file(state: &mut ServerState, arguments: &[Value]) -> Ran {
             serde_json::to_value(location)
                 .map_err(|e| ResponseError::new(ErrorCode::INTERNAL_ERROR, e.to_string()))
         },
-    ).boxed()
+    )
+    .boxed()
 }
 
 /// Register the command handler.
@@ -261,8 +268,17 @@ mod tests {
             vec![json!("https://example.invalid/Document.java")],
             vec![json!("file:///workspace/A.java"), json!("extra")],
         ] {
-            assert_eq!(sync(&mut state, &arguments).await.unwrap_err().code, ErrorCode::INVALID_PARAMS);
-            assert_eq!(open_build_file(&mut state, &arguments).await.unwrap_err().code, ErrorCode::INVALID_PARAMS);
+            assert_eq!(
+                sync(&mut state, &arguments).await.unwrap_err().code,
+                ErrorCode::INVALID_PARAMS
+            );
+            assert_eq!(
+                open_build_file(&mut state, &arguments)
+                    .await
+                    .unwrap_err()
+                    .code,
+                ErrorCode::INVALID_PARAMS
+            );
         }
         assert_eq!(folders_of(&state, &[]).unwrap(), state.roots);
     }
@@ -393,22 +409,5 @@ mod tests {
         );
         drop(client_io);
         let _ = loop_task.await;
-    }
-
-    #[test]
-    fn open_build_file_finds_bazel_workspace_descriptor_and_ignores_workspace_dir() {
-        let tmp = tempfile::tempdir().unwrap();
-        let root = tmp.path();
-        std::fs::create_dir(root.join("workspace")).unwrap();
-        let roots = [root.to_path_buf()];
-        assert!(vlie_project::build_file_for(&roots, None).is_none());
-        std::fs::remove_dir(root.join("workspace")).unwrap();
-        std::fs::write(root.join("workspace"), "").unwrap();
-        assert!(vlie_project::build_file_for(&roots, None).is_none());
-        std::fs::write(root.join("MODULE.bazel"), "").unwrap();
-        assert_eq!(
-            vlie_project::build_file_for(&roots, None),
-            Some(root.join("MODULE.bazel"))
-        );
     }
 }

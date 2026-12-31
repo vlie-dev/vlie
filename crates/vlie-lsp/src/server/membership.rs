@@ -175,7 +175,9 @@ impl WorkspaceData {
 /// The editor's own name and process, from `initialize`. The name reaches
 /// terminals and logs, so it keeps no control characters.
 pub(super) fn editor_name(params: &InitializeParams) -> Arc<str> {
-    let name: String = params.client_info.as_ref()
+    let name: String = params
+        .client_info
+        .as_ref()
         .map_or("", |info| info.name.as_str())
         .chars()
         .filter(|c| !c.is_control())

@@ -102,10 +102,11 @@ pub use sync::{
     EnvironmentImport, FailedBuild, Freshness, JavaModulePlacement, MODEL_FEATURES,
     ModelSyncOutcome, ModelViolation, ModuleConfig, ModuleCoordinates, ProjectConfig,
     ProjectConfigError, Proxy, SyncCheckMode, SyncEnvironment, SyncError, SyncOptions, SyncStart,
-    build_file_for, check_model, collect_build_file_hashes, ensure_model_current, is_build_input,
-    load_project_config, model_freshness, needs_first_sync, referenced_build_inputs,
-    selected_jdk_in, settings_file, stale_anchors, sync, sync_bazel, sync_gradle, sync_maven,
-    tool_proxy, trust_grant_remedy, untrusted_refusal, variable_proxy, write_project_config,
+    build_file_for, check_model, collect_build_file_hashes, ensure_model_current, folder_holding,
+    is_build_input, load_project_config, model_freshness, needs_first_sync,
+    referenced_build_inputs, selected_jdk_in, settings_file, stale_anchors, sync, sync_bazel,
+    sync_gradle, sync_maven, tool_proxy, trust_grant_remedy, untrusted_refusal, variable_proxy,
+    write_project_config,
 };
 pub use trust::{
     TRUST_FILE_NAME, TrustError, TrustPolicy, TrustedWorkspace, is_workspace_trusted,
