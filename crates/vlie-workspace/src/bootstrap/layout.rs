@@ -347,7 +347,7 @@ impl SourceLayout {
         let mut merged = Vec::with_capacity(files.len() + new_entries.len());
         let mut new_iter = new_entries.into_iter().peekable();
         for (&existing, existing_key) in files.iter().zip(existing_keys) {
-            while let Some(&(_, ref new_key)) = new_iter.peek() {
+            while let Some((_, new_key)) = new_iter.peek() {
                 let insert_before = match (new_key, &existing_key) {
                     (Some(nk), Some(ek)) => ek > nk,
                     (Some(_), None) => true,

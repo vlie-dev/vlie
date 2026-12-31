@@ -33,6 +33,12 @@ pub(super) fn toolchain_system<'a>(
     javac
 }
 
+type ToolchainPlatformKey = (PathBuf, Option<u8>);
+type ToolchainPlatformResult = (
+    Option<vlie_salsa::PlatformArchive>,
+    Option<UnreadableToolchain>,
+);
+
 /// Per-scan cache of JDK `release` file reads, `ct.sym` release views, and
 /// alternate toolchain runtime-image probes so multi-module/multi-compilation
 /// workspaces inspect each distinct `(java_home, release)` at most once.
@@ -41,13 +47,7 @@ pub(super) struct PlatformCache {
     detected_feature: Option<Option<u32>>,
     toolchain_compilers: FxHashMap<String, Option<vlie_common::JavaVersion>>,
     release_views: FxHashMap<(u16, Option<String>), Option<vlie_salsa::PlatformArchive>>,
-    toolchain_platforms: FxHashMap<
-        (PathBuf, Option<u8>),
-        (
-            Option<vlie_salsa::PlatformArchive>,
-            Option<UnreadableToolchain>,
-        ),
-    >,
+    toolchain_platforms: FxHashMap<ToolchainPlatformKey, ToolchainPlatformResult>,
 }
 
 impl PlatformCache {
