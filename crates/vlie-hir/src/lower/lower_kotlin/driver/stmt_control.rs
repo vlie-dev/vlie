@@ -33,14 +33,10 @@ impl<'db> KtLowerDriver<'_, 'db> {
                     after_while = true;
                 }
                 rowan::NodeOrToken::Node(n) if after_while => {
-                    if cond_node.is_none() {
-                        cond_node = Some(n);
-                    }
+                    cond_node.get_or_insert(n);
                 }
-                rowan::NodeOrToken::Node(n) => {
-                    if body_node.is_none() {
-                        body_node = Some(n);
-                    }
+                rowan::NodeOrToken::Node(n) if body_node.is_none() => {
+                    body_node = Some(n);
                 }
                 _ => {}
             }

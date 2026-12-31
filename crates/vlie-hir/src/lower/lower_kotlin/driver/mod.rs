@@ -61,6 +61,7 @@ pub(super) struct KtCallState<'db> {
     pub(super) has_trailing_lambda: bool,
 }
 
+#[derive(Clone, Copy)]
 pub(super) enum CallReceiverMode {
     SimpleExpr,
     DotOrSafe,

@@ -525,17 +525,14 @@ impl<'db> KtLowerDriver<'_, 'db> {
                     after_rparen = true;
                 }
                 rowan::NodeOrToken::Node(n) if after_rparen => {
-                    if body_node.is_none() {
-                        body_node = Some(n);
-                    }
+                    body_node.get_or_insert(n);
                 }
                 rowan::NodeOrToken::Node(n)
                     if !after_rparen
-                        && !matches!(n.kind(), SyntaxKind::KT_PARAM | SyntaxKind::KT_BLOCK) =>
+                        && !matches!(n.kind(), SyntaxKind::KT_PARAM | SyntaxKind::KT_BLOCK)
+                        && iterable_node.is_none() =>
                 {
-                    if iterable_node.is_none() {
-                        iterable_node = Some(n);
-                    }
+                    iterable_node = Some(n);
                 }
                 _ => {}
             }
