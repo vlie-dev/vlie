@@ -656,10 +656,12 @@ fn java_star_import_shadows_module_import() {
 
 #[test]
 fn owner_scan_steps_are_linear_for_deep_nested_star_import() {
+    use std::fmt::Write as _;
+
     // 20-deep nested Java class `p.C0.C1...C19`.
     let mut decl = String::from("package p;\n");
     for i in 0..20 {
-        decl.push_str(&format!("public {}class C{i} {{\n", if i == 0 { "" } else { "static " }));
+        let _ = writeln!(decl, "public {}class C{i} {{", if i == 0 { "" } else { "static " });
     }
     for _ in 0..20 {
         decl.push_str("}\n");
@@ -669,14 +671,14 @@ fn owner_scan_steps_are_linear_for_deep_nested_star_import() {
     let k = 20usize;
     let mut nested_path = String::from("p");
     for i in 0..18 {
-        nested_path.push_str(&format!(".C{i}"));
+        let _ = write!(nested_path, ".C{i}");
     }
     nested_path.push_str(".Missing");
     let nested_src = format!("package q;\nimport {nested_path}.*;\nclass Use {{}}");
 
     let mut pkg_path = String::from("a0");
     for i in 1..k {
-        pkg_path.push_str(&format!(".a{i}"));
+        let _ = write!(pkg_path, ".a{i}");
     }
     let pkg_src = format!("package q;\nimport {pkg_path}.*;\nclass Use2 {{}}");
 
