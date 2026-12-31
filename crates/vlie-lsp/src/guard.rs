@@ -156,9 +156,8 @@ impl SnapshotGuard {
     /// can drop it while the run waits for a thread.
     pub(crate) fn hand_off(&mut self, snapshot: VlieDatabase) -> Claim {
         if self.unclaimed.len() >= self.purge_at {
-            self.unclaimed.retain(|slot| {
-                slot.upgrade().is_some_and(|slot| slot.lock().is_some())
-            });
+            self.unclaimed
+                .retain(|slot| slot.upgrade().is_some_and(|slot| slot.lock().is_some()));
             if self.unclaimed.len().saturating_mul(4) < self.unclaimed.capacity() {
                 self.unclaimed.shrink_to_fit();
             }
@@ -588,7 +587,7 @@ pub(crate) mod tests {
         }
         assert_eq!(purges, 5);
         drop(live);
-        let queued = guard.hand_off(db.clone());
+        let queued = guard.hand_off(db);
         assert_eq!(guard.unclaimed.len(), 1);
         assert_eq!(guard.purge_at, MAX_OUTSTANDING_SNAPSHOTS);
         drop(queued);
