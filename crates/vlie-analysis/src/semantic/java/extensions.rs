@@ -11,6 +11,7 @@
 //! reported as its processor would (J33059, J33060, REQ-1487, REQ-1488).
 //! This check reports each record at the name of the declaration it names.
 
+use rustc_hash::FxHashMap;
 use smol_str::SmolStr;
 use vlie_common::{Diagnostic, DiagnosticKind, Language, SyntaxKind};
 use vlie_def::DeclarationNodeTable;
@@ -53,16 +54,14 @@ fn name_range(node: &SyntaxNode) -> rowan::TextRange {
 
 impl SemanticVisitor for ExtensionFailedVisitor {
     fn interested_kinds(&self) -> &'static [SyntaxKind] {
-        &[]
+        &[SyntaxKind::SOURCE_FILE]
     }
 
-    fn visit(&mut self, _node: &SyntaxNode, _cx: &SemanticContext<'_>, _out: &mut Vec<Diagnostic>) {
-    }
-
-    fn finish(&mut self, cx: &SemanticContext<'_>, out: &mut Vec<Diagnostic>) {
+    fn visit(&mut self, root: &SyntaxNode, cx: &SemanticContext<'_>, out: &mut Vec<Diagnostic>) {
         let enabled = |kind: DiagnosticKind| {
             let on = cx.check_enabled(kind);
-            if on {
+            // The semantic driver already counts fixed codes per visit.
+            if on && kind.configurable() {
                 vlie_common::counters::record_check(kind);
             }
             on
@@ -99,8 +98,7 @@ impl SemanticVisitor for ExtensionFailedVisitor {
         if failures.is_empty() && reports.peek().is_none() && uses.is_empty() {
             return;
         }
-        let root = cx.cst_root();
-        let declarations = DeclarationNodeTable::new(&root, Language::Java);
+        let declarations = DeclarationNodeTable::new(root, Language::Java);
         for failure in failures {
             let Some(node) = declarations.get(failure.class) else {
                 continue;
@@ -146,7 +144,7 @@ impl SemanticVisitor for ExtensionFailedVisitor {
             ));
         }
         if !uses.is_empty() {
-            report_uses(cx, &root, &declarations, &uses, out);
+            report_uses(cx, root, &declarations, &uses, out);
         }
     }
 }
@@ -199,29 +197,32 @@ fn report_uses(
     out: &mut Vec<Diagnostic>,
 ) {
     let names = vlie_def::extensions::WrittenNames::new(cx.db(), cx.file());
-    let classes: Vec<(vlie_def::FileAstId, rowan::TextRange)> = uses
-        .iter()
-        .filter_map(|u| {
-            let node = declarations.get(u.class)?;
-            Some((u.class, node.text_range()))
-        })
-        .collect();
+    // Keep requests in plugin order. The first requesting ancestor owns
+    // the site, even when only an enclosing class asks about this name.
+    let mut classes = FxHashMap::default();
+    let mut requests = FxHashMap::default();
+    for request in uses {
+        if let Some(node) = declarations.get(request.class) {
+            classes.insert(node, request.class);
+            requests
+                .entry((request.class, request.name))
+                .or_insert_with(Vec::new)
+                .push(request);
+        }
+    }
     let meaning = |node: &SyntaxNode| {
         let segments = written_segments(node)?;
         let segments: Vec<&str> = segments.iter().map(String::as_str).collect();
         names.meaning(&segments)
     };
     let mut report = |at: &SyntaxNode, range: rowan::TextRange, name: &SmolStr| {
-        let start = at.text_range().start();
-        let Some(class) = classes
-            .iter()
-            .filter(|(_, r)| r.contains(start))
-            .min_by_key(|(_, r)| r.len())
-            .map(|(id, _)| *id)
-        else {
+        let Some(&class) = at.ancestors().find_map(|node| classes.get(&node)) else {
             return;
         };
-        for u in uses.iter().filter(|u| u.class == class && u.name == name) {
+        let Some(sites) = requests.get(&(class, name)) else {
+            return;
+        };
+        for u in sites {
             let kind = if u.error {
                 DiagnosticKind::ExtensionError
             } else {

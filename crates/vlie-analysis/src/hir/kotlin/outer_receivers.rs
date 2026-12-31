@@ -9,6 +9,9 @@
 //! found out about the receivers of the lambdas around them. A known
 //! nearer binding or an incomplete classpath leaves no finding.
 
+use std::cell::OnceCell;
+use std::sync::Arc;
+
 use rowan::TextRange;
 use rustc_hash::FxHashSet;
 use smol_str::SmolStr;
@@ -16,7 +19,7 @@ use vlie_common::{Diagnostic, DiagnosticKind, SyntaxKind};
 use vlie_def::{DeclKind, MemberDeclKind, Modifiers};
 use vlie_hir::{BodyWithSourceMap, Expr, ExprId, FunctionLoc, ScopeIdx};
 use vlie_resolve::{Namespace, ResolvedName};
-use vlie_salsa::{Db, TypeId};
+use vlie_salsa::TypeId;
 use vlie_types::TypeKind;
 
 use crate::hir::HirFileCheck;
@@ -68,7 +71,14 @@ fn check_outer_names<'db>(
     }
     let body = vlie_hir::function_body(db, func);
     let sites = vlie_hir::body_sites(db, func);
-    let mut unknown_call_lambdas: Option<FxHashSet<ScopeIdx<'db>>> = None;
+    let mut receivers = BodyReceivers {
+        func,
+        body: &body,
+        inferred: OnceCell::new(),
+        enclosing: OnceCell::new(),
+        unknown_call_lambdas: None,
+    };
+    let base = vlie_hir::body_base_offset(db, func);
     for (expr, node) in body.body.exprs.iter() {
         let name = match node {
             Expr::Path(path) if path.segments.len() == 1 => &path.segments[0],
@@ -82,8 +92,7 @@ fn check_outer_names<'db>(
         if sites.kotlin().implicit_it(&expr).is_some() {
             continue;
         }
-        let Some(range) = name_range(cx, &body, expr, name, vlie_hir::body_base_offset(db, func))
-        else {
+        let Some(range) = name_range(cx, &body, expr, name, base) else {
             continue;
         };
         let scope = body
@@ -92,16 +101,7 @@ fn check_outer_names<'db>(
             .get(&expr)
             .copied()
             .unwrap_or(body.scopes.root);
-        let Some(owner) = inaccessible_owner(
-            cx,
-            func,
-            &body,
-            scope,
-            node,
-            nested,
-            outer,
-            &mut unknown_call_lambdas,
-        ) else {
+        let Some(owner) = inaccessible_owner(cx, &mut receivers, scope, node, nested, outer) else {
             continue;
         };
         if reported.insert(range) {
@@ -123,21 +123,30 @@ fn check_outer_names<'db>(
     }
 }
 
+/// Facts shared across names in a body. Resolving a nearby binding
+/// needs neither inference nor the enclosing receiver list.
+struct BodyReceivers<'a, 'db> {
+    func: FunctionLoc<'db>,
+    body: &'a BodyWithSourceMap<'db>,
+    inferred: OnceCell<Arc<vlie_hir::InferenceResult<'db>>>,
+    enclosing: OnceCell<vlie_infer::ImplicitReceivers<'db>>,
+    unknown_call_lambdas: Option<FxHashSet<ScopeIdx<'db>>>,
+}
+
 /// The class of `outer` whose instance alone has the member `name` reads at
 /// `scope`. `None` when the name binds to anything the body can reach, and
 /// when a receiver or a supertype that could have the name isn't known.
-#[expect(clippy::too_many_arguments, reason = "per-expression check context")]
 fn inaccessible_owner<'db>(
     cx: &SemanticContext<'db>,
-    func: FunctionLoc<'db>,
-    body: &BodyWithSourceMap<'db>,
+    receivers: &mut BodyReceivers<'_, 'db>,
     scope: ScopeIdx<'db>,
     node: &Expr<'db>,
     nested: &[TypeId<'db>],
     outer: &[TypeId<'db>],
-    unknown_call_lambdas: &mut Option<FxHashSet<ScopeIdx<'db>>>,
 ) -> Option<TypeId<'db>> {
     let db = cx.db();
+    let func = receivers.func;
+    let body = receivers.body;
     let file = func.file(db);
     let imports = cx.import_map();
     let (name, resolved) = match node {
@@ -231,13 +240,24 @@ fn inaccessible_owner<'db>(
             Namespace::Value,
         ))
         .is_empty();
-    if reachable || in_lambda_of_unknown_call(db, func, body, scope, unknown_call_lambdas) {
+    if reachable {
+        return None;
+    }
+    let inferred = receivers
+        .inferred
+        .get_or_init(|| vlie_infer::inference(db, func));
+    if in_lambda_of_unknown_call(inferred, body, scope, &mut receivers.unknown_call_lambdas) {
         return None;
     }
     // A function literal's receiver, as `with(outer) { name }` gives one, and
     // an extension's. One that is no class type can still have the member.
-    let inferred = vlie_infer::inference(db, func);
-    let received = vlie_infer::implicit_receivers_at(db, func, scope, &inferred)
+    let enclosing = receivers.enclosing.get_or_init(|| {
+        #[cfg(test)]
+        RECEIVER_BUILDS.set(RECEIVER_BUILDS.get() + 1);
+        vlie_infer::ImplicitReceivers::of_body(db, func)
+    });
+    let received = enclosing
+        .at(db, &body.scopes, scope, inferred)
         .into_iter()
         .any(|receiver| match receiver.kind(db) {
             TypeKind::Applied { base, .. } => has_member(*base),
@@ -266,8 +286,7 @@ fn is_instance_member<'db>(
 /// Whether `scope` is in a function literal passed to a call that resolves to
 /// nothing, which could give the literal any receiver.
 fn in_lambda_of_unknown_call<'db>(
-    db: &'db dyn Db,
-    func: FunctionLoc<'db>,
+    inferred: &vlie_hir::InferenceResult<'db>,
     body: &BodyWithSourceMap<'db>,
     scope: ScopeIdx<'db>,
     cache: &mut Option<FxHashSet<ScopeIdx<'db>>>,
@@ -276,7 +295,6 @@ fn in_lambda_of_unknown_call<'db>(
         return false;
     }
     let lambda_scopes = cache.get_or_insert_with(|| {
-        let inferred = vlie_infer::inference(db, func);
         let mut scopes = FxHashSet::default();
         for (call, expr) in body.body.exprs.iter() {
             let Expr::Call { args, .. } = expr else {
@@ -326,6 +344,11 @@ fn name_range<'db>(
         .find(|token| !token.kind().is_trivia())?;
     (written.kind() == SyntaxKind::IDENT && vlie_parser::identifier_name(written.text()) == name)
         .then(|| written.text_range())
+}
+
+#[cfg(test)]
+thread_local! {
+    static RECEIVER_BUILDS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
 #[cfg(test)]
@@ -387,13 +410,15 @@ class Outer(private val state: String) {
         for _ in 0..100 {
             body.push_str("    unknownCall { x }\n");
         }
-        body.push_str("    val direct = x\n} } }\n");
+        body.push_str("    val direct = x\n    val next = x\n} } }\n");
+        super::RECEIVER_BUILDS.set(0);
         let (mut db, file) = TestDb::single_kotlin(&body);
         db.seal_workspace();
         let count = crate::hir::hir_diagnostics(db.db(), file)
             .iter()
             .filter(|d| d.kind == DiagnosticKind::KInaccessibleOuterClassReceiver)
             .count();
-        assert_eq!(count, 1);
+        assert_eq!(count, 2);
+        assert_eq!(super::RECEIVER_BUILDS.get(), 1);
     }
 }

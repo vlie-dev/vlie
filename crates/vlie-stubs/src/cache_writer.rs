@@ -12,10 +12,12 @@
 //! lands is decoded again by the next process. A process that wants them on
 //! disk before it exits calls [`flush_stub_cache`].
 
+use std::collections::VecDeque;
 use std::path::Path;
-use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, OnceLock};
-use std::time::Duration;
+use std::time::{Duration, Instant};
+
+use parking_lot::{Condvar, Mutex};
 
 use smol_str::SmolStr;
 
@@ -23,11 +25,14 @@ use crate::class_stub::ClassStub;
 use crate::disk_cache;
 use crate::jar::JarClassIndex;
 use crate::jdk_modules::ModuleDescriptor;
-use crate::symbol_cache::{ArchiveEntry, ArchiveValue, write_archive_values, write_kotlin_classes};
+use crate::symbol_cache::{ArchiveEntry, ArchiveValue, write_archive_values};
 
 /// The most stubs one write transaction commits, so a reader of another
 /// process never waits behind one long transaction.
 const BATCH: usize = 1024;
+
+/// Maximum pending writes, in addition to the batch the writer holds.
+const QUEUE_CAPACITY: usize = 4096;
 
 /// One queued write: `stub`, the class `class` of the archive hashed `hash`,
 /// for the cache under `dir`, which every stub of one cache shares rather
@@ -68,44 +73,113 @@ struct ArchiveWrite {
 enum Message {
     Write(Write),
     Archive(ArchiveWrite),
-    /// Whether the archive with this content has Kotlin classes.
-    KotlinClasses([u8; 16], bool),
     JdkModules(JdkModulesWrite),
     Index(IndexWrite),
-    /// Answer once every write queued before it is committed.
-    Flush(Sender<()>),
+}
+
+/// A bounded queue of best-effort writes. A flush waits on counts of
+/// accepted and completed writes, so it needs no place in the queue.
+#[derive(Default)]
+struct Queue {
+    state: Mutex<QueueState>,
+    available: Condvar,
+    completed: Condvar,
+}
+
+#[derive(Default)]
+struct QueueState {
+    pending: VecDeque<Message>,
+    accepted: u64,
+    completed: u64,
+    closed: bool,
+}
+
+impl Queue {
+    fn push(&self, message: Message) -> bool {
+        let mut state = self.state.lock();
+        if state.closed || state.pending.len() >= QUEUE_CAPACITY {
+            return false;
+        }
+        state.pending.push_back(message);
+        state.accepted += 1;
+        self.available.notify_one();
+        true
+    }
+
+    fn take_batch(&self) -> Vec<Message> {
+        let mut state = self.state.lock();
+        while state.pending.is_empty() {
+            self.available.wait(&mut state);
+        }
+        let count = state.pending.len().min(BATCH);
+        state.pending.drain(..count).collect()
+    }
+
+    fn complete(&self, count: usize) {
+        let mut state = self.state.lock();
+        state.completed += count as u64;
+        self.completed.notify_all();
+    }
+
+    fn flush(&self, limit: Option<Duration>) {
+        let deadline = limit.map(|duration| Instant::now() + duration);
+        let mut state = self.state.lock();
+        let target = state.accepted;
+        while state.completed < target && !state.closed {
+            if let Some(deadline) = deadline {
+                if self.completed.wait_until(&mut state, deadline).timed_out() {
+                    break;
+                }
+            } else {
+                self.completed.wait(&mut state);
+            }
+        }
+    }
+}
+
+/// Releases pending writes and wakes flush callers if the worker unwinds.
+struct Worker(Arc<Queue>);
+
+impl Drop for Worker {
+    fn drop(&mut self) {
+        let mut state = self.0.state.lock();
+        state.closed = true;
+        state.pending.clear();
+        self.0.completed.notify_all();
+    }
 }
 
 /// The writer thread's queue, or `None` when the thread didn't start.
-fn writer() -> Option<&'static Sender<Message>> {
-    static WRITER: OnceLock<Option<Sender<Message>>> = OnceLock::new();
+fn writer() -> Option<&'static Queue> {
+    static WRITER: OnceLock<Option<Arc<Queue>>> = OnceLock::new();
     WRITER
         .get_or_init(|| {
-            let (send, receive) = mpsc::channel();
+            let queue = Arc::new(Queue::default());
+            let worker = Worker(queue.clone());
             match std::thread::Builder::new()
                 .name("vlie-stub-cache".to_owned())
-                .spawn(move || run(&receive))
+                .spawn(move || run(&worker.0))
             {
-                Ok(_) => Some(send),
+                Ok(_) => Some(queue),
                 Err(e) => {
                     tracing::debug!("the stub cache writer didn't start: {e}");
                     None
                 }
             }
         })
-        .as_ref()
+        .as_deref()
 }
 
-/// Queue `stub` for the cache under `dir`.
-pub(crate) fn queue(hash: [u8; 16], class: &str, stub: Arc<ClassStub>, dir: Arc<Path>) {
-    if let Some(writer) = writer() {
-        let _ = writer.send(Message::Write(Write {
+/// Queue `stub` for the cache under `dir`; `false` when admission fails.
+pub(crate) fn queue(hash: [u8; 16], class: &str, stub: Arc<ClassStub>, dir: Arc<Path>) -> bool {
+    writer().is_some_and(|writer| {
+        writer.push(Message::Write(Write {
             hash,
             class: SmolStr::from(class),
             stub,
             dir,
-        }));
-    }
+        }))
+    })
 }
 
 /// Queue `descriptors`, a JDK's decoded module descriptors with
@@ -116,7 +190,7 @@ pub(crate) fn queue_jdk_modules(
     dir: Arc<Path>,
 ) {
     if let Some(writer) = writer() {
-        let _ = writer.send(Message::JdkModules(JdkModulesWrite {
+        let _ = writer.push(Message::JdkModules(JdkModulesWrite {
             fingerprint,
             descriptors,
             dir,
@@ -128,7 +202,7 @@ pub(crate) fn queue_jdk_modules(
 /// `release`, for the shared user cache.
 pub(crate) fn queue_index(hash: [u8; 16], release: Option<u16>, index: Arc<JarClassIndex>) {
     if let Some(writer) = writer() {
-        let _ = writer.send(Message::Index(IndexWrite {
+        let _ = writer.push(Message::Index(IndexWrite {
             hash,
             release,
             index,
@@ -145,20 +219,12 @@ pub(crate) fn queue_archive_value(
     value: ArchiveValue,
 ) {
     if let Some(writer) = writer() {
-        let _ = writer.send(Message::Archive(ArchiveWrite {
+        let _ = writer.push(Message::Archive(ArchiveWrite {
             hash,
             release,
             source_set,
             value,
         }));
-    }
-}
-
-/// Queue whether the archive hashed `hash` has a class with Kotlin metadata
-/// for the shared user cache.
-pub(crate) fn queue_kotlin_classes(hash: [u8; 16], found: bool) {
-    if let Some(writer) = writer() {
-        let _ = writer.send(Message::KotlinClasses(hash, found));
     }
 }
 
@@ -183,58 +249,32 @@ const FLUSH_WAIT: Duration = Duration::from_secs(2);
 /// Wait until every stub queued so far is in the cache, or until `limit`
 /// passes when one is given.
 pub(crate) fn flush(limit: Option<Duration>) {
-    let Some(writer) = writer() else {
-        return;
-    };
-    let (done, wait) = mpsc::channel();
-    if writer.send(Message::Flush(done)).is_err() {
-        return;
-    }
-    match limit {
-        Some(limit) => {
-            let _ = wait.recv_timeout(limit);
-        }
-        None => {
-            let _ = wait.recv();
-        }
+    if let Some(writer) = writer() {
+        writer.flush(limit);
     }
 }
 
-/// The writer thread: take every message that waits, commit the writes in
-/// batches, then answer the flushes among them.
-fn run(receive: &Receiver<Message>) {
-    while let Ok(first) = receive.recv() {
+/// The writer thread: commit a bounded batch, then advance the number of
+/// completed writes so flush callers can observe their own queue prefix.
+fn run(queue: &Queue) {
+    loop {
+        let batch = queue.take_batch();
+        let count = batch.len();
         let mut writes = Vec::new();
         let mut descriptor_writes = Vec::new();
         let mut indexes = Vec::new();
         let mut archives = Vec::new();
-        let mut kotlin_classes = Vec::new();
-        let mut flushes = Vec::new();
-        let mut next = Some(first);
-        while let Some(message) = next {
+        for message in batch {
             match message {
                 Message::Write(write) => writes.push(write),
                 Message::JdkModules(write) => descriptor_writes.push(write),
                 Message::Index(index) => indexes.push(index),
                 Message::Archive(write) => archives.push(write),
-                Message::KotlinClasses(hash, found) => kotlin_classes.push((hash, found)),
-                Message::Flush(done) => flushes.push(done),
             }
-            let taken = writes.len() + indexes.len() + archives.len() + kotlin_classes.len();
-            next = if taken < BATCH {
-                receive.try_recv().ok()
-            } else {
-                None
-            };
         }
         commit(writes);
         commit_indexes(&indexes);
         commit_archives(&archives);
-        if !kotlin_classes.is_empty()
-            && let Err(e) = write_kotlin_classes(&kotlin_classes)
-        {
-            tracing::debug!("Kotlin class answer cache write error: {e}");
-        }
         for write in descriptor_writes {
             if let Err(e) = disk_cache::write_jdk_module_descriptors(
                 write.fingerprint,
@@ -244,9 +284,7 @@ fn run(receive: &Receiver<Message>) {
                 tracing::debug!("JDK module descriptor cache write error: {e}");
             }
         }
-        for done in flushes {
-            let _ = done.send(());
-        }
+        queue.complete(count);
     }
 }
 
@@ -302,6 +340,30 @@ fn commit_archives(archives: &[ArchiveWrite]) {
 mod tests {
     use super::*;
 
+    #[test]
+    fn a_full_write_queue_refuses_work_without_waiting() {
+        let queue = Queue::default();
+        let message = || {
+            Message::Archive(ArchiveWrite {
+                hash: [0; 16],
+                release: None,
+                source_set: None,
+                value: ArchiveValue::KotlinClasses(true),
+            })
+        };
+        for _ in 0..QUEUE_CAPACITY {
+            assert!(queue.push(message()));
+        }
+        assert!(!queue.push(message()));
+        let batch = queue.take_batch();
+        assert_eq!(batch.len(), BATCH);
+        assert!(queue.push(message()));
+        queue.complete(batch.len());
+        let state = queue.state.lock();
+        assert_eq!(state.pending.len(), QUEUE_CAPACITY - BATCH + 1);
+        assert_eq!(state.accepted - state.completed, state.pending.len() as u64);
+    }
+
     /// REQ-3114: a queued stub reaches the cache once the writer flushes.
     /// The test waits for the flush itself, because the exit-time deadline
     /// of [`flush_stub_cache`] can pass first on a loaded machine.
@@ -309,7 +371,12 @@ mod tests {
     fn a_queued_stub_is_on_disk_after_a_flush() {
         let dir = tempfile::tempdir().unwrap();
         let stub = Arc::new(ClassStub::new(SmolStr::from("q.Queued")));
-        queue([7; 16], "q.Queued", stub.clone(), Arc::from(dir.path()));
+        assert!(queue(
+            [7; 16],
+            "q.Queued",
+            stub.clone(),
+            Arc::from(dir.path())
+        ));
         flush(None);
         let read = disk_cache::read_class_stub_from_cache([7; 16], "q.Queued", dir.path());
         assert_eq!(read.unwrap().as_ref(), Some(&*stub));

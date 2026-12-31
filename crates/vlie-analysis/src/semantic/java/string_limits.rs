@@ -53,14 +53,7 @@ impl SemanticVisitor for StringConstantLimitsVisitor {
     }
 
     fn visit(&mut self, root: &SyntaxNode, cx: &SemanticContext<'_>, out: &mut Vec<Diagnostic>) {
-        let mut by_class: FxHashMap<SyntaxNode, Vec<Emitted>> = FxHashMap::default();
-        for string in emitted_strings(cx, root) {
-            by_class
-                .entry(string.class.clone())
-                .or_default()
-                .push(string);
-        }
-        let mut classes: Vec<_> = by_class.into_iter().collect();
+        let mut classes: Vec<_> = emitted_strings(cx, root).into_iter().collect();
         // javac generates a class after the ones inside it. It writes none
         // once one failed, so it finds no further string too long to write,
         // but still generates their code.
@@ -99,9 +92,6 @@ impl SemanticVisitor for StringConstantLimitsVisitor {
 
 /// A constant string a class writes to its constant pool.
 struct Emitted {
-    /// The class whose class file holds it: its declaration, or the body of
-    /// an anonymous class or an enum constant.
-    class: SyntaxNode,
     /// The constant expression, outermost in its body.
     range: rowan::TextRange,
     /// When javac generates it within the class: 0 for a constant `static`
@@ -112,43 +102,50 @@ struct Emitted {
     utf16_len: usize,
 }
 
-/// Every outermost constant string expression of the file's bodies, which
-/// javac folds into one value and loads, or writes as a field's value.
-fn emitted_strings(cx: &SemanticContext<'_>, root: &SyntaxNode) -> Vec<Emitted> {
+/// A UTF-16 unit takes at most three modified UTF-8 bytes (JVMS 4.4.7).
+/// A shorter string fits either limit, even with lone surrogates.
+const ALWAYS_FITS: usize = MAX_STRING_LENGTH / 3;
+
+/// Outermost constant strings that could overflow, grouped by the class
+/// whose constant pool they enter. An enclosing constant of any type
+/// consumes its operands, even when it doesn't generate a string.
+fn emitted_strings(
+    cx: &SemanticContext<'_>,
+    root: &SyntaxNode,
+) -> FxHashMap<SyntaxNode, Vec<Emitted>> {
     let db = cx.db();
     let mut bodies = cx.functions();
     bodies.extend(vlie_hir::file_field_initializers(db, cx.file()));
-    let mut out = Vec::new();
+    let mut out = FxHashMap::default();
     for func in bodies {
         let constants = vlie_resolve::constant::body_constants(db, func);
         let bwsm = vlie_hir::function_body(db, func);
-        let body_base = vlie_hir::body_base_offset(db, func);
-        let ranges: Vec<rowan::TextRange> = bwsm
+        // The UTF-8 length bounds the UTF-16 length from above. Most
+        // bodies need neither a source map walk nor a range sort.
+        if !bwsm.body.exprs.iter().any(|(id, _)| {
+            matches!(constants.get(id), Some(Constant::String(value))
+                if value.as_str().is_none_or(|text| text.len() > ALWAYS_FITS))
+        }) {
+            continue;
+        }
+        let base = vlie_hir::body_base_offset(db, func);
+        let mut ranges: Vec<_> = bwsm
             .body
             .exprs
             .iter()
-            .filter(|(id, _)| constants.get(*id).is_some())
-            .filter_map(|(id, _)| bwsm.source_map.expr_source(id)?.as_ref())
-            .map(|ptr| ptr.file_range(body_base))
+            .filter_map(|(id, _)| {
+                let value = constants.get(id)?;
+                let range = bwsm.source_map.expr_source(id)?.as_ref()?.file_range(base);
+                Some((range, value))
+            })
             .collect();
-        for (id, _) in bwsm.body.exprs.iter() {
-            let Some(Constant::String(value)) = constants.get(id) else {
+        retain_outermost(&mut ranges);
+        for (range, value) in ranges {
+            let Constant::String(value) = value else {
                 continue;
             };
-            let Some(range) = bwsm
-                .source_map
-                .expr_source(id)
-                .and_then(|ptr| ptr.as_ref())
-                .map(|ptr| ptr.file_range(body_base))
-            else {
-                continue;
-            };
-            // Only the outermost constant expression is generated: javac
-            // loads its folded value and never visits the operands.
-            if ranges
-                .iter()
-                .any(|r| *r != range && r.contains_range(range))
-            {
+            let utf16_len = value.utf16_len();
+            if utf16_len <= ALWAYS_FITS {
                 continue;
             }
             let Some(node) = covering_node(root, range) else {
@@ -157,16 +154,37 @@ fn emitted_strings(cx: &SemanticContext<'_>, root: &SyntaxNode) -> Vec<Emitted> 
             let Some(class) = owning_class(&node) else {
                 continue;
             };
-            out.push(Emitted {
-                rank: generation_rank(&node, &class),
-                class,
+            let rank = generation_rank(&node, &class);
+            out.entry(class).or_insert_with(Vec::new).push(Emitted {
+                rank,
                 range,
-                utf16_len: value.utf16_len(),
+                utf16_len,
                 value: value.clone(),
             });
         }
     }
     out
+}
+
+/// Sort outer ranges before their operands. Every earlier constant starts
+/// no later, so the farthest end determines whether one encloses this range.
+fn retain_outermost<T>(ranges: &mut Vec<(rowan::TextRange, T)>) {
+    ranges.sort_by_key(|(range, _)| (range.start(), std::cmp::Reverse(range.end())));
+    let mut farthest: Option<rowan::TextRange> = None;
+    ranges.retain(|&(range, _)| {
+        #[cfg(test)]
+        RANGE_VISITS.set(RANGE_VISITS.get() + 1);
+        if farthest.is_some_and(|outer| outer != range && outer.contains_range(range)) {
+            return false;
+        }
+        farthest = Some(range);
+        true
+    });
+}
+
+#[cfg(test)]
+thread_local! {
+    static RANGE_VISITS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
 fn covering_node(root: &SyntaxNode, range: rowan::TextRange) -> Option<SyntaxNode> {
@@ -242,4 +260,42 @@ fn class_position(class: &SyntaxNode) -> rowan::TextRange {
         };
     }
     vlie_parser::positioning::declaration_header(class)
+}
+
+#[cfg(test)]
+mod tests {
+    use rowan::TextRange;
+
+    use super::*;
+
+    #[test]
+    fn constant_ranges_are_visited_once() {
+        let span = |from: u32, to: u32| TextRange::new(from.into(), to.into());
+        let mut constants = Vec::new();
+        for start in (0..20_000).step_by(4).rev() {
+            constants.extend([
+                (span(start, start + 1), 0),
+                (span(start + 1, start + 2), 1),
+                (span(start, start + 3), 2),
+                (span(start, start + 3), 3),
+            ]);
+        }
+        RANGE_VISITS.set(0);
+        retain_outermost(&mut constants);
+        assert_eq!(RANGE_VISITS.get(), 20_000);
+        assert_eq!(constants.len(), 10_000);
+        // Equal ranges aren't proper subexpressions of each other.
+        let (pairs, remainder) = constants.as_chunks::<2>();
+        assert!(remainder.is_empty());
+        for [left, right] in pairs {
+            assert_eq!(left.0, right.0);
+            assert_eq!((left.1, right.1), (2, 3));
+        }
+
+        // An operand ending at the boundary is folded into the first
+        // constant. The adjacent constant starting there survives.
+        let mut adjacent = vec![(span(2, 4), 2), (span(1, 2), 1), (span(0, 2), 0)];
+        retain_outermost(&mut adjacent);
+        assert_eq!(adjacent, [(span(0, 2), 0), (span(2, 4), 2)]);
+    }
 }

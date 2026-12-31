@@ -1,7 +1,7 @@
 ---
 artifact: requirements
 topic: java-diagnostics-redeclaration-conflicts
-revised: 2026-12-19
+revised: 2026-12-31
 ---
 
 # Java Diagnostics Redeclaration Conflicts requirements
@@ -233,8 +233,12 @@ type its binary name and javac 25 reports
 
 - class: functional
 - status: approved
-- revised: 2026-11-25
+- revised: 2026-12-31
 - verification: behavioural
+- tests:
+  [tests/diagnostics/java/05-redeclaration-and-conflicts/DuplicateRecordComponent.java,
+  tests/diagnostics/java/05-redeclaration-and-conflicts/DuplicateRecordComponent_interleaved_accessors.java,
+  tests/diagnostics/java/05-redeclaration-and-conflicts/DuplicateRecordComponent_distinct_components_negative.java]
 
 When a Java record header names a component like an earlier component of
 the same header, the semantic analysis MUST report J05014
@@ -247,12 +251,13 @@ Language Specification 8.10.1) and javac 25 reports
 
 - class: functional
 - status: approved
-- revised: 2026-12-01
+- revised: 2026-12-31
 - verification: behavioural
 - elaborates: [REQ-7200]
 - tests:
   [tests/diagnostics/java/05-redeclaration-and-conflicts/DuplicateRecordComponent.java,
   tests/diagnostics/java/05-redeclaration-and-conflicts/DuplicateRecordComponent_accessor_once_per_name.java,
+  tests/diagnostics/java/05-redeclaration-and-conflicts/DuplicateRecordComponent_interleaved_accessors.java,
   tests/diagnostics/java/05-redeclaration-and-conflicts/DuplicateRecordComponent_annotated_first_component.java]
 
 When a record header names two or more components alike, the semantic

@@ -3,6 +3,7 @@
 
 //! Invalid `super` calls and constructor delegation.
 
+use rustc_hash::FxHashMap;
 use vlie_common::KotlincChange;
 
 use super::*;
@@ -47,35 +48,43 @@ fn super_call_target(
     let inherits_defaults =
         vlie_salsa::resolve_target_versions(cx.db(), cx.file().file_id(cx.db()))
             .kotlinc_has(KotlincChange::SuperCallInheritedDefault);
-    let mut by_arity: Vec<SuperCallTarget> = Vec::new();
-    for member in members_of(&table).filter(|m| !m.property && m.name.as_str() == name) {
+    let mut effective = None;
+    let mut by_arity = FxHashMap::default();
+    for (inherited, member) in
+        members_of(&table).filter(|(_, m)| !m.property && m.name.as_str() == name)
+    {
         let arity = member.parameters.len();
-        if member.parameters.iter().any(|p| p.vararg) {
+        if arity == arguments + lambdas || member.parameters.iter().any(|p| p.vararg) {
             return None;
         }
-        let found = by_arity
-            .iter()
-            .position(|t| t.default_positions.len() == arity);
-        let at = found.unwrap_or_else(|| {
-            by_arity.push(SuperCallTarget {
-                any_concrete: false,
-                default_positions: vec![false; arity],
-            });
-            by_arity.len() - 1
+        #[cfg(test)]
+        ARITY_LOOKUPS.set(ARITY_LOOKUPS.get() + 1);
+        let target = by_arity.entry(arity).or_insert_with(|| SuperCallTarget {
+            any_concrete: false,
+            default_positions: vec![false; arity],
         });
-        let target = &mut by_arity[at];
-        for (position, parameter) in target.default_positions.iter_mut().zip(&member.parameters) {
-            *position |= parameter.default && (inherits_defaults || !table.is_overridden(member));
-        }
         target.any_concrete |= !member.is_abstract;
+        // Before 2.1.20 a hidden inherited declaration contributes no
+        // defaults. Index effective slots once, only on that path.
+        if !inherits_defaults && let Some(index) = inherited {
+            let visible = effective.get_or_insert_with(|| {
+                let mut visible = vec![false; table.inherited.len()];
+                for slot in table.slots.iter().filter(|s| !s.declared) {
+                    for &position in &slot.members {
+                        visible[position] = true;
+                    }
+                }
+                visible
+            });
+            if !visible[index] {
+                continue;
+            }
+        }
+        for (position, parameter) in target.default_positions.iter_mut().zip(&member.parameters) {
+            *position |= parameter.default;
+        }
     }
-    if by_arity
-        .iter()
-        .any(|t| t.default_positions.len() == arguments + lambdas)
-    {
-        return None;
-    }
-    let mut applicable = by_arity.into_iter().filter(|t| {
+    let mut applicable = by_arity.into_values().filter(|t| {
         let positions = &t.default_positions;
         if named {
             let defaults = positions.iter().filter(|&&default| default).count();
@@ -305,5 +314,41 @@ fn check_constructor_delegation(class: &SyntaxNode, out: &mut Vec<Diagnostic>) {
                 ));
             }
         }
+    }
+}
+
+#[cfg(test)]
+thread_local! {
+    static ARITY_LOOKUPS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+#[cfg(test)]
+mod tests {
+    use super::ARITY_LOOKUPS;
+    use vlie_common::DiagnosticKind;
+    use vlie_salsa::TestDb;
+
+    #[test]
+    fn super_defaults_bucket_each_candidate_once() {
+        let (mut db, file) = TestDb::single_kotlin(
+            "open class Base {
+                fun f(a: Int = 1) {}
+                fun f(a: Int, b: Int) {}
+                fun f(a: Int, b: Int, c: Int) {}
+                fun f(a: Int, b: Int, c: Int, d: Int) {}
+            }
+            class Derived : Base() { fun test() = super.f() }",
+        );
+        db.seal_workspace();
+        ARITY_LOOKUPS.set(0);
+        let diagnostics = crate::all_diagnostics(db.db(), file);
+        assert_eq!(
+            diagnostics
+                .iter()
+                .filter(|d| d.kind == DiagnosticKind::KSuperCallWithDefaultParameters)
+                .count(),
+            1
+        );
+        assert_eq!(ARITY_LOOKUPS.get(), 4);
     }
 }

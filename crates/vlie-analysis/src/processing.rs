@@ -81,8 +81,28 @@ pub(crate) fn operand_findings(
             vec![SmolStr::from(javac.class_names.join(", "))],
         )),
         Some(true) => {
-            for name in javac.class_names.iter().filter(|n| !n.contains('/')) {
-                if class_exists(db, view, name) {
+            let mut names = javac
+                .class_names
+                .iter()
+                .filter(|n| !n.contains('/'))
+                .peekable();
+            if names.peek().is_none() {
+                return out;
+            }
+            let sources = vlie_def::workspace_type_index(db);
+            let classes = db
+                .classpath()
+                .map(|cp| vlie_stubs::classpath_class_index(db, cp));
+            let view = vlie_def::class_view(db, view);
+            let in_archive = |binary: &str| {
+                classes.as_ref().is_some_and(|index| {
+                    index
+                        .copies(binary)
+                        .any(|copy| view.as_ref().is_none_or(|v| !v.hides(copy.jar_index)))
+                })
+            };
+            for name in names {
+                if class_exists(&sources, in_archive, name) {
                     continue;
                 }
                 // `attribIdent` gives a package for a name that is no class.
@@ -104,24 +124,28 @@ pub(crate) fn operand_findings(
 /// rest names a member class of it, so a name is reported only when no
 /// class it could name exists. A class file counts when an archive the
 /// compilation `view` names reads holds it.
-fn class_exists(db: &dyn Db, view: ClassViewKey<'_>, name: &str) -> bool {
-    if class_stub(db, view, name).is_some() {
-        return true;
+fn class_exists(
+    sources: &vlie_def::TypeIndex<'_>,
+    in_archive: impl Fn(&str) -> bool,
+    name: &str,
+) -> bool {
+    // A dot can end either a package or a class name. A dollar can
+    // separate a binary member name, but it is also an identifier
+    // character, so it never moves the package boundary.
+    let mut package = "";
+    let mut start = 0;
+    for (end, separator) in name.match_indices(['.', '$']).chain([(name.len(), "")]) {
+        if end > start
+            && (!sources.lookup(package, &name[start..end]).is_empty() || in_archive(&name[..end]))
+        {
+            return true;
+        }
+        if separator == "." {
+            package = &name[..end];
+            start = end + 1;
+        }
     }
-    let canonical = name.replace('$', ".");
-    let segments: Vec<&str> = canonical.split('.').collect();
-    (0..segments.len()).any(|at| {
-        let package = segments[..at].join(".");
-        let binary = if package.is_empty() {
-            segments[at].to_string()
-        } else {
-            format!("{package}.{}", segments[at])
-        };
-        !vlie_def::workspace_type_index(db)
-            .lookup(&package, segments[at])
-            .is_empty()
-            || vlie_def::class_copy_named(db, view, &binary).is_some()
-    })
+    false
 }
 
 /// What javac's processor discovery finds for a compilation with `javac`,
@@ -151,9 +175,13 @@ pub(crate) fn diagnose(
     };
     // `JavacProcessingEnvironment`'s iterators: the named processors in
     // order, or the loader's providers.
-    let names: Vec<SmolStr> = match &javac.processors {
-        Some(names) => names.clone(),
-        None => loader.providers(db, PROCESSOR),
+    let providers;
+    let names = match &javac.processors {
+        Some(names) => names,
+        None => {
+            providers = loader.providers(db, PROCESSOR);
+            &providers
+        }
     };
     // A service file's provider is loaded by `ServiceLoader`, whose
     // `ServiceConfigurationError` javac's `ServiceIterator` reports as
@@ -217,8 +245,8 @@ pub(crate) fn diagnose(
     let Some(source) = source else {
         return out;
     };
-    let processors: Vec<Option<Supported>> = std::iter::once(Some(supported(db, &loader, &first)))
-        .chain(names[1..].iter().map(|name| {
+    let processors = std::iter::once(Some(supported(db, &loader, &first))).chain(
+        names[1..].iter().map(|name| {
             loader
                 .class_stub(db, name)
                 .filter(|stub| {
@@ -226,28 +254,80 @@ pub(crate) fn diagnose(
                         && instantiable(stub)
                 })
                 .map(|stub| supported(db, &loader, &stub))
-        }))
+        }),
+    );
+    check_processors(javac, names, processors, source, &mut out);
+    out
+}
+
+/// Javac initializes processors in order until one could claim a round's
+/// annotations. Later processors can still affect unmatched options, so
+/// read them only while there are options left to decide.
+fn check_processors(
+    javac: &JavacOptions,
+    names: &[SmolStr],
+    processors: impl IntoIterator<Item = Option<Supported>>,
+    source: u32,
+    out: &mut Processing,
+) {
+    let mut pending: FxHashSet<&str> = javac
+        .processor_options
+        .iter()
+        .map(SmolStr::as_str)
         .collect();
-    // `discoverAndRunProcs` initializes processors in order while an
-    // annotation of the round is unclaimed. The first round always holds
-    // one, so the first processor is initialized; a later one is certain
-    // only when no earlier one can match anything, because what an earlier
-    // one claims depends on what its `process` returns.
-    for (name, processor) in names.iter().zip(&processors) {
+    let mut decide_options = !pending.is_empty();
+    let mut initialized = true;
+    for (index, (name, processor)) in names.iter().zip(processors).enumerate() {
         let Some(processor) = processor else {
-            break;
+            // An unknown processor could support any remaining option.
+            return;
         };
-        check_processor(name, processor, source, &mut out);
-        let matches_nothing = processor
-            .annotation_types
-            .as_ref()
-            .is_some_and(|types| patterns(types, source).iter().all(|p| *p == Pattern::None));
-        if !matches_nothing {
+        let matching = if initialized {
+            check_processor(name, &processor, source, out)
+        } else {
+            None
+        };
+        initialized = matching == Some(Pattern::None);
+        if decide_options && !pending.is_empty() {
+            // Javac calls the first processor if it accepts every annotation.
+            // Any other possible match depends on what processors claim.
+            let first_called = index == 0 && matching == Some(Pattern::All);
+            decide_options = processor.options.as_ref().is_some_and(|options| {
+                if first_called {
+                    for option in options {
+                        pending.remove(option.as_str());
+                    }
+                    true
+                } else {
+                    !options
+                        .iter()
+                        .any(|option| pending.contains(option.as_str()))
+                }
+            });
+        }
+        if !initialized && (!decide_options || pending.is_empty()) {
             break;
         }
     }
-    unmatched_options(javac, &names, &processors, source, &mut out);
-    out
+    if decide_options {
+        let unmatched = javac
+            .processor_options
+            .iter()
+            .map(SmolStr::as_str)
+            .filter(|key| pending.remove(*key))
+            .collect::<Vec<_>>();
+        if !unmatched.is_empty() {
+            out.findings.push((
+                DiagnosticKind::ProcessorUnmatchedOptions,
+                vec![SmolStr::from(format!(
+                    "No annotation processor of this compilation supports the options [{}], so javac passes them to none. Drop them, or add the processor that reads them.",
+                    unmatched.join(", ")
+                ))],
+            ));
+        }
+        out.decided
+            .push((DiagnosticKind::ProcessorUnmatchedOptions, None));
+    }
 }
 
 /// What a processor supports, where `AbstractProcessor`'s method answers
@@ -339,7 +419,12 @@ fn along_superclasses<T>(
 /// version against the compilation's (`checkSourceVersionCompatibility`),
 /// and its supported annotation types (`importStringToPattern` and the
 /// wildcard check).
-fn check_processor(name: &SmolStr, processor: &Supported, source: u32, out: &mut Processing) {
+fn check_processor(
+    name: &SmolStr,
+    processor: &Supported,
+    source: u32,
+    out: &mut Processing,
+) -> Option<Pattern> {
     if let Some(version) = &processor.source_version {
         let release = version
             .strip_prefix("RELEASE_")
@@ -357,10 +442,16 @@ fn check_processor(name: &SmolStr, processor: &Supported, source: u32, out: &mut
             Some(name.clone()),
         ));
     }
-    if let Some(types) = &processor.annotation_types {
-        let strings = supported_strings(types, source);
-        for (string, pattern) in strings.iter().zip(patterns(types, source)) {
-            if pattern == Pattern::None {
+    let types = processor.annotation_types.as_deref()?;
+    let mut matching = Pattern::None;
+    let mut count = 0;
+    for string in supported_strings(types, source) {
+        count += 1;
+        match pattern(string) {
+            Pattern::All => matching = Pattern::All,
+            Pattern::Some if matching == Pattern::None => matching = Pattern::Some,
+            Pattern::Some => {}
+            Pattern::None => {
                 out.findings.push((
                     DiagnosticKind::ProcessorMalformedSupportedString,
                     vec![SmolStr::from(format!(
@@ -369,98 +460,37 @@ fn check_processor(name: &SmolStr, processor: &Supported, source: u32, out: &mut
                 ));
             }
         }
-        if strings.iter().any(|s| s == "*") && strings.len() > 1 {
-            out.findings.push((
-                DiagnosticKind::ProcessorRedundantTypesWithWildcard,
-                vec![SmolStr::from(format!(
-                    "Annotation processor '{name}' supports '*', which matches every annotation, so its other supported annotation types are redundant. Drop them, or drop '*'."
-                ))],
-            ));
-        }
-        out.decided.push((
-            DiagnosticKind::ProcessorMalformedSupportedString,
-            Some(name.clone()),
-        ));
-        out.decided.push((
-            DiagnosticKind::ProcessorRedundantTypesWithWildcard,
-            Some(name.clone()),
-        ));
     }
-}
-
-/// `warnIfUnmatchedOptions`: the `-A` options no processor javac called
-/// supports. An option no processor supports at all is unmatched, and one
-/// the first processor supports while it supports `*` is matched, because
-/// javac calls it in the first round; any other depends on which processors
-/// javac calls, which an earlier processor's `process` decides, so then the
-/// capture answers.
-fn unmatched_options(
-    javac: &JavacOptions,
-    names: &[SmolStr],
-    processors: &[Option<Supported>],
-    source: u32,
-    out: &mut Processing,
-) {
-    let Some(first) = processors.first() else {
-        return;
-    };
-    if javac.processor_options.is_empty() || names.len() != processors.len() {
-        return;
-    }
-    let first_called = first.as_ref().is_some_and(|p| {
-        p.annotation_types
-            .as_ref()
-            .is_some_and(|types| supported_strings(types, source).iter().any(|s| s == "*"))
-    });
-    let mut unmatched: Vec<&SmolStr> = Vec::new();
-    for option in &javac.processor_options {
-        if unmatched.contains(&option) {
-            continue;
-        }
-        let supports = |p: &Option<Supported>| {
-            p.as_ref()
-                .and_then(|p| p.options.as_ref())
-                .map(|options| options.contains(option))
-        };
-        if first_called && supports(first) == Some(true) {
-            continue;
-        }
-        if processors.iter().all(|p| supports(p) == Some(false)) {
-            unmatched.push(option);
-            continue;
-        }
-        return;
-    }
-    if !unmatched.is_empty() {
-        let list: Vec<&str> = unmatched.iter().map(|o| o.as_str()).collect();
+    if matching == Pattern::All && count > 1 {
         out.findings.push((
-            DiagnosticKind::ProcessorUnmatchedOptions,
+            DiagnosticKind::ProcessorRedundantTypesWithWildcard,
             vec![SmolStr::from(format!(
-                "No annotation processor of this compilation supports the options [{}], so javac passes them to none. Drop them, or add the processor that reads them.",
-                list.join(", ")
+                "Annotation processor '{name}' supports '*', which matches every annotation, so its other supported annotation types are redundant. Drop them, or drop '*'."
             ))],
         ));
     }
-    out.decided
-        .push((DiagnosticKind::ProcessorUnmatchedOptions, None));
+    out.decided.push((
+        DiagnosticKind::ProcessorMalformedSupportedString,
+        Some(name.clone()),
+    ));
+    out.decided.push((
+        DiagnosticKind::ProcessorRedundantTypesWithWildcard,
+        Some(name.clone()),
+    ));
+    Some(matching)
 }
 
-/// The supported annotation type strings javac reads: as a set, in the
-/// class file's order, with their module prefixes stripped at source level
-/// 8 or lower, as `AbstractProcessor.getSupportedAnnotationTypes` strips
-/// them.
-fn supported_strings(types: &[SmolStr], source: u32) -> Vec<SmolStr> {
-    let mut strings: Vec<SmolStr> = Vec::new();
-    for string in types {
-        let string = match string.split_once('/') {
-            Some((_, rest)) if source <= 8 => SmolStr::new(rest),
-            _ => string.clone(),
-        };
-        if !strings.contains(&string) {
-            strings.push(string);
-        }
-    }
-    strings
+/// Distinct annotation patterns in declaration order. At source level
+/// 8, AbstractProcessor strips module prefixes before deduplication.
+fn supported_strings(types: &[SmolStr], source: u32) -> impl Iterator<Item = &str> {
+    let mut seen = FxHashSet::default();
+    types
+        .iter()
+        .map(move |string| match string.split_once('/') {
+            Some((_, rest)) if source <= 8 => rest,
+            _ => string.as_str(),
+        })
+        .filter(move |s| seen.insert(*s))
 }
 
 /// What a supported annotation type string matches.
@@ -475,29 +505,23 @@ enum Pattern {
     None,
 }
 
-/// The patterns of `supported_strings(types, source)`, one each, as
-/// `JavacProcessingEnvironment.importStringToPattern` builds them.
-fn patterns(types: &[SmolStr], source: u32) -> Vec<Pattern> {
-    supported_strings(types, source)
-        .iter()
-        .map(|s| {
-            if s == "*" {
-                return Pattern::All;
-            }
-            let package = match s.split_once('/') {
-                Some((module, _)) if !vlie_salsa::is_java_name(module) => {
-                    return Pattern::None;
-                }
-                Some((_, package)) => package,
-                None => s.as_str(),
-            };
-            if valid_import_string(package) {
-                Pattern::Some
-            } else {
-                Pattern::None
-            }
-        })
-        .collect()
+/// How JavacProcessingEnvironment.importStringToPattern reads one name.
+fn pattern(s: &str) -> Pattern {
+    if s == "*" {
+        return Pattern::All;
+    }
+    let package = match s.split_once('/') {
+        Some((module, _)) if !vlie_salsa::is_java_name(module) => {
+            return Pattern::None;
+        }
+        Some((_, package)) => package,
+        None => s,
+    };
+    if valid_import_string(package) {
+        Pattern::Some
+    } else {
+        Pattern::None
+    }
 }
 
 /// `MatchingUtils.isValidImportString`: `*`, or dot-separated identifiers
@@ -840,7 +864,11 @@ mod tests {
 
     #[test]
     fn a_supported_string_is_a_pattern_as_javac_reads_it() {
-        let read = |values: &[&str], source| patterns(&strings(values), source);
+        let read = |values: &[&str], source| {
+            supported_strings(&strings(values), source)
+                .map(pattern)
+                .collect::<Vec<_>>()
+        };
         assert_eq!(
             read(&["*", "a.B", "a.*", "m/a.B"], 25),
             [Pattern::All, Pattern::Some, Pattern::Some, Pattern::Some]
@@ -855,9 +883,12 @@ mod tests {
             read(&["\u{20ac}.Price", "\u{24b6}.B"], 25),
             [Pattern::Some, Pattern::None]
         );
-        // Below 9 the module prefix is stripped before the check.
+        // At source level 8 the module prefix is stripped before the check.
         assert_eq!(read(&["class/a.B"], 8), [Pattern::Some]);
-        assert_eq!(supported_strings(&strings(&["m/*", "*"]), 8), ["*"]);
+        assert_eq!(
+            supported_strings(&strings(&["m/*", "*"]), 8).collect::<Vec<_>>(),
+            ["*"]
+        );
     }
 
     #[test]
@@ -869,15 +900,18 @@ mod tests {
             options: Some(strings(&["supportedOption"])),
         };
         let mut out = Processing::default();
-        unmatched_options(&javac, &strings(&["P"]), &[Some(wildcard())], 25, &mut out);
+        check_processors(&javac, &strings(&["P"]), [Some(wildcard())], 25, &mut out);
         assert_eq!(out.findings.len(), 1);
         assert!(out.findings[0].1[0].contains("[unknownOption]"));
 
         let reads = JavacOptions::parse(&["-AsupportedOption".to_string()]);
         let mut out = Processing::default();
-        unmatched_options(&reads, &strings(&["P"]), &[Some(wildcard())], 25, &mut out);
+        check_processors(&reads, &strings(&["P"]), [Some(wildcard())], 25, &mut out);
         assert!(out.findings.is_empty());
-        assert_eq!(out.decided.len(), 1);
+        assert!(
+            out.decided
+                .contains(&(DiagnosticKind::ProcessorUnmatchedOptions, None))
+        );
 
         // A processor that overrides `getSupportedOptions` may read it.
         let overriding = Supported {
@@ -885,13 +919,79 @@ mod tests {
             ..wildcard()
         };
         let mut out = Processing::default();
-        unmatched_options(
+        check_processors(
             &javac,
             &strings(&["P", "Q"]),
-            &[Some(wildcard()), Some(overriding)],
+            [Some(wildcard()), Some(overriding)],
             25,
             &mut out,
         );
-        assert!(out.findings.is_empty() && out.decided.is_empty());
+        assert!(
+            out.findings.is_empty()
+                && !out
+                    .decided
+                    .contains(&(DiagnosticKind::ProcessorUnmatchedOptions, None))
+        );
+    }
+
+    #[test]
+    fn operands_keep_binary_and_canonical_owner_prefixes() {
+        let mut db = vlie_salsa::TestDb::new();
+        db.add_java("package p$q; class $Owner$Type { class Member {} }");
+        db.seal_workspace();
+        let sources = vlie_def::workspace_type_index(db.db());
+        let archive = |name: &str| name == "l$ib.$Library$Nested";
+        for name in [
+            "p$q.$Owner$Type",
+            "p$q.$Owner$Type.Member",
+            "p$q.$Owner$Type$Member",
+            "l$ib.$Library$Nested",
+            "l$ib.$Library$Nested.Member",
+            "l$ib.$Library$Nested$Member",
+        ] {
+            assert!(class_exists(&sources, archive, name), "{name}");
+        }
+        assert!(!class_exists(&sources, archive, "p.q.$Owner$Type"));
+        assert!(!class_exists(&sources, archive, "l$ib.$Library.Missing"));
+    }
+
+    #[test]
+    fn a_decided_round_never_loads_another_processor() {
+        let javac = JavacOptions::parse(&["-Akey".to_string()]);
+        let first = Supported {
+            annotation_types: Some(strings(&["module/*", "*"])),
+            options: Some(strings(&["key"])),
+            ..Default::default()
+        };
+        let processors = std::iter::once(Some(first)).chain(std::iter::once_with(|| {
+            panic!("no further answer is needed")
+        }));
+        let mut out = Processing::default();
+        check_processors(&javac, &strings(&["P", "Q"]), processors, 8, &mut out);
+        assert!(out.findings.is_empty());
+        assert!(
+            out.decided
+                .contains(&(DiagnosticKind::ProcessorUnmatchedOptions, None))
+        );
+    }
+
+    #[test]
+    fn supported_strings_and_unmatched_options_keep_first_occurrence_order() {
+        let javac = JavacOptions::parse(&["-Az", "-Aa", "-Az", "-Aused"].map(String::from));
+        let first = Supported {
+            annotation_types: Some(strings(&["b*", "a*", "b*", "*"])),
+            options: Some(strings(&["used"])),
+            ..Default::default()
+        };
+        let mut out = Processing::default();
+        check_processors(&javac, &strings(&["P"]), [Some(first)], 25, &mut out);
+        assert_eq!(out.findings.len(), 4);
+        assert!(out.findings[0].1[0].contains("'b*'"));
+        assert!(out.findings[1].1[0].contains("'a*'"));
+        assert_eq!(
+            out.findings[2].0,
+            DiagnosticKind::ProcessorRedundantTypesWithWildcard
+        );
+        assert!(out.findings[3].1[0].contains("[z, a]"));
     }
 }

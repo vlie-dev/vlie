@@ -101,10 +101,12 @@ impl BytecodeTypeDecl {
         }
         let stub_type_ref = member.signature.return_type.as_ref()?;
         let ty = stub_type_ref_to_def_type_ref_with(stub_type_ref, self.default_nullability(db));
-        Some(match stated_nullability(member.nullability) {
-            Some(n) => with_top_level_nullability(ty, n),
-            None => ty,
-        })
+        Some(
+            match stated_nullability(member.nullability, member.nullability_annotation.as_ref()) {
+                Some(n) => with_top_level_nullability(ty, n),
+                None => ty,
+            },
+        )
     }
 
     /// The value has to match the field's type as javac's class reader
@@ -198,11 +200,13 @@ impl BytecodeTypeDecl {
             .enumerate()
             .map(|(i, t)| {
                 let ty = stub_type_ref_to_def_type_ref_with(t, nullable);
-                match member
-                    .param_nullability
-                    .get(i)
-                    .and_then(|n| stated_nullability(*n))
-                {
+                match stated_nullability(
+                    member.param_nullability.get(i).copied().unwrap_or_default(),
+                    member
+                        .param_nullability_annotations
+                        .get(i)
+                        .and_then(Option::as_ref),
+                ) {
                     Some(n) => with_top_level_nullability(ty, n),
                     None => ty,
                 }

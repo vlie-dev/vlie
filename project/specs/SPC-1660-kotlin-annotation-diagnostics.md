@@ -2,7 +2,7 @@
 id: SPC-1660
 artifact: spec
 status: live
-revised: 2026-12-30
+revised: 2026-12-31
 states: [REQ-6301]
 ---
 
@@ -15,7 +15,7 @@ states: [REQ-6301]
 | Theme             | `15` (`annotations`, compiler rule)                              |
 | Implemented codes | `1` (`K15001`; severity: `1` error, `0` warnings)                |
 | Counterparts      | `1` mapped (`Counterpart::Kotlinc`) in `kind.rs`                 |
-| Gold fixtures     | `34`                                                             |
+| Gold fixtures     | `35`                                                             |
 | Emitting crate    | `vlie-analysis` (`crates/vlie-analysis/src/hir/kotlin/optin.rs`) |
 
 ## Scope
@@ -61,7 +61,9 @@ opting in.
   named as the receiver is of its own class. A receiver whose type is a
   type parameter requires none, nor does a written receiver whose type
   its declaration names by a type alias, as the compiler keeps the
-  alias. A local without a type has that of its initializer. An implicit
+  alias. A local without a type has that of its initializer. A captured
+  binding and its initializer are read in the declaring body. Each
+  body's parameter and local sources are indexed on demand. An implicit
   receiver is of its class also where an alias names it.
 - **Covered use sites**: unqualified and explicit-receiver calls,
   constructor calls, bare property and field reads, and qualified
@@ -75,8 +77,12 @@ opting in.
   body or the decoded binary enum entry, by the entry's name alone,
   whichever enum declares it. An entry named `WARNING` does not emit
   K15001, any other entry does, and an unresolved source reference
-  leaves the level unknown. Omitting `level` defaults to `ERROR`.
-- **Opt-in and propagation**: `allowed_markers` walks the syntax tree
+  leaves the level unknown. Omitting `level` defaults to `ERROR`. Marker
+  levels and class markers are shared by all bodies in the file's HIR
+  query. The query also caches accepted markers by syntax container and
+  applicable property or constructor part. These facts stay within one
+  compilation view and expire with the query run.
+- **Opt-in and propagation**: `remove_allowed` walks the syntax tree
   from the file to the use and takes the annotations of the file
   (`@file:...`), of every declaration around the use, a local function,
   local variable, property accessor, parameter or anonymous object's
@@ -152,6 +158,7 @@ opting in.
 | `K15001` | `receiver-class-marker`            | fires      | The receiver's own class is marked, beside a marked superclass.                                                  |
 | `K15001` | `named-object-receiver`            | fires      | An object's or companion's own marker is required, its superclass's is not.                                      |
 | `K15001` | `receiver-class-opt-in`            | near-miss  | The receiver's own class opts in to its marked superclass.                                                       |
+| `K15001` | `captured-alias-receiver`          | near-miss  | A local class captures an alias-typed value and its inferred copy.                                               |
 | `K15001` | `alias-receiver`                   | near-miss  | The receiver's declared type is an alias of the marked class.                                                    |
 | `K15001` | `unresolved-call`                  | unknown    | An unresolved call cannot establish a marker requirement.                                                        |
 | `K15001` | `recovery`                         | recovery   | A reported call leaves a subsequent opted-in caller clean.                                                       |

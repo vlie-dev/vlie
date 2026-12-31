@@ -133,7 +133,7 @@ fn is_stdlib_jar(name: &str) -> bool {
 /// The first Kotlin stdlib JAR directly inside `dir`, if any.
 fn stdlib_in_dir(dir: &Path) -> Option<PathBuf> {
     let entries = std::fs::read_dir(dir).ok()?;
-    let mut matches: Vec<PathBuf> = entries
+    entries
         .filter_map(Result::ok)
         .map(|e| e.path())
         .filter(|p| {
@@ -143,9 +143,7 @@ fn stdlib_in_dir(dir: &Path) -> Option<PathBuf> {
                     .map(is_stdlib_jar)
                     .unwrap_or(false)
         })
-        .collect();
-    matches.sort();
-    matches.into_iter().next()
+        .min()
 }
 
 /// Recursively search `dir` (up to `depth` levels) for a Kotlin stdlib JAR.

@@ -41,26 +41,54 @@ pub fn references(token: &SyntaxToken, language: Language) -> Vec<TextRange> {
         return Vec::new();
     }
     let text = token.text();
-    text.match_indices('[')
-        .filter_map(|(at, _)| {
-            let (name, tail) = text[at + 1..].split_once(']')?;
-            if tail.starts_with(['[', '(']) {
-                return None;
-            }
-            let path = name.split('(').next()?;
-            if path.is_empty()
-                || !path
+    // Each closing bracket can complete only the most recent opener.
+    // Even a long run of unmatched openers scans the comment once.
+    let mut start = None;
+    let mut ranges = Vec::new();
+    for (at, bracket) in text.match_indices(['[', ']']) {
+        if bracket == "[" {
+            start = Some(at + 1);
+        } else if let Some(from) = start.take()
+            && !text[at + 1..].starts_with(['[', '('])
+            && kdoc_parts(&text[from..at]).is_some()
+            && let Ok(offset) = TextSize::try_from(from)
+        {
+            ranges.push(TextRange::at(
+                token.text_range().start() + offset,
+                TextSize::of(&text[from..at]),
+            ));
+        }
+    }
+    ranges
+}
+
+/// Separate the optional signature before splitting any qualified names.
+/// A quoted segment is one identifier, including any spaces in its name.
+fn kdoc_parts(reference: &str) -> Option<(&str, Option<&str>)> {
+    let (path, args) = match reference.split_once('(') {
+        Some((path, args)) => (path, Some(args.strip_suffix(')')?)),
+        None => (reference, None),
+    };
+    if args.is_some_and(|args| args.contains(['(', ')', '\n', '\r']))
+        || path
+            .split_once('#')
+            .is_some_and(|(_, member)| member.contains(['#', '.']))
+    {
+        return None;
+    }
+    for segment in path.strip_prefix('#').unwrap_or(path).split(['.', '#']) {
+        let name = vlie_parser::identifier_name(segment);
+        if name.is_empty()
+            || name.contains(['`', '\n', '\r'])
+            || (name == segment
+                && !name
                     .chars()
-                    .all(|c| c.is_alphanumeric() || matches!(c, '.' | '#' | '$' | '_' | '`'))
-            {
-                return None;
-            }
-            Some(TextRange::at(
-                token.text_range().start() + TextSize::try_from(at + 1).ok()?,
-                TextSize::of(name),
-            ))
-        })
-        .collect()
+                    .all(|c| c.is_alphanumeric() || matches!(c, '$' | '_')))
+        {
+            return None;
+        }
+    }
+    Some((path, args))
 }
 
 fn java_references(token: &SyntaxToken) -> Vec<TextRange> {
@@ -91,11 +119,20 @@ pub fn resolve_reference<'db>(
         // The reference of the comment written as `reference` is.
         let written = |text: &str| -> String { text.split_whitespace().collect() };
         let content = file.content(db);
+        let reference = written(reference);
         let range = java_references(doc)
             .into_iter()
-            .find(|range| written(&content[*range]) == written(reference))?;
+            .find(|range| written(&content[*range]) == reference)?;
         return java_reference_at(db, file, range);
     }
+    let (reference, args) = kdoc_parts(reference)?;
+    let unquoted;
+    let reference = if reference.contains('`') {
+        unquoted = reference.replace('`', "");
+        unquoted.as_str()
+    } else {
+        reference
+    };
     let token = doc.clone();
     let imports = vlie_resolve::file_import_map(db, file);
     let context = std::iter::successors(token.next_token(), SyntaxToken::next_token)
@@ -124,18 +161,21 @@ pub fn resolve_reference<'db>(
         accepts,
     };
     if let Some((path, member)) = reference.split_once('#') {
-        return scope.member(path, member);
+        return scope.member(path, member, args);
     }
-    if !reference.contains(['.', '('])
+    if args.is_none()
+        && !reference.contains('.')
         && let Some(target) = parameter(db, file, &context, reference)
     {
         return Some(DocTarget::Local(target));
     }
-    if let Some(id) = resolve(reference) {
+    if args.is_none()
+        && let Some(id) = resolve(reference)
+    {
         return Some(DocTarget::Symbol(DefKind::Type(id)));
     }
     let (path, member) = reference.rsplit_once('.').unwrap_or(("", reference));
-    scope.member(path, member)
+    scope.member(path, member, args)
 }
 
 /// Where the Java documentation reference that spans `range` leads, or
@@ -205,7 +245,8 @@ fn parameter(
             )
         })
         .find(|n| {
-            navigation::header_name(n).is_some_and(|t| t.text() == name)
+            navigation::header_name(n)
+                .is_some_and(|t| vlie_parser::identifier_name(t.text()) == name)
                 && !n.ancestors().take_while(|a| a != &declaration).any(|a| {
                     matches!(
                         a.kind(),
@@ -240,25 +281,20 @@ impl<'db> DocScope<'_, 'db> {
     /// The member `member` of the type `path` names, or, with no path, of
     /// the types around the comment, their supertypes, then the Kotlin
     /// top-level functions and properties the file sees.
-    fn member(&self, path: &str, member: &str) -> Option<DocTarget<'db>> {
-        let (name, args) = member
-            .split_once('(')
-            .map_or((member, None), |(n, a)| (n, a.strip_suffix(')')));
-        let owners: Vec<TypeId<'db>> = if path.is_empty() {
+    fn member(&self, path: &str, name: &str, args: Option<&str>) -> Option<DocTarget<'db>> {
+        let find = |owner| self.member_of(owner, name, args);
+        let symbol = if path.is_empty() {
             self.context
                 .parent_ancestors()
                 .filter(|n| navigation::is_type_declaration(n.kind()))
                 .filter_map(|n| navigation::source_type(self.db, self.file, &n))
-                .collect()
+                .find_map(find)
         } else {
-            (self.resolve)(path).into_iter().collect()
+            (self.resolve)(path).and_then(find)
         };
-        for owner in &owners {
-            if let Some(symbol) = self.member_of(*owner, name, args) {
-                return Some(DocTarget::Symbol(symbol));
-            }
-        }
-        self.top_level(path, name).map(DocTarget::Symbol)
+        symbol
+            .or_else(|| self.top_level(path, name))
+            .map(DocTarget::Symbol)
     }
 
     /// `name` among the members of `owner` and of its supertypes, or its
@@ -285,11 +321,11 @@ impl<'db> DocScope<'_, 'db> {
         let symbol = if own_name {
             search(owner, vlie_def::CONSTRUCTOR_NAME)
         } else {
-            std::iter::once(owner)
-                .chain(crate::reference_types::all_supertypes(
-                    self.db, self.view, owner,
-                ))
-                .find_map(|candidate| search(candidate, name))
+            search(owner, name).or_else(|| {
+                crate::reference_types::all_supertypes(self.db, self.view, owner)
+                    .into_iter()
+                    .find_map(|candidate| search(candidate, name))
+            })
         }?;
         Some(crate::symbol::declared_symbol(self.db, self.view, &symbol))
     }
@@ -327,9 +363,8 @@ impl<'db> DocScope<'_, 'db> {
                 .into_iter()
                 .find_map(|top| {
                     let decl = navigation::type_decl(self.db, self.view, top.facade);
-                    let named = decl.members_by_name(self.db, &Name::new(target_name.as_str()));
-                    let found = named.iter().find(|m| m.member_index == top.item_index)?;
-                    let symbol = crate::symbol::member_symbol(top.facade, found);
+                    let found = decl.member(self.db, top.item_index)?;
+                    let symbol = crate::symbol::member_symbol(top.facade, &found);
                     Some(crate::symbol::declared_symbol(self.db, self.view, &symbol))
                 })
         })
@@ -361,6 +396,60 @@ mod tests {
             .expect("Javadoc comment");
         let refs = references(&comment, Language::Java);
         assert!(refs.is_empty());
+    }
+
+    #[test]
+    fn quoted_kdoc_tracks_import_and_declaration_edits() {
+        let mut fixture = TestDb::new();
+        let (lib, _) = fixture.add_kotlin("package p.`in`\nfun `when`() = 1");
+        let (file, _) = fixture
+            .add_kotlin("import p.`in`.`when` as `is`\n/** [`is`] [p.`in`.`when`] */\nfun f() {}");
+        fixture.seal_workspace();
+        let resolved = |db: &dyn Db| {
+            let root = vlie_parser::queries::full_cst(db, file).cst();
+            let doc = root
+                .descendants_with_tokens()
+                .filter_map(|e| e.into_token())
+                .find(|t| t.kind() == SyntaxKind::DOC_COMMENT)
+                .unwrap();
+            let text = file.content(db);
+            references(&doc, Language::Kotlin)
+                .into_iter()
+                .map(|range| {
+                    matches!(
+                        resolve_reference(db, file, &doc, &text[range], |_, _, _, _| true),
+                        Some(DocTarget::Symbol(DefKind::Function(_)))
+                    )
+                })
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(resolved(fixture.db()), [true, true]);
+        fixture.set_file_text(file, "/** [`is`] [p.`in`.`when`] */\nfun f() {}");
+        assert_eq!(resolved(fixture.db()), [false, true]);
+        fixture.set_file_text(lib, "package p.`in`\nfun renamed() = 1");
+        assert_eq!(resolved(fixture.db()), [false, false]);
+    }
+
+    #[test]
+    fn malformed_kdoc_links_leave_the_next_target_intact() {
+        for count in [1, 16, 512] {
+            let source = format!(
+                "/** {}[α] [bad(] [`open] [a..b] [label][β] [url](https://x) */",
+                "[".repeat(count)
+            );
+            let (db, file) = TestDb::single_kotlin(&source);
+            let root = vlie_parser::queries::full_cst(db.db(), file).cst();
+            let doc = root
+                .descendants_with_tokens()
+                .filter_map(|e| e.into_token())
+                .find(|t| t.kind() == SyntaxKind::DOC_COMMENT)
+                .unwrap();
+            let names: Vec<_> = references(&doc, Language::Kotlin)
+                .into_iter()
+                .map(|r| &source[r])
+                .collect();
+            assert_eq!(names, ["α", "β"]);
+        }
     }
 
     #[test]

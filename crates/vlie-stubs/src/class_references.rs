@@ -70,12 +70,13 @@ impl ClassReferences {
     /// The references of several archives as one set.
     pub(crate) fn joined<'a>(archives: impl IntoIterator<Item = &'a ClassReferences>) -> Self {
         let mut keys: FxHashSet<u64> = FxHashSet::default();
-        let mut open = false;
         for archive in archives {
+            if archive.open {
+                return Self::new(FxHashSet::default(), true);
+            }
             keys.extend(&archive.keys);
-            open |= archive.open;
         }
-        Self::new(keys, open)
+        Self::new(keys, false)
     }
 
     fn new(keys: FxHashSet<u64>, open: bool) -> Self {
@@ -99,6 +100,9 @@ pub(crate) struct Collector {
 impl Collector {
     /// Take in a class the archive declares, by its dotted binary name.
     pub(crate) fn declare(&mut self, binary: &str) {
+        if self.open {
+            return;
+        }
         self.declared
             .insert(top_level_class_key(&binary.replace('.', "/")));
     }
@@ -113,11 +117,17 @@ impl Collector {
     /// `bytes`. A pool that can't be walked is a class file that declares
     /// nothing, since no stub is read from it either.
     pub(crate) fn class_file(&mut self, bytes: &[u8]) {
+        if self.open {
+            return;
+        }
         let Some(pool) = NamePool::read(bytes) else {
             return;
         };
         for text in &pool.texts {
             self.text(text);
+            if self.open {
+                return;
+            }
         }
         for text in pool.class_names() {
             self.named.insert(key_of(text));
@@ -125,6 +135,9 @@ impl Collector {
     }
 
     pub(crate) fn finish(self) -> ClassReferences {
+        if self.open {
+            return ClassReferences::new(FxHashSet::default(), true);
+        }
         let mut named = self.named;
         named.retain(|key| !self.declared.contains(key));
         ClassReferences::new(named, self.open)
@@ -137,6 +150,7 @@ impl Collector {
         // as a surrogate pair and in a source name as one sequence.
         if text.windows(2).any(|w| w[0] == 0xED && w[1] >= 0xA0) {
             self.open = true;
+            return;
         }
         let ends_name = |b: &u8| {
             matches!(
@@ -178,7 +192,7 @@ struct NamePool<'a> {
     /// Each pool slot's position in `texts`, for a text entry.
     slots: Vec<Option<u32>>,
     /// The slots the `CONSTANT_Class` entries name.
-    classes: Vec<u16>,
+    classes: FxHashSet<u16>,
 }
 
 impl<'a> NamePool<'a> {
@@ -186,7 +200,7 @@ impl<'a> NamePool<'a> {
         let mut pool = NamePool {
             texts: Vec::new(),
             slots: vec![None],
-            classes: Vec::new(),
+            classes: FxHashSet::default(),
         };
         ClassCursor::at_pool(bytes).pool(|entry| {
             // A long's second slot holds no text.
@@ -198,7 +212,9 @@ impl<'a> NamePool<'a> {
                     text = Some(pool.texts.len() as u32);
                     pool.texts.push(body);
                 }
-                (7, &[high, low]) => pool.classes.push(u16::from_be_bytes([high, low])),
+                (7, &[high, low]) => {
+                    pool.classes.insert(u16::from_be_bytes([high, low]));
+                }
                 _ => {}
             }
             pool.slots.push(text);
@@ -289,11 +305,22 @@ mod tests {
     }
 
     #[test]
+    fn class_read_guard_hashes_each_referenced_text_slot_once() {
+        let mut bytes = pool(&["Name"]);
+        bytes.extend([7, 0, 4]);
+        bytes[9] += 1;
+        assert_eq!(NamePool::read(&bytes).unwrap().class_names().count(), 1);
+    }
+
+    #[test]
     fn what_cannot_be_read_may_name_any_class() {
         let mut klib = Collector::default();
+        klib.class_file(&pool(&["p/Before"]));
         klib.open();
+        klib.class_file(&pool(&["p/After"]));
         let klib = klib.finish();
         assert!(klib.may_name(top_level_class_key("q/Any")));
+        assert!(klib.keys.is_empty());
         let joined = ClassReferences::joined([&ClassReferences::default(), &klib]);
         assert!(joined.may_name(top_level_class_key("q/Any")));
         // A cut-off pool names nothing.

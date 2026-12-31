@@ -8,7 +8,10 @@
 //! the supertype closure. Ranges come from the CST (`cx.cst_root()`), which the
 //! diet item tree does not carry.
 
+use std::collections::hash_map::Entry;
+
 use rowan::TextRange;
+use rustc_hash::{FxHashMap, FxHashSet};
 use smol_str::SmolStr;
 use vlie_common::{Diagnostic, DiagnosticKind, SyntaxKind};
 use vlie_def::{ClassItem, DeclKind, MemberItem, Modifiers, Name, TypeRef};
@@ -19,8 +22,8 @@ use vlie_parser::{AstNode, SyntaxNode};
 use vlie_salsa::{TypeId, WellKnownAnnotation, WellKnownType};
 
 use crate::semantic::common::{
-    MAX_SUPERTYPE_NODES, class_item_of, declaration_place, erasure_key, is_interface, last_ident,
-    named_ref, qualified_class_ref,
+    MAX_SUPERTYPE_NODES, class_item_of, declaration_place, declared_class, erasure_key,
+    is_interface, last_ident,
 };
 use crate::semantic::{SemanticCheck, SemanticContext, SemanticVisitor};
 
@@ -104,14 +107,7 @@ impl SemanticVisitor for InvalidSupertypeVisitor {
     }
 
     fn visit(&mut self, node: &SyntaxNode, cx: &SemanticContext<'_>, out: &mut Vec<Diagnostic>) {
-        let Some(cname) = node
-            .children()
-            .find(|c| c.kind() == SyntaxKind::NAME)
-            .and_then(|n| last_ident(&n))
-        else {
-            return;
-        };
-        let Some(tid) = cx.resolve_type_ref_at(node, &named_ref(&cname)) else {
+        let Some(tid) = declared_class(cx, node) else {
             return;
         };
         let Some(cls) = class_item_of(cx, tid) else {
@@ -177,13 +173,7 @@ impl SemanticVisitor for CyclicInheritanceVisitor {
         let Some(name) = last_ident(&name_node) else {
             return;
         };
-        // Identify the visited class by its *qualified* name — see
-        // `qualified_class_ref`.
-        let Some(self_ref) = qualified_class_ref(node) else {
-            return;
-        };
-        let fim = cx.import_map();
-        let Some(start) = vlie_resolve::resolve_type_ref_to_id(cx.db(), &fim, &self_ref) else {
+        let Some(start) = declared_class(cx, node) else {
             return;
         };
 
@@ -191,6 +181,8 @@ impl SemanticVisitor for CyclicInheritanceVisitor {
         // was reached from, so the cycle is the path back from the id whose
         // supertype is `start`.
         let mut reached: Vec<(TypeId<'_>, usize)> = vec![(start, 0)];
+        let mut visited = rustc_hash::FxHashSet::default();
+        visited.insert(start);
         let mut next = 0;
         let mut closing = None;
         while next < reached.len() && reached.len() <= MAX_SUPERTYPE_NODES {
@@ -210,7 +202,7 @@ impl SemanticVisitor for CyclicInheritanceVisitor {
                     closing = Some(at);
                     break;
                 }
-                if !reached.iter().any(|(r, _)| *r == sid) {
+                if visited.insert(sid) {
                     reached.push((sid, at));
                 }
             }
@@ -280,7 +272,7 @@ impl SemanticVisitor for RepeatedInterfaceVisitor {
         // both repeat, the second also a J13002 clash. A name that doesn't
         // resolve is J06007's and is never compared. A parameterized entry is
         // reported at its type arguments, as javac reports it.
-        let mut seen: Vec<TypeId<'_>> = Vec::new();
+        let mut seen = FxHashSet::default();
         for ty in node
             .children()
             .filter(|c| c.kind() == SyntaxKind::CLASS_TYPE)
@@ -293,7 +285,7 @@ impl SemanticVisitor for RepeatedInterfaceVisitor {
             else {
                 continue;
             };
-            if seen.contains(&tid) {
+            if !seen.insert(tid) {
                 let at = ty
                     .children()
                     .find(|c| c.kind() == SyntaxKind::TYPE_ARG_LIST)
@@ -303,8 +295,6 @@ impl SemanticVisitor for RepeatedInterfaceVisitor {
                     at,
                     [name],
                 ));
-            } else {
-                seen.push(tid);
             }
         }
     }
@@ -400,25 +390,11 @@ impl SemanticVisitor for NotAnOverrideVisitor {
         if overriding.is_empty() {
             return;
         }
-        // Identify the visited class by its *qualified* name — see
-        // `qualified_class_ref`.
-        let Some(self_ref) = qualified_class_ref(node) else {
+        let Some(tid) = declared_class(cx, node) else {
             return;
         };
         let fim = cx.import_map();
-        let Some(resolved_tid) = vlie_resolve::resolve_type_ref_to_id(cx.db(), &fim, &self_ref)
-        else {
-            return;
-        };
         let db = cx.db();
-        // In multi-release projects two source files can declare the same FQN;
-        // always inspect the `TypeId` anchored to *this* file so `item.members`
-        // aligns with `cx.file()`'s `decl_name_ranges`.
-        let tid = TypeId::new(
-            db,
-            vlie_salsa::DeclOrigin::Source(cx.file().file_id(db)),
-            resolved_tid.fqn(db),
-        );
         let Some(item) = class_item_of(cx, tid) else {
             return;
         };
@@ -427,6 +403,15 @@ impl SemanticVisitor for NotAnOverrideVisitor {
             return;
         };
         let names = vlie_hir::decl_name_ranges(db, cx.file());
+        let mut methods = FxHashMap::default();
+        for (index, member) in item.members.iter().enumerate() {
+            if let MemberItem::Method(f) = member
+                && let Some(&range) = names.get(f.ast_id.0 as usize)
+            {
+                methods.entry(range).or_insert(index);
+            }
+        }
+        let components: FxHashSet<_> = item.record_components.iter().map(|c| &c.name).collect();
         // The closure reads `Object`'s methods when the class path holds
         // it, an interface's only the public ones (JLS 9.2); without it an
         // `Object` method name is exempt.
@@ -435,16 +420,13 @@ impl SemanticVisitor for NotAnOverrideVisitor {
             if !object_read && OBJECT_METHODS.contains(&mname.as_str()) {
                 continue;
             }
-            let index = item.members.iter().position(|m| {
-                matches!(m, MemberItem::Method(f)
-                    if names.get(f.ast_id.0 as usize) == Some(&name_range))
-            });
+            let index = methods.get(&name_range).copied();
             // A record's explicit accessor of a component may carry
             // `@Override` (JLS 9.6.4.4).
             let accessor = index.is_some_and(|i| {
                 matches!(&item.members[i], MemberItem::Method(f)
                     if f.params.is_empty()
-                        && item.record_components.iter().any(|c| c.name == f.name))
+                        && components.contains(&f.name))
             });
             // javac's `Check.isOverrider` compares the results too: a
             // method of the same signature whose return type can't stand
@@ -601,7 +583,7 @@ impl SemanticVisitor for OverrideRulesVisitor {
 
     fn visit(&mut self, node: &SyntaxNode, cx: &SemanticContext<'_>, out: &mut Vec<Diagnostic>) {
         let db = cx.db();
-        let Some(tid) = super::checked::class_self_tid(cx, node) else {
+        let Some(tid) = declared_class(cx, node) else {
             return;
         };
         let Some(cls) = class_item_of(cx, tid) else {
@@ -610,11 +592,21 @@ impl SemanticVisitor for OverrideRulesVisitor {
         let fim = cx.import_map();
         let set = vlie_infer::inherited_method_closure(db, cx.view(), tid);
         let names = vlie_hir::decl_name_ranges(db, cx.file());
+        // Preserve the closure's target order within each erased signature.
+        let mut inherited = FxHashMap::default();
+        for target in set.methods.iter().filter(|d| d.owner != tid) {
+            if let Some(erasures) = &target.erasures {
+                inherited
+                    .entry((&target.name, erasures))
+                    .or_insert_with(Vec::new)
+                    .push(target);
+            }
+        }
         for own in set.methods.iter().filter(|d| d.owner == tid) {
             let Some(MemberItem::Method(m)) = cls.members.get(own.index as usize) else {
                 continue;
             };
-            if !super::class_kind::valid_override_declaration(&cls, m) {
+            if !super::class_kind::valid_override_declaration(cls, m) {
                 continue;
             }
             let Some(&range) = names.get(m.ast_id.0 as usize) else {
@@ -623,10 +615,12 @@ impl SemanticVisitor for OverrideRulesVisitor {
             let Some(erasures) = &own.erasures else {
                 continue;
             };
+            let Some(targets) = inherited.get(&(&own.name, erasures)) else {
+                continue;
+            };
             let mut reported = Vec::new();
-            for target in set.methods.iter().filter(|d| {
-                d.owner != tid && d.name == own.name && d.erasures.as_ref() == Some(erasures)
-            }) {
+            let mut own_parameters = None;
+            for &target in targets {
                 let sid = target.owner;
                 let mut emit = |diagnostic: Diagnostic| {
                     if reported.contains(&diagnostic.kind) {
@@ -634,7 +628,7 @@ impl SemanticVisitor for OverrideRulesVisitor {
                     }
                     reported.push(diagnostic.kind);
                     out.push(match source_method(cx, sid, target.index) {
-                        Some(f) => with_overridden(diagnostic, cx, sid, &f),
+                        Some(f) => with_overridden(diagnostic, cx, sid, f),
                         None => diagnostic,
                     });
                 };
@@ -652,7 +646,11 @@ impl SemanticVisitor for OverrideRulesVisitor {
                     continue;
                 }
                 if !erasures.is_empty() || own.is_generic || target.is_generic {
-                    let Some(a) = vlie_infer::member_parameters(db, &fim, tid, tid, own.index)
+                    let Some(a) = own_parameters
+                        .get_or_insert_with(|| {
+                            vlie_infer::member_parameters(db, &fim, tid, tid, own.index)
+                        })
+                        .as_ref()
                     else {
                         continue;
                     };
@@ -738,7 +736,7 @@ impl SemanticVisitor for OverrideRulesVisitor {
                 .filter_map(|e| e.into_token())
                 .find(|t| t.kind() == SyntaxKind::CLASS_KW)
         {
-            inherited_unchecked_returns(cx, tid, keyword.text_range(), out);
+            inherited_unchecked_returns(cx, tid, &set, &fim, keyword.text_range(), out);
         }
     }
 }
@@ -757,30 +755,41 @@ impl SemanticVisitor for OverrideRulesVisitor {
 fn inherited_unchecked_returns<'db>(
     cx: &SemanticContext<'db>,
     class: TypeId<'db>,
+    closure: &vlie_infer::InheritedMethodClosure<'db>,
+    fim: &vlie_resolve::FileImportMap<'db>,
     at: rowan::TextRange,
     out: &mut Vec<Diagnostic>,
 ) {
-    let db = cx.db();
-    let closure = vlie_infer::inherited_method_closure(db, cx.view(), class);
     if !closure.complete {
         return;
     }
-    let fim = cx.import_map();
-    for abs in closure
+    let db = cx.db();
+    let mut abstracts = closure
         .methods
         .iter()
         .filter(|d| d.owner != class && d.is_abstract && !d.is_static)
-    {
+        .peekable();
+    if abstracts.peek().is_none() {
+        return;
+    }
+    // Root first, then superclass chain. The first class declaration
+    // of each signature is the candidate for every abstract owner.
+    let mut implementations = FxHashMap::default();
+    for method in &closure.methods {
+        if !method.is_static
+            && !closure.is_interface(method.owner)
+            && let Some(erasures) = &method.erasures
+        {
+            implementations
+                .entry((&method.name, erasures))
+                .or_insert(method);
+        }
+    }
+    for abs in abstracts {
         let Some(erasures) = &abs.erasures else {
             continue;
         };
-        let implementation = closure.methods.iter().find(|d| {
-            !closure.is_interface(d.owner)
-                && !d.is_static
-                && d.name == abs.name
-                && d.erasures.as_ref() == Some(erasures)
-        });
-        let Some(implementation) = implementation else {
+        let Some(&implementation) = implementations.get(&(&abs.name, erasures)) else {
             continue;
         };
         if implementation.owner == class
@@ -790,7 +799,7 @@ fn inherited_unchecked_returns<'db>(
         }
         if vlie_infer::implementation_return_substitutable(
             db,
-            &fim,
+            fim,
             class,
             (implementation.owner, implementation.index),
             (abs.owner, abs.index),
@@ -806,20 +815,20 @@ fn inherited_unchecked_returns<'db>(
         )
         .with_suppression_at(at.start());
         out.push(match source_method(cx, abs.owner, abs.index) {
-            Some(f) => with_overridden(diagnostic, cx, abs.owner, &f),
+            Some(f) => with_overridden(diagnostic, cx, abs.owner, f),
             None => diagnostic,
         });
     }
 }
 
 /// The source declaration of the method at `index` of `owner`.
-fn source_method(
-    cx: &SemanticContext<'_>,
+fn source_method<'db>(
+    cx: &SemanticContext<'db>,
     owner: TypeId<'_>,
     index: u32,
-) -> Option<vlie_def::FunctionItem> {
+) -> Option<&'db vlie_def::FunctionItem> {
     match class_item_of(cx, owner)?.members.get(index as usize)? {
-        MemberItem::Method(f) => Some(f.clone()),
+        MemberItem::Method(f) => Some(f),
         _ => None,
     }
 }
@@ -874,13 +883,11 @@ impl SemanticVisitor for AbstractMethodNotImplementedVisitor {
         };
         // A class whose name an import or another declaration also gives
         // resolves to that one; only the declaration's own type is checked.
-        let Some(tid) =
-            super::checked::class_self_tid(cx, node).filter(|t| match t.origin(cx.db()) {
-                vlie_salsa::DeclOrigin::Source(file) => cx.declares(file),
-                vlie_salsa::DeclOrigin::Local { .. } => true,
-                _ => false,
-            })
-        else {
+        let Some(tid) = declared_class(cx, node).filter(|t| match t.origin(cx.db()) {
+            vlie_salsa::DeclOrigin::Source(file) => cx.declares(file),
+            vlie_salsa::DeclOrigin::Local { .. } => true,
+            _ => false,
+        }) else {
             return;
         };
         let declared_abstract = node
@@ -898,11 +905,7 @@ impl SemanticVisitor for AbstractMethodNotImplementedVisitor {
 
     fn finish(&mut self, cx: &SemanticContext<'_>, out: &mut Vec<Diagnostic>) {
         for anonymous in anonymous_classes(cx) {
-            let base = match anonymous.base_type.unannotated() {
-                TypeRef::Named { name, .. } => name.as_str().to_owned(),
-                _ => String::new(),
-            };
-            let name = SmolStr::new(format!("<anonymous {base}>"));
+            let name = SmolStr::new(format!("<anonymous {}>", anonymous.base_name));
             report_unimplemented(cx, anonymous.class, name, anonymous.at, out);
         }
     }
@@ -915,62 +918,136 @@ pub(crate) struct AnonymousClass<'db> {
     pub(crate) class: TypeId<'db>,
     /// The body whose expression creates it.
     pub(crate) declaring: vlie_hir::FunctionLoc<'db>,
-    /// Its index in the declaring body's `anonymous_classes`.
-    pub(crate) index: u32,
-    /// The type its creation names.
-    pub(crate) base_type: TypeRef,
-    /// Where javac reports about the class: its body's `{`, or a
-    /// constant's name.
+    /// The creating expression in that body, when lowering recorded one.
+    pub(crate) creation: Option<vlie_hir::ExprId<'db>>,
+    /// Name for J13008, without copying the whole base type.
+    base_name: SmolStr,
+    /// The new expression or enum constant, local to this query.
+    pub(super) declaration: SyntaxNode,
+    /// Where javac reports about the class: its body's opening brace or
+    /// the enum constant's name.
     pub(crate) at: TextRange,
 }
 
-/// Every anonymous class of the file `cx` checks, once each, in the order
-/// of the bodies that declare them.
-pub(crate) fn anonymous_classes<'db>(cx: &SemanticContext<'db>) -> Vec<AnonymousClass<'db>> {
-    let db = cx.db();
-    let root = cx.cst_root();
-    let mut bodies = cx.functions();
-    for f in vlie_hir::file_field_initializers(db, cx.file()) {
-        if !bodies.contains(&f) {
-            bodies.push(f);
-        }
-    }
-    let mut found: Vec<AnonymousClass<'db>> = Vec::new();
-    for declaring in bodies {
-        let body = vlie_hir::function_body(db, declaring);
-        for (index, info) in body.body.anonymous_classes.iter().enumerate() {
-            let Some(at) = info
-                .declaration_site
-                .as_ref()
-                .and_then(|site| {
-                    site.node_in_file(&root, vlie_hir::body_base_offset(db, declaring))
-                })
-                .and_then(|creation| anonymous_class_position(&creation))
-            else {
-                continue;
-            };
-            if found.iter().any(|a| a.at == at) {
+#[derive(Default)]
+pub(in crate::semantic) struct AnonymousClasses<'db> {
+    ordered: Vec<AnonymousClass<'db>>,
+    by_position: FxHashMap<TextRange, usize>,
+}
+
+/// Build both indexes in declaration order. An enum constant's expression
+/// site is its argument list or name, while its declaration covers the
+/// whole constant. The anonymous type identifies the creation for both
+/// enum constants and ordinary new expressions.
+fn anonymous_index<'a, 'db>(cx: &'a SemanticContext<'db>) -> &'a AnonymousClasses<'db> {
+    cx.anonymous.get_or_init(|| {
+        let db = cx.db();
+        let root = cx.cst_root();
+        let mut found = AnonymousClasses::default();
+        for &declaring in cx.java_bodies() {
+            let body = vlie_hir::function_body(db, declaring);
+            if body.body.anonymous_classes.is_empty() {
                 continue;
             }
-            found.push(AnonymousClass {
-                class: vlie_hir::anonymous_class_type_id(db, declaring, index as u32),
-                declaring,
-                index: index as u32,
-                base_type: info.base_type.clone(),
-                at,
-            });
+            let mut creations = FxHashMap::default();
+            for (expr, value) in body.body.exprs.iter() {
+                if let vlie_hir::Expr::NewAnonymous {
+                    anonymous_type_id, ..
+                } = value
+                {
+                    creations.entry(*anonymous_type_id).or_insert(expr);
+                }
+            }
+            let base = vlie_hir::body_base_offset(db, declaring);
+            for (index, info) in body.body.anonymous_classes.iter().enumerate() {
+                let Some(declaration) = info
+                    .declaration_site
+                    .as_ref()
+                    .and_then(|site| site.node_in_file(&root, base))
+                else {
+                    continue;
+                };
+                let Some(at) = anonymous_class_position(&declaration) else {
+                    continue;
+                };
+                let Entry::Vacant(slot) = found.by_position.entry(at) else {
+                    continue;
+                };
+                slot.insert(found.ordered.len());
+                let class = vlie_hir::anonymous_class_type_id(db, declaring, index as u32);
+                let base_name = match info.base_type.unannotated() {
+                    TypeRef::Named { name, .. } => SmolStr::new(name.as_str()),
+                    _ => SmolStr::default(),
+                };
+                found.ordered.push(AnonymousClass {
+                    class,
+                    declaring,
+                    creation: creations.get(&class).copied(),
+                    base_name,
+                    declaration,
+                    at,
+                });
+            }
         }
+        found
+    })
+}
+
+/// Every anonymous declaration once, in the order of its declaring body.
+pub(crate) fn anonymous_classes<'a, 'db>(
+    cx: &'a SemanticContext<'db>,
+) -> &'a [AnonymousClass<'db>] {
+    &anonymous_index(cx).ordered
+}
+
+pub(super) fn anonymous_class_at<'a, 'db>(
+    cx: &'a SemanticContext<'db>,
+    at: TextRange,
+) -> Option<&'a AnonymousClass<'db>> {
+    let index = anonymous_index(cx);
+    index.ordered.get(*index.by_position.get(&at)?)
+}
+
+#[test]
+fn anonymous_creations_are_indexed_once_per_context() {
+    let mut source = String::from(
+        "enum E { ONE {}, TWO {} } class C { Object field = new Object() {}; void run() {",
+    );
+    for _ in 0..64 {
+        source.push_str("new Object() {};");
     }
-    found
+    source.push_str("} }");
+    let (mut db, file) = vlie_salsa::TestDb::single_java(&source);
+    db.seal_workspace();
+    let cx = SemanticContext::new(db.db(), file);
+    let classes = anonymous_classes(&cx);
+    assert_eq!(classes.len(), 67);
+    let again = anonymous_classes(&cx);
+    assert_eq!(
+        classes.as_ptr(),
+        again.as_ptr(),
+        "reuse the declaration order"
+    );
+    for anonymous in classes {
+        let found = anonymous_class_at(&cx, anonymous.at).expect("position lookup");
+        assert!(std::ptr::eq(found, anonymous));
+        let body = vlie_hir::function_body(cx.db(), found.declaring);
+        let expr = found.creation.expect("anonymous creation");
+        assert!(matches!(
+            &body.body.exprs[expr],
+            vlie_hir::Expr::NewAnonymous { anonymous_type_id, .. }
+                if *anonymous_type_id == found.class
+        ));
+    }
 }
 
 /// Reports J13008 at `at` for `class`, named `name` in the message, when it
 /// leaves an abstract method unimplemented. A class inheriting two
 /// parameterizations of one interface is J13002, and javac checks its
 /// members no further.
-fn report_unimplemented(
-    cx: &SemanticContext<'_>,
-    class: TypeId<'_>,
+fn report_unimplemented<'db>(
+    cx: &SemanticContext<'db>,
+    class: TypeId<'db>,
     name: SmolStr,
     at: TextRange,
     out: &mut Vec<Diagnostic>,
@@ -1061,11 +1138,7 @@ impl SemanticVisitor for InheritsGenericWithDifferentArgsVisitor {
     }
 
     fn visit(&mut self, node: &SyntaxNode, cx: &SemanticContext<'_>, out: &mut Vec<Diagnostic>) {
-        let Some(self_ref) = qualified_class_ref(node) else {
-            return;
-        };
-        let fim = cx.import_map();
-        let Some(tid) = vlie_resolve::resolve_type_ref_to_id(cx.db(), &fim, &self_ref) else {
+        let Some(tid) = declared_class(cx, node) else {
             return;
         };
         if let Some([name, previous, current]) = conflicting_parameterizations(cx, tid) {
@@ -1122,7 +1195,7 @@ fn resolved_type_key(
     cx: &SemanticContext<'_>,
     class: TypeId<'_>,
     type_ref: &TypeRef,
-    vars: &[&str],
+    vars: &FxHashSet<&str>,
 ) -> Option<String> {
     match type_ref.unannotated() {
         TypeRef::Named {
@@ -1171,8 +1244,8 @@ fn conflicting_parameterizations<'db>(
     // one parameterization per supertype, so the clause's own entries are
     // compared here, each keyed by the types it resolves to.
     if let Some(item) = class_item_of(cx, tid) {
-        let vars: Vec<&str> = item.type_params.iter().map(|p| p.name.as_str()).collect();
-        let mut keyed: Vec<(TypeId<'_>, String, &TypeRef)> = Vec::new();
+        let vars: FxHashSet<_> = item.type_params.iter().map(|p| p.name.as_str()).collect();
+        let mut keyed: FxHashMap<_, (String, &TypeRef)> = FxHashMap::default();
         for sref in item.superclass.iter().chain(item.interfaces.iter()) {
             let Some(base) = vlie_resolve::resolve_supertype_ref_in(db, cx.view(), tid, sref)
             else {
@@ -1181,7 +1254,15 @@ fn conflicting_parameterizations<'db>(
             let Some(key) = resolved_type_key(cx, tid, sref, &vars) else {
                 continue;
             };
-            if let Some((_, _, previous)) = keyed.iter().find(|(b, k, _)| *b == base && *k != key) {
+            let previous = match keyed.entry(base) {
+                Entry::Vacant(slot) => {
+                    slot.insert((key, sref));
+                    continue;
+                }
+                Entry::Occupied(slot) => slot.into_mut(),
+            };
+            let (prior, previous) = previous;
+            if prior != &key {
                 let print = |r: &TypeRef| match r.unannotated() {
                     TypeRef::Named { type_args, .. } => {
                         let args: Vec<String> = type_args.iter().map(type_ref_text).collect();
@@ -1195,7 +1276,6 @@ fn conflicting_parameterizations<'db>(
                     SmolStr::new(print(sref)),
                 ]);
             }
-            keyed.push((base, key, sref));
         }
     }
     let own_params = vlie_hir::class_type_params(db, cx.view(), tid).len();
@@ -1223,13 +1303,12 @@ fn conflicting_parameterizations<'db>(
     // Java type can disagree on.
     let printer = vlie_infer::TypePrinter::new(db).with_kotlin_style(false);
     let mut queue = vec![self_ty];
-    let mut visited: Vec<vlie_types::Type<'_>> = Vec::new();
-    let mut by_base: Vec<(TypeId<'_>, vlie_types::Type<'_>)> = Vec::new();
+    let mut visited = FxHashSet::default();
+    let mut by_base = FxHashMap::default();
     while let Some(current) = queue.pop() {
-        if visited.contains(&current) {
+        if !visited.insert(current) {
             continue;
         }
-        visited.push(current);
         for sup in vlie_infer::parameterized_supertypes(db, cx.view(), current)
             .iter()
             .copied()
@@ -1246,18 +1325,17 @@ fn conflicting_parameterizations<'db>(
                 vlie_types::TypeArg::Star => false,
             });
             if !args.is_empty() && !erroneous {
-                match by_base.iter().find(|(b, _)| b == base) {
-                    Some((_, previous))
-                        if printer.display_type(*previous) != printer.display_type(sup) =>
-                    {
+                let previous = *by_base.entry(*base).or_insert(sup);
+                if previous != sup {
+                    let before = printer.display_type(previous);
+                    let after = printer.display_type(sup);
+                    if before != after {
                         return Some([
                             base.fqn(db).class_path.last().cloned().unwrap_or_default(),
-                            SmolStr::new(printer.display_type(*previous)),
-                            SmolStr::new(printer.display_type(sup)),
+                            SmolStr::new(before),
+                            SmolStr::new(after),
                         ]);
                     }
-                    Some(_) => {}
-                    None => by_base.push((*base, sup)),
                 }
             }
             queue.push(sup);
@@ -1330,10 +1408,7 @@ impl SemanticVisitor for ConcreteInheritanceConflictVisitor {
             }
             return;
         }
-        let Some(cname) = last_ident(&name_node) else {
-            return;
-        };
-        let Some(tid) = cx.resolve_type_ref_at(node, &named_ref(&cname)) else {
+        let Some(tid) = declared_class(cx, node) else {
             return;
         };
         if class_item_of(cx, tid).is_none() {
@@ -1447,14 +1522,7 @@ impl SemanticVisitor for NameClashSameErasureVisitor {
     }
 
     fn visit(&mut self, node: &SyntaxNode, cx: &SemanticContext<'_>, out: &mut Vec<Diagnostic>) {
-        let Some(cname) = node
-            .children()
-            .find(|c| c.kind() == SyntaxKind::NAME)
-            .and_then(|n| last_ident(&n))
-        else {
-            return;
-        };
-        let Some(tid) = cx.resolve_type_ref_at(node, &named_ref(&cname)) else {
+        let Some(tid) = declared_class(cx, node) else {
             return;
         };
         let Some(cls) = class_item_of(cx, tid) else {
@@ -1482,28 +1550,38 @@ impl SemanticVisitor for NameClashSameErasureVisitor {
         // Each method's name and parameter erasures with its written
         // signature. A later method with the same erasures but a *different*
         // written signature clashes.
-        type Erased = (Name, Box<[String]>);
-        let mut seen: Vec<(Erased, String)> = Vec::new();
+        // Keep the first source signature until the group contains two
+        // distinct ones. Then every later method differs from some prior one.
+        let mut seen = FxHashMap::default();
         for (cst, (index, m)) in cst_methods.iter().zip(item_methods.iter()) {
             let Some(erasures) =
                 vlie_infer::erased_parameter_names(cx.db(), cx.view(), tid, tid, *index)
             else {
                 continue;
             };
-            let erased = (m.name.clone(), erasures);
+            let erased = (&m.name, erasures);
             // Compared as JLS 8.4.2 compares signatures, so a parameter name
             // never makes two same-signature methods a clash: those are J05007.
             let src = super::redeclaration::written_signature(cst).unwrap_or_default();
-            if seen.iter().any(|(k, s)| k == &erased && s != &src)
-                && let Some(name_node) = cst.children().find(|c| c.kind() == SyntaxKind::NAME)
-            {
+            match seen.entry(erased) {
+                Entry::Vacant(slot) => {
+                    slot.insert(Some(src));
+                    continue;
+                }
+                Entry::Occupied(mut slot) => {
+                    if slot.get().as_ref() == Some(&src) {
+                        continue;
+                    }
+                    slot.insert(None);
+                }
+            }
+            if let Some(name_node) = cst.children().find(|c| c.kind() == SyntaxKind::NAME) {
                 out.push(Diagnostic::with_args(
                     DiagnosticKind::NameClashSameErasure,
                     name_node.text_range(),
                     [SmolStr::new(m.name.as_str())],
                 ));
             }
-            seen.push((erased, src));
         }
     }
 }
@@ -1538,11 +1616,7 @@ impl SemanticVisitor for DefaultOverridesObjectMemberVisitor {
     }
 
     fn visit(&mut self, node: &SyntaxNode, cx: &SemanticContext<'_>, out: &mut Vec<Diagnostic>) {
-        let Some(self_ref) = qualified_class_ref(node) else {
-            return;
-        };
-        let Some(tid) = vlie_resolve::resolve_type_ref_to_id(cx.db(), &cx.import_map(), &self_ref)
-        else {
+        let Some(tid) = declared_class(cx, node) else {
             return;
         };
         let Some(cls) = class_item_of(cx, tid) else {
@@ -1638,7 +1712,7 @@ impl SemanticVisitor for AnonymousDiamondMethodVisitor {
         let Some(at) = anonymous_class_position(node) else {
             return;
         };
-        let Some(anon) = anonymous_classes(cx).into_iter().find(|a| a.at == at) else {
+        let Some(anon) = anonymous_class_at(cx, at) else {
             return;
         };
         let db = cx.db();
@@ -1852,7 +1926,7 @@ impl SemanticVisitor for CannotInheritFromFinalVisitor {
                 DiagnosticKind::CannotInheritFromAnonymous
             } else if node.kind() == SyntaxKind::SUPER_CLASS
                 && class_item_of(cx, tid).is_some_and(|item| {
-                    item.modifiers.contains(Modifiers::FINAL) || is_implicitly_final_enum(&item)
+                    item.modifiers.contains(Modifiers::FINAL) || is_implicitly_final_enum(item)
                 })
             {
                 DiagnosticKind::CannotInheritFromFinal
@@ -1919,11 +1993,7 @@ impl SemanticVisitor for EnumSubclassVisitor {
         let from = cx.file().file_id(cx.db());
         if let Some(permitted) = vlie_resolve::permitted_subtypes(cx.db(), tid, from)
             && let Some(decl) = node.parent()
-            && let Some(sub_name) = decl
-                .children()
-                .find(|c| c.kind() == SyntaxKind::NAME)
-                .and_then(|n| last_ident(&n))
-            && let Some(sub) = cx.resolve_type_ref_at(&decl, &named_ref(&sub_name))
+            && let Some(sub) = declared_class(cx, &decl)
             && let Some(sub_item) = class_item_of(cx, sub)
         {
             let closed = sub_item.modifiers.contains(Modifiers::FINAL)
@@ -2002,7 +2072,7 @@ impl SemanticVisitor for EqualsWithoutHashCodeVisitor {
             return;
         }
         let (Some(class), Some(body), Some(keyword)) = (
-            super::checked::class_self_tid(cx, node),
+            declared_class(cx, node),
             node.children().find(|c| c.kind() == SyntaxKind::CLASS_BODY),
             declaration_keyword(node),
         ) else {
@@ -2018,14 +2088,15 @@ impl SemanticVisitor for EqualsWithoutHashCodeVisitor {
         if !cx.check_enabled(kind) {
             return;
         }
-        let root = cx.cst_root();
         for anonymous in anonymous_classes(cx) {
-            // The position is the class body's `{`; an enum constant's
-            // body, positioned at its name, is an enum's.
-            let Some(body) = root
-                .covering_element(anonymous.at)
-                .parent()
-                .filter(|b| b.kind() == SyntaxKind::CLASS_BODY)
+            // Enum constant bodies belong to an enum.
+            if anonymous.declaration.kind() == SyntaxKind::ENUM_CONSTANT {
+                continue;
+            }
+            let Some(body) = anonymous
+                .declaration
+                .children()
+                .find(|n| n.kind() == SyntaxKind::CLASS_BODY)
             else {
                 continue;
             };

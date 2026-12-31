@@ -9,7 +9,9 @@
 //! semantic analysis (not the syntax analysis) because it reasons about the
 //! *set* of sibling declarations rather than a single node in isolation.
 
-use rustc_hash::FxHashMap;
+use std::collections::hash_map::Entry;
+
+use rustc_hash::{FxHashMap, FxHashSet};
 
 use smol_str::SmolStr;
 use vlie_common::{Diagnostic, DiagnosticKind, SyntaxKind};
@@ -78,10 +80,10 @@ impl SemanticVisitor for RedeclarationVisitor {
             .map(|p| u32::from(p.text_range().start()))
             .unwrap_or(0);
         match self.first.entry((scope, name.clone())) {
-            std::collections::hash_map::Entry::Vacant(slot) => {
+            Entry::Vacant(slot) => {
                 slot.insert(name_node.text_range());
             }
-            std::collections::hash_map::Entry::Occupied(first) => {
+            Entry::Occupied(first) => {
                 out.push(
                     Diagnostic::with_args(
                         DiagnosticKind::TypeAlreadyDefinedInUnit,
@@ -230,7 +232,7 @@ impl SemanticVisitor for MemberRedeclarationVisitor {
             }
             SyntaxKind::TYPE_PARAM_LIST => {
                 bound_cycles(node, out);
-                let mut seen: Vec<String> = Vec::new();
+                let mut seen = FxHashSet::default();
                 for tp in node
                     .children()
                     .filter(|c| c.kind() == SyntaxKind::TYPE_PARAM)
@@ -241,14 +243,12 @@ impl SemanticVisitor for MemberRedeclarationVisitor {
                     let Some(text) = ident_text(&name) else {
                         continue;
                     };
-                    if seen.contains(&text) {
+                    if !seen.insert(text.clone()) {
                         out.push(Diagnostic::with_args(
                             DiagnosticKind::TypeParameterAlreadyDefined,
                             name.text_range(),
-                            [SmolStr::new(&text)],
+                            [SmolStr::new(text)],
                         ));
-                    } else {
-                        seen.push(text);
                     }
                 }
             }
@@ -264,57 +264,113 @@ impl SemanticVisitor for MemberRedeclarationVisitor {
     }
 }
 
-/// J13001 for type parameters: `<T extends U, U extends T>` makes each
-/// parameter its own bound (JLS 4.4). Each parameter of the list whose first
-/// bound names another parameter of the list is an edge, and the first
-/// parameter found on a cycle is reported, as javac reports it once.
+/// J13001 for type parameters: follow direct variable bounds in declaration
+/// order. A cycle is reported at the variable whose bound walk encounters
+/// it, naming the repeated variable. A malformed parameterized or array
+/// bound is handled by the type-form checks instead.
 fn bound_cycles(list: &SyntaxNode, out: &mut Vec<Diagnostic>) {
-    let params: Vec<(String, rowan::TextRange, Option<String>)> = list
+    let params: Vec<_> = list
         .children()
-        .filter(|c| c.kind() == SyntaxKind::TYPE_PARAM)
-        .filter_map(|tp| {
-            let name = tp.children().find(|c| c.kind() == SyntaxKind::NAME)?;
-            let bound = tp
-                .descendants()
-                .find(|d| d.kind() == SyntaxKind::CLASS_TYPE)
-                .and_then(|t| {
-                    let refs: Vec<SyntaxNode> = t
-                        .children()
-                        .filter(|c| c.kind() == SyntaxKind::NAME_REF)
-                        .collect();
-                    match refs.as_slice() {
-                        [only] => ident_text(only),
-                        _ => None,
-                    }
-                });
-            Some((ident_text(&name)?, name.text_range(), bound))
+        .filter(|child| child.kind() == SyntaxKind::TYPE_PARAM)
+        .filter_map(|param| {
+            let name = param
+                .children()
+                .find(|child| child.kind() == SyntaxKind::NAME)?;
+            Some((ident_text(&name)?, name.text_range(), param))
         })
         .collect();
-    let bound_of = |name: &str| {
-        params
-            .iter()
-            .find(|(n, _, _)| n == name)
-            .and_then(|(_, _, b)| b.clone())
-    };
-    for (name, at, _) in &params {
-        let mut current = name.clone();
-        let mut steps = 0;
-        while let Some(next) = bound_of(&current) {
-            steps += 1;
-            if next == *name {
-                out.push(Diagnostic::with_args(
-                    DiagnosticKind::CyclicInheritance,
-                    *at,
-                    [SmolStr::new(name)],
-                ));
-                return;
+    let mut names = FxHashMap::default();
+    for (index, (name, _, _)) in params.iter().enumerate() {
+        names.entry(name.as_str()).or_insert(index);
+    }
+    let edges: Vec<Vec<usize>> = params
+        .iter()
+        .map(|(_, _, param)| {
+            param
+                .children()
+                .filter(|child| child.kind() == SyntaxKind::TYPE_BOUND)
+                .flat_map(|bound| bound.children())
+                .filter(|ty| ty.kind() == SyntaxKind::CLASS_TYPE)
+                .filter_map(|ty| {
+                    if ty
+                        .children()
+                        .any(|child| child.kind() == SyntaxKind::TYPE_ARG_LIST)
+                    {
+                        return None;
+                    }
+                    let mut refs = ty
+                        .children()
+                        .filter(|child| child.kind() == SyntaxKind::NAME_REF);
+                    let name = ident_text(&refs.next()?)?;
+                    refs.next()
+                        .is_none()
+                        .then(|| names.get(name.as_str()).copied())
+                        .flatten()
+                })
+                .collect()
+        })
+        .collect();
+    for (root, repeated) in bound_cycle_roots(&edges) {
+        out.push(Diagnostic::with_args(
+            DiagnosticKind::CyclicInheritance,
+            params[root].1,
+            [SmolStr::new(&params[repeated].0)],
+        ));
+    }
+}
+
+/// Visit each bound edge once. A depth-first walk records the first back
+/// edge it sees for that root; all reached variables are then settled.
+/// Independent roots can report independent cycles without traversing
+/// already settled bound chains.
+fn bound_cycle_roots(edges: &[Vec<usize>]) -> Vec<(usize, usize)> {
+    #[derive(Copy, Clone, PartialEq, Eq)]
+    enum State {
+        Unseen,
+        Active,
+        Done,
+    }
+    enum Step {
+        Enter(usize),
+        Leave(usize),
+    }
+    let mut states = vec![State::Unseen; edges.len()];
+    let mut work = Vec::new();
+    let mut cycles = Vec::new();
+    for root in 0..edges.len() {
+        if states[root] != State::Unseen {
+            continue;
+        }
+        work.push(Step::Enter(root));
+        let mut repeated = None;
+        while let Some(step) = work.pop() {
+            #[cfg(test)]
+            BOUND_WALK_STEPS.set(BOUND_WALK_STEPS.get() + 1);
+            match step {
+                Step::Leave(index) => states[index] = State::Done,
+                Step::Enter(index) => match states[index] {
+                    State::Done => {}
+                    State::Active => {
+                        repeated.get_or_insert(index);
+                    }
+                    State::Unseen => {
+                        states[index] = State::Active;
+                        work.push(Step::Leave(index));
+                        work.extend(edges[index].iter().rev().copied().map(Step::Enter));
+                    }
+                },
             }
-            if steps > params.len() {
-                break;
-            }
-            current = next;
+        }
+        if let Some(repeated) = repeated {
+            cycles.push((root, repeated));
         }
     }
+    cycles
+}
+
+#[cfg(test)]
+thread_local! {
+    static BOUND_WALK_STEPS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
 /// J05014: a record header naming a second component like an earlier one
@@ -327,10 +383,10 @@ fn bound_cycles(list: &SyntaxNode, out: &mut Vec<Diagnostic>) {
 /// component. A declared accessor, or a name of an argument-less `Object`
 /// method, adds none.
 fn record_components(record: &SyntaxNode, out: &mut Vec<Diagnostic>) {
-    let mut seen: Vec<String> = Vec::new();
-    // Each repeated name with its first component, in source order.
-    let mut repeated: Vec<(String, SyntaxNode)> = Vec::new();
-    let mut first: Vec<(String, SyntaxNode)> = Vec::new();
+    let mut first = FxHashMap::default();
+    // Take the first component on its first repetition. The occupied
+    // entry still identifies every later duplicate of that name.
+    let mut repeated = Vec::new();
     for component in vlie_parser::ast::java::RecordDecl::cast(record.clone())
         .into_iter()
         .flat_map(|record| record.components())
@@ -341,24 +397,29 @@ fn record_components(record: &SyntaxNode, out: &mut Vec<Diagnostic>) {
         let Some(text) = ident_text(&name) else {
             continue;
         };
-        if seen.contains(&text) {
-            out.push(Diagnostic::with_args(
-                DiagnosticKind::DuplicateRecordComponent,
-                name.text_range(),
-                [SmolStr::new(&text)],
-            ));
-            if !repeated.iter().any(|(n, _)| *n == text)
-                && let Some((_, component)) = first.iter().find(|(n, _)| *n == text)
-            {
-                repeated.push((text, component.clone()));
+        match first.entry(text) {
+            Entry::Vacant(slot) => {
+                slot.insert(Some(component));
             }
-        } else {
-            first.push((text.clone(), component));
-            seen.push(text);
+            Entry::Occupied(mut entry) => {
+                let text = SmolStr::new(entry.key());
+                out.push(Diagnostic::with_args(
+                    DiagnosticKind::DuplicateRecordComponent,
+                    name.text_range(),
+                    [text.clone()],
+                ));
+                if let Some(component) = entry.get_mut().take() {
+                    repeated.push((text, component));
+                }
+            }
         }
     }
+    if repeated.is_empty() {
+        return;
+    }
+    let accessors = accessor_names(record);
     for (text, component) in repeated {
-        if OBJECT_NO_ARG_METHODS.contains(&text.as_str()) || declares_accessor(record, &text) {
+        if OBJECT_NO_ARG_METHODS.contains(&text.as_str()) || accessors.contains(text.as_str()) {
             continue;
         }
         let Some(ty) = component.children().find(|c| is_type_node(c.kind())) else {
@@ -367,7 +428,7 @@ fn record_components(record: &SyntaxNode, out: &mut Vec<Diagnostic>) {
         out.push(Diagnostic::with_args(
             DiagnosticKind::DuplicateRecordComponent,
             ty.text_range(),
-            [SmolStr::new(&text)],
+            [text],
         ));
     }
 }
@@ -379,23 +440,31 @@ fn is_type_node(kind: SyntaxKind) -> bool {
     )
 }
 
-/// Whether `record`'s body declares a method named `name` with no
-/// parameter, which javac takes as the component's accessor.
-fn declares_accessor(record: &SyntaxNode, name: &str) -> bool {
+/// Names of methods with no parameter declared in the record's body,
+/// which javac takes as the components' accessors.
+fn accessor_names(record: &SyntaxNode) -> FxHashSet<String> {
     record
         .children()
-        .filter(|c| c.kind() == SyntaxKind::CLASS_BODY)
+        .filter(|child| child.kind() == SyntaxKind::CLASS_BODY)
         .flat_map(|body| body.children())
-        .filter(|m| m.kind() == SyntaxKind::METHOD_DECL)
-        .any(|m| {
-            m.children()
-                .find(|c| c.kind() == SyntaxKind::NAME)
-                .and_then(|n| ident_text(&n))
-                .is_some_and(|n| n == name)
-                && m.children()
-                    .find(|c| c.kind() == SyntaxKind::PARAM_LIST)
-                    .is_some_and(|params| !params.children().any(|p| p.kind() == SyntaxKind::PARAM))
+        .filter(|method| method.kind() == SyntaxKind::METHOD_DECL)
+        .filter(|method| {
+            method
+                .children()
+                .find(|child| child.kind() == SyntaxKind::PARAM_LIST)
+                .is_some_and(|params| {
+                    !params
+                        .children()
+                        .any(|param| param.kind() == SyntaxKind::PARAM)
+                })
         })
+        .filter_map(|method| {
+            method
+                .children()
+                .find(|child| child.kind() == SyntaxKind::NAME)
+        })
+        .filter_map(|name| ident_text(&name))
+        .collect()
 }
 
 /// JLS 8.1: a nested type may not share the simple name of a type that
@@ -431,12 +500,12 @@ fn named_like_an_enclosing_type(node: &SyntaxNode, out: &mut Vec<Diagnostic>) {
 /// `values()` and `valueOf(String)` are declared before its body (JLS 8.9.2,
 /// 8.9.3), so a body method of either signature is already defined.
 fn fields_and_methods(body: &SyntaxNode, out: &mut Vec<Diagnostic>) {
-    let mut fields: Vec<String> = Vec::new();
-    // Each signature seen, and whether its declaration takes varargs.
-    let mut methods: Vec<(String, bool)> = Vec::new();
+    let mut fields = FxHashSet::default();
+    // Each signature seen, and whether its first declaration takes varargs.
+    let mut methods = FxHashMap::default();
     if body.kind() == SyntaxKind::ENUM_BODY {
         for implicit in ["values()", "valueOf(String)", "valueOf(java.lang.String)"] {
-            methods.push((implicit.to_owned(), false));
+            methods.insert(implicit.to_owned(), false);
         }
     }
     for member in body.children() {
@@ -459,14 +528,12 @@ fn fields_and_methods(body: &SyntaxNode, out: &mut Vec<Diagnostic>) {
                     let Some(text) = ident_text(&name) else {
                         continue;
                     };
-                    if fields.contains(&text) {
+                    if !fields.insert(text.clone()) {
                         out.push(Diagnostic::with_args(
                             DiagnosticKind::FieldAlreadyDefined,
                             name.text_range(),
-                            [SmolStr::new(&text)],
+                            [SmolStr::new(text)],
                         ));
-                    } else {
-                        fields.push(text);
                     }
                 }
             }
@@ -489,10 +556,10 @@ fn fields_and_methods(body: &SyntaxNode, out: &mut Vec<Diagnostic>) {
                     format!("{text}{signature}")
                 };
                 let varargs = takes_varargs(&member);
-                match methods.iter().find(|(seen, _)| *seen == key) {
+                match methods.get(&key).copied() {
                     // `m(int[])` and `m(int...)` have one signature, which
                     // javac reports as its own error (JLS 8.4.1, 8.4.2).
-                    Some((_, seen_varargs)) if *seen_varargs != varargs => {
+                    Some(seen_varargs) if seen_varargs != varargs => {
                         out.push(Diagnostic::with_args(
                             DiagnosticKind::ArrayAndVarargs,
                             name.text_range(),
@@ -506,7 +573,9 @@ fn fields_and_methods(body: &SyntaxNode, out: &mut Vec<Diagnostic>) {
                             [SmolStr::new(&text)],
                         ));
                     }
-                    None => methods.push((key, varargs)),
+                    None => {
+                        methods.insert(key, varargs);
+                    }
                 }
             }
             _ => {}
@@ -551,20 +620,24 @@ pub(super) fn written_signature(method: &SyntaxNode) -> Option<String> {
         .filter_map(|p| p.children().find(|c| c.kind() == SyntaxKind::NAME))
         .filter_map(|n| ident_text(&n))
         .collect();
+    let mut positions = FxHashMap::default();
+    for (index, name) in names.iter().enumerate() {
+        positions.entry(name.as_str()).or_insert(index);
+    }
     let bounds = type_params
         .as_ref()
-        .map(|list| renamed_text(list, &names))
+        .map(|list| renamed_text(list, &positions))
         .unwrap_or_default();
     Some(format!(
         "{bounds}({})",
-        parameter_types_text(&params, &names)
+        parameter_types_text(&params, &positions)
     ))
 }
 
 /// The parameter types of a parameter list, as written without white space,
 /// with `...` read as `[]`, which declares the same type, and each of the
 /// method's type parameters `type_params` named by its position.
-fn parameter_types_text(params: &SyntaxNode, type_params: &[String]) -> String {
+fn parameter_types_text(params: &SyntaxNode, type_params: &FxHashMap<&str, usize>) -> String {
     params
         .children()
         .filter(|c| c.kind() == SyntaxKind::PARAM)
@@ -591,11 +664,11 @@ fn parameter_types_text(params: &SyntaxNode, type_params: &[String]) -> String {
 
 /// `node`'s tokens without trivia, each identifier naming one of
 /// `type_params` replaced by `#` and its position.
-fn renamed_text(node: &SyntaxNode, type_params: &[String]) -> String {
+fn renamed_text(node: &SyntaxNode, type_params: &FxHashMap<&str, usize>) -> String {
     node.descendants_with_tokens()
         .filter_map(|e| e.into_token())
         .filter(|t| !t.kind().is_trivia())
-        .map(|t| match type_params.iter().position(|n| n == t.text()) {
+        .map(|t| match type_params.get(t.text()) {
             Some(i) if t.kind() == SyntaxKind::IDENT => format!("#{i}"),
             _ => t.text().to_string(),
         })
@@ -617,24 +690,15 @@ struct LocalDecl {
 /// follows JLS 6.3.1 and 6.3.2 rather than the syntax around them.
 fn local_variables(owner: &SyntaxNode, out: &mut Vec<Diagnostic>) {
     let mut decls: Vec<LocalDecl> = Vec::new();
-    collect_locals(owner, owner, &mut decls);
+    collect_locals(owner, &mut decls);
     decls.sort_by_key(|d| d.at.start());
-    // The scopes of the earlier declarations of each name, latest last. A
-    // scope that ends before a declaration ends before every later one, so
-    // it is dropped once it is the latest, and a declaration is checked
-    // against the scopes of its name still open rather than against every
-    // local of the body.
-    let mut open: FxHashMap<&str, Vec<rowan::TextRange>> = FxHashMap::default();
+    // Earlier scopes start at earlier declarations, so the greatest end
+    // for a name is sufficient to tell whether any contains this range.
+    let mut ends: FxHashMap<&str, rowan::TextSize> = FxHashMap::default();
     for later in &decls {
-        let scopes = open.entry(later.name.as_str()).or_default();
-        while scopes
-            .last()
-            .is_some_and(|scope| scope.end() < later.at.start())
-        {
-            scopes.pop();
-        }
-        let clashes = scopes.iter().any(|scope| scope.contains_range(later.at));
-        scopes.push(later.scope);
+        let end = ends.entry(later.name.as_str()).or_default();
+        let clashes = *end >= later.at.end();
+        *end = (*end).max(later.scope.end());
         if clashes {
             out.push(Diagnostic::with_args(
                 DiagnosticKind::VariableAlreadyDefined,
@@ -645,13 +709,22 @@ fn local_variables(owner: &SyntaxNode, out: &mut Vec<Diagnostic>) {
     }
 }
 
-fn collect_locals(owner: &SyntaxNode, node: &SyntaxNode, decls: &mut Vec<LocalDecl>) {
+fn collect_locals(owner: &SyntaxNode, decls: &mut Vec<LocalDecl>) {
     use SyntaxKind::*;
-    for child in node.children() {
+    let mut walk = owner.preorder();
+    walk.next(); // The owner itself is not a local declaration.
+    while let Some(event) = walk.next() {
+        let rowan::WalkEvent::Enter(child) = event else {
+            continue;
+        };
+
         match child.kind() {
             // A class body opens a new scope; its methods are visited alone.
             CLASS_BODY | CLASS_DECL | INTERFACE_DECL | ENUM_DECL | RECORD_DECL
-            | ANNOTATION_DECL => continue,
+            | ANNOTATION_DECL => {
+                walk.skip_subtree();
+                continue;
+            }
             LOCAL_VAR_DECL => {
                 let scope_end = match child.parent().map(|p| p.kind()) {
                     Some(FOR_STMT) => child.parent().map(|p| p.text_range().end()),
@@ -711,7 +784,6 @@ fn collect_locals(owner: &SyntaxNode, node: &SyntaxNode, decls: &mut Vec<LocalDe
             }
             _ => {}
         }
-        collect_locals(owner, &child, decls);
     }
 }
 
@@ -1141,6 +1213,16 @@ mod tests {
 
     use vlie_common::DiagnosticKind;
     use vlie_salsa::{Compilation, CompilationId, FileCompilations, ModuleAssignments, TestDb};
+
+    #[test]
+    fn bound_cycle_walk_visits_each_edge_once() {
+        let size = 10_000;
+        let mut edges: Vec<Vec<usize>> = (1..size).map(|next| vec![next]).collect();
+        edges.push(vec![size - 2]);
+        super::BOUND_WALK_STEPS.set(0);
+        assert_eq!(super::bound_cycle_roots(&edges), [(0, size - 2)]);
+        assert_eq!(super::BOUND_WALK_STEPS.get(), 2 * size + 1);
+    }
 
     fn compilation(name: &str) -> CompilationId {
         CompilationId {

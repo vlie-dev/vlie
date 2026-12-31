@@ -186,40 +186,6 @@ pub enum Nullability {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Archive, Encode, Decode)]
-pub enum TypeKind {
-    Byte,
-    Char,
-    Double,
-    Float,
-    Int,
-    Long,
-    Short,
-    Boolean,
-    Void,
-    Object,
-    Array,
-}
-
-impl TypeKind {
-    pub fn from_char(c: char) -> Option<Self> {
-        match c {
-            'B' => Some(TypeKind::Byte),
-            'C' => Some(TypeKind::Char),
-            'D' => Some(TypeKind::Double),
-            'F' => Some(TypeKind::Float),
-            'I' => Some(TypeKind::Int),
-            'J' => Some(TypeKind::Long),
-            'S' => Some(TypeKind::Short),
-            'Z' => Some(TypeKind::Boolean),
-            'V' => Some(TypeKind::Void),
-            'L' => Some(TypeKind::Object),
-            '[' => Some(TypeKind::Array),
-            _ => None,
-        }
-    }
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Archive, Encode, Decode)]
 pub enum TypeArg {
     Type(TypeRef),
     /// `?` or `? extends bound`.
@@ -514,6 +480,7 @@ pub struct JavaNullabilityAnnotation {
     /// Nullability stated by the annotation (`NonNull`, `Nullable`, or `Unknown`).
     pub nullability: MemberNullability,
     /// Dotted FQN of the nullability annotation (e.g. `"javax.annotation.Nonnull"`).
+    /// Empty when the record carries only mutability.
     pub fqn: SmolStr,
     /// Whether the annotation is a JSR-305 default or nickname qualifier
     /// (`@ParametersAreNonnullByDefault`, etc.) governed by `-Xjsr305`.
@@ -521,6 +488,13 @@ pub struct JavaNullabilityAnnotation {
     /// Dotted FQN of a JetBrains mutability annotation (`@Unmodifiable` /
     /// `@UnmodifiableView`), if present.
     pub mutability_fqn: Option<SmolStr>,
+}
+
+impl JavaNullabilityAnnotation {
+    /// Whether a qualifier explicitly leaves the type flexible, overriding scope defaults.
+    pub fn explicitly_unspecified(&self) -> bool {
+        self.nullability == MemberNullability::Unknown && !self.fqn.is_empty()
+    }
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, Archive, Encode, Decode)]
@@ -662,8 +636,8 @@ pub struct ClassStub {
     /// interface's `@java.lang.annotation.Target` lists, in order, or `None`
     /// when the class carries no `@Target`.
     pub annotation_targets: Option<Vec<SmolStr>>,
-    /// The dotted names of the annotations the class file puts on the class,
-    /// visible and invisible at run time.
+    /// Binary names of visible and invisible class annotations. Package
+    /// segments use dots and nested classes keep their dollar signs.
     pub class_annotations: Vec<SmolStr>,
     /// The indices into `members` of the methods and constructors that
     /// carry `@java.lang.SafeVarargs` (JLS 9.6.4.7), whose callers' varargs
@@ -842,16 +816,6 @@ impl ClassStub {
             ..Default::default()
         }
     }
-
-    pub fn java_lang_object() -> Self {
-        ClassStub {
-            fqn: SmolStr::from("java.lang.Object"),
-            kind: ClassKind::Class,
-            visibility: Visibility::Public,
-            modality: Modality::Open,
-            ..Default::default()
-        }
-    }
 }
 
 impl TypeRef {
@@ -957,15 +921,6 @@ mod tests {
     }
 
     #[test]
-    fn class_stub_java_lang_object() {
-        let obj = ClassStub::java_lang_object();
-        assert_eq!(obj.fqn.as_str(), "java.lang.Object");
-        assert_eq!(obj.kind, ClassKind::Class);
-        assert_eq!(obj.visibility, Visibility::Public);
-        assert_eq!(obj.modality, Modality::Open);
-    }
-
-    #[test]
     fn member_kind_default() {
         let mk = MemberKind::default();
         match mk {
@@ -993,13 +948,6 @@ mod tests {
     #[test]
     fn nullability_default() {
         assert_eq!(Nullability::default(), Nullability::Unknown);
-    }
-
-    #[test]
-    fn type_kind_from_char() {
-        assert_eq!(TypeKind::from_char('I'), Some(TypeKind::Int));
-        assert_eq!(TypeKind::from_char('V'), Some(TypeKind::Void));
-        assert_eq!(TypeKind::from_char('X'), None);
     }
 
     /// REQ-9472: a class file's version is judged against the javac that

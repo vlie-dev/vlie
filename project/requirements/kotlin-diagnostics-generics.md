@@ -1,7 +1,7 @@
 ---
 artifact: requirements
 topic: kotlin-diagnostics-generics
-revised: 2026-12-19
+revised: 2026-12-31
 ---
 
 # Kotlin Diagnostics Generics requirements
@@ -163,10 +163,10 @@ ConflictingUpperBounds.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-31
 - verification: behavioural
-- tests:
-  [tests/diagnostics/kotlin/09-generics-and-type-arguments/AnnotatedGenericParameterBounds.kt,
+- tests: [crates/vlie-analysis/src/semantic/kotlin/generics/bounds.rs,
+  tests/diagnostics/kotlin/09-generics-and-type-arguments/AnnotatedGenericParameterBounds.kt,
   tests/diagnostics/kotlin/09-generics-and-type-arguments/CyclicUpperBound_direct-cyclic-type-parameter-bound.kt,
   tests/diagnostics/kotlin/09-generics-and-type-arguments/CyclicUpperBound_indirect-cyclic-type-parameter-bound.kt,
   tests/diagnostics/kotlin/09-generics-and-type-arguments/CyclicUpperBound_recovery.kt,
@@ -174,7 +174,8 @@ ConflictingUpperBounds.
 
 When a chain of Kotlin type-parameter bounds naming sibling type
 parameters returns to its starting parameter, the semantic analysis MUST
-report K09009 CyclicUpperBound.
+report K09009 CyclicUpperBound. A chain that only leads into a cycle
+MUST NOT cause the same diagnostic on a parameter outside the cycle.
 
 ## REQ-6010
 
@@ -339,10 +340,12 @@ part of the inner class application.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-31
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/09-generics-and-type-arguments/RedundantProjection_binary-variance.kt,
+  [tests/diagnostics/kotlin/09-generics-and-type-arguments/RedundantProjection_types_of_declarations_in_compiler_2_0_10.kt,
+  tests/diagnostics/kotlin/09-generics-and-type-arguments/RedundantProjection_types_of_expressions_before_compiler_2_0_20.kt,
+  tests/diagnostics/kotlin/09-generics-and-type-arguments/RedundantProjection_binary-variance.kt,
   tests/diagnostics/kotlin/09-generics-and-type-arguments/RedundantProjection_in-param-in-use.kt,
   tests/diagnostics/kotlin/09-generics-and-type-arguments/RedundantProjection_invariant-parameter.kt,
   tests/diagnostics/kotlin/09-generics-and-type-arguments/RedundantProjection_nowarn.kt,
@@ -352,4 +355,6 @@ part of the inner class application.
 
 When a Kotlin use-site projection repeats the declared in or out
 variance of its type parameter, the semantic analysis MUST report the
-warning K09018 RedundantProjection.
+warning K09018 RedundantProjection. For compilers before 2.0.20 the
+check MUST be limited to declared types and supertypes. From 2.0.20 it
+MUST cover all type positions.

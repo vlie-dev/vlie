@@ -1,0 +1,17 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"4b9ee57d3c3bd780",
+"files":["OwnOverloadsKeepInheritedDataClassConflicts.kt"],
+"records":[
+["5:29-30","e","kotlin.Int!"],
+["5:29-30","x","kotlin.Int!"],
+["6:35-39","e","Base!"],
+["6:35-39","x","Base!"],
+["9:34-40","e","kotlin.Unit!"],
+["12:9-19","d","kotlin.Int!"],
+["12:34-39","e","kotlin.Int!"],
+["13:9-13","d","Derived!"],
+["13:18-22","e","Derived!"]
+]
+}

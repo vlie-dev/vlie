@@ -15,6 +15,7 @@
 //!
 //! | Invariant | Category (REQ-9420) | Requirement | Test |
 //! | :-- | :-- | :-- | :-- |
+//! | Explicit unknown field and return types stay flexible in a marked class. | bytecode decoding | REQ-3101 | `decl_provider::tests::bytecode::null_marked_bytecode_preserves_flexible_fields_and_results` |
 //! | Decoded metadata hides JVM-only interface forwarders while ambiguous or undecoded metadata retains recovery. | bytecode decoding | REQ-9716 | `decl_provider::tests::member_lookup::kotlin_member_lookup_hides_legacy_interface_forwarders` |
 //! | Ambiguous facade metadata keeps its exact structural candidate methods visible. | bytecode decoding | REQ-3102 | `decl_provider::tests::member_lookup::ambiguous_kotlin_facade_package_names_keep_recovery_candidates` |
 //! | A schema declaration retains paired column slots and stable identity. | pure data structure or algorithm | REQ-8491 | `decl_queries::archive_views::tests::dataframe_schema_decl_preserves_column_slots_and_identity` |

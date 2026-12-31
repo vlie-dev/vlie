@@ -25,15 +25,14 @@ fn diagnostics(release: &str, language: KotlinVersion, source: &str) -> Vec<Diag
     let jar = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../vlie-stubs/tests/fixtures")
         .join(format!("kotlin-legacy-{release}.jar"));
-    let content = std::fs::read(&jar).expect("the fixture jar");
-    let hash = vlie_common::ContentHash::of_bytes(&content);
+    let hash = vlie_common::ContentHash::of_classpath_entry_cached(&jar).expect("the fixture jar");
     let mut jars = vec![JarEntry::new(jar, *hash.as_bytes())];
     if let Some(stdlib) = vlie_stubs::detect_kotlin_stdlib() {
         let fingerprint = vlie_stubs::archive_version_fingerprint(&stdlib);
         jars.push(JarEntry::new(stdlib, fingerprint));
     }
-    if let Some(jdk) = vlie_stubs::detect_jdk().path() {
-        jars.push(JarEntry::new(jdk.to_path_buf(), [0u8; 16]));
+    if let Some(jdk) = vlie_stubs::jdk_jar_entry() {
+        jars.push(jdk.clone());
     }
 
     let mut db = TestDb::new();

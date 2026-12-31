@@ -20,6 +20,7 @@
 use std::cell::Cell;
 use std::rc::Rc;
 
+use rustc_hash::FxHashMap;
 use smol_str::SmolStr;
 use thiserror::Error;
 
@@ -37,8 +38,11 @@ use crate::kotlin_model::{
 pub(crate) const MAX_DEPTH: u32 = 64;
 
 // A shallow type table can still expand exponentially when entries share
-// children. Bound expansion per declaration so one bad member cannot starve siblings.
+// children. Bound expansion across the entire class, package or fragment.
 const MAX_TYPES: usize = 65_536;
+
+// A small wire representation can expand into millions of Vec slots.
+const MAX_FIELDS: usize = 1 << 20;
 
 /// Why a metadata message could not be decoded.
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
@@ -46,9 +50,12 @@ pub enum ProtoError {
     /// The message ends inside a field.
     #[error("unexpected end of data")]
     Truncated,
-    /// A varint runs past ten bytes.
+    /// A varint requires more than 64 payload bits.
     #[error("varint overflow")]
     VarintOverflow,
+    /// The field number is outside protobuf's 29-bit, nonzero range.
+    #[error("invalid protobuf field number {0}")]
+    InvalidField(u64),
     /// A field's wire type is one the schema can't hold.
     #[error("field {field}: unexpected wire type {wire}")]
     WireType {
@@ -63,9 +70,21 @@ pub enum ProtoError {
     /// Nesting past [`MAX_DEPTH`].
     #[error("nesting too deep")]
     TooDeep,
-    /// The expanded type graph exceeds the per-declaration limit.
+    /// The expanded type graph exceeds the class, package or fragment limit.
     #[error("too many expanded Kotlin types")]
     TooManyTypes,
+    /// Repeated references expand too many type-table bytes.
+    #[error("expanded Kotlin type table too large")]
+    TypeTableTooLarge,
+    /// A message or repeated index list has too many entries.
+    #[error("too many Kotlin metadata fields")]
+    TooManyFields,
+    /// The resolved names of a JVM metadata payload exceed their budget.
+    #[error("expanded Kotlin JVM names too large")]
+    NamesTooLarge,
+    /// Expanded Kotlin module package parts exceed the archive limit.
+    #[error("Kotlin module mapping too large")]
+    ModuleMappingTooLarge,
     /// A required field is missing.
     #[error("missing required field {0}")]
     Missing(&'static str),
@@ -81,11 +100,16 @@ pub(crate) const WIRE_FIXED32: u8 = 5;
 pub(crate) struct Reader<'a> {
     data: &'a [u8],
     pos: usize,
+    fields: usize,
 }
 
 impl<'a> Reader<'a> {
     pub(crate) fn new(data: &'a [u8]) -> Self {
-        Reader { data, pos: 0 }
+        Reader {
+            data,
+            pos: 0,
+            fields: 0,
+        }
     }
 
     pub(crate) fn at_end(&self) -> bool {
@@ -102,7 +126,10 @@ impl<'a> Reader<'a> {
         for shift in (0..70).step_by(7) {
             let byte = *self.data.get(self.pos).ok_or(ProtoError::Truncated)?;
             self.pos += 1;
-            result |= u64::from(byte & 0x7f).checked_shl(shift).unwrap_or(0);
+            if shift == 63 && byte > 1 {
+                return Err(ProtoError::VarintOverflow);
+            }
+            result |= u64::from(byte & 0x7f) << shift;
             if byte & 0x80 == 0 {
                 return Ok(result);
             }
@@ -123,8 +150,16 @@ impl<'a> Reader<'a> {
     }
 
     pub(crate) fn tag(&mut self) -> Result<(u32, u8), ProtoError> {
+        if self.fields == MAX_FIELDS {
+            return Err(ProtoError::TooManyFields);
+        }
+        self.fields += 1;
         let tag = self.varint()?;
-        let field = u32::try_from(tag >> 3).map_err(|_| ProtoError::VarintOverflow)?;
+        let field = tag >> 3;
+        if !(1..(1 << 29)).contains(&field) {
+            return Err(ProtoError::InvalidField(field));
+        }
+        let field = u32::try_from(field).map_err(|_| ProtoError::InvalidField(field))?;
         Ok((field, (tag & 0x7) as u8))
     }
 
@@ -187,10 +222,18 @@ impl<'a> Reader<'a> {
         out: &mut Vec<u32>,
     ) -> Result<(), ProtoError> {
         match wire {
-            WIRE_VARINT => out.push(self.index()?),
+            WIRE_VARINT => {
+                if out.len() >= MAX_FIELDS {
+                    return Err(ProtoError::TooManyFields);
+                }
+                out.push(self.index()?);
+            }
             WIRE_LEN => {
                 let mut packed = Reader::new(self.bytes()?);
                 while !packed.at_end() {
+                    if out.len() >= MAX_FIELDS {
+                        return Err(ProtoError::TooManyFields);
+                    }
                     out.push(packed.index()?);
                 }
             }
@@ -259,48 +302,71 @@ pub(crate) trait NameTable {
 
 /// A message's `TypeTable`: the types its `*_id` fields index.
 #[derive(Clone, Default)]
-pub(crate) struct TypeTable<'a> {
-    types: Vec<&'a [u8]>,
+struct TypeTable<'a> {
+    types: Rc<[&'a [u8]]>,
     first_nullable: Option<usize>,
 }
 
 impl<'a> TypeTable<'a> {
-    pub(crate) fn parse(msg: &'a [u8]) -> Result<Self, ProtoError> {
-        let mut table = TypeTable::default();
+    fn parse(msg: &'a [u8]) -> Result<Self, ProtoError> {
+        let mut types = Vec::new();
+        let mut first_nullable = None;
         let mut r = Reader::new(msg);
         while !r.at_end() {
             let (field, wire) = r.tag()?;
             match field {
-                1 => table.types.push(r.message(field, wire)?),
-                2 => table.first_nullable = usize::try_from(r.int32_field(field, wire)?).ok(),
+                1 => types.push(r.message(field, wire)?),
+                2 => first_nullable = usize::try_from(r.int32_field(field, wire)?).ok(),
                 _ => r.skip(wire)?,
             }
         }
-        Ok(table)
+        Ok(Self {
+            types: types.into(),
+            first_nullable,
+        })
     }
 }
 
-/// One type parameter scope: the parameters a class, function, property
-/// or alias declares, by id, before those of the scopes enclosing it.
+/// A declaration shares its enclosing parameter bindings. A member can
+/// shadow an outer id or name without copying the class's parameters.
 #[derive(Clone, Default)]
-pub(crate) struct Scope {
-    params: Vec<(u32, SmolStr)>,
+struct Scope(Option<Rc<Bindings>>);
+
+struct Bindings {
+    parent: Scope,
+    by_id: FxHashMap<u32, SmolStr>,
+    by_name: FxHashMap<SmolStr, u32>,
 }
 
 impl Scope {
-    fn name(&self, id: u32) -> Option<&SmolStr> {
-        // The innermost declaration's parameters come last and win.
-        self.params
-            .iter()
-            .rev()
-            .find(|(pid, _)| *pid == id)
-            .map(|(_, n)| n)
+    fn layers(&self) -> impl Iterator<Item = &Bindings> {
+        std::iter::successors(self.0.as_deref(), |layer| layer.parent.0.as_deref())
     }
 
-    fn extended(&self, inner: &[(u32, SmolStr)]) -> Scope {
-        let mut params = self.params.clone();
-        params.extend(inner.iter().cloned());
-        Scope { params }
+    fn name(&self, id: u32) -> Option<&SmolStr> {
+        self.layers().find_map(|layer| layer.by_id.get(&id))
+    }
+
+    fn id(&self, name: &str) -> Option<u32> {
+        self.layers()
+            .find_map(|layer| layer.by_name.get(name).copied())
+    }
+
+    fn extended(&self, inner: Vec<(u32, SmolStr)>) -> Self {
+        if inner.is_empty() {
+            return self.clone();
+        }
+        let mut by_id = FxHashMap::default();
+        let mut by_name = FxHashMap::default();
+        for (id, name) in inner {
+            by_id.insert(id, name.clone());
+            by_name.insert(name, id);
+        }
+        Self(Some(Rc::new(Bindings {
+            parent: self.clone(),
+            by_id,
+            by_name,
+        })))
     }
 }
 
@@ -308,12 +374,12 @@ impl Scope {
 /// API version required when the entry has `version_kind == API_VERSION` and
 /// `level == HIDDEN`, or `None` otherwise.
 #[derive(Clone, Default)]
-pub(crate) struct VersionRequirementTable {
-    hidden_api_versions: Vec<Option<(u8, u8, u16)>>,
+struct VersionRequirementTable {
+    hidden_api_versions: Rc<[Option<(u8, u8, u16)>]>,
 }
 
 impl VersionRequirementTable {
-    pub(crate) fn parse(msg: &[u8]) -> Result<Self, ProtoError> {
+    fn parse(msg: &[u8]) -> Result<Self, ProtoError> {
         let mut hidden_api_versions = Vec::new();
         let mut r = Reader::new(msg);
         while !r.at_end() {
@@ -324,7 +390,7 @@ impl VersionRequirementTable {
             }
         }
         Ok(Self {
-            hidden_api_versions,
+            hidden_api_versions: hidden_api_versions.into(),
         })
     }
 
@@ -380,16 +446,24 @@ fn parse_version_requirement(msg: &[u8]) -> Result<Option<(u8, u8, u16)>, ProtoE
     Ok(decoded)
 }
 
+/// Shared by the contexts of one class, package or fragment. A single
+/// decode runs on one thread and owns the cells until its last context
+/// drops. The count alone cannot bound repeated large table entries.
+struct ExpansionBudget {
+    types: Cell<usize>,
+    table_bytes: Cell<usize>,
+}
+
 /// What decoding one message needs: its names, type table, version
 /// requirements, and type parameter scope.
 #[derive(Clone)]
 pub(crate) struct Ctx<'n, 'a> {
-    pub(crate) names: &'n dyn NameTable,
-    pub(crate) flavor: Flavor,
-    pub(crate) types: TypeTable<'a>,
-    pub(crate) version_reqs: VersionRequirementTable,
-    pub(crate) scope: Scope,
-    remaining_types: Rc<Cell<usize>>,
+    names: &'n dyn NameTable,
+    flavor: Flavor,
+    types: TypeTable<'a>,
+    version_reqs: VersionRequirementTable,
+    scope: Scope,
+    remaining: Rc<ExpansionBudget>,
 }
 
 impl<'n, 'a> Ctx<'n, 'a> {
@@ -400,7 +474,10 @@ impl<'n, 'a> Ctx<'n, 'a> {
             types: TypeTable::default(),
             version_reqs: VersionRequirementTable::default(),
             scope: Scope::default(),
-            remaining_types: Rc::new(Cell::new(MAX_TYPES)),
+            remaining: Rc::new(ExpansionBudget {
+                types: Cell::new(MAX_TYPES),
+                table_bytes: Cell::new(64 << 20),
+            }),
         }
     }
 
@@ -450,7 +527,7 @@ impl<'n, 'a> Ctx<'n, 'a> {
             types,
             version_reqs,
             scope: self.scope.clone(),
-            remaining_types: Rc::clone(&self.remaining_types),
+            remaining: Rc::clone(&self.remaining),
         })
     }
 
@@ -458,6 +535,13 @@ impl<'n, 'a> Ctx<'n, 'a> {
     fn type_at(&self, index: u32, depth: u32) -> Result<KotlinType, ProtoError> {
         let i = usize::try_from(index).map_err(|_| ProtoError::Missing("type"))?;
         let msg = self.types.types.get(i).ok_or(ProtoError::Missing("type"))?;
+        let remaining = self
+            .remaining
+            .table_bytes
+            .get()
+            .checked_sub(msg.len())
+            .ok_or(ProtoError::TypeTableTooLarge)?;
+        self.remaining.table_bytes.set(remaining);
         let mut ty = self.decode_type(msg, depth + 1)?;
         if self.types.first_nullable.is_some_and(|first| i >= first) {
             ty.nullable = true;
@@ -484,11 +568,11 @@ impl<'n, 'a> Ctx<'n, 'a> {
         if depth > MAX_DEPTH {
             return Err(ProtoError::TooDeep);
         }
-        let remaining = self.remaining_types.get();
+        let remaining = self.remaining.types.get();
         if remaining == 0 {
             return Err(ProtoError::TooManyTypes);
         }
-        self.remaining_types.set(remaining - 1);
+        self.remaining.types.set(remaining - 1);
         let mut ty = KotlinType {
             classifier: KotlinClassifier::Unresolved,
             arguments: Vec::new(),
@@ -560,13 +644,7 @@ impl<'n, 'a> Ctx<'n, 'a> {
             ty.raw_class_id = None;
         } else if let Some(n) = param_name {
             let name = self.string(n);
-            let id = self
-                .scope
-                .params
-                .iter()
-                .rev()
-                .find(|(_, pn)| *pn == name)
-                .map_or(u32::MAX, |(id, _)| *id);
+            let id = self.scope.id(&name).unwrap_or(u32::MAX);
             ty.classifier = KotlinClassifier::TypeParameter { id, name };
             ty.raw_class_id = None;
         }
@@ -639,7 +717,7 @@ impl<'n, 'a> Ctx<'n, 'a> {
     ) -> Result<(Ctx<'n, 'a>, Vec<KotlinTypeParameter>), ProtoError> {
         let names = self.type_param_names(msgs)?;
         let mut inner = self.clone();
-        inner.scope = self.scope.extended(&names);
+        inner.scope = self.scope.extended(names);
         let mut params = Vec::with_capacity(msgs.len());
         for msg in msgs {
             params.push(inner.decode_type_param(msg)?);
@@ -1056,7 +1134,7 @@ impl<'n, 'a> Ctx<'n, 'a> {
         &self,
         msg: Option<&[u8]>,
         default_name: &str,
-        default_desc: Option<String>,
+        default_desc: impl FnOnce() -> Option<String>,
     ) -> Result<Option<JvmMemberSignature>, ProtoError> {
         let (name, desc) = match msg {
             Some(m) => jvm_signature_indices(m)?,
@@ -1064,7 +1142,7 @@ impl<'n, 'a> Ctx<'n, 'a> {
         };
         let desc = match desc {
             Some(d) => Some(self.string(d)),
-            None => default_desc.map(SmolStr::from),
+            None => default_desc().map(SmolStr::from),
         };
         Ok(desc.map(|desc| JvmMemberSignature {
             name: name.map_or_else(|| SmolStr::new(default_name), |n| self.string(n)),
@@ -1148,15 +1226,17 @@ impl<'n, 'a> Ctx<'n, 'a> {
             .with(KotlinModifiers::EXPECT, bit(flags, 14))
             .with(KotlinModifiers::NON_STABLE_PARAMETER_NAMES, bit(flags, 15));
         let jvm_signature = if self.flavor == Flavor::Jvm {
-            let default = default_method_desc(
-                context_receivers
-                    .iter()
-                    .chain(context_parameters.iter().map(|p| &p.ty))
-                    .chain(receiver.iter())
-                    .chain(value_parameters.iter().map(|p| &p.ty)),
-                Some(&return_type),
-                modifiers.contains(KotlinModifiers::SUSPEND),
-            );
+            let default = || {
+                default_method_desc(
+                    context_receivers
+                        .iter()
+                        .chain(context_parameters.iter().map(|p| &p.ty))
+                        .chain(receiver.iter())
+                        .chain(value_parameters.iter().map(|p| &p.ty)),
+                    Some(&return_type),
+                    modifiers.contains(KotlinModifiers::SUSPEND),
+                )
+            };
             ctx.jvm_signature(signature, &name, default)?
         } else {
             None
@@ -1344,23 +1424,25 @@ impl<'n, 'a> Ctx<'n, 'a> {
             match field {
                 1 => {
                     let m = r.message(field, wire)?;
-                    out.field = self.jvm_signature(Some(m), name, type_descriptor(ty))?;
+                    out.field = self.jvm_signature(Some(m), name, || {
+                        type_descriptor_for(ty, DescriptorPosition::Value)
+                    })?;
                 }
                 2 => {
                     let m = r.message(field, wire)?;
-                    out.synthetic_method = self.jvm_signature(Some(m), name, None)?;
+                    out.synthetic_method = self.jvm_signature(Some(m), name, || None)?;
                 }
                 3 => {
                     let m = r.message(field, wire)?;
-                    out.getter = self.jvm_signature(Some(m), name, None)?;
+                    out.getter = self.jvm_signature(Some(m), name, || None)?;
                 }
                 4 => {
                     let m = r.message(field, wire)?;
-                    out.setter = self.jvm_signature(Some(m), name, None)?;
+                    out.setter = self.jvm_signature(Some(m), name, || None)?;
                 }
                 5 => {
                     let m = r.message(field, wire)?;
-                    out.delegate_method = self.jvm_signature(Some(m), name, None)?;
+                    out.delegate_method = self.jvm_signature(Some(m), name, || None)?;
                 }
                 _ => r.skip(wire)?,
             }
@@ -1394,7 +1476,8 @@ impl<'n, 'a> Ctx<'n, 'a> {
             value_parameters.push(self.decode_value_param(p)?);
         }
         let jvm_signature = if self.flavor == Flavor::Jvm {
-            let default = default_method_desc(value_parameters.iter().map(|p| &p.ty), None, false);
+            let default =
+                || default_method_desc(value_parameters.iter().map(|p| &p.ty), None, false);
             self.jvm_signature(signature, "<init>", default)?
         } else {
             None
@@ -1489,8 +1572,30 @@ pub(crate) struct DecodedPackage {
 }
 
 impl<'n, 'a> Ctx<'n, 'a> {
-    /// Decode a `ProtoBuf.Class`. A member that fails to decode is left
-    /// out; a class-level field that fails fails the whole class.
+    /// Malformed members are recoverable. Exhausting a decoding limit
+    /// invalidates the container, including previously decoded siblings.
+    pub(crate) fn declarations<T>(
+        &self,
+        messages: Vec<&[u8]>,
+        decode: impl Fn(&Self, &[u8]) -> Result<T, ProtoError>,
+    ) -> Result<Vec<T>, ProtoError> {
+        let mut members = Vec::new();
+        for message in messages {
+            match decode(self, message) {
+                Ok(member) => members.push(member),
+                Err(
+                    error @ (ProtoError::TooManyTypes
+                    | ProtoError::TypeTableTooLarge
+                    | ProtoError::TooManyFields
+                    | ProtoError::TooDeep),
+                ) => return Err(error),
+                Err(_) => {}
+            }
+        }
+        Ok(members)
+    }
+
+    /// Decode a `ProtoBuf.Class` with its independently encoded members.
     pub(crate) fn decode_class(&self, msg: &[u8]) -> Result<DecodedClass, ProtoError> {
         let mut flags = 6u32;
         let mut fq_name = None;
@@ -1589,22 +1694,10 @@ impl<'n, 'a> Ctx<'n, 'a> {
             supertypes: decoded_supertypes,
             nested_classes: nested.into_iter().map(|i| ctx.string(i)).collect(),
             context_receivers,
-            constructors: constructors
-                .into_iter()
-                .filter_map(|c| ctx.decode_constructor(c).ok())
-                .collect(),
-            functions: functions
-                .into_iter()
-                .filter_map(|f| ctx.decode_function(f).ok())
-                .collect(),
-            properties: properties
-                .into_iter()
-                .filter_map(|p| ctx.decode_property(p).ok())
-                .collect(),
-            type_aliases: aliases
-                .into_iter()
-                .filter_map(|a| ctx.decode_type_alias(a).ok())
-                .collect(),
+            constructors: ctx.declarations(constructors, Ctx::decode_constructor)?,
+            functions: ctx.declarations(functions, Ctx::decode_function)?,
+            properties: ctx.declarations(properties, Ctx::decode_property)?,
+            type_aliases: ctx.declarations(aliases, Ctx::decode_type_alias)?,
             enum_entries: entries,
             sealed_subclasses: sealed
                 .into_iter()
@@ -1648,18 +1741,9 @@ impl<'n, 'a> Ctx<'n, 'a> {
         }
         let ctx = self.with_tables(table, version_req_table)?;
         Ok(DecodedPackage {
-            functions: functions
-                .into_iter()
-                .filter_map(|f| ctx.decode_function(f).ok())
-                .collect(),
-            properties: properties
-                .into_iter()
-                .filter_map(|p| ctx.decode_property(p).ok())
-                .collect(),
-            type_aliases: aliases
-                .into_iter()
-                .filter_map(|a| ctx.decode_type_alias(a).ok())
-                .collect(),
+            functions: ctx.declarations(functions, Ctx::decode_function)?,
+            properties: ctx.declarations(properties, Ctx::decode_property)?,
+            type_aliases: ctx.declarations(aliases, Ctx::decode_type_alias)?,
             module_name: module_name.map(|i| ctx.string(i)),
             fq_name: fq_name.and_then(|i| ctx.package_name(i)),
         })
@@ -1674,26 +1758,28 @@ impl<'n, 'a> Ctx<'n, 'a> {
 
 // ── JVM descriptors ──────────────────────────────────────────────────────────
 
-/// The JVM descriptor Kotlin's `ClassMapperLite` gives a class type, or
-/// `None` for a type parameter: the descriptor a member's metadata leaves
-/// out when it equals the one computed from its Kotlin types.
-pub(crate) fn type_descriptor(ty: &KotlinType) -> Option<String> {
-    type_descriptor_for(ty, true)
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum DescriptorPosition {
+    Return,
+    Value,
+    ArrayElement,
 }
 
-fn type_descriptor_for(ty: &KotlinType, in_return_position: bool) -> Option<String> {
+/// Synthesize only omitted descriptors. Generic arrays hold references,
+/// and only a method result can use the void descriptor for Unit.
+fn type_descriptor_for(ty: &KotlinType, position: DescriptorPosition) -> Option<String> {
     let KotlinClassifier::Class(name) = &ty.classifier else {
         return None;
     };
     if let Some(simple) = name.strip_prefix("kotlin.") {
         if simple == "Unit" {
-            return Some(if in_return_position && !ty.nullable {
+            return Some(if position == DescriptorPosition::Return && !ty.nullable {
                 "V".to_string()
             } else {
                 "Lkotlin/Unit;".to_string()
             });
         }
-        if ty.nullable {
+        if ty.nullable || position == DescriptorPosition::ArrayElement {
             let boxed = match simple {
                 "Boolean" => Some("java/lang/Boolean"),
                 "Char" => Some("java/lang/Character"),
@@ -1710,11 +1796,20 @@ fn type_descriptor_for(ty: &KotlinType, in_return_position: bool) -> Option<Stri
             }
         }
         if simple == "Array" {
-            if let [KotlinTypeProjection::Type { ty: elem, .. }] = ty.arguments.as_slice() {
-                let elem_desc = type_descriptor_for(elem, false)?;
-                return Some(format!("[{elem_desc}"));
-            }
-            return None;
+            return match ty.arguments.as_slice() {
+                [
+                    KotlinTypeProjection::Star
+                    | KotlinTypeProjection::Type {
+                        variance: KotlinVariance::In,
+                        ..
+                    },
+                ] => Some("[Ljava/lang/Object;".to_string()),
+                [KotlinTypeProjection::Type { ty: elem, .. }] => {
+                    let elem_desc = type_descriptor_for(elem, DescriptorPosition::ArrayElement)?;
+                    Some(format!("[{elem_desc}"))
+                }
+                _ => None,
+            };
         }
         if let Some(n) = simple.strip_prefix("coroutines.SuspendFunction")
             && let Ok(n) = n.parse::<u8>()
@@ -1816,7 +1911,7 @@ fn default_method_desc<'t>(
 ) -> Option<String> {
     let mut desc = String::from("(");
     for p in params {
-        desc.push_str(&type_descriptor_for(p, false)?);
+        desc.push_str(&type_descriptor_for(p, DescriptorPosition::Value)?);
     }
     if is_suspend {
         desc.push_str("Lkotlin/coroutines/Continuation;");
@@ -1826,7 +1921,7 @@ fn default_method_desc<'t>(
         desc.push_str("Ljava/lang/Object;");
     } else {
         match ret {
-            Some(r) => desc.push_str(&type_descriptor_for(r, true)?),
+            Some(r) => desc.push_str(&type_descriptor_for(r, DescriptorPosition::Return)?),
             None => desc.push('V'),
         }
     }
@@ -1872,6 +1967,145 @@ mod tests {
     }
 
     #[test]
+    fn metadata_field_counts_are_bounded() {
+        let names = Names(vec![]);
+        let ctx = Ctx::new(&names, Flavor::Klib);
+        let mut msg = [16, 0].repeat(1 << 20);
+        assert!(ctx.decode_package(&msg).is_ok());
+        msg.extend_from_slice(&[16, 0]);
+        assert!(ctx.decode_package(&msg).is_err());
+        let mut indices = vec![0; 1 << 20];
+        assert!(
+            Reader::new(&[1, 0])
+                .repeated_index(WIRE_LEN, &mut indices)
+                .is_err()
+        );
+    }
+
+    #[test]
+    fn metadata_rejects_out_of_range_field_numbers() {
+        let names = Names(vec![]);
+        let ctx = Ctx::new(&names, Flavor::Klib);
+        for field in [0, 1 << 29] {
+            let mut msg = Vec::new();
+            field_varint(field, 3, &mut msg);
+            assert!(ctx.decode_package(&msg).is_err(), "field {field}");
+        }
+        let mut msg = Vec::new();
+        field_varint((1 << 29) - 1, 3, &mut msg);
+        assert_eq!(ctx.decode_package(&msg).unwrap(), DecodedPackage::default());
+    }
+
+    #[test]
+    fn metadata_uses_reference_array_elements_and_nonvoid_fields() {
+        let int = KotlinType::class("kotlin.Int");
+        let array = |argument| KotlinType {
+            arguments: vec![argument],
+            ..KotlinType::class("kotlin.Array")
+        };
+        let ints = array(KotlinTypeProjection::Type {
+            variance: KotlinVariance::Invariant,
+            ty: int.clone(),
+        });
+        let projected = array(KotlinTypeProjection::Type {
+            variance: KotlinVariance::In,
+            ty: int,
+        });
+        let primitive = KotlinType::class("kotlin.IntArray");
+        let stars = array(KotlinTypeProjection::Star);
+        assert_eq!(
+            default_method_desc(
+                [&ints, &primitive, &projected, &stars].into_iter(),
+                Some(&ints),
+                false
+            )
+            .as_deref(),
+            Some(
+                "([Ljava/lang/Integer;[I[Ljava/lang/Object;[Ljava/lang/Object;)[Ljava/lang/Integer;"
+            )
+        );
+        let names = Names(vec![]);
+        let ctx = Ctx::new(&names, Flavor::Jvm);
+        let signature = ctx
+            .jvm_property_signature(Some(&[10, 0]), "unit", &KotlinType::class("kotlin.Unit"))
+            .unwrap();
+        assert_eq!(signature.field.unwrap().desc, "Lkotlin/Unit;");
+    }
+
+    #[test]
+    fn metadata_member_budget_exhaustion_fails_the_container() {
+        let names = Names(vec!["p.C"]);
+        let ctx = Ctx::new(&names, Flavor::Jvm);
+        let mut class = Vec::new();
+        field_msg(9, &[16, 0, 26, 2, 48, 0], &mut class);
+        ctx.remaining.types.set(0);
+        assert!(matches!(
+            ctx.decode_class(&class),
+            Err(ProtoError::TooManyTypes)
+        ));
+
+        let mut package = Vec::new();
+        field_msg(30, &[10, 2, 48, 0], &mut package);
+        field_msg(3, &[16, 0, 56, 0], &mut package);
+        let ctx = Ctx::new(&names, Flavor::Klib);
+        ctx.remaining.table_bytes.set(0);
+        assert!(matches!(
+            ctx.decode_package(&package),
+            Err(ProtoError::TypeTableTooLarge)
+        ));
+
+        // A fragment's class uses its own type table, whose first type
+        // names itself as its outer type. A class limit must also reach
+        // both built-ins and klib fragment readers.
+        let mut class = Vec::new();
+        field_msg(30, &[10, 2, 88, 0], &mut class);
+        field_msg(9, &[16, 0, 56, 0], &mut class);
+        let mut fragment = Vec::new();
+        field_msg(4, &class, &mut fragment);
+        for flavor in [Flavor::Klib, Flavor::Builtins] {
+            assert!(matches!(
+                crate::kotlin_builtins::parse_fragment(&fragment, flavor, None),
+                Err(ProtoError::TooDeep)
+            ));
+        }
+    }
+
+    #[test]
+    fn metadata_repeated_type_messages_have_a_byte_limit() {
+        let names = Names(vec!["p.C"]);
+        let mut ty = vec![48, 0];
+        // Even a length-delimited unknown extension can be referenced
+        // repeatedly through a single compact type-table index.
+        field_msg(1000, &[0; 4096], &mut ty);
+        let mut table = Vec::new();
+        field_msg(1, &ty, &mut table);
+        let ctx = Ctx::new(&names, Flavor::Klib)
+            .with_table(Some(&table))
+            .unwrap();
+        assert!(ctx.type_at(0, 0).is_ok());
+        assert!(
+            (0..16_384).any(|_| matches!(ctx.type_at(0, 0), Err(ProtoError::TypeTableTooLarge)))
+        );
+    }
+
+    #[test]
+    fn metadata_nested_scopes_share_inherited_tables() {
+        let names = Names(vec!["T", "U"]);
+        let outer = Ctx::new(&names, Flavor::Jvm)
+            .with_tables(Some(&[10, 2, 56, 0]), Some(&[10, 0]))
+            .unwrap();
+        let (outer, _) = outer.enter_type_params(&[&[8, 0, 16, 0]]).unwrap();
+        let (inner, _) = outer.enter_type_params(&[&[8, 0, 16, 1]]).unwrap();
+        assert_eq!(outer.scope.name(0).unwrap(), "T");
+        assert_eq!(inner.scope.name(0).unwrap(), "U");
+        assert_eq!(inner.types.types.as_ptr(), outer.types.types.as_ptr());
+        assert_eq!(
+            inner.version_reqs.hidden_api_versions.as_ptr(),
+            outer.version_reqs.hidden_api_versions.as_ptr()
+        );
+    }
+
+    #[test]
     fn a_truncated_length_is_an_error() {
         let mut r = Reader::new(&[0x0a, 0x05, 0x01]);
         let (f, w) = r.tag().unwrap();
@@ -1907,6 +2141,22 @@ mod tests {
     }
 
     #[test]
+    fn a_ten_byte_varint_cannot_exceed_u64() {
+        let mut bytes = [0xff; 10];
+        bytes[9] = 1;
+        assert_eq!(Reader::new(&bytes).varint(), Ok(u64::MAX));
+        bytes[9] = 2;
+        assert_eq!(
+            Reader::new(&bytes).varint(),
+            Err(ProtoError::VarintOverflow)
+        );
+        // Even a zero payload in the first nine bytes cannot make room for
+        // the additional high bit in the last byte.
+        bytes[..9].fill(0x80);
+        assert_eq!(Reader::new(&bytes).bytes(), Err(ProtoError::VarintOverflow));
+    }
+
+    #[test]
     fn a_huge_length_does_not_overflow() {
         let mut data = Vec::new();
         varint(u64::MAX, &mut data);
@@ -1920,9 +2170,7 @@ mod tests {
     fn a_nullable_type_parameter_type_decodes() {
         let names = Names(vec!["K", "V", "get", "key"]);
         let mut ctx = Ctx::new(&names, Flavor::Builtins);
-        ctx.scope = Scope {
-            params: vec![(0, "K".into()), (1, "V".into())],
-        };
+        ctx.scope = ctx.scope.extended(vec![(0, "K".into()), (1, "V".into())]);
         let mut ret = Vec::new();
         field_varint(3, 1, &mut ret); // nullable
         field_varint(7, 1, &mut ret); // type_parameter = V

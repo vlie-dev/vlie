@@ -23,7 +23,7 @@ use vlie_test_support as _;
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
-use vlie_common::Language;
+use vlie_common::{DiagnosticKind, Language};
 use vlie_gold::layer::workspace_root;
 use vlie_salsa::TestDb;
 
@@ -114,9 +114,14 @@ fn counted_work() -> String {
         })
         .collect();
     db.seal_workspace();
+    let java_files = files
+        .iter()
+        .filter(|file| file.language(db.db()) == Language::Java)
+        .count() as u64;
+    assert!(java_files > 0, "the fixture must exercise Java extensions");
 
     let work_before = vlie_analysis::counters::work_counts();
-    let checks_before: Vec<u64> = vlie_common::DiagnosticKind::ALL
+    let checks_before: Vec<u64> = DiagnosticKind::ALL
         .iter()
         .map(|&kind| vlie_common::counters::check_executions(kind))
         .collect();
@@ -131,8 +136,18 @@ fn counted_work() -> String {
         writeln!(out, "{} {} {}", count.phase.name(), count.name, count.value).unwrap();
     }
     writeln!(out, "# Check executions per diagnostic.").unwrap();
-    for (&kind, &base) in vlie_common::DiagnosticKind::ALL.iter().zip(&checks_before) {
+    for (&kind, &base) in DiagnosticKind::ALL.iter().zip(&checks_before) {
         let count = vlie_common::counters::check_executions(kind) - base;
+        // The extension visitor reads one set of reports per Java file.
+        // Fixed errors and configurable warnings share that single visit.
+        if matches!(
+            kind,
+            DiagnosticKind::ExtensionFailed
+                | DiagnosticKind::ExtensionError
+                | DiagnosticKind::ExtensionWarning
+        ) {
+            assert_eq!(count, java_files, "{} executions", kind.code());
+        }
         if count > 0 {
             writeln!(out, "check {} {count}", kind.code()).unwrap();
         }

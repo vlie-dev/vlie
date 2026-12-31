@@ -330,7 +330,10 @@ bulk (`record_stage`) or per visited construct (`record_check` /
 
 Configurable diagnostics are excluded from `record_stage` and raise
 their own counter only after `vlie_salsa::check_enabled` permits
-execution (`REQ-3915`).
+execution (`REQ-3915`). The Java extension visitor reads reports at the
+file root. The semantic walk counts J33059 there. The visitor counts
+J33058 and J33060 when enabled. The counting fixture checks one
+execution of each per Java file (`REQ-3916`).
 
 Counters are always diffed as whole-project snapshots, never per file:
 Salsa attributes memoized work to whichever file or worker forces it

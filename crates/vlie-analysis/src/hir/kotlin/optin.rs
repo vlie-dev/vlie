@@ -3,17 +3,19 @@
 
 //! K15001 — enforce error-level opt-in markers on resolved Kotlin uses.
 
+mod aliases;
+
 use rowan::TextRange;
-use rustc_hash::FxHashSet;
+use rustc_hash::{FxHashMap, FxHashSet};
 use smol_str::SmolStr;
 use vlie_common::{Diagnostic, DiagnosticKind, SyntaxKind};
 use vlie_def::decl_syntax::kotlin_node_annotations;
-use vlie_def::{Annotation, ClassViewKey, DeclKind, Item, MemberItem, TypeRef, queries::item_tree};
-use vlie_hir::{BindingId, DefKind, Expr, ExprId, HirNode, MemberId, Pat, PatId, Stmt};
+use vlie_def::{Annotation, ClassViewKey, DeclKind, TypeRef, queries::item_tree};
+use vlie_hir::{DefKind, Expr, ExprId, HirNode};
 use vlie_parser::AstNode;
 use vlie_parser::ast::kotlin::KtName;
 use vlie_resolve::{FileImportMap, resolve_type_ref_to_id};
-use vlie_salsa::{Db, DeclOrigin, FileId, KotlincOptions, SourceFile, TypeId, kotlinc_options_of};
+use vlie_salsa::{Db, DeclOrigin, KotlincOptions, SourceFile, TypeId, kotlinc_options_of};
 use vlie_types::TypeKind;
 
 use crate::hir::{HirCheck, HirContext, HirVisitor};
@@ -58,9 +60,6 @@ impl HirVisitor for KotlinOptInUsageVisitor {
             Expr::FieldAccess { .. } => cx.field_resolution(use_id),
             _ => None,
         };
-        let Some(range) = cx.expr_range(id) else {
-            return;
-        };
         let Some(target) = target else {
             return;
         };
@@ -74,6 +73,10 @@ impl HirVisitor for KotlinOptInUsageVisitor {
             DefKind::Type(owner) if matches!(cx.expr(use_id), Expr::Call { .. }) => (owner, None),
             _ => return,
         };
+        let Some(range) = cx.expr_range(id) else {
+            return;
+        };
+        let mut facts = cx.shared.opt_in.borrow_mut();
         let decl = vlie_def::type_decl_in(db, view, owner);
         let declaring_fim = match owner.origin(db) {
             DeclOrigin::Source(file) => db
@@ -83,15 +86,32 @@ impl HirVisitor for KotlinOptInUsageVisitor {
         };
         let own = index.and_then(|index| decl.member(db, index));
         let annotations = own.as_ref().map_or(&[][..], |m| m.annotations.as_ref());
-        let mut markers = error_markers(db, view, annotations, declaring_fim.as_deref(), owner);
+        let mut markers = error_markers(
+            db,
+            view,
+            annotations,
+            declaring_fim.as_deref(),
+            owner,
+            &mut facts.levels,
+        );
         // Per kotlinc's `FirOptInUsageBaseChecker`, constructors and type
         // references check the target class's own markers, while member
         // accesses check the use-site dispatch receiver type rather than the
         // declaring superclass (so an internal base class implementing a
         // public interface does not leak its marker onto public subclasses).
         let class_marker_owner = class_marker_owner(cx, use_id, target.kind, owner, own.as_ref());
-        if let Some(class) = class_marker_owner {
-            markers.extend(class_markers(db, view, class));
+        if let Some((class, written)) = class_marker_owner {
+            let facts = &mut *facts;
+            let class_markers = facts
+                .classes
+                .entry(class)
+                .or_insert_with(|| class_markers(db, view, class, &mut facts.levels));
+            if !class_markers.is_empty()
+                && !written
+                    .is_some_and(|id| aliases::is_declared_as_alias(cx, &mut facts.receivers, id))
+            {
+                markers.extend_from_slice(class_markers);
+            }
         }
         if markers.is_empty() {
             return;
@@ -101,11 +121,14 @@ impl HirVisitor for KotlinOptInUsageVisitor {
         if markers.is_empty() {
             return;
         }
-        let allowed = allowed_markers(db, view, cx.file(), range);
+        remove_allowed(db, view, cx.file(), range, &mut facts, &mut markers);
+        if markers.is_empty() {
+            return;
+        }
         let mut reported = FxHashSet::default();
         let name = if matches!(target.kind, DefKind::Constructor(_) | DefKind::Type(_)) {
             owner
-                .fqn(db)
+                .fqn_ref(db)
                 .class_path
                 .last()
                 .map(|n| SmolStr::new(n.as_str()))
@@ -117,8 +140,8 @@ impl HirVisitor for KotlinOptInUsageVisitor {
             SmolStr::new(m.name.as_str())
         };
         for marker in markers {
-            if !allowed.contains(&marker) && reported.insert(marker) {
-                let fqn = marker.fqn(db);
+            if reported.insert(marker) {
+                let fqn = marker.fqn_ref(db);
                 let marker_name = fqn
                     .class_path
                     .last()
@@ -153,13 +176,13 @@ fn class_marker_owner<'db>(
     kind: DefKind<'db>,
     owner: TypeId<'db>,
     member: Option<&vlie_def::MemberDecl>,
-) -> Option<TypeId<'db>> {
+) -> Option<(TypeId<'db>, Option<ExprId<'db>>)> {
     let db = cx.db();
     let view = ClassViewKey::of_file(db, cx.file().file_id(db));
     if matches!(kind, DefKind::Constructor(_) | DefKind::Type(_))
         || member.is_some_and(|m| m.modifiers.contains(vlie_def::Modifiers::STATIC))
     {
-        return Some(owner);
+        return Some((owner, None));
     }
     if vlie_def::type_decl_in(db, view, owner).is_kotlin_file_facade(db) {
         return None;
@@ -169,15 +192,12 @@ fn class_marker_owner<'db>(
         Expr::FieldAccess { receiver, .. } => Some(*receiver),
         _ => None,
     };
-    if written.is_some_and(|receiver| is_declared_as_alias(cx, receiver)) {
-        return None;
-    }
     let class_of = |ty: vlie_types::Type<'db>| match ty.kind(db) {
         TypeKind::Applied { base, .. } => Some(*base),
         _ => None,
     };
     if let Some(dispatch) = cx.inference().dispatch_receiver_type(use_id) {
-        return class_of(dispatch);
+        return Some((class_of(dispatch)?, written));
     }
     // A name that no receiver is recorded for belongs to the nearest implicit
     // receiver that has the member.
@@ -191,141 +211,28 @@ fn class_marker_owner<'db>(
                 || crate::reference_types::all_supertypes(db, view, class).contains(&owner)
         })
     });
-    Some(implicit.flatten().unwrap_or(owner))
+    Some((implicit.flatten().unwrap_or(owner), written))
 }
 
-/// Whether the type of `value` is written as a type alias where it comes
-/// from: in the declaration of the member, the parameter or the local that
-/// `value` reads, or for a local without a type, in that of its initializer.
-/// The compiler keeps the alias in a value's type.
-fn is_declared_as_alias<'db>(cx: &HirContext<'_, 'db>, value: ExprId<'db>) -> bool {
-    let db = cx.db();
-    let mut pending = vec![value];
-    let mut seen = FxHashSet::default();
-    while let Some(value) = pending.pop() {
-        if !seen.insert(value) {
-            continue;
-        }
-        let resolved = cx
-            .call_resolution(value)
-            .or_else(|| cx.path_resolution(value))
-            .or_else(|| cx.field_resolution(value));
-        let (file, enclosing, written) = match (cx.expr(value), resolved.map(|def| def.kind)) {
-            (Expr::NotNullAssert(inner), _) => {
-                pending.push(*inner);
-                continue;
-            }
-            (Expr::SafeCall { call, .. }, _) => {
-                pending.push(*call);
-                continue;
-            }
-            (&Expr::LocalRef(binding), _) | (_, Some(DefKind::Local { binding, .. })) => {
-                match local_type(cx, binding) {
-                    LocalType::Written(written) => (
-                        cx.file().file_id(db),
-                        vlie_resolve::enclosing_type_ids(db, cx.func()),
-                        written,
-                    ),
-                    LocalType::Of(initializer) => {
-                        pending.push(initializer);
-                        continue;
-                    }
-                    LocalType::Unknown => continue,
-                }
-            }
-            (
-                _,
-                Some(
-                    DefKind::Function(member) | DefKind::Property(member) | DefKind::Field(member),
-                ),
-            ) => {
-                let DeclOrigin::Source(file) = member.owner.origin(db) else {
-                    continue;
-                };
-                let Some(written) = written_type(db, file, member) else {
-                    continue;
-                };
-                (
-                    file,
-                    vlie_def::class_and_enclosing(db, member.owner),
-                    written,
-                )
-            }
-            _ => continue,
-        };
-        if vlie_def::type_alias_in_scope(db, file, &enclosing, &written).is_some() {
-            return true;
-        }
-    }
-    false
+/// Marker resolution is relative to the file's compilation view. These
+/// tables live only for that file's HIR query, including all its bodies.
+#[derive(Default)]
+pub(in crate::hir) struct OptInFacts<'db> {
+    levels: FxHashMap<TypeId<'db>, bool>,
+    classes: FxHashMap<TypeId<'db>, Vec<TypeId<'db>>>,
+    receivers: aliases::Receivers<'db>,
+    file_markers: Option<FxHashSet<TypeId<'db>>>,
+    containers: FxHashMap<Container, FxHashSet<TypeId<'db>>>,
 }
 
-/// The type that the declaration of `member` in the source `file` writes for
-/// it: the result of a function, or the type of a property or a field.
-fn written_type<'db>(db: &'db dyn Db, file: FileId, member: MemberId<'db>) -> Option<TypeRef> {
-    let tree = item_tree(db, db.lookup_file(file)?);
-    let index = member.index as usize;
-    match vlie_def::class_item_for_fqn(tree, member.owner.fqn_ref(db)) {
-        Some(class) => match class.members.get(index)? {
-            MemberItem::Method(function) => function.return_type.clone(),
-            MemberItem::Property(property) => property.type_ref.clone(),
-            MemberItem::Field(field) => Some(field.type_ref.clone()),
-            _ => None,
-        },
-        None => match tree.items.get(index)? {
-            Item::Function(function) => function.return_type.clone(),
-            Item::Property(property) => property.type_ref.clone(),
-            _ => None,
-        },
-    }
-}
-
-/// Where the type of a local comes from.
-enum LocalType<'db> {
-    /// It is written in the declaration.
-    Written(TypeRef),
-    /// It is the type of the initializer.
-    Of(ExprId<'db>),
-    /// Neither, as for the parameter of a lambda.
-    Unknown,
-}
-
-fn local_type<'db>(cx: &HirContext<'_, 'db>, binding: BindingId<'db>) -> LocalType<'db> {
-    let db = cx.db();
-    let body = cx.body();
-    let binds = |pat: PatId<'db>| match &body.pats[pat] {
-        Pat::Bind { binding: bound, .. } => *bound == binding,
-        _ => false,
-    };
-    if let Some(index) = body.params.iter().position(|&pat| binds(pat)) {
-        let tree = item_tree(db, cx.file());
-        return cx
-            .func()
-            .declaration(db, tree)
-            .and_then(|function| Some(function.params.get(index)?.type_ref.clone()))
-            .map_or(LocalType::Unknown, LocalType::Written);
-    }
-    let declared = body.stmts.iter().find_map(|(_, stmt)| match stmt {
-        Stmt::Let {
-            pat,
-            type_ref,
-            initializer,
-            ..
-        } if binds(*pat) => Some((type_ref, initializer)),
-        _ => None,
-    });
-    match declared {
-        Some((Some(written), _)) => LocalType::Written(written.clone()),
-        Some((None, Some(initializer))) => LocalType::Of(*initializer),
-        _ => LocalType::Unknown,
-    }
-}
+type Container = (TextRange, SyntaxKind, Option<SyntaxKind>);
 
 /// The error-level experimental markers on the declaration of `class`.
 fn class_markers<'db>(
     db: &'db dyn Db,
     view: ClassViewKey<'db>,
     class: TypeId<'db>,
+    levels: &mut FxHashMap<TypeId<'db>, bool>,
 ) -> Vec<TypeId<'db>> {
     let imports = match class.origin(db) {
         DeclOrigin::Source(file) => db
@@ -334,7 +241,7 @@ fn class_markers<'db>(
         _ => None,
     };
     let annotations = vlie_def::type_decl_in(db, view, class).annotations(db);
-    error_markers(db, view, &annotations, imports.as_deref(), class)
+    error_markers(db, view, &annotations, imports.as_deref(), class, levels)
 }
 
 /// Resolve an annotation against its declaring source scope or the qualified
@@ -378,45 +285,54 @@ fn error_markers<'db>(
     annotations: &[Annotation],
     declaring_fim: Option<&FileImportMap<'db>>,
     owner: vlie_salsa::TypeId<'db>,
+    levels: &mut FxHashMap<TypeId<'db>, bool>,
 ) -> Vec<TypeId<'db>> {
     let mut markers = Vec::new();
     for ann in annotations {
         let Some(marker_tid) = annotation_type(db, view, ann, declaring_fim, owner) else {
             continue;
         };
-        let marker_decl = vlie_def::type_decl_in(db, view, marker_tid);
-        if marker_decl.kind(db) != DeclKind::AnnotationDecl {
-            continue;
-        }
-        let marker_fim = match marker_tid.origin(db) {
-            DeclOrigin::Source(file) => db
-                .lookup_file(file)
-                .map(|sf| vlie_resolve::file_import_map(db, sf)),
-            _ => None,
-        };
-        let marker_annotations = marker_decl.annotations(db);
-        let Some((annotation_index, requires_optin, level_position)) = marker_annotations
-            .iter()
-            .enumerate()
-            .find_map(|(index, a)| {
-                let level_position =
-                    meta_level_position(db, view, a, marker_fim.as_deref(), marker_tid)?;
-                Some((index, a, level_position))
-            })
-        else {
-            continue;
-        };
-        if optin_level_is_error(
-            db,
-            &marker_decl,
-            annotation_index,
-            requires_optin,
-            level_position,
-        ) {
+        if *levels
+            .entry(marker_tid)
+            .or_insert_with(|| requires_opt_in(db, view, marker_tid))
+        {
             markers.push(marker_tid);
         }
     }
     markers
+}
+
+/// Resolve even an unknown level only once per marker and file view.
+fn requires_opt_in<'db>(db: &'db dyn Db, view: ClassViewKey<'db>, marker_tid: TypeId<'db>) -> bool {
+    let marker_decl = vlie_def::type_decl_in(db, view, marker_tid);
+    if marker_decl.kind(db) != DeclKind::AnnotationDecl {
+        return false;
+    }
+    let marker_fim = match marker_tid.origin(db) {
+        DeclOrigin::Source(file) => db
+            .lookup_file(file)
+            .map(|sf| vlie_resolve::file_import_map(db, sf)),
+        _ => None,
+    };
+    let marker_annotations = marker_decl.annotations(db);
+    let Some((annotation_index, requires_optin, level_position)) = marker_annotations
+        .iter()
+        .enumerate()
+        .find_map(|(index, a)| {
+            let level_position =
+                meta_level_position(db, view, a, marker_fim.as_deref(), marker_tid)?;
+            Some((index, a, level_position))
+        })
+    else {
+        return false;
+    };
+    optin_level_is_error(
+        db,
+        &marker_decl,
+        annotation_index,
+        requires_optin,
+        level_position,
+    )
 }
 
 /// The positional level parameter of the recognized Kotlin meta-annotation.
@@ -492,6 +408,8 @@ fn resolved_source_level(
     annotation_index: usize,
     level_index: usize,
 ) -> Option<SmolStr> {
+    #[cfg(test)]
+    LEVEL_READS.with(|count| count.set(count.get() + 1));
     let loc = marker.source_location(db)?;
     let sf = db.lookup_file(loc.file)?;
     let root = vlie_parser::queries::full_cst(db, sf).cst();
@@ -547,7 +465,7 @@ fn module_accepts(db: &dyn Db, options: Option<&KotlincOptions>, marker: TypeId<
     let Some(options) = options.filter(|options| !options.opt_in.is_empty()) else {
         return false;
     };
-    let fqn = marker.fqn(db);
+    let fqn = marker.fqn_ref(db);
     let segments = (fqn.package.split('.').filter(|package| !package.is_empty()))
         .chain(fqn.class_path.iter().map(SmolStr::as_str));
     options
@@ -556,24 +474,31 @@ fn module_accepts(db: &dyn Db, options: Option<&KotlincOptions>, marker: TypeId<
         .any(|accepted| accepted.split('.').eq(segments.clone()))
 }
 
-/// The marker identities accepted at `range` of `file`: those that the file's
-/// annotations and the annotations of each declaration or expression around
-/// `range` name, as kotlinc's `annotationContainers` holds them. An
-/// annotation on a property counts for the parts its use-site target names.
-fn allowed_markers<'db>(
+/// Remove markers accepted by the file or a surrounding declaration or
+/// expression. A property annotation applies only in its targeted parts.
+fn remove_allowed<'db>(
     db: &'db dyn Db,
     view: ClassViewKey<'db>,
     file: SourceFile,
     range: TextRange,
-) -> FxHashSet<TypeId<'db>> {
-    let mut allowed = FxHashSet::default();
+    facts: &mut OptInFacts<'db>,
+    required: &mut Vec<TypeId<'db>>,
+) {
     let fim = vlie_resolve::file_import_map(db, file);
     let mut scope = Vec::new();
-    let tree = item_tree(db, file);
-    collect_markers(db, view, &fim, &scope, &tree.file_annotations, &mut allowed);
+    let file_markers = facts.file_markers.get_or_insert_with(|| {
+        let mut markers = FxHashSet::default();
+        let tree = item_tree(db, file);
+        collect_markers(db, view, &fim, &scope, &tree.file_annotations, &mut markers);
+        markers
+    });
+    required.retain(|id| !file_markers.contains(id));
+    if required.is_empty() {
+        return;
+    }
     let root = vlie_parser::queries::full_cst(db, file).cst();
     if !root.text_range().contains_range(range) {
-        return allowed;
+        return;
     }
     let element = root.covering_element(range);
     let mut around: Vec<_> = element.ancestors().collect();
@@ -583,17 +508,37 @@ fn allowed_markers<'db>(
             SyntaxKind::KT_PROPERTY_DECL => around.get(index + 1).map(|part| part.kind()),
             _ => None,
         };
-        let mut annotations = kotlin_node_annotations(node).into_vec();
-        annotations.retain(|annotation| applies_to_container(node.kind(), annotation, accessor));
-        // The primary constructor calls the superclass's.
-        if (around.get(index + 1)).is_some_and(|n| n.kind() == SyntaxKind::KT_SUPER_TYPE_LIST) {
-            annotations.extend(
-                node.children()
-                    .filter(|child| child.kind() == SyntaxKind::KT_PRIMARY_CONSTRUCTOR)
-                    .flat_map(|constructor| kotlin_node_annotations(&constructor)),
-            );
+        let primary = around
+            .get(index + 1)
+            .is_some_and(|n| n.kind() == SyntaxKind::KT_SUPER_TYPE_LIST);
+        let part = if primary {
+            Some(SyntaxKind::KT_SUPER_TYPE_LIST)
+        } else {
+            accessor
+        };
+        let local = facts
+            .containers
+            .entry((node.text_range(), node.kind(), part))
+            .or_insert_with(|| {
+                let mut annotations = kotlin_node_annotations(node).into_vec();
+                annotations
+                    .retain(|annotation| applies_to_container(node.kind(), annotation, accessor));
+                // The primary constructor calls the superclass's.
+                if primary {
+                    annotations.extend(
+                        node.children()
+                            .filter(|child| child.kind() == SyntaxKind::KT_PRIMARY_CONSTRUCTOR)
+                            .flat_map(|constructor| kotlin_node_annotations(&constructor)),
+                    );
+                }
+                let mut local = FxHashSet::default();
+                collect_markers(db, view, &fim, &scope, &annotations, &mut local);
+                local
+            });
+        required.retain(|id| !local.contains(id));
+        if required.is_empty() {
+            return;
         }
-        collect_markers(db, view, &fim, &scope, &annotations, &mut allowed);
         if matches!(
             node.kind(),
             SyntaxKind::KT_CLASS_DECL | SyntaxKind::KT_OBJECT_DECL
@@ -609,7 +554,6 @@ fn allowed_markers<'db>(
             );
         }
     }
-    allowed
 }
 
 /// Whether `annotation`, written on a container of kind `kind`, counts at a
@@ -659,7 +603,7 @@ fn collect_markers<'db>(
             continue;
         };
         out.insert(tid);
-        let fqn = tid.fqn(db);
+        let fqn = tid.fqn_ref(db);
         if fqn.package != "kotlin"
             || !fqn
                 .class_path
@@ -686,285 +630,9 @@ fn collect_markers<'db>(
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn unresolved_enum_entry_does_not_establish_an_error_level() {
-        let (mut db, _) = vlie_salsa::TestDb::single_kotlin(
-            "enum class Other { WARNING }\n@RequiresOptIn(level = Other.ERROR) annotation class Marker",
-        );
-        db.seal_workspace();
-        let db = db.db();
-        let marker = vlie_def::resolve_type_id(db, "", "Marker").expect("source marker");
-        let decl = vlie_def::type_decl(db, marker);
-        let annotations = decl.annotations(db);
-        assert_eq!(
-            annotations[0].arguments[0]
-                .enum_constant
-                .as_ref()
-                .map(|name| name.as_str()),
-            Some("ERROR")
-        );
-        assert!(!optin_level_is_error(db, &decl, 0, &annotations[0], 1));
-    }
-
-    #[test]
-    fn compilation_opt_in_controls_k15001_and_invalidates_on_change() {
-        use salsa::Setter;
-        use std::collections::BTreeMap;
-        use std::sync::Arc;
-        use vlie_salsa::{Compilation, CompilationId, FileCompilations, KotlincOptions};
-
-        let source_a = "\
-package p
-@RequiresOptIn(level = RequiresOptIn.Level.ERROR)
-annotation class Exp
-@Exp
-fun callExp(): Int = 1
-fun useA(): Int = callExp()
-";
-        let source_b = "\
-package p
-fun useB(): Int = callExp()
-";
-        let mut db = vlie_salsa::TestDb::new();
-        db.add_kotlin(
-            "package kotlin\nannotation class RequiresOptIn(val message: String = \"\", val level: Level = Level.ERROR) { enum class Level { WARNING, ERROR } }\n",
-        );
-        let (file_a, file_id_a) = db.add_kotlin(source_a);
-        let (file_b, file_id_b) = db.add_kotlin(source_b);
-        db.seal_workspace();
-        let comp_a = CompilationId {
-            module: SmolStr::new_static("app"),
-            name: SmolStr::new_static("main"),
-        };
-        let comp_b = CompilationId {
-            module: SmolStr::new_static("other"),
-            name: SmolStr::new_static("main"),
-        };
-        let make_comps = |args_a: &[String], args_b: &[String]| {
-            BTreeMap::from([
-                (
-                    comp_a.clone(),
-                    Compilation {
-                        kotlinc: Some(Arc::new(KotlincOptions::parse(args_a))),
-                        ..Compilation::default()
-                    },
-                ),
-                (
-                    comp_b.clone(),
-                    Compilation {
-                        kotlinc: Some(Arc::new(KotlincOptions::parse(args_b))),
-                        ..Compilation::default()
-                    },
-                ),
-            ])
-        };
-        let table = FileCompilations::new(
-            db.db(),
-            BTreeMap::from([(file_id_a, comp_a.clone()), (file_id_b, comp_b.clone())]),
-            make_comps(&[], &[]),
-        );
-        db.db_mut().set_file_compilations(table);
-
-        let count_k15001 = |db: &dyn Db, f: SourceFile| {
-            crate::all_diagnostics(db, f)
-                .iter()
-                .filter(|d| d.kind == DiagnosticKind::KOptInUsageError)
-                .count()
-        };
-        assert_eq!(count_k15001(db.db(), file_a), 1);
-        assert_eq!(count_k15001(db.db(), file_b), 1);
-
-        // Opting in comp_a via `-opt-in=` silences file_a while leaving comp_b isolated.
-        table
-            .set_compilations(db.db_mut())
-            .to(make_comps(&["-opt-in=p.Exp".to_string()], &[]));
-        assert_eq!(count_k15001(db.db(), file_a), 0);
-        assert_eq!(count_k15001(db.db(), file_b), 1);
-
-        // `-Xopt-in=` also suppresses comp_b while changing comp_a to an unrelated marker invalidates file_a.
-        table.set_compilations(db.db_mut()).to(make_comps(
-            &["-opt-in=p.Other".to_string()],
-            &["-Xopt-in=p.Exp".to_string()],
-        ));
-        assert_eq!(count_k15001(db.db(), file_a), 1);
-        assert_eq!(count_k15001(db.db(), file_b), 0);
-    }
-
-    /// A file that uses an API of each of four markers, in a module with no
-    /// options yet.
-    struct OptInModule {
-        db: vlie_salsa::TestDb,
-        file: SourceFile,
-        files: Vec<vlie_salsa::FileId>,
-    }
-
-    impl OptInModule {
-        fn new() -> Self {
-            let mut db = vlie_salsa::TestDb::new();
-            let (_, library) = db.add_kotlin("package kotlin\nannotation class RequiresOptIn");
-            let (file, file_id) = db.add_kotlin(
-                "package api\n\
-                 @RequiresOptIn annotation class Internal\n\
-                 @RequiresOptIn annotation class Preview\n\
-                 @Internal fun internalApi() {}\n\
-                 @Preview fun previewApi() {}\n\
-                 class Api { @RequiresOptIn annotation class Nested }\n\
-                 @Api.Nested fun nestedApi() {}\n\
-                 @RequiresOptIn annotation class `Api$Dollar`\n\
-                 @`Api$Dollar` fun dollarApi() {}\n\
-                 fun caller() { internalApi(); previewApi(); nestedApi(); dollarApi() }",
-            );
-            db.seal_workspace();
-            let mut module = Self {
-                db,
-                file,
-                files: vec![library, file_id],
-            };
-            module.set_opt_in(&[]);
-            module
-        }
-
-        /// Give the module `opt_in` as kotlinc's `-opt-in` options.
-        fn set_opt_in(&mut self, opt_in: &[&str]) {
-            use vlie_salsa::{Compilation, CompilationId, FileCompilations};
-            let id = CompilationId {
-                module: "m".into(),
-                name: "main".into(),
-            };
-            let args: Vec<String> = opt_in.iter().map(|m| format!("-opt-in={m}")).collect();
-            let compilation = Compilation {
-                kotlinc: Some(std::sync::Arc::new(KotlincOptions::parse(&args))),
-                ..Compilation::default()
-            };
-            let input = FileCompilations::new(
-                self.db.db(),
-                self.files.iter().map(|&file| (file, id.clone())).collect(),
-                std::collections::BTreeMap::from([(id, compilation)]),
-            );
-            self.db.db_mut().set_file_compilations(input);
-        }
-
-        /// The names K15001 reports, and those of their markers.
-        fn reported(&self) -> Vec<(String, String)> {
-            crate::all_diagnostics(self.db.db(), self.file)
-                .iter()
-                .filter(|d| d.kind == DiagnosticKind::KOptInUsageError)
-                .map(|d| (d.args[0].to_string(), d.args[1].to_string()))
-                .collect()
-        }
-    }
-
-    fn uses(names: &[(&str, &str)]) -> Vec<(String, String)> {
-        let owned = |&(name, marker): &(&str, &str)| (name.to_owned(), marker.to_owned());
-        names.iter().map(owned).collect()
-    }
-
-    /// kotlinc accepts a use of every marker the module's `-opt-in` options
-    /// name, and still reports the markers they don't.
-    #[test]
-    fn module_opt_in_option_accepts_only_the_markers_it_names() {
-        let mut module = OptInModule::new();
-        module.set_opt_in(&["api.Internal", "api.Api.Nested", "api.Api$Dollar"]);
-        assert_eq!(module.reported(), uses(&[("previewApi", "Preview")]));
-    }
-
-    /// A `$` belongs to a class's name: it is no nesting separator.
-    #[test]
-    fn module_opt_in_option_tells_a_dollar_from_a_nested_class() {
-        let mut module = OptInModule::new();
-        module.set_opt_in(&[
-            "api.Internal",
-            "api.Preview",
-            "api.Api$Nested",
-            "api.Api.Dollar",
-        ]);
-        assert_eq!(
-            module.reported(),
-            uses(&[("nestedApi", "Nested"), ("dollarApi", "Api$Dollar")])
-        );
-    }
-
-    /// The reports follow an edit of the module's options in one database,
-    /// and an edit leaves the reports of every other marker as they were.
-    #[test]
-    fn module_opt_in_option_edit_updates_the_reports() {
-        let internal = ("internalApi", "Internal");
-        let others = [
-            ("previewApi", "Preview"),
-            ("nestedApi", "Nested"),
-            ("dollarApi", "Api$Dollar"),
-        ];
-        let every: Vec<_> = std::iter::once(internal).chain(others).collect();
-        let mut module = OptInModule::new();
-        assert_eq!(module.reported(), uses(&every));
-        module.set_opt_in(&["api.Internal"]);
-        assert_eq!(module.reported(), uses(&others));
-        module.set_opt_in(&["api.Preview"]);
-        assert_eq!(module.reported(), uses(&[internal, others[1], others[2]]));
-        module.set_opt_in(&[]);
-        assert_eq!(module.reported(), uses(&every));
-    }
-
-    /// kotlinc's `-opt-in=<marker>` opts the whole compilation in, and only to
-    /// the markers it names.
-    #[test]
-    fn a_compiler_opt_in_option_accepts_only_the_markers_it_names() {
-        use std::collections::BTreeMap;
-        use vlie_salsa::{Compilation, CompilationId, FileCompilations, KotlincOptions, TestDb};
-
-        let mut db = TestDb::new();
-        db.add_file_at(
-            "RequiresOptIn.kt",
-            "package kotlin\nannotation class RequiresOptIn(val message: String = \"\")",
-            vlie_common::Language::Kotlin,
-        );
-        let (file, file_id) = db.add_file_at(
-            "Use.kt",
-            "package api\n\
-             @RequiresOptIn annotation class Internal\n\
-             @RequiresOptIn annotation class Experimental\n\
-             @Internal fun internal() {}\n\
-             @Experimental fun experimental() {}\n\
-             fun caller() { internal(); experimental() }",
-            vlie_common::Language::Kotlin,
-        );
-        db.seal_workspace();
-        let id = CompilationId {
-            module: ":m".into(),
-            name: "main".into(),
-        };
-        for (args, expected) in [
-            (&[][..], &["internal", "experimental"][..]),
-            (&["-opt-in=api.Internal"], &["experimental"]),
-            (&["-opt-in", "api.Internal"], &["experimental"]),
-            (&["-opt-in=api.Internal,api.Experimental"], &[]),
-        ] {
-            let args: Vec<String> = args.iter().map(ToString::to_string).collect();
-            let compilation = Compilation {
-                kotlinc: Some(std::sync::Arc::new(KotlincOptions::parse(&args))),
-                ..Compilation::default()
-            };
-            let input = FileCompilations::new(
-                db.db(),
-                BTreeMap::from([(file_id, id.clone())]),
-                BTreeMap::from([(id.clone(), compilation)]),
-            );
-            db.db_mut().set_file_compilations(input);
-            let reported: Vec<String> = crate::all_diagnostics(db.db(), file)
-                .iter()
-                .filter(|d| d.kind == DiagnosticKind::KOptInUsageError)
-                .map(|d| {
-                    d.message()
-                        .split('\'')
-                        .nth(1)
-                        .unwrap_or_default()
-                        .to_owned()
-                })
-                .collect();
-            assert_eq!(reported, expected, "options: {args:?}");
-        }
-    }
+thread_local! {
+    static LEVEL_READS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
+
+#[cfg(test)]
+mod tests;

@@ -1,7 +1,7 @@
 ---
 artifact: requirements
 topic: semantic-analysis
-revised: 2026-12-30
+revised: 2026-12-31
 ---
 
 # Semantic Analysis requirements
@@ -1787,9 +1787,10 @@ large generated parser file does not dominate a project's analysis time.
 
 - class: non-functional
 - status: approved
-- revised: 2026-12-30
+- revised: 2026-12-31
 - verification: static
-- tests: [crates/vlie-salsa/tests/it/availability_levels.rs,
+- tests: [crates/vlie-analysis/src/incremental_property/render.rs,
+  crates/vlie-salsa/tests/it/availability_levels.rs,
   crates/vlie-salsa/tests/it/partial_eq_guard.rs,
   tests/diagnostics/kotlin/17-smart-casts/CapturedVariableSmartcastImpossible_anonymous_object_method_write_edit.kt,
   crates/vlie-analysis/src/incremental_property/single_file.rs,

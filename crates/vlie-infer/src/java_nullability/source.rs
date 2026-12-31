@@ -23,15 +23,14 @@ use super::{JavaTypeTarget, apply_top_level_decisions};
 /// Nullability or mutability fact resolved from one Java annotation.
 #[derive(Clone, Debug)]
 pub(super) struct ResolvedQualifier {
+    /// None for mutability alone. Some(Unknown) overrides a default.
     pub(super) nullability: Option<Nullability>,
     pub(super) fqn: SmolStr,
     pub(super) kind: JavaAnnotationKind,
     pub(super) under_migration: Option<JavaAnnotationReportLevel>,
-    pub(super) nullness_unspecified: bool,
-    pub(super) mutability_fqn: Option<SmolStr>,
 }
 
-/// Active class/enclosing-class scope defaults for a Java source class.
+/// Active Java defaults after applying the enclosing scopes in order.
 #[derive(Clone, Debug, Default)]
 pub(super) struct ScopeDefaults {
     /// JSpecify `@NullMarked` (true) or `@NullUnmarked` (false), with FQN.
@@ -64,6 +63,33 @@ pub(super) struct SourceEnhanceEnv<'a, 'db> {
 }
 
 impl<'a, 'db> SourceEnhanceEnv<'a, 'db> {
+    /// A Java parameter can carry its own qualifier defaults. In FIR,
+    /// enhanceValueParameter merges these into the callable defaults for
+    /// that parameter alone.
+    pub(super) fn enhance_parameter(
+        &self,
+        ty: Type<'db>,
+        type_ref: Option<&TypeRef>,
+        annotations: &[Annotation],
+    ) -> Type<'db> {
+        let target = Some(JavaTypeTarget::Parameter);
+        if annotations.is_empty() {
+            return self.enhance_type(ty, type_ref, annotations, target);
+        }
+        let mut defaults = self.defaults.clone();
+        super::source_scopes::apply_scope_annotations(
+            self.ctx,
+            self.owner_fim,
+            annotations,
+            &mut defaults,
+        );
+        SourceEnhanceEnv {
+            defaults: &defaults,
+            ..*self
+        }
+        .enhance_type(ty, type_ref, annotations, target)
+    }
+
     pub(super) fn enhance_type(
         &self,
         ty: Type<'db>,
@@ -242,51 +268,42 @@ impl<'a, 'db> SourceEnhanceEnv<'a, 'db> {
         Option<(Nullability, JavaAnnotationReportLevel)>,
         Option<JavaAnnotationReportLevel>,
     ) {
-        let mut explicit_null: Option<ResolvedQualifier> = None;
-        let mut explicit_unspecified = false;
-        let mut mutability_fqn: Option<SmolStr> = None;
-
+        let mut explicit: Option<ResolvedQualifier> = None;
+        let mut mutability_fqn = None;
         for ann in own_anns {
             let Some(q) = resolve_java_annotation(self.ctx, self.owner_fim, ann) else {
                 continue;
             };
-            if q.nullness_unspecified {
-                explicit_unspecified = true;
-            }
-            if let Some(m) = q.mutability_fqn.clone() {
-                mutability_fqn = Some(m);
-            }
-            if let Some(n) = q.nullability {
-                let replace = match &explicit_null {
-                    None => true,
-                    // Nullable wins on conflicting annotations, matching kotlinc.
-                    Some(prev) => {
-                        n == Nullability::Nullable
-                            && prev.nullability != Some(Nullability::Nullable)
-                    }
-                };
-                if replace {
-                    explicit_null = Some(q);
-                }
+            let Some(n) = q.nullability else {
+                mutability_fqn = Some(q.fqn);
+                continue;
+            };
+            // Concrete annotations take precedence over unspecified ones.
+            // Nullable wins a conflict between concrete annotations.
+            let replace = match explicit.as_ref().and_then(|prev| prev.nullability) {
+                None | Some(Nullability::Unknown) => true,
+                Some(Nullability::NotNull) => n == Nullability::Nullable,
+                Some(Nullability::Nullable) => false,
+            };
+            if replace {
+                explicit = Some(q);
             }
         }
 
-        let null_decision = if let Some(q) = explicit_null {
-            let n = q.nullability.unwrap_or(Nullability::Unknown);
-            let level = self
-                .settings
-                .report_level_for(&q.fqn, q.kind, q.under_migration);
-            Some((n, level))
-        } else if explicit_unspecified {
-            None
-        } else if let Some(t) = target
-            && let Some(def) = self.defaults.for_target(t)
-            && let Some(n) = def.nullability
-        {
-            let level = self
-                .settings
-                .report_level_for(&def.fqn, def.kind, def.under_migration);
-            Some((n, level))
+        // Resolve precedence before interpreting Unknown as a flexible
+        // type. It covers this position even in a NullMarked scope.
+        let qualifier = explicit
+            .as_ref()
+            .or_else(|| target.and_then(|t| self.defaults.for_target(t)));
+        let null_decision = if let Some(q) = qualifier {
+            q.nullability
+                .filter(|n| *n != Nullability::Unknown)
+                .map(|n| {
+                    let level = self
+                        .settings
+                        .report_level_for(&q.fqn, q.kind, q.under_migration);
+                    (n, level)
+                })
         } else if let Some((true, ref fqn)) = self.defaults.null_marked {
             // Under `@NullMarked`, a concrete reference type is non-null, and
             // a bare type parameter is the variable itself, as null as its

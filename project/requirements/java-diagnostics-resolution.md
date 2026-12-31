@@ -1,7 +1,7 @@
 ---
 artifact: requirements
 topic: java-diagnostics-resolution
-revised: 2026-12-19
+revised: 2026-12-31
 ---
 
 # Java Diagnostics Resolution requirements
@@ -287,11 +287,16 @@ at that name, reported at the `.` before it, as javac reports
 
 - class: functional
 - status: approved
-- revised: 2026-12-01
+- revised: 2026-12-31
 - verification: behavioural
 - elaborates: [REQ-7200]
 - tests:
-  [tests/diagnostics/java/01-syntax/AnnotationValueMustBeNameValue_comparison_among_several.java]
+  [tests/diagnostics/java/01-syntax/AnnotationValueMustBeNameValue_comparison_among_several.java,
+  tests/diagnostics/java/06-resolution/UnresolvedName_annotation_value.java,
+  tests/diagnostics/java/06-resolution/UnresolvedName_annotation_value_negative.java,
+  tests/diagnostics/java/06-resolution/UnresolvedName_annotation_value_local_field_negative.java,
+  tests/diagnostics/java/06-resolution/UnresolvedName_annotation_value_local_method_negative.java,
+  tests/diagnostics/java/06-resolution/UnresolvedName_annotation_value_local_shadow_negative.java]
 
 When a simple name, or the first segment of a two-segment name, in an
 element value of an annotation outside a body names no variable and no
@@ -303,8 +308,10 @@ scope of an annotation on a class is the scope around the class, and
 that of one on a member its class's, with the enclosing classes' fields,
 own and inherited, the static imports, the package and `java.lang`, and
 a method's parameters for the annotations on the method and its
-parameters; a value inside a body, and a longer name whose first segment
-may be a package, are not read, so no name javac resolves is reported.
+parameters. For a member of a local class, the class's fields take
+precedence over locals and parameters in the surrounding body. REQ-6820
+covers annotations on statements and REQ-6821 covers longer names that
+can start with a package.
 
 ## REQ-5549
 
@@ -329,10 +336,11 @@ attributes the value.
 
 - class: functional
 - status: approved
-- revised: 2026-12-01
+- revised: 2026-12-31
 - verification: behavioural
 - elaborates: [REQ-7200]
-- tests: [crates/vlie-analysis/src/composition.rs,
+- tests: [crates/vlie-analysis/src/composition/javac.rs,
+  crates/vlie-analysis/src/composition.rs,
   tests/diagnostics/java/02-modifiers-and-declaration/VarWithArrayNotation_beside_later_stage_errors.java,
   tests/diagnostics/java/02-modifiers-and-declaration/VarWithMultipleDeclarators_beside_later_stage_errors.java,
   tests/diagnostics/java/04-visibility-and-access/InaccessibleType_003.java,
@@ -395,11 +403,14 @@ type, reporting `compiler.err.cant.resolve.location` with
 
 - class: functional
 - status: approved
-- revised: 2026-12-01
+- revised: 2026-12-31
 - verification: behavioural
 - elaborates: [REQ-7200]
 - tests:
-  [tests/diagnostics/java/01-syntax/AnnotationValueMustBeNameValue_comparison_among_several.java]
+  [tests/diagnostics/java/01-syntax/AnnotationValueMustBeNameValue_comparison_among_several.java,
+  tests/diagnostics/java/06-resolution/UnresolvedName_annotation_value_in_body.java,
+  tests/diagnostics/java/06-resolution/UnresolvedName_annotation_value_in_body_negative.java,
+  tests/diagnostics/java/06-resolution/UnresolvedName_annotation_value_local_method_negative.java]
 
 A name in an element value of an annotation on a local variable or a
 local class MUST resolve in the scope of the statement the annotation

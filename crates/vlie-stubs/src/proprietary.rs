@@ -14,15 +14,15 @@
 //! names, so the packages are those of the JDK Vlie reads.
 
 use std::path::Path;
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock};
 
 use cafebabe::attributes::AttributeData;
-use parking_lot::Mutex;
-use rustc_hash::{FxBuildHasher, FxHashMap, FxHashSet};
+use rustc_hash::FxHashSet;
 use smol_str::SmolStr;
 use vlie_salsa::Db;
 
 use crate::class_parser::{loaded_strings, read_class};
+use vlie_common::archive_memo::ArchiveMemo;
 
 /// Where the bundle sits in the runtime image.
 const CT_BUNDLE: &str = "/jdk.compiler/com/sun/tools/javac/resources/ct.class";
@@ -37,63 +37,77 @@ pub fn jdk_proprietary_packages(db: &dyn Db) -> Arc<FxHashSet<SmolStr>> {
     classpath
         .jars(db)
         .iter()
-        .map(|entry| entry.path.as_path())
-        .find(|path| path.file_name().is_some_and(|n| n == "modules"))
-        .map(read_once)
+        .find(|entry| entry.path.file_name().is_some_and(|n| n == "modules"))
+        .map(|entry| read_once(&entry.path, entry.hash))
         .unwrap_or_default()
 }
 
-fn read_once(image: &Path) -> Arc<FxHashSet<SmolStr>> {
-    type Key = (std::path::PathBuf, u64, Option<std::time::SystemTime>);
-    static READ: Mutex<FxHashMap<Key, Arc<FxHashSet<SmolStr>>>> =
-        Mutex::new(FxHashMap::with_hasher(FxBuildHasher));
+fn read_once(image: &Path, hash: [u8; 16]) -> Arc<FxHashSet<SmolStr>> {
+    type Key = (
+        std::path::PathBuf,
+        [u8; 16],
+        u64,
+        Option<std::time::SystemTime>,
+    );
+    type Value = (Arc<FxHashSet<SmolStr>>, bool);
+    static READ: LazyLock<ArchiveMemo<Key, Value>> = LazyLock::new(|| ArchiveMemo::new(16));
     let Ok(metadata) = std::fs::metadata(image) else {
         return Arc::default();
     };
     let key = (
         image.to_path_buf(),
+        hash,
         metadata.len(),
         metadata.modified().ok(),
     );
-    if let Some(found) = READ.lock().get(&key) {
-        return found.clone();
-    }
-    let packages = Arc::new(read_bundle(image));
-    READ.lock().insert(key, packages.clone());
-    packages
-}
-
-fn read_bundle(image: &Path) -> FxHashSet<SmolStr> {
-    let Ok(bytes) = crate::jimage::JImage::open(image).and_then(|image| image.read(CT_BUNDLE))
-    else {
-        return FxHashSet::default();
-    };
-    proprietary_packages(&bytes)
+    READ.get_or_init_if(
+        key,
+        || {
+            let Ok(image) = crate::jimage::JImage::open_for_hash(image, hash) else {
+                return (Arc::default(), false);
+            };
+            let current = crate::queries::matches_identity(hash, Some(image.identity()));
+            match image.read(CT_BUNDLE) {
+                Ok(bytes) => match proprietary_packages(&bytes) {
+                    Some(packages) => (Arc::new(packages), current),
+                    None => (Arc::default(), false),
+                },
+                Err(crate::jimage::JImageError::NotFound(_)) => (Arc::default(), current),
+                Err(_) => (Arc::default(), false),
+            }
+        },
+        |(_, current)| *current,
+    )
+    .0
 }
 
 /// The packages whose value in the bundle class `bytes` names
 /// `proprietary`.
-fn proprietary_packages(bytes: &[u8]) -> FxHashSet<SmolStr> {
-    let Ok(class) = read_class(bytes) else {
-        return FxHashSet::default();
-    };
-    let strings: Vec<SmolStr> = class
-        .methods
+fn proprietary_packages(bytes: &[u8]) -> Option<FxHashSet<SmolStr>> {
+    let class = read_class(bytes).ok()?;
+    let mut methods = class.methods.iter().filter(|method| {
+        method.name == "getContents" && method.descriptor.to_string() == "()[[Ljava/lang/Object;"
+    });
+    let method = methods.next()?;
+    let mut bodies = method
+        .attributes
         .iter()
-        .filter(|m| m.name == "getContents")
-        .flat_map(|m| m.attributes.iter())
-        .filter_map(|a| match &a.data {
-            AttributeData::Code(code) => Some(loaded_strings(bytes, code.code)),
+        .filter_map(|attr| match &attr.data {
+            AttributeData::Code(code) => Some(code.code),
             _ => None,
-        })
-        .flatten()
-        .collect();
-    strings
-        .as_chunks::<2>()
-        .0
-        .iter()
-        .filter(|[_, value]| value.split_whitespace().any(|attr| attr == "proprietary"))
-        .filter_map(|[key, _]| key.strip_suffix(".*"))
-        .map(SmolStr::new)
-        .collect()
+        });
+    let code = bodies.next()?;
+    if methods.next().is_some() || bodies.next().is_some() {
+        return None;
+    }
+    let strings = loaded_strings(bytes, code)?;
+    let (pairs, _) = strings.as_chunks::<2>();
+    Some(
+        pairs
+            .iter()
+            .filter(|[_, value]| value.split_whitespace().any(|attr| attr == "proprietary"))
+            .filter_map(|[key, _]| key.strip_suffix(".*"))
+            .map(SmolStr::new)
+            .collect(),
+    )
 }

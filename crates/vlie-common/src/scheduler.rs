@@ -146,6 +146,11 @@ impl Scheduler {
         }))
     }
 
+    /// Whether this thread belongs to this scheduler's worker pool.
+    pub fn is_worker(&self) -> bool {
+        self.0.pool.current_thread_index().is_some()
+    }
+
     /// Submit admitted work, with its caller's context. The caller moves
     /// any admission permit into `work` so it lives until the work exits.
     /// An unwind is delivered to the caller instead of escaping the pool.

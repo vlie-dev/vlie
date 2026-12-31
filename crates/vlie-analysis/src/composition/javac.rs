@@ -334,16 +334,24 @@ pub(super) fn keep_first_source_path_miss(
         let best = first.entry(class.clone()).or_insert(rank);
         *best = (*best).min(rank);
     }
-    let earlier = earlier_files_of_compilation(db, file);
-    first.retain(|class, _| {
-        let simple = class.rsplit('.').next().unwrap_or(class);
-        !earlier.iter().any(|&other| {
-            other.content(db).contains(simple)
-                && file_availability(db, other, AvailabilityLevel::FullSemantic)
-                    == AvailabilityLevel::FullSemantic
-                && source_path_misses(db, other).contains(class)
-        })
-    });
+    // Check an earlier file's availability and read its findings at most
+    // once, even if it mentions many of the same missing classes.
+    for other in earlier_files_of_compilation(db, file) {
+        if first.is_empty() {
+            break;
+        }
+        let text = other.content(db);
+        if first
+            .keys()
+            .any(|class| text.contains(class.rsplit('.').next().unwrap_or(class)))
+            && file_availability(db, other, AvailabilityLevel::FullSemantic)
+                == AvailabilityLevel::FullSemantic
+        {
+            for class in source_path_misses(db, other).iter() {
+                first.remove(class);
+            }
+        }
+    }
     let mut index = 0;
     out.retain(|d| {
         let at = index;
@@ -378,4 +386,34 @@ fn earlier_files_of_compilation(db: &dyn Db, file: SourceFile) -> Vec<SourceFile
         .filter_map(|f| db.lookup_file(f))
         .filter(|sf| sf.language(db) == Language::Java)
         .collect()
+}
+
+#[test]
+fn earlier_source_path_misses_remove_only_the_shared_classes() {
+    let mut db = vlie_salsa::TestDb::new();
+    db.add_java("class First { p.Z z; p.A a; }");
+    let (second, _) = db.add_java("class Second { p.A a; p.M m; p.Z z; }");
+    let paths = ["A", "M", "Z"].map(|name| {
+        db.add_file_at(
+            &format!("sourcepath/p/{name}.java"),
+            &format!("package other; class {name} {{}}"),
+            Language::Java,
+        )
+        .1
+    });
+    db.seal_workspace();
+    let source_paths = vlie_salsa::SourcePaths::new(
+        db.db(),
+        Default::default(),
+        Some(vec!["sourcepath".into()]),
+        paths.into_iter().collect(),
+    );
+    db.db_mut().set_source_paths(source_paths);
+    let diagnostics = super::all_diagnostics(db.db(), second);
+    let reported: Vec<_> = diagnostics
+        .iter()
+        .filter(|finding| finding.kind == DiagnosticKind::SourceFileWithoutClass)
+        .map(|finding| finding.args[0].as_str())
+        .collect();
+    assert_eq!(reported, ["p.M"]);
 }

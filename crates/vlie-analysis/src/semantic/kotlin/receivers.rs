@@ -23,6 +23,7 @@ use vlie_infer::SuperAccess;
 use vlie_parser::{SyntaxNode, SyntaxToken};
 use vlie_salsa::TypeId;
 
+use super::resolution::is_type_node;
 use crate::semantic::{SemanticCheck, SemanticContext, SemanticVisitor};
 
 /// Whether a Kotlin node introduces a class or anonymous object scope.
@@ -61,17 +62,6 @@ pub(super) fn enclosing_classifier(node: &SyntaxNode) -> Option<SyntaxNode> {
         .find(|token| token.kind() == SyntaxKind::IDENT)?;
     let label = vlie_parser::identifier_name(label.text());
     classifiers.find(|class| decl_name(class).is_some_and(|name| name == label))
-}
-
-fn is_type_node(kind: SyntaxKind) -> bool {
-    matches!(
-        kind,
-        SyntaxKind::KT_USER_TYPE
-            | SyntaxKind::KT_NULLABLE_TYPE
-            | SyntaxKind::KT_FUNCTION_TYPE
-            | SyntaxKind::KT_PAREN_TYPE
-            | SyntaxKind::KT_DEFINITELY_NON_NULL_TYPE
-    )
 }
 
 /// The simple name of a declaration node (`KT_NAME`'s identifier).

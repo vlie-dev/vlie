@@ -236,6 +236,23 @@ mod tests {
     use std::io::ErrorKind;
     use vlie_common::ContentHash;
 
+    #[test]
+    fn a_changed_class_directory_service_descriptor_invalidates_bootstrap() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        let services = root.join("META-INF/services");
+        std::fs::create_dir_all(&services).unwrap();
+        let descriptor = services.join("p.Svc");
+        std::fs::write(&descriptor, "p.One\n").unwrap();
+        let stamp = ArchiveStamp {
+            path: root.to_owned(),
+            hash: ArchiveStamp::hash(root),
+        };
+        assert!(stamp.is_current());
+        std::fs::write(&descriptor, "p.Two\n").unwrap();
+        assert!(!stamp.is_current());
+    }
+
     /// REQ-6222: an editor may name its folder by another path than the
     /// canonical one, such as a symbolic link, or a Windows path without the
     /// verbatim prefix. The inputs are the same files, so nothing changed.

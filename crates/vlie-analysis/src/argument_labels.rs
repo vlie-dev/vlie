@@ -7,6 +7,7 @@
 
 use std::sync::Arc;
 
+use rustc_hash::FxHashMap;
 use smol_str::SmolStr;
 use vlie_common::SyntaxKind;
 use vlie_def::ClassViewKey;
@@ -31,7 +32,9 @@ struct Callee<'db> {
     constructor: bool,
 }
 
-/// Keep at most `cap` callees' parameter lists.
+type Parameters<'db> = FxHashMap<SmolStr, DefKind<'db>>;
+
+/// Keep at most `cap` callees' parameter indexes.
 pub(crate) fn set_memo_capacity(db: &mut dyn Db, cap: usize) {
     parameters::set_lru_capacity(db, cap);
 }
@@ -42,8 +45,8 @@ pub(crate) fn set_memo_capacity(db: &mut dyn Db, cap: usize) {
 /// parameters recomputes no caller's references. Bounded, because it is
 /// part of no cycle: it reads syntax and declarations, and no inference query
 /// calls into this crate. One indexed file calls many callees, so the cap is
-/// above the per-file indexes': a smaller one recomputes a list on its next
-/// caller, and a larger one holds more lists in memory.
+/// above the per-file indexes'. A smaller cap recomputes an index for the
+/// next caller, and a larger one holds more indexes in memory.
 // SAFETY: `unsafe(non_salsa_values)` suppresses the generated `SalsaValue`
 // retention check for this query's output. The blocker is the `BindingId` of
 // a `DefKind::Local`, a `la_arena::Idx<T>` that Salsa does not implement the
@@ -51,29 +54,26 @@ pub(crate) fn set_memo_capacity(db: &mut dyn Db, cap: usize) {
 // `PhantomData<fn() -> T>` with no borrow, every other part of a `DefKind` is
 // an interned handle or an index, and a `SmolStr` owns its bytes.
 #[salsa::tracked(lru = 512, returns(clone), unsafe(non_salsa_values))]
-fn parameters<'db>(db: &'db dyn Db, callee: Callee<'db>) -> Arc<[(SmolStr, DefKind<'db>)]> {
+fn parameters<'db>(db: &'db dyn Db, callee: Callee<'db>) -> Arc<Parameters<'db>> {
     let owner = callee.owner(db);
     let symbol = match callee.member(db) {
         None => DefKind::Type(owner),
         Some(index) if callee.constructor(db) => DefKind::Constructor(MemberId::new(owner, index)),
         Some(index) => DefKind::Function(MemberId::new(owner, index)),
     };
-    declared_parameters(db, &symbol).into()
+    Arc::new(declared_parameters(db, &symbol))
 }
 
 /// The value parameters of the Kotlin source declaration of `symbol`.
-fn declared_parameters<'db>(
-    db: &'db dyn Db,
-    symbol: &DefKind<'db>,
-) -> Vec<(SmolStr, DefKind<'db>)> {
+fn declared_parameters<'db>(db: &'db dyn Db, symbol: &DefKind<'db>) -> Parameters<'db> {
     let Some(target) = def_target(db, symbol) else {
-        return Vec::new();
+        return Parameters::default();
     };
     let Some(source) = db
         .lookup_file(target.file)
         .filter(|source| source.language(db).is_kotlin())
     else {
-        return Vec::new();
+        return Parameters::default();
     };
     let root = vlie_parser::queries::full_cst(db, source).cst();
     let Some(declaration) =
@@ -86,14 +86,18 @@ fn declared_parameters<'db>(
                     || header_name(n).is_some_and(|t| t.text_range() == target.focus_range)
             })
     else {
-        return Vec::new();
+        return Parameters::default();
     };
-    parameter_names(&declaration)
-        .filter_map(|name| {
-            let symbol = declaration_symbol(db, source, &name)?;
-            Some((vlie_parser::identifier_name(name.text()).into(), symbol))
-        })
-        .collect()
+    let mut parameters = Parameters::default();
+    for name in parameter_names(&declaration) {
+        if let Some(symbol) = declaration_symbol(db, source, &name) {
+            // Preserve the first declaration during duplicate-name recovery.
+            parameters
+                .entry(vlie_parser::identifier_name(name.text()).into())
+                .or_insert(symbol);
+        }
+    }
+    parameters
 }
 
 fn declares_parameters(node: &SyntaxNode) -> bool {
@@ -125,13 +129,16 @@ fn parameter_names(declaration: &SyntaxNode) -> impl Iterator<Item = SyntaxToken
         .filter_map(|parameter| header_name(&parameter))
 }
 
+#[cfg(test)]
+thread_local! {
+    static LABEL_PROBES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 /// The parameter of `declared` that `label` names.
-fn named<'db>(declared: &[(SmolStr, DefKind<'db>)], label: &str) -> Option<DefKind<'db>> {
-    let label = vlie_parser::identifier_name(label);
-    declared
-        .iter()
-        .find(|(name, _)| name == label)
-        .map(|(_, symbol)| *symbol)
+fn named<'db>(declared: &Parameters<'db>, label: &str) -> Option<DefKind<'db>> {
+    #[cfg(test)]
+    LABEL_PROBES.set(LABEL_PROBES.get() + 1);
+    declared.get(vlie_parser::identifier_name(label)).copied()
 }
 
 /// The label of the value argument `argument`: the name before its `=`.
@@ -194,7 +201,7 @@ pub fn call_labels<'db>(
 
 /// The label of each named argument of `args` that names one of `declared`.
 fn labels<'db>(
-    declared: &[(SmolStr, DefKind<'db>)],
+    declared: &Parameters<'db>,
     body: &vlie_hir::BodyWithSourceMap<'db>,
     args: &[ExprId<'db>],
     arg_names: &[Option<SmolStr>],
@@ -269,4 +276,29 @@ pub fn is_label(token: &SyntaxToken) -> bool {
         .and_then(|name| name.parent())
         .filter(|n| n.kind() == SyntaxKind::KT_VALUE_ARG)
         .is_some_and(|argument| label_of(&argument).as_ref() == Some(token))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn named_arguments_probe_each_label_once() {
+        let names = (0..20).map(|i| format!("v{i}")).collect::<Vec<_>>();
+        let args = names
+            .iter()
+            .map(|name| format!("val {name}: Int"))
+            .collect::<Vec<_>>();
+        let (mut fixture, _) =
+            vlie_salsa::TestDb::single_kotlin(&format!("class C({})", args.join(", ")));
+        fixture.seal_workspace();
+        let db = fixture.db();
+        let owner = vlie_def::resolve_type_id(db, "", "C").unwrap();
+        let declared = parameters(db, Callee::new(db, owner, None, true));
+        LABEL_PROBES.set(0);
+        for name in names.iter().rev() {
+            assert!(named(&declared, name).is_some());
+        }
+        assert_eq!(LABEL_PROBES.get(), names.len());
+    }
 }

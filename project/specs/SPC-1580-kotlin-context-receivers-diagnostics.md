@@ -2,7 +2,7 @@
 id: SPC-1580
 artifact: spec
 status: live
-revised: 2026-12-29
+revised: 2026-12-31
 states: [REQ-5901, REQ-5902, REQ-5903, REQ-5904, REQ-5905]
 ---
 
@@ -159,13 +159,15 @@ Every descriptor in this theme has severity `Error` and carries
   holder. A call counts members of any kind.
 - A name is skipped when anything the body can reach has it: a local or
   a parameter, a member of the class or its supertypes, a member of an
-  implicit receiver (`vlie_infer::implicit_receivers_at`), as
-  `with(outer) { name }` gives one, a companion object's member of any
-  enclosing class, or a declaration of the file's package or imports. It
-  is also skipped when the outer class is an object, inside a companion
-  object, when a nearer supertype cannot resolve in an incomplete
-  workspace, when an implicit receiver isn't a class type, and in a
-  lambda passed to a call that resolves to nothing.
+  implicit receiver as in `with(outer) { name }`, a companion object's
+  member of any enclosing class, or a declaration of the file's package
+  or imports. It is also skipped when the outer class is an object,
+  inside a companion object, when a nearer supertype cannot resolve in
+  an incomplete workspace, when an implicit receiver isn't a class type,
+  and in a lambda passed to a call that resolves to nothing. The check
+  shares the inference result, unresolved lambda scopes and enclosing
+  receivers across uses in one body. `ImplicitReceivers::at` adds the
+  receivers of the lambdas around each use.
 - Message:
   `"The outer class '{0}' of a non-inner class cannot be used as a receiver. Mark '{1}' as 'inner', or pass the outer instance explicitly."`
 - Emission: HIR analysis

@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 //! Scope-level nullability defaults (`module-info.java`, `package-info.java`,
-//! enclosing classes, and class annotations) and Java source annotation
+//! enclosing classes, members and parameters) and Java source annotation
 //! resolution for Kotlin callers.
 
 use smol_str::SmolStr;
@@ -22,12 +22,13 @@ use super::{JavaTypeTarget, fqn_dotted};
 
 /// Collect `@NullMarked` / `@NullUnmarked` and JSR-305 `@TypeQualifierDefault`
 /// defaults from `owner`'s module (`module-info.java`), package
-/// (`package-info.java`), lexically enclosing classes, and `owner` itself
+/// (`package-info.java`), lexically enclosing classes, owner and member
 /// (outermost -> innermost, so inner annotations override outer ones).
 pub(super) fn collect_scope_defaults<'db>(
     ctx: &InferenceContext<'db>,
     owner: TypeId<'db>,
     owner_fim: &FileImportMap<'db>,
+    member_anns: &[Annotation],
 ) -> ScopeDefaults {
     let mut defaults = ScopeDefaults::default();
     if let DeclOrigin::Source(owner_file) = owner.origin(ctx.db) {
@@ -37,12 +38,7 @@ pub(super) fn collect_scope_defaults<'db>(
             let mod_tree = ctx.declarations(mod_sf);
             if !mod_tree.file_annotations.is_empty() {
                 let mod_fim = vlie_resolve::file_import_map(ctx.db, mod_sf);
-                apply_class_scope_annotations(
-                    ctx,
-                    &mod_fim,
-                    &mod_tree.file_annotations,
-                    &mut defaults,
-                );
+                apply_scope_annotations(ctx, &mod_fim, &mod_tree.file_annotations, &mut defaults);
             }
         }
         let pkg = owner.fqn(ctx.db).package;
@@ -52,12 +48,7 @@ pub(super) fn collect_scope_defaults<'db>(
             let pkg_tree = ctx.declarations(pkg_sf);
             if !pkg_tree.file_annotations.is_empty() {
                 let pkg_fim = vlie_resolve::file_import_map(ctx.db, pkg_sf);
-                apply_class_scope_annotations(
-                    ctx,
-                    &pkg_fim,
-                    &pkg_tree.file_annotations,
-                    &mut defaults,
-                );
+                apply_scope_annotations(ctx, &pkg_fim, &pkg_tree.file_annotations, &mut defaults);
             }
         }
     }
@@ -80,12 +71,13 @@ pub(super) fn collect_scope_defaults<'db>(
         let Some(cls) = vlie_def::class_item_for_fqn(tree, &tid.fqn(ctx.db)) else {
             continue;
         };
-        apply_class_scope_annotations(ctx, owner_fim, &cls.annotations, &mut defaults);
+        apply_scope_annotations(ctx, owner_fim, &cls.annotations, &mut defaults);
     }
+    apply_scope_annotations(ctx, owner_fim, member_anns, &mut defaults);
     defaults
 }
 
-fn apply_class_scope_annotations<'db>(
+pub(super) fn apply_scope_annotations<'db>(
     ctx: &InferenceContext<'db>,
     owner_fim: &FileImportMap<'db>,
     annotations: &[Annotation],
@@ -125,8 +117,6 @@ fn apply_class_scope_annotations<'db>(
                 fqn,
                 kind,
                 under_migration: None,
-                nullness_unspecified: false,
-                mutability_fqn: None,
             });
             continue;
         }
@@ -136,8 +126,6 @@ fn apply_class_scope_annotations<'db>(
                 fqn,
                 kind: JavaAnnotationKind::Jsr305Qualifier,
                 under_migration: None,
-                nullness_unspecified: false,
-                mutability_fqn: None,
             });
             continue;
         }
@@ -147,8 +135,6 @@ fn apply_class_scope_annotations<'db>(
                 fqn,
                 kind: JavaAnnotationKind::Jsr305Qualifier,
                 under_migration: None,
-                nullness_unspecified: false,
-                mutability_fqn: None,
             };
             defaults.param_default = Some(q.clone());
             defaults.method_default = Some(q);
@@ -160,8 +146,6 @@ fn apply_class_scope_annotations<'db>(
                 fqn,
                 kind: JavaAnnotationKind::Jsr305Qualifier,
                 under_migration: None,
-                nullness_unspecified: false,
-                mutability_fqn: None,
             });
             continue;
         }
@@ -280,49 +264,16 @@ pub(super) fn resolve_java_annotation<'db>(
 ) -> Option<ResolvedQualifier> {
     let (tid, fqn) = resolve_annotation_target(ctx, owner_fim, ann)?;
 
-    if matches!(
-        fqn.as_str(),
-        "org.jspecify.annotations.NullnessUnspecified"
-            | "org.jspecify.nullness.NullnessUnspecified"
-    ) {
-        return Some(ResolvedQualifier {
-            nullability: None,
-            fqn,
-            kind: JavaAnnotationKind::DirectNullability,
-            under_migration: None,
-            nullness_unspecified: true,
-            mutability_fqn: None,
-        });
-    }
-
     if is_mutability_annotation_fqn(&fqn) {
         return Some(ResolvedQualifier {
             nullability: None,
-            fqn: fqn.clone(),
+            fqn,
             kind: JavaAnnotationKind::Mutability,
             under_migration: None,
-            nullness_unspecified: false,
-            mutability_fqn: Some(fqn),
         });
     }
 
-    if fqn == "javax.annotation.Nonnull" {
-        let nullability = match jsr305_when_arg(ann) {
-            Some("MAYBE" | "NEVER") => Some(Nullability::Nullable),
-            Some("UNKNOWN") => None,
-            _ => Some(Nullability::NotNull),
-        };
-        return Some(ResolvedQualifier {
-            nullability,
-            fqn,
-            kind: JavaAnnotationKind::DirectNullability,
-            under_migration: None,
-            nullness_unspecified: false,
-            mutability_fqn: None,
-        });
-    }
-
-    if let Some(n) = classify_direct_nullability_fqn(&fqn) {
+    if let Some(n) = direct_nullability(&fqn, ann) {
         let kind = if is_known_jsr305_qualifier_fqn(&fqn) {
             JavaAnnotationKind::Jsr305Qualifier
         } else {
@@ -333,8 +284,6 @@ pub(super) fn resolve_java_annotation<'db>(
             fqn,
             kind,
             under_migration: None,
-            nullness_unspecified: false,
-            mutability_fqn: None,
         });
     }
 
@@ -355,8 +304,18 @@ fn jsr305_when_arg(ann: &Annotation) -> Option<&str> {
     })
 }
 
-fn classify_direct_nullability_fqn(fqn: &str) -> Option<Nullability> {
+/// A direct qualifier has the same meaning on a use, a nickname or a
+/// default. Unknown forces a flexible type, while absence leaves the
+/// enclosing scope in effect.
+fn direct_nullability(fqn: &str, ann: &Annotation) -> Option<Nullability> {
     match fqn {
+        "javax.annotation.Nonnull" => Some(match jsr305_when_arg(ann) {
+            Some("MAYBE" | "NEVER") => Nullability::Nullable,
+            Some("UNKNOWN") => Nullability::Unknown,
+            _ => Nullability::NotNull,
+        }),
+        "org.jspecify.annotations.NullnessUnspecified"
+        | "org.jspecify.nullness.NullnessUnspecified" => Some(Nullability::Unknown),
         "javax.annotation.Nullable"
         | "javax.annotation.CheckForNull"
         | "jakarta.annotation.Nullable"
@@ -376,8 +335,7 @@ fn classify_direct_nullability_fqn(fqn: &str) -> Option<Nullability> {
         | "com.google.errorprone.annotations.Nullable"
         | "io.reactivex.rxjava3.annotations.Nullable"
         | "org.springframework.lang.Nullable" => Some(Nullability::Nullable),
-        "javax.annotation.Nonnull"
-        | "jakarta.annotation.Nonnull"
+        "jakarta.annotation.Nonnull"
         | "android.annotation.NonNull"
         | "android.annotation.RecentlyNonNull"
         | "androidx.annotation.NonNull"
@@ -402,13 +360,13 @@ fn classify_direct_nullability_fqn(fqn: &str) -> Option<Nullability> {
 fn source_annotation_class<'db>(
     ctx: &InferenceContext<'db>,
     tid: TypeId<'db>,
-) -> Option<(std::sync::Arc<FileImportMap<'db>>, ClassItem)> {
+) -> Option<(std::sync::Arc<FileImportMap<'db>>, &'db ClassItem)> {
     let DeclOrigin::Source(file_id) = tid.origin(ctx.db) else {
         return None;
     };
     let sf = ctx.db.lookup_file(file_id)?;
     let tree = ctx.declarations(sf);
-    let cls = vlie_def::class_item_for_fqn(tree, &tid.fqn(ctx.db))?.clone();
+    let cls = vlie_def::class_item_for_fqn(tree, &tid.fqn(ctx.db))?;
     let fim = vlie_resolve::file_import_map(ctx.db, sf);
     Some((fim, cls))
 }
@@ -452,13 +410,7 @@ fn resolve_custom_type_qualifier_nickname<'db>(
         };
         if meta_fqn == "javax.annotation.meta.TypeQualifierNickname" {
             has_nickname = true;
-        } else if meta_fqn == "javax.annotation.Nonnull" {
-            nullability = match jsr305_when_arg(meta) {
-                Some("MAYBE" | "NEVER") => Some(Nullability::Nullable),
-                Some("UNKNOWN") => None,
-                _ => Some(Nullability::NotNull),
-            };
-        } else if let Some(n) = classify_direct_nullability_fqn(&meta_fqn) {
+        } else if let Some(n) = direct_nullability(&meta_fqn, meta) {
             nullability = Some(n);
         }
     }
@@ -472,8 +424,6 @@ fn resolve_custom_type_qualifier_nickname<'db>(
         fqn: fqn.clone(),
         kind: JavaAnnotationKind::Jsr305Qualifier,
         under_migration,
-        nullness_unspecified: false,
-        mutability_fqn: None,
     })
 }
 
@@ -493,13 +443,7 @@ fn resolve_custom_type_qualifier_default<'db>(
             for arg in &meta.arguments {
                 collect_element_type_targets(arg, &mut targets);
             }
-        } else if meta_fqn == "javax.annotation.Nonnull" {
-            nullability = match jsr305_when_arg(meta) {
-                Some("MAYBE" | "NEVER") => Some(Nullability::Nullable),
-                Some("UNKNOWN") => None,
-                _ => Some(Nullability::NotNull),
-            };
-        } else if let Some(n) = classify_direct_nullability_fqn(&meta_fqn) {
+        } else if let Some(n) = direct_nullability(&meta_fqn, meta) {
             nullability = Some(n);
         } else if let Some(m_tid) = meta_tid
             && let Some(nick) = resolve_custom_type_qualifier_nickname(ctx, m_tid, &meta_fqn)
@@ -518,8 +462,6 @@ fn resolve_custom_type_qualifier_default<'db>(
             fqn: fqn.clone(),
             kind: JavaAnnotationKind::Jsr305Qualifier,
             under_migration,
-            nullness_unspecified: false,
-            mutability_fqn: None,
         },
         targets,
     ))

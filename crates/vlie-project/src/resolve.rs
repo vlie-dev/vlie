@@ -88,9 +88,9 @@ pub struct ResolvedClasspath {
 /// archive (Gradle's generated version-catalog accessors, an unpackaged
 /// project dependency). A directory cannot be read as a byte stream, and its
 /// own mtime only moves when an entry is added or removed — so it is digested
-/// from every class file's relative path and content instead, sorted,
-/// since directory order is not stable across filesystems. The hash keys the
-/// stub disk cache, so it has to move when any class in the tree does.
+/// from every class file and direct service descriptor's relative path
+/// and content instead, sorted, since directory order is not stable.
+/// The identity keys both stub reads and service-provider queries.
 pub fn compute_jar_hash(path: &Path) -> Result<[u8; 16], ResolveError> {
     Ok(*vlie_common::ContentHash::of_classpath_entry_cached(path)?.as_bytes())
 }

@@ -4,6 +4,8 @@
 //! Slot-by-slot JVM descriptor parsing and class-consistent package-relocation
 //! matching for `@kotlin.Metadata` member reconciliation.
 
+use std::rc::Rc;
+
 use rustc_hash::FxHashMap;
 use smol_str::SmolStr;
 
@@ -29,31 +31,70 @@ fn next_descriptor_token(s: &str) -> Option<(&str, &str)> {
     }
 }
 
-/// Split a JVM method descriptor `(<params>)<ret>` into parameter descriptor
-/// slices and the return descriptor slice.
-fn parse_method_descriptor(desc: &str) -> Option<(Vec<&str>, &str)> {
-    let rest = desc.strip_prefix('(')?;
-    let (params_str, ret_str) = rest.split_once(')')?;
-    let mut params = Vec::new();
-    let mut cur = params_str;
-    while !cur.is_empty() {
-        let (tok, next) = next_descriptor_token(cur)?;
-        if tok == "V" {
-            return None;
-        }
-        params.push(tok);
-        cur = next;
-    }
-    let (ret, trailing) = next_descriptor_token(ret_str)?;
-    if !trailing.is_empty() {
-        return None;
-    }
-    Some((params, ret))
+#[cfg(test)]
+thread_local! {
+    pub(super) static PARSES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
-/// How many parameters a JVM method descriptor declares.
+/// A descriptor's shape retains every token except relocatable package
+/// names. Shape equality pairs the package slots, including the return
+/// type, without tokenizing either side again for another overload.
+pub(super) struct MethodDescriptor {
+    pub(super) arity: usize,
+    pub(super) shape: SmolStr,
+    packages: Vec<SmolStr>,
+}
+
+fn parse_method_descriptor(desc: &str) -> Option<MethodDescriptor> {
+    #[cfg(test)]
+    PARSES.set(PARSES.get() + 1);
+    // A JVM descriptor fits a CONSTANT_Utf8 and has at most 255
+    // parameter slots. Metadata can supply a much larger string.
+    if desc.len() > usize::from(u16::MAX) {
+        return None;
+    }
+    let mut rest = desc.strip_prefix('(')?;
+    let mut arity = 0;
+    let mut shape = String::new();
+    let mut packages = Vec::new();
+    loop {
+        let returning = rest.starts_with(')');
+        if returning {
+            shape.push(')');
+            rest = &rest[1..];
+        }
+        let (token, next) = next_descriptor_token(rest)?;
+        if let Some((dims, class)) = class_internal_name(token) {
+            let (package, simple) = split_internal_name(class);
+            packages.push(SmolStr::new(package));
+            if is_jdk_package(package) {
+                shape.push_str(token);
+            } else {
+                shape.push_str(&token[..dims + 1]);
+                shape.push_str(simple);
+                shape.push(';');
+            }
+        } else {
+            shape.push_str(token);
+        }
+        if returning {
+            return next.is_empty().then(|| MethodDescriptor {
+                arity,
+                shape: SmolStr::new(shape),
+                packages,
+            });
+        }
+        if token == "V" || arity == 255 {
+            return None;
+        }
+        arity += 1;
+        rest = next;
+    }
+}
+
+#[cfg(test)]
 pub(super) fn descriptor_arity(desc: &str) -> Option<usize> {
-    parse_method_descriptor(desc).map(|(params, _)| params.len())
+    parse_method_descriptor(desc).map(|d| d.arity)
 }
 
 /// Split a JVM internal class name (`a/b/Outer$Inner`) into `(package, class)`.
@@ -105,17 +146,25 @@ fn packages_consistent(p1: &str, q1: &str, p2: &str, q2: &str) -> bool {
 #[derive(Default)]
 pub(super) struct RelocationMap {
     packages: FxHashMap<SmolStr, SmolStr>,
+    methods: FxHashMap<SmolStr, Option<Rc<MethodDescriptor>>>,
 }
 
 impl RelocationMap {
-    /// Record identity mappings (`pkg -> pkg`) for every class type in an
-    /// exact-matched method descriptor.
-    pub(super) fn record_exact_method(&mut self, desc: &str) {
-        let Some((params, ret)) = parse_method_descriptor(desc) else {
-            return;
-        };
-        for tok in params.into_iter().chain(std::iter::once(ret)) {
-            self.record_exact_field(tok);
+    pub(super) fn method(&mut self, desc: &SmolStr) -> Option<Rc<MethodDescriptor>> {
+        self.methods
+            .entry(desc.clone())
+            .or_insert_with(|| parse_method_descriptor(desc).map(Rc::new))
+            .clone()
+    }
+
+    /// Record identity mappings for every class in an exact match.
+    pub(super) fn record_exact_method(&mut self, desc: &SmolStr) {
+        if let Some(method) = self.method(desc) {
+            for pkg in &method.packages {
+                self.packages
+                    .entry(pkg.clone())
+                    .or_insert_with(|| pkg.clone());
+            }
         }
     }
 
@@ -196,30 +245,18 @@ impl RelocationMap {
             .then_some(pending)
     }
 
-    /// Compare a metadata method descriptor against a bytecode method
-    /// descriptor slot by slot, returning pending package mappings on match.
+    /// Candidates already share a shape. Only package consistency
+    /// depends on earlier matches in the same class.
     pub(super) fn match_method(
         &self,
-        meta_desc: &str,
-        actual_desc: &str,
+        meta: &MethodDescriptor,
+        actual: &MethodDescriptor,
     ) -> Option<Vec<(SmolStr, SmolStr)>> {
-        let (Some((meta_params, meta_ret)), Some((actual_params, actual_ret))) = (
-            parse_method_descriptor(meta_desc),
-            parse_method_descriptor(actual_desc),
-        ) else {
-            return None;
-        };
-        if meta_params.len() != actual_params.len() {
-            return None;
-        }
         let mut pending = Vec::new();
-        for (m, a) in meta_params.into_iter().zip(actual_params) {
-            if !self.check_field(m, a, &mut pending) {
+        for (m, a) in meta.packages.iter().zip(&actual.packages) {
+            if !self.check_package_pair(m, a, &mut pending) {
                 return None;
             }
-        }
-        if !self.check_field(meta_ret, actual_ret, &mut pending) {
-            return None;
         }
         Some(pending)
     }

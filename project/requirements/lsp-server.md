@@ -1,7 +1,7 @@
 ---
 artifact: requirements
 topic: lsp-server
-revised: 2026-12-25
+revised: 2026-12-31
 ---
 
 # LSP Server requirements
@@ -1073,9 +1073,10 @@ Every command the LSP server returns in a code lens MUST carry a
 
 - class: functional
 - status: approved
-- revised: 2026-12-27
+- revised: 2026-12-31
 - verification: behavioural
-- tests: [crates/vlie-service/src/structure/links.rs,
+- tests: [crates/vlie-analysis/src/documentation.rs,
+  crates/vlie-service/src/structure/links.rs,
   tests/layers/semantic/kotlin/ReferencesInKDoc.kt,
   crates/vlie-service/src/hover.rs,
   crates/vlie-service/src/multiplatform_tests.rs,
@@ -2168,9 +2169,10 @@ dependent declarations change elsewhere in the workspace.
 
 - class: functional
 - status: approved
-- revised: 2026-12-27
+- revised: 2026-12-31
 - verification: behavioural
-- tests: [crates/vlie-infer/tests/it/kotlin_constructors.rs,
+- tests: [crates/vlie-analysis/src/argument_labels.rs,
+  crates/vlie-infer/tests/it/kotlin_constructors.rs,
   crates/vlie-lsp/tests/it/constructor_calls.rs,
   crates/vlie-service/src/spelling/tests.rs,
   crates/vlie-service/src/references.rs,

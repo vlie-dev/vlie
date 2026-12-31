@@ -1,7 +1,7 @@
 ---
 artifact: requirements
 topic: kotlin-diagnostics-nullability
-revised: 2026-12-30
+revised: 2026-12-31
 ---
 
 # Kotlin Diagnostics Nullability requirements
@@ -30,7 +30,7 @@ MUST report K12001 NullabilityMismatch.
 
 - class: functional
 - status: approved
-- revised: 2026-12-30
+- revised: 2026-12-31
 - verification: behavioural
 - tests:
   [tests/diagnostics/kotlin/12-nullability/NullForNonNullType_recovery.kt,
@@ -38,6 +38,10 @@ MUST report K12001 NullabilityMismatch.
   tests/diagnostics/kotlin/12-nullability/NullForNonNullType_null-literal-for-non-null-local.kt,
   tests/diagnostics/kotlin/12-nullability/NullForNonNullType_null-expression-body-for-non-null-return-type.kt,
   tests/diagnostics/kotlin/12-nullability/NullForNonNullType_binary-type.kt,
+  crates/vlie-def/src/decl_provider/tests/bytecode.rs,
+  tests/diagnostics/kotlin/12-nullability/NullForNonNullType_jsr305-unknown-meta.kt,
+  tests/diagnostics/kotlin/12-nullability/NullForNonNullType_jsr305-unknown-default.kt,
+  crates/vlie-analysis/tests/it/java_nullability.rs,
   tests/diagnostics/kotlin/12-nullability/NullForNonNullType_java-overrides-kotlin-generic-nullability.kt,
   tests/diagnostics/kotlin/11-call-application/InapplicableCandidate_java-override-specialized-nullability.kt,
   tests/diagnostics/kotlin/06-resolution/UnresolvedTypeRef_unresolved_type_in_safe_cast.kt]

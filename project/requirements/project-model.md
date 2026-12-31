@@ -1,7 +1,7 @@
 ---
 artifact: requirements
 topic: project-model
-revised: 2026-12-29
+revised: 2026-12-31
 ---
 
 # Project Model requirements
@@ -558,9 +558,10 @@ diagnostics.
 
 - class: functional
 - status: approved
-- revised: 2026-12-20
+- revised: 2026-12-31
 - verification: behavioural
 - tests: [crates/vlie-def/src/decl_queries/tests/classpath.rs,
+  crates/vlie-stubs/src/jar.rs,
   tests/diagnostics/java/30-deprecation-and-opt-in/DeprecatedApiUse.java,
   tests/diagnostics/java/30-deprecation-and-opt-in/DeprecatedApiUse_annotation_element.java,
   tests/diagnostics/java/30-deprecation-and-opt-in/DeprecatedApiUse_anonymous_class_field_argument_negative.java,

@@ -1,7 +1,7 @@
 ---
 artifact: requirements
 topic: bytecode-stubs
-revised: 2026-12-25
+revised: 2026-12-31
 ---
 
 # Bytecode Stubs requirements
@@ -10,40 +10,49 @@ revised: 2026-12-25
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-31
 - verification: static
-- tests: [crates/vlie-stubs/tests/it/class_reader_properties.rs,
+- tests: [crates/vlie-stubs/src/class_parser.rs,
+  crates/vlie-stubs/tests/it/class_reader_properties.rs,
   crates/vlie-stubs/tests/it/jimage.rs]
 
 Bytecode stub extraction MUST NOT extract method bodies, bytecode
 instructions, stack maps, or debug tables until a diagnostic needs
 control-flow facts from dependencies, except the parameter names a
-method's `LocalVariableTable` gives (`REQ-8705`).
+method's `LocalVariableTable` gives (`REQ-8705`). The narrow constant
+inspections for plugin names and proprietary package keys MUST leave
+unsupported or incomplete initializers without inferred facts.
 
 ## REQ-3101
 
 - class: functional
 - status: approved
-- revised: 2026-12-20
+- revised: 2026-12-31
 - verification: behavioural
 - tests: [crates/vlie-stubs/src/class_parser.rs,
   tests/diagnostics/kotlin/12-nullability/NullForNonNullType_java-source-package-null-marked.kt,
   tests/diagnostics/kotlin/12-nullability/NullForNonNullType_java-source-module-null-marked.kt,
   tests/diagnostics/kotlin/12-nullability/NullForNonNullType_java-bytecode-package-null-marked.kt,
   tests/diagnostics/kotlin/12-nullability/NullForNonNullType_java-bytecode-module-null-marked.kt,
-  crates/vlie-stubs/src/nullability.rs]
+  crates/vlie-stubs/src/nullability.rs,
+  crates/vlie-analysis/tests/it/java_nullability.rs,
+  crates/vlie-def/src/decl_provider/tests/bytecode.rs,
+  tests/diagnostics/kotlin/12-nullability/NullForNonNullType_jsr305-unknown-meta.kt,
+  tests/diagnostics/kotlin/12-nullability/NullForNonNullType_jsr305-unknown-default.kt]
 
 Stub parsing MUST recognize nullability annotations from the
 `org.jetbrains.annotations`, JSR-305, Jakarta, JSpecify
 (`org.jspecify.annotations`), Android, `org.eclipse.jdt.annotation`,
 Checker Framework, FindBugs, and Error Prone families, and apply them to
-`ClassStub::nullability_default` and `MemberStub::nullability`.
+`ClassStub::nullability_default` and `MemberStub::nullability`. An
+explicit unknown nullability qualifier MUST retain its FQN and override
+a scope default.
 
 ## REQ-3102
 
 - class: functional
 - status: approved
-- revised: 2026-12-29
+- revised: 2026-12-31
 - verification: behavioural
 - tests: [crates/vlie-analysis/src/symbol.rs,
   crates/vlie-def/src/decl_provider.rs,
@@ -51,11 +60,12 @@ Checker Framework, FindBugs, and Error Prone families, and apply them to
   crates/vlie-infer/tests/it/kotlin_constructors.rs,
   crates/vlie-stubs/src/kotlin_metadata/relocation_tests.rs,
   crates/vlie-stubs/src/kotlin_metadata/tests.rs,
+  crates/vlie-stubs/src/kotlin_proto.rs,
   crates/vlie-stubs/src/library_callables.rs,
   crates/vlie-stubs/tests/it/class_reader_properties.rs,
   crates/vlie-stubs/tests/it/jar_integration.rs,
-  tests/diagnostics/kotlin/03-imports-and-packages/HiddenCallableBinaryImports.kt,
-  crates/vlie-stubs/tests/it/jimage.rs]
+  crates/vlie-stubs/tests/it/jimage.rs,
+  tests/diagnostics/kotlin/03-imports-and-packages/HiddenCallableBinaryImports.kt]
 
 Kotlin metadata enrichment MUST override the visibility, modality,
 Kotlin name, and nullability of the structurally parsed member that
@@ -75,21 +85,30 @@ lookup.
 
 - class: functional
 - status: approved
-- revised: 2026-12-22
+- revised: 2026-12-31
 - verification: behavioural
-- tests: [crates/vlie-stubs/tests/it/class_reader_properties.rs,
-  crates/vlie-stubs/tests/it/jimage.rs,
-  crates/vlie-stubs/src/kotlin_proto.rs, crates/vlie-stubs/src/klib.rs,
+- tests: [crates/vlie-stubs/src/jar.rs, crates/vlie-stubs/src/klib.rs,
+  crates/vlie-stubs/src/kotlin_builtins.rs,
   crates/vlie-stubs/src/kotlin_metadata/tests.rs,
+  crates/vlie-stubs/src/kotlin_module.rs,
   crates/vlie-stubs/src/kotlin_project_structure.rs,
-  crates/vlie-stubs/src/jar.rs]
+  crates/vlie-stubs/src/kotlin_proto.rs,
+  crates/vlie-stubs/tests/it/class_reader_properties.rs,
+  crates/vlie-stubs/tests/it/jimage.rs]
 
 When a Kotlin metadata tag has the wrong wire type, the payload is
-truncated or overlong, or decoding exceeds the nesting or total type
-expansion limit, the decoder MUST return a `ProtoError` and preserve the
-structural JVM members. The 65,536-type expansion budget MUST cover all
-declarations of each class, package or package fragment. Archive
-metadata reads MUST be bounded by entry count and total bytes.
+truncated or overlong, a varint exceeds 64 payload bits, or decoding
+exceeds the nesting or total type expansion limit, the decoder MUST
+return a `ProtoError` and preserve the structural JVM members. The
+65,536-type expansion budget MUST cover all declarations of each class,
+package or package fragment. Archive metadata reads MUST be bounded by
+entry count and total bytes. Expanded module mappings MUST be bounded
+across the archive. A module mapping with an invalid part reference or a
+malformed module file MUST leave the archive's facade discovery open to
+class-file scanning. The reader MUST reject invalid field numbers and
+bound field counts, packed lists, expanded type bytes and resolved
+names. Only direct children with nonempty fragment names qualify as klib
+fragments.
 
 ## REQ-3104
 
@@ -151,12 +170,32 @@ a build's own output tree resolve.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-31
 - verification: behavioural
-- tests: [crates/vlie-stubs/src/queries.rs, tests/it/daemon.rs]
+- tests: [crates/vlie-common/src/file_id/mod.rs,
+  crates/vlie-stubs/src/automatic_module.rs,
+  crates/vlie-stubs/src/jar.rs, crates/vlie-stubs/src/jdk_modules.rs,
+  crates/vlie-stubs/src/jdk_modules/descriptor.rs,
+  crates/vlie-stubs/src/jimage.rs, crates/vlie-stubs/src/queries.rs,
+  crates/vlie-workspace/src/freshness.rs, tests/it/daemon.rs]
 
 A classpath entry's fingerprint MUST change when the entry's content
-changes, or a stale index survives an edit.
+changes, or a stale index survives an edit. Newly read facts for
+replacement content MUST NOT populate caches keyed by an earlier content
+identity. Derived classpath indexes MUST distinguish the actual archive
+indexes from which they are built. Content-keyed class indexes and
+module descriptor lists MUST be admitted only from the opened archive or
+directory snapshot that supplied their facts. A class directory's
+service descriptor arrivals, removals and content changes MUST
+invalidate its identity just like class-file changes. A JDK runtime
+image MUST hash its whole file and verify index and resource bytes
+against that identity, including on platforms without a reliable change
+stamp. ZIP64 archives MUST hash the whole file even when legacy
+end-record fields fit. A module descriptor MUST come from a valid
+module-info class with one Module attribute and bounded expanded names.
+A ZIP reader MUST verify that the directory it parses belongs to its
+identity even when a writer restores timestamps. A JDK descriptor MUST
+uniquely identify its release directory and match its module name.
 
 ## REQ-3109
 
@@ -173,10 +212,11 @@ to a classpath made only of JARs.
 
 - class: functional
 - status: approved
-- revised: 2026-12-20
+- revised: 2026-12-31
 - verification: behavioural
 - tests: [crates/vlie-def/src/decl_queries/tests/classpath.rs,
-  crates/vlie-stubs/src/jar.rs,
+  crates/vlie-stubs/src/automatic_module.rs,
+  crates/vlie-stubs/src/jar.rs, crates/vlie-stubs/src/queries.rs,
   crates/vlie-workspace/src/bootstrap/classpath/tests.rs,
   crates/vlied/src/check/toolchain_tests.rs,
   tests/diagnostics/java/06-resolution/ClassFileUnreadable_legacy_base_negative.java]
@@ -185,9 +225,12 @@ For an archive declaring `Multi-Release: true` in its main manifest
 section, stub loading MUST select each class's highest versioned entry
 from 9 through the requesting compilation's `--release` or, without it,
 compiling JDK feature version. If no such entry exists it MUST use the
-base entry when present. A compilation MUST NOT see another
-compilation's higher version. Plain archives and class directories MUST
-share one index across releases.
+base entry when present. The same selection MUST apply to the module
+descriptor. A compilation MUST NOT see another compilation's higher
+version. Plain archives and class directories MUST share one index
+across releases. Only an absent descriptor permits an automatic name. An
+unreadable selected descriptor or invalid explicit automatic name MUST
+NOT fall back to a filename-derived name.
 
 ## REQ-3111
 
@@ -230,10 +273,13 @@ the current format version, every cache read MUST behave as a miss.
 - revised: 2026-12-19
 - verification: judgement
 - verifier: person
-- tests: [crates/vlie-stubs/src/queries.rs]
+- tests: [crates/vlie-stubs/src/cache_writer.rs,
+  crates/vlie-stubs/src/queries.rs]
 
 Stub cache writes MUST happen outside Salsa queries, so that
-`lookup_class_stub` stays pure.
+`lookup_class_stub` stays pure. Pending writes MUST be bounded and a
+full queue MUST NOT wait for disk I/O or prevent analysis from using the
+decoded values.
 
 ## REQ-3115
 
@@ -241,11 +287,15 @@ Stub cache writes MUST happen outside Salsa queries, so that
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-stubs/tests/it/jar_integration.rs]
+- tests: [crates/vlie-common/src/archive_memo.rs,
+  crates/vlie-stubs/tests/it/jar_integration.rs]
 
 When several threads miss the archive index memo for one archive at the
 same time, the process MUST build that archive's index exactly once and
-hand every thread the same index.
+hand every thread the same index. The process memo MUST bound retained
+idle slots and keep in-flight slots until their callers release them.
+Only a result belonging to the key may be shared; a transient build
+result is returned solely to its builder.
 
 ## REQ-3116
 
@@ -265,7 +315,8 @@ different one.
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [crates/vlie-stubs/src/queries.rs]
+- tests: [crates/vlie-common/src/archive_memo.rs,
+  crates/vlie-stubs/src/queries.rs]
 
 When an archive index build unwinds, by a panic or a Salsa cancellation,
 the archive index memo MUST stay usable and the next caller for that
@@ -313,7 +364,7 @@ reached an archive; prefetch decides only whether a later lookup blocks.
 
 - class: non-functional
 - status: approved
-- revised: 2026-12-25
+- revised: 2026-12-31
 - verification: behavioural
 - tests: [crates/vlie-stubs/src/prefetch.rs,
   crates/vlie-workspace/src/bootstrap/classpath/tests.rs,
@@ -325,7 +376,10 @@ a shared analysis scheduler MUST admit prefetch on its background lane.
 A standalone CLI check MUST use a separate bounded I/O pool. Canceling
 or dropping the prefetch MUST stop its workers from starting further
 archives, and replacing the prefetch MUST NOT add threads beyond that
-cap.
+cap. A vacated worker MUST count against admission until its handle
+finishes. Joining a shared prefetch MUST permit queued background work
+to progress even on a scheduler worker, and a stopped finite caller MUST
+abandon its unclaimed queue.
 
 ## REQ-3122
 
@@ -391,13 +445,16 @@ content hash, not on file timestamps.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-31
 - verification: behavioural
-- tests: [crates/vlie-stubs/tests/it/class_reader_properties.rs,
+- tests: [crates/vlie-stubs/src/jimage.rs,
+  crates/vlie-stubs/tests/it/class_reader_properties.rs,
   crates/vlie-stubs/tests/it/jimage.rs]
 
 Vlie MUST read classes from a Java Development Kit (JDK) runtime image
-(`lib/modules`) in both jimage format 1.0 and jimage format 1.1.
+(`lib/modules`) in both jimage format 1.0 and jimage format 1.1. The
+resource count MUST agree with the occupied offset slots, and resource
+names MUST be unique.
 
 JDK 27 writes its runtime image in jimage format 1.1; failing to decode
 format 1.1 leaves a compilation on a JDK 27 toolchain with no platform

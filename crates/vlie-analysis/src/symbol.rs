@@ -42,11 +42,7 @@ pub fn declared_symbol<'db>(
         ) && let Some(copy) = decl.class_copy()
             && let Some(stub) = class_stub(db, copy.jar_index, &copy.class_path)
             && let Some(found) = stub.members.get(member.index as usize)
-            && let Some(property) = property_of(&stub, found)
-            && let Some(index) = stub
-                .members
-                .iter()
-                .position(|candidate| std::ptr::eq(candidate, property))
+            && let Some((index, _)) = property_slot(&stub, found)
             && let Ok(index) = u32::try_from(index)
         {
             return DefKind::Property(MemberId::new(member.owner, index));
@@ -147,10 +143,16 @@ pub fn property_accessors(member: &MemberStub) -> Option<[PropertyAccessor<'_>; 
 
 /// The declared property of a JVM accessor or backing field, when unique.
 pub fn property_of<'a>(stub: &'a ClassStub, member: &MemberStub) -> Option<&'a MemberStub> {
+    property_slot(stub, member).map(|(_, property)| property)
+}
+
+/// Keep the slot alongside the unique declaration so a symbol lookup
+/// need not scan the class again to recover the member index.
+fn property_slot<'a>(stub: &'a ClassStub, member: &MemberStub) -> Option<(usize, &'a MemberStub)> {
     let Some(KotlinMemberInfo::PropertyPart { property, role }) = &member.kotlin_info else {
         return None;
     };
-    let mut candidates = stub.members.iter().filter(|candidate| {
+    let mut candidates = stub.members.iter().enumerate().filter(|(_, candidate)| {
         &candidate.name == property
             && property_accessors(candidate).is_some_and(|accessors| {
                 accessors.iter().any(|accessor| {
@@ -194,6 +196,9 @@ mod tests {
             let owner = property_of(&stub, part)
                 .unwrap_or_else(|| panic!("property_of must resolve relocated {part_name}"));
             assert_eq!(owner.name.as_str(), "prop");
+            let (index, declaration) = property_slot(&stub, part).expect("unique property");
+            assert!(std::ptr::eq(declaration, owner));
+            assert!(std::ptr::eq(&stub.members[index], owner));
         }
     }
 }

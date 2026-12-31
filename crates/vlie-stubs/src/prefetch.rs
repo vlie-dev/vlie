@@ -109,6 +109,7 @@ fn work(shared: &Shared, index: usize) {
         taken: true,
     };
     loop {
+        vlie_common::cancellation::checkpoint();
         let archive = {
             let mut state = shared.state.lock();
             let Some(archive) = state.claim() else {
@@ -129,19 +130,26 @@ fn work(shared: &Shared, index: usize) {
 /// they proceed.
 pub struct Prefetch {
     shared: Arc<Shared>,
-    workers: Vec<Worker>,
+    // A vacated seat is unavailable until its worker handle has finished.
+    workers: Vec<(usize, Worker)>,
 }
 
 enum Worker {
     Standalone(JoinHandle<()>),
-    Shared(tokio::sync::oneshot::Receiver<std::thread::Result<()>>),
+    Shared {
+        completion: tokio::sync::oneshot::Receiver<std::thread::Result<()>>,
+        // The pool and a joining worker compete for the same admission.
+        admission: Arc<Mutex<Option<tokio::sync::OwnedSemaphorePermit>>>,
+    },
 }
 
 impl Worker {
     fn finished(&mut self) -> bool {
         match self {
             Self::Standalone(worker) => worker.is_finished(),
-            Self::Shared(worker) => !matches!(
+            Self::Shared {
+                completion: worker, ..
+            } => !matches!(
                 worker.try_recv(),
                 Err(tokio::sync::oneshot::error::TryRecvError::Empty)
             ),
@@ -151,7 +159,9 @@ impl Worker {
     fn join(self) {
         match self {
             Self::Standalone(worker) => drop(worker.join()),
-            Self::Shared(worker) => drop(worker.blocking_recv()),
+            Self::Shared {
+                completion: worker, ..
+            } => drop(worker.blocking_recv()),
         }
     }
 }
@@ -190,17 +200,24 @@ impl Prefetch {
     /// alive. When the cap shrinks, the surplus exit before anyone claims from
     /// the new list. Never blocks on an archive.
     pub fn replace(&mut self, archives: Vec<JarEntry>, analysis_jobs: usize) {
-        self.workers.retain_mut(|worker| !worker.finished());
         let mut state = self.shared.state.lock();
+        self.workers.retain_mut(|(index, worker)| {
+            if worker.finished() {
+                state.seats[*index] = false;
+                false
+            } else {
+                true
+            }
+        });
         state.limit = worker_count(analysis_jobs, archives.len());
         state.cancelled = false;
         state.queue = archives.into();
         let wanted = state.limit.min(state.queue.len());
-        for index in 0..MAX_PREFETCH_THREADS {
-            if state.alive() >= wanted {
+        for (index, occupied) in state.seats.iter_mut().enumerate() {
+            if self.workers.len() >= wanted {
                 break;
             }
-            if state.seats[index] {
+            if self.workers.iter().any(|(seat, _)| *seat == index) {
                 continue;
             }
             let shared = Arc::clone(&self.shared);
@@ -213,13 +230,18 @@ impl Prefetch {
                 let Ok(permit) = pool.try_acquire_owned() else {
                     break;
                 };
-                Some(Worker::Shared(scheduler.submit(
-                    Lane::Background,
-                    move || {
-                        let _permit = permit;
+                let admission = Arc::new(Mutex::new(Some(permit)));
+                let queued = Arc::clone(&admission);
+                let completion = scheduler.submit(Lane::Background, move || {
+                    let permit = queued.lock().take();
+                    if let Some(_permit) = permit {
                         work(&shared, index);
-                    },
-                )))
+                    }
+                });
+                Some(Worker::Shared {
+                    completion,
+                    admission,
+                })
             } else {
                 std::thread::Builder::new()
                     .name(format!("vlie-prefetch-{index}"))
@@ -228,8 +250,8 @@ impl Prefetch {
                     .map(Worker::Standalone)
             };
             if let Some(worker) = worker {
-                state.seats[index] = true;
-                self.workers.push(worker);
+                *occupied = true;
+                self.workers.push((index, worker));
             }
         }
     }
@@ -250,15 +272,46 @@ impl Prefetch {
     /// Join the admitted prefetch workers. Archives without admitted workers
     /// are left to demand loading, and a stopped call abandons the queue.
     pub fn join(mut self) {
-        while vlie_common::cancellation::is_scoped() {
-            self.workers.retain_mut(|worker| !worker.finished());
+        let pool = Scheduler::current()
+            .map(|(scheduler, _)| scheduler)
+            .filter(Scheduler::is_worker);
+        let interruptible =
+            vlie_common::cancellation::is_scoped() || tokio::runtime::Handle::try_current().is_ok();
+        loop {
+            self.workers.retain_mut(|(_, worker)| !worker.finished());
             if self.workers.is_empty() {
-                break;
+                return;
             }
             vlie_common::cancellation::checkpoint();
+            if let Some(pool) = &pool {
+                // All pool threads may be joining. Take only our own
+                // unstarted workers. Their queued closures become no-ops.
+                self.workers.retain_mut(|(index, worker)| {
+                    if let Worker::Shared { admission, .. } = worker {
+                        let permit = admission.lock().take();
+                        if let Some(_permit) = permit {
+                            // Entering a lane clears the previous call.
+                            // This job still belongs to the joining call.
+                            let run =
+                                vlie_common::cancellation::carry(|| work(&self.shared, *index));
+                            let _entered = pool.enter(Lane::Background);
+                            run();
+                            return false;
+                        }
+                    }
+                    true
+                });
+                if self.workers.is_empty() {
+                    return;
+                }
+            }
+            if !interruptible {
+                break;
+            }
+            // On a runtime thread we cannot use oneshot::blocking_recv.
             std::thread::sleep(std::time::Duration::from_millis(5));
         }
-        for worker in std::mem::take(&mut self.workers) {
+        for (_, worker) in std::mem::take(&mut self.workers) {
             worker.join();
         }
     }
@@ -354,6 +407,16 @@ mod tests {
         prefetch.shared.state.lock().alive()
     }
 
+    fn wait_for_exit(prefetch: &mut Prefetch) {
+        while prefetch
+            .workers
+            .iter_mut()
+            .any(|(_, worker)| !worker.finished())
+        {
+            std::thread::yield_now();
+        }
+    }
+
     /// REQ-3121: a session uses available background admission on the
     /// shared scheduler and never creates auxiliary prefetch threads.
     #[test]
@@ -384,6 +447,126 @@ mod tests {
         assert!(prefetch.workers.is_empty());
         prefetch.join();
         drop((held, last));
+    }
+
+    #[test]
+    fn replacement_does_not_stack_workers_that_have_vacated_but_not_exited() {
+        let log = Arc::new(Log::default());
+        let worker_log = log.clone();
+        let mut prefetch = Prefetch::with_warm(move |archive| {
+            worker_log.enter(archive);
+            worker_log.leave();
+        });
+        // A shared worker vacated its seat under the state lock but has
+        // not sent its completion yet. Its handle still occupies a slot.
+        let (finished, pending) = tokio::sync::oneshot::channel();
+        prefetch.workers.push((
+            0,
+            Worker::Shared {
+                completion: pending,
+                admission: Arc::default(),
+            },
+        ));
+        prefetch.replace(entries("a", 1), 1);
+        assert_eq!(prefetch.workers.len(), 1);
+        assert!(log.warmed().is_empty());
+
+        // Raising the cap can fill the next seat even though the
+        // first worker's handle still reserves seat zero.
+        prefetch.replace(entries("extra", 2), 2);
+        assert_eq!(prefetch.workers.len(), 2);
+        let (seat, extra) = prefetch.workers.pop().unwrap();
+        assert_eq!(seat, 1);
+        extra.join();
+        assert_eq!(log.warmed(), paths("extra", 2));
+        assert_eq!(alive(&prefetch), 0);
+
+        finished.send(Ok(())).unwrap();
+        prefetch.replace(entries("b", 1), 1);
+        prefetch.join();
+        assert_eq!(log.warmed(), [paths("extra", 2), paths("b", 1)].concat());
+    }
+
+    #[test]
+    fn a_scheduler_worker_can_join_when_its_other_workers_are_occupied() {
+        let scheduler = Scheduler::new(1, 1).unwrap();
+        let entered = Arc::new(Barrier::new(scheduler.threads()));
+        let mut releases = Vec::new();
+        let mut parked = Vec::new();
+        for _ in 1..scheduler.threads() {
+            let (release, gate) = mpsc::channel::<()>();
+            releases.push(release);
+            let entered = entered.clone();
+            parked.push(scheduler.submit(Lane::Interactive, move || {
+                entered.wait();
+                gate.recv().unwrap();
+            }));
+        }
+        entered.wait();
+        let (warm, warmed) = mpsc::channel();
+        let other = scheduler.clone();
+        let joiner = scheduler.submit(Lane::Batch, move || {
+            let unrelated = Arc::new(std::sync::atomic::AtomicBool::new(false));
+            let ran = unrelated.clone();
+            let _queued =
+                other.submit(Lane::Interactive, move || ran.store(true, Ordering::SeqCst));
+            let seen = unrelated.clone();
+            let mut prefetch = Prefetch::with_warm(move |_| {
+                assert!(
+                    !seen.load(Ordering::SeqCst),
+                    "join ran unrelated session work"
+                );
+            });
+            prefetch.replace(entries("a", 1), 1);
+            prefetch.join();
+
+            // Entering the background lane must preserve the stop flag
+            // of the finite call that took over this prefetch.
+            let stopped = Arc::new(std::sync::atomic::AtomicBool::new(false));
+            let flag = stopped.clone();
+            let mut prefetch = Prefetch::with_warm(move |_| {
+                assert!(
+                    !flag.swap(true, Ordering::SeqCst),
+                    "claimed a second archive after stop"
+                );
+            });
+            prefetch.replace(entries("b", 2), 1);
+            let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                vlie_common::cancellation::scoped(stopped, || prefetch.join());
+            }));
+            let payload = result.expect_err("the join must observe the stop flag");
+            assert!(vlie_common::cancellation::is_checkpoint(payload.as_ref()));
+            warm.send(unrelated.load(Ordering::SeqCst)).unwrap();
+        });
+        // Release the other workers even on failure, so this test diagnoses
+        // starvation without leaving the old implementation deadlocked.
+        let unrelated_first = warmed.recv_timeout(std::time::Duration::from_secs(2));
+        for release in releases {
+            release.send(()).unwrap();
+        }
+        for worker in parked {
+            worker.blocking_recv().unwrap().unwrap();
+        }
+        joiner.blocking_recv().unwrap().unwrap();
+        assert!(
+            !unrelated_first.expect("the joiner starved its admitted prefetch"),
+            "join ran unrelated session work"
+        );
+    }
+
+    #[tokio::test]
+    async fn joining_shared_prefetch_in_runtime_context_does_not_panic() {
+        let scheduler = Scheduler::new(1, 1).unwrap();
+        let _entered = scheduler.enter(Lane::Interactive);
+        let log = Arc::new(Log::default());
+        let worker_log = log.clone();
+        let mut prefetch = Prefetch::with_warm(move |archive| {
+            worker_log.enter(archive);
+            worker_log.leave();
+        });
+        prefetch.replace(entries("a", 2), 1);
+        prefetch.join();
+        assert_eq!(log.warmed(), paths("a", 2));
     }
 
     /// REQ-3121: the pool is `min(4, jobs, archives)` threads, never zero.
@@ -458,6 +641,22 @@ mod tests {
         drop(release);
         prefetch.join();
         assert_eq!(log.warmed().len(), 2);
+    }
+
+    #[test]
+    fn a_stopped_join_abandons_its_unclaimed_queue() {
+        let (mut prefetch, log, entered, release) = gated();
+        prefetch.replace(entries("a", 3), 1);
+        entered.recv().unwrap();
+        let stopped = Arc::new(std::sync::atomic::AtomicBool::new(true));
+        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            vlie_common::cancellation::scoped(stopped, || prefetch.join());
+        }));
+        let payload = result.expect_err("the join must observe the stop flag");
+        assert!(vlie_common::cancellation::is_checkpoint(payload.as_ref()));
+        drop(release);
+        assert!(entered.recv().is_err());
+        assert_eq!(log.warmed(), paths("a", 1));
     }
 
     /// Dropping the handle neither blocks on busy workers nor lets them start
@@ -537,9 +736,7 @@ mod tests {
         drop(release);
         entered.recv().unwrap();
         entered.recv().unwrap();
-        while alive(&prefetch) > 0 {
-            std::thread::yield_now();
-        }
+        wait_for_exit(&mut prefetch);
         prefetch.replace(entries("c", 1), 2);
         prefetch.join();
         assert_eq!(log.warmed().len(), 5);
@@ -559,9 +756,7 @@ mod tests {
             worker_log.leave();
         });
         prefetch.replace(entries("bad", 1), 1);
-        while alive(&prefetch) > 0 {
-            std::thread::yield_now();
-        }
+        wait_for_exit(&mut prefetch);
         prefetch.replace(entries("a", 2), 1);
         prefetch.join();
         assert_eq!(log.warmed(), paths("a", 2));

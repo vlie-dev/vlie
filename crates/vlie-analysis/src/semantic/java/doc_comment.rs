@@ -25,10 +25,10 @@ use vlie_salsa::TypeId;
 
 pub(crate) mod references;
 
-use crate::semantic::common::{class_item_of, qualified_class_ref};
+use crate::semantic::common::{class_item_of, declared_class};
 use crate::semantic::{SemanticCheck, SemanticContext, SemanticVisitor};
 
-use super::inheritance::{AnonymousClass, anonymous_class_position, anonymous_classes};
+use super::inheritance::{anonymous_class_at, anonymous_class_position};
 
 /// The documentation javac's `-Xdoclint` asks for and finds missing.
 pub struct MissingDocumentationCheck;
@@ -80,7 +80,6 @@ impl SemanticVisitor for MissingDocumentationVisitor {
             out: Vec::new(),
             read: FxHashSet::default(),
             overrides_cache: FxHashMap::default(),
-            anonymous: None,
         };
         for decl in documented_declarations(node) {
             reader.declaration(&decl, package_info);
@@ -97,8 +96,6 @@ struct Reader<'a, 'db> {
     read: FxHashSet<TextSize>,
     /// Cached override results per declaring class (`member_index -> overrides`).
     overrides_cache: FxHashMap<TypeId<'db>, Option<FxHashMap<u32, bool>>>,
-    /// Lazily collected anonymous classes (including enum constant bodies) in this file.
-    anonymous: Option<Vec<AnonymousClass<'db>>>,
 }
 
 fn token_named(node: &SyntaxNode, kinds: &[SyntaxKind], text: Option<&str>) -> Option<SyntaxToken> {
@@ -209,18 +206,8 @@ impl<'db> Reader<'_, 'db> {
 
     /// Resolves the declaring class `TypeId` for a type declaration or
     /// anonymous / enum-constant body.
-    fn resolve_owner(&mut self, owner: &SyntaxNode) -> Option<TypeId<'db>> {
+    fn resolve_owner(&self, owner: &SyntaxNode) -> Option<TypeId<'db>> {
         let db = self.cx.db();
-        if matches!(
-            owner.kind(),
-            SyntaxKind::NEW_EXPR | SyntaxKind::ENUM_CONSTANT
-        ) {
-            let at = anonymous_class_position(owner)?;
-            let anons = self
-                .anonymous
-                .get_or_insert_with(|| anonymous_classes(self.cx));
-            return anons.iter().find(|a| a.at == at).map(|a| a.class);
-        }
         // A named type declared inside an anonymous class or enum constant body
         // belongs to that enclosing anonymous class in HIR, not to the file's
         // top-level item tree.
@@ -230,10 +217,7 @@ impl<'db> Reader<'_, 'db> {
             match node.kind() {
                 SyntaxKind::NEW_EXPR | SyntaxKind::ENUM_CONSTANT => {
                     let at = anonymous_class_position(&node)?;
-                    let anons = self
-                        .anonymous
-                        .get_or_insert_with(|| anonymous_classes(self.cx));
-                    let mut tid = anons.iter().find(|a| a.at == at)?.class;
+                    let mut tid = anonymous_class_at(self.cx, at)?.class;
                     for name in nested_names.into_iter().rev() {
                         tid = vlie_hir::local_or_anon_member_type(db, tid, name.as_str())?;
                     }
@@ -250,16 +234,7 @@ impl<'db> Reader<'_, 'db> {
             }
             cursor = node.parent();
         }
-        let self_ref = qualified_class_ref(owner)?;
-        let resolved_tid =
-            vlie_resolve::resolve_type_ref_to_id(db, &self.cx.import_map(), &self_ref)?;
-        // Anchor to this file so `item.members` aligns with `decl_name_ranges`
-        // even when multi-release projects declare the same FQN in two files.
-        Some(TypeId::new(
-            db,
-            vlie_salsa::DeclOrigin::Source(self.cx.file().file_id(db)),
-            resolved_tid.fqn(db),
-        ))
+        declared_class(self.cx, owner)
     }
 
     /// Resolves `method`'s declaring class and member index within that class,
@@ -509,12 +484,20 @@ impl<'db> Reader<'_, 'db> {
         if comment.inherits_doc() {
             return;
         }
-        let tags = comment.doc_tags();
-        for (type_parameter, name) in expected {
-            let documented = tags.iter().any(|(tag, _)| {
-                matches!(tag, DocTag::Param { type_parameter: t, name: n } if *t == type_parameter && *n == name)
-            });
-            if !documented {
+        let documented: FxHashSet<_> = comment
+            .doc_tags()
+            .into_iter()
+            .filter_map(|(tag, _)| match tag {
+                DocTag::Param {
+                    type_parameter,
+                    name,
+                } => Some((type_parameter, name)),
+                _ => None,
+            })
+            .collect();
+        for param in expected {
+            if !documented.contains(&param) {
+                let (type_parameter, name) = param;
                 let shown = if type_parameter {
                     SmolStr::new(format!("<{name}>"))
                 } else {

@@ -2,7 +2,7 @@
 id: SPC-1843
 artifact: spec
 status: live
-revised: 2026-12-23
+revised: 2026-12-31
 states: [REQ-8962, REQ-8963, REQ-8964, REQ-8965, REQ-8966, REQ-8967]
 ---
 
@@ -10,11 +10,11 @@ states: [REQ-8962, REQ-8963, REQ-8964, REQ-8965, REQ-8966, REQ-8967]
 
 ## Status
 
-| Field                         | Value                                                                                                                                                                                                                                                                                                                      |
-| ----------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Theme metadata                | Theme `43` (`Category::CollectionsArraysAndOptionals`), slug `collections-arrays-and-optionals`, directory `43-collections-arrays-and-optionals`, kind `ThemeKind::Advisory` (`crates/vlie-common/src/diagnostics/category.rs`), languages `[Java, Kotlin]`                                                                |
-| Implemented codes (`kind.rs`) | `6` (`J43001 OptionalAsFieldOrParameterType`: `REQ-8962`; `J43002 ReturnsNullInsteadOfEmpty`: `REQ-8963`; `J43003 OptionalOfCollection`: `REQ-8964`; `J43004 NestedOptionalType`: `REQ-8965`; `J43005 OptionalAsCollectionElement`: `REQ-8966`; `J43006 MutableStaticFinalCollection`: `REQ-8967`), `3` gold fixtures each |
-| Emitting crates               | `vlie-analysis` (`crates/vlie-analysis/src/semantic/java/declared_types.rs`)                                                                                                                                                                                                                                               |
+| Field                         | Value                                                                                                                                                                                                                                                                                                                                                                                           |
+| ----------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Theme metadata                | Theme `43` (`Category::CollectionsArraysAndOptionals`), slug `collections-arrays-and-optionals`, directory `43-collections-arrays-and-optionals`, kind `ThemeKind::Advisory` (`crates/vlie-common/src/diagnostics/category.rs`), languages `[Java, Kotlin]`                                                                                                                                     |
+| Implemented codes (`kind.rs`) | `6` (`J43001 OptionalAsFieldOrParameterType`: `REQ-8962`; `J43002 ReturnsNullInsteadOfEmpty`: `REQ-8963`; `J43003 OptionalOfCollection`: `REQ-8964`; `J43004 NestedOptionalType`: `REQ-8965`; `J43005 OptionalAsCollectionElement`: `REQ-8966`; `J43006 MutableStaticFinalCollection`: `REQ-8967`), `5` gold fixtures for `J43001`, `4` for `J43002` and `3` each for `J43003` through `J43006` |
+| Emitting crates               | `vlie-analysis` (`crates/vlie-analysis/src/semantic/java/declared_types.rs`)                                                                                                                                                                                                                                                                                                                    |
 
 ## Scope
 
@@ -72,11 +72,13 @@ it.
 - **Exclusions**: A parameter of a method annotated `@Override`, or of
   one that overrides a method of a supertype by name and parameter
   count, stays silent, because the method it overrides decides its type.
-  A parameter written with `...` or with dimensions after its name, and
-  a field with dimensions after its name, is an array of `Optional`,
-  which no code of the theme reads as `Optional`. A lambda parameter, a
-  local variable, a catch parameter, a record component and an
-  `Optional` return type never fire.
+  The supertype walk reads local classes' methods through HIR. These
+  methods also count as source declarations for `J43002`. A parameter
+  written with `...` or with dimensions after its name, and a field with
+  dimensions after its name, is an array of `Optional`, which no code of
+  the theme reads as `Optional`. A lambda parameter, a local variable, a
+  catch parameter, a record component and an `Optional` return type
+  never fire.
 - **Level and message**: `Warning`.
   `"This declaration has type 'Optional', which is meant for return types only. Declare the contained type and handle absence at the boundary."`.
 
@@ -163,7 +165,7 @@ the code left at its default.
 
 | Code     | Condition                           | What the fixture shows                                                                                                                                                                                                                  |
 | -------- | ----------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `J43001` | `optional-field-or-parameter`       | an `Optional` field, constructor parameter and method parameter                                                                                                                                                                         |
+| `J43001` | `optional-field-or-parameter`       | an `Optional` field, constructor parameter and method parameter, including a local base method whose override stays silent                                                                                                              |
 | `J43001` | `optional-as-return-type`           | near miss: an `Optional` return type, overriding parameters with and without `@Override`, arrays of `Optional` by `...`, brackets and `[]` after the name, a record component, a catch parameter, a lambda parameter and a local        |
 | `J43001` | `off-by-default`                    | near miss: the positive source with nothing enabled                                                                                                                                                                                     |
 | `J43002` | `returns-null-for-container`        | `return null` from an array, a `List` and a `Map` method, a null through a conditional, a parenthesis, a cast and a switch expression, a `String f()[]` method, and an override of a source-declared method                             |

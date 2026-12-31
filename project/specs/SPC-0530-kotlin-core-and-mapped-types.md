@@ -2,7 +2,7 @@
 id: SPC-0530
 artifact: spec
 status: live
-revised: 2026-12-30
+revised: 2026-12-31
 states:
   [
     REQ-2150,
@@ -474,6 +474,16 @@ flexible type for inference while attaching a `WarningEnhancement`
 `@NullMarked` scope an unannotated type variable is as null as its type
 argument, so `identity<String>(null)` is rejected where a platform
 variable would accept it.
+
+Direct `@Nonnull(when = When.UNKNOWN)` and JSpecify
+`@NullnessUnspecified` keep Java parameters, fields and method results
+flexible under non-null defaults in both source and bytecode. In Java
+source a `@TypeQualifierNickname` carries the same nullability as its
+qualifier. A `@TypeQualifierDefault` can name that nickname or the
+qualifier itself. Defaults apply from the module and package through
+enclosing classes to the member and then each parameter separately. An
+unknown default clears the enclosing default for its declared targets
+only. A qualifier on the type takes precedence over those defaults.
 
 Java's primitive-member diagnostic (`J08003`) runs on Java files only.
 

@@ -2,7 +2,7 @@
 id: SPC-1600
 artifact: spec
 status: live
-revised: 2026-12-30
+revised: 2026-12-31
 states:
   [
     REQ-6001,
@@ -260,10 +260,12 @@ carry `Counterpart::Kotlinc` in
 
 ### K09009 CyclicUpperBound
 
-- Trigger: `KotlinTypeParamBoundErrorsCheck` follows bare
-  sibling-type-parameter bounds with a visited set (including `T : T`)
-  and returns to the starting parameter; reported at that parameter
-  naming the first hop. (REQ-6009)
+- Trigger: `KotlinTypeParamBoundErrorsCheck` follows the first bare
+  sibling type parameter bound of each parameter, including `T : T`. It
+  reports each parameter on a cycle and names the first hop. Parameters
+  leading into a cycle remain unmarked. A name index connects bounds and
+  `where` constraints to parameters. The iterative chain walk shared
+  with `K24002` visits each parameter once. (REQ-6009)
 - Message:
   `"Type parameter '{0}' has a cyclic upper bound through '{1}'. Break the cyclic bound chain."`
 - Emission: semantic analysis
@@ -613,7 +615,7 @@ coverage (`REQ-9433`).
 | `K09017` | `direct-cycle-owned-elsewhere`                                     | near-miss  | a direct self-supertype reported by the inheritance cycle check                                   |
 | `K09017` | `function-supertype`                                               | fires      | a function supertype whose expansion grows type arguments                                         |
 | `K09017` | `transparent-arguments`                                            | near-miss  | supertype arguments that do not grow under expansion                                              |
-| `K09018` | -                                                                  | gate       | The rule has no language-level gate in the supported Kotlin versions.                             |
+| `K09018` | -                                                                  | gate       | Compiler 2.0.20 extends the check from declared types to all type positions.                      |
 | `K09018` | `binary-variance`                                                  | binary     | The declaration-site variance comes from a Kotlin library class.                                  |
 | `K09018` | `in-param-in-use`                                                  | fires      | Redundant Projection In Param In Use.                                                             |
 | `K09018` | `invariant-parameter`                                              | near-miss  | An invariant parameter permits a use-site projection.                                             |

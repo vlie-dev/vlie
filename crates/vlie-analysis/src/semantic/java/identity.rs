@@ -88,11 +88,9 @@ impl SemanticVisitor for RequiresIdentityTypeVisitor {
                     .filter(|c| c.kind() == DECLARATOR)
                     .count()
                     .max(1);
-                for _ in 0..declarators {
-                    site.variable(node);
-                }
+                site.variable(node, declarators);
             }
-            PARAM | FOR_EACH_STMT => site.variable(node),
+            PARAM | FOR_EACH_STMT => site.variable(node, 1),
             CAST_EXPR => {
                 for ty in type_children(node) {
                     site.check(&ty, None);
@@ -123,6 +121,12 @@ impl Site<'_, '_> {
     /// with its suppression decided at `scope` when javac reads the type in
     /// an environment outside the declaration that writes it.
     fn check(&mut self, ty: &SyntaxNode, scope: Option<rowan::TextSize>) {
+        self.check_repeated(ty, scope, 1);
+    }
+
+    // javac can attribute one written type several times. Resolve it once
+    // and preserve the number and order of its reports.
+    fn check_repeated(&mut self, ty: &SyntaxNode, scope: Option<rowan::TextSize>, count: usize) {
         let Some(found) = expects_identity(self.cx, ty, &mut FxHashSet::default()) else {
             return;
         };
@@ -131,6 +135,7 @@ impl Site<'_, '_> {
             vlie_parser::positioning::javac_expression_position(ty),
             found,
             scope,
+            count,
         );
     }
 
@@ -140,6 +145,7 @@ impl Site<'_, '_> {
         at: rowan::TextSize,
         found: SmolStr,
         scope: Option<rowan::TextSize>,
+        count: usize,
     ) {
         let root = self.cx.cst_root();
         let range = vlie_parser::positioning::significant_range(&root, node.text_range());
@@ -147,7 +153,7 @@ impl Site<'_, '_> {
         if let Some(scope) = scope {
             diagnostic = diagnostic.with_suppression_at(scope);
         }
-        self.out.push(diagnostic);
+        self.out.extend(std::iter::repeat_n(diagnostic, count));
     }
 
     /// A class's written supertypes, which javac checks unless the class
@@ -189,10 +195,7 @@ impl Site<'_, '_> {
                 .filter(|c| c.kind() == SyntaxKind::RECORD_COMPONENT)
             {
                 if let Some(ty) = type_children(&component).next() {
-                    self.check(&ty, scope);
-                    if compact {
-                        self.check(&ty, scope);
-                    }
+                    self.check_repeated(&ty, scope, 1 + usize::from(compact));
                 }
             }
         }
@@ -229,7 +232,7 @@ impl Site<'_, '_> {
             let bounds: Vec<SyntaxNode> = param
                 .children()
                 .filter(|c| c.kind() == SyntaxKind::TYPE_BOUND)
-                .flat_map(|b| type_children(&b).collect::<Vec<_>>())
+                .flat_map(|b| type_children(&b))
                 .collect();
             match bounds.as_slice() {
                 [] => {}
@@ -244,7 +247,7 @@ impl Site<'_, '_> {
                             name.text_range(),
                         )
                         .start();
-                        self.report(&name, at, found, scope);
+                        self.report(&name, at, found, scope, 1);
                     }
                 }
                 several => {
@@ -259,9 +262,9 @@ impl Site<'_, '_> {
     /// A variable's written type, in the lint around the declaration
     /// (`Attr.visitVarDef`). A `var` or a lambda parameter with no type is
     /// inferred, which the body inference post-pass reads.
-    fn variable(&mut self, decl: &SyntaxNode) {
+    fn variable(&mut self, decl: &SyntaxNode, count: usize) {
         if let Some(ty) = type_children(decl).next() {
-            self.check(&ty, container_start(decl));
+            self.check_repeated(&ty, container_start(decl), count);
         }
     }
 
@@ -282,10 +285,8 @@ impl Site<'_, '_> {
         if diamond {
             return;
         }
-        self.check(&class_type, None);
-        if new.children().any(|c| c.kind() == SyntaxKind::CLASS_BODY) {
-            self.check(&class_type, None);
-        }
+        let anonymous = new.children().any(|c| c.kind() == SyntaxKind::CLASS_BODY);
+        self.check_repeated(&class_type, None, 1 + usize::from(anonymous));
     }
 
     /// The explicit type arguments of a call, a creation's constructor or a
@@ -306,7 +307,7 @@ impl Site<'_, '_> {
 }
 
 /// The type nodes directly under `node`, in source order.
-fn type_children(node: &SyntaxNode) -> impl Iterator<Item = SyntaxNode> + '_ {
+fn type_children(node: &SyntaxNode) -> impl Iterator<Item = SyntaxNode> + use<> {
     node.children().filter(|c| {
         matches!(
             c.kind(),
@@ -342,20 +343,28 @@ fn expects_identity(
     ty: &SyntaxNode,
     seen: &mut FxHashSet<SyntaxNode>,
 ) -> Option<SmolStr> {
-    match ty.kind() {
-        SyntaxKind::ARRAY_TYPE => {
-            let element = type_children(ty).next()?;
-            expects_identity(cx, &element, seen)
+    let mut pending = vec![ty.clone()];
+    while let Some(ty) = pending.pop() {
+        match ty.kind() {
+            SyntaxKind::ARRAY_TYPE | SyntaxKind::WILDCARD_TYPE => {
+                pending.extend(type_children(&ty).next());
+            }
+            SyntaxKind::CLASS_TYPE => {
+                if let Some(found) = class_type(cx, &ty, seen, &mut pending) {
+                    return Some(found);
+                }
+            }
+            _ => {}
         }
-        SyntaxKind::CLASS_TYPE => class_type(cx, ty, seen),
-        _ => None,
     }
+    None
 }
 
 fn class_type(
     cx: &SemanticContext<'_>,
     ty: &SyntaxNode,
     seen: &mut FxHashSet<SyntaxNode>,
+    pending: &mut Vec<SyntaxNode>,
 ) -> Option<SmolStr> {
     if let Some(param) = type_variable(cx, ty) {
         // javac reads a type variable's upper bound: its one bound, as an
@@ -363,15 +372,14 @@ fn class_type(
         if !seen.insert(param.clone()) {
             return None;
         }
-        let bounds: Vec<SyntaxNode> = param
+        let mut bounds = param
             .children()
             .filter(|c| c.kind() == SyntaxKind::TYPE_BOUND)
-            .flat_map(|b| type_children(&b).collect::<Vec<_>>())
-            .collect();
-        return match bounds.as_slice() {
-            [bound] => expects_identity(cx, bound, seen),
-            _ => None,
-        };
+            .flat_map(|b| type_children(&b));
+        if let (Some(bound), None) = (bounds.next(), bounds.next()) {
+            pending.push(bound);
+        }
+        return None;
     }
     let db = cx.db();
     let class = cx.resolve_type_ref_at(ty, &vlie_def::java_type_ref(ty))?;
@@ -390,19 +398,18 @@ fn class_type(
         }
     }
     let mut owner: Option<TypeId<'_>> = Some(class);
-    let mut nested = Vec::new();
+    let first = pending.len();
     for list in lists.iter().rev() {
         let Some(current) = owner else {
             break;
         };
         if let Some(list) = list {
-            let args: Vec<SyntaxNode> = list
+            let args = list
                 .children()
                 .filter(|c| c.kind() == SyntaxKind::TYPE_ARG)
-                .filter_map(|a| a.children().next())
-                .collect();
-            for (index, arg) in args.iter().enumerate() {
-                if let Some(found) = value_based_argument(cx, arg)
+                .filter_map(|a| a.children().next());
+            for (index, arg) in args.enumerate() {
+                if let Some(found) = value_based_argument(cx, &arg)
                     && vlie_infer::identity::type_param_requires_identity(
                         db,
                         cx.view(),
@@ -412,18 +419,15 @@ fn class_type(
                 {
                     return Some(found);
                 }
+                pending.push(arg);
             }
-            nested.extend(args);
         }
         owner = vlie_def::enclosing_class_type_id_in(db, cx.view(), current);
     }
-    nested.iter().find_map(|arg| match arg.kind() {
-        SyntaxKind::WILDCARD_TYPE => {
-            let bound = type_children(arg).next()?;
-            expects_identity(cx, &bound, seen)
-        }
-        _ => expects_identity(cx, arg, seen),
-    })
+    // Visit this application's arguments before older siblings, in the
+    // same order as the direct argument checks above.
+    pending[first..].reverse();
+    None
 }
 
 /// The written type argument `arg` when it names a value-based class, as

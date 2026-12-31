@@ -152,21 +152,24 @@ fn read_components<R: Read + Seek>(
     budget: &mut MetadataBudget,
 ) -> Result<Vec<(String, KlibContents)>, JarReadError> {
     let mut components: Vec<(String, KlibContents)> = Vec::new();
+    let mut by_prefix = FxHashMap::default();
     for i in 0..archive.len() {
-        let file = archive.by_index(i)?;
-        let name = file.name()?;
+        let Some(name) = archive.name_for_index(i).transpose()? else {
+            continue;
+        };
         if name.split('/').count() != depth + 1 || !name.ends_with("/manifest") {
             continue;
         }
         let prefix = name.trim_end_matches("manifest").to_owned();
-        if components.iter().any(|(p, _)| *p == prefix) {
+        if by_prefix.contains_key(&prefix) {
             continue;
         }
-        let manifest = budget.read(file)?;
+        let manifest = budget.read(archive.by_index(i)?)?;
         let unique_name = String::from_utf8_lossy(&manifest)
             .lines()
             .find_map(|line| line.strip_prefix("unique_name="))
             .map(|n| SmolStr::new(n.trim()));
+        by_prefix.insert(prefix.clone(), components.len());
         components.push((
             prefix,
             KlibContents {
@@ -175,15 +178,11 @@ fn read_components<R: Read + Seek>(
             },
         ));
     }
-    let by_prefix: FxHashMap<String, usize> = components
-        .iter()
-        .enumerate()
-        .map(|(i, (prefix, _))| (prefix.clone(), i))
-        .collect();
     let mut seen: Vec<FxHashSet<SmolStr>> = vec![FxHashSet::default(); components.len()];
     for i in 0..archive.len() {
-        let entry = archive.by_index(i)?;
-        let name = entry.name()?;
+        let Some(name) = archive.name_for_index(i).transpose()? else {
+            continue;
+        };
         // The component directory is the entry's first `depth` segments.
         let Some((cut, _)) = name.match_indices('/').nth(depth - 1) else {
             continue;
@@ -196,7 +195,7 @@ fn read_components<R: Read + Seek>(
         };
         let (prefix, contents) = &components[component];
         let facade = facade_name(package, &component_identity(prefix, contents), stem);
-        let bytes = budget.read(entry)?;
+        let bytes = budget.read(archive.by_index(i)?)?;
         let Ok(fragment) =
             crate::kotlin_builtins::parse_fragment(&bytes, Flavor::Klib, Some(&facade))
         else {
@@ -263,9 +262,10 @@ fn fragment_path(name: &str) -> Option<(&str, &str)> {
     let package = if dir == "root_package" {
         ""
     } else {
-        dir.strip_prefix("package_")?
+        dir.strip_prefix("package_").filter(|p| !p.is_empty())?
     };
-    Some((package, file.strip_suffix(".knm")?))
+    let stem = file.strip_suffix(".knm")?;
+    (!stem.is_empty() && !stem.contains('/')).then_some((package, stem))
 }
 
 #[cfg(test)]
@@ -363,6 +363,39 @@ mod tests {
             .flat_map(|c| c.members.iter())
             .any(|m| m.name == "listOf");
         assert!(list_of, "a package facade declares listOf");
+    }
+
+    #[test]
+    fn metadata_components_ignore_unrelated_local_headers() {
+        use std::io::{Cursor, Write as _};
+
+        let mut w = zip::ZipWriter::new(Cursor::new(Vec::new()));
+        for (name, data) in [
+            ("default/ir/unneeded", "ir"),
+            ("default/manifest", "unique_name=lib"),
+        ] {
+            w.start_file(name, zip::write::SimpleFileOptions::default())
+                .unwrap();
+            w.write_all(data.as_bytes()).unwrap();
+        }
+        let mut bytes = w.finish().unwrap().into_inner();
+        bytes[0] = 0;
+        let mut archive = zip::ZipArchive::new(Cursor::new(bytes)).unwrap();
+        assert_eq!(
+            read_klib(&mut archive).unwrap().unique_name.as_deref(),
+            Some("lib")
+        );
+    }
+
+    #[test]
+    fn metadata_fragments_require_direct_children() {
+        for name in [
+            "linkdata/root_package/sub/0_lib.knm",
+            "linkdata/package_p/.knm",
+            "linkdata/package_/0_lib.knm",
+        ] {
+            assert!(fragment_path(name).is_none(), "{name}");
+        }
     }
 
     #[test]

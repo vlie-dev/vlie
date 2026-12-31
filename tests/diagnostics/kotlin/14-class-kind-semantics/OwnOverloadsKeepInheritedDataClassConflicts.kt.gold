@@ -1,0 +1,20 @@
+## Source
+//! tests: K14033 own-overload
+//! tests: K14034 own-overload
+//! verdict: kotlinc 2.5.0 reject h=d8ae16bab86fdf59 DATA_CLASS_OVERRIDE_CONFLICT@9:1 DATA_CLASS_OVERRIDE_DEFAULT_VALUES@9:1
+open class Base {
+    fun component1(): Int = 0
+    open fun copy(x: Int): Base = this
+}
+
+data class Derived(val x: Int) : Base() {
+        // ^^^^^^^ K14033 own-overload
+        // ^^^^^^^ K14034 own-overload
+    fun component1(extra: Int) = extra
+    fun copy() = this
+}
+
+## Diagnostics
+  (count: 2)
+K14033    KDataClassInheritedMemberConflict    A 'data class' cannot generate 'component1': the member of that name inherited from 'Base' is final, so the compiler-generated member cannot override it. Adjust or remove 'Base''s 'component1', or drop 'data'.  9:12..9:19    "Derived"
+K14034    KDataClassCopyOverrideDefaultValues  A 'data class' cannot generate 'copy': it would override the inherited 'copy' from 'Base', but every parameter of a generated 'copy' has a default value, and an override may not declare default values. Make 'Base''s 'copy' final, or drop 'data'.  9:12..9:19    "Derived"

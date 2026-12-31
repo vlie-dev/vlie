@@ -2,7 +2,7 @@
 id: SPC-0640
 artifact: spec
 status: live
-revised: 2026-12-30
+revised: 2026-12-31
 states:
   [
     REQ-2900,
@@ -57,8 +57,10 @@ hook after call selection. The configured plugin and the resolved
 operation's declared refinement contract determine the hook's
 applicability. Its typed inputs produce an owned schema declaration and
 an applied result type; the ordinary inference and receiver algorithms
-consume those types. The declaration-stage extension hooks take raw
-declarations as specified in `SPC-0330`.
+consume those types. Incremental comparisons identify the producing file
+by its path across databases and retain the body, call index and column
+order (`SPC-0700`). The declaration-stage hooks take raw declarations as
+specified in `SPC-0330`.
 
 The framework defines the platform vocabulary, the three analysis tiers
 (syntax, semantic, and HIR), the non-recursive HIR traversal primitive,
@@ -165,11 +167,26 @@ package-independent descriptor catalog (see `SPC-0630`).
   constant folding), `cst_root`, `import_map`, `resolve_type_ref_at`
   (with enclosing class/type-parameter scoping),
   `lexical_type_declaration` (source identity for members of local and
-  anonymous classes), and `member_type_is_ambiguous`. Under `REQ-2912`,
-  semantic checks read declarations, resolution, and declaration-level
-  type helpers (`SubtypeChecker`, `parameterized_supertypes`,
-  `direct_supertypes`, `MemberParameters`, `ReturnSubstitution`,
-  `TypePrinter`, `potentially_ambiguous`, `parameterized_collisions`,
+  anonymous classes), and `member_type_is_ambiguous`. Java checks that
+  inspect the declaration denoted by a visited class node use
+  `semantic::common::declared_class`. Top-level and member classes have
+  the identity of their file and class path even when an inherited
+  member type has the same name. Body-local classes use the identity of
+  the declaration recorded by HIR. On the first lookup of a local class
+  or statement scope, `SemanticContext` indexes both by syntax kind and
+  file range across the file's functions and field initializers. Later
+  lookups reuse the index for that context. Anonymous declarations have
+  a lazy index in body order with a lookup by reporting range. The
+  anonymous type links each declaration to its creating expression in
+  that body, including enum constants whose expression and declaration
+  have different ranges. Only HIR checks read the selected constructor
+  from inference. Checks read a local class's members and modifiers
+  through HIR. A class item for a source path comes from the current
+  view's declaration tree. Under `REQ-2912`, semantic checks read
+  declarations, resolution, and declaration-level type helpers
+  (`SubtypeChecker`, `parameterized_supertypes`, `direct_supertypes`,
+  `MemberParameters`, `ReturnSubstitution`, `TypePrinter`,
+  `potentially_ambiguous`, `parameterized_collisions`,
   `inherited_interface_conflicts`, `erased_parameter_names`) rather than
   body `inference`, because calling `vlie_infer::inference` inside
   file-level `semantic_diagnostics` ties every semantic check to every
@@ -203,8 +220,8 @@ package-independent descriptor catalog (see `SPC-0630`).
   `type_of` (applying `capture_upper_bound`), `call_resolution`,
   `path_resolution`, `field_resolution`, `inference`, `source_map`,
   `implicit_receivers` (the Kotlin receivers in scope at an expression,
-  from the pass's own inference result; those around the body are read
-  once per body), and
+  from the supplied body's scope map and inference result, with
+  enclosing receivers read once per body), and
   `expr_diagnostic_range`/`expr_range`/`stmt_range`/`node_range`. A
   file-level `HirFileCheck` (`builtin_hir_file_checks(language)`, in
   `crates/vlie-analysis/src/hir/java/` and `hir/kotlin/`) runs once per

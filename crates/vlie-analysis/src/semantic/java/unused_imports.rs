@@ -6,13 +6,15 @@
 //! outside its import and package declarations, the package's annotations
 //! aside, and no comment spells.
 //!
-//! The check reads names, not resolutions, so it errs toward "used": a local
+//! The check matches uses by spelling, so it errs toward "used": a local
 //! that happens to share an import's name keeps the import. A comment counts,
 //! so an import only a Javadoc `{@link}` reads stays.
 
+use rowan::{NodeOrToken, WalkEvent};
 use rustc_hash::FxHashSet;
 use smol_str::SmolStr;
 use vlie_common::{Diagnostic, DiagnosticKind, SyntaxKind};
+use vlie_def::{ImportItem, LazyImportSpans};
 use vlie_parser::SyntaxNode;
 
 use crate::semantic::{SemanticCheck, SemanticContext, SemanticVisitor};
@@ -31,112 +33,105 @@ impl SemanticCheck for UnusedImportCheck {
     }
 
     fn visitor(&self) -> Box<dyn SemanticVisitor> {
-        Box::new(UnusedImportVisitor::default())
+        Box::new(UnusedImportVisitor)
     }
 }
 
-#[derive(Default)]
-struct UnusedImportVisitor {
-    /// Each single-type or single-static import: its node, its dotted path
-    /// and the simple name it brings.
-    imports: Vec<(SyntaxNode, SmolStr, SmolStr)>,
-}
+struct UnusedImportVisitor;
 
 impl SemanticVisitor for UnusedImportVisitor {
     fn interested_kinds(&self) -> &'static [SyntaxKind] {
-        &[SyntaxKind::IMPORT_DECL]
+        &[SyntaxKind::SOURCE_FILE]
     }
 
-    fn visit(&mut self, node: &SyntaxNode, _cx: &SemanticContext<'_>, _out: &mut Vec<Diagnostic>) {
-        let tokens: Vec<_> = node
-            .descendants_with_tokens()
-            .filter_map(|e| e.into_token())
-            .collect();
-        // An on-demand import brings names no token check can see.
-        if tokens.iter().any(|t| t.text() == "*") {
+    fn visit(&mut self, root: &SyntaxNode, cx: &SemanticContext<'_>, out: &mut Vec<Diagnostic>) {
+        if !cx.check_enabled(DiagnosticKind::UnusedImport) {
             return;
         }
-        let names: Vec<&str> = tokens
-            .iter()
-            .filter(|t| t.kind() == SyntaxKind::IDENT)
-            .map(|t| t.text())
-            .collect();
-        let Some(simple) = names.last() else {
-            return;
-        };
-        self.imports.push((
-            node.clone(),
-            SmolStr::new(names.join(".")),
-            SmolStr::new(simple),
-        ));
-    }
-
-    fn finish(&mut self, cx: &SemanticContext<'_>, out: &mut Vec<Diagnostic>) {
-        if self.imports.is_empty() || !cx.check_enabled(DiagnosticKind::UnusedImport) {
+        let imports = cx.import_map();
+        if imports.resolved_java_singles.is_empty() {
             return;
         }
         vlie_common::counters::record_check(DiagnosticKind::UnusedImport);
-        let spelled = spelled_names(&cx.cst_root());
-        let imports = cx.import_map();
-        // An import whose name doesn't resolve already reports an error,
-        // which removing it as unused would hide.
-        let resolves = |simple: &str| {
-            imports.explicit.get(simple).is_some_and(|targets| {
-                targets
-                    .iter()
-                    .any(|t| !matches!(t, vlie_resolve::ImportTarget::Unresolved))
-            })
-        };
-        for (node, path, simple) in self.imports.drain(..) {
-            if !spelled.contains(simple.as_str()) && resolves(&simple) {
-                out.push(Diagnostic::with_args(
-                    DiagnosticKind::UnusedImport,
-                    node.text_range(),
-                    [path],
-                ));
+        let tree = vlie_def::queries::item_tree(cx.db(), cx.file());
+        // A namesake can bind a type or an entire overload set while this
+        // import itself reports J03001. Only its own binding counts.
+        let singles = imports
+            .resolved_java_singles
+            .iter()
+            .filter_map(|&position| {
+                let (simple, qualifier) = match tree.imports.get(position)? {
+                    ImportItem::Named { path, .. } => path.split_last()?,
+                    ImportItem::StaticNamed { path, member, .. } => (member, path.as_ref()),
+                    _ => return None,
+                };
+                Some((position, simple.as_str(), qualifier))
+            });
+        let mut unused: FxHashSet<_> = singles.clone().map(|(_, name, _)| name).collect();
+        remove_used(root, &mut unused);
+        let spans = LazyImportSpans::new(cx.db(), cx.file());
+        for (position, simple, qualifier) in singles {
+            if !unused.contains(simple) {
+                continue;
             }
+            let mut path = String::new();
+            for name in qualifier {
+                path.push_str(name.as_str());
+                path.push('.');
+            }
+            path.push_str(simple);
+            out.push(Diagnostic::with_args(
+                DiagnosticKind::UnusedImport,
+                spans.get(position).span,
+                [SmolStr::from(path)],
+            ));
         }
     }
 }
 
-/// Every name the file spells outside its import and package declarations,
-/// the package declaration's annotations included: each identifier, and each
-/// word of each comment. A `package-info.java` names its package's
-/// annotations inside the package declaration.
-fn spelled_names(root: &SyntaxNode) -> FxHashSet<SmolStr> {
-    let mut names = FxHashSet::default();
-    let mut walk = root.preorder_with_tokens();
-    while let Some(event) = walk.next() {
-        let rowan::WalkEvent::Enter(element) = event else {
-            continue;
-        };
-        match element {
-            rowan::NodeOrToken::Node(node) => match node.kind() {
-                SyntaxKind::IMPORT_DECL => walk.skip_subtree(),
-                SyntaxKind::PACKAGE_DECL => {
-                    walk.skip_subtree();
-                    names.extend(
-                        node.descendants()
-                            .filter(|child| child.kind() == SyntaxKind::ANNOTATION)
-                            .flat_map(|annotation| spelled_names(&annotation)),
-                    );
+/// Every comment counts, including those inside package and import names.
+/// A package annotation also uses the identifiers it names (JLS 7.4.1).
+fn remove_used(root: &SyntaxNode, unused: &mut FxHashSet<&str>) {
+    let mut declaration = None;
+    for event in root.preorder_with_tokens() {
+        if unused.is_empty() {
+            break;
+        }
+        match event {
+            WalkEvent::Enter(NodeOrToken::Node(node))
+                if matches!(
+                    node.kind(),
+                    SyntaxKind::IMPORT_DECL
+                        | SyntaxKind::IMPORT_MODULE_DECL
+                        | SyntaxKind::PACKAGE_DECL
+                ) =>
+            {
+                declaration = Some(node.kind());
+            }
+            WalkEvent::Leave(NodeOrToken::Node(node)) if declaration == Some(node.kind()) => {
+                declaration = None;
+            }
+            WalkEvent::Enter(NodeOrToken::Token(token)) => match token.kind() {
+                SyntaxKind::IDENT
+                    if declaration.is_none()
+                        || (declaration == Some(SyntaxKind::PACKAGE_DECL)
+                            && token
+                                .parent_ancestors()
+                                .any(|a| a.kind() == SyntaxKind::ANNOTATION)) =>
+                {
+                    unused.remove(token.text());
+                }
+                SyntaxKind::LINE_COMMENT | SyntaxKind::BLOCK_COMMENT | SyntaxKind::DOC_COMMENT => {
+                    for word in token
+                        .text()
+                        .split(|c: char| !(c.is_alphanumeric() || c == '_' || c == '$'))
+                    {
+                        unused.remove(word);
+                    }
                 }
                 _ => {}
             },
-            rowan::NodeOrToken::Token(token) if token.kind() == SyntaxKind::IDENT => {
-                names.insert(SmolStr::new(token.text()));
-            }
-            rowan::NodeOrToken::Token(token) if token.kind().is_trivia() => {
-                for word in token
-                    .text()
-                    .split(|c: char| !(c.is_alphanumeric() || c == '_' || c == '$'))
-                    .filter(|w| !w.is_empty())
-                {
-                    names.insert(SmolStr::new(word));
-                }
-            }
-            rowan::NodeOrToken::Token(_) => {}
+            _ => {}
         }
     }
-    names
 }

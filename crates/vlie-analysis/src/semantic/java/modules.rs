@@ -9,8 +9,8 @@
 //! cycles, read-edge checks) read the module graph across compilation units, so
 //! `crate::module_graph` reports them.
 
+use rustc_hash::FxHashSet;
 use smol_str::SmolStr;
-use std::collections::BTreeSet;
 use vlie_common::{Diagnostic, DiagnosticKind, SyntaxKind};
 use vlie_parser::SyntaxNode;
 
@@ -137,14 +137,18 @@ impl SemanticVisitor for ModuleDirectiveOperandVisitor {
                     DiagnosticKind::DuplicateQualifiedTarget
                 };
                 let names = listed_names(node);
-                for (i, (name, range)) in names.iter().enumerate() {
-                    if names[..i].iter().any(|(earlier, _)| earlier == name) {
+                let mut seen = FxHashSet::default();
+                for (name, range) in &names {
+                    if !seen.insert(name) {
                         out.push(Diagnostic::with_args(
                             kind,
                             *range,
                             [name.clone(), target.clone()],
                         ));
                     }
+                }
+                if keyword != "opens" {
+                    return;
                 }
                 let open_module = node
                     .ancestors()
@@ -154,7 +158,7 @@ impl SemanticVisitor for ModuleDirectiveOperandVisitor {
                             .filter_map(|e| e.into_token())
                             .any(|t| t.kind() == SyntaxKind::IDENT && t.text() == "open")
                     });
-                if keyword == "opens" && open_module {
+                if open_module {
                     out.push(Diagnostic::new(
                         DiagnosticKind::OpensInOpenModule,
                         node.text_range(),
@@ -179,7 +183,7 @@ impl SemanticVisitor for ModuleDirectiveOperandVisitor {
     }
 }
 
-/// J25003/2504/2505/2508/2509 — duplicate `requires`/`exports`/`opens`/`uses`/
+/// J25003/J25004/J25005/J25008/J25009 — duplicate `requires`/`exports`/`opens`/`uses`/
 /// `provides` directives within one module declaration.
 pub struct ModuleDirectiveCheck;
 
@@ -209,12 +213,7 @@ impl SemanticVisitor for ModuleDirectiveVisitor {
         &[SyntaxKind::MODULE_BODY]
     }
     fn visit(&mut self, node: &SyntaxNode, _cx: &SemanticContext<'_>, out: &mut Vec<Diagnostic>) {
-        let mut seen_requires: BTreeSet<SmolStr> = BTreeSet::new();
-        let mut seen_exports: BTreeSet<SmolStr> = BTreeSet::new();
-        let mut seen_opens: BTreeSet<SmolStr> = BTreeSet::new();
-        let mut seen_uses: BTreeSet<SmolStr> = BTreeSet::new();
-        let mut seen_provides: BTreeSet<SmolStr> = BTreeSet::new();
-
+        let mut seen = FxHashSet::default();
         for directive in node
             .children()
             .filter(|c| c.kind() == SyntaxKind::MODULE_DIRECTIVE)
@@ -222,18 +221,15 @@ impl SemanticVisitor for ModuleDirectiveVisitor {
             let (Some(kw), Some(target)) = directive_parts(&directive) else {
                 continue;
             };
-            let (set, kind) = match kw.as_str() {
-                "requires" => (&mut seen_requires, DiagnosticKind::DuplicateRequires),
-                "exports" => (&mut seen_exports, DiagnosticKind::ConflictingExports),
-                "opens" => (&mut seen_opens, DiagnosticKind::ConflictingOpens),
-                "uses" => (&mut seen_uses, DiagnosticKind::DuplicateUses),
-                "provides" => (
-                    &mut seen_provides,
-                    DiagnosticKind::RepeatedProvidesForService,
-                ),
+            let kind = match kw.as_str() {
+                "requires" => DiagnosticKind::DuplicateRequires,
+                "exports" => DiagnosticKind::ConflictingExports,
+                "opens" => DiagnosticKind::ConflictingOpens,
+                "uses" => DiagnosticKind::DuplicateUses,
+                "provides" => DiagnosticKind::RepeatedProvidesForService,
                 _ => continue,
             };
-            if !set.insert(target.clone()) {
+            if !seen.insert((kw, target.clone())) {
                 out.push(Diagnostic::with_args(
                     kind,
                     directive.text_range(),

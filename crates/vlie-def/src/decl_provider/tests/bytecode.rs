@@ -30,6 +30,68 @@ use super::super::{
 };
 use super::{bytecode_decl_for, setup_fixture_jar};
 
+#[test]
+fn null_marked_bytecode_preserves_flexible_fields_and_results() {
+    let mut stub = ClassStub::new("api.Api".into());
+    stub.nullability_default = vlie_stubs::Nullability::NonNull;
+    stub.nullability_default_annotation = Some("org.jspecify.annotations.NullMarked".into());
+    for kind in [
+        MemberKind::Field {
+            is_static: false,
+            is_volatile: false,
+        },
+        MemberKind::Method {
+            is_static: false,
+            is_default: false,
+            is_vararg: false,
+        },
+    ] {
+        for fqn in [
+            None,
+            Some("javax.annotation.Nonnull"),
+            Some("org.jspecify.annotations.NullnessUnspecified"),
+        ] {
+            stub.members.push(MemberStub {
+                kind: kind.clone(),
+                signature: MemberSignature {
+                    return_type: Some(StubTypeRef::simple("java.lang.String")),
+                    ..Default::default()
+                },
+                nullability_annotation: fqn.map(|name| vlie_stubs::JavaNullabilityAnnotation {
+                    nullability: vlie_stubs::MemberNullability::Unknown,
+                    fqn: name.into(),
+                    is_jsr305_qualifier: false,
+                    mutability_fqn: None,
+                }),
+                ..Default::default()
+            });
+        }
+    }
+    let decl = BytecodeTypeDecl::new(
+        Arc::new(stub),
+        DeclOrigin::Bytecode,
+        ClassLocation {
+            jar_index: 0,
+            class_path: "api/Api.class".into(),
+        },
+    );
+    let db = TestDb::new();
+    for (index, member) in decl.stub.members.iter().enumerate() {
+        let expected = if member.nullability_annotation.is_some() {
+            Nullability::Unknown
+        } else {
+            Nullability::NotNull
+        };
+        assert!(
+            matches!(
+                decl.member_type_ref(db.db(), index as u32),
+                Some(TypeRef::Named { nullable, .. }) if nullable == expected
+            ),
+            "{member:?}"
+        );
+    }
+}
+
 /// A classpath field's constant comes from its `ConstantValue`, typed as
 /// the field is, and a field that isn't a constant variable has none
 /// (JLS 4.12.4, REQ-9772).

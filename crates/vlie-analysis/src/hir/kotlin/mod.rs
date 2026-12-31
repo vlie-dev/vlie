@@ -8,6 +8,7 @@ use super::{HirCheck, HirFileCheck};
 mod literal_misuse;
 mod operator_modifier;
 mod optin;
+pub(super) use optin::OptInFacts;
 mod outer_receivers;
 mod tested_types;
 mod unused_imports;

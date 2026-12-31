@@ -1,7 +1,7 @@
 ---
 artifact: requirements
 topic: java-diagnostics-overriding-inheritance
-revised: 2026-12-19
+revised: 2026-12-31
 ---
 
 # Java Diagnostics Overriding Inheritance requirements
@@ -15,8 +15,9 @@ revised: 2026-12-19
 - tests:
   [tests/diagnostics/java/13-overriding-and-inheritance/CyclicInheritance.java,
   tests/diagnostics/java/13-overriding-and-inheritance/CyclicInheritance_002.java,
-  tests/diagnostics/java/13-overriding-and-inheritance/CyclicInheritance_type_variables_bounded_by_each_other.java,
-  tests/diagnostics/java/13-overriding-and-inheritance/CyclicInheritance_003.java]
+  tests/diagnostics/java/13-overriding-and-inheritance/CyclicInheritance_003.java,
+  tests/diagnostics/java/13-overriding-and-inheritance/CyclicInheritance_disjoint_type_parameter_cycles.java,
+  tests/diagnostics/java/13-overriding-and-inheritance/CyclicInheritance_type_variables_bounded_by_each_other.java]
 
 When a class or interface reaches itself through its resolved `extends`
 and `implements` closure, the semantic analysis MUST report J13001
@@ -25,8 +26,10 @@ comes first by file path and then by source position, because javac 25
 reports a cycle once at the member it reads first (within one file, the
 first declared) so additional reports would appear on lines where javac
 reports nothing. A type variable that is its own bound through the
-variables of its declaration MUST be reported the same way, once, and
-MUST have the type `Error` for its bound where it is captured.
+variables of its declaration MUST be reported once at the first
+parameter whose bound walk encounters the cycle, naming the repeated
+variable. Independent cycles MUST be reported separately. A cyclic
+variable MUST have the type `Error` for its bound where it is captured.
 
 ## REQ-4751
 
@@ -96,17 +99,30 @@ because javac 25 reports `compiler.err.override.weaker.access` there
 
 - class: functional
 - status: approved
-- revised: 2026-12-20
+- revised: 2026-12-31
 - verification: behavioural
 - tests:
   [tests/diagnostics/java/13-overriding-and-inheritance/OverrideThrowsBroaderChecked.java,
   tests/diagnostics/java/13-overriding-and-inheritance/OverrideThrowsBroaderChecked_002.java,
   tests/diagnostics/java/13-overriding-and-inheritance/OverrideThrowsBroaderChecked_003.java,
-  tests/diagnostics/java/13-overriding-and-inheritance/OverrideThrowsBroaderChecked_indirect.java]
+  tests/diagnostics/java/13-overriding-and-inheritance/OverrideThrowsBroaderChecked_004.java,
+  tests/diagnostics/java/13-overriding-and-inheritance/OverrideThrowsBroaderChecked_class_type_variable_substituted.java,
+  tests/diagnostics/java/13-overriding-and-inheritance/OverrideThrowsBroaderChecked_indirect.java,
+  tests/diagnostics/java/13-overriding-and-inheritance/OverrideThrowsBroaderChecked_indirect_and_class_file_supertype.java,
+  tests/diagnostics/java/13-overriding-and-inheritance/OverrideThrowsBroaderChecked_multiple.java,
+  tests/diagnostics/java/13-overriding-and-inheritance/OverrideThrowsBroaderChecked_overload.java,
+  tests/diagnostics/java/13-overriding-and-inheritance/OverrideThrowsBroaderChecked_overload_in_supertype_negative.java,
+  tests/diagnostics/java/13-overriding-and-inheritance/OverrideThrowsBroaderChecked_same_exception_by_another_name_negative.java,
+  tests/diagnostics/java/13-overriding-and-inheritance/OverrideThrowsBroaderChecked_type_variable_throws_negative.java,
+  tests/diagnostics/java/13-overriding-and-inheritance/OverrideThrowsChecked_ok.java,
+  tests/diagnostics/java/13-overriding-and-inheritance/UncheckedOverrideThrows_separate_targets.java]
 
 When an override's `throws` clause declares a checked exception that no
 exception declared by the overridden method covers, the semantic
-analysis MUST report J13006 OverrideThrowsBroaderChecked.
+analysis MUST report J13006 OverrideThrowsBroaderChecked. The check MUST
+use the overriding declaration identity and evaluate each overridden
+method separately. A failure even after erasure takes priority over an
+unchecked warning for the same target.
 
 ## REQ-4756
 
@@ -209,9 +225,15 @@ report J13012 NotAnOverride, because javac 25 reports
 
 - class: functional
 - status: approved
-- revised: 2026-11-13
+- revised: 2026-12-31
 - verification: behavioural
 - elaborates: [REQ-9720]
+- tests:
+  [tests/diagnostics/java/13-overriding-and-inheritance/UncheckedOverrideThrows.java,
+  tests/diagnostics/java/13-overriding-and-inheritance/UncheckedOverrideThrows_multiple.java,
+  tests/diagnostics/java/13-overriding-and-inheritance/UncheckedOverrideThrows_off_by_default_negative.java,
+  tests/diagnostics/java/13-overriding-and-inheritance/UncheckedOverrideThrows_overload.java,
+  tests/diagnostics/java/13-overriding-and-inheritance/UncheckedOverrideThrows_separate_targets.java]
 
 When a non-generic method overrides a generic method and its `throws`
 clause declares a checked exception that the overridden method's clause
@@ -220,7 +242,10 @@ the semantic analysis MUST report the warning J13015
 UncheckedOverrideThrows at the overriding method's name, in javac's lint
 category `unchecked`, off by default, because javac 25 reports
 `compiler.warn.override.unchecked.thrown` there under `-Xlint:unchecked`
-and compiles the code (JLS 8.4.8.3).
+and compiles the code (JLS 8.4.8.3). The check MUST use the overriding
+declaration identity and evaluate each overridden method separately. A
+failure even after erasure takes priority over an unchecked warning for
+the same target.
 
 ## REQ-4766
 

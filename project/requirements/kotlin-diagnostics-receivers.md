@@ -1,7 +1,7 @@
 ---
 artifact: requirements
 topic: kotlin-diagnostics-receivers
-revised: 2026-12-28
+revised: 2026-12-31
 ---
 
 # Kotlin Diagnostics Receivers requirements
@@ -89,10 +89,10 @@ has an implementation, the supertypes that declare the member.
 
 - class: functional
 - status: approved
-- revised: 2026-12-28
+- revised: 2026-12-31
 - verification: behavioural
-- tests:
-  [tests/diagnostics/kotlin/07-context-and-receivers/InaccessibleOuterClassReceiver_available-binding.kt,
+- tests: [crates/vlie-analysis/src/hir/kotlin/outer_receivers.rs,
+  tests/diagnostics/kotlin/07-context-and-receivers/InaccessibleOuterClassReceiver_available-binding.kt,
   tests/diagnostics/kotlin/07-context-and-receivers/InaccessibleOuterClassReceiver_binary-inherited-member.kt,
   tests/diagnostics/kotlin/07-context-and-receivers/InaccessibleOuterClassReceiver_constructor-parameter-scope.kt,
   tests/diagnostics/kotlin/07-context-and-receivers/InaccessibleOuterClassReceiver_incomplete-classpath.kt,

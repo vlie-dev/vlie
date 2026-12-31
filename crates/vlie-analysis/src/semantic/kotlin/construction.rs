@@ -122,46 +122,9 @@ impl SemanticVisitor for KotlinCyclicConstructorDelegationVisitor {
     }
 }
 
-#[derive(Copy, Clone)]
-enum DelegationState {
-    Unvisited,
-    Visiting,
-    Acyclic,
-    Cyclic,
-}
-
-/// Determine which constructor chains end in a cycle, including chains that
-/// enter a cycle through another constructor. Every edge refers to an index in
-/// the same constructor list. Each constructor is visited and finished once.
+/// Constructor delegation reports calls on the way into a cycle too.
 fn cyclic_delegations(edges: &[Option<usize>]) -> Vec<bool> {
-    let mut states = vec![DelegationState::Unvisited; edges.len()];
-    let mut path = Vec::new();
-    for start in 0..edges.len() {
-        let mut current = Some(start);
-        let outcome = loop {
-            let Some(index) = current else {
-                break DelegationState::Acyclic;
-            };
-            match states[index] {
-                DelegationState::Unvisited => {
-                    states[index] = DelegationState::Visiting;
-                    path.push(index);
-                    current = edges[index];
-                }
-                DelegationState::Visiting | DelegationState::Cyclic => {
-                    break DelegationState::Cyclic;
-                }
-                DelegationState::Acyclic => break DelegationState::Acyclic,
-            }
-        };
-        for index in path.drain(..) {
-            states[index] = outcome;
-        }
-    }
-    states
-        .into_iter()
-        .map(|state| matches!(state, DelegationState::Cyclic))
-        .collect()
+    super::cyclic_nodes(edges, super::CyclePolicy::IncludePaths)
 }
 
 /// The `KT_CLASS_PARAM_LIST` of a class's primary constructor. Accepts either

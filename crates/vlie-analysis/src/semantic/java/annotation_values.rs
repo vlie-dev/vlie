@@ -20,7 +20,7 @@ use vlie_salsa::{TypeId, WellKnownType};
 use vlie_types::constant::Constant;
 
 use super::annotations::{annotation_type_ref, nameref_ident};
-use crate::semantic::common::{class_item_of, qualified_class_ref, resolve_in_owner};
+use crate::semantic::common::{class_item_of, declared_class, resolve_in_owner};
 use crate::semantic::{SemanticCheck, SemanticContext, SemanticVisitor};
 
 /// The type of an annotation interface element, as far as its value rules
@@ -256,13 +256,19 @@ pub(crate) fn check_annotation<'db>(
         return;
     };
     let interface_name = class.name.as_ref().map(|n| SmolStr::new(n.as_str()));
+    let values = element_values(node);
+    if values.is_empty() {
+        return;
+    }
     let scope = ValueScope::of(cx, node);
-    for pair in element_values(node) {
-        let declared = class.members.iter().find_map(|m| match m {
-            MemberItem::Method(f) if f.name.as_str() == pair.name.as_str() => Some(f),
-            _ => None,
-        });
-        let Some(element) = declared else {
+    let mut declared = rustc_hash::FxHashMap::default();
+    for member in &class.members {
+        if let MemberItem::Method(f) = member {
+            declared.entry(f.name.as_str()).or_insert(f);
+        }
+    }
+    for pair in values {
+        let Some(&element) = declared.get(pair.name.as_str()) else {
             // A processor that takes the element out before javac reads
             // the annotation, Lombok's `onMethod_`, leaves nothing to
             // report (ADR-0688).
@@ -672,26 +678,31 @@ fn field_facts<'db>(
     member_index: u32,
 ) -> Option<FieldFacts<'db>> {
     let db = cx.db();
-    let decl = cx.type_decl(owner);
-    let member = decl
-        .members(db)
-        .iter()
-        .find(|m| m.member_index == member_index)?
-        .clone();
-    if !matches!(
-        member.kind,
-        MemberDeclKind::Field { .. } | MemberDeclKind::EnumConstant
-    ) {
-        return None;
-    }
-    let enum_constant = matches!(member.kind, MemberDeclKind::EnumConstant);
-    let declared = match class_item_of(cx, owner) {
-        Some(class) => match class.members.get(member_index as usize) {
-            Some(MemberItem::Field(field)) => Some(field.type_ref.clone()),
-            _ => None,
-        },
-        None => decl.member_type_ref(db, member_index),
-    };
+    let (enum_constant, declared) =
+        if let Some(members) = vlie_hir::local_or_anon_members(db, owner) {
+            match members.get(member_index as usize)? {
+                MemberItem::Field(field) => (false, Some(field.type_ref.clone())),
+                MemberItem::EnumConstant(_) => (true, None),
+                _ => return None,
+            }
+        } else {
+            let decl = cx.type_decl(owner);
+            let member = decl.member(db, member_index)?;
+            match member.kind {
+                MemberDeclKind::Field { .. } => {
+                    let ty = match class_item_of(cx, owner) {
+                        Some(class) => match class.members.get(member_index as usize) {
+                            Some(MemberItem::Field(field)) => Some(field.type_ref.clone()),
+                            _ => None,
+                        },
+                        None => decl.member_type_ref(db, member_index),
+                    };
+                    (false, ty)
+                }
+                MemberDeclKind::EnumConstant => (true, None),
+                _ => return None,
+            }
+        };
     let kind = if enum_constant {
         ValueKind::Other
     } else {
@@ -754,7 +765,8 @@ pub(super) struct ValueScope<'a, 'db> {
     cx: &'a SemanticContext<'db>,
     /// The annotation, which type names in its values resolve at.
     annotation: SyntaxNode,
-    /// The enclosing classes, innermost first.
+    /// The enclosing classes, innermost first, up to the statement
+    /// whose body scope already accounts for the remaining classes.
     enclosing: Vec<TypeId<'db>>,
     /// The parameters of the method the annotation is on, or on whose
     /// parameter it is.
@@ -767,7 +779,7 @@ pub(super) struct ValueScope<'a, 'db> {
     /// variable's or a local class's annotations in the environment of the
     /// statement. `None` in a body when no statement of a body maps the
     /// annotation, so no name is read.
-    body: Option<(vlie_hir::FunctionLoc<'db>, vlie_hir::ScopeIdx<'db>)>,
+    body: Option<crate::semantic::StatementScope<'db>>,
     /// Whether an enclosing class couldn't be resolved, so a member it
     /// declares could be missed and no name is read.
     incomplete: bool,
@@ -781,10 +793,16 @@ impl<'a, 'db> ValueScope<'a, 'db> {
                 SyntaxKind::BLOCK | SyntaxKind::LAMBDA_EXPR | SyntaxKind::NEW_EXPR
             )
         });
+        let statement = in_body.then(|| statement_scope(cx, annotation)).flatten();
         let mut enclosing = Vec::new();
         let mut incomplete = false;
         for class in crate::semantic::classes_in_scope(annotation) {
-            match qualified_class_ref(&class).and_then(|r| cx.resolve_type_ref_at(&class, &r)) {
+            if let Some((range, _)) = statement
+                && !range.contains_range(class.text_range())
+            {
+                break;
+            }
+            match declared_class(cx, &class) {
                 Some(tid) => enclosing.push(tid),
                 None => incomplete = true,
             }
@@ -810,18 +828,13 @@ impl<'a, 'db> ValueScope<'a, 'db> {
             .filter_map(|p| p.children().find(|c| c.kind() == SyntaxKind::NAME))
             .filter_map(|n| ident_of(&n))
             .collect();
-        let body = if in_body {
-            statement_scope(cx, annotation)
-        } else {
-            None
-        };
         ValueScope {
             cx,
             annotation: annotation.clone(),
             enclosing,
             parameters,
             in_body,
-            body,
+            body: statement.map(|(_, scope)| scope),
             incomplete,
         }
     }
@@ -837,6 +850,19 @@ impl<'a, 'db> ValueScope<'a, 'db> {
         let fim = self.cx.import_map();
         match self.body {
             Some((func, scope)) => {
+                // A local class's declaration statement is in the outer
+                // body. Fields of the intervening classes shadow variables
+                // in that body. Imports come only after body lookup.
+                let file = self.cx.file().file_id(db);
+                for &owner in &self.enclosing {
+                    let members = vlie_resolve::members_over_type_closure(db, owner, name, file);
+                    if let Some(field) = vlie_resolve::without_functions(db, file, members)
+                        .into_iter()
+                        .next()
+                    {
+                        return Some(field);
+                    }
+                }
                 let body = vlie_hir::function_body(db, func);
                 vlie_infer::resolve_name_in_body(
                     db,
@@ -1015,14 +1041,8 @@ impl<'a, 'db> ValueScope<'a, 'db> {
 fn statement_scope<'db>(
     cx: &SemanticContext<'db>,
     annotation: &SyntaxNode,
-) -> Option<(vlie_hir::FunctionLoc<'db>, vlie_hir::ScopeIdx<'db>)> {
-    let db = cx.db();
-    let bodies: Vec<_> = cx
-        .functions()
-        .into_iter()
-        .chain(vlie_hir::file_field_initializers(db, cx.file()))
-        .map(|func| (func, vlie_hir::function_body(db, func)))
-        .collect();
+) -> Option<(rowan::TextRange, crate::semantic::StatementScope<'db>)> {
+    let sites = cx.body_sites();
     annotation.ancestors().find_map(|node| {
         // A local variable's declaration maps each of its declarators, which
         // its annotations stand outside of.
@@ -1033,12 +1053,11 @@ fn statement_scope<'db>(
         } else {
             node
         };
-        bodies.iter().find_map(|(func, body)| {
-            let base = vlie_hir::body_base_offset(db, *func);
-            let stmt = body.source_map.stmt_for_node(&statement, base)?;
-            let scope = body.scopes.stmt_scopes.get(&stmt)?;
-            Some((*func, *scope))
-        })
+        let range = statement.text_range();
+        sites
+            .statements
+            .get(&(range, statement.kind()))
+            .map(|&scope| (range, scope))
     })
 }
 

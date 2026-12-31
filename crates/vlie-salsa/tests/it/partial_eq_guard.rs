@@ -77,6 +77,13 @@ const REVIEWED: &[(&str, &str)] = &[
          toward re-running whenever replaced by a new slot or loaded text",
     ),
     (
+        "IndexIdentity",
+        "keys the process-local merged and source-set caches, never a Salsa \
+         result. Equality and hashing use the same immutable index allocation. \
+         The key owns its Arc, preventing address reuse, so a replacement \
+         can cause a cache miss but cannot reuse a stale view",
+    ),
+    (
         "UnitIndex",
         "holds an `fst::Map`, which has no `PartialEq`; compares the sorted \
          symbols the map is built from, which is sound because the map is a \

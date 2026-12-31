@@ -2,7 +2,7 @@
 id: SPC-0150
 artifact: spec
 status: live
-revised: 2026-12-30
+revised: 2026-12-31
 states:
   [
     REQ-8875,
@@ -566,13 +566,17 @@ compiled root:
   for a compilation without its own `java_compiler_args`, bootstrap
   creates a per-compilation entry in `CompilerOptions::by_compilation`
   and excludes inferred module-path entries from manifest `Class-Path`
-  missing-entry checks (`missing_manifest_class_path`). All downstream
-  readers (`module_graph`, `J33021` option checks, and archive ranking)
-  read `JavacOptions::module_path` rather than re-inferring. Gradle
-  builds setting `modularity.inferModulePath = false` without explicit
-  `--module-path` are still inferred because sync does not record that
-  property, and generated `module-info.java` files absent from disk
-  before a build are not detected.
+  missing-entry checks (`missing_manifest_class_path`). The manifest
+  scan follows local file URI references with percent escapes decoded
+  and relative segments resolved against each archive, visiting each
+  resolved path once. Non-file references do not add local missing-path
+  facts. All downstream readers (`module_graph`, `J33021` option checks,
+  and archive ranking) read `JavacOptions::module_path` rather than
+  re-inferring. Gradle builds setting
+  `modularity.inferModulePath = false` without explicit `--module-path`
+  are still inferred because sync does not record that property, and
+  generated `module-info.java` files absent from disk before a build are
+  not detected.
 - **`ModulePlacements`**: Stores JPMS `SourcePath` and `--patch-module`
   placements per `FileId`. Explicit `ModuleConfig::java_module` entries
   take precedence; when `ModuleConfig::java_module` states no placement,

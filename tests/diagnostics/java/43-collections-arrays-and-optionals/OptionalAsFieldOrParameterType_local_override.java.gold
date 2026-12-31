@@ -1,0 +1,20 @@
+## Source
+//! enable: J43001
+//! verdict: javac 27.0.1.1 accept h=c947d94dd9583480
+import java.util.Optional;
+
+class Outer {
+    void run() {
+        abstract class Base {
+            abstract void put(Optional<String> value); //~ J43001 optional-field-or-parameter
+        }
+
+        class Local extends Base {
+            void put(Optional<String> value) {}
+        }
+    }
+}
+
+## Diagnostics
+  (count: 1)
+J43001    OptionalAsFieldOrParameterType       This declaration has type 'Optional', which is meant for return types only. Declare the contained type and handle absence at the boundary.  8:31..8:47    "Optional<String>"

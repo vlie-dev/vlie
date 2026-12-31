@@ -125,11 +125,6 @@ fn annotation_range(node: &SyntaxNode) -> rowan::TextRange {
     node.text_range()
 }
 
-/// Build a bare `TypeRef::Named` from a simple name for resolution.
-fn named_ref(name: &str) -> TypeRef {
-    TypeRef::named([], Name::new(name))
-}
-
 // ── J15009 / J15010 / J15014 / J15015 annotation interface declarations ──
 
 /// The rules on an annotation interface's own declaration (JLS 9.6): it is
@@ -320,8 +315,9 @@ impl SemanticVisitor for AnnotationUseVisitor {
             out.push(diagnostic);
         }
         let supplied = supplied_elements(node);
-        for (i, (element, name)) in supplied.iter().enumerate() {
-            if supplied[..i].iter().any(|(_, earlier)| earlier == name) {
+        let mut names = rustc_hash::FxHashSet::default();
+        for (element, name) in &supplied {
+            if !names.insert(name) {
                 let at = element
                     .children()
                     .find(|c| c.kind() == SyntaxKind::NAME_REF)
@@ -342,7 +338,7 @@ impl SemanticVisitor for AnnotationUseVisitor {
         let has_eq = value
             .children_with_tokens()
             .any(|e| e.kind() == SyntaxKind::EQ);
-        let mut seen: Vec<String> = Vec::new();
+        let mut seen = rustc_hash::FxHashSet::default();
         for expr in value
             .children()
             .skip(usize::from(has_eq))
@@ -356,15 +352,12 @@ impl SemanticVisitor for AnnotationUseVisitor {
             else {
                 continue;
             };
-            let text = last.text().to_string();
-            if seen.contains(&text) {
+            if !seen.insert(SmolStr::new(last.text())) {
                 out.push(Diagnostic::with_args(
                     DiagnosticKind::RepeatedAnnotationTarget,
                     expr.text_range(),
-                    [SmolStr::new(&text)],
+                    [SmolStr::new(last.text())],
                 ));
-            } else {
-                seen.push(text);
             }
         }
     }
@@ -460,8 +453,7 @@ fn misplaced_functional_interface(
         .descendants_with_tokens()
         .filter_map(|e| e.into_token())
         .find(|t| t.kind() == SyntaxKind::IDENT)?;
-    let own = TypeRef::named([], Name::new(name.text()));
-    let declared = cx.resolve_type_ref_at(&decl, &own)?;
+    let declared = crate::semantic::common::declared_class(cx, &decl)?;
     if vlie_infer::is_functional_interface(cx.db(), cx.view(), declared)? {
         return None;
     }
@@ -576,45 +568,44 @@ impl CyclicAnnotationElementVisitor {
         cx: &SemanticContext<'db>,
         start: TypeId<'db>,
         tid: TypeId<'db>,
-        seen: &mut Vec<TypeId<'db>>,
         path: &mut Vec<TypeId<'db>>,
     ) -> bool {
-        if seen.contains(&tid) {
-            return false;
-        }
-        seen.push(tid);
-        // Only annotation types have elements that participate in the cycle.
-        let decl = cx.type_decl(tid);
-        if !matches!(decl.kind(cx.db()), DeclKind::AnnotationDecl) {
-            return false;
-        }
-        // Locate the declaration through the shared helper rather than a second
-        // copy of the same search: the copy here matched on the *first* segment
-        // of the class path, so it never found a nested `@interface` at all.
-        let Some(ann) = find_annotation_decl(cx, tid) else {
-            return false;
-        };
-        path.push(tid);
-        for method in annotation_elements(&ann) {
-            let Some(ret) = method
-                .children()
-                .find(|c| c.kind() == SyntaxKind::CLASS_TYPE)
-            else {
-                continue;
-            };
-            let type_ref = vlie_def::java_type_ref(&ret);
-            // The element type is written in `ann`'s own file and scope, which
-            // may differ from the file being checked.
-            let Some(elem_tid) =
-                vlie_resolve::resolve_type_ref_in_class_in(cx.db(), cx.view(), tid, &type_ref)
-            else {
-                continue;
-            };
-            if elem_tid == start || Self::reaches(cx, start, elem_tid, seen, path) {
+        // Keep the path length on each pending edge. Truncating to that
+        // depth on entry restores the caller's path without recursion.
+        let mut seen = rustc_hash::FxHashSet::default();
+        let mut pending = vec![(tid, 0)];
+        while let Some((owner, depth)) = pending.pop() {
+            path.truncate(depth);
+            if owner == start {
                 return true;
             }
+            if !seen.insert(owner) || cx.type_decl(owner).kind(cx.db()) != DeclKind::AnnotationDecl
+            {
+                continue;
+            }
+            let Some(ann) = find_annotation_decl(cx, owner) else {
+                continue;
+            };
+            path.push(owner);
+            // Resolve in the annotation's own file. Reverse the pushes so
+            // the first declared edge still decides the diagnostic.
+            for method in annotation_elements(&ann).into_iter().rev() {
+                let Some(ret) = method
+                    .children()
+                    .find(|c| c.kind() == SyntaxKind::CLASS_TYPE)
+                else {
+                    continue;
+                };
+                if let Some(next) = vlie_resolve::resolve_type_ref_in_class_in(
+                    cx.db(),
+                    cx.view(),
+                    owner,
+                    &vlie_def::java_type_ref(&ret),
+                ) {
+                    pending.push((next, path.len()));
+                }
+            }
         }
-        path.pop();
         false
     }
 }
@@ -625,14 +616,9 @@ impl SemanticVisitor for CyclicAnnotationElementVisitor {
     }
 
     fn visit(&mut self, node: &SyntaxNode, cx: &SemanticContext<'_>, out: &mut Vec<Diagnostic>) {
-        let Some(ann_name) = member_name(node) else {
-            return;
-        };
-        // Both names are written inside this file's class bodies, so they
-        // resolve in class scope (JLS §6.5.5.1) — a nested `@interface` and a
-        // nested element type are in scope unqualified where an import map
-        // alone cannot see them.
-        let Some(start) = cx.resolve_type_ref_at(node, &named_ref(&ann_name)) else {
+        // The start is the declaration itself. Element types are resolved
+        // in the scope where their names are written (JLS 6.5.5.1).
+        let Some(start) = crate::semantic::common::declared_class(cx, node) else {
             return;
         };
         for method in annotation_elements(node) {
@@ -648,13 +634,7 @@ impl SemanticVisitor for CyclicAnnotationElementVisitor {
             };
             let mut cycle = Vec::new();
             if elem_tid == start
-                || CyclicAnnotationElementVisitor::reaches(
-                    cx,
-                    start,
-                    elem_tid,
-                    &mut vec![start],
-                    &mut cycle,
-                )
+                || CyclicAnnotationElementVisitor::reaches(cx, start, elem_tid, &mut cycle)
             {
                 // javac reports a cycle once, at the first element of the
                 // annotation type it reads first, so a cycle reports at its
@@ -824,12 +804,15 @@ impl SemanticVisitor for AnnotationMissingElementVisitor {
         if required.is_empty() {
             return;
         }
-        let supplied = supplied_elements(node);
+        let supplied: rustc_hash::FxHashSet<_> = supplied_elements(node)
+            .into_iter()
+            .map(|(_, name)| name)
+            .collect();
         // javac reports every missing element in one diagnostic, under its
         // plural key when there are several.
         let missing: Vec<&str> = required
             .iter()
-            .filter(|elem| !supplied.iter().any(|(_, name)| name == *elem))
+            .filter(|elem| !supplied.contains(*elem))
             .map(SmolStr::as_str)
             .collect();
         if missing.is_empty() {
@@ -1456,7 +1439,7 @@ impl SemanticVisitor for RepeatableContainerVisitor {
         let Some(name) = member_name(node) else {
             return;
         };
-        let Some(tid) = cx.resolve_type_ref_at(node, &named_ref(&name)) else {
+        let Some(tid) = crate::semantic::common::declared_class(cx, node) else {
             return;
         };
         let Some(container) = container_of(cx, tid, node) else {

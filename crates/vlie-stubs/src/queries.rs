@@ -8,14 +8,11 @@
 //! ergonomic access.
 
 use std::fs::File;
-use std::io::BufReader;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Arc, OnceLock};
-use std::time::SystemTime;
+use std::sync::{Arc, LazyLock, OnceLock};
 
-use parking_lot::Mutex;
-use rustc_hash::{FxBuildHasher, FxHashMap, FxHashSet};
+use rustc_hash::{FxHashMap, FxHashSet};
 use smol_str::SmolStr;
 use vlie_salsa::{ClasspathInput, Db, InternedPath, JarId};
 
@@ -23,12 +20,17 @@ use crate::automatic_module::JarModule;
 use crate::class_references::ClassReferences;
 use crate::class_stub::{ClassStub, UnreadableClass};
 use crate::disk_cache::{self, default_cache_dir};
-use crate::jar::{JarClassIndex, JarReadError, JarReader, KotlinFacades};
-use crate::jdk::{JdkSource, list_jdk_entries, read_jdk_class};
+use crate::jar::{
+    JarClassIndex, JarReadError, JarReader, KotlinFacades, MAX_ENTRY_BYTES, read_bounded,
+};
 use crate::library_callables::CallablesBuilder;
 use crate::library_symbols::{LibrarySymbolIndex, library_class_name};
 use crate::stub_memo::{Decoded, stub_memo};
 use crate::symbol_cache::ArchiveValue;
+use vlie_common::{
+    ContentHash, FileStamp, SERVICE_DESCRIPTOR_PREFIX, archive_memo::ArchiveMemo,
+    classpath_service_name,
+};
 
 /// Salsa tracked query that returns a `ClassStub` for a given class in a JAR or JDK source.
 ///
@@ -88,7 +90,7 @@ pub(crate) fn load_class_stub_cached(
     path_str: &str,
 ) -> Option<Arc<ClassStub>> {
     load_class_stub_through(
-        &mut ClassReader::new(Path::new(jar_path)),
+        &mut ClassReader::new(Path::new(jar_path), jar_hash),
         jar_hash,
         path_str,
         Decoding::Lookup,
@@ -124,30 +126,31 @@ fn load_class_stub_through(
     if jar_hash == [0; 16] {
         return crate::timing::measure_decode(|| read_stub(reader, path_str));
     }
-    let memoized = || {
-        stub_memo()
-            .get(jar_hash, path_str)
-            .filter(|decoded| decoded.stored || decoding == Decoding::WholeArchive)
-    };
-    if let Some(decoded) = memoized() {
+    let ready = |decoded: &Decoded| decoded.stored || decoding == Decoding::WholeArchive;
+    if let Some(decoded) = stub_memo().get(jar_hash, path_str).filter(ready) {
         return Ok(Some(decoded.stub));
     }
     let flight = stub_memo().flight(jar_hash, path_str);
     let _decoding = flight.lock();
     // Another database may have filled the memo while this caller waited.
-    if let Some(decoded) = memoized() {
-        return Ok(Some(decoded.stub));
-    }
     let loaded = match stub_memo().get(jar_hash, path_str) {
+        Some(decoded) if ready(&decoded) => return Ok(Some(decoded.stub)),
         Some(decoded) => Some(decoded),
         None => crate::timing::measure_decode(|| decode_class_stub(reader, jar_hash, path_str))?,
     };
     let Some(mut decoded) = loaded else {
         return Ok(None);
     };
+    if !reader.current {
+        return Ok(Some(decoded.stub));
+    }
     if !decoded.stored && decoding == Decoding::Lookup {
-        crate::cache_writer::queue(jar_hash, path_str, decoded.stub.clone(), shared_cache_dir());
-        decoded.stored = true;
+        decoded.stored = crate::cache_writer::queue(
+            jar_hash,
+            path_str,
+            decoded.stub.clone(),
+            shared_cache_dir(),
+        );
     }
     stub_memo().insert(jar_hash, path_str, decoded.clone());
     Ok(Some(decoded.stub))
@@ -191,10 +194,10 @@ fn decode_class_stub(
 fn path_names_class(archive: &Path, entry: &str, fqn: &str) -> bool {
     let stem = entry.rsplit_once('.').map_or(entry, |(stem, _)| stem);
     let after_first = |path| str::split_once(path, '/').map_or(path, |(_, rest)| rest);
-    let name = if is_jimage_path(archive) {
+    let name = if is_jimage_path(archive) && entry.starts_with('/') {
         // `/<module>/`
         after_first(stem.strip_prefix('/').unwrap_or(stem))
-    } else if crate::jar::is_ct_sym_path(archive) {
+    } else if crate::jar::is_ct_sym_path(archive) && entry.ends_with(".sig") {
         // `<releases>/`, then `<module>/` from release 9 on. Every JDK
         // module's name is dotted, which no package directory is.
         let rest = after_first(stem);
@@ -261,7 +264,7 @@ fn read_stub(
             // toolchain JDK. Their header version is an artifact of the host
             // `ct.sym`, not a bytecode version javac rejects or warns on
             // (BUG-1011, REQ-9472).
-            if crate::jar::is_ct_sym_path(reader.path) {
+            if crate::jar::is_ct_sym_path(reader.path) && path_str.ends_with(".sig") {
                 stub.read_notes.major = 0;
                 stub.read_notes.minor = 0;
             }
@@ -288,12 +291,45 @@ fn read_stub(
 /// is indexed once, whichever source sets the classpath reads.
 #[salsa::tracked(returns(clone))]
 pub fn jar_class_index<'db>(db: &'db dyn Db, jar: JarId<'db>) -> Arc<JarClassIndex> {
+    jar_class_index_view(db, jar).0
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum IndexState {
+    Current,
+    Unhashed,
+    Unreadable,
+    Replaced,
+}
+
+/// The index and whether it is known to belong to the requested content.
+/// Derived persistent answers must also honor the index's provenance.
+#[salsa::tracked(returns(clone))]
+fn jar_class_index_view<'db>(db: &'db dyn Db, jar: JarId<'db>) -> (Arc<JarClassIndex>, IndexState) {
     let jar_path = jar.path(db);
-    let index = cached_jar_class_index(Path::new(jar_path.as_str()), jar.hash(db), jar.release(db));
-    match jar.source_set(db) {
-        Some(source_set) => Arc::new(index.source_set(source_set)),
+    let built =
+        cached_jar_class_index_state(Path::new(jar_path.as_str()), jar.hash(db), jar.release(db));
+    let index = built.index;
+    let state = if built.failure.is_some() {
+        IndexState::Unreadable
+    } else if built.current {
+        IndexState::Current
+    } else if jar.hash(db) == [0; 16] {
+        IndexState::Unhashed
+    } else {
+        IndexState::Replaced
+    };
+    let index = match jar.source_set(db) {
+        Some(source_set) => {
+            static VIEWS: LazyLock<ArchiveMemo<(IndexIdentity, SmolStr), Arc<JarClassIndex>>> =
+                LazyLock::new(|| ArchiveMemo::new(256));
+            VIEWS.get_or_init((IndexIdentity(index.clone()), source_set.clone()), || {
+                Arc::new(index.source_set(source_set))
+            })
+        }
         None => index,
-    }
+    };
+    (index, state)
 }
 
 /// Salsa tracked query that returns the module a classpath JAR is: an
@@ -306,7 +342,9 @@ pub fn jar_module<'db>(db: &'db dyn Db, jar: JarId<'db>) -> Option<Arc<JarModule
     // budget rather than to file analysis. Missing this attributed a
     // classpath scan to whichever source file triggered it — `module-info.java`
     // read as the most expensive file in a project while containing no code.
-    crate::timing::measure_decode(|| jar_module_once(Path::new(jar_path.as_str())))
+    crate::timing::measure_decode(|| {
+        jar_module_once(Path::new(jar_path.as_str()), jar.hash(db), jar.release(db))
+    })
 }
 
 /// The module the archive at `path` is, read once per process for each
@@ -317,16 +355,26 @@ pub fn jar_module<'db>(db: &'db dyn Db, jar: JarId<'db>) -> Option<Arc<JarModule
 /// suite, which opens thousands of databases over the same archives, read
 /// each one thousands of times. The key is the archive's fingerprint, which
 /// changes with its path, size or modification time.
-fn jar_module_once(path: &Path) -> Option<Arc<JarModule>> {
-    static MEMO: Mutex<FxHashMap<u64, Option<Arc<JarModule>>>> =
-        Mutex::new(FxHashMap::with_hasher(FxBuildHasher));
-    let (fingerprint, is_dir) = archive_fingerprint_and_kind(path, None);
-    if let Some(module) = MEMO.lock().get(&fingerprint) {
-        return module.clone();
+fn jar_module_once(path: &Path, hash: [u8; 16], release: Option<u16>) -> Option<Arc<JarModule>> {
+    type Key = (u64, [u8; 16]);
+    type Value = (Option<Arc<JarModule>>, bool);
+    static MEMO: LazyLock<ArchiveMemo<Key, Value>> = LazyLock::new(|| ArchiveMemo::new(1024));
+    let (fingerprint, is_dir) = entry_fingerprint(path, release);
+    if is_dir {
+        return crate::automatic_module::exploded_module(path).map(Arc::new);
     }
-    let module = crate::automatic_module::jar_module_of(path, is_dir).map(Arc::new);
-    MEMO.lock().insert(fingerprint, module.clone());
-    module
+    if is_jimage_path(path) {
+        return None;
+    }
+    MEMO.get_or_init_if(
+        (fingerprint, hash),
+        || {
+            let (module, identity) = crate::automatic_module::identified_jar_module(path, release);
+            (module.map(Arc::new), matches_identity(hash, identity))
+        },
+        |(_, current)| *current,
+    )
+    .0
 }
 
 /// Salsa tracked query that returns the service providers an archive or a
@@ -340,7 +388,7 @@ pub fn jar_services<'db>(
     jar: JarId<'db>,
 ) -> Arc<FxHashMap<SmolStr, Vec<SmolStr>>> {
     let jar_path = jar.path(db);
-    crate::timing::measure_decode(|| services_once(Path::new(jar_path.as_str())))
+    crate::timing::measure_decode(|| services_once(Path::new(jar_path.as_str()), jar.hash(db)))
 }
 
 /// Each service an archive declares, with the binary names of its providers.
@@ -354,21 +402,38 @@ type Services = FxHashMap<SmolStr, Vec<SmolStr>>;
 /// opens thousands of databases over the same archives, read the JDK's and
 /// every fixture jar's directory thousands of times: most of a theme's run.
 /// A class directory's files change in place, so it is read every time.
-fn services_once(path: &Path) -> Arc<Services> {
-    static MEMO: Mutex<FxHashMap<u64, Arc<Services>>> =
-        Mutex::new(FxHashMap::with_hasher(FxBuildHasher));
+fn services_once(path: &Path, hash: [u8; 16]) -> Arc<Services> {
+    type Key = (u64, [u8; 16]);
+    static MEMO: LazyLock<ArchiveMemo<Key, (Arc<Services>, bool)>> =
+        LazyLock::new(|| ArchiveMemo::new(1024));
     // The kind comes from the metadata the fingerprint reads anyway, and a
     // directory is read without digesting its tree.
-    let (fingerprint, is_dir) = entry_fingerprint(path, None, false);
+    let (fingerprint, is_dir) = entry_fingerprint(path, None);
     if is_dir {
         return Arc::new(read_directory_services(path));
     }
-    if let Some(services) = MEMO.lock().get(&fingerprint) {
-        return services.clone();
+    if is_jimage_path(path) {
+        return Arc::default();
     }
-    let services = Arc::new(read_archive_services(path));
-    MEMO.lock().insert(fingerprint, services.clone());
-    services
+    MEMO.get_or_init_if(
+        (fingerprint, hash),
+        || {
+            let Ok((archive, identity)) = crate::jar::open_archive_identified(path) else {
+                return (Arc::default(), false);
+            };
+            (
+                Arc::new(read_archive_services_from(archive)),
+                matches_identity(hash, identity),
+            )
+        },
+        |(_, current)| *current,
+    )
+    .0
+}
+
+/// Whether a proven archive identity matches the scanned digest.
+pub(crate) fn matches_identity(hash: [u8; 16], actual: Option<ContentHash>) -> bool {
+    hash != [0; 16] && actual.is_some_and(|identity| identity.as_bytes() == &hash)
 }
 
 /// The providers of `service` that the archive or directory `jar` declares.
@@ -383,6 +448,9 @@ pub fn service_providers<'db>(db: &'db dyn Db, jar: JarId<'db>, service: &str) -
 /// declares, read from disk with no database, for a tool that reads a path
 /// no workspace holds, such as a build's processor path.
 pub fn archive_service_providers(path: &Path, service: &str) -> Vec<SmolStr> {
+    if is_jimage_path(path) && !path.is_dir() {
+        return Vec::new();
+    }
     // Opened as an archive first, which costs no `stat`; a path that is no
     // archive is read as a class directory.
     let mut services = match crate::jar::open_archive(path) {
@@ -392,37 +460,47 @@ pub fn archive_service_providers(path: &Path, service: &str) -> Vec<SmolStr> {
     services.remove(service).unwrap_or_default()
 }
 
-const SERVICES_DIR: &str = "META-INF/services/";
-
 /// Accumulates the providers each `META-INF/services` file lists.
 fn add_providers(services: &mut Services, service: &str, text: &str) {
-    let providers: &mut Vec<SmolStr> = services.entry(SmolStr::new(service)).or_default();
+    let providers = services.entry(SmolStr::new(service)).or_default();
+    let mut seen: FxHashSet<_> = providers.iter().cloned().collect();
     for line in text.lines() {
         let name = line.split('#').next().unwrap_or("").trim();
-        if !name.is_empty() && !providers.iter().any(|p| p == name) {
-            providers.push(SmolStr::new(name));
+        if !name.is_empty() && !seen.contains(name) {
+            let name = SmolStr::new(name);
+            seen.insert(name.clone());
+            providers.push(name);
         }
     }
 }
 
 fn read_directory_services(path: &Path) -> Services {
     let mut services = Services::default();
-    let Ok(entries) = std::fs::read_dir(path.join(SERVICES_DIR)) else {
+    let directory = path.join(SERVICE_DESCRIPTOR_PREFIX.trim_end_matches('/'));
+    // The fingerprint walks ordinary directories without following links.
+    // Use the same entry scope when reading a directory's service files.
+    if ![path.join("META-INF"), directory.clone()]
+        .iter()
+        .all(|dir| std::fs::symlink_metadata(dir).is_ok_and(|metadata| metadata.is_dir()))
+    {
+        return services;
+    }
+    let Ok(entries) = std::fs::read_dir(directory) else {
         return services;
     };
     for entry in entries.filter_map(Result::ok) {
+        if !entry.file_type().is_ok_and(|kind| kind.is_file()) {
+            continue;
+        }
         let name = entry.file_name().to_string_lossy().into_owned();
-        if let Ok(text) = std::fs::read_to_string(entry.path()) {
-            add_providers(&mut services, &name, &text);
+        if let Ok(file) = File::open(entry.path())
+            && let Ok(bytes) = read_bounded(file, 4 << 20, "service provider file")
+            && let Ok(text) = std::str::from_utf8(&bytes)
+        {
+            add_providers(&mut services, &name, text);
         }
     }
     services
-}
-
-fn read_archive_services(path: &Path) -> Services {
-    crate::jar::open_archive(path)
-        .map(read_archive_services_from)
-        .unwrap_or_default()
 }
 
 fn read_archive_services_from<R: std::io::Read + std::io::Seek>(
@@ -432,16 +510,18 @@ fn read_archive_services_from<R: std::io::Read + std::io::Seek>(
     let names: Vec<String> = archive
         .file_names()
         .filter_map(Result::ok)
-        .filter(|n| n.starts_with(SERVICES_DIR) && n.len() > SERVICES_DIR.len())
+        .filter(|name| classpath_service_name(name).is_some())
         .map(std::borrow::Cow::into_owned)
         .collect();
     for name in names {
-        let Ok(mut entry) = archive.by_name(&name) else {
+        let Ok(entry) = archive.by_name(&name) else {
             continue;
         };
-        let mut text = String::new();
-        if std::io::Read::read_to_string(&mut entry, &mut text).is_ok() {
-            add_providers(&mut services, &name[SERVICES_DIR.len()..], &text);
+        if let Some(service) = classpath_service_name(&name)
+            && let Ok(bytes) = read_bounded(entry, 4 << 20, "service provider file")
+            && let Ok(text) = std::str::from_utf8(&bytes)
+        {
+            add_providers(&mut services, service, text);
         }
     }
     services
@@ -466,52 +546,31 @@ fn cached_jar_class_index(
     hash: [u8; 16],
     release: Option<u16>,
 ) -> Arc<JarClassIndex> {
+    cached_jar_class_index_state(archive, hash, release).index
+}
+
+fn cached_jar_class_index_state(
+    archive: &Path,
+    hash: [u8; 16],
+    release: Option<u16>,
+) -> BuiltIndex {
     crate::timing::measure_decode(|| cached_jar_class_index_inner(archive, hash, release))
 }
 
-/// What identifies one version of a file's content without reading it.
-///
-use vlie_common::FileStamp;
-
-struct ArchiveHash {
-    stamp: FileStamp,
-    hash: [u8; 16],
-}
-
-/// Standalone release views lack a classpath hash. Serialize hashing per
-/// path, releasing the registry before any I/O and the slot before indexing.
+/// Standalone release views lack a classpath hash. Use the same open-file
+/// identity cache as classpath scans and binary readers.
 fn fallback_hash(path: &Path) -> Option<[u8; 16]> {
-    type Slot = Arc<Mutex<Option<ArchiveHash>>>;
-    static HASHES: OnceLock<Mutex<FxHashMap<PathBuf, Slot>>> = OnceLock::new();
-    let meta = path.metadata().ok()?;
-    if !meta.is_file() {
+    #[cfg(test)]
+    tests::FALLBACK_HASH_LOOKUPS.set(tests::FALLBACK_HASH_LOOKUPS.get() + 1);
+    let mut file = File::open(path).ok()?;
+    if !file.metadata().ok()?.is_file() {
         return None;
     }
-    // Both locks protect complete entries, so a panic leaves them reusable.
-    let slot = {
-        let mut hashes = HASHES.get_or_init(Mutex::default).lock();
-        match hashes.get(path) {
-            Some(slot) => slot.clone(),
-            None => hashes.entry(path.to_owned()).or_default().clone(),
-        }
-    };
-    let mut cached = slot.lock();
-    let stamp = FileStamp::of(&meta);
-    if let Some(entry) = cached.as_ref()
-        && Some(&entry.stamp) == stamp.as_ref()
-    {
-        return Some(entry.hash);
-    }
-    #[cfg(test)]
-    tests::ARCHIVE_HASHES.set(tests::ARCHIVE_HASHES.get() + 1);
-    let started = SystemTime::now();
-    let hash = *vlie_common::ContentHash::of_archive(path).ok()?.as_bytes();
-    // The stamp was taken before hashing, so it never describes bytes
-    // written after the ones hashed.
-    *cached = stamp
-        .filter(|stamp| stamp.settled_before(started))
-        .map(|stamp| ArchiveHash { stamp, hash });
-    Some(hash)
+    Some(
+        *ContentHash::of_open_archive_cached(&mut file)
+            .ok()?
+            .as_bytes(),
+    )
 }
 
 fn index_from_path(path: &Path, release: Option<u16>) -> Arc<JarClassIndex> {
@@ -519,27 +578,6 @@ fn index_from_path(path: &Path, release: Option<u16>) -> Arc<JarClassIndex> {
         return Arc::default();
     };
     cached_jar_class_index(path, hash, release)
-}
-
-/// One archive's memo entry. The outer `Arc` keeps the slot alive after the map
-/// lock is released; the inner `OnceLock` is what makes the build single-flight.
-type IndexSlot = Arc<OnceLock<BuiltIndex>>;
-
-/// The value `memo` holds for `key`, built by `build` on the first call that
-/// misses.
-///
-/// Single-flight: concurrent misses on one key share one build, because each
-/// claims the key's slot under the map lock, drops the lock, and waits on the
-/// slot's `OnceLock`, so a build blocks only the callers of its own key. A
-/// build that unwinds, a Salsa cancellation or a panic, leaves its slot empty
-/// and the map lock unpoisoned, so the next caller for that key builds again.
-fn single_flight<K: Eq + std::hash::Hash, T: Clone>(
-    memo: &Mutex<FxHashMap<K, Arc<OnceLock<T>>>>,
-    key: K,
-    build: impl FnOnce() -> T,
-) -> (T, Arc<OnceLock<T>>) {
-    let slot = memo.lock().entry(key).or_default().clone();
-    (slot.get_or_init(build).clone(), slot)
 }
 
 /// An archive index and whether the bytes it was built from still carry the
@@ -555,48 +593,46 @@ struct BuiltIndex {
 /// An archive that couldn't be read. Everyone whose classpath names it is to
 /// hear of it, not only whoever read it first for all of them.
 struct IndexFailure {
-    reason: String,
+    reason: Arc<str>,
     told: vlie_common::context::OncePerContext,
+}
+
+/// Share warning state independently of the transient failed index.
+/// A path error must not occupy the content-keyed class index slot.
+fn index_failure(path: &Path, error: &ReadError) -> Arc<IndexFailure> {
+    type Key = (PathBuf, Arc<str>);
+    static WARNINGS: LazyLock<ArchiveMemo<Key, Arc<IndexFailure>>> =
+        LazyLock::new(|| ArchiveMemo::new(1024));
+    let reason: Arc<str> = Arc::from(error.to_string());
+    WARNINGS.get_or_init((path.to_owned(), reason.clone()), || {
+        Arc::new(IndexFailure {
+            reason,
+            told: vlie_common::context::OncePerContext::default(),
+        })
+    })
 }
 
 fn cached_jar_class_index_inner(
     archive: &Path,
     hash: [u8; 16],
     release: Option<u16>,
-) -> Arc<JarClassIndex> {
-    // Unhashed entries can only share an in-process slot. Keep them out
-    // of the content-addressed namespace even if the path digest collides.
-    let fingerprint = (
-        hash,
-        release,
-        (hash == [0; 16]).then(|| archive_fingerprint(archive, release)),
-    );
-
-    // Layer 1: process-global memo. Claim (or create) this archive's slot under
-    // the map lock, then drop the lock before doing any work in it.
-    type Slots = FxHashMap<([u8; 16], Option<u16>, Option<u64>), IndexSlot>;
-    static MEMO: Mutex<Slots> = Mutex::new(FxHashMap::with_hasher(FxBuildHasher));
-
-    let (built, slot) = single_flight(&MEMO, fingerprint, || {
-        build_archive_index(archive, hash, release)
-    });
-    if !built.current {
-        // The archive changed after it was hashed. Serve what it holds now,
-        // but keep that index out of the slot for the old content.
-        let mut memo = MEMO.lock();
-        if memo
-            .get(&fingerprint)
-            .is_some_and(|s| Arc::ptr_eq(s, &slot))
-        {
-            memo.remove(&fingerprint);
-        }
-    }
+) -> BuiltIndex {
+    type Key = ([u8; 16], Option<u16>);
+    static MEMO: LazyLock<ArchiveMemo<Key, BuiltIndex>> = LazyLock::new(|| ArchiveMemo::new(1024));
+    let build = || build_archive_index(archive, hash, release);
+    // Without an identity the result can never be admitted. In particular
+    // there is no need to walk a directory just to compute a temporary key.
+    let built = if hash == [0; 16] {
+        build()
+    } else {
+        MEMO.get_or_init_if((hash, release), build, |built| built.current)
+    };
     if let Some(failure) = &built.failure
         && failure.told.is_first()
     {
         tracing::warn!("failed to index {}: {}", archive.display(), failure.reason);
     }
-    built.index
+    built
 }
 
 /// Read one archive's index from the shared cache, or build it from the
@@ -617,29 +653,26 @@ fn build_archive_index(archive: &Path, hash: [u8; 16], release: Option<u16>) -> 
     // entry is opened first, which costs no `stat`; only a path that fails
     // to open is asked whether it is a class directory, whatever its name.
     CLASS_INDEX_BUILDS.fetch_add(1, Ordering::Relaxed);
-    let mut failure = None;
-    let index = match build_file_index(archive, release) {
-        Ok(index) => index,
-        Err(_) if archive.is_dir() => build_directory_index(archive),
-        Err(e) => {
-            failure = Some(Arc::new(IndexFailure {
-                reason: e.to_string(),
-                told: vlie_common::context::OncePerContext::default(),
-            }));
-            JarClassIndex::default()
+    let result = build_file_index(archive, hash, release).or_else(|error| {
+        if archive.is_dir() {
+            build_directory_index(archive, hash).map_err(ReadError::Io)
+        } else {
+            Err(error)
         }
+    });
+    let (index, identity, failure) = match result {
+        Ok((index, identity)) => (index, identity, None),
+        Err(error) => (
+            JarClassIndex::default(),
+            None,
+            Some(index_failure(archive, &error)),
+        ),
     };
     let index = Arc::new(index);
-    // The scan hashed the archive before this build reopened it. Bytes
-    // replaced in between must not be filed under the earlier digest
-    // (REQ-3108), so the content is hashed again once the index exists.
-    let current = hash == [0; 16]
-        || vlie_common::ContentHash::of_classpath_entry(archive)
-            .is_ok_and(|now| *now.as_bytes() == hash);
-    // An archive read without a class, a manifest-only jar, is stored as the
-    // empty index it is, so a restart does not read it again; only an
-    // archive that could not be read stays out of the store.
-    if current && failure.is_none() && hash != [0; 16] {
+    // The identity belongs to the archive that supplied the names and
+    // metadata, or to the same directory snapshot that supplied the names.
+    let current = matches_identity(hash, identity);
+    if current && failure.is_none() {
         crate::cache_writer::queue_index(hash, release, index.clone());
     }
     BuiltIndex {
@@ -649,16 +682,31 @@ fn build_archive_index(archive: &Path, hash: [u8; 16], release: Option<u16>) -> 
     }
 }
 
-/// The index of the file at `archive`, read as its name says: a `ct.sym` at
-/// a release, a runtime image, or an archive.
-fn build_file_index(archive: &Path, release: Option<u16>) -> Result<JarClassIndex, ReadError> {
-    match release {
-        Some(release) if crate::jar::is_ct_sym_path(archive) => {
-            build_ct_sym_index(archive, release).map_err(ReadError::Jar)
+/// Read the index and its provenance from the same opened archive.
+fn build_file_index(
+    archive: &Path,
+    hash: [u8; 16],
+    release: Option<u16>,
+) -> Result<(JarClassIndex, Option<ContentHash>), ReadError> {
+    if is_jimage_path(archive) {
+        let image = crate::jimage::JImage::open_for_hash(archive, hash)
+            .map_err(|error| ReadError::Jdk(error.into()))?;
+        let mut index = JarClassIndex::default();
+        for (fqn, path) in crate::jdk::jimage_entries(&image) {
+            index.insert(fqn, path);
         }
-        _ if is_jimage_path(archive) => build_jimage_index(archive),
-        _ => build_jar_index(archive, release).map_err(ReadError::Jar),
+        return Ok((index, Some(image.identity())));
     }
+    let (opened, identity) =
+        crate::jar::open_archive_identified(archive).map_err(ReadError::Jar)?;
+    let index = match release {
+        Some(release) if crate::jar::is_ct_sym_path(archive) => {
+            JarClassIndex::build_from_ct_sym_archive(&opened, release)
+        }
+        _ => JarClassIndex::build_from_open_archive(archive, opened, release),
+    }
+    .map_err(ReadError::Jar)?;
+    Ok((index, identity))
 }
 
 /// Build (or load) one archive's index without a database, for the prefetch.
@@ -708,16 +756,31 @@ pub fn index_builds() -> IndexBuilds {
 /// indexed the same content before leaves its index there.
 #[salsa::tracked(returns(clone))]
 pub fn jar_symbol_index<'db>(db: &'db dyn Db, jar: JarId<'db>) -> Arc<LibrarySymbolIndex> {
-    let classes = jar_class_index(db, jar);
+    let (classes, state) = jar_class_index_view(db, jar);
+    let path = Path::new(jar.path(db).as_str());
+    let cancelled = || db.unwind_if_revision_cancelled();
+    if state != IndexState::Current {
+        // A transient class index describes the archive that was read. Do
+        // not mix its classes with stubs or symbol indexes of the old key.
+        return build_archive_symbols(
+            path,
+            [0; 16],
+            jar.release(db),
+            jar.source_set(db).as_ref(),
+            &classes,
+            &cancelled,
+        )
+        .index;
+    }
     cached_jar_symbol_index(
-        Path::new(jar.path(db).as_str()),
+        path,
         jar.hash(db),
         jar.release(db),
         jar.source_set(db).as_ref(),
         &classes,
         // A cold build reads every class of the archive, so it gives way to
         // a newer revision between classes.
-        &|| db.unwind_if_revision_cancelled(),
+        &cancelled,
     )
 }
 
@@ -743,16 +806,24 @@ pub fn jar_callable_index<'db>(
 fn jar_may_hold_callables<'db>(db: &'db dyn Db, jar: JarId<'db>) -> bool {
     let path = jar.path(db);
     let archive = Path::new(path.as_str());
-    if is_jimage_path(archive) || crate::jar::is_ct_sym_path(archive) {
+    if (is_jimage_path(archive) || crate::jar::is_ct_sym_path(archive)) && !archive.is_dir() {
         return false;
     }
-    let classes = jar_class_index(db, jar);
+    let (classes, state) = jar_class_index_view(db, jar);
+    if state != IndexState::Current {
+        return true;
+    }
     match classes.kotlin_facades() {
         KotlinFacades::Present => true,
         KotlinFacades::Absent => false,
-        KotlinFacades::Unknown => has_kotlin_classes(archive, jar.hash(db), &classes, &|| {
-            db.unwind_if_revision_cancelled();
-        }),
+        KotlinFacades::Unknown => has_kotlin_classes(
+            archive,
+            jar.hash(db),
+            jar.release(db),
+            jar.source_set(db).as_ref(),
+            &classes,
+            &|| db.unwind_if_revision_cancelled(),
+        ),
     }
 }
 
@@ -762,16 +833,22 @@ fn jar_may_hold_callables<'db>(db: &'db dyn Db, jar: JarId<'db>) -> bool {
 fn has_kotlin_classes(
     archive: &Path,
     hash: [u8; 16],
+    release: Option<u16>,
+    source_set: Option<&SmolStr>,
     classes: &JarClassIndex,
     cancelled: &dyn Fn(),
 ) -> bool {
     if hash != [0; 16]
-        && let Some(known) = crate::symbol_cache::read_kotlin_classes(&hash)
+        && let Some(known) = crate::symbol_cache::read_kotlin_classes(
+            &hash,
+            release,
+            source_set.map(SmolStr::as_str),
+        )
     {
         return known;
     }
     KOTLIN_SEARCHES.fetch_add(1, Ordering::Relaxed);
-    let mut reader = ClassReader::new(archive);
+    let mut reader = ClassReader::new(archive, hash);
     let mut found = false;
     let mut complete = true;
     for (binary, entry) in classes.iter() {
@@ -792,14 +869,15 @@ fn has_kotlin_classes(
     }
     // As for the indexes, bytes replaced after the scan hashed them must not
     // be filed under the earlier digest (REQ-3108).
-    if complete
-        && hash != [0; 16]
-        && vlie_common::ContentHash::of_classpath_entry(archive)
-            .is_ok_and(|now| *now.as_bytes() == hash)
-    {
-        crate::cache_writer::queue_kotlin_classes(hash, found);
+    if complete && reader.current && hash != [0; 16] {
+        crate::cache_writer::queue_archive_value(
+            hash,
+            release,
+            source_set.cloned(),
+            ArchiveValue::KotlinClasses(found),
+        );
     }
-    found || !complete
+    found || !complete || !reader.current
 }
 
 /// Whether the class file `bytes` can carry a `kotlin.Metadata` annotation,
@@ -829,29 +907,14 @@ fn cached_jar_symbol_index(
     classes: &JarClassIndex,
     cancelled: &dyn Fn(),
 ) -> Arc<LibrarySymbolIndex> {
-    let fingerprint = (
-        hash,
-        release,
-        source_set.cloned(),
-        (hash == [0; 16]).then(|| archive_fingerprint(archive, release)),
+    let fingerprint = (hash, release, source_set.cloned());
+    type Key = ([u8; 16], Option<u16>, Option<SmolStr>);
+    static MEMO: LazyLock<ArchiveMemo<Key, BuiltSymbols>> = LazyLock::new(|| ArchiveMemo::new(256));
+    let built = MEMO.get_or_init_if(
+        fingerprint,
+        || build_archive_symbols(archive, hash, release, source_set, classes, cancelled),
+        |built| built.current,
     );
-    type Slots = FxHashMap<
-        ([u8; 16], Option<u16>, Option<SmolStr>, Option<u64>),
-        Arc<OnceLock<BuiltSymbols>>,
-    >;
-    static MEMO: Mutex<Slots> = Mutex::new(FxHashMap::with_hasher(FxBuildHasher));
-    let (built, slot) = single_flight(&MEMO, fingerprint.clone(), || {
-        build_archive_symbols(archive, hash, release, source_set, classes, cancelled)
-    });
-    if !built.current {
-        let mut memo = MEMO.lock();
-        if memo
-            .get(&fingerprint)
-            .is_some_and(|s| Arc::ptr_eq(s, &slot))
-        {
-            memo.remove(&fingerprint);
-        }
-    }
     built.index
 }
 
@@ -879,7 +942,7 @@ fn build_archive_symbols(
     }
     SYMBOL_INDEX_BUILDS.fetch_add(1, Ordering::Relaxed);
     // The archive opens once for every class its stub cache misses.
-    let mut reader = ClassReader::new(archive);
+    let mut reader = ClassReader::new(archive, hash);
     let mut entries = Vec::new();
     let mut callables = CallablesBuilder::default();
     let facades = classes.module_facades();
@@ -892,29 +955,32 @@ fn build_archive_symbols(
         let builtin = entry
             .path()
             .strip_prefix(crate::jar::BUILTINS_SENTINEL_PREFIX);
+        let decoded;
         let stub = match builtin {
-            Some(fqn) => classes.builtin_stub(fqn).cloned().map(Arc::new),
-            None => match load_class_stub_through(
-                &mut reader,
-                hash,
-                entry.path(),
-                Decoding::WholeArchive,
-            ) {
-                Ok(stub) => stub,
-                Err(_) => {
-                    // A class that could not be read is not a class without
-                    // members, so what this build holds is not stored.
-                    complete = false;
-                    None
-                }
-            },
+            Some(fqn) => classes.builtin_stub(fqn),
+            None => {
+                decoded = match load_class_stub_through(
+                    &mut reader,
+                    hash,
+                    entry.path(),
+                    Decoding::WholeArchive,
+                ) {
+                    Ok(stub) => stub,
+                    Err(_) => {
+                        // An unreadable class may still have members.
+                        complete = false;
+                        None
+                    }
+                };
+                decoded.as_deref()
+            }
         };
         let stub = stub.filter(|stub| !stub.parse_failed());
-        crate::library_symbols::class_entries(&name, stub.as_deref(), &mut entries);
+        crate::library_symbols::class_entries(&name, stub, &mut entries);
         // Name resolution finds a facade through its archive's module file
         // when there is one, so the table lists no facade the file lacks. A
         // module file never names a metadata-only package.
-        if let Some(stub) = &stub
+        if let Some(stub) = stub
             && (builtin.is_some()
                 || facades
                     .as_ref()
@@ -926,11 +992,8 @@ fn build_archive_symbols(
     let index = Arc::new(LibrarySymbolIndex::from_parts(entries, callables.finish()));
     // As for the class index, bytes replaced after the scan hashed them must
     // not be filed under the earlier digest (REQ-3108).
-    let current = complete
-        && (hash == [0; 16]
-            || vlie_common::ContentHash::of_classpath_entry(archive)
-                .is_ok_and(|now| *now.as_bytes() == hash));
-    if current && hash != [0; 16] {
+    let current = complete && reader.current && hash != [0; 16];
+    if current {
         crate::cache_writer::queue_archive_value(
             hash,
             release,
@@ -946,7 +1009,14 @@ fn build_archive_symbols(
 /// of the archive once.
 #[salsa::tracked(returns(clone))]
 pub fn jar_class_references<'db>(db: &'db dyn Db, jar: JarId<'db>) -> Arc<ClassReferences> {
-    let classes = jar_class_index(db, jar);
+    let (classes, state) = jar_class_index_view(db, jar);
+    if matches!(state, IndexState::Replaced | IndexState::Unreadable) {
+        let mut collector = crate::class_references::Collector::default();
+        if state == IndexState::Replaced {
+            collector.open();
+        }
+        return Arc::new(collector.finish());
+    }
     let archive = Path::new(jar.path(db).as_str());
     let (hash, release) = (jar.hash(db), jar.release(db));
     let source_set = jar.source_set(db);
@@ -956,7 +1026,7 @@ pub fn jar_class_references<'db>(db: &'db dyn Db, jar: JarId<'db>) -> Arc<ClassR
     {
         return Arc::new(references);
     }
-    let mut reader = ClassReader::new(archive);
+    let mut reader = ClassReader::new(archive, hash);
     let mut collector = crate::class_references::Collector::default();
     let mut complete = true;
     for (binary, entry) in classes.iter() {
@@ -979,14 +1049,13 @@ pub fn jar_class_references<'db>(db: &'db dyn Db, jar: JarId<'db>) -> Arc<ClassR
             Err(_) => complete = false,
         }
     }
+    if !reader.current {
+        collector.open();
+    }
     let references = Arc::new(collector.finish());
     // Bytes replaced after the scan hashed them must not be filed under the
     // earlier digest (REQ-3108).
-    if complete
-        && hash != [0; 16]
-        && vlie_common::ContentHash::of_classpath_entry(archive)
-            .is_ok_and(|now| *now.as_bytes() == hash)
-    {
+    if complete && reader.current && hash != [0; 16] {
         crate::cache_writer::queue_archive_value(
             hash,
             release,
@@ -1053,35 +1122,25 @@ pub fn classpath_class_references(db: &dyn Db, classpath: ClasspathInput) -> Arc
 // 26: archive indexes store Kotlin module package parts and klib metadata.
 // 28: a Kotlin standard library's index has the `KFunctionN` classes, and a
 // composite metadata archive's index holds each source set's klib.
-pub(crate) const INDEX_SCHEMA_VERSION: u32 = 28;
+// 29: class indexes use the actual archive or directory snapshot and
+// central-directory names; main manifest attributes determine the release.
+// 30: incomplete Kotlin module mappings fall back to class scanning.
+// 31: validate Kotlin package parts and bound expanded metadata.
+pub(crate) const INDEX_SCHEMA_VERSION: u32 = 31;
 
-/// A stable key for an archive from its path plus size and mtime, so the cache
-/// invalidates when the archive is replaced (e.g. a JDK upgrade at the same path),
-/// and the release it is read at, which selects a different view of one file.
-fn archive_fingerprint(archive: &Path, release: Option<u16>) -> u64 {
-    archive_fingerprint_and_kind(archive, release).0
-}
-
-/// [`archive_fingerprint`] and whether `archive` is a directory, which the
-/// metadata read for the fingerprint already says, so a caller that
-/// dispatches on the kind needs no second `stat`.
-fn archive_fingerprint_and_kind(archive: &Path, release: Option<u16>) -> (u64, bool) {
-    entry_fingerprint(archive, release, true)
-}
-
-/// [`archive_fingerprint_and_kind`], digesting a directory's class files only
-/// when `digest_directory` is set; otherwise a directory's key is its path.
-fn entry_fingerprint(archive: &Path, release: Option<u16>, digest_directory: bool) -> (u64, bool) {
+/// Module and service views include the path (an automatic module can
+/// derive its name from it) and the separate content identity. The same
+/// metadata read also tells the caller whether to read a directory.
+fn entry_fingerprint(archive: &Path, release: Option<u16>) -> (u64, bool) {
     keyed_fingerprint(
         archive,
         release,
         INDEX_SCHEMA_VERSION,
         crate::disk_cache::CACHE_FORMAT_VERSION,
-        digest_directory,
     )
 }
 
-/// [`archive_fingerprint`] for the index schema `index_schema` and the stub
+/// Fingerprint for the index schema `index_schema` and the stub
 /// format `stub_format`. The index embeds
 /// `ClassStub`s for Kotlin built-ins, so the stub table's format version is
 /// part of the key: a stub layout change leaves every older index unreachable
@@ -1093,7 +1152,7 @@ fn archive_fingerprint_with(
     index_schema: u32,
     stub_format: u32,
 ) -> u64 {
-    keyed_fingerprint(archive, release, index_schema, stub_format, true).0
+    keyed_fingerprint(archive, release, index_schema, stub_format).0
 }
 
 fn keyed_fingerprint(
@@ -1101,7 +1160,6 @@ fn keyed_fingerprint(
     release: Option<u16>,
     index_schema: u32,
     stub_format: u32,
-    digest_directory: bool,
 ) -> (u64, bool) {
     use std::hash::{Hash, Hasher};
     let mut h = std::collections::hash_map::DefaultHasher::new();
@@ -1116,30 +1174,9 @@ fn keyed_fingerprint(
         return (h.finish(), false);
     };
     if meta.is_dir() {
-        if !digest_directory {
-            return (h.finish(), true);
-        }
-        // A class *directory*'s own mtime only moves when an entry is added or
-        // removed, so it cannot stand in for the tree's content the way an
-        // archive's can. Digest every class file's own name, size and
-        // nanosecond mtime — sorted, since directory order is not stable
-        // across filesystems.
-        let mut files: Vec<(String, u64, u128)> = walk_class_files(archive)
-            .into_iter()
-            .map(|(rel, m)| {
-                let mtime = m
-                    .modified()
-                    .ok()
-                    .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
-                    .map(|d| d.as_nanos())
-                    .unwrap_or(0);
-                (rel, m.len(), mtime)
-            })
-            .collect();
-        files.sort_unstable();
-        files.hash(&mut h);
         return (h.finish(), true);
     }
+    FileStamp::of(&meta).hash(&mut h);
     meta.len().hash(&mut h);
     if let Ok(mtime) = meta.modified()
         && let Ok(dur) = mtime.duration_since(std::time::UNIX_EPOCH)
@@ -1405,34 +1442,17 @@ impl MergedClassIndex {
 pub fn classpath_class_index(db: &dyn Db, classpath: ClasspathInput) -> Arc<MergedClassIndex> {
     // Each archive's index is read through its query, so this one depends on
     // every archive whether or not the merged map comes from the memo below.
-    let jars: Vec<JarId<'_>> = classpath.jars(db).iter().map(|e| e.jar_id(db)).collect();
-    let indexes: Vec<Arc<JarClassIndex>> =
-        jars.iter().map(|&jar| jar_class_index(db, jar)).collect();
-    let fingerprints: Vec<u64> = jars
+    let indexes: Arc<[_]> = classpath
+        .jars(db)
         .iter()
-        .map(|jar| {
-            let mut h = xxhash_rust::xxh3::Xxh3::new();
-            if jar.hash(db) == [0; 16] {
-                h.update(
-                    &archive_fingerprint(Path::new(jar.path(db).as_str()), jar.release(db))
-                        .to_be_bytes(),
-                );
-            } else {
-                h.update(&jar.hash(db));
-                if let Some(release) = jar.release(db) {
-                    h.update(&release.to_be_bytes());
-                }
-            }
-            // Each source set of a composite metadata archive is its own view.
-            if let Some(source_set) = jar.source_set(db) {
-                h.update(source_set.as_bytes());
-            }
-            h.digest()
-        })
+        .map(|entry| IndexIdentity(jar_class_index(db, entry.jar_id(db))))
         .collect();
-    merged_class_index_once(fingerprints, || {
+    static MEMO: LazyLock<ArchiveMemo<Arc<[IndexIdentity]>, Arc<MergedClassIndex>>> =
+        LazyLock::new(|| ArchiveMemo::new(32));
+    MEMO.get_or_init(Arc::clone(&indexes), || {
         let mut merged = MergedClassIndex::default();
-        for (jar_index, index) in indexes.iter().enumerate() {
+        for (jar_index, identity) in indexes.iter().enumerate() {
+            let index = &identity.0;
             for (fqn, class_entry) in index.iter() {
                 merged.insert(fqn, jar_index as u32, class_entry.path());
             }
@@ -1442,50 +1462,30 @@ pub fn classpath_class_index(db: &dyn Db, classpath: ClasspathInput) -> Arc<Merg
             names.sort_unstable();
             names.dedup();
         }
-        merged
+        Arc::new(merged)
     })
 }
 
-/// The merged index of the classpath whose archives have `fingerprints`, in
-/// classpath order, built by `build` once per process for the last few
-/// classpaths.
-///
-/// [`classpath_class_index`] runs once per database, and a process such as
-/// the gold suite opens thousands of databases over a handful of classpaths;
-/// merging the JDK's tens of thousands of classes each time cost more than
-/// analyzing the fixture. A fingerprint changes with an archive's path,
-/// size, modification time or release, so a rebuilt archive gets a new map.
-/// The memo keeps at most [`MERGED_INDEX_MEMO`] maps, so a server whose
-/// classpath changes on every sync holds no stale one for long.
-fn merged_class_index_once(
-    fingerprints: Vec<u64>,
-    build: impl FnOnce() -> MergedClassIndex,
-) -> Arc<MergedClassIndex> {
-    static MEMO: Mutex<Vec<MergedMemoEntry>> = Mutex::new(Vec::new());
-    {
-        let mut memo = MEMO.lock();
-        if let Some(at) = memo.iter().position(|(key, _)| *key == fingerprints) {
-            let hit = memo.remove(at);
-            let merged = hit.1.clone();
-            memo.insert(0, hit);
-            return merged;
-        }
+/// Identity of one actual archive index. Keeping its Arc in the key ensures
+/// that its address is never reused while the merged or source-set view is
+/// still cached. The requested content hash alone would also identify an
+/// index returned transiently after the archive was replaced.
+#[derive(Clone)]
+struct IndexIdentity(Arc<JarClassIndex>);
+
+impl PartialEq for IndexIdentity {
+    fn eq(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.0, &other.0)
     }
-    let merged = Arc::new(build());
-    let mut memo = MEMO.lock();
-    memo.insert(0, (fingerprints, merged.clone()));
-    memo.truncate(MERGED_INDEX_MEMO);
-    merged
 }
 
-/// One remembered merged index, with its classpath's archive fingerprints.
-type MergedMemoEntry = (Vec<u64>, Arc<MergedClassIndex>);
+impl Eq for IndexIdentity {}
 
-/// How many merged classpath indexes [`merged_class_index_once`] keeps.
-/// Sized to hold every historical Java `--release` view plus the runtime image
-/// and module-path test classpaths concurrently without thrashing across
-/// parallel test threads (ADR-0874).
-const MERGED_INDEX_MEMO: usize = 32;
+impl std::hash::Hash for IndexIdentity {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        std::hash::Hash::hash(&Arc::as_ptr(&self.0), state);
+    }
+}
 
 /// The class files of one classpath entry: its archive opened, with its
 /// central directory read, on the first class read and kept for the rest.
@@ -1493,53 +1493,157 @@ const MERGED_INDEX_MEMO: usize = 32;
 /// for a JAR, `/java.base/java/lang/String.class` for a jimage.
 struct ClassReader<'a> {
     path: &'a Path,
+    expected: [u8; 16],
+    /// Whether every file read so far belonged to the requested identity.
+    current: bool,
     source: Option<ClassSource>,
 }
 
 enum ClassSource {
-    JImage(JdkSource),
-    Jar(JarReader<crate::jar::JarBytes>),
-    /// A class *directory* on the classpath: the entry name is the path
-    /// under the root, exactly as it would be inside a JAR.
-    Directory,
+    JImage(Arc<crate::jimage::JImage>),
+    Jar(Box<JarReader<crate::jar::JarBytes>>, Option<ContentHash>),
+    /// A class directory snapshot can verify each class by its own bytes.
+    Directory(Option<Arc<DirectorySnapshot>>),
+}
+
+type DirectoryFiles = FxHashMap<String, ContentHash>;
+
+struct DirectorySnapshot {
+    identity: ContentHash,
+    files: DirectoryFiles,
+}
+
+fn directory_snapshot(
+    path: &Path,
+    expected: [u8; 16],
+    probe: Option<(&str, ContentHash)>,
+) -> std::io::Result<Arc<DirectorySnapshot>> {
+    type Slot = Arc<parking_lot::Mutex<Option<Arc<DirectorySnapshot>>>>;
+    static SNAPSHOTS: LazyLock<ArchiveMemo<(PathBuf, [u8; 16]), Slot>> =
+        LazyLock::new(|| ArchiveMemo::new(64));
+    let read = || -> std::io::Result<Arc<DirectorySnapshot>> {
+        #[cfg(test)]
+        tests::SNAPSHOT_READS.set(tests::SNAPSHOT_READS.get() + 1);
+        let (identity, entries) = ContentHash::class_directory_snapshot(path)?;
+        Ok(Arc::new(DirectorySnapshot {
+            identity,
+            files: entries.into_iter().collect(),
+        }))
+    };
+    if expected == [0; 16] {
+        return read();
+    }
+    let slot = SNAPSHOTS.get_or_init((path.to_owned(), expected), Arc::default);
+    let mut observed = slot.lock();
+    // A replacement snapshot can reject further reads of the same files
+    // without walking the tree for each class. A changed probe or an
+    // index request rechecks the tree. Only a matching identity admits it.
+    if let Some(snapshot) = observed.as_ref()
+        && (matches_identity(expected, Some(snapshot.identity))
+            || probe.is_some_and(|(file, hash)| snapshot.files.get(file) == Some(&hash)))
+    {
+        return Ok(Arc::clone(snapshot));
+    }
+    let snapshot = read()?;
+    *observed = Some(Arc::clone(&snapshot));
+    Ok(snapshot)
 }
 
 impl<'a> ClassReader<'a> {
-    fn new(path: &'a Path) -> Self {
-        ClassReader { path, source: None }
+    fn new(path: &'a Path, expected: [u8; 16]) -> Self {
+        ClassReader {
+            path,
+            expected,
+            current: true,
+            source: None,
+        }
     }
 
-    /// Open the entry as what its name says; only a path that does not open
-    /// that way is asked whether it is a directory.
-    fn open(path: &Path) -> Result<ClassSource, ReadError> {
+    /// Open the entry and record the actual archive identity. A path named
+    /// `modules` can also be an ordinary class directory.
+    fn open(path: &Path, expected: [u8; 16]) -> Result<ClassSource, ReadError> {
         if is_jimage_path(path) {
-            return Ok(ClassSource::JImage(JdkSource::JImage {
-                path: path.to_path_buf(),
-            }));
+            return match crate::jimage::JImage::open_for_hash(path, expected) {
+                Ok(image) => Ok(ClassSource::JImage(image)),
+                Err(_) if path.is_dir() => Ok(ClassSource::Directory(None)),
+                Err(error) => Err(ReadError::Jdk(error.into())),
+            };
         }
-        match JarReader::from_path(path) {
-            Ok(jar) => Ok(ClassSource::Jar(jar)),
-            Err(_) if path.is_dir() => Ok(ClassSource::Directory),
+        let archive = if expected == [0; 16] {
+            JarReader::from_path(path).map(|archive| (archive, None))
+        } else {
+            JarReader::from_path_identified(path)
+        };
+        match archive {
+            Ok((jar, identity)) => Ok(ClassSource::Jar(Box::new(jar), identity)),
+            Err(_) if path.is_dir() => Ok(ClassSource::Directory(None)),
             Err(e) => Err(ReadError::Jar(e)),
         }
     }
 
-    /// The bytes of the class file at `class_path`.
+    /// The bytes of the class file at `class_path`. Cache admission uses
+    /// the identity of the open archive, or the directory's per-class hash,
+    /// so a different version can be observed but never published as the old one.
     fn read(&mut self, class_path: &str) -> Result<Vec<u8>, ReadError> {
-        let path = self.path;
         if self.source.is_none() {
-            self.source = Some(Self::open(path)?);
+            self.source = Some(Self::open(self.path, self.expected)?);
         }
         match self.source.as_mut() {
-            Some(ClassSource::JImage(source)) => read_jdk_class(source, class_path).or_else(|e| {
-                if path.is_dir() {
-                    Ok(std::fs::read(path.join(class_path))?)
-                } else {
-                    Err(ReadError::Jdk(e))
+            Some(ClassSource::JImage(image)) => {
+                self.current &=
+                    self.expected == [0; 16] || image.identity().as_bytes() == &self.expected;
+                image
+                    .read(class_path)
+                    .map_err(|error| ReadError::Jdk(error.into()))
+            }
+            Some(ClassSource::Jar(jar, identity)) => {
+                self.current &=
+                    self.expected == [0; 16] || matches_identity(self.expected, *identity);
+                jar.read_class_bytes(class_path).map_err(ReadError::Jar)
+            }
+            Some(ClassSource::Directory(files)) => {
+                if !Path::new(class_path)
+                    .components()
+                    .all(|part| matches!(part, std::path::Component::Normal(_)))
+                {
+                    return Err(ReadError::Io(std::io::Error::new(
+                        std::io::ErrorKind::InvalidInput,
+                        "class entry is outside the directory",
+                    )));
                 }
-            }),
-            Some(ClassSource::Jar(jar)) => jar.read_class_bytes(class_path).map_err(ReadError::Jar),
-            Some(ClassSource::Directory) | None => Ok(std::fs::read(path.join(class_path))?),
+                let file = File::open(self.path.join(class_path))?;
+                let bytes =
+                    read_bounded(file, MAX_ENTRY_BYTES, "class file").map_err(ReadError::Jar)?;
+                if self.current && self.expected != [0; 16] {
+                    let hash = ContentHash::of_bytes(&bytes);
+                    // Generated files carry their own digest. Only a
+                    // directory identity needs a tree snapshot.
+                    if hash.as_bytes() != &self.expected {
+                        if files.is_none() {
+                            *files = directory_snapshot(
+                                self.path,
+                                self.expected,
+                                Some((class_path, hash)),
+                            )
+                            .inspect_err(|error| {
+                                tracing::debug!(
+                                    "could not verify class directory {}: {error}",
+                                    self.path.display()
+                                );
+                            })
+                            .ok();
+                        }
+                        self.current = files.as_ref().is_some_and(|snapshot| {
+                            matches_identity(self.expected, Some(snapshot.identity))
+                                && snapshot.files.get(class_path) == Some(&hash)
+                        });
+                    }
+                }
+                Ok(bytes)
+            }
+            None => Err(ReadError::Io(std::io::Error::other(
+                "class reader did not open a source",
+            ))),
         }
     }
 }
@@ -1549,10 +1653,6 @@ fn is_jimage_path(path: &Path) -> bool {
         .and_then(|n| n.to_str())
         .map(|n| n == "modules")
         .unwrap_or(false)
-}
-
-fn build_jar_index(jar_path: &Path, release: Option<u16>) -> Result<JarClassIndex, JarReadError> {
-    JarClassIndex::build_from_path(jar_path, release)
 }
 
 /// The `lib/ct.sym` beside a JDK runtime image `jdk_image`, when it serves Java
@@ -1597,11 +1697,6 @@ pub fn jdk_has_class_at(
     (!index.is_empty()).then(|| index.contains(fqn))
 }
 
-fn build_ct_sym_index(ct_sym: &Path, release: u16) -> Result<JarClassIndex, JarReadError> {
-    let file = File::open(ct_sym)?;
-    JarClassIndex::build_from_ct_sym(BufReader::new(file), release)
-}
-
 /// Index a class *directory* — a classpath entry that is a tree of `.class`
 /// files rather than an archive.
 ///
@@ -1611,56 +1706,21 @@ fn build_ct_sym_index(ct_sym: &Path, release: u16) -> Result<JarClassIndex, JarR
 /// dependency's own `build/classes/java/main` reaches downstream modules the
 /// same way. `a/b/C.class` maps to the FQN `a.b.C`, exactly as the equivalent
 /// ZIP entry name would.
-fn build_directory_index(root: &Path) -> JarClassIndex {
+fn build_directory_index(
+    root: &Path,
+    hash: [u8; 16],
+) -> std::io::Result<(JarClassIndex, Option<ContentHash>)> {
+    let snapshot = directory_snapshot(root, hash, None)?;
     let mut index = JarClassIndex::default();
-    for (rel, _) in walk_class_files(root) {
-        let Some(stem) = rel.strip_suffix(".class") else {
-            continue;
-        };
-        index.insert(stem.replace('/', "."), rel);
-    }
-    index
-}
-
-/// Every `.class` file under `root`, as (path relative to `root` with `/`
-/// separators, metadata) pairs. Symlinks are not followed: a classpath entry
-/// is a plain output tree, and following links risks a cycle.
-fn walk_class_files(root: &Path) -> Vec<(String, std::fs::Metadata)> {
-    let mut out = Vec::new();
-    let mut stack = vec![(root.to_path_buf(), String::new())];
-    while let Some((dir, prefix)) = stack.pop() {
-        let Ok(entries) = std::fs::read_dir(&dir) else {
-            continue;
-        };
-        for entry in entries.flatten() {
-            let Ok(meta) = entry.metadata() else { continue };
-            let name = entry.file_name().to_string_lossy().into_owned();
-            let rel = if prefix.is_empty() {
-                name
-            } else {
-                format!("{prefix}/{name}")
-            };
-            if meta.is_dir() {
-                stack.push((entry.path(), rel));
-            } else if meta.is_file() && rel.ends_with(".class") {
-                out.push((rel, meta));
-            }
+    for rel in snapshot.files.keys() {
+        if classpath_service_name(rel).is_none()
+            && let Some(stem) = rel.strip_suffix(".class")
+        {
+            // The index owns its path while the snapshot serves class reads.
+            index.insert(stem.replace('/', "."), rel.clone());
         }
     }
-    out
-}
-
-fn build_jimage_index(image_path: &Path) -> Result<JarClassIndex, ReadError> {
-    let source = JdkSource::JImage {
-        path: image_path.to_path_buf(),
-    };
-    let entries = list_jdk_entries(&source).map_err(ReadError::Jdk)?;
-
-    let mut index = JarClassIndex::default();
-    for (fqn, internal_path) in entries {
-        index.insert(fqn, internal_path);
-    }
-    Ok(index)
+    Ok((index, Some(snapshot.identity)))
 }
 
 /// Error type for reading class bytes.
@@ -1797,6 +1857,258 @@ pub(crate) mod tests {
         (path, hash)
     }
 
+    thread_local! {
+        pub(super) static SNAPSHOT_READS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    }
+
+    #[test]
+    fn generated_class_hash_skips_directory_snapshot_and_caches_the_stub() {
+        let tmp = TempDir::new().unwrap();
+        let name = format!(
+            "Generated{}",
+            tmp.path()
+                .file_name()
+                .unwrap()
+                .to_string_lossy()
+                .trim_start_matches('.')
+        );
+        let class = format!("{name}.class");
+        let bytes = minimal_class(&name);
+        std::fs::write(tmp.path().join(&class), &bytes).unwrap();
+        let hash = *ContentHash::of_bytes(&bytes).as_bytes();
+        let path = tmp.path().to_string_lossy();
+        SNAPSHOT_READS.set(0);
+        let stub = load_class_stub_cached(&path, hash, &class).unwrap();
+        let again = load_class_stub_cached(&path, hash, &class).unwrap();
+        assert_eq!(SNAPSHOT_READS.get(), 0);
+        assert!(Arc::ptr_eq(&stub, &again));
+    }
+
+    #[test]
+    fn stale_directory_reads_verify_one_tree_without_publishing() {
+        let tmp = TempDir::new().unwrap();
+        let root = tmp.path();
+        let names = ["A.class", "B.class"];
+        for name in names {
+            std::fs::write(root.join(name), root.as_os_str().as_encoded_bytes()).unwrap();
+        }
+        let hash = *ContentHash::of_classpath_entry(root).unwrap().as_bytes();
+        std::fs::write(root.join(names[0]), b"replacement").unwrap();
+        SNAPSHOT_READS.set(0);
+        for name in names {
+            let mut reader = ClassReader::new(root, hash);
+            reader.read(name).unwrap();
+            assert!(!reader.current);
+        }
+        assert_eq!(SNAPSHOT_READS.get(), 1);
+        std::fs::write(root.join(names[0]), root.as_os_str().as_encoded_bytes()).unwrap();
+        let mut reader = ClassReader::new(root, hash);
+        reader.read(names[0]).unwrap();
+        assert!(reader.current);
+    }
+
+    #[test]
+    fn runtime_images_skip_zip_metadata_reads() {
+        let tmp = TempDir::new().unwrap();
+        let image = tmp.path().join("modules");
+        std::fs::write(&image, b"runtime image").unwrap();
+        let hash = crate::archive_version_fingerprint(&image);
+        crate::jar::OPENS.set(0);
+        for _ in 0..2 {
+            assert!(jar_module_once(&image, hash, None).is_none());
+            assert!(services_once(&image, hash).is_empty());
+        }
+        assert_eq!(crate::jar::OPENS.get(), 0);
+    }
+
+    #[test]
+    fn proven_absent_module_uses_one_archive_read() {
+        let tmp = TempDir::new().unwrap();
+        let (path, hash) = jar_of_classes(
+            tmp.path(),
+            &[(
+                "META-INF/MANIFEST.MF",
+                b"Manifest-Version: 1.0\nAutomatic-Module-Name: invalid.name.\n",
+            )],
+        );
+        crate::jar::OPENS.set(0);
+        for _ in 0..2 {
+            assert!(jar_module_once(&path, hash, None).is_none());
+        }
+        assert_eq!(crate::jar::OPENS.get(), 1);
+    }
+
+    #[test]
+    fn unreadable_inputs_do_not_invent_external_references() {
+        let tmp = TempDir::new().unwrap();
+        let db = VlieDatabase::new();
+        let key = crate::top_level_class_key("external/Other");
+        let missing = JarEntry::new(tmp.path().join("missing.jar"), [1; 16]);
+        assert!(!jar_class_references(&db, missing.jar_id(&db)).may_name(key));
+        let (path, hash) = jar_of_classes(tmp.path(), &[("Bad.class", b"bad")]);
+        let mut bytes = std::fs::read(&path).unwrap();
+        bytes[0] = 0; // unreadable local header, unchanged directory
+        std::fs::write(&path, bytes).unwrap();
+        let bad = JarEntry::new(path, hash);
+        assert!(!jar_class_references(&db, bad.jar_id(&db)).may_name(key));
+    }
+
+    #[test]
+    fn transient_index_failures_share_the_warning_for_one_path() {
+        let tmp = TempDir::new().unwrap();
+        let path = tmp.path().join("unreadable.jar");
+        let first = build_archive_index(&path, [1; 16], None);
+        let second = build_archive_index(&path, [1; 16], None);
+        assert!(!first.current && !second.current);
+        let first = first.failure.unwrap();
+        let second = second.failure.unwrap();
+        assert!(Arc::ptr_eq(&first, &second));
+        assert!(first.told.is_first());
+        assert!(!second.told.is_first());
+    }
+
+    #[test]
+    fn kotlin_presence_in_a_multi_release_jar_is_keyed_by_release() {
+        let tmp = TempDir::new().unwrap();
+        let base = minimal_class("release/Presence");
+        let mut kotlin = base.clone();
+        kotlin.extend_from_slice(b"Lkotlin/Metadata;");
+        let (path, hash) = jar_of_classes(
+            tmp.path(),
+            &[
+                (
+                    "META-INF/MANIFEST.MF",
+                    b"Manifest-Version: 1.0\nMulti-Release: true\n",
+                ),
+                ("release/Presence.class", &base),
+                ("META-INF/versions/11/release/Presence.class", &kotlin),
+            ],
+        );
+        let db = VlieDatabase::new();
+        let at_eight = JarEntry::at_release(path.clone(), hash, 8).jar_id(&db);
+        let at_eleven = JarEntry::at_release(path, hash, 11).jar_id(&db);
+        assert!(!jar_may_hold_callables(&db, at_eight));
+        crate::cache_writer::flush(None);
+        assert!(jar_may_hold_callables(&db, at_eleven));
+    }
+
+    #[test]
+    fn replacement_bytes_never_fill_the_stub_cache_for_the_old_archive() {
+        let tmp = TempDir::new().unwrap();
+        let class_path = "replacement/CacheIdentity.class";
+        let original = minimal_class("replacement/CacheIdentity");
+        let (archive, old_hash) = jar_of_classes(tmp.path(), &[(class_path, &original)]);
+        let old_archive = std::fs::read(&archive).unwrap();
+        let mut replacement = original;
+        replacement[7] = 66;
+        let (_, new_hash) = jar_of_classes(tmp.path(), &[(class_path, &replacement)]);
+        assert_ne!(old_hash, new_hash);
+
+        // Even a missing first entry establishes the open JAR's identity.
+        let mut reader = ClassReader::new(&archive, old_hash);
+        assert!(matches!(
+            reader.read("Missing.class"),
+            Err(ReadError::Jar(JarReadError::EntryNotFound(_)))
+        ));
+        assert!(!reader.current);
+        assert_eq!(reader.read(class_path).unwrap(), replacement);
+        assert!(!reader.current);
+        drop(reader);
+
+        let path = archive.to_string_lossy();
+        let observed = load_class_stub_cached(&path, old_hash, class_path).unwrap();
+        assert_eq!(observed.read_notes.major, 66);
+        assert!(stub_memo().get(old_hash, class_path).is_none());
+
+        std::fs::write(&archive, old_archive).unwrap();
+        let restored = load_class_stub_cached(&path, old_hash, class_path).unwrap();
+        assert_eq!(restored.read_notes.major, 65);
+    }
+
+    #[test]
+    fn replacement_directory_bytes_never_fill_the_stub_cache_for_the_old_tree() {
+        let tmp = TempDir::new().unwrap();
+        let class_path = "DirectoryCacheIdentity.class";
+        let original = minimal_class("DirectoryCacheIdentity");
+        let class = tmp.path().join(class_path);
+        std::fs::write(&class, &original).unwrap();
+        let old_hash = *vlie_common::ContentHash::of_classpath_entry(tmp.path())
+            .unwrap()
+            .as_bytes();
+        let mut replacement = original.clone();
+        replacement[7] = 66;
+        std::fs::write(&class, &replacement).unwrap();
+        let path = tmp.path().to_string_lossy();
+        assert_eq!(
+            load_class_stub_cached(&path, old_hash, class_path)
+                .unwrap()
+                .read_notes
+                .major,
+            66
+        );
+        assert!(stub_memo().get(old_hash, class_path).is_none());
+        std::fs::write(&class, &original).unwrap();
+        assert_eq!(
+            load_class_stub_cached(&path, old_hash, class_path)
+                .unwrap()
+                .read_notes
+                .major,
+            65
+        );
+    }
+
+    #[test]
+    fn replacement_index_keeps_class_reference_facts_conservative() {
+        let tmp = TempDir::new().unwrap();
+        let (archive, old_hash) = unique_jar(tmp.path(), &["replacement/Original.class"]);
+        unique_jar(tmp.path(), &["replacement/Changed.class"]);
+        let db = VlieDatabase::new();
+        let entry = JarEntry::new(archive, old_hash);
+        let references = jar_class_references(&db, entry.jar_id(&db));
+        assert!(references.may_name(crate::top_level_class_key("external/Other")));
+    }
+
+    #[test]
+    fn source_set_keys_keep_their_archive_index_alive_and_distinct() {
+        let memo = ArchiveMemo::new(3);
+        let index = Arc::new(JarClassIndex::default());
+        let retained = Arc::downgrade(&index);
+        let key = |index, name: &str| (IndexIdentity(index), SmolStr::new(name));
+        let common = key(index.clone(), "commonMain");
+        assert_eq!(memo.get_or_init(common.clone(), || 1), 1);
+        assert_eq!(memo.get_or_init(common, || 2), 1);
+        assert_eq!(memo.get_or_init(key(index, "jvmMain"), || 3), 3);
+
+        // Equal contents in a new allocation must not reuse a transient view.
+        let other = key(Arc::new(JarClassIndex::default()), "commonMain");
+        assert_eq!(memo.get_or_init(other, || 4), 4);
+        assert!(retained.upgrade().is_some());
+        drop(memo);
+        assert!(retained.upgrade().is_none());
+    }
+
+    #[test]
+    fn replacement_index_never_fills_the_merged_cache_for_the_old_archive() {
+        let tmp = TempDir::new().unwrap();
+        let (archive, old_hash) = unique_jar(tmp.path(), &["replacement/Original.class"]);
+        let old_archive = std::fs::read(&archive).unwrap();
+        let (_, new_hash) = unique_jar(tmp.path(), &["replacement/Changed.class"]);
+        assert_ne!(old_hash, new_hash);
+        let entry = JarEntry::new(archive.clone(), old_hash);
+        let first = VlieDatabase::new();
+        let classpath = ClasspathInput::new(&first, Arc::from([entry.clone()]));
+        let index = classpath_class_index(&first, classpath);
+        assert!(index.location("replacement.Changed").is_some());
+        assert!(index.location("replacement.Original").is_none());
+
+        std::fs::write(&archive, old_archive).unwrap();
+        let second = VlieDatabase::new();
+        let classpath = ClasspathInput::new(&second, Arc::from([entry]));
+        let index = classpath_class_index(&second, classpath);
+        assert!(index.location("replacement.Original").is_some());
+        assert!(index.location("replacement.Changed").is_none());
+    }
+
     /// Two isolated Salsa databases share the process's immutable stub memo.
     #[test]
     fn separate_databases_share_jar_and_jdk_stubs() {
@@ -1918,7 +2230,7 @@ pub(crate) mod tests {
     }
 
     thread_local! {
-        pub(super) static ARCHIVE_HASHES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+        pub(super) static FALLBACK_HASH_LOOKUPS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
     }
 
     #[test]
@@ -1938,9 +2250,7 @@ pub(crate) mod tests {
             *vlie_common::ContentHash::of_archive_bytes(&bytes).as_bytes()
         };
         let entry = JarEntry::at_release(path.clone(), write("One"), 8);
-        // Only a file that changed before its hashing began keeps its digest.
-        std::thread::sleep(FileStamp::SETTLE + std::time::Duration::from_millis(100));
-        ARCHIVE_HASHES.set(0);
+        FALLBACK_HASH_LOOKUPS.set(0);
         for release in [7, 8] {
             assert_eq!(jdk_has_class_at(&entry, &[], release, "p.One"), Some(true));
             assert_eq!(
@@ -1948,10 +2258,10 @@ pub(crate) mod tests {
                 Some(true)
             );
         }
-        assert_eq!(ARCHIVE_HASHES.get(), 0);
+        assert_eq!(FALLBACK_HASH_LOOKUPS.get(), 0);
         assert_eq!(jdk_release_view(&image.path, 7).as_ref(), Some(&path));
         assert_eq!(jdk_has_class_at(&image, &[], 8, "p.One"), Some(true));
-        assert_eq!(ARCHIVE_HASHES.get(), 1);
+        assert_eq!(FALLBACK_HASH_LOOKUPS.get(), 2);
         let modified = path.metadata().unwrap().modified().unwrap();
         let size = path.metadata().unwrap().len();
         write("Two");
@@ -1963,7 +2273,7 @@ pub(crate) mod tests {
             .set_modified(modified + std::time::Duration::from_secs(10))
             .unwrap();
         assert_eq!(jdk_has_class_at(&image, &[], 8, "p.Two"), Some(true));
-        assert_eq!(ARCHIVE_HASHES.get(), 2);
+        assert_eq!(FALLBACK_HASH_LOOKUPS.get(), 3);
         // Equal size and restored mtime: only the change time moves, within
         // one clock tick of the previous write.
         write("Six");
@@ -2438,17 +2748,15 @@ pub(crate) mod tests {
     /// shares that build.
     #[test]
     fn an_unwound_build_is_retried_by_the_next_caller() {
-        let memo: Mutex<FxHashMap<u64, Arc<OnceLock<Arc<u32>>>>> = Mutex::new(FxHashMap::default());
+        let memo = ArchiveMemo::new(2);
         let unwound = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            single_flight(&memo, 7, || -> Arc<u32> {
-                panic!("the index build failed")
-            })
+            memo.get_or_init(7, || -> Arc<u32> { panic!("the index build failed") })
         }));
         assert!(unwound.is_err());
 
-        let (built, _) = single_flight(&memo, 7, || Arc::new(1));
+        let built = memo.get_or_init(7, || Arc::new(1));
         assert_eq!(*built, 1);
-        let (shared, _) = single_flight(&memo, 7, || -> Arc<u32> {
+        let shared = memo.get_or_init(7, || -> Arc<u32> {
             panic!("a built slot must not build again")
         });
         assert!(Arc::ptr_eq(&built, &shared));
@@ -2801,7 +3109,7 @@ mod class_directory {
         .unwrap();
         std::fs::write(root.join("org/gradle/accessors/dm/notes.txt"), b"ignored").unwrap();
 
-        let index = build_directory_index(root);
+        let (index, _) = build_directory_index(root, [0; 16]).unwrap();
         assert_eq!(
             index.class_path_for("org.gradle.accessors.dm.LibrariesForLibs"),
             Some("org/gradle/accessors/dm/LibrariesForLibs.class"),
@@ -2820,12 +3128,12 @@ mod class_directory {
         std::fs::create_dir_all(root.join("a")).unwrap();
         let class = root.join("a/B.class");
         std::fs::write(&class, b"\xca\xfe\xba\xbe").unwrap();
-        let before = archive_fingerprint(root, None);
+        let before = ContentHash::of_classpath_entry_cached(root).unwrap();
 
         std::fs::write(&class, b"\xca\xfe\xba\xbe\x00\x00\x00\x00").unwrap();
         assert_ne!(
             before,
-            archive_fingerprint(root, None),
+            ContentHash::of_classpath_entry_cached(root).unwrap(),
             "a changed class file must change the directory's fingerprint"
         );
     }
@@ -2837,9 +3145,65 @@ mod class_directory {
         let tmp = tempfile::TempDir::new().unwrap();
         let jar = tmp.path().join("a.jar");
         std::fs::write(&jar, b"PK\x05\x06").unwrap();
-        assert!(!archive_fingerprint_and_kind(&jar, None).1);
-        assert!(archive_fingerprint_and_kind(tmp.path(), None).1);
-        assert!(!archive_fingerprint_and_kind(&tmp.path().join("missing"), None).1);
+        assert!(!entry_fingerprint(&jar, None).1);
+        assert!(entry_fingerprint(tmp.path(), None).1);
+        assert!(!entry_fingerprint(&tmp.path().join("missing"), None).1);
+    }
+
+    #[test]
+    fn directory_service_changes_select_a_new_jar_identity() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let root = tmp.path();
+        std::fs::write(root.join("A.class"), b"class").unwrap();
+        let db = vlie_salsa::VlieDatabase::new();
+        let hash = || {
+            *ContentHash::of_classpath_entry_cached(root)
+                .unwrap()
+                .as_bytes()
+        };
+        let providers = |hash| {
+            let jar = vlie_salsa::JarEntry::new(root.to_owned(), hash).jar_id(&db);
+            service_providers(&db, jar, "p.Svc")
+        };
+        let initial = hash();
+        assert!(providers(initial).is_empty());
+        let services = root.join("META-INF/services");
+        std::fs::create_dir_all(&services).unwrap();
+        let descriptor = services.join("p.Svc");
+        std::fs::write(&descriptor, "p.One\n").unwrap();
+        let first = hash();
+        assert_ne!(initial, first);
+        assert_eq!(providers(first), [SmolStr::new("p.One")]);
+        let modified = descriptor.metadata().unwrap().modified().unwrap();
+        std::fs::write(&descriptor, "p.Two\n").unwrap();
+        File::options()
+            .write(true)
+            .open(&descriptor)
+            .unwrap()
+            .set_modified(modified)
+            .unwrap();
+        let second = hash();
+        assert_ne!(first, second);
+        assert_eq!(providers(second), [SmolStr::new("p.Two")]);
+        assert_eq!(build_directory_index(root, second).unwrap().0.len(), 1);
+        std::fs::remove_file(descriptor).unwrap();
+        assert_eq!(initial, hash());
+        assert!(providers(hash()).is_empty());
+    }
+
+    #[test]
+    fn service_providers_keep_first_occurrence_order() {
+        let mut services = Services::default();
+        add_providers(&mut services, "p.Svc", "p.B # comment\np.A\np.B\n");
+        add_providers(&mut services, "p.Svc", "p.A\np.C\n");
+        assert_eq!(
+            services["p.Svc"],
+            [
+                SmolStr::new("p.B"),
+                SmolStr::new("p.A"),
+                SmolStr::new("p.C")
+            ]
+        );
     }
 
     /// A class directory's services and class bytes are read although the
@@ -2855,9 +3219,12 @@ mod class_directory {
             archive_service_providers(root, "p.Svc"),
             vec![SmolStr::new("q.Impl")]
         );
-        assert_eq!(ClassReader::new(root).read("A.class").unwrap(), b"\xca\xfe");
+        assert_eq!(
+            ClassReader::new(root, [0; 16]).read("A.class").unwrap(),
+            b"\xca\xfe"
+        );
         assert!(
-            ClassReader::new(&root.join("none.jar"))
+            ClassReader::new(&root.join("none.jar"), [0; 16])
                 .read("A.class")
                 .is_err()
         );
@@ -2876,7 +3243,7 @@ mod class_directory {
             let built = build_archive_index(&root, [0; 16], release);
             assert!(built.index.contains("p.A"), "{name}");
             assert_eq!(
-                ClassReader::new(&root).read("p/A.class").unwrap(),
+                ClassReader::new(&root, [0; 16]).read("p/A.class").unwrap(),
                 b"\xca\xfe",
                 "{name}"
             );
@@ -2893,12 +3260,12 @@ mod class_directory {
         std::fs::write(&jar, b"PK\x05\x06").unwrap();
         let current = crate::disk_cache::CACHE_FORMAT_VERSION;
         assert_eq!(
-            archive_fingerprint(&jar, None),
+            entry_fingerprint(&jar, None).0,
             archive_fingerprint_with(&jar, None, INDEX_SCHEMA_VERSION, current)
         );
         assert_ne!(
             archive_fingerprint_with(&jar, None, INDEX_SCHEMA_VERSION, current - 1),
-            archive_fingerprint(&jar, None),
+            entry_fingerprint(&jar, None).0,
         );
     }
 
@@ -2929,9 +3296,9 @@ mod class_directory {
 
         let format = crate::disk_cache::CACHE_FORMAT_VERSION;
         let older = archive_fingerprint_with(&jar, Some(8), INDEX_SCHEMA_VERSION - 1, format);
-        assert_ne!(older, archive_fingerprint(&jar, Some(8)));
+        assert_ne!(older, entry_fingerprint(&jar, Some(8)).0);
 
-        let cold = build_jar_index(&jar, Some(8)).unwrap();
+        let cold = JarClassIndex::build_from_path(&jar, Some(8)).unwrap();
         assert_eq!(cold.class_path_for("a.A"), Some("a/A.class"));
         let hash = *vlie_common::ContentHash::of_archive(&jar)
             .unwrap()

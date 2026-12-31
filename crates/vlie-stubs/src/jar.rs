@@ -4,11 +4,13 @@
 //! JAR and multi-release JAR (MRJAR) reading.
 
 use std::fs::File;
-use std::io::{BufReader, Cursor, Read, Seek};
+use std::io::{BufReader, Cursor, Read, Seek, SeekFrom};
 use std::path::Path;
 
+use crate::verified::{IO_CHUNK_BYTES, VerifiedFile};
 use rustc_hash::{FxHashMap, FxHashSet};
 use smol_str::SmolStr;
+use vlie_common::{ContentHash, FileStamp};
 use zip::ZipArchive;
 
 use crate::class_parser::parse_class_from_bytes;
@@ -34,6 +36,8 @@ pub fn is_ct_sym_path(path: &Path) -> bool {
 pub enum JarBytes {
     /// The jar file, read as it is.
     File(BufReader<File>),
+    /// A ZIP whose directory reads are verified against the identity stream.
+    Verified(BufReader<VerifiedFile>),
     /// A repaired copy of the jar's bytes.
     Repaired(Cursor<Vec<u8>>),
 }
@@ -42,6 +46,7 @@ impl Read for JarBytes {
     fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
         match self {
             JarBytes::File(r) => r.read(buf),
+            JarBytes::Verified(r) => r.read(buf),
             JarBytes::Repaired(r) => r.read(buf),
         }
     }
@@ -51,6 +56,7 @@ impl Seek for JarBytes {
     fn seek(&mut self, pos: std::io::SeekFrom) -> std::io::Result<u64> {
         match self {
             JarBytes::File(r) => r.seek(pos),
+            JarBytes::Verified(r) => r.seek(pos),
             JarBytes::Repaired(r) => r.seek(pos),
         }
     }
@@ -67,15 +73,87 @@ impl Seek for JarBytes {
 /// from a copy in memory with both fields retagged as an id no reader
 /// interprets.
 pub fn open_archive(path: &Path) -> Result<ZipArchive<JarBytes>, JarReadError> {
-    let file = BufReader::new(File::open(path)?);
-    match ZipArchive::new(JarBytes::File(file)) {
-        Ok(archive) => Ok(archive),
+    open_archive_impl(path, false).map(|(archive, _)| archive)
+}
+
+/// Open a ZIP archive and identify the central directory actually parsed.
+pub(crate) fn open_archive_identified(
+    path: &Path,
+) -> Result<(ZipArchive<JarBytes>, Option<ContentHash>), JarReadError> {
+    open_archive_impl(path, true)
+}
+
+#[cfg(test)]
+thread_local! {
+    pub(crate) static OPENS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// Open the archive and, when requested, identify the very bytes read by
+/// its central-directory parser. The CRC of each entry is checked against
+/// that directory by the zip reader when the entry is consumed.
+fn open_archive_impl(
+    path: &Path,
+    identify: bool,
+) -> Result<(ZipArchive<JarBytes>, Option<ContentHash>), JarReadError> {
+    #[cfg(test)]
+    OPENS.set(OPENS.get() + 1);
+    let mut file = File::open(path)?;
+    let check = identify.then(|| file.try_clone()).transpose()?;
+    let settled = if identify {
+        let started = std::time::SystemTime::now();
+        FileStamp::of(&file.metadata()?).filter(|stamp| stamp.settled_before(started))
+    } else {
+        None
+    };
+    let (reader, identity, directory) = if !identify {
+        (JarBytes::File(BufReader::new(file)), None, None)
+    } else if settled.is_some() {
+        let hash = ContentHash::of_open_archive_cached(&mut file)?;
+        (JarBytes::File(BufReader::new(file)), Some(hash), None)
+    } else {
+        let (reader, hash, directory) = VerifiedFile::capture(file)?;
+        let reader = JarBytes::Verified(BufReader::with_capacity(IO_CHUNK_BYTES, reader));
+        (reader, Some(hash), directory)
+    };
+    #[cfg(test)]
+    tests::rewrite_during_parse(path);
+    let parsed = ZipArchive::new(reader);
+    #[cfg(test)]
+    tests::rewrite_during_parse(path);
+    match parsed {
+        Ok(archive) => {
+            let stamp_changed = match (settled, check.as_ref()) {
+                (Some(stamp), Some(file)) => FileStamp::of(&file.metadata()?) != Some(stamp),
+                _ => false,
+            };
+            if stamp_changed
+                || directory.is_some_and(|start| start != archive.central_directory_start())
+            {
+                return Err(JarReadError::ParseFailed(
+                    "ZIP directory changed during parsing".into(),
+                ));
+            }
+            Ok((archive, identity))
+        }
         Err(error @ zip::result::ZipError::InvalidArchive(_)) => {
-            let mut bytes = std::fs::read(path)?;
-            if !retag_unicode_extra_fields(&mut bytes) {
+            let mut file = match check {
+                Some(file) => file,
+                None => File::open(path)?,
+            };
+            file.seek(SeekFrom::Start(0))?;
+            // Repair is a compatibility path; never allocate a whole
+            // arbitrarily large invalid archive on that path.
+            let mut bytes = read_bounded(file, 256 << 20, "archive repair")?;
+            let mut identity = None;
+            if !retag_unicode_extra_fields(&mut bytes, |original| {
+                identity = identify.then(|| ContentHash::of_archive_bytes(original));
+            }) {
                 return Err(error.into());
             }
-            Ok(ZipArchive::new(JarBytes::Repaired(Cursor::new(bytes)))?)
+            Ok((
+                ZipArchive::new(JarBytes::Repaired(Cursor::new(bytes)))?,
+                identity,
+            ))
         }
         Err(error) => Err(error.into()),
     }
@@ -85,8 +163,8 @@ pub fn open_archive(path: &Path) -> Result<ZipArchive<JarBytes>, JarReadError> {
 /// (`\r\n `, `\n `, `\r `) at the byte level before UTF-8 decoding (so multi-byte
 /// UTF-8 code points split across a continuation boundary survive, matching
 /// `java.util.jar.Manifest`), and decode lossily to a `String`.
-fn read_manifest_unwrapped<R: Read>(reader: R) -> Option<String> {
-    let raw = read_entry(reader, MAX_ENTRY_BYTES).ok()?;
+pub(crate) fn read_manifest_unwrapped<R: Read>(reader: R) -> Result<String, JarReadError> {
+    let raw = read_bounded(reader, 4 << 20, "manifest")?;
     let mut unwrapped = Vec::with_capacity(raw.len());
     let mut i = 0;
     while i < raw.len() {
@@ -99,22 +177,71 @@ fn read_manifest_unwrapped<R: Read>(reader: R) -> Option<String> {
             i += 1;
         }
     }
-    Some(String::from_utf8_lossy(&unwrapped).into_owned())
+    Ok(String::from_utf8_lossy(&unwrapped).into_owned())
 }
 
 /// The value of the main section's attribute `name` in the archive's
 /// `META-INF/MANIFEST.MF`, with continuation lines joined, or `None` when
 /// the archive or the attribute is missing.
 pub(crate) fn manifest_attribute(path: &Path, name: &str) -> Option<String> {
-    let mut archive = open_archive(path).ok()?;
-    let manifest = archive.by_name("META-INF/MANIFEST.MF").ok()?;
-    let unwrapped = read_manifest_unwrapped(manifest)?;
-    let prefix = format!("{name}:");
-    unwrapped
-        .lines()
-        .find_map(|line| line.strip_prefix(prefix.as_str()))
-        .map(|value| value.trim().to_string())
+    manifest_attribute_from(&mut open_archive(path).ok()?, name)
+}
+
+/// Read a case-insensitive main-section attribute from the opened archive.
+pub(crate) fn manifest_attribute_from<R: Read + Seek>(
+    archive: &mut ZipArchive<R>,
+    name: &str,
+) -> Option<String> {
+    main_manifest_attribute(&read_manifest(archive)?, name).map(str::to_owned)
+}
+
+/// The unwrapped manifest of the opened archive.
+pub(crate) fn read_manifest<R: Read + Seek>(archive: &mut ZipArchive<R>) -> Option<String> {
+    read_manifest_unwrapped(archive.by_name("META-INF/MANIFEST.MF").ok()?).ok()
+}
+
+/// Select a case-insensitive attribute of the manifest's main section.
+pub(crate) fn main_manifest_attribute<'a>(manifest: &'a str, name: &str) -> Option<&'a str> {
+    raw_main_manifest_attribute(manifest, name)
+        .map(str::trim)
         .filter(|value| !value.is_empty())
+}
+
+/// Preserve empty and padded values for attributes whose syntax matters.
+pub(crate) fn raw_main_manifest_attribute<'a>(manifest: &'a str, name: &str) -> Option<&'a str> {
+    manifest
+        .lines()
+        .flat_map(|line| line.split('\r'))
+        .take_while(|line| !line.is_empty())
+        .filter_map(|line| line.split_once(':'))
+        .filter(|(key, _)| key.eq_ignore_ascii_case(name))
+        .map(|(_, value)| value.strip_prefix(' ').unwrap_or(value))
+        .last()
+}
+
+/// Whether the main manifest section opts into multi-release entries.
+pub(crate) fn is_multi_release_manifest(manifest: Option<&str>) -> bool {
+    manifest
+        .and_then(|text| main_manifest_attribute(text, "Multi-Release"))
+        .is_some_and(|value| value.eq_ignore_ascii_case("true"))
+}
+
+/// The base-relative path and version of an eligible archive entry. The
+/// same selection applies to classes and module descriptors.
+pub(crate) fn release_entry(
+    name: &str,
+    multi_release: bool,
+    release: Option<u16>,
+) -> Option<(u16, &str)> {
+    match name.strip_prefix("META-INF/versions/") {
+        None => Some((0, name)),
+        Some(rest) => {
+            let (version, path) = rest.split_once('/')?;
+            let version = version.parse::<u16>().ok()?;
+            (multi_release && version >= 9 && release.is_none_or(|r| version <= r))
+                .then_some((version, path))
+        }
+    }
 }
 
 /// The entries the archive's manifest `Class-Path` attribute names, each
@@ -124,10 +251,35 @@ pub fn manifest_class_path(path: &Path) -> Vec<std::path::PathBuf> {
     let Some(value) = manifest_attribute(path, "Class-Path") else {
         return Vec::new();
     };
-    let base = path.parent().unwrap_or(Path::new(""));
+    let Some(base) = std::path::absolute(path)
+        .ok()
+        .and_then(|path| url::Url::from_file_path(path).ok())
+    else {
+        return Vec::new();
+    };
     value
         .split_whitespace()
-        .map(|entry| base.join(entry))
+        .filter_map(|entry| {
+            // A URI escape is exactly two hexadecimal digits. Invalid URI
+            // references and non-file URLs cannot name missing local entries.
+            if entry.as_bytes().iter().enumerate().any(|(i, &byte)| {
+                byte == b'%'
+                    && !entry
+                        .as_bytes()
+                        .get(i + 1..i + 3)
+                        .is_some_and(|hex| hex.iter().all(u8::is_ascii_hexdigit))
+            }) {
+                return None;
+            }
+            let resolved = base.join(entry).ok()?;
+            if resolved.scheme() != "file"
+                || resolved.query().is_some()
+                || resolved.fragment().is_some()
+            {
+                return None;
+            }
+            resolved.to_file_path().ok()
+        })
         .collect()
 }
 
@@ -138,50 +290,95 @@ const IGNORED_EXTRA_FIELD_ID: u16 = 0x564c;
 /// extra fields of every central-directory and local header in the archive
 /// `bytes`, and report whether any was found. An archive whose end record
 /// can't be read, a ZIP64 one included, is left as it is.
-fn retag_unicode_extra_fields(bytes: &mut [u8]) -> bool {
+fn retag_unicode_extra_fields(bytes: &mut [u8], before_edit: impl FnOnce(&[u8])) -> bool {
     fn u16_at(bytes: &[u8], at: usize) -> Option<u16> {
-        Some(u16::from_le_bytes(bytes.get(at..at + 2)?.try_into().ok()?))
+        Some(u16::from_le_bytes(
+            bytes.get(at..at.checked_add(2)?)?.try_into().ok()?,
+        ))
     }
     fn u32_at(bytes: &[u8], at: usize) -> Option<u32> {
-        Some(u32::from_le_bytes(bytes.get(at..at + 4)?.try_into().ok()?))
+        Some(u32::from_le_bytes(
+            bytes.get(at..at.checked_add(4)?)?.try_into().ok()?,
+        ))
     }
-    // Retag the fields of the extra area `[start, start + len)`.
-    fn retag_area(bytes: &mut [u8], start: usize, len: usize) -> bool {
+    // Retag complete fields inside an extra area that belongs to a header.
+    let mut before_edit = Some(before_edit);
+    let mut retag_area = |bytes: &mut [u8], start: usize, len: usize, limit: usize| {
+        let Some(end) = start
+            .checked_add(len)
+            .filter(|&end| end <= limit && end <= bytes.len())
+        else {
+            return false;
+        };
         let mut found = false;
         let mut at = start;
-        while at + 4 <= start + len {
+        while at + 4 <= end {
             let (Some(id), Some(size)) = (u16_at(bytes, at), u16_at(bytes, at + 2)) else {
                 break;
             };
+            let next = at + 4 + usize::from(size);
+            if next > end {
+                break;
+            }
             if id == 0x7075 || id == 0x6375 {
+                if let Some(record) = before_edit.take() {
+                    record(bytes);
+                }
                 bytes[at..at + 2].copy_from_slice(&IGNORED_EXTRA_FIELD_ID.to_le_bytes());
                 found = true;
             }
-            at += 4 + usize::from(size);
+            at = next;
         }
         found
-    }
+    };
 
     const END_OF_CENTRAL_DIRECTORY: u32 = 0x0605_4b50;
     const CENTRAL_HEADER: u32 = 0x0201_4b50;
     const LOCAL_HEADER: u32 = 0x0403_4b50;
-    // The end record is 22 bytes plus a comment of at most 65535.
+    const ZIP64_LOCATOR: u32 = 0x0706_4b50;
+    // A candidate must end at the file's end, including its comment.
     let search_from = bytes.len().saturating_sub(22 + usize::from(u16::MAX));
     let Some(end) = (search_from..bytes.len().saturating_sub(21))
         .rev()
-        .find(|&at| u32_at(bytes, at) == Some(END_OF_CENTRAL_DIRECTORY))
+        .find(|&at| {
+            u32_at(bytes, at) == Some(END_OF_CENTRAL_DIRECTORY)
+                && u16_at(bytes, at + 20)
+                    .is_some_and(|comment| usize::from(comment) == bytes.len() - at - 22)
+        })
     else {
         return false;
     };
-    let (Some(entries), Some(directory)) = (u16_at(bytes, end + 10), u32_at(bytes, end + 16))
-    else {
+    if end
+        .checked_sub(20)
+        .is_some_and(|at| u32_at(bytes, at) == Some(ZIP64_LOCATOR))
+    {
+        return false;
+    }
+    let (Some(entries), Some(directory_size), Some(directory_offset)) = (
+        u16_at(bytes, end + 10),
+        u32_at(bytes, end + 12),
+        u32_at(bytes, end + 16),
+    ) else {
+        return false;
+    };
+    if entries == u16::MAX || directory_size == u32::MAX || directory_offset == u32::MAX {
+        return false;
+    }
+    // Self-extracting archives can have bytes before the ZIP. Both the
+    // central-directory offset and each local offset are relative to it.
+    let Some(directory) = end.checked_sub(directory_size as usize) else {
+        return false;
+    };
+    let Some(archive_offset) = directory.checked_sub(directory_offset as usize) else {
         return false;
     };
     let mut found = false;
-    let mut at = directory as usize;
+    let mut at = directory;
     for _ in 0..entries {
-        if u32_at(bytes, at) != Some(CENTRAL_HEADER) {
-            break;
+        if at.checked_add(46).is_none_or(|header_end| header_end > end)
+            || u32_at(bytes, at) != Some(CENTRAL_HEADER)
+        {
+            return false;
         }
         let (Some(name_len), Some(extra_len), Some(comment_len), Some(local)) = (
             u16_at(bytes, at + 28),
@@ -189,12 +386,19 @@ fn retag_unicode_extra_fields(bytes: &mut [u8]) -> bool {
             u16_at(bytes, at + 32),
             u32_at(bytes, at + 42),
         ) else {
-            break;
+            return false;
         };
-        let (name_len, extra_len) = (usize::from(name_len), usize::from(extra_len));
-        found |= retag_area(bytes, at + 46 + name_len, extra_len);
-        let local = local as usize;
-        if u32_at(bytes, local) == Some(LOCAL_HEADER)
+        let extra_start = at + 46 + usize::from(name_len);
+        let next = extra_start + usize::from(extra_len) + usize::from(comment_len);
+        if next > end {
+            return false;
+        }
+        found |= retag_area(bytes, extra_start, usize::from(extra_len), end);
+        if let Some(local) = archive_offset.checked_add(local as usize)
+            && local
+                .checked_add(30)
+                .is_some_and(|header_end| header_end <= directory)
+            && u32_at(bytes, local) == Some(LOCAL_HEADER)
             && let (Some(local_name_len), Some(local_extra_len)) =
                 (u16_at(bytes, local + 26), u16_at(bytes, local + 28))
         {
@@ -202,16 +406,13 @@ fn retag_unicode_extra_fields(bytes: &mut [u8]) -> bool {
                 bytes,
                 local + 30 + usize::from(local_name_len),
                 usize::from(local_extra_len),
+                directory,
             );
         }
-        at += 46 + name_len + extra_len + usize::from(comment_len);
+        at = next;
     }
     found
 }
-
-/// The most bytes one archive entry may unpack to. Class files, manifests and
-/// Kotlin metadata are far smaller.
-pub(crate) const MAX_ENTRY_BYTES: u64 = 64 << 20;
 
 /// Archive-wide bounds on the number and decompressed size of Kotlin metadata entries.
 pub(crate) struct MetadataBudget {
@@ -259,26 +460,13 @@ impl<R: Read + Seek> JarReader<R> {
             .archive
             .by_name(class_path)
             .map_err(|_| JarReadError::EntryNotFound(class_path.to_string()))?;
-        read_entry(file, MAX_ENTRY_BYTES)
-    }
-
-    pub fn list_classes(&mut self) -> Result<Vec<String>, JarReadError> {
-        let mut classes = Vec::new();
-        for i in 0..self.archive.len() {
-            let file = self.archive.by_index(i)?;
-            let name = file.name()?.into_owned();
-            if name.ends_with(".class") && !name.contains('$') {
-                classes.push(name);
-            }
-        }
-        Ok(classes)
+        read_bounded(file, MAX_ENTRY_BYTES, "class file")
     }
 
     pub fn class_names(&mut self) -> Result<Vec<String>, JarReadError> {
         let mut names = Vec::new();
-        for i in 0..self.archive.len() {
-            let file = self.archive.by_index(i)?;
-            let name = file.name()?.into_owned();
+        for name in self.archive.file_names() {
+            let name = name?;
             if name.ends_with(".class") {
                 let class_path = name.trim_end_matches(".class").replace('/', ".");
                 names.push(class_path);
@@ -295,13 +483,11 @@ impl<R: Read + Seek> JarReader<R> {
     pub fn builtins_classes(&mut self) -> Result<Vec<ClassStub>, JarReadError> {
         let mut classes = Vec::new();
         let mut found = false;
-        for i in 0..self.archive.len() {
-            let file = self.archive.by_index(i)?;
-            if file.name()?.ends_with(".kotlin_builtins") {
-                found = true;
-                let bytes = self.metadata.read(file)?;
-                classes.extend(crate::kotlin_builtins::parse_builtins_classes(&bytes));
-            }
+        let names = metadata_names(&self.archive, |name| name.ends_with(".kotlin_builtins"))?;
+        for name in names {
+            found = true;
+            let bytes = self.metadata.read(self.archive.by_name(&name)?)?;
+            classes.extend(crate::kotlin_builtins::parse_builtins_classes(&bytes));
         }
         if found {
             classes.extend(crate::kotlin_builtins::synthetic_function_classes());
@@ -310,40 +496,67 @@ impl<R: Read + Seek> JarReader<R> {
     }
 
     /// The archive's `META-INF/*.kotlin_module` files, merged, or `None`
-    /// when it has none or none decodes.
+    /// when it has none or any mapping fails to decode.
     pub fn kotlin_module(
         &mut self,
     ) -> Result<Option<crate::kotlin_module::KotlinModuleMapping>, JarReadError> {
-        let mut merged: Option<crate::kotlin_module::KotlinModuleMapping> = None;
-        for i in 0..self.archive.len() {
-            let file = self.archive.by_index(i)?;
-            let name = file.name()?;
-            if !name.starts_with("META-INF/") || !name.ends_with(".kotlin_module") {
-                continue;
-            }
-            let bytes = self.metadata.read(file)?;
-            let Ok(mapping) = crate::kotlin_module::parse_kotlin_module(&bytes) else {
-                continue;
+        let mut merged = crate::kotlin_module::ModuleMappings::default();
+        let mut remaining = crate::kotlin_module::MAX_MODULE_MAPPING_BYTES;
+        let names = metadata_names(&self.archive, |name| {
+            name.starts_with("META-INF/") && name.ends_with(".kotlin_module")
+        })?;
+        for name in names {
+            let bytes = self.metadata.read(self.archive.by_name(&name)?)?;
+            let Ok(mapping) =
+                crate::kotlin_module::parse_kotlin_module_with_budget(&bytes, &mut remaining)
+            else {
+                return Ok(None);
             };
-            match &mut merged {
-                Some(m) => m.merge(mapping),
-                None => merged = Some(mapping),
-            }
+            merged.add(mapping);
         }
-        Ok(merged)
+        Ok(merged.finish())
     }
+}
+
+/// Collect only the metadata names the caller needs to open, leaving
+/// unrelated local headers and compressed contents unread.
+fn metadata_names<R: Read + Seek>(
+    archive: &ZipArchive<R>,
+    matches: impl Fn(&str) -> bool,
+) -> Result<Vec<String>, JarReadError> {
+    let mut names = Vec::new();
+    for name in archive.file_names() {
+        let name = name?;
+        if matches(&name) {
+            names.push(name.into_owned());
+        }
+    }
+    Ok(names)
 }
 
 /// Bound the decompressed bytes even if a ZIP entry understates its size.
 pub(crate) fn read_entry(reader: impl Read, limit: u64) -> Result<Vec<u8>, JarReadError> {
+    read_bounded(reader, limit, "archive entry")
+}
+
+/// Maximum unpacked size of a class, module descriptor or metadata entry.
+pub(crate) const MAX_ENTRY_BYTES: u64 = 64 << 20;
+
+/// Read at most `limit` bytes, including when a compressed entry misstates
+/// its size. The extra byte distinguishes an exact fit from truncation.
+pub(crate) fn read_bounded(
+    reader: impl Read,
+    limit: u64,
+    what: &str,
+) -> Result<Vec<u8>, JarReadError> {
     let mut bytes = Vec::new();
     reader
         .take(limit.saturating_add(1))
         .read_to_end(&mut bytes)?;
     if bytes.len() as u64 > limit {
-        return Err(JarReadError::ParseFailed(
-            "an archive entry exceeds the size limit".into(),
-        ));
+        return Err(JarReadError::ParseFailed(format!(
+            "{what} exceeds size limit"
+        )));
     }
     Ok(bytes)
 }
@@ -360,6 +573,21 @@ impl JarReader<JarBytes> {
             archive: open_archive(path)?,
             metadata: MetadataBudget::default(),
         })
+    }
+
+    /// Open an archive for a content-keyed decode and return the identity
+    /// of its central directory if the read established one.
+    pub(crate) fn from_path_identified(
+        path: &Path,
+    ) -> Result<(Self, Option<ContentHash>), JarReadError> {
+        let (archive, identity) = open_archive_identified(path)?;
+        Ok((
+            Self {
+                archive,
+                metadata: MetadataBudget::default(),
+            },
+            identity,
+        ))
     }
 
     pub fn read_class(&mut self, class_path: &str) -> Result<ClassStub, JarReadError> {
@@ -384,31 +612,19 @@ impl<R: Read + Seek> JarReader<R> {
     ) -> Result<Vec<(String, String)>, JarReadError> {
         let multi_release = self.is_multi_release();
         let mut chosen: FxHashMap<String, (u16, String)> = FxHashMap::default();
-        for i in 0..self.archive.len() {
-            let name = self.archive.by_index(i)?.name()?.into_owned();
-            let Some(stem) = name.strip_suffix(".class") else {
+        for name in self.archive.file_names() {
+            let name = name?;
+            let Some((version, path)) = release_entry(&name, multi_release, release) else {
                 continue;
             };
-            let (version, class) = match stem.strip_prefix("META-INF/versions/") {
-                Some(rest) => {
-                    let Some((version, class)) = rest.split_once('/') else {
-                        continue;
-                    };
-                    let Ok(version) = version.parse::<u16>() else {
-                        continue;
-                    };
-                    if !multi_release || version < 9 || release.is_some_and(|r| version > r) {
-                        continue;
-                    }
-                    (version, class)
-                }
-                None => (0, stem),
+            let Some(class) = path.strip_suffix(".class") else {
+                continue;
             };
             let fqn = class.replace('/', ".");
             match chosen.get(&fqn) {
                 Some((best, _)) if *best >= version => {}
                 _ => {
-                    chosen.insert(fqn, (version, name));
+                    chosen.insert(fqn, (version, name.into_owned()));
                 }
             }
         }
@@ -421,27 +637,12 @@ impl<R: Read + Seek> JarReader<R> {
     /// Whether the manifest declares `Multi-Release: true`; attribute names
     /// and this value compare without case (JAR File Specification).
     fn is_multi_release(&mut self) -> bool {
-        let Ok(manifest) = self.archive.by_name("META-INF/MANIFEST.MF") else {
-            return false;
-        };
-        let Some(text) = read_manifest_unwrapped(manifest) else {
-            return false;
-        };
-        text.lines()
-            .take_while(|line| !line.is_empty())
-            .any(|line| {
-                line.split_once(':').is_some_and(|(key, value)| {
-                    key.trim().eq_ignore_ascii_case("Multi-Release")
-                        && value.trim().eq_ignore_ascii_case("true")
-                })
-            })
+        is_multi_release_manifest(read_manifest(&mut self.archive).as_deref())
     }
 }
 
 #[derive(Debug, thiserror::Error)]
 pub enum JarReadError {
-    #[error("failed to open JAR: {0}")]
-    OpenFailed(String),
     #[error("entry not found: {0}")]
     EntryNotFound(String),
     #[error("I/O error: {0}")]
@@ -501,8 +702,8 @@ pub struct JarClassIndex {
     #[serde(default)]
     builtins: FxHashMap<String, ClassStub>,
     /// The archive's `.kotlin_module` package parts, or `None` when it has
-    /// no module file, in which case its facades are found by reading its
-    /// classes.
+    /// no complete module mapping, in which case its facades are found by
+    /// reading its classes.
     #[serde(default)]
     kotlin_module: Option<crate::kotlin_module::KotlinModuleMapping>,
     /// The source sets of a Kotlin Multiplatform composite metadata archive,
@@ -554,7 +755,6 @@ struct SourceSetStubs {
 )]
 pub struct ClassEntry {
     path: String,
-    size: u32,
 }
 
 impl ClassEntry {
@@ -582,7 +782,15 @@ impl JarClassIndex {
     /// source set: each `<sourceSet>/` klib component is kept apart, for
     /// [`Self::source_set`] to serve.
     pub fn build_from_path(path: &Path, release: Option<u16>) -> Result<Self, JarReadError> {
-        let mut archive = open_archive(path)?;
+        Self::build_from_open_archive(path, open_archive(path)?, release)
+    }
+
+    /// Index the classes and metadata of the already opened ZIP archive.
+    pub(crate) fn build_from_open_archive<R: Read + Seek>(
+        path: &Path,
+        mut archive: ZipArchive<R>,
+        release: Option<u16>,
+    ) -> Result<Self, JarReadError> {
         if crate::klib::is_klib_path(path) {
             return Self::build_from_klib(archive);
         }
@@ -654,7 +862,6 @@ impl JarClassIndex {
         let fqn = stub.fqn.to_string();
         self.index.entry(fqn.clone()).or_insert_with(|| ClassEntry {
             path: format!("{BUILTINS_SENTINEL_PREFIX}{fqn}"),
-            size: 0,
         });
         self.builtins.entry(fqn).or_insert(stub);
     }
@@ -665,7 +872,7 @@ impl JarClassIndex {
     ) -> Result<Self, JarReadError> {
         let mut index = FxHashMap::default();
         for (fqn, path) in jar.class_entries(release)? {
-            index.insert(fqn, ClassEntry { path, size: 0 });
+            index.insert(fqn, ClassEntry { path });
         }
 
         // Kotlin core types (`Int`, `List`, `Any`, …) are declared in
@@ -711,7 +918,7 @@ impl JarClassIndex {
     }
 
     /// The classes the archive's `.kotlin_module` files name as holding
-    /// top-level declarations, or `None` when it has no module file.
+    /// top-level declarations, or `None` when it has no complete mapping.
     pub(crate) fn module_facades(&self) -> Option<FxHashSet<&str>> {
         let module = self.kotlin_module()?;
         Some(
@@ -747,7 +954,7 @@ impl JarClassIndex {
     }
 
     /// The archive's `.kotlin_module` package parts, or `None` when it has
-    /// no module file.
+    /// no complete module mapping.
     pub fn kotlin_module(&self) -> Option<&crate::kotlin_module::KotlinModuleMapping> {
         self.kotlin_module.as_ref()
     }
@@ -768,7 +975,7 @@ impl JarClassIndex {
 
     /// Insert a class entry into the index.
     pub fn insert(&mut self, fqn: String, path: String) {
-        self.index.insert(fqn, ClassEntry { path, size: 0 });
+        self.index.insert(fqn, ClassEntry { path });
     }
 
     /// Index the classes a JDK's `lib/ct.sym` serves at Java release
@@ -783,7 +990,14 @@ impl JarClassIndex {
         reader: R,
         release: u16,
     ) -> Result<Self, JarReadError> {
-        let mut archive = ZipArchive::new(reader)?;
+        Self::build_from_ct_sym_archive(&ZipArchive::new(reader)?, release)
+    }
+
+    /// Index a release from the already opened signature archive.
+    pub(crate) fn build_from_ct_sym_archive<R: Read + Seek>(
+        archive: &ZipArchive<R>,
+        release: u16,
+    ) -> Result<Self, JarReadError> {
         let mut index = JarClassIndex::default();
         let Some(letter) = ct_sym_release_letter(release) else {
             return Ok(index);
@@ -795,8 +1009,8 @@ impl JarClassIndex {
         // for this release so both layouts index accurately.
         let mut entries = Vec::new();
         let mut module_dirs = FxHashSet::default();
-        for i in 0..archive.len() {
-            let name = archive.by_index(i)?.name()?.into_owned();
+        for name in archive.file_names() {
+            let name = name?.into_owned();
             let Some((releases, rest)) = name.split_once('/') else {
                 continue;
             };
@@ -855,6 +1069,82 @@ impl JarClassIndex {
 mod tests {
     use super::*;
     use std::io::{Cursor, Write};
+
+    thread_local! {
+        static REWRITES: std::cell::RefCell<Vec<Vec<u8>>> = const { std::cell::RefCell::new(Vec::new()) };
+    }
+
+    pub(super) fn rewrite_during_parse(path: &Path) {
+        if let Some(bytes) = REWRITES.with_borrow_mut(Vec::pop) {
+            let modified = path.metadata().unwrap().modified().unwrap();
+            let mut file = File::options().write(true).open(path).unwrap();
+            file.write_all(&bytes).unwrap();
+            file.set_modified(modified).unwrap();
+        }
+    }
+
+    fn check_directory_identity(extended: bool) {
+        let jar = |name: &str| {
+            let mut writer = zip::ZipWriter::new(Cursor::new(Vec::new()));
+            if extended {
+                writer.set_raw_zip64_extensible_data_sector(Box::default());
+            }
+            writer
+                .start_file(name, zip::write::SimpleFileOptions::default())
+                .unwrap();
+            writer.finish().unwrap().into_inner()
+        };
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("input.jar");
+        let original = jar("a/A.class");
+        let identity = ContentHash::of_archive_bytes(&original);
+        assert_eq!(identity == ContentHash::of_bytes(&original), extended);
+        std::fs::write(&path, &original).unwrap();
+        let (archive, hash) = open_archive_identified(&path).unwrap();
+        assert_eq!(hash, Some(identity));
+        assert!(archive.index_for_name("a/A.class").is_some());
+
+        // Restore the original before the parser's caller checks the stamp.
+        REWRITES.replace(vec![original, jar("b/B.class")]);
+        let result = open_archive_identified(&path);
+        REWRITES.with_borrow(|writes| assert!(writes.is_empty()));
+        if let Ok((archive, Some(hash))) = result {
+            assert_ne!(
+                (hash, archive.index_for_name("b/B.class").is_some()),
+                (identity, true),
+                "the temporary directory was published under the original identity"
+            );
+        }
+    }
+
+    #[test]
+    fn zip_identity_survives_a_restored_rewrite_during_parsing() {
+        check_directory_identity(false);
+    }
+
+    #[test]
+    fn zip64_identity_survives_a_restored_rewrite_during_parsing() {
+        check_directory_identity(true);
+    }
+
+    #[test]
+    fn a_malformed_module_mapping_requires_class_scanning() {
+        let mut zip = zip::ZipWriter::new(Cursor::new(Vec::new()));
+        let options = zip::write::SimpleFileOptions::default();
+        zip.start_file("META-INF/valid.kotlin_module", options)
+            .unwrap();
+        for word in [3u32, 2, 4, 0, 0] {
+            zip.write_all(&word.to_be_bytes()).unwrap();
+        }
+        zip.start_file("META-INF/broken.kotlin_module", options)
+            .unwrap();
+        zip.write_all(&[0]).unwrap();
+        zip.start_file("p/AKt.class", options).unwrap();
+        let archive = zip.finish().unwrap();
+        let index = JarClassIndex::build_from_jar(archive, None).unwrap();
+        assert!(index.kotlin_module().is_none());
+        assert!(matches!(index.kotlin_facades(), KotlinFacades::Unknown));
+    }
 
     fn klib(unique_name: &str, classes: &[&str]) -> crate::klib::KlibContents {
         crate::klib::KlibContents {
@@ -994,7 +1284,32 @@ mod tests {
         assert!(error.to_string().contains("size limit"), "{error}");
         let mut archive = ZipArchive::new(Cursor::new(jar.as_slice())).unwrap();
         let manifest = archive.by_name("META-INF/MANIFEST.MF").unwrap();
-        assert!(read_manifest_unwrapped(manifest).is_none());
+        assert!(read_manifest_unwrapped(manifest).is_err());
+    }
+
+    #[test]
+    fn class_index_does_not_open_unrelated_zip_entries() {
+        let mut zip = zip::ZipWriter::new(Cursor::new(Vec::new()));
+        let options = zip::write::SimpleFileOptions::default()
+            .compression_method(zip::CompressionMethod::Stored);
+        zip.start_file("unused.txt", options).unwrap();
+        zip.write_all(b"unused").unwrap();
+        zip.start_file("p/Good.class", options).unwrap();
+        let mut bytes = zip.finish().unwrap().into_inner();
+        // Damage only the unused entry's local header. The central
+        // directory and the class's local header remain intact.
+        bytes[0] = 0;
+        let index = JarClassIndex::build_from_jar(Cursor::new(bytes), None).unwrap();
+        assert_eq!(index.class_path_for("p.Good"), Some("p/Good.class"));
+    }
+
+    #[test]
+    fn bounded_class_read_rejects_an_oversized_stream() {
+        assert_eq!(read_bounded(&b"abc"[..], 3, "class file").unwrap(), b"abc");
+        assert!(matches!(
+            read_bounded(std::io::repeat(0), 3, "class file"),
+            Err(JarReadError::ParseFailed(message)) if message == "class file exceeds size limit"
+        ));
     }
 
     #[test]
@@ -1060,6 +1375,71 @@ mod tests {
         assert!(!index.contains("b.B"));
     }
 
+    #[test]
+    fn unicode_path_repair_handles_prefixes_and_zip_like_comment_bytes() {
+        let mut bytes = jar_with_stale_unicode_path();
+        let comment = b"ignored PK\x05\x06 fake footer followed by padding bytes";
+        let size = bytes.len();
+        bytes[size - 2..size].copy_from_slice(&(comment.len() as u16).to_le_bytes());
+        bytes.extend(comment);
+        let mut prefixed = b"#!/bin/sh\nexit 0\n".to_vec();
+        prefixed.extend(&bytes);
+        let dir = tempfile::tempdir().unwrap();
+        for (i, mut data) in [bytes, prefixed].into_iter().enumerate() {
+            let original = ContentHash::of_archive_bytes(&data);
+            let mut recorded = None;
+            assert!(retag_unicode_extra_fields(&mut data, |bytes| {
+                recorded = Some(ContentHash::of_archive_bytes(bytes));
+            }));
+            assert_eq!(recorded, Some(original));
+            let path = dir.path().join(format!("repair-{i}.jar"));
+            std::fs::write(&path, data).unwrap();
+            let index = JarClassIndex::build_from_path(&path, None).unwrap();
+            assert!(index.contains("a.A"));
+            assert!(!index.contains("b.B"));
+        }
+    }
+
+    #[test]
+    fn manifest_class_path_decodes_local_uri_references() {
+        let dir = tempfile::tempdir().unwrap();
+        let parent = dir.path().join("deps");
+        std::fs::create_dir(&parent).unwrap();
+        let path = parent.join("library.jar");
+        std::fs::write(&path, versioned_jar("Manifest-Version: 1.0\nClass-Path: dep%20one.jar %E6%97%A5.jar ../outside.jar http://127.0.0.1:9/no.jar http://localhost/lib/x.jar foo:/lib/x.jar\n\n")).unwrap();
+        assert_eq!(
+            manifest_class_path(&path),
+            [
+                parent.join("dep one.jar"),
+                parent.join("日.jar"),
+                dir.path().join("outside.jar"),
+            ]
+        );
+    }
+
+    #[test]
+    fn duplicate_zip_entries_serve_the_last_class_once() {
+        let mut zip = zip::ZipWriter::new(Cursor::new(Vec::new()));
+        let options = zip::write::SimpleFileOptions::default()
+            .compression_method(zip::CompressionMethod::Stored);
+        zip.start_file("p/A.class", options).unwrap();
+        zip.write_all(b"old!").unwrap();
+        zip.start_file("p/B.class", options).unwrap();
+        zip.write_all(b"new!").unwrap();
+        let mut bytes = zip.finish().unwrap().into_inner();
+        for i in 0..=bytes.len() - b"p/B.class".len() {
+            if bytes[i..].starts_with(b"p/B.class") {
+                bytes[i + 2] = b'A';
+            }
+        }
+        let mut reader = JarReader::from_reader(Cursor::new(bytes)).unwrap();
+        assert_eq!(
+            reader.class_entries(None).unwrap(),
+            [("p.A".to_owned(), "p/A.class".to_owned())]
+        );
+        assert_eq!(reader.read_class_bytes("p/A.class").unwrap(), b"new!");
+    }
+
     /// Each continuation form the JAR specification allows joins its line,
     /// and a UTF-8 code point split across a line break survives.
     #[test]
@@ -1077,6 +1457,10 @@ mod tests {
             unwrap(b"Class-Path: a.jar\r  b.jar\r"),
             "Class-Path: a.jar b.jar\r"
         );
+        assert_eq!(
+            main_manifest_attribute(&unwrap(b"X: a\r b\rY: c\r"), "X"),
+            Some("ab")
+        );
         // `é` is 0xC3 0xA9, split across the break.
         assert_eq!(unwrap(b"Name: caf\xC3\r\n \xA9\r\n"), "Name: café\r\n");
     }
@@ -1090,6 +1474,21 @@ mod tests {
             zip.start_file(*name, options).unwrap();
         }
         zip.finish().unwrap().into_inner()
+    }
+
+    #[test]
+    fn ct_sym_release_views_share_one_open_archive() {
+        let archive = ZipArchive::new(Cursor::new(ct_sym(&[
+            "89/java.base/java/lang/String.sig",
+            "9/java.base/java/lang/Module.sig",
+        ])))
+        .unwrap();
+        let eight = JarClassIndex::build_from_ct_sym_archive(&archive, 8).unwrap();
+        let nine = JarClassIndex::build_from_ct_sym_archive(&archive, 9).unwrap();
+        assert!(eight.contains("java.lang.String"));
+        assert!(nine.contains("java.lang.String"));
+        assert!(!eight.contains("java.lang.Module"));
+        assert!(nine.contains("java.lang.Module"));
     }
 
     /// JDK 9 to 11 write the releases before modules with no module

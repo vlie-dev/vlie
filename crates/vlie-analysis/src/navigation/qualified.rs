@@ -4,6 +4,7 @@
 //! Type names, imports, and annotation references in source files.
 
 use crate::semantic::{header_class_id, is_header_type_parameter};
+use rustc_hash::FxHashSet;
 use vlie_common::SyntaxKind;
 use vlie_def::TypeRef;
 use vlie_hir::DefKind;
@@ -155,22 +156,38 @@ pub fn imported_callables<'db>(
         return Vec::new();
     }
     let name = vlie_parser::identifier_name(last.text());
-    let mut out = imported_class_members(db, file, qualifier, name);
+    let mut out = class_imports(db, file, qualifier, name);
     for target in imported_top_level(db, file, qualifier, name) {
         if matches!(target, CallableTarget::TypeAlias(_)) {
             continue;
         }
-        let symbol = callable_symbol(db, file, target);
-        if !out.contains(&symbol) {
-            out.push(symbol);
-        }
+        out.push(callable_symbol(db, file, target));
     }
-    out
+    unique_declarations(out)
+}
+
+/// Projection can give several overloads the same declared symbol.
+/// Keep the first occurrence in lookup order.
+fn unique_declarations(mut symbols: Vec<DefKind<'_>>) -> Vec<DefKind<'_>> {
+    if symbols.len() > 1 {
+        let mut seen = FxHashSet::default();
+        symbols.retain(|symbol| seen.insert(*symbol));
+    }
+    symbols
 }
 
 /// The members named `name` of the class that `qualifier` spells, one for
 /// each declaration.
 pub fn imported_class_members<'db>(
+    db: &'db dyn Db,
+    file: SourceFile,
+    qualifier: &[SyntaxToken],
+    name: &str,
+) -> Vec<DefKind<'db>> {
+    unique_declarations(class_imports(db, file, qualifier, name))
+}
+
+fn class_imports<'db>(
     db: &'db dyn Db,
     file: SourceFile,
     qualifier: &[SyntaxToken],
@@ -189,10 +206,7 @@ pub fn imported_class_members<'db>(
         .iter()
     {
         let member = crate::symbol::member_symbol(owner, member);
-        let declared = crate::symbol::declared_symbol(db, view, &member);
-        if !out.contains(&declared) {
-            out.push(declared);
-        }
+        out.push(crate::symbol::declared_symbol(db, view, &member));
     }
     out
 }
@@ -259,16 +273,25 @@ pub fn imported_top_level<'db>(
     qualifier: &[SyntaxToken],
     name: &str,
 ) -> Vec<CallableTarget<'db>> {
-    let package: Vec<&str> = qualifier
-        .iter()
-        .map(|segment| vlie_parser::identifier_name(segment.text()))
-        .collect();
-    let package = package.join(".");
+    let package = package_name(qualifier);
     crate::callables::kotlin_callables(db, file, CallableLookup::Name(name))
         .into_iter()
         .filter(|callable| callable.package == package)
         .map(|callable| callable.target)
         .collect()
+}
+
+/// The package index uses identifier names, including for escaped
+/// Kotlin segments. Keep token ranges for the original spellings.
+fn package_name(segments: &[SyntaxToken]) -> String {
+    let mut package = String::new();
+    for (index, token) in segments.iter().enumerate() {
+        if index != 0 {
+            package.push('.');
+        }
+        package.push_str(vlie_parser::identifier_name(token.text()));
+    }
+    package
 }
 
 /// A package declaration, type reference or import.
@@ -351,11 +374,7 @@ pub fn qualified_symbol<'db>(
     if !declaration && let Some(tid) = resolve_segments(db, file, prefix, enclosing) {
         return Some(DefKind::Type(tid));
     }
-    let package = prefix
-        .iter()
-        .map(|t| t.text())
-        .collect::<Vec<_>>()
-        .join(".");
+    let package = package_name(prefix);
     if !declaration && !vlie_def::package_exists(db, file.language(db), &package) {
         return None;
     }
@@ -566,6 +585,39 @@ mod tests {
             imported_class_members(db.db(), java_file, &java_dp_qualifier, "getLabel").as_slice(),
             [DefKind::Property(_)]
         ));
+    }
+
+    #[test]
+    fn quoted_package_tracks_callable_and_type_edits_in_both_languages() {
+        let mut fixture = TestDb::new();
+        let (library, _) = fixture.add_kotlin("package p.`in`\nfun run() {}");
+        let (kotlin, _) = fixture.add_kotlin("import p.`in`.run\n");
+        let (java, _) = fixture.add_java("import p.in.Box;");
+        fixture.seal_workspace();
+        let package = |db: &dyn Db, file: SourceFile| {
+            let prefix = import_qualifier_tokens(db, file);
+            let kind = if file.language(db).is_kotlin() {
+                SyntaxKind::KT_IMPORT_DIRECTIVE
+            } else {
+                SyntaxKind::IMPORT_DECL
+            };
+            match qualified_symbol(db, file, kind, &prefix, &[]) {
+                Some(DefKind::Package(name)) => Some(name.text(db)),
+                _ => None,
+            }
+        };
+        assert_eq!(package(fixture.db(), kotlin).as_deref(), Some("p.in"));
+        // A function emits a JVM file facade. A type alias alone does not.
+        assert_eq!(package(fixture.db(), java).as_deref(), Some("p.in"));
+        fixture.set_file_text(library, "package p.`in`\ntypealias Box = String");
+        assert_eq!(package(fixture.db(), kotlin).as_deref(), Some("p.in"));
+        assert_eq!(package(fixture.db(), java), None);
+        fixture.set_file_text(library, "package p.`in`\nclass Box");
+        assert_eq!(package(fixture.db(), java).as_deref(), Some("p.in"));
+        assert_eq!(package(fixture.db(), kotlin), package(fixture.db(), java));
+        fixture.set_file_text(library, "package other\nclass Box");
+        assert_eq!(package(fixture.db(), kotlin), None);
+        assert_eq!(package(fixture.db(), java), None);
     }
 
     #[test]

@@ -140,27 +140,31 @@ pub fn library_class_name(binary: &str) -> Option<LibraryClassName> {
         return None;
     }
     let (package, classes) = binary.rsplit_once('.').unwrap_or(("", binary));
-    let segments: Vec<&str> = classes.split('$').collect();
-    // An anonymous or local class's binary name goes on with a digit after
-    // `$`, and a synthetic one has an empty segment.
-    let member_types_only = segments[1..]
-        .iter()
-        .all(|s| s.starts_with(|c: char| !c.is_ascii_digit()));
-    let top = segments.first()?;
-    let simple = segments.last()?;
-    let real = !top.is_empty() && *top != "package-info" && *top != "module-info";
-    if !(real && member_types_only) {
+    let mut segments = classes.split('$');
+    let top = segments.next()?;
+    if matches!(top, "" | "package-info" | "module-info") {
         return None;
     }
-    let dotted = segments.join(".");
-    let fqn = if package.is_empty() {
-        dotted
+    let mut simple = top;
+    for segment in segments {
+        // Empty and digit-prefixed segments describe synthetic,
+        // anonymous or local classes.
+        if segment.is_empty() || segment.starts_with(|c: char| c.is_ascii_digit()) {
+            return None;
+        }
+        simple = segment;
+    }
+    let fqn = if classes == top {
+        SmolStr::new(binary)
     } else {
-        format!("{package}.{dotted}")
+        let mut dotted = String::with_capacity(binary.len());
+        dotted.push_str(&binary[..binary.len() - classes.len()]);
+        dotted.extend(classes.chars().map(|c| if c == '$' { '.' } else { c }));
+        SmolStr::from(dotted)
     };
     Some(LibraryClassName {
         simple: SmolStr::new(simple),
-        fqn: fqn.into(),
+        fqn,
         package: SmolStr::new(package),
         facade: top.ends_with("Kt") && top.len() > 2,
     })
@@ -404,6 +408,11 @@ mod tests {
     #[test]
     fn a_class_name_leaves_out_what_no_source_names() {
         let name = library_class_name("p.Outer$Inner").unwrap();
+        assert_eq!(
+            library_class_name("p$kg.Outer$Outer").unwrap().fqn,
+            "p$kg.Outer.Outer"
+        );
+        assert!(library_class_name("p.Outer$$Inner").is_none());
         assert_eq!(name.fqn, "p.Outer.Inner");
         assert_eq!(name.simple, "Inner");
         assert_eq!(name.package, "p");

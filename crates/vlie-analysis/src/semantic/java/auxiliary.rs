@@ -275,7 +275,7 @@ fn named_by_an_earlier_class<'db>(
             .collect()
     };
     let names: Vec<Vec<vlie_salsa::TypeId<'db>>> = earlier.iter().map(named_by).collect();
-    let this = super::checked::class_self_tid(cx, decl);
+    let this = crate::semantic::common::declared_class(cx, decl);
     if this.is_some_and(|this| names.iter().flatten().any(|&t| t == this)) {
         return false;
     }

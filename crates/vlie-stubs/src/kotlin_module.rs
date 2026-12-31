@@ -25,13 +25,16 @@
 //! whose JVM package differs, `6` per such part an index into the module's
 //! JVM package names, `7` per such part a one-based facade index.
 
-use rustc_hash::FxHashMap;
+use rustc_hash::{FxHashMap, FxHashSet};
 use smol_str::SmolStr;
 
 use crate::kotlin_proto::{ProtoError, Reader};
 
 /// The most version words a header may declare.
 const MAX_VERSION_WORDS: usize = 16;
+
+/// Expanded name and part storage across all module files of an archive.
+pub(crate) const MAX_MODULE_MAPPING_BYTES: usize = 256 << 20;
 
 /// One Kotlin module's package parts.
 #[derive(
@@ -60,6 +63,7 @@ pub struct KotlinModuleMapping {
     Clone,
     PartialEq,
     Eq,
+    Hash,
     serde::Serialize,
     serde::Deserialize,
     rkyv::Archive,
@@ -81,30 +85,45 @@ impl KotlinModuleMapping {
         let Some(parts) = self.packages.get(package) else {
             return Vec::new();
         };
-        let mut out: Vec<&str> = Vec::new();
+        let mut out = Vec::new();
+        let mut seen = FxHashSet::default();
         for part in parts {
             for class in std::iter::once(&part.class).chain(part.facade.iter()) {
-                if !out.contains(&class.as_str()) {
-                    out.push(class);
+                if seen.insert(class.as_str()) {
+                    out.push(class.as_str());
                 }
             }
         }
         out
     }
+}
 
-    /// Merge another module file of the same archive into this one.
-    pub(crate) fn merge(&mut self, other: KotlinModuleMapping) {
+/// Merge module files without repeatedly scanning the parts already collected.
+#[derive(Default)]
+pub(crate) struct ModuleMappings {
+    mapping: Option<KotlinModuleMapping>,
+    seen: FxHashMap<SmolStr, FxHashSet<KotlinPackagePart>>,
+}
+
+impl ModuleMappings {
+    pub(crate) fn add(&mut self, other: KotlinModuleMapping) {
+        let mapping = self.mapping.get_or_insert_with(Default::default);
+        if mapping.version.is_empty() {
+            mapping.version = other.version;
+        }
         for (package, parts) in other.packages {
-            let entry = self.packages.entry(package).or_default();
+            let seen = self.seen.entry(package.clone()).or_default();
+            let entry = mapping.packages.entry(package).or_default();
             for part in parts {
-                if !entry.contains(&part) {
+                if seen.insert(part.clone()) {
                     entry.push(part);
                 }
             }
         }
-        if self.version.is_empty() {
-            self.version = other.version;
-        }
+    }
+
+    pub(crate) fn finish(self) -> Option<KotlinModuleMapping> {
+        self.mapping
     }
 }
 
@@ -115,6 +134,14 @@ fn be_u32(bytes: &[u8], at: usize) -> Option<u32> {
 
 /// Decode one `.kotlin_module` file.
 pub fn parse_kotlin_module(bytes: &[u8]) -> Result<KotlinModuleMapping, ProtoError> {
+    let mut remaining = MAX_MODULE_MAPPING_BYTES;
+    parse_kotlin_module_with_budget(bytes, &mut remaining)
+}
+
+pub(crate) fn parse_kotlin_module_with_budget(
+    bytes: &[u8],
+    remaining: &mut usize,
+) -> Result<KotlinModuleMapping, ProtoError> {
     let count = be_u32(bytes, 0).ok_or(ProtoError::Truncated)? as usize;
     if count > MAX_VERSION_WORDS {
         return Err(ProtoError::TooDeep);
@@ -138,7 +165,7 @@ pub fn parse_kotlin_module(bytes: &[u8]) -> Result<KotlinModuleMapping, ProtoErr
         let (field, wire) = r.tag()?;
         match field {
             1 => parts_msgs.push(r.message(field, wire)?),
-            3 => jvm_packages.push(string(r.message(field, wire)?)),
+            3 => jvm_packages.push(dotted_name(r.message(field, wire)?)?),
             _ => r.skip(wire)?,
         }
     }
@@ -147,27 +174,55 @@ pub fn parse_kotlin_module(bytes: &[u8]) -> Result<KotlinModuleMapping, ProtoErr
         packages: FxHashMap::default(),
     };
     for msg in parts_msgs {
-        parse_package_parts(msg, &jvm_packages, &mut mapping)?;
+        parse_package_parts(msg, &jvm_packages, &mut mapping, remaining)?;
     }
     Ok(mapping)
 }
 
-fn string(bytes: &[u8]) -> SmolStr {
-    SmolStr::new(String::from_utf8_lossy(bytes))
+fn valid_segment(name: &str) -> bool {
+    !name.is_empty() && !name.contains(['.', '/', ';', '[', '\0'])
 }
 
-fn qualified(package: &str, short: &str) -> SmolStr {
-    if package.is_empty() {
+fn short_name(bytes: &[u8]) -> Result<SmolStr, ProtoError> {
+    std::str::from_utf8(bytes)
+        .ok()
+        .filter(|s| valid_segment(s))
+        .map(SmolStr::new)
+        .ok_or(ProtoError::Missing("valid Kotlin module short class name"))
+}
+
+fn dotted_name(bytes: &[u8]) -> Result<SmolStr, ProtoError> {
+    let name = std::str::from_utf8(bytes)
+        .ok()
+        .filter(|s| s.is_empty() || s.split(['/', '.']).all(valid_segment))
+        .ok_or(ProtoError::Missing("valid Kotlin module package name"))?;
+    Ok(SmolStr::new(name.replace('/', ".")))
+}
+
+fn charge(remaining: &mut usize, bytes: usize) -> Result<(), ProtoError> {
+    *remaining = remaining
+        .checked_sub(bytes)
+        .ok_or(ProtoError::ModuleMappingTooLarge)?;
+    Ok(())
+}
+
+fn qualified(package: &str, short: &str, remaining: &mut usize) -> Result<SmolStr, ProtoError> {
+    charge(
+        remaining,
+        package.len().saturating_add(short.len()).saturating_add(1),
+    )?;
+    Ok(if package.is_empty() {
         SmolStr::new(short)
     } else {
         smol_str::format_smolstr!("{package}.{short}")
-    }
+    })
 }
 
 fn parse_package_parts(
     msg: &[u8],
     jvm_packages: &[SmolStr],
     mapping: &mut KotlinModuleMapping,
+    remaining: &mut usize,
 ) -> Result<(), ProtoError> {
     let mut package = SmolStr::default();
     let mut short_names: Vec<SmolStr> = Vec::new();
@@ -180,45 +235,55 @@ fn parse_package_parts(
     while !r.at_end() {
         let (field, wire) = r.tag()?;
         match field {
-            1 => package = string(r.message(field, wire)?),
-            2 => short_names.push(string(r.message(field, wire)?)),
+            1 => package = dotted_name(r.message(field, wire)?)?,
+            2 => short_names.push(short_name(r.message(field, wire)?)?),
             3 => r.repeated_index(wire, &mut facade_ids)?,
-            4 => facade_names.push(string(r.message(field, wire)?)),
-            5 => jvm_short_names.push(string(r.message(field, wire)?)),
+            4 => facade_names.push(short_name(r.message(field, wire)?)?),
+            5 => jvm_short_names.push(short_name(r.message(field, wire)?)?),
             6 => r.repeated_index(wire, &mut jvm_package_ids)?,
             7 => r.repeated_index(wire, &mut jvm_facade_ids)?,
             _ => r.skip(wire)?,
         }
     }
-    let facade = |ids: &[u32], i: usize, in_package: &str| {
-        let id = ids.get(i)?.checked_sub(1)?;
-        facade_names
+    let facade = |ids: &[u32], i: usize, in_package: &str, remaining: &mut usize| {
+        let Some(id) = ids.get(i).and_then(|id| id.checked_sub(1)) else {
+            return Ok(None);
+        };
+        let name = facade_names
             .get(id as usize)
-            .map(|f| qualified(in_package, f))
+            .ok_or(ProtoError::Missing("multifile facade name"))?;
+        qualified(in_package, name, remaining).map(Some)
     };
-    let dotted = SmolStr::new(package.replace('/', "."));
-    let mut parts: Vec<KotlinPackagePart> = short_names
-        .iter()
-        .enumerate()
-        .map(|(i, short)| KotlinPackagePart {
-            class: qualified(&dotted, short),
-            facade: facade(&facade_ids, i, &dotted),
-        })
-        .collect();
-    for (i, short) in jvm_short_names.iter().enumerate() {
-        let Some(package_id) = jvm_package_ids.get(i).or(jvm_package_ids.last()) else {
-            continue;
-        };
-        let Some(jvm_package) = jvm_packages.get(*package_id as usize) else {
-            continue;
-        };
-        let jvm_package = jvm_package.replace('/', ".");
+    charge(
+        remaining,
+        package.len().saturating_add(std::mem::size_of::<SmolStr>()),
+    )?;
+    let count = short_names.len().saturating_add(jvm_short_names.len());
+    charge(
+        remaining,
+        count.saturating_mul(std::mem::size_of::<KotlinPackagePart>()),
+    )?;
+    let mut parts = Vec::with_capacity(count);
+    for (i, short) in short_names.iter().enumerate() {
         parts.push(KotlinPackagePart {
-            class: qualified(&jvm_package, short),
-            facade: facade(&jvm_facade_ids, i, &jvm_package),
+            class: qualified(&package, short, remaining)?,
+            facade: facade(&facade_ids, i, &package, remaining)?,
         });
     }
-    mapping.packages.entry(dotted).or_default().extend(parts);
+    for (i, short) in jvm_short_names.iter().enumerate() {
+        let package_id = jvm_package_ids
+            .get(i)
+            .or(jvm_package_ids.last())
+            .ok_or(ProtoError::Missing("JVM package id"))?;
+        let jvm_package = jvm_packages
+            .get(*package_id as usize)
+            .ok_or(ProtoError::Missing("JVM package name"))?;
+        parts.push(KotlinPackagePart {
+            class: qualified(jvm_package, short, remaining)?,
+            facade: facade(&jvm_facade_ids, i, jvm_package, remaining)?,
+        });
+    }
+    mapping.packages.entry(package).or_default().extend(parts);
     Ok(())
 }
 
@@ -276,6 +341,102 @@ mod tests {
                 "kotlin.collections.MapsKt",
             ]
         );
+    }
+
+    #[test]
+    fn metadata_module_rejects_malformed_package_and_part_names() {
+        for (package, part) in [("a..b", "Part"), ("p", ""), ("p", "sub/Part"), ("p", "A.B")] {
+            let mut parts = Vec::new();
+            string_field(1, package, &mut parts);
+            string_field(2, part, &mut parts);
+            assert!(
+                parse_kotlin_module(&module(&parts)).is_err(),
+                "{package} {part}"
+            );
+        }
+        let mut parts = Vec::new();
+        string_field(1, "", &mut parts);
+        string_field(2, "RootKt", &mut parts);
+        assert_eq!(
+            parse_kotlin_module(&module(&parts))
+                .unwrap()
+                .facade_classes(""),
+            ["RootKt"]
+        );
+        assert!(parse_kotlin_module(&module(&[10, 0, 18, 1, 0xff])).is_err());
+    }
+
+    #[test]
+    fn invalid_kotlin_module_part_references_are_rejected() {
+        let mut parts = Vec::new();
+        string_field(1, "p", &mut parts);
+        string_field(2, "AKt", &mut parts);
+        varint(3 << 3, &mut parts);
+        varint(2, &mut parts);
+        string_field(4, "Facade", &mut parts);
+        assert!(parse_kotlin_module(&module(&parts)).is_err());
+
+        let mut relocated = Vec::new();
+        string_field(1, "p", &mut relocated);
+        string_field(5, "BKt", &mut relocated);
+        assert!(parse_kotlin_module(&module(&relocated)).is_err());
+        varint(6 << 3, &mut relocated);
+        varint(1, &mut relocated);
+        let mut bytes = module(&relocated);
+        string_field(3, "jvm/dest", &mut bytes);
+        assert!(parse_kotlin_module(&bytes).is_err());
+    }
+
+    #[test]
+    fn relocated_parts_reuse_the_last_package_id() {
+        let mut parts = Vec::new();
+        string_field(1, "p", &mut parts);
+        string_field(5, "AKt", &mut parts);
+        string_field(5, "BKt", &mut parts);
+        varint(6 << 3, &mut parts);
+        varint(0, &mut parts);
+        varint(7 << 3, &mut parts);
+        varint(1, &mut parts);
+        string_field(4, "Facade", &mut parts);
+        let mut bytes = module(&parts);
+        string_field(3, "jvm/dest", &mut bytes);
+        let mapping = parse_kotlin_module(&bytes).unwrap();
+        assert_eq!(
+            mapping.facade_classes("p"),
+            ["jvm.dest.AKt", "jvm.dest.Facade", "jvm.dest.BKt"]
+        );
+    }
+
+    #[test]
+    fn expanded_module_names_share_a_budget_across_files() {
+        let mut parts = Vec::new();
+        string_field(1, &"p".repeat(1024), &mut parts);
+        for name in ["AKt", "BKt", "CKt"] {
+            string_field(2, name, &mut parts);
+        }
+        let bytes = module(&parts);
+        let mut remaining = 6000;
+        assert!(parse_kotlin_module_with_budget(&bytes, &mut remaining).is_ok());
+        assert!(matches!(
+            parse_kotlin_module_with_budget(&bytes, &mut remaining),
+            Err(ProtoError::ModuleMappingTooLarge)
+        ));
+    }
+
+    #[test]
+    fn module_merge_keeps_first_occurrence_order() {
+        let mut merged = ModuleMappings::default();
+        for names in [["AKt", "BKt", "AKt"], ["BKt", "CKt", "AKt"]] {
+            let mut parts = Vec::new();
+            string_field(1, "p", &mut parts);
+            for name in names {
+                string_field(2, name, &mut parts);
+            }
+            merged.add(parse_kotlin_module(&module(&parts)).unwrap());
+        }
+        let mapping = merged.finish().unwrap();
+        assert_eq!(mapping.packages["p"].len(), 3);
+        assert_eq!(mapping.facade_classes("p"), ["p.AKt", "p.BKt", "p.CKt"]);
     }
 
     #[test]

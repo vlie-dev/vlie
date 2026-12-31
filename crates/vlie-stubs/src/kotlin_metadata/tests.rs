@@ -91,6 +91,71 @@ fn the_jvm_name_resolver_applies_records() {
 }
 
 #[test]
+fn metadata_substring_budget_counts_the_source() {
+    fn varint(mut v: usize, out: &mut Vec<u8>) {
+        while v >= 128 {
+            out.push((v as u8) | 128);
+            v >>= 7;
+        }
+        out.push(v as u8);
+    }
+
+    let size = 1 << 16;
+    let count = MAX_RESOLVED_NAME_BYTES / size + 1;
+    let mut record = vec![8];
+    varint(count, &mut record);
+    record.extend([32, 0, 32, 0, 50]); // substring [0, 0], literal string
+    varint(size, &mut record);
+    record.extend(std::iter::repeat_n(b'a', size));
+    let mut types = vec![10];
+    varint(record.len(), &mut types);
+    types.extend(record);
+    let mut data = vec![0];
+    varint(types.len(), &mut data);
+    data.extend(types);
+    let mut nested = Vec::new();
+    for i in 0..count {
+        varint(i, &mut nested);
+    }
+    data.push(58);
+    varint(nested.len(), &mut data);
+    data.extend(nested);
+    let meta = MetadataAnnotation {
+        kind: 1,
+        data1: vec![data.into_iter().map(char::from).collect()],
+        ..Default::default()
+    };
+    assert!(matches!(
+        decode_payload(&meta),
+        Err(ProtoError::NamesTooLarge)
+    ));
+}
+
+#[test]
+fn metadata_repeated_jvm_names_share_storage() {
+    let pool = vec!["com/example/".to_owned() + &"N".repeat(256)];
+    let names = JvmNames::parse(&[], &pool).unwrap();
+    let first = names.class_name(0).unwrap();
+    let second = names.class_name(0).unwrap();
+    assert_eq!(first.as_ptr(), second.as_ptr());
+    let value = names.string(0).unwrap();
+    assert_eq!(value.as_ptr(), names.string(0).unwrap().as_ptr());
+    let names = JvmNames::parse(&[], &pool).unwrap();
+    names.resolved.borrow_mut().bytes = MAX_RESOLVED_NAME_BYTES - pool[0].len();
+    assert!(names.string(0).is_some());
+    assert_eq!(names.class_name(0), None);
+}
+
+#[test]
+fn metadata_substrings_count_utf16_code_units() {
+    let mut types = Vec::new();
+    record(&mut types, &[(4, 2), (4, 5)]);
+    let pool = vec!["𐐀p/C!".to_string()];
+    let names = JvmNames::parse(&types, &pool).unwrap();
+    assert_eq!(names.class_name(0).as_deref(), Some("p.C"));
+}
+
+#[test]
 fn a_hostile_range_is_rejected() {
     let mut types = vec![0x0a, 0x06, 0x08, 0xff, 0xff, 0xff, 0xff, 0x0f];
     types.truncate(8);
@@ -165,6 +230,90 @@ fn function(
         annotations: Vec::new(),
         hidden_api_since: None,
     }
+}
+
+#[test]
+fn metadata_overloads_parse_descriptors_once() {
+    let mut stub = ClassStub::new("p.K".into());
+    let mut functions = Vec::new();
+    let mut discarded = Vec::new();
+    for i in 0..32 {
+        stub.members.push(method(
+            "call",
+            &format!("(Lq/T{i};)V"),
+            vec![TypeRef::simple("T")],
+        ));
+        discarded.push(DiscardedJvmMethod {
+            name: "call".into(),
+            jvm_descriptor: format_smolstr!("(Lq/Hidden{i};)V"),
+            deprecated: true,
+            annotations: Vec::new(),
+        });
+        functions.push(function(
+            "call",
+            KotlinVisibility::Public,
+            Some(&format!("(Lp/T{i};)V")),
+            1,
+        ));
+    }
+    descriptors::PARSES.set(0);
+    super::reconcile::enrich_members(&mut stub, &functions, &[], false, &discarded);
+    assert_eq!(stub.members.len(), functions.len());
+    assert!(
+        stub.members
+            .iter()
+            .all(|member| member.kotlin_info.is_some())
+    );
+    assert!(descriptors::PARSES.get() <= 3 * functions.len());
+}
+
+#[test]
+fn metadata_discarded_annotations_are_linked_once() {
+    let mut stub = ClassStub::new("p.K".into());
+    let discarded = [DiscardedJvmMethod {
+        name: "call".into(),
+        jvm_descriptor: "()V".into(),
+        deprecated: true,
+        annotations: vec![KotlinAnnotation {
+            class: "kotlin.Deprecated".into(),
+            arguments: Vec::new(),
+        }],
+    }];
+    let f = function("call", KotlinVisibility::Public, Some("()V"), 0);
+    super::reconcile::enrich_members(&mut stub, &[f.clone(), f], &[], false, &discarded);
+    assert_eq!(stub.members.len(), 1);
+}
+
+#[test]
+fn metadata_unique_arity_records_the_structural_signature() {
+    let mut stub = ClassStub::new("p.K".into());
+    stub.members
+        .push(method("call", "(I)V", vec![TypeRef::simple("int")]));
+    let f = function("call", KotlinVisibility::Public, None, 1);
+    enrich_members(&mut stub, &[f], &[], false);
+    let function = stub.members[0]
+        .kotlin_info
+        .as_ref()
+        .unwrap()
+        .function()
+        .unwrap();
+    assert_eq!(
+        function.jvm_signature.as_ref(),
+        Some(&JvmMemberSignature {
+            name: "call".into(),
+            desc: "(I)V".into(),
+        })
+    );
+    let mut stub = ClassStub::new("p.P".into());
+    stub.members.push(method("getSize", "()I", Vec::new()));
+    enrich_members(&mut stub, &[], &[property("size", false, None)], false);
+    let property = stub.members[1]
+        .kotlin_info
+        .as_ref()
+        .unwrap()
+        .property()
+        .unwrap();
+    assert_eq!(property.jvm.getter.as_ref().unwrap().desc, "()I");
 }
 
 #[test]
@@ -968,5 +1117,8 @@ fn jvm_names_raw_class_name_preserves_literal_dollar_only() {
         names.raw_class_name(2).as_deref(),
         Some("p/Outer$1.Inner$2")
     );
+    let bytes = names.resolved.borrow().bytes;
+    assert_eq!(names.raw_class_name(2).as_deref(), Some("p/Outer$1.Inner$2"));
+    assert_eq!(names.resolved.borrow().bytes, bytes);
     assert_eq!(names.raw_class_name(3).as_deref(), Some("Local$Class"));
 }

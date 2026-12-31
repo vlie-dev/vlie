@@ -1,7 +1,7 @@
 ---
 artifact: requirements
 topic: architecture
-revised: 2026-12-27
+revised: 2026-12-31
 ---
 
 # Architecture requirements
@@ -433,23 +433,30 @@ report it where its user reads warnings rather than silently drop it.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-31
 - verification: behavioural
 - tests: [crates/vlie-stubs/src/class_parser.rs]
 
 The class file parser MUST tolerate unknown attributes without failing.
+Before decoding, the reader MUST bound expanded pool references and
+attribute nesting and reject a long or double missing its second pool
+slot.
 
 ## REQ-8663
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-31
 - verification: behavioural
 - tests: [crates/vlie-stubs/src/class_parser.rs,
   crates/vlie-stubs/src/signature.rs]
 
 The class file parser MUST extract generic type information from the JVM
-`Signature` attribute and round-trip real JDK class files.
+`Signature` attribute and round-trip real JDK class files. It MUST
+reject an overflowing array dimension or an over-deep or incomplete
+signature without panicking, retaining descriptor-derived information.
+Generic types MUST satisfy the grammar of their position before
+replacing descriptor facts.
 
 ## REQ-8664
 

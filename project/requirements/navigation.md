@@ -1,7 +1,7 @@
 ---
 artifact: requirements
 topic: navigation
-revised: 2026-12-24
+revised: 2026-12-31
 ---
 
 # Navigation requirements
@@ -106,9 +106,10 @@ not by name.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-31
 - verification: behavioural
-- tests: [crates/vlie-service/tests/it/sweep.rs,
+- tests: [crates/vlie-analysis/src/navigation/qualified.rs,
+  crates/vlie-service/tests/it/sweep.rs,
   crates/vlie-lsp/tests/it/conformance.rs]
 
 A navigation target's `DefId` MUST stay valid as long as its declaration

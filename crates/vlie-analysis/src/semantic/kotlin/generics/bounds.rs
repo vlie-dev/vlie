@@ -3,7 +3,7 @@
 
 //! Declaration-site checks for Kotlin type parameter constraints and bounds.
 
-use rustc_hash::FxHashSet;
+use rustc_hash::FxHashMap;
 use smol_str::SmolStr;
 use vlie_common::{Diagnostic, DiagnosticKind, SyntaxKind};
 use vlie_def::TypeRef;
@@ -11,7 +11,8 @@ use vlie_parser::SyntaxNode;
 
 use crate::semantic::{SemanticCheck, SemanticContext, SemanticVisitor};
 
-use super::{is_kotlin_bound_type_node, type_param_bound_target};
+use super::super::{CyclePolicy, cyclic_nodes};
+use super::{bare_type_name, is_kotlin_bound_type_node};
 
 /// A single declared type parameter as read off the CST: its name, the range to
 /// report at, and every bound written for it — the inline `<T : Bound>` form
@@ -31,6 +32,7 @@ struct DeclaredTypeParam {
 fn declared_type_params_with_bounds(
     decl: &SyntaxNode,
     unmatched: &mut Vec<(SmolStr, rowan::TextRange)>,
+    indices: &mut FxHashMap<SmolStr, usize>,
 ) -> Vec<DeclaredTypeParam> {
     let Some(list) = decl
         .children()
@@ -60,6 +62,10 @@ fn declared_type_params_with_bounds(
         })
         .collect();
 
+    // Keep the first declaration of a duplicate name during recovery.
+    for (index, param) in params.iter().enumerate() {
+        indices.entry(param.name.clone()).or_insert(index);
+    }
     if let Some(constraints) = decl
         .children()
         .find(|c| c.kind() == SyntaxKind::KT_TYPE_CONSTRAINT_LIST)
@@ -88,8 +94,8 @@ fn declared_type_params_with_bounds(
                 continue;
             };
             let bound = vlie_def::kotlin_type_ref(&bound_node);
-            if let Some(tp) = params.iter_mut().find(|p| p.name == name) {
-                tp.bounds.push(bound);
+            if let Some(&index) = indices.get(&name) {
+                params[index].bounds.push(bound);
             } else {
                 unmatched.push((name, name_ref.text_range()));
             }
@@ -147,7 +153,8 @@ impl SemanticVisitor for KotlinTypeParamBoundErrorsVisitor {
 
     fn visit(&mut self, node: &SyntaxNode, cx: &SemanticContext<'_>, out: &mut Vec<Diagnostic>) {
         let mut unmatched = Vec::new();
-        let params = declared_type_params_with_bounds(node, &mut unmatched);
+        let mut indices = FxHashMap::default();
+        let params = declared_type_params_with_bounds(node, &mut unmatched, &mut indices);
         for (name, range) in unmatched {
             out.push(Diagnostic::with_args(
                 DiagnosticKind::KNameInConstraintIsNotATypeParameter,
@@ -158,41 +165,23 @@ impl SemanticVisitor for KotlinTypeParamBoundErrorsVisitor {
         if params.is_empty() {
             return;
         }
-        let names: Vec<SmolStr> = params.iter().map(|p| p.name.clone()).collect();
-
-        // Cyclic upper bound: following each sibling-type-parameter bound edge
-        // from `p` eventually returns to `p` itself.
+        let target = |bound: &TypeRef| indices.get(bare_type_name(bound)?).copied();
+        // Follow the first sibling bound in declaration order. A further
+        // bound beside it is diagnosed separately below.
+        let edges: Vec<_> = params
+            .iter()
+            .map(|p| p.bounds.iter().find_map(target))
+            .collect();
+        let cyclic = cyclic_nodes(&edges, CyclePolicy::Members);
         for p in &params {
-            let mut visited: FxHashSet<SmolStr> = FxHashSet::default();
-            let mut cur = p.name.clone();
-            let mut first_hop: Option<SmolStr> = None;
-            let cyclic = loop {
-                let Some(cur_param) = params.iter().find(|q| q.name == cur) else {
-                    break false;
-                };
-                let Some(next) = cur_param
-                    .bounds
-                    .iter()
-                    .find_map(|b| type_param_bound_target(b, &names))
-                else {
-                    break false;
-                };
-                if first_hop.is_none() {
-                    first_hop = Some(next.clone());
-                }
-                if next == p.name {
-                    break true;
-                }
-                if !visited.insert(next.clone()) {
-                    break false;
-                }
-                cur = next;
-            };
-            if cyclic && let Some(first) = first_hop {
+            let index = indices[&p.name];
+            if cyclic[index]
+                && let Some(first) = edges[index]
+            {
                 out.push(Diagnostic::with_args(
                     DiagnosticKind::KCyclicUpperBound,
                     p.range,
-                    [p.name.clone(), first],
+                    [p.name.clone(), params[first].name.clone()],
                 ));
             }
         }
@@ -208,7 +197,7 @@ impl SemanticVisitor for KotlinTypeParamBoundErrorsVisitor {
         for p in &params {
             let mut class_bound_names: Vec<SmolStr> = Vec::new();
             for bound in &p.bounds {
-                if type_param_bound_target(bound, &names).is_some() {
+                if target(bound).is_some() {
                     continue;
                 }
                 let TypeRef::Named { name, .. } = bound.unannotated() else {
@@ -232,17 +221,14 @@ impl SemanticVisitor for KotlinTypeParamBoundErrorsVisitor {
 
         // A type parameter bounded by a sibling type parameter cannot declare
         // any additional bound.
-        for p in &params {
-            if let Some(target) = p
-                .bounds
-                .iter()
-                .find_map(|b| type_param_bound_target(b, &names))
+        for (p, edge) in params.iter().zip(edges) {
+            if let Some(index) = edge
                 && p.bounds.len() > 1
             {
                 out.push(Diagnostic::with_args(
                     DiagnosticKind::KBoundedByTypeParameterWithAdditionalBounds,
                     p.range,
-                    [p.name.clone(), target],
+                    [p.name.clone(), params[index].name.clone()],
                 ));
             }
         }
@@ -265,5 +251,31 @@ impl SemanticVisitor for KotlinTypeParamBoundErrorsVisitor {
                 ));
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::super::CHAIN_VISITS;
+    use vlie_common::DiagnosticKind;
+    use vlie_salsa::TestDb;
+
+    #[test]
+    fn kotlin_bound_walk_visits_each_parameter_once() {
+        let source = "class Chain<A : B, B : C, C : D, D : C>";
+        let (mut db, file) = TestDb::single_kotlin(source);
+        db.seal_workspace();
+        CHAIN_VISITS.set(0);
+        let mut positions: Vec<_> = crate::all_diagnostics(db.db(), file)
+            .iter()
+            .filter(|d| d.kind == DiagnosticKind::KCyclicUpperBound)
+            .map(|d| usize::from(d.range.start()))
+            .collect();
+        positions.sort_unstable();
+        assert_eq!(
+            positions,
+            [source.find("C :").unwrap(), source.find("D :").unwrap()]
+        );
+        assert_eq!(CHAIN_VISITS.get(), 4);
     }
 }

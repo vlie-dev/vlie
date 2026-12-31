@@ -2,7 +2,7 @@
 id: SPC-1831
 artifact: spec
 status: live
-revised: 2026-12-19
+revised: 2026-12-31
 states:
   [
     REQ-5310,
@@ -275,13 +275,14 @@ For an ordinary serializable class, if the first non-serializable
 superclass (other than `Object`, whether a class file or Java source
 type) declares a `private` no-argument constructor, or is a source inner
 member class with any no-argument constructor (including its default
-constructor), fires at the class's name (REQ-5690). Matches javac's
-`Check.checkCtorAccess`, which approximates accessibility by those
-constructors alone: a superclass with no no-argument constructor or with
-a package-private one in another package passes. Level: Warning. Stage:
-semantic validator (`vlie-analysis`). Lint: `serial` (off by default).
-javac ref: `compiler.warn.serializable.missing.access.no.arg.ctor`.
-Message:
+constructor), fires at the class's name (REQ-5690). Each superclass is
+visited at most once. A cycle without a non-serializable owner produces
+no constructor warning. Matches javac's `Check.checkCtorAccess`, which
+approximates accessibility by those constructors alone: a superclass
+with no no-argument constructor or with a package-private one in another
+package passes. Level: Warning. Stage: semantic validator
+(`vlie-analysis`). Lint: `serial` (off by default). javac ref:
+`compiler.warn.serializable.missing.access.no.arg.ctor`. Message:
 `"Deserializing '{0}' needs a no-argument constructor of '{1}' it can access, and there is none. Add one that isn't private."`
 
 ### J31014 ExternalizableWithoutPublicNoArgConstructor

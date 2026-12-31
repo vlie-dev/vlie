@@ -2,7 +2,7 @@
 id: SPC-0282
 artifact: spec
 status: live
-revised: 2026-12-27
+revised: 2026-12-31
 states: [REQ-9842, REQ-9843, REQ-9846, REQ-9851]
 ---
 
@@ -137,19 +137,26 @@ versioned `ResolveData` containing the source URI and content hash
 (`REQ-9843`). Resolve checks the hash and verifies that the range still
 denotes a documentation reference. The resolver is in `vlie-analysis`
 (`SPC-0290`). The references of a Java comment are the ones its parser
-reads, so code and literal text hold none, and each names what the
-shared target table says javac 25 names with it (`SPC-1828`): a type, or
-a field, method or constructor matched by its parameter types, or a
-member of an anonymous class; a parameter's name alone names nothing. A
-KDoc name is a parameter of the documented declaration first, then a
-type through the file's imports and enclosing classes; a member, or a
-constructor named by its class, of the named type, of each enclosing
-type from the innermost out, and of their supertypes; or a Kotlin
-top-level function or property of the file's package, its imports, or a
-named package, only those the file's compilation sees where it sees any.
-It then converts the navigation destination to a URI with a one-based
-line and column fragment. Unresolved, stale and malformed links retain
-their original target.
+reads, so code and literal text hold none. The shared target table
+follows the compilation's javac version (`SPC-1828`). A reference can
+name a type, a field, a method or constructor matched by its parameter
+types, or a member of an anonymous class. A parameter's name alone names
+nothing.
+
+KDoc pairs each closing bracket with the most recent opener in one pass.
+It skips the label of a Markdown link. Empty segments, unpaired
+backticks and incomplete signatures do not produce links. Lookup removes
+backticks around each identifier and keeps the original spelling and
+range for display. A KDoc name first identifies a parameter of the
+documented declaration or a type through the file's imports and
+enclosing classes. The resolver looks for a member or constructor on the
+named type, enclosing types from the innermost out, and their
+supertypes. It also looks for Kotlin top-level functions or properties
+in the file's package, its imports or a named package, restricted to
+those the file's compilation sees where it sees any. It then converts
+the navigation destination to a URI with a one-based line and column
+fragment. Unresolved, stale and malformed links retain their original
+target.
 
 ## Failure paths
 

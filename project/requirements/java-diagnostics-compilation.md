@@ -1,7 +1,7 @@
 ---
 artifact: requirements
 topic: java-diagnostics-compilation
-revised: 2026-12-28
+revised: 2026-12-31
 ---
 
 # Java Diagnostics Compilation requirements
@@ -730,11 +730,11 @@ set and no processor is available.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-31
 - verification: behavioural
 - elaborates: [REQ-6930]
-- tests:
-  [tests/diagnostics/java/33-compilation/ProcessorIncompatibleSourceVersion.java,
+- tests: [crates/vlie-analysis/src/compilation.rs,
+  tests/diagnostics/java/33-compilation/ProcessorIncompatibleSourceVersion.java,
   tests/diagnostics/java/33-compilation/ProcessorIncompatibleSourceVersion_latest_negative.java,
   tests/diagnostics/java/33-compilation/ProcessorIncompatibleSourceVersion_overridden_negative.java]
 
@@ -783,11 +783,11 @@ one claims depends on what its `process` returns
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-31
 - verification: behavioural
 - elaborates: [REQ-9720]
-- tests:
-  [tests/diagnostics/java/33-compilation/ProcessorRedundantTypesWithWildcard.java,
+- tests: [crates/vlie-analysis/src/processing.rs,
+  tests/diagnostics/java/33-compilation/ProcessorRedundantTypesWithWildcard.java,
   tests/diagnostics/java/33-compilation/ProcessorRedundantTypesWithWildcard_alone_negative.java]
 
 When a compilation runs annotation processing with processors from its
@@ -808,11 +808,11 @@ pattern of its own or to the one no-match pattern.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-31
 - verification: behavioural
 - elaborates: [REQ-9720]
-- tests:
-  [tests/diagnostics/java/33-compilation/ProcessorMalformedSupportedString.java,
+- tests: [crates/vlie-analysis/src/processing.rs,
+  tests/diagnostics/java/33-compilation/ProcessorMalformedSupportedString.java,
   tests/diagnostics/java/33-compilation/ProcessorMalformedSupportedString_valid_negative.java]
 
 When a compilation runs annotation processing with processors from its
@@ -836,11 +836,11 @@ valid import string (dot-separated identifiers with an optional final
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-31
 - verification: behavioural
 - elaborates: [REQ-9720]
-- tests:
-  [tests/diagnostics/java/33-compilation/ProcessorUnmatchedOptions.java,
+- tests: [crates/vlie-analysis/src/processing.rs,
+  tests/diagnostics/java/33-compilation/ProcessorUnmatchedOptions.java,
   tests/diagnostics/java/33-compilation/ProcessorUnmatchedOptions_supported_negative.java]
 
 When a compilation that runs annotation processing with processors from
@@ -888,10 +888,12 @@ answer.
 
 - class: functional
 - status: approved
-- revised: 2026-12-01
+- revised: 2026-12-31
 - verification: behavioural
 - elaborates: [REQ-9720]
-- tests: [tests/diagnostics/java/33-compilation/ProcCantFindClass.java,
+- tests: [crates/vlie-analysis/src/processing.rs,
+  tests/diagnostics/java/33-compilation/ProcCantFindClass_dollar_negative.java,
+  tests/diagnostics/java/33-compilation/ProcCantFindClass.java,
   tests/diagnostics/java/33-compilation/ProcCantFindClass_existing_negative.java]
 
 When a compilation runs annotation processing with processors from its
@@ -911,11 +913,12 @@ it up in.
 
 - class: functional
 - status: approved
-- revised: 2026-12-01
+- revised: 2026-12-31
 - verification: behavioural
 - elaborates: [REQ-9720]
 - tests:
-  [tests/diagnostics/java/33-compilation/ProcPackageDoesNotExist.java,
+  [tests/diagnostics/java/33-compilation/ProcPackageDoesNotExist_dollar_negative.java,
+  tests/diagnostics/java/33-compilation/ProcPackageDoesNotExist.java,
   tests/diagnostics/java/33-compilation/ProcPackageDoesNotExist_existing_negative.java]
 
 When a compilation runs annotation processing with processors from its
@@ -1225,21 +1228,24 @@ output the workspace's classpath pools, and javac 25 reports
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-31
 - verification: behavioural
 - elaborates: [REQ-6960]
+- tests: [crates/vlie-stubs/src/automatic_module.rs,
+  crates/vlie-stubs/src/jar.rs]
 
 Under `-Xlint:path` or `-Xlint:all` without `-Xlint:-path`, Vlie MUST
-report J33055 once for each entry named by the manifest `Class-Path`
-attribute of an archive on a compilation's class path, resolved relative
-to that archive's directory, that does not exist—recursively following
-the entries that do exist in order and skipping any entry the class path
-already holds—because javac 25's `FSInfo.getJarClassPath` adds those
-manifest entries to the class path and its `Locations` warns
-`path.element.not.found` for any missing one (for example, spring-jdbc's
-c3p0 JAR names `mchange-commons-java-0.2.15.jar` beside it, which the
-Gradle cache does not hold, causing spring's `-Xlint:path -Werror` build
-to fail javac).
+report J33055 once for each missing local path named by a manifest
+`Class-Path` attribute of an archive on a compilation's class path.
+Resolve the file URI references against that archive's directory,
+including decoded percent escapes, recursively following the entries
+that do exist in order and skipping any entry the class path already
+holds—because javac 25's `FSInfo.getJarClassPath` adds those manifest
+entries to the class path and its `Locations` warns
+`path.element.not.found` for any missing local entry (for example,
+spring-jdbc's c3p0 JAR names `mchange-commons-java-0.2.15.jar` beside
+it, which the Gradle cache does not hold, causing spring's
+`-Xlint:path -Werror` build to fail javac).
 
 ## REQ-6968
 

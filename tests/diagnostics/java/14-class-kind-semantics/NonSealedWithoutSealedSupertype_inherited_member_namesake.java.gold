@@ -1,0 +1,15 @@
+## Source
+//! verdict: javac 27.0.1.1 reject h=429e8b771ed832fe compiler.err.non.sealed.with.no.sealed.supertype@7:16
+class Base {
+    static class Child {}
+}
+
+class Outer {
+    non-sealed class Child extends Base {}
+    //~^ J14023 declaration-shadowed-by-inherited-member
+}
+
+## Diagnostics
+  (count: 1)
+J14023    NonSealedWithoutSealedSupertype      'Child' is 'non-sealed' but has no sealed direct supertype. Remove 'non-sealed', or seal the supertype.  7:5..7:27     "non-sealed class Child"
+          reported  7:16

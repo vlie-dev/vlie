@@ -1,7 +1,7 @@
 ---
 artifact: requirements
 topic: kotlin-diagnostics-annotations
-revised: 2026-12-30
+revised: 2026-12-31
 ---
 
 # Kotlin Diagnostics Annotations requirements
@@ -10,10 +10,13 @@ revised: 2026-12-30
 
 - class: functional
 - status: approved
-- revised: 2026-12-30
+- revised: 2026-12-31
 - verification: behavioural
-- tests:
-  [tests/diagnostics/kotlin/15-annotations/CompilerOptionOptInOtherMarkerStillFires.kt,
+- tests: [crates/vlie-analysis/src/hir/kotlin/optin/tests.rs,
+  tests/diagnostics/kotlin/15-annotations/CapturedAliasReceiverIsClean.kt,
+  tests/diagnostics/kotlin/15-annotations/OptInUsageError_class_opt_in.kt,
+  tests/diagnostics/kotlin/15-annotations/OptInUsageError_marked_class_member.kt,
+  tests/diagnostics/kotlin/15-annotations/CompilerOptionOptInOtherMarkerStillFires.kt,
   tests/diagnostics/kotlin/15-annotations/CompilerOptionOptInSuppressesUsage.kt,
   tests/diagnostics/kotlin/15-annotations/DataCopyInGenericCallbacksIsClean.kt,
   tests/diagnostics/kotlin/15-annotations/InheritedMemberOfOptedInSubclassIsClean.kt,

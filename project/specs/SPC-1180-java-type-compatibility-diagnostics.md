@@ -2,7 +2,7 @@
 id: SPC-1180
 artifact: spec
 status: live
-revised: 2026-12-29
+revised: 2026-12-31
 states:
   [
     REQ-6031,
@@ -874,7 +874,9 @@ Emitted by `vlie-analysis` (`semantic/java/generics.rs`). Fires at a
 type reference naming an in-scope type variable by simple name with type
 arguments (REQ-5475, JLS 4.5). A type of the name that a nearer
 declaration declares, such as the class's own member class, shadows the
-type variable, which shadows a member class the class inherits.
+type variable, which shadows a member class the class inherits. A
+malformed parameterized bound gives this error without a cyclic-bound
+report from the redeclaration check (SPC-1280).
 
 ### J08032 VariableRequired
 
@@ -936,7 +938,10 @@ class, or enum constant body (JVMS 4.4.7). Checks constant `static`
 field values, then methods/constructors and instance initializers
 (ordered by source position), then `static` initializers. Carries
 `stage = Flow` because javac emits it during bytecode generation only
-when no earlier error exists.
+when no earlier error exists. Only bodies with a potentially oversized
+string need a range scan. For equal starts, outer expressions sort
+first. A single pass tracks the farthest enclosing end and skips
+operands folded into a containing constant.
 
 ### J08041 ConstantStringEncodingTooLong
 

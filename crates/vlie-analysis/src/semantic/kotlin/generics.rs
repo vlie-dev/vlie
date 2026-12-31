@@ -560,11 +560,14 @@ impl KotlinProjectionConflictVisitor {
                 let enabled = *self
                     .redundant_enabled
                     .get_or_insert_with(|| cx.check_enabled(DiagnosticKind::KRedundantProjection));
+                if !enabled {
+                    continue;
+                }
                 let in_any_type = *self.redundant_in_any_type.get_or_insert_with(|| {
                     vlie_salsa::resolve_target_versions(cx.db(), cx.file().file_id(cx.db()))
                         .kotlinc_has(KotlincChange::RedundantProjectionInAnyType)
                 });
-                if !enabled || (!in_any_type && !is_in_declared_type(node)) {
+                if !in_any_type && !is_in_declared_type(node) {
                     continue;
                 }
                 vlie_common::counters::record_check(DiagnosticKind::KRedundantProjection);
@@ -599,13 +602,9 @@ pub(super) fn is_kotlin_bound_type_node(kind: SyntaxKind) -> bool {
     )
 }
 
-/// If `bound` is a bare reference to one of the declaration's own type
-/// parameters — including the parameter itself, for a degenerate `T : T` bound
-/// — (no qualifier, no type arguments), returns that parameter's name. Detected
-/// structurally by name — Kotlin's shadowing rules mean a type parameter always
-/// binds tighter than an outer class of the same name in its own declaration's
-/// bound position, so no resolution is needed or correct here.
-fn type_param_bound_target(bound: &TypeRef, declared_names: &[SmolStr]) -> Option<SmolStr> {
+/// Only an unqualified name without type arguments can bind a sibling
+/// type parameter. Such a parameter shadows an outer class of that name.
+fn bare_type_name(bound: &TypeRef) -> Option<&str> {
     let TypeRef::Named {
         qualifier,
         name,
@@ -615,13 +614,12 @@ fn type_param_bound_target(bound: &TypeRef, declared_names: &[SmolStr]) -> Optio
     else {
         return None;
     };
-    if !qualifier.is_empty() || !type_args.is_empty() {
-        return None;
-    }
-    declared_names
-        .iter()
-        .any(|n| n.as_str() == name.as_str())
-        .then(|| SmolStr::new(name.as_str()))
+    (qualifier.is_empty() && type_args.is_empty()).then(|| name.as_str())
+}
+
+fn type_param_bound_target(bound: &TypeRef, declared_names: &[SmolStr]) -> Option<SmolStr> {
+    let name = bare_type_name(bound)?;
+    declared_names.iter().find(|n| n.as_str() == name).cloned()
 }
 
 /// K09013 — a `kotlin.reflect.KClass<T>` signature position whose type argument

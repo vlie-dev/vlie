@@ -2,7 +2,7 @@
 id: SPC-0280
 artifact: spec
 status: live
-revised: 2026-12-29
+revised: 2026-12-31
 states:
   [
     REQ-1330,
@@ -184,7 +184,11 @@ one symbol and read `symbol_at`, its first:
   path across definition, references, and rename.
 - Package declarations and package prefixes of imports and type
   references produce `DefKind::Package`. A package has no single
-  declaration target.
+  declaration target. Each Kotlin segment contributes its identifier
+  without backticks. A Kotlin type alias alone contributes a package
+  prefix in Kotlin. Java package lookup uses types, including Kotlin
+  file facades. An import names each declared overload once, in first
+  occurrence order after projection.
 - **Symbol identity (`REQ-1330`)**: In-process navigation targets
   resolve to typed `vlie_hir::DefKind<'db>` handles (normalized through
   `symbol::declared_symbol` from JVM projections back to Kotlin source

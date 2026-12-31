@@ -2,7 +2,7 @@
 id: SPC-1650
 artifact: spec
 status: live
-revised: 2026-12-29
+revised: 2026-12-31
 states:
   [
     REQ-6251,
@@ -259,12 +259,12 @@ Every descriptor in theme `14` has severity `Error`.
   `"A 'data class' cannot declare '{0}' with the same signature as the compiler-generated member. Remove or rename '{0}', or drop 'data'."`
   FIR: `CONFLICTING_OVERLOADS`. (REQ-6271)
 - **K14033 DataClassInheritedMemberConflict:**
-  `KotlinDataClassInheritedMemberCheck` looks up, for each synthesized
-  name the class does not declare itself, the first accessible inherited
-  method of that name in the override table (`SPC-1640`) with the
-  synthesized member's signature (parameter types, no type parameters or
-  receivers), and fires when it is final; any other signature is an
-  overload, and an incomplete table silences the check. A
+  `KotlinDataClassInheritedMemberCheck` reads each generated method's
+  direct overrides from the override table (`SPC-1640`). It fires when
+  the first matching inherited method is final. A written method that
+  overrides that same declaration takes precedence. An overload with
+  another signature leaves the generated method subject to both
+  inherited-member checks. An incomplete table silences both checks. A
   package-private Java method in another package cannot conflict with a
   generated member. Stage: semantic analysis. Message:
   `"A 'data class' cannot generate '{0}': the member of that name inherited from '{1}' is final, so the compiler-generated member cannot override it. Adjust or remove '{1}''s '{0}', or drop 'data'."`
@@ -782,6 +782,7 @@ its companion's `invoke`; only a call no `invoke` takes reports:
 | `K14032` | `classpath-class`                          | binary    | The sealed class is `kotlin.DeepRecursiveScope` from a JAR.                    |
 | `K14032` | `later-error`                              | recovery  | The fault is reported once and a later error is still reported.                |
 | `K14033` | `final-copy`                               | fires     | A final inherited `copy` of the generated signature.                           |
+| `K14033` | `own-overload`                             | fires     | A written overload leaves the generated component in conflict.                 |
 | `K14033` | `final-component`                          | fires     | A final inherited `component1()`.                                              |
 | `K14033` | `open-component`                           | near-miss | An open `component1()` that the generated one overrides.                       |
 | `K14033` | `component-with-parameter`                 | near-miss | An inherited `component1` with a parameter is an overload.                     |
@@ -794,6 +795,7 @@ its companion's `invoke`; only a call no `invoke` takes reports:
 | `K14033` | -                                          | gate      | The generated members conflict the same way at every language version.         |
 | `K14033` | `classpath-other-signature`                | binary    | The superclass is `javax.swing.JTextField`, whose `copy` takes no parameters.  |
 | `K14033` | `later-error`                              | recovery  | The fault is reported once and a later error is still reported.                |
+| `K14034` | `own-overload`                             | fires     | A written overload leaves the generated copy in conflict.                      |
 | `K14034` | `open-class-copy`                          | fires     | An open `copy` of a superclass.                                                |
 | `K14034` | `interface-copy`                           | fires     | A `copy` of an interface.                                                      |
 | `K14034` | `copy-other-type`                          | near-miss | An inherited `copy` with another parameter type.                               |

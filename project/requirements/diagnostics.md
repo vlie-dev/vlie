@@ -1,7 +1,7 @@
 ---
 artifact: requirements
 topic: diagnostics
-revised: 2026-12-30
+revised: 2026-12-31
 ---
 
 # Diagnostics requirements
@@ -1244,9 +1244,10 @@ observe the value. The code is off by default.
 
 - class: functional
 - status: approved
-- revised: 2026-12-23
+- revised: 2026-12-31
 - verification: behavioural
 - tests: [tests/diagnostics/java/43-collections-arrays-and-optionals,
+  tests/diagnostics/java/43-collections-arrays-and-optionals/OptionalAsFieldOrParameterType_local_override.java,
   crates/vlie-testsuite/tests/disabled_checks.rs]
 
 When J43001 OptionalAsFieldOrParameterType is enabled and a Java field,
