@@ -2,7 +2,7 @@
 id: SPC-0755
 artifact: spec
 status: live
-revised: 2026-12-30
+revised: 2026-12-31
 states:
   [
     REQ-0722,
@@ -1009,7 +1009,10 @@ tasks. The scheduler carries the caller's context onto shared workers.
   eviction and compaction share `max(1, min(J - 1, 8))` background
   permits. The LSP snapshot rules and diagnostic-worker reserve are in
   `SPC-0260`. Optional prefetch skips additional workers when no permit
-  is available.
+  is available. A synchronous prefetch join on a scheduler worker can
+  claim that prefetch's admitted workers before they start and drain its
+  queue even when the rest of the pool is occupied. No other session's
+  work runs inline during the join.
 
 The sum of batch and background permits is smaller than the worker
 count, reserving capacity for interactive work across all workspaces.

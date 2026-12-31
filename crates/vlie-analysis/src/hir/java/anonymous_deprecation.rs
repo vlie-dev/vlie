@@ -42,12 +42,7 @@ impl HirFileCheck for AnonymousConstructorDeprecationCheck {
         }
         let root = cx.cst_root();
         for anonymous in anonymous_classes(cx) {
-            let body = vlie_hir::function_body(db, anonymous.declaring);
-            let Some((creation, _)) = body.body.exprs.iter().find(|(_, e)| {
-                matches!(e, vlie_hir::Expr::NewAnonymous { anonymous_type_id, .. }
-                    if matches!(anonymous_type_id.origin(db),
-                        DeclOrigin::Anonymous { anon_index, .. } if anon_index == anonymous.index))
-            }) else {
+            let Some(creation) = anonymous.creation else {
                 continue;
             };
             let inference = vlie_infer::inference(db, anonymous.declaring);

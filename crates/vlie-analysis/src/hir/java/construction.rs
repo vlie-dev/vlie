@@ -109,8 +109,6 @@ impl HirFileCheck for EarlyInstanceMemberUseCheck {
     }
 
     fn check<'db>(&self, cx: &SemanticContext<'db>, out: &mut Vec<Diagnostic>) {
-        let db = cx.db();
-        let fim = cx.import_map();
         for node in cx
             .cst_root()
             .descendants()
@@ -119,9 +117,7 @@ impl HirFileCheck for EarlyInstanceMemberUseCheck {
             let Some(body) = class_body(&node) else {
                 continue;
             };
-            let Some(class) = crate::semantic::common::qualified_class_ref(&node)
-                .and_then(|r| vlie_resolve::resolve_type_ref_to_id(db, &fim, &r))
-            else {
+            let Some(class) = crate::semantic::common::declared_class(cx, &node) else {
                 continue;
             };
             for ctor in body

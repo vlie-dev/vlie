@@ -11,7 +11,7 @@
 //! reach it. A declared method or constructor is the CST validator's.
 
 use vlie_common::{Diagnostic, DiagnosticKind};
-use vlie_hir::{DefKind, Expr};
+use vlie_hir::DefKind;
 
 use crate::hir::HirFileCheck;
 use crate::semantic::SemanticContext;
@@ -38,13 +38,7 @@ impl HirFileCheck for AnonymousConstructorVarargsCheck {
         vlie_common::counters::record_check(kind);
         let fim = cx.import_map();
         for anonymous in anonymous_classes(cx) {
-            let body = vlie_hir::function_body(db, anonymous.declaring);
-            let Some((creation, _)) = body.body.exprs.iter().find(|(_, e)| {
-                matches!(e, Expr::NewAnonymous { anonymous_type_id, .. }
-                    if matches!(anonymous_type_id.origin(db),
-                        vlie_salsa::DeclOrigin::Anonymous { anon_index, .. }
-                            if anon_index == anonymous.index))
-            }) else {
+            let Some(creation) = anonymous.creation else {
                 continue;
             };
             let inference = vlie_infer::inference(db, anonymous.declaring);

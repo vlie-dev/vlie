@@ -14,7 +14,8 @@ use vlie_common::{Diagnostic, DiagnosticKind, SyntaxKind};
 use vlie_infer::SubtypeChecker;
 use vlie_parser::SyntaxNode;
 
-use super::checked::{class_self_tid, resolve_fqn, subtype};
+use super::checked::{resolve_fqn, subtype};
+use crate::semantic::common::declared_class;
 use crate::semantic::{SemanticCheck, SemanticContext, SemanticVisitor};
 
 pub struct SerialVersionUidCheck;
@@ -57,7 +58,7 @@ impl SemanticVisitor for SerialVersionUidVisitor {
                 vlie_common::counters::record_check(kind);
             }
         }
-        let Some(this) = class_self_tid(cx, node) else {
+        let Some(this) = declared_class(cx, node) else {
             return;
         };
         let Some(serializable) = resolve_fqn(cx, &["java", "io"], "Serializable") else {
@@ -240,7 +241,7 @@ impl SemanticVisitor for SerialMemberVisitor {
         else {
             return;
         };
-        let externalizable = class_self_tid(cx, node).is_some_and(|this| {
+        let externalizable = declared_class(cx, node).is_some_and(|this| {
             resolve_fqn(cx, &["java", "io"], "Externalizable").is_some_and(|e| {
                 subtype(
                     cx.db(),
@@ -285,7 +286,7 @@ fn serial_form(node: &SyntaxNode, cx: &SemanticContext<'_>) -> Option<SerialForm
     if node.kind() == SyntaxKind::ENUM_DECL {
         return Some(SerialForm::Enum);
     }
-    let this = class_self_tid(cx, node)?;
+    let this = declared_class(cx, node)?;
     let serializable = resolve_fqn(cx, &["java", "io"], "Serializable")?;
     let mut checker = SubtypeChecker::new(cx.db(), cx.view());
     if !subtype(cx.db(), &mut checker, this, serializable) {
@@ -737,7 +738,7 @@ fn type_parameter(at: &SyntaxNode, name: &str) -> Option<Option<SyntaxNode>> {
 /// implementing the interface can then declare it only as public, and a
 /// default `writeReplace` or `readResolve` is J31012.
 fn check_interface(interface: &SyntaxNode, cx: &SemanticContext<'_>, out: &mut Vec<Diagnostic>) {
-    let Some(this) = class_self_tid(cx, interface) else {
+    let Some(this) = declared_class(cx, interface) else {
         return;
     };
     let Some(serializable) = resolve_fqn(cx, &["java", "io"], "Serializable") else {
@@ -835,18 +836,32 @@ fn check_externalizable_constructor(
     }
 }
 
-/// J31013: a serializable class whose first superclass that isn't
-/// serializable has no constructor without parameters that serialization
-/// may call: none at all, or only a private one, or a package-private one
-/// of another package. A superclass declaring no constructor has the
-/// default one, which is accessible.
+/// The first superclass outside the serializable part of the hierarchy.
+fn constructor_owner<T: Copy + Eq + std::hash::Hash>(
+    class: T,
+    mut superclass: impl FnMut(T) -> Option<T>,
+    mut serializable: impl FnMut(T) -> bool,
+) -> Option<T> {
+    let mut seen = rustc_hash::FxHashSet::default();
+    let mut owner = class;
+    while seen.insert(owner) {
+        owner = superclass(owner)?;
+        if !serializable(owner) {
+            return Some(owner);
+        }
+    }
+    // Cyclic hierarchies have no constructor to check.
+    None
+}
+
+/// J31013: check the constructor of the first nonserializable superclass.
 fn check_super_constructor(
     class: &SyntaxNode,
     cx: &SemanticContext<'_>,
     out: &mut Vec<Diagnostic>,
 ) {
     let db = cx.db();
-    let Some(this) = class_self_tid(cx, class) else {
+    let Some(this) = declared_class(cx, class) else {
         return;
     };
     let (Some(serializable), Some(object)) = (
@@ -856,12 +871,11 @@ fn check_super_constructor(
         return;
     };
     let mut checker = SubtypeChecker::new(db, cx.view());
-    let mut sup = vlie_resolve::resolved_superclass_in(db, cx.view(), this);
-    while let Some(s) = sup
-        && subtype(db, &mut checker, s, serializable)
-    {
-        sup = vlie_resolve::resolved_superclass_in(db, cx.view(), s);
-    }
+    let sup = constructor_owner(
+        this,
+        |owner| vlie_resolve::resolved_superclass_in(db, cx.view(), owner),
+        |owner| subtype(db, &mut checker, owner, serializable),
+    );
     let Some(s) = sup.filter(|&s| s != object) else {
         return;
     };
@@ -976,4 +990,29 @@ fn field_name(field: &SyntaxNode) -> Option<rowan::TextRange> {
         })
         .find(|t| t.kind() == SyntaxKind::IDENT && t.text() == "serialVersionUID")
         .map(|t| t.text_range())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::constructor_owner;
+
+    #[test]
+    fn serial_superclass_cycles_stop_before_revisiting_an_owner() {
+        let mut reads = [0; 3];
+        let found = constructor_owner(
+            0_usize,
+            |owner| {
+                reads[owner] += 1;
+                assert_eq!(reads[owner], 1, "read the same superclass edge twice");
+                Some([1, 2, 1][owner])
+            },
+            |_| true,
+        );
+        assert_eq!(found, None);
+        assert_eq!(reads, [1, 1, 1]);
+        assert_eq!(
+            constructor_owner(0, |owner| Some(owner + 1), |owner| owner < 4),
+            Some(4)
+        );
+    }
 }

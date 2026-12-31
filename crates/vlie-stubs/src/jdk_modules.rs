@@ -9,15 +9,20 @@
 //! release group, so the descriptors are read at the release the classpath's
 //! JDK entry serves, as its classes are.
 
+#[cfg(test)]
 use std::fs::File;
+#[cfg(test)]
 use std::io::{BufReader, Read};
 use std::path::Path;
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, LazyLock};
 
+#[cfg(test)]
 use parking_lot::Mutex;
 use rustc_hash::FxHashMap;
 use smol_str::SmolStr;
 use vlie_salsa::{Db, FileId, JarEntry, JarId, PlatformArchive};
+
+use vlie_common::{ContentHash, archive_memo::ArchiveMemo};
 
 mod descriptor;
 
@@ -26,9 +31,9 @@ pub use descriptor::{
     module_descriptor_from_class_bytes,
 };
 
-/// Postcard is not self-describing. Bump this key component whenever the
-/// layout of [`ModuleDescriptor`] or its child types changes.
-const JDK_MODULES_SCHEMA_VERSION: u32 = 3;
+/// Keep cached descriptors separate across changes to the decoding rules
+/// or the layout of `ModuleDescriptor` and its child types.
+const JDK_MODULES_SCHEMA_VERSION: u32 = 7;
 
 /// The decoded JDK module descriptors of `archive`, a `lib/modules` runtime
 /// image read as it is or a `lib/ct.sym` read at the release the key names.
@@ -231,21 +236,16 @@ fn jdk_modules_fingerprint(source: &DescriptorSource<'_>) -> u64 {
     h.finish()
 }
 
-/// Single-flight process-global memo slot for decoded JDK module descriptors.
-type DescriptorSlot = Arc<OnceLock<Arc<[ModuleDescriptor]>>>;
-
-/// The process memo of decoded descriptors, by [`jdk_modules_fingerprint`].
-type DescriptorMemo = Mutex<FxHashMap<u64, DescriptorSlot>>;
+/// The process memo of decoded descriptors, by `jdk_modules_fingerprint`.
+type DescriptorMemo = ArchiveMemo<u64, (Arc<[ModuleDescriptor]>, bool)>;
 
 /// The descriptors of `source` through the process single-flight memo and
 /// the store's `decl_index` table under the default cache directory,
 /// decoded from the archive on a miss of both.
 fn cached_jdk_module_descriptors(source: &DescriptorSource<'_>) -> Arc<[ModuleDescriptor]> {
-    static MEMO: OnceLock<DescriptorMemo> = OnceLock::new();
+    static MEMO: LazyLock<DescriptorMemo> = LazyLock::new(|| DescriptorMemo::new(64));
     let cache_dir = crate::disk_cache::default_cache_dir(None);
-    crate::timing::measure_decode(|| {
-        load_jdk_module_descriptors(source, MEMO.get_or_init(Mutex::default), &cache_dir)
-    })
+    crate::timing::measure_decode(|| load_jdk_module_descriptors(source, &MEMO, &cache_dir))
 }
 
 /// The descriptors of `source` from `memo`, else from the store under
@@ -258,81 +258,120 @@ fn load_jdk_module_descriptors(
     cache_dir: &Path,
 ) -> Arc<[ModuleDescriptor]> {
     let fingerprint = jdk_modules_fingerprint(source);
-    // Drop the map guard before doing I/O for the slot.
-    let slot: DescriptorSlot = memo.lock().entry(fingerprint).or_default().clone();
-    slot.get_or_init(|| {
-        if let Some(cached) = crate::disk_cache::read_jdk_module_descriptors(fingerprint, cache_dir)
-        {
-            return Arc::from(cached);
-        }
-        let descriptors: Arc<[ModuleDescriptor]> =
-            Arc::from(decode_jdk_descriptors(source.path, source.release));
-        if !descriptors.is_empty() {
-            crate::cache_writer::queue_jdk_modules(
-                fingerprint,
-                Arc::clone(&descriptors),
-                Arc::from(cache_dir),
-            );
-        }
-        descriptors
-    })
-    .clone()
+    memo.get_or_init_if(
+        fingerprint,
+        || {
+            if let Some(cached) =
+                crate::disk_cache::read_jdk_module_descriptors(fingerprint, cache_dir)
+            {
+                return (Arc::from(cached), true);
+            }
+            let decoded = decode_jdk_descriptors(source.path, source.release, source.hash);
+            let current =
+                decoded.complete && crate::queries::matches_identity(source.hash, decoded.identity);
+            let descriptors: Arc<[ModuleDescriptor]> = Arc::from(decoded.descriptors);
+            if current && !descriptors.is_empty() {
+                crate::cache_writer::queue_jdk_modules(
+                    fingerprint,
+                    Arc::clone(&descriptors),
+                    Arc::from(cache_dir),
+                );
+            }
+            (descriptors, current)
+        },
+        |(_, current)| *current,
+    )
+    .0
 }
 
-/// Decode JDK module descriptors directly from `archive` at `release`.
-fn decode_jdk_descriptors(archive: &Path, release: Option<u16>) -> Vec<ModuleDescriptor> {
-    if crate::jar::is_ct_sym_path(archive) {
-        release
-            .map(|r| read_ct_sym_descriptors(archive, r))
-            .unwrap_or_default()
-    } else if archive.file_name().is_some_and(|n| n == "modules") {
-        read_jimage_descriptors(archive)
-    } else {
-        Vec::new()
+/// Facts decoded from one image or signature archive, and whether every
+/// selected descriptor was readable. A partial list remains transient.
+#[derive(Default)]
+struct DecodedDescriptors {
+    descriptors: Vec<ModuleDescriptor>,
+    identity: Option<ContentHash>,
+    complete: bool,
+}
+
+impl DecodedDescriptors {
+    /// A descriptor belongs to the JDK module directory that supplied it.
+    /// Keep a malformed list transient without losing healthy siblings.
+    fn record(&mut self, module: &str, descriptor: Option<ModuleDescriptor>) {
+        match descriptor {
+            Some(descriptor) if descriptor.name == module && vlie_salsa::is_java_name(module) => {
+                self.descriptors.push(descriptor);
+            }
+            _ => self.complete = false,
+        }
     }
 }
 
-fn read_jimage_descriptors(image_path: &Path) -> Vec<ModuleDescriptor> {
-    let Ok(image) = crate::jimage::JImage::open(image_path) else {
-        return Vec::new();
-    };
-    image
-        .names()
-        .filter(|name| {
-            name.trim_start_matches('/')
-                .split_once('/')
-                .is_some_and(|(_, rest)| rest == "module-info.class")
-        })
-        .filter_map(|name| module_descriptor_from_class_bytes(&image.read(name).ok()?))
-        .collect()
+/// Decode JDK module descriptors directly from `archive` at `release`.
+fn decode_jdk_descriptors(
+    archive: &Path,
+    release: Option<u16>,
+    hash: [u8; 16],
+) -> DecodedDescriptors {
+    if crate::jar::is_ct_sym_path(archive) {
+        release
+            .map(|release| read_ct_sym_descriptors(archive, release))
+            .unwrap_or_default()
+    } else if is_runtime_image(archive) {
+        read_jimage_descriptors_with_hash(archive, hash)
+    } else {
+        DecodedDescriptors::default()
+    }
 }
 
-fn read_ct_sym_descriptors(ct_sym: &Path, release: u16) -> Vec<ModuleDescriptor> {
+fn read_jimage_descriptors_with_hash(image_path: &Path, hash: [u8; 16]) -> DecodedDescriptors {
+    let Ok(image) = crate::jimage::JImage::open_for_hash(image_path, hash) else {
+        return DecodedDescriptors::default();
+    };
+    let mut decoded = DecodedDescriptors {
+        identity: Some(image.identity()),
+        complete: true,
+        ..DecodedDescriptors::default()
+    };
+    for name in image.names() {
+        let Some((module, "module-info.class")) =
+            name.strip_prefix('/').and_then(|path| path.split_once('/'))
+        else {
+            continue;
+        };
+        let descriptor = image
+            .read(name)
+            .ok()
+            .and_then(|bytes| module_descriptor_from_class_bytes(&bytes));
+        decoded.record(module, descriptor);
+    }
+    decoded
+}
+
+fn read_ct_sym_descriptors(ct_sym: &Path, release: u16) -> DecodedDescriptors {
     let Some(letter) = crate::jar::ct_sym_release_letter(release) else {
-        return Vec::new();
+        return DecodedDescriptors::default();
     };
-    let Ok(file) = File::open(ct_sym) else {
-        return Vec::new();
+    let Ok((mut archive, identity)) = crate::jar::open_archive_identified(ct_sym) else {
+        return DecodedDescriptors::default();
     };
-    let Ok(mut archive) = zip::ZipArchive::new(BufReader::new(file)) else {
-        return Vec::new();
+    let mut decoded = DecodedDescriptors {
+        identity,
+        complete: true,
+        ..DecodedDescriptors::default()
     };
-    let mut descriptors = Vec::new();
     // A `module-info.sig` carries no `ModulePackages` attribute, so a
     // module's packages are the ones its class entries at the release sit
     // in: `<releases>/<module>/<package path>/<Name>.sig`.
-    let mut packages: std::collections::BTreeMap<String, std::collections::BTreeSet<String>> =
-        Default::default();
-    // The names come from the central directory; only a `module-info.sig`
-    // is opened, because opening an entry seeks to it and starts a
-    // decompressor, and `ct.sym` holds tens of thousands of entries.
-    // An entry whose name doesn't decode names no module this reader can use.
-    let names: Vec<String> = archive
-        .file_names()
-        .filter_map(Result::ok)
-        .map(std::borrow::Cow::into_owned)
-        .collect();
-    for name in names {
+    let mut packages: FxHashMap<SmolStr, std::collections::BTreeSet<String>> = FxHashMap::default();
+    // Distinct release groups can overlap. Select unique module directories
+    // before opening their entries and keep the archive's declaration order.
+    let mut indices = FxHashMap::default();
+    let mut modules = Vec::new();
+    for (index, name) in archive.file_names().enumerate() {
+        let Ok(name) = name else {
+            decoded.complete = false;
+            continue;
+        };
         let Some((releases, rest)) = name.split_once('/') else {
             continue;
         };
@@ -342,35 +381,49 @@ fn read_ct_sym_descriptors(ct_sym: &Path, release: u16) -> Vec<ModuleDescriptor>
         let Some((module, file)) = rest.split_once('/') else {
             continue;
         };
-        if file != "module-info.sig" {
-            if let Some((package, _)) = file.rsplit_once('/')
-                && file.ends_with(".sig")
-            {
-                packages
-                    .entry(module.to_string())
-                    .or_default()
-                    .insert(package.replace('/', "."));
-            }
-            continue;
-        }
-        let Ok(mut entry) = archive.by_name(&name) else {
-            continue;
-        };
-        let mut bytes = Vec::new();
-        if entry.read_to_end(&mut bytes).is_ok()
-            && let Some(descriptor) = module_descriptor_from_class_bytes(&bytes)
+        if file == "module-info.sig" {
+            let module = SmolStr::new(module);
+            indices
+                .entry(module.clone())
+                .and_modify(|slot| {
+                    *slot = None;
+                    decoded.complete = false;
+                })
+                .or_insert_with(|| {
+                    modules.push(module);
+                    Some(index)
+                });
+        } else if let Some((package, _)) = file.rsplit_once('/')
+            && file.ends_with(".sig")
         {
-            descriptors.push(descriptor);
+            packages
+                .entry(SmolStr::new(module))
+                .or_default()
+                .insert(package.replace('/', "."));
         }
     }
-    for descriptor in &mut descriptors {
+    for module in modules {
+        let Some(index) = indices.remove(&module).flatten() else {
+            continue;
+        };
+        let descriptor = archive
+            .by_index(index)
+            .ok()
+            .and_then(|entry| {
+                crate::jar::read_bounded(entry, crate::jar::MAX_ENTRY_BYTES, "module descriptor")
+                    .ok()
+            })
+            .and_then(|bytes| module_descriptor_from_class_bytes(&bytes));
+        decoded.record(&module, descriptor);
+    }
+    for descriptor in &mut decoded.descriptors {
         if descriptor.packages.is_empty()
             && let Some(found) = packages.remove(descriptor.name.as_str())
         {
             descriptor.packages = found.into_iter().map(SmolStr::new).collect();
         }
     }
-    descriptors
+    decoded
 }
 
 #[cfg(test)]
@@ -384,7 +437,7 @@ mod tests {
         let crate::JdkSource::JImage { path } = crate::detect_jdk() else {
             return;
         };
-        let descriptors = read_jimage_descriptors(&path);
+        let descriptors = read_jimage_descriptors_with_hash(&path, [0; 16]).descriptors;
         let find = |name: &str| descriptors.iter().find(|d| d.name == name);
         let se = find("java.se").expect("java.se descriptor");
         assert!(
@@ -415,7 +468,7 @@ mod tests {
         let crate::JdkSource::JImage { path } = crate::detect_jdk() else {
             return;
         };
-        let image = read_jimage_descriptors(&path);
+        let image = read_jimage_descriptors_with_hash(&path, [0; 16]).descriptors;
         let find =
             |all: &[ModuleDescriptor], name: &str| all.iter().find(|d| d.name == name).cloned();
         if let Some(vector) = find(&image, "jdk.incubator.vector") {
@@ -427,9 +480,9 @@ mod tests {
         let Some(ct_sym) = crate::jdk_release_view(&path, 25) else {
             return;
         };
-        let at_25 = read_ct_sym_descriptors(&ct_sym, 25);
+        let at_25 = read_ct_sym_descriptors(&ct_sym, 25).descriptors;
         if let Some(ct_sym) = crate::jdk_release_view(&path, 27) {
-            let at_27 = read_ct_sym_descriptors(&ct_sym, 27);
+            let at_27 = read_ct_sym_descriptors(&ct_sym, 27).descriptors;
             if let Some(vector) = find(&at_27, "jdk.incubator.vector") {
                 assert!(!vector.not_resolved_by_default);
             }
@@ -451,7 +504,22 @@ mod tests {
         let Some(ct_sym) = crate::jdk_release_view(&path, 25) else {
             return;
         };
-        let descriptors = read_ct_sym_descriptors(&ct_sym, 25);
+        let decoded = read_ct_sym_descriptors(&ct_sym, 25);
+        assert!(decoded.complete);
+        assert!(
+            decoded
+                .descriptors
+                .iter()
+                .all(|module| vlie_salsa::is_java_name(&module.name))
+        );
+        assert_eq!(
+            decoded
+                .identity
+                .as_ref()
+                .map(|identity| *identity.as_bytes()),
+            Some(crate::archive_version_fingerprint(&ct_sym))
+        );
+        let descriptors = decoded.descriptors;
         let sql = descriptors
             .iter()
             .find(|d| d.name == "java.sql")
@@ -528,7 +596,7 @@ mod tests {
             .unwrap();
         }
 
-        let memo = DescriptorMemo::default();
+        let memo = DescriptorMemo::new(64);
         for _ in 0..2 {
             assert_eq!(
                 &*load_jdk_module_descriptors(&first, &memo, tmp.path()),
@@ -539,6 +607,67 @@ mod tests {
                 sentinel("second.jdk").as_slice()
             );
         }
+    }
+
+    #[test]
+    fn module_identity_matches_the_unique_release_directory() {
+        use std::io::Write;
+        let tmp = tempfile::TempDir::new().unwrap();
+        let path = tmp.path().join("ct.sym");
+        for (other, count, complete) in [
+            ("P/wrong/module-info.sig", 1, false),
+            ("OP/api/module-info.sig", 0, false),
+            ("O/api/module-info.sig", 1, true),
+        ] {
+            let mut zip = zip::ZipWriter::new(File::create(&path).unwrap());
+            for name in ["P/api/module-info.sig", other] {
+                zip.start_file(name, zip::write::SimpleFileOptions::default())
+                    .unwrap();
+                zip.write_all(include_bytes!(
+                    "../tests/fixtures/modules/api/module-info.class"
+                ))
+                .unwrap();
+            }
+            zip.finish().unwrap();
+            let decoded = read_ct_sym_descriptors(&path, 25);
+            assert_eq!(
+                (decoded.descriptors.len(), decoded.complete),
+                (count, complete),
+                "{other}"
+            );
+        }
+    }
+
+    #[test]
+    fn incomplete_ct_sym_descriptor_list_is_not_cached() {
+        use std::io::Write;
+        let tmp = tempfile::TempDir::new().unwrap();
+        let path = tmp.path().join("ct.sym");
+        let mut zip = zip::ZipWriter::new(File::create(&path).unwrap());
+        let options = zip::write::SimpleFileOptions::default();
+        zip.start_file("P/api/module-info.sig", options).unwrap();
+        zip.write_all(include_bytes!(
+            "../tests/fixtures/modules/api/module-info.class"
+        ))
+        .unwrap();
+        zip.start_file("P/broken/module-info.sig", options).unwrap();
+        zip.write_all(b"broken module descriptor").unwrap();
+        zip.finish().unwrap();
+        let source = DescriptorSource {
+            path: &path,
+            hash: crate::archive_version_fingerprint(&path),
+            release: Some(25),
+        };
+        let memo = DescriptorMemo::new(64);
+        let decoded = load_jdk_module_descriptors(&source, &memo, tmp.path());
+        assert_eq!(decoded.len(), 1);
+        assert_eq!(decoded[0].name, "api");
+        let (stored, _) =
+            memo.get_or_init(jdk_modules_fingerprint(&source), || (Arc::default(), false));
+        assert!(
+            stored.is_empty(),
+            "a partial descriptor list must not occupy the cache slot"
+        );
     }
 
     /// The production path: a cold load decodes the JDK and queues the list
@@ -559,7 +688,7 @@ mod tests {
         };
         let fingerprint = jdk_modules_fingerprint(&source);
 
-        let decoded = load_jdk_module_descriptors(&source, &DescriptorMemo::default(), tmp.path());
+        let decoded = load_jdk_module_descriptors(&source, &DescriptorMemo::new(64), tmp.path());
         assert!(decoded.iter().any(|d| d.name == "java.base"));
         crate::drain_stub_cache();
         let stored = crate::disk_cache::read_jdk_module_descriptors(fingerprint, tmp.path())
@@ -574,7 +703,7 @@ mod tests {
             tmp.path(),
         )
         .unwrap();
-        let reloaded = load_jdk_module_descriptors(&source, &DescriptorMemo::default(), tmp.path());
+        let reloaded = load_jdk_module_descriptors(&source, &DescriptorMemo::new(64), tmp.path());
         assert_eq!(&*reloaded, sentinel("from.the.store").as_slice());
     }
 

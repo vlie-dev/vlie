@@ -62,10 +62,18 @@ pub(super) fn map_stub_visibility(v: vlie_stubs::Visibility) -> Visibility {
 
 /// The def-level nullability a member stub states for one of its types,
 /// or `None` when it states none and the class default applies.
-pub(super) fn stated_nullability(n: vlie_stubs::MemberNullability) -> Option<Nullability> {
+pub(super) fn stated_nullability(
+    n: vlie_stubs::MemberNullability,
+    annotation: Option<&vlie_stubs::JavaNullabilityAnnotation>,
+) -> Option<Nullability> {
     match n {
         vlie_stubs::MemberNullability::NonNull => Some(Nullability::NotNull),
         vlie_stubs::MemberNullability::Nullable => Some(Nullability::Nullable),
+        vlie_stubs::MemberNullability::Unknown
+            if annotation.is_some_and(|a| a.explicitly_unspecified()) =>
+        {
+            Some(Nullability::Unknown)
+        }
         vlie_stubs::MemberNullability::Unknown | vlie_stubs::MemberNullability::Checked => None,
     }
 }

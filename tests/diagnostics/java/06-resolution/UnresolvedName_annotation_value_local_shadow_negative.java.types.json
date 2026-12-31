@@ -1,0 +1,15 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"4072f253d0844573",
+"files":["UnresolvedName_annotation_value_local_shadow_negative.java"],
+"records":[
+["9:38-39","e",":int"],
+["9:38-39","x",":int"],
+["11:19-24","e",":int"],
+["11:19-24","x",":int"]
+],
+"known_differences":[
+["11:19-24","x",[":int"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."]
+]
+}

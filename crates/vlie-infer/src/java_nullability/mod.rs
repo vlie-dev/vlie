@@ -79,7 +79,6 @@ pub(crate) fn enhance_java_member_signature<'db>(
             let Some(class_item) = vlie_def::class_item_for_fqn(tree, &owner.fqn(ctx.db)) else {
                 return;
             };
-            let defaults = source::collect_scope_defaults(ctx, owner, &owner_fim);
             let Some(member) = class_item.members.get(member_index as usize) else {
                 return;
             };
@@ -118,6 +117,7 @@ pub(crate) fn enhance_java_member_signature<'db>(
                 ),
                 _ => return,
             };
+            let defaults = source::collect_scope_defaults(ctx, owner, &owner_fim, member_anns);
             let env = source::SourceEnhanceEnv {
                 ctx,
                 owner_fim: &owner_fim,
@@ -127,8 +127,7 @@ pub(crate) fn enhance_java_member_signature<'db>(
             for (i, param_ty) in params.iter_mut().enumerate() {
                 let p_ref = param_refs.get(i);
                 let p_anns = param_anns.get(i).copied().unwrap_or(&[]);
-                *param_ty =
-                    env.enhance_type(*param_ty, p_ref, p_anns, Some(JavaTypeTarget::Parameter));
+                *param_ty = env.enhance_parameter(*param_ty, p_ref, p_anns);
             }
             if let Some(ret_ty) = ret.as_mut() {
                 *ret_ty = env.enhance_type(
@@ -215,7 +214,7 @@ pub(crate) fn enhance_java_field_type<'db>(
             } else {
                 &field.annotations
             };
-            let defaults = source::collect_scope_defaults(ctx, owner, &owner_fim);
+            let defaults = source::collect_scope_defaults(ctx, owner, &owner_fim, field_anns);
             let env = source::SourceEnhanceEnv {
                 ctx,
                 owner_fim: &owner_fim,
@@ -341,6 +340,9 @@ fn enhance_bytecode_type<'db>(
                 };
                 let level = settings.report_level_for(&a.fqn, kind, None);
                 Some((Nullability::Nullable, level))
+            }
+            MemberNullability::Unknown if a.explicitly_unspecified() => {
+                Some((Nullability::Unknown, JavaAnnotationReportLevel::Strict))
             }
             MemberNullability::Unknown | MemberNullability::Checked => None,
         };

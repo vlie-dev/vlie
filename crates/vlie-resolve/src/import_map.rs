@@ -62,6 +62,10 @@ pub struct FileImportMap<'db> {
     // database-lifetime data in it.
     #[salsa_value(unsafe(prove(SmallVec<[ImportTarget<'db>; 1]>: salsa::SalsaValue)))]
     pub explicit: FxHashMap<SmolStr, SmallVec<[ImportTarget<'db>; 1]>>,
+    /// Positions in the import list of Java single-type and single-static
+    /// imports that each bind at least one target (JLS 7.5.1, 7.5.3).
+    /// The targets under one simple name can come from several imports.
+    pub resolved_java_singles: Vec<usize>,
     /// Star imports (on-demand), in resolution order. Implicit imports are
     /// appended last (see `append_implicit_imports`).
     pub on_demand: Vec<StarImport<'db>>,
@@ -249,6 +253,7 @@ fn build_import_map<'db>(
     let index = vlie_def::ScopedTypeIndex::new(db, file_id);
 
     let mut explicit: FxHashMap<SmolStr, SmallVec<[ImportTarget<'db>; 1]>> = FxHashMap::default();
+    let mut resolved_java_singles = Vec::new();
     let mut on_demand: Vec<StarImport<'db>> = Vec::new();
     let mut module_on_demand: Vec<StarImport<'db>> = Vec::new();
     let mut seen_module_packages: FxHashSet<SmolStr> = FxHashSet::default();
@@ -327,6 +332,7 @@ fn build_import_map<'db>(
                 }
                 let slot = explicit.entry(key.clone()).or_default();
                 if let ImportTarget::Type(new_id) = target {
+                    resolved_java_singles.push(position);
                     let clash = slot.iter().any(|existing| {
                         matches!(existing, ImportTarget::Type(ex_id) if *ex_id != new_id)
                     });
@@ -457,6 +463,7 @@ fn build_import_map<'db>(
                 if targets.is_empty() {
                     slot.push(ImportTarget::Unresolved);
                 } else {
+                    resolved_java_singles.push(position);
                     slot.extend(targets);
                 }
             }
@@ -543,6 +550,7 @@ fn build_import_map<'db>(
 
     FileImportMap {
         explicit,
+        resolved_java_singles,
         on_demand,
         first_implicit,
         module_on_demand,

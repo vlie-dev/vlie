@@ -20,6 +20,9 @@
 //! compiles to by the name and descriptor its JVM signature records, and
 //! metadata that fails to decode leaves the structural stub as it was.
 
+use std::cell::RefCell;
+
+use rustc_hash::FxHashMap;
 use smol_str::{SmolStr, format_smolstr};
 
 use crate::class_stub::{ClassStub, KotlinClassInfo, KotlinClassKind};
@@ -166,6 +169,21 @@ struct Record {
     replace: Option<(u32, u32)>,
 }
 
+const MAX_RESOLVED_NAME_BYTES: usize = 64 << 20;
+
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+enum NameKey {
+    String(u32),
+    Class(u32),
+}
+
+#[derive(Default)]
+struct ResolvedNames {
+    entries: FxHashMap<NameKey, SmolStr>,
+    raw_classes: FxHashMap<u32, SmolStr>,
+    bytes: usize,
+}
+
 /// Resolves a `@Metadata` message's string and class indices against its
 /// `StringTableTypes` and `d2` (`JvmNameResolver`).
 pub(crate) struct JvmNames<'d> {
@@ -173,6 +191,9 @@ pub(crate) struct JvmNames<'d> {
     records: Vec<Record>,
     /// Per string index, its record in `records`.
     by_index: Vec<u32>,
+    // This cache is local to one synchronous decode. All projections
+    // share one bound, including strings expanded from record ranges.
+    resolved: RefCell<ResolvedNames>,
 }
 
 impl<'d> JvmNames<'d> {
@@ -186,6 +207,9 @@ impl<'d> JvmNames<'d> {
                 1 => {
                     let msg = r.message(field, wire)?;
                     let (range, record) = parse_record(msg)?;
+                    if range == 0 {
+                        continue;
+                    }
                     let at = u32::try_from(records.len()).map_err(|_| ProtoError::TooDeep)?;
                     let range = usize::try_from(range).unwrap_or(usize::MAX);
                     if by_index.len().saturating_add(range) > MAX_STRING_RECORDS {
@@ -201,51 +225,115 @@ impl<'d> JvmNames<'d> {
             strings,
             records,
             by_index,
+            resolved: RefCell::default(),
         })
     }
 
-    fn get(&self, index: u32) -> Option<String> {
+    fn resolve(&self, key: NameKey) -> Option<SmolStr> {
+        {
+            let resolved = self.resolved.borrow();
+            if resolved.bytes > MAX_RESOLVED_NAME_BYTES {
+                return None;
+            }
+            if let Some(name) = resolved.entries.get(&key) {
+                return Some(name.clone());
+            }
+        }
+        let name = match key {
+            NameKey::String(index) => self.get(index)?,
+            NameKey::Class(index) => {
+                let text = self.string(index)?;
+                self.charge(text.len())?;
+                let trimmed = text.strip_prefix('.').unwrap_or(&text);
+                let classes = trimmed.rsplit_once('/').map_or(trimmed, |(_, c)| c);
+                if classes.contains('$') {
+                    // Reuse the cached string unless a local class marker
+                    // has to be stripped from the raw ClassId.
+                    let raw = if trimmed.len() == text.len() {
+                        text.clone()
+                    } else {
+                        self.charge(trimmed.len())?;
+                        SmolStr::new(trimmed)
+                    };
+                    self.resolved.borrow_mut().raw_classes.insert(index, raw);
+                }
+                class_id_to_stub(&text)
+            }
+        };
+        self.resolved.borrow_mut().entries.insert(key, name.clone());
+        Some(name)
+    }
+
+    fn charge(&self, len: usize) -> Option<()> {
+        let mut resolved = self.resolved.borrow_mut();
+        resolved.bytes = resolved.bytes.saturating_add(len);
+        (resolved.bytes <= MAX_RESOLVED_NAME_BYTES).then_some(())
+    }
+
+    fn get(&self, index: u32) -> Option<SmolStr> {
         let i = usize::try_from(index).ok()?;
         let record = self
             .by_index
             .get(i)
             .and_then(|r| self.records.get(*r as usize));
+        let source = record
+            .and_then(|r| r.string.as_deref())
+            .or_else(|| {
+                PREDEFINED_STRINGS
+                    .get(record?.predefined? as usize)
+                    .copied()
+            })
+            .or_else(|| self.strings.get(i).map(String::as_str))?;
+        // Ranges share a source. Each distinct index can scan the entire
+        // text for UTF-16 offsets even when the result is empty.
+        self.charge(source.len())?;
         let Some(record) = record else {
-            return self.strings.get(i).cloned();
+            return Some(SmolStr::new(source));
         };
-        let mut string = match (&record.string, record.predefined) {
-            (Some(s), _) => s.to_string(),
-            (None, Some(p)) if (p as usize) < PREDEFINED_STRINGS.len() => {
-                PREDEFINED_STRINGS[p as usize].to_string()
-            }
-            _ => self.strings.get(i)?.clone(),
-        };
-        if let Some((begin, end)) = record.substring {
-            let chars: Vec<char> = string.chars().collect();
-            if begin <= end && (end as usize) <= chars.len() {
-                string = chars[begin as usize..end as usize].iter().collect();
-            }
-        }
+        let mut text = record
+            .substring
+            .and_then(|(begin, end)| jvm_substring(source, begin, end))
+            .unwrap_or(source);
+        let replaced;
         if let Some((from, to)) = record.replace
             && let (Some(from), Some(to)) = (char::from_u32(from), char::from_u32(to))
         {
-            string = string.replace(from, &to.to_string());
-        }
-        match record.operation {
-            1 => string = string.replace('$', "."),
-            2 => {
-                if string.chars().count() >= 2 {
-                    let mut chars = string.chars();
-                    chars.next();
-                    chars.next_back();
-                    string = chars.as_str().to_string();
-                }
-                string = string.replace('$', ".");
+            if to.len_utf8() > from.len_utf8() {
+                let growth = text.matches(from).count() * (to.len_utf8() - from.len_utf8());
+                self.charge(growth)?;
             }
-            _ => {}
+            replaced = text.replace(from, &to.to_string());
+            text = &replaced;
         }
-        Some(string)
+        if record.operation == 2 {
+            let mut chars = text.chars();
+            if chars.next().is_some() && chars.next_back().is_some() {
+                text = chars.as_str();
+            }
+        }
+        if matches!(record.operation, 1 | 2) {
+            Some(SmolStr::new(text.replace('$', ".")))
+        } else {
+            Some(SmolStr::new(text))
+        }
     }
+}
+
+/// JVM string indices count UTF-16 code units. A range that splits a
+/// surrogate pair cannot name a UTF-8 substring.
+fn jvm_substring(text: &str, begin: u32, end: u32) -> Option<&str> {
+    let mut units = 0usize;
+    let mut start = None;
+    for (offset, ch) in text.char_indices().chain([(text.len(), '\0')]) {
+        if units == begin as usize {
+            start = Some(offset);
+        }
+        if units == end as usize {
+            return text.get(start?..offset);
+        }
+        units += ch.len_utf16();
+    }
+    None
 }
 
 fn parse_record(msg: &[u8]) -> Result<(u64, Record), ProtoError> {
@@ -294,22 +382,16 @@ pub(crate) fn class_id_to_stub(class_id: &str) -> SmolStr {
 
 impl NameTable for JvmNames<'_> {
     fn string(&self, index: u32) -> Option<SmolStr> {
-        self.get(index).map(SmolStr::from)
+        self.resolve(NameKey::String(index))
     }
 
     fn class_name(&self, index: u32) -> Option<SmolStr> {
-        let name = self.get(index)?;
-        Some(class_id_to_stub(&name))
+        self.resolve(NameKey::Class(index))
     }
 
     fn raw_class_name(&self, index: u32) -> Option<SmolStr> {
-        let name = self.get(index)?;
-        let trimmed = name.strip_prefix('.').unwrap_or(&name);
-        let classes = match trimmed.rsplit_once('/') {
-            Some((_, classes)) => classes,
-            None => trimmed,
-        };
-        classes.contains('$').then(|| SmolStr::new(trimmed))
+        self.class_name(index)?;
+        self.resolved.borrow().raw_classes.get(&index).cloned()
     }
 }
 
@@ -335,11 +417,15 @@ fn decode_payload(meta: &MetadataAnnotation) -> Result<Payload, ProtoError> {
             let names = JvmNames::parse(types, &meta.data2)?;
             let ctx = Ctx::new(&names, Flavor::Jvm);
             let rest = r.rest();
-            if meta.kind == 1 {
-                Ok(Payload::Class(Box::new(ctx.decode_class(rest)?)))
+            let payload = if meta.kind == 1 {
+                Payload::Class(Box::new(ctx.decode_class(rest)?))
             } else {
-                Ok(Payload::Package(ctx.decode_package(rest)?))
+                Payload::Package(ctx.decode_package(rest)?)
+            };
+            if names.resolved.borrow().bytes > MAX_RESOLVED_NAME_BYTES {
+                return Err(ProtoError::NamesTooLarge);
             }
+            Ok(payload)
         }
         4 => Ok(Payload::MultifileFacade(
             meta.data1
@@ -491,8 +577,8 @@ pub(crate) fn enrich_class_stub_with_kotlin_metadata_with_discarded(
     if !functions.is_empty() || !properties.is_empty() {
         reconcile::enrich_members_with_relocations(
             stub,
-            &functions,
-            &properties,
+            functions,
+            properties,
             is_package,
             discarded,
             &mut relocations,

@@ -21,14 +21,15 @@
 //! Method variables are compared by position. A missing type leaves
 //! unrelated overloads and mismatches in other positions checkable.
 
+use rustc_hash::FxHashMap;
 use smol_str::SmolStr;
 use vlie_common::{Diagnostic, DiagnosticKind, SyntaxKind};
-use vlie_def::{MemberItem, Modifiers};
-use vlie_infer::InheritedMethodClosure;
+use vlie_def::{FunctionItem, MemberItem, Modifiers};
+use vlie_infer::InheritedMethod;
 use vlie_parser::SyntaxNode;
 use vlie_salsa::TypeId;
 
-use crate::semantic::common::{class_item_of, qualified_class_ref};
+use crate::semantic::common::{class_item_of, declared_class};
 use crate::semantic::{SemanticCheck, SemanticContext, SemanticVisitor};
 
 /// J13023, J13024 and J13030, as the module describes them.
@@ -60,11 +61,7 @@ impl SemanticVisitor for InheritedNameClashVisitor {
     }
 
     fn visit(&mut self, node: &SyntaxNode, cx: &SemanticContext<'_>, out: &mut Vec<Diagnostic>) {
-        let Some(self_ref) = qualified_class_ref(node) else {
-            return;
-        };
-        let Some(tid) = vlie_resolve::resolve_type_ref_to_id(cx.db(), &cx.import_map(), &self_ref)
-        else {
+        let Some(tid) = declared_class(cx, node) else {
             return;
         };
         let Some(cls) = class_item_of(cx, tid) else {
@@ -77,19 +74,27 @@ impl SemanticVisitor for InheritedNameClashVisitor {
             .flat_map(|body| body.children())
             .filter(|c| c.kind() == SyntaxKind::METHOD_DECL)
             .collect();
-        let own: Vec<u32> = cls
-            .members
-            .iter()
-            .enumerate()
-            .filter(|(_, m)| matches!(m, MemberItem::Method(_)))
-            .map(|(i, _)| i as u32)
-            .collect();
-        if cst_methods.len() != own.len() {
+        let own = cls.members.iter().enumerate().filter_map(|(i, m)| match m {
+            MemberItem::Method(method) => Some((i as u32, method)),
+            _ => None,
+        });
+        if cst_methods.is_empty() || cst_methods.len() != own.clone().count() {
             return;
         }
         let closure = vlie_infer::inherited_method_closure(cx.db(), cx.view(), tid);
-        for (cst, &index) in cst_methods.iter().zip(&own) {
-            if let Some(diagnostic) = clash(cx, tid, &closure, index, cst) {
+        let mut inherited = FxHashMap::default();
+        for method in closure.methods.iter().filter(|d| d.owner != tid) {
+            inherited
+                .entry((&method.name, method.is_static))
+                .or_insert_with(Vec::new)
+                .push(method);
+        }
+        let fim = cx.import_map();
+        for (cst, (index, member)) in cst_methods.iter().zip(own) {
+            let key = (&member.name, member.modifiers.contains(Modifiers::STATIC));
+            if let Some(candidates) = inherited.get(&key)
+                && let Some(diagnostic) = clash(cx, tid, &fim, candidates, index, member, cst)
+            {
                 out.push(diagnostic);
             }
         }
@@ -100,15 +105,14 @@ impl SemanticVisitor for InheritedNameClashVisitor {
 fn clash<'db>(
     cx: &SemanticContext<'db>,
     class: TypeId<'db>,
-    closure: &InheritedMethodClosure<'db>,
+    fim: &vlie_resolve::FileImportMap<'db>,
+    candidates: &[&InheritedMethod<'db>],
     index: u32,
+    member: &FunctionItem,
     cst: &SyntaxNode,
 ) -> Option<Diagnostic> {
     let db = cx.db();
-    let fim = cx.import_map();
-    let decl = cx.type_decl(class);
-    let member = decl.member(db, index)?;
-    let sym = vlie_infer::clash_parameters(db, &fim, class, class, index)?;
+    let sym = vlie_infer::clash_parameters(db, fim, class, class, index)?;
     let is_static = member.modifiers.contains(Modifiers::STATIC);
     let name = &member.name;
     let at = cst
@@ -119,13 +123,9 @@ fn clash<'db>(
         |owner: TypeId<'db>| owner.fqn(db).class_path.last().cloned().unwrap_or_default();
     let own = vlie_infer::erased_parameter_names(db, cx.view(), class, class, index)?;
     let mut overridden = Vec::new();
-    let mut unrelated = Vec::new();
-    for d in closure
-        .methods
-        .iter()
-        .filter(|d| d.name == *name && d.owner != class && d.is_static == is_static)
-    {
-        let Some(params) = vlie_infer::clash_parameters(db, &fim, class, d.owner, d.index) else {
+    let mut unrelated = FxHashMap::default();
+    for &d in candidates {
+        let Some(params) = vlie_infer::clash_parameters(db, fim, class, d.owner, d.index) else {
             continue;
         };
         let Some(matches) = sym.subsignature(db, class, &params) else {
@@ -150,19 +150,19 @@ fn clash<'db>(
                 [SmolStr::new(name.as_str()), owner_name(d.owner)],
             ));
         } else {
-            unrelated.push((d.owner, erased));
+            unrelated.entry(erased).or_insert(d.owner);
         }
     }
     if !is_static {
         for (first, erased) in overridden {
-            if let Some((other, _)) = unrelated.iter().find(|(_, e)| *e == erased) {
+            if let Some(&other) = unrelated.get(&erased) {
                 return Some(Diagnostic::with_args(
                     DiagnosticKind::InheritedMethodsNameClash,
                     at,
                     [
                         SmolStr::new(name.as_str()),
                         owner_name(first),
-                        owner_name(*other),
+                        owner_name(other),
                     ],
                 ));
             }

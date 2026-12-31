@@ -25,9 +25,9 @@ use vlie_infer::{InheritedMethodClosure, MemberParameters};
 use vlie_parser::SyntaxNode;
 use vlie_salsa::{DeclOrigin, TypeId, WellKnownType};
 
-use super::checked::class_self_tid;
 use super::inheritance::anonymous_classes;
 use crate::semantic::common::class_item_of;
+use crate::semantic::common::declared_class;
 use crate::semantic::{SemanticCheck, SemanticContext, SemanticVisitor};
 
 pub struct PotentiallyAmbiguousOverloadCheck;
@@ -64,7 +64,7 @@ impl SemanticVisitor for PotentiallyAmbiguousOverloadVisitor {
             return;
         }
         vlie_common::counters::record_check(KIND);
-        let Some(class) = class_self_tid(cx, node) else {
+        let Some(class) = declared_class(cx, node) else {
             return;
         };
         let db = cx.db();
@@ -102,9 +102,8 @@ impl SemanticVisitor for PotentiallyAmbiguousOverloadVisitor {
                     .children()
                     .find(|c| matches!(c.kind(), SyntaxKind::CLASS_BODY | SyntaxKind::ENUM_BODY));
                 let members = vlie_hir::local_or_anon_members(db, class);
-                let own_name = |index: u32| {
-                    local_or_anon_method_name(body.as_ref()?, members.as_deref()?, index)
-                };
+                let names = local_or_anon_method_names(body.as_ref(), members.as_deref());
+                let own_name = |index: u32| names.get(&index).copied();
                 check_class(cx, class, declaration_keyword(node), &own_name, out);
             }
             _ => {}
@@ -117,25 +116,15 @@ impl SemanticVisitor for PotentiallyAmbiguousOverloadVisitor {
             return;
         }
         let db = cx.db();
-        let root = cx.cst_root();
         for anonymous in anonymous_classes(cx) {
             vlie_common::counters::record_check(KIND);
-            let body = vlie_hir::function_body(db, anonymous.declaring)
-                .body
-                .anonymous_classes
-                .get(anonymous.index as usize)
-                .and_then(|info| info.declaration_site.as_ref())
-                .and_then(|site| {
-                    site.node_in_file(&root, vlie_hir::body_base_offset(db, anonymous.declaring))
-                })
-                .and_then(|creation| {
-                    creation
-                        .children()
-                        .find(|c| c.kind() == SyntaxKind::CLASS_BODY)
-                });
+            let body = anonymous
+                .declaration
+                .children()
+                .find(|c| c.kind() == SyntaxKind::CLASS_BODY);
             let members = vlie_hir::local_or_anon_members(db, anonymous.class);
-            let own_name =
-                |index: u32| local_or_anon_method_name(body.as_ref()?, members.as_deref()?, index);
+            let names = local_or_anon_method_names(body.as_ref(), members.as_deref());
+            let own_name = |index: u32| names.get(&index).copied();
             check_class(cx, anonymous.class, Some(anonymous.at), &own_name, out);
         }
     }
@@ -144,9 +133,9 @@ impl SemanticVisitor for PotentiallyAmbiguousOverloadVisitor {
 /// Checks one class, interface, enum, record, local type, or anonymous class
 /// for potentially ambiguous overloads, reporting declared methods at
 /// `own_name(index)` and inherited pairs at `fallback_at`.
-fn check_class(
-    cx: &SemanticContext<'_>,
-    class: TypeId<'_>,
+fn check_class<'db>(
+    cx: &SemanticContext<'db>,
+    class: TypeId<'db>,
     fallback_at: Option<rowan::TextRange>,
     own_name: &dyn Fn(u32) -> Option<rowan::TextRange>,
     out: &mut Vec<Diagnostic>,
@@ -166,8 +155,8 @@ fn check_class(
             )
         })
     };
-    for name in closure.names() {
-        let Some(members) = closure.members_named(cx, class, &name) else {
+    for name in &closure.repeated {
+        let Some(members) = closure.members_named(cx, class, name) else {
             continue;
         };
         let candidates: Vec<&Member<'_>> = members
@@ -183,7 +172,7 @@ fn check_class(
                 let (a, b) = (candidates[i], candidates[j]);
                 if paired[j]
                     || !vlie_infer::potentially_ambiguous(cx.db(), &a.params, &b.params)
-                    || closure.supertype_is_responsible(cx, class, &name, a, b)
+                    || closure.supertype_is_responsible(cx, class, name, a, b)
                 {
                     continue;
                 }
@@ -199,9 +188,9 @@ fn check_class(
                         KIND,
                         at,
                         [
-                            display_method(cx, &name, &a.params),
+                            display_method(cx, name, &a.params),
                             display_owner(cx, a.owner),
-                            display_method(cx, &name, &b.params),
+                            display_method(cx, name, &b.params),
                             display_owner(cx, b.owner),
                         ],
                     ));
@@ -212,33 +201,45 @@ fn check_class(
     }
 }
 
-/// The `NAME` range of the method at `index` in `members`, found by matching
-/// its name and document-order ordinal among `body`'s direct `METHOD_DECL`
-/// children.
-fn local_or_anon_method_name(
-    body: &SyntaxNode,
-    members: &[MemberItem],
-    index: u32,
-) -> Option<rowan::TextRange> {
-    let MemberItem::Method(target) = members.get(index as usize)? else {
-        return None;
+/// Pair methods of each name by source order, preserving the ordinal
+/// among overloads even when a different name has a recovery node.
+fn local_or_anon_method_names(
+    body: Option<&SyntaxNode>,
+    members: Option<&[MemberItem]>,
+) -> FxHashMap<u32, rowan::TextRange> {
+    let mut names = FxHashMap::default();
+    let (Some(body), Some(members)) = (body, members) else {
+        return names;
     };
-    let ordinal = members[..index as usize]
-        .iter()
-        .filter(|m| matches!(m, MemberItem::Method(f) if f.name == target.name))
-        .count();
-    body.children()
+    let mut ranges = FxHashMap::default();
+    for method in body
+        .children()
         .filter(|c| c.kind() == SyntaxKind::METHOD_DECL)
-        .filter_map(|m| {
-            m.children()
-                .find(|c| c.kind() == SyntaxKind::NAME)?
-                .children_with_tokens()
-                .filter_map(|e| e.into_token())
-                .find(|t| t.kind() == SyntaxKind::IDENT)
-        })
-        .filter(|ident| ident.text() == target.name.as_str())
-        .nth(ordinal)
-        .map(|ident| ident.text_range())
+    {
+        let Some(ident) = method
+            .children()
+            .find(|c| c.kind() == SyntaxKind::NAME)
+            .and_then(|name| {
+                name.children_with_tokens()
+                    .filter_map(|e| e.into_token())
+                    .find(|t| t.kind() == SyntaxKind::IDENT)
+            })
+        else {
+            continue;
+        };
+        ranges
+            .entry(Name::new(ident.text()))
+            .or_insert_with(std::collections::VecDeque::new)
+            .push_back(ident.text_range());
+    }
+    for (index, member) in members.iter().enumerate() {
+        if let MemberItem::Method(f) = member
+            && let Some(range) = ranges.get_mut(&f.name).and_then(|group| group.pop_front())
+        {
+            names.insert(index as u32, range);
+        }
+    }
+    names
 }
 
 /// One member method of a class: where it is declared, and its parameter
@@ -250,36 +251,46 @@ struct Member<'db> {
 }
 
 /// Overload-specific operations on a shared class closure.
-pub(super) struct Closure<'db>(
-    pub(super) std::sync::Arc<InheritedMethodClosure<'db>>,
-    FxHashMap<TypeId<'db>, usize>,
-);
+struct Closure<'db> {
+    set: std::sync::Arc<InheritedMethodClosure<'db>>,
+    repeated: Vec<Name>,
+    by_name: FxHashMap<Name, Vec<usize>>,
+}
 
 impl<'db> Closure<'db> {
-    pub(super) fn of(cx: &SemanticContext<'db>, class: TypeId<'db>) -> Option<Self> {
+    fn of(cx: &SemanticContext<'db>, class: TypeId<'db>) -> Option<Self> {
         let set = vlie_infer::inherited_method_closure(cx.db(), cx.view(), class);
         if !set.complete {
             return None;
         }
-        let order = set
+        let order: FxHashMap<_, _> = set
             .overload_order()
             .enumerate()
             .map(|(i, owner)| (owner, i))
             .collect();
-        Some(Self(set, order))
-    }
-
-    /// Each name more than one method of the closure has, in member order.
-    fn names(&self) -> Vec<Name> {
-        let mut names: Vec<Name> = Vec::new();
-        let mut once = FxHashSet::default();
-        let mut twice = FxHashSet::default();
-        for m in &self.0.methods {
-            if !once.insert(m.name.clone()) && twice.insert(m.name.clone()) {
-                names.push(m.name.clone());
+        let mut repeated = Vec::new();
+        let mut by_name = FxHashMap::default();
+        for (index, method) in set.methods.iter().enumerate() {
+            let group = by_name.entry(method.name.clone()).or_insert_with(Vec::new);
+            // javac pairs names in the order of the second occurrence.
+            if group.len() == 1 {
+                repeated.push(method.name.clone());
             }
+            group.push(index);
         }
-        names
+        for group in by_name.values_mut() {
+            group.sort_by_key(|&index| {
+                order
+                    .get(&set.methods[index].owner)
+                    .copied()
+                    .unwrap_or(usize::MAX)
+            });
+        }
+        Some(Self {
+            set,
+            repeated,
+            by_name,
+        })
     }
 
     /// The member methods named `name` of `class`, whose closure this is,
@@ -294,13 +305,19 @@ impl<'db> Closure<'db> {
     ) -> Option<Vec<Member<'db>>> {
         let fim = cx.import_map();
         let mut members: Vec<Member<'db>> = Vec::new();
-        let mut declarations: Vec<_> = self.0.methods.iter().filter(|m| &m.name == name).collect();
-        declarations.sort_by_key(|m| self.1.get(&m.owner).copied().unwrap_or(usize::MAX));
-        for m in declarations {
+        let mut seen = FxHashSet::default();
+        for &index in self.by_name.get(name).into_iter().flatten() {
+            let m = &self.set.methods[index];
             let params = vlie_infer::member_parameters(cx.db(), &fim, class, m.owner, m.index)?;
-            if members
+            // As in same_parameter_erasures, an unreadable erasure can
+            // never identify an earlier signature.
+            let erased: Option<Vec<_>> = params
+                .types
                 .iter()
-                .any(|k| vlie_infer::same_parameter_erasures(cx.db(), &k.params, &params))
+                .map(|&ty| vlie_infer::parameter_erasure(cx.db(), cx.view(), ty))
+                .collect();
+            if let Some(key) = erased
+                && !seen.insert(key)
             {
                 continue;
             }
@@ -326,7 +343,7 @@ impl<'db> Closure<'db> {
         b: &Member<'db>,
     ) -> bool {
         let fim = cx.import_map();
-        for &sid in self.0.order.iter().skip(1) {
+        for &sid in self.set.order.iter().skip(1) {
             if sid.is(cx.db(), WellKnownType::JavaLangObject) {
                 continue;
             }

@@ -49,11 +49,11 @@ fn walk_visits_every_node_of_a_body() {
     for func in file_functions(db.db(), sf) {
         let bwsm = function_body(db.db(), func);
         let infer = inference(db.db(), func);
+        let shared = crate::hir::HirFileContext::new(db.db(), sf);
         let cx = HirContext::new(
             db.db(),
             func,
-            sf,
-            Language::Java,
+            &shared,
             &bwsm,
             &infer,
             HirContext::cached_graph,
@@ -297,11 +297,11 @@ fn context_exposes_body_scopes_and_lazy_cfg() {
     let func = file_functions(db.db(), sf)[0];
     let bwsm = function_body(db.db(), func);
     let infer = inference(db.db(), func);
+    let shared = crate::hir::HirFileContext::new(db.db(), sf);
     let cx = HirContext::new(
         db.db(),
         func,
-        sf,
-        Language::Java,
+        &shared,
         &bwsm,
         &infer,
         HirContext::cached_graph,
@@ -333,15 +333,8 @@ fn context_respects_explicit_graph_provider_and_caches_once() {
     let original_root = bwsm.body.body_expr.take().unwrap();
     let infer = inference(db.db(), func);
     BUILDS.with(|builds| builds.set(0));
-    let cx = HirContext::new(
-        db.db(),
-        func,
-        sf,
-        Language::Java,
-        &bwsm,
-        &infer,
-        supplied_graph,
-    );
+    let shared = crate::hir::HirFileContext::new(db.db(), sf);
+    let cx = HirContext::new(db.db(), func, &shared, &bwsm, &infer, supplied_graph);
     assert_eq!(BUILDS.with(Cell::get), 0);
     let graph = cx.cfg();
     let cached = vlie_cfg::body_flow_graph(db.db(), func).unwrap();
@@ -359,11 +352,11 @@ fn context_check_enabled_follows_file_configuration() {
         let func = file_functions(db.db(), sf)[0];
         let bwsm = function_body(db.db(), func);
         let infer = inference(db.db(), func);
+        let shared = crate::hir::HirFileContext::new(db.db(), sf);
         let cx = HirContext::new(
             db.db(),
             func,
-            sf,
-            Language::Java,
+            &shared,
             &bwsm,
             &infer,
             HirContext::cached_graph,
@@ -375,11 +368,11 @@ fn context_check_enabled_follows_file_configuration() {
     let func = file_functions(db.db(), sf)[0];
     let bwsm = function_body(db.db(), func);
     let infer = inference(db.db(), func);
+    let shared = crate::hir::HirFileContext::new(db.db(), sf);
     let cx = HirContext::new(
         db.db(),
         func,
-        sf,
-        Language::Java,
+        &shared,
         &bwsm,
         &infer,
         HirContext::cached_graph,
@@ -413,4 +406,49 @@ fn a_check_of_implicit_receivers_infers_no_body_again() {
         assert!(runs("inference_acyclic(") > 0, "{source}");
         assert_eq!(runs("inference_cyclic("), 0, "{source}");
     }
+}
+
+/// Supply the same expressions with a different lexical scope mapping.
+#[test]
+fn implicit_receivers_follow_the_supplied_body_scopes() {
+    let (mut db, file) = TestDb::single_kotlin("fun f() { run { value } }");
+    db.seal_workspace();
+    let db = db.db();
+    let func = file_functions(db, file)[0];
+    let original = function_body(db, func);
+    let mut body = original.as_ref().clone();
+    let (expr, scope) = body
+        .scopes
+        .expr_scopes
+        .iter()
+        .find_map(|(&expr, &scope)| {
+            body.scopes
+                .lambda_scopes(scope)
+                .next()
+                .map(|lambda| (expr, lambda))
+        })
+        .expect("expression inside a lambda");
+    let ty = Type::new_unit(db);
+    let entry = vlie_hir::LambdaReceiverEntry { ty, label: None };
+    let extras = vlie_hir::InferenceExtras {
+        lambda_receivers: vlie_hir::SparseMap::from_entries(vec![(scope, entry)]),
+        ..Default::default()
+    };
+    let inferred = InferenceResult::new(
+        Default::default(),
+        Default::default(),
+        Default::default(),
+        Default::default(),
+        Default::default(),
+        Vec::new(),
+        extras,
+    );
+    let shared = HirFileContext::new(db, file);
+    let receivers = |body| {
+        HirContext::new(db, func, &shared, body, &inferred, HirContext::input_graph)
+            .implicit_receivers(expr)
+    };
+    assert!(receivers(original.as_ref()) == [ty]);
+    body.scopes.expr_scopes.insert(expr, body.scopes.root);
+    assert!(receivers(&body).is_empty());
 }

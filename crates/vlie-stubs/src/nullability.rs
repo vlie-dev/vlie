@@ -28,7 +28,7 @@ use smol_str::SmolStr;
 
 use crate::class_stub::{JavaNullabilityAnnotation, MemberNullability, Nullability};
 
-pub fn is_nullable_annotation(type_str: &str) -> bool {
+fn is_nullable_annotation(type_str: &str) -> bool {
     matches!(
         type_str,
         "Ljavax/annotation/Nullable;"
@@ -53,7 +53,7 @@ pub fn is_nullable_annotation(type_str: &str) -> bool {
     )
 }
 
-pub fn is_nonnull_annotation(type_str: &str) -> bool {
+fn is_nonnull_annotation(type_str: &str) -> bool {
     matches!(
         type_str,
         "Ljavax/annotation/Nonnull;"
@@ -78,11 +78,7 @@ pub fn is_nonnull_annotation(type_str: &str) -> bool {
     )
 }
 
-#[expect(
-    non_snake_case,
-    reason = "named after the annotation `ParametersAreNonnullByDefault`"
-)]
-pub fn is_parameters_areNonnullByDefault(type_str: &str) -> bool {
+fn is_parameters_are_nonnull_by_default(type_str: &str) -> bool {
     matches!(
         type_str,
         "Ljavax/annotation/ParametersAreNonnullByDefault;"
@@ -93,7 +89,7 @@ pub fn is_parameters_areNonnullByDefault(type_str: &str) -> bool {
 
 /// Whether `type_str` marks its scope's unannotated types non-null, as
 /// JSpecify's `@NullMarked` does.
-pub fn is_null_marked_annotation(type_str: &str) -> bool {
+fn is_null_marked_annotation(type_str: &str) -> bool {
     matches!(
         type_str,
         "Lorg/jspecify/annotations/NullMarked;" | "Lorg/jspecify/nullness/NullMarked;"
@@ -102,7 +98,7 @@ pub fn is_null_marked_annotation(type_str: &str) -> bool {
 
 /// Whether `type_str` opts its scope out of an enclosing `@NullMarked`
 /// default, as JSpecify's `@NullUnmarked` does.
-pub fn is_null_unmarked_annotation(type_str: &str) -> bool {
+fn is_null_unmarked_annotation(type_str: &str) -> bool {
     matches!(
         type_str,
         "Lorg/jspecify/annotations/NullUnmarked;" | "Lorg/jspecify/nullness/NullUnmarked;"
@@ -134,8 +130,7 @@ fn descriptor_to_fqn(descriptor: &str) -> SmolStr {
 
 /// The nullability one bytecode annotation states, accounting for JSR-305
 /// `@Nonnull(when = When.MAYBE | When.NEVER | When.UNKNOWN)`.
-fn annotation_nullability(annotation: &Annotation<'_>) -> MemberNullability {
-    let descriptor = annotation.type_descriptor.to_string();
+fn annotation_nullability(annotation: &Annotation<'_>, descriptor: &str) -> MemberNullability {
     if descriptor == "Ljavax/annotation/Nonnull;" {
         for elem in &annotation.elements {
             if elem.name == "when"
@@ -150,42 +145,37 @@ fn annotation_nullability(annotation: &Annotation<'_>) -> MemberNullability {
         }
         return MemberNullability::NonNull;
     }
-    if is_nullable_annotation(&descriptor) {
+    if is_nullable_annotation(descriptor) {
         MemberNullability::Nullable
-    } else if is_nonnull_annotation(&descriptor) {
+    } else if is_nonnull_annotation(descriptor) {
         MemberNullability::NonNull
     } else {
         MemberNullability::Unknown
     }
 }
 
-/// Combine two statements about one type: a nullable one wins, as Kotlin
-/// reads conflicting annotations.
-#[cfg(test)]
-fn combine(a: MemberNullability, b: MemberNullability) -> MemberNullability {
-    match (a, b) {
-        (MemberNullability::Nullable, _) | (_, MemberNullability::Nullable) => {
-            MemberNullability::Nullable
-        }
-        (MemberNullability::Unknown, other) | (other, MemberNullability::Unknown) => other,
-        (a, _) => a,
-    }
-}
-
 fn merge_annotation(slot: &mut Option<JavaNullabilityAnnotation>, annotation: &Annotation<'_>) {
     let descriptor = annotation.type_descriptor.to_string();
-    let nullability = annotation_nullability(annotation);
-    let mutability = is_mutability_annotation(&descriptor).then(|| descriptor_to_fqn(&descriptor));
-    if nullability == MemberNullability::Unknown && mutability.is_none() {
+    let nullability = annotation_nullability(annotation, &descriptor);
+    let has_mutability = is_mutability_annotation(&descriptor);
+    let has_nullability = nullability != MemberNullability::Unknown
+        || matches!(
+            descriptor.as_str(),
+            "Ljavax/annotation/Nonnull;"
+                | "Lorg/jspecify/annotations/NullnessUnspecified;"
+                | "Lorg/jspecify/nullness/NullnessUnspecified;"
+        );
+    if !has_nullability && !has_mutability {
         return;
     }
     let fqn = descriptor_to_fqn(&descriptor);
+    let mutability = has_mutability.then(|| fqn.clone());
     let is_jsr305_qualifier = vlie_common::is_known_jsr305_qualifier_fqn(&fqn);
     match slot {
         None => {
             *slot = Some(JavaNullabilityAnnotation {
                 nullability,
-                fqn: if nullability != MemberNullability::Unknown {
+                fqn: if has_nullability {
                     fqn
                 } else {
                     SmolStr::default()
@@ -200,7 +190,8 @@ fn merge_annotation(slot: &mut Option<JavaNullabilityAnnotation>, annotation: &A
             }
             if nullability == MemberNullability::Nullable
                 || (existing.nullability == MemberNullability::Unknown
-                    && nullability != MemberNullability::Unknown)
+                    && has_nullability
+                    && (nullability != MemberNullability::Unknown || existing.fqn.is_empty()))
             {
                 existing.nullability = nullability;
                 existing.fqn = fqn;
@@ -300,7 +291,7 @@ pub(crate) fn parameter_nullability_info(
                         mutability_fqn: None,
                     });
                 }
-                Some(existing) if existing.nullability == MemberNullability::Unknown => {
+                Some(existing) if existing.fqn.is_empty() => {
                     existing.nullability = default_null;
                     existing.fqn = default_fqn.clone();
                     existing.is_jsr305_qualifier = is_jsr305_qualifier;
@@ -366,7 +357,7 @@ pub(crate) fn class_defaults(attributes: &[AttributeInfo<'_>]) -> ClassNullabili
                     out.nullability_default = Nullability::NonNull;
                     out.nullability_default_annotation = Some(descriptor_to_fqn(&d));
                 }
-                if is_parameters_areNonnullByDefault(&d)
+                if is_parameters_are_nonnull_by_default(&d)
                     || d == "Ljavax/annotation/ParametersAreNullableByDefault;"
                 {
                     out.params_default_annotation = Some(descriptor_to_fqn(&d));
@@ -428,32 +419,70 @@ mod tests {
     }
 
     #[test]
-    #[expect(
-        non_snake_case,
-        reason = "named after the annotation `ParametersAreNonnullByDefault`"
-    )]
-    fn parameters_areNonnullByDefault_is_recognized() {
-        assert!(!is_parameters_areNonnullByDefault(
+    fn parameters_are_nonnull_by_default_is_recognized() {
+        assert!(!is_parameters_are_nonnull_by_default(
             "Ledu/umd/cs/findbugs/annotations/DefaultAnnotationForParameters;"
         ));
-        assert!(is_parameters_areNonnullByDefault(
+        assert!(is_parameters_are_nonnull_by_default(
             "Ljavax/annotation/ParametersAreNonnullByDefault;"
         ));
-        assert!(!is_parameters_areNonnullByDefault(
+        assert!(!is_parameters_are_nonnull_by_default(
             "Ljavax/annotation/Nullable;"
         ));
     }
 
     #[test]
     fn a_nullable_statement_wins() {
-        assert_eq!(
-            combine(MemberNullability::NonNull, MemberNullability::Nullable),
-            MemberNullability::Nullable
-        );
-        assert_eq!(
-            combine(MemberNullability::Unknown, MemberNullability::NonNull),
-            MemberNullability::NonNull
-        );
+        use cafebabe::descriptors::{ClassName, FieldDescriptor, FieldType};
+        use std::borrow::Cow;
+
+        let annotation = |name| Annotation {
+            type_descriptor: FieldDescriptor {
+                dimensions: 0,
+                field_type: FieldType::Object(ClassName::try_from(Cow::Borrowed(name)).unwrap()),
+            },
+            elements: Vec::new(),
+        };
+        let nullable = annotation("org/jetbrains/annotations/Nullable");
+        let nonnull = annotation("org/jetbrains/annotations/NotNull");
+        for (first, second) in [(&nullable, &nonnull), (&nonnull, &nullable)] {
+            let mut slot = None;
+            merge_annotation(&mut slot, first);
+            merge_annotation(&mut slot, second);
+            let info = slot.unwrap();
+            assert_eq!(info.nullability, MemberNullability::Nullable);
+            assert_eq!(info.fqn, "org.jetbrains.annotations.Nullable");
+        }
+    }
+
+    #[test]
+    fn nullness_unspecified_keeps_its_provenance_under_a_parameter_default() {
+        use cafebabe::attributes::ParameterAnnotation;
+        use cafebabe::descriptors::{ClassName, FieldDescriptor, FieldType};
+        use std::borrow::Cow;
+
+        let annotation = Annotation {
+            type_descriptor: FieldDescriptor {
+                dimensions: 0,
+                field_type: FieldType::Object(
+                    ClassName::try_from(Cow::Borrowed(
+                        "org/jspecify/annotations/NullnessUnspecified",
+                    ))
+                    .unwrap(),
+                ),
+            },
+            elements: Vec::new(),
+        };
+        let attrs = [AttributeInfo {
+            name: Cow::Borrowed("RuntimeVisibleParameterAnnotations"),
+            data: AttributeData::RuntimeVisibleParameterAnnotations(vec![ParameterAnnotation {
+                annotations: vec![annotation],
+            }]),
+        }];
+        let default = SmolStr::new("javax.annotation.ParametersAreNonnullByDefault");
+        let (flat, info) = parameter_nullability_info(&attrs, 1, |_| vec![Some(0)], Some(&default));
+        assert!(flat.is_empty());
+        assert!(info[0].as_ref().unwrap().explicitly_unspecified());
     }
 
     #[test]

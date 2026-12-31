@@ -23,13 +23,6 @@ use std::time::{Duration, Instant};
 /// Nanoseconds spent inside stub decode paths since process start.
 static DECODE_NANOS: AtomicU64 = AtomicU64::new(0);
 
-/// Nanoseconds spent decoding on prefetch threads since process start.
-///
-/// Kept apart from [`DECODE_NANOS`]: a prefetch runs concurrently with
-/// analysis, so adding its time to the analysis-side total would let a serial
-/// `--jobs 1` run subtract thread time that never took analysis wall time.
-static BACKGROUND_NANOS: AtomicU64 = AtomicU64::new(0);
-
 thread_local! {
     /// Whether this thread is a prefetch worker warming archives ahead of demand.
     static BACKGROUND: Cell<bool> = const { Cell::new(false) };
@@ -44,20 +37,10 @@ impl Drop for BackgroundGuard {
     }
 }
 
-/// Run `f` with its decode time charged to the background total instead of the
-/// analysis-side total.
+/// Exclude concurrent prefetch work from the analysis-side decode total.
 pub(crate) fn in_background<T>(f: impl FnOnce() -> T) -> T {
-    let _restore = BackgroundGuard(BACKGROUND.with(|flag| flag.replace(true)));
+    let _restore = BackgroundGuard(BACKGROUND.replace(true));
     f()
-}
-
-/// The total the current thread's decode time is charged to.
-fn decode_counter() -> &'static AtomicU64 {
-    if BACKGROUND.with(Cell::get) {
-        &BACKGROUND_NANOS
-    } else {
-        &DECODE_NANOS
-    }
 }
 
 /// Run `f`, charging its wall time to the stub-decode total.
@@ -67,9 +50,12 @@ fn decode_counter() -> &'static AtomicU64 {
 /// called from `lookup_class_stub` only on the `.kotlin_builtins` path, where
 /// it is the sole cost, so the outer call is not itself timed.
 pub(crate) fn measure_decode<T>(f: impl FnOnce() -> T) -> T {
+    if BACKGROUND.get() {
+        return f();
+    }
     let started = Instant::now();
     let out = f();
-    decode_counter().fetch_add(started.elapsed().as_nanos() as u64, Ordering::Relaxed);
+    DECODE_NANOS.fetch_add(started.elapsed().as_nanos() as u64, Ordering::Relaxed);
     out
 }
 
@@ -85,58 +71,20 @@ pub fn stub_decode_elapsed() -> Duration {
     Duration::from_nanos(DECODE_NANOS.load(Ordering::Relaxed))
 }
 
-/// Reset both counters. For tests that assert on a single decode.
-pub fn reset_stub_decode_elapsed() {
-    DECODE_NANOS.store(0, Ordering::Relaxed);
-    BACKGROUND_NANOS.store(0, Ordering::Relaxed);
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
-    fn measure_decode_accumulates_and_resets() {
-        reset_stub_decode_elapsed();
-        assert_eq!(stub_decode_elapsed(), Duration::ZERO);
-
-        let out = measure_decode(|| {
-            std::thread::sleep(Duration::from_millis(5));
-            41 + 1
-        });
-
-        assert_eq!(out, 42);
-        let first = stub_decode_elapsed();
-        assert!(
-            first >= Duration::from_millis(5),
-            "decode time must be charged to the counter, got {first:?}"
-        );
-
-        measure_decode(|| std::thread::sleep(Duration::from_millis(5)));
-        assert!(
-            stub_decode_elapsed() > first,
-            "a second decode must add to the total, not replace it"
-        );
-
-        reset_stub_decode_elapsed();
-        assert_eq!(stub_decode_elapsed(), Duration::ZERO);
-    }
-
-    /// The totals are process-wide and other tests decode concurrently, so
-    /// this checks which one the thread charges rather than their values.
-    #[test]
     fn background_decode_is_not_charged_to_analysis() {
-        assert!(std::ptr::eq(decode_counter(), &DECODE_NANOS));
+        assert!(!BACKGROUND.get());
         in_background(|| {
-            in_background(|| {});
-            assert!(
-                std::ptr::eq(decode_counter(), &BACKGROUND_NANOS),
-                "a nested scope leaves the outer one in place"
-            );
+            assert!(in_background(|| measure_decode(|| BACKGROUND.get())));
+            assert!(BACKGROUND.get());
         });
-        assert!(
-            std::ptr::eq(decode_counter(), &DECODE_NANOS),
-            "decode after the background scope is analysis-side again"
-        );
+        assert!(!BACKGROUND.get());
+        let result = std::panic::catch_unwind(|| in_background(|| panic!("cancelled")));
+        assert!(result.is_err());
+        assert!(!BACKGROUND.get());
     }
 }

@@ -2,7 +2,7 @@
 id: SPC-0290
 artifact: spec
 status: live
-revised: 2026-12-29
+revised: 2026-12-31
 states:
   [
     REQ-1334,
@@ -284,9 +284,11 @@ current archive or a fresh semantic query.
   where it picks no single one. An annotation's label names a parameter
   of the annotation class, or the element of a Java annotation type. A
   library callee has no parameter declaration, so its labels are no
-  references. The parameters of each callee are a Salsa query of their
-  own, so an edit that keeps them recomputes no caller's index. It keeps
-  at most 512 callees, or the session's memo budget.
+  references. Each label looks up its unquoted name in a parameter
+  index. When declarations repeat a name, the first resolved symbol
+  wins. For nonlocal callees a separate Salsa query holds the index, so
+  an edit that keeps the parameters recomputes no caller's index. It
+  keeps at most 512 callees, or the session's memo budget.
 - **Parameter search scope**: a Kotlin parameter that is no property is
   a `DefKind::Local` searched in every file that can see its function,
   or for a constructor its class, where its labels are. A `val` or `var`

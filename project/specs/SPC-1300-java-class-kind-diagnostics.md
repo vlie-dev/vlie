@@ -2,13 +2,14 @@
 id: SPC-1300
 artifact: spec
 status: live
-revised: 2026-12-29
+revised: 2026-12-31
 states:
   [
     REQ-6875,
     REQ-5451,
     REQ-5452,
     REQ-6867,
+    REQ-6869,
     REQ-5453,
     REQ-5454,
     REQ-5455,
@@ -49,10 +50,10 @@ states:
 Theme `14` defines **39** `Error` descriptors in
 `crates/vlie-common/src/diagnostics/kind.rs` (`J14001`–`J14006`,
 `J14008`–`J14013`, `J14015`–`J14041`), all mapped to
-`Counterpart::Javac` and emitted by the crates below; **114** gold
-fixtures cover them. `J14007` and `J14014` are unassigned numbering
-gaps; forbidden class declarations in statement positions are reported
-by `J01075`.
+`Counterpart::Javac` and emitted by the crates below. The **116** gold
+fixtures in theme `14` count once for each code they name in the table
+below. `J14007` and `J14014` are unassigned. Forbidden class
+declarations in statement positions report `J01075`.
 
 **Emitting crates:** `vlie-parser` (`J14001`–`J14006`, `J14019`,
 `J14020`, `J14028`, `J14029`), `vlie-infer` (`J14008`), and
@@ -63,16 +64,16 @@ by `J01075`.
 | -------- | ------------------------------------------ | ----- | ---------- | --------------- | -------- |
 | `J14001` | `JEnumWithExtendsClause`                   | Error | `Syntax`   | `vlie-parser`   | 3        |
 | `J14002` | `JRecordWithExtendsClause`                 | Error | `Syntax`   | `vlie-parser`   | 3        |
-| `J14003` | `JInterfaceWithConstructor`                | Error | `Syntax`   | `vlie-parser`   | 5        |
-| `J14004` | `JAnnotationTypeWithBody`                  | Error | `Semantic` | `vlie-parser`   | 5        |
+| `J14003` | `JInterfaceWithConstructor`                | Error | `Syntax`   | `vlie-parser`   | 4        |
+| `J14004` | `JAnnotationTypeWithBody`                  | Error | `Semantic` | `vlie-parser`   | 3        |
 | `J14005` | `JRecordWithInstanceInitializer`           | Error | `Parser`   | `vlie-parser`   | 3        |
-| `J14006` | `RecordInstanceField`                      | Error | `Syntax`   | `vlie-parser`   | 8        |
+| `J14006` | `RecordInstanceField`                      | Error | `Syntax`   | `vlie-parser`   | 5        |
 | `J14008` | `AbstractTypeInstantiation`                | Error | `Infer`    | `vlie-infer`    | 8        |
-| `J14009` | `InterfaceExpected`                        | Error | `Semantic` | `vlie-analysis` | 10       |
+| `J14009` | `InterfaceExpected`                        | Error | `Semantic` | `vlie-analysis` | 8        |
 | `J14030` | `NoInterfaceExpected`                      | Error | `Semantic` | `vlie-analysis` | 2        |
-| `J14010` | `EnumSemantics`                            | Error | `Semantic` | `vlie-analysis` | 7        |
-| `J14011` | `InvalidRecordComponent`                   | Error | `Semantic` | `vlie-analysis` | 5        |
-| `J14012` | `CanonicalConstructorParameterTypes`       | Error | `Semantic` | `vlie-analysis` | 3        |
+| `J14010` | `EnumSemantics`                            | Error | `Semantic` | `vlie-analysis` | 5        |
+| `J14011` | `InvalidRecordComponent`                   | Error | `Semantic` | `vlie-analysis` | 3        |
+| `J14012` | `CanonicalConstructorParameterTypes`       | Error | `Semantic` | `vlie-analysis` | 4        |
 | `J14031` | `CanonicalConstructorLessAccess`           | Error | `Semantic` | `vlie-analysis` | 1        |
 | `J14032` | `CanonicalConstructorTypeParameters`       | Error | `Semantic` | `vlie-analysis` | 1        |
 | `J14033` | `CanonicalConstructorThrows`               | Error | `Semantic` | `vlie-analysis` | 3        |
@@ -80,26 +81,26 @@ by `J01075`.
 | `J14035` | `CanonicalConstructorParameterNames`       | Error | `Semantic` | `vlie-analysis` | 1        |
 | `J14036` | `CompactConstructorReturns`                | Error | `Semantic` | `vlie-analysis` | 1        |
 | `J14013` | `InvalidRecordAccessor`                    | Error | `Semantic` | `vlie-analysis` | 5        |
-| `J14015` | `PermitsClauseOnUnsealedType`              | Error | `Semantic` | `vlie-analysis` | 2        |
+| `J14015` | `PermitsClauseOnUnsealedType`              | Error | `Semantic` | `vlie-analysis` | 3        |
 | `J14037` | `PermitsTypeVariable`                      | Error | `Semantic` | `vlie-analysis` | 2        |
 | `J14038` | `PermitsEntryDuplicated`                   | Error | `Semantic` | `vlie-analysis` | 1        |
 | `J14039` | `PermitsSelf`                              | Error | `Semantic` | `vlie-analysis` | 1        |
-| `J14040` | `PermitsNonSubtype`                        | Error | `Semantic` | `vlie-analysis` | 2        |
+| `J14040` | `PermitsNonSubtype`                        | Error | `Semantic` | `vlie-analysis` | 1        |
 | `J14016` | `IllegalSealedSubtype`                     | Error | `Semantic` | `vlie-analysis` | 10       |
-| `J14017` | `SealedTypeWithoutSubtypes`                | Error | `Semantic` | `vlie-analysis` | 3        |
+| `J14017` | `SealedTypeWithoutSubtypes`                | Error | `Semantic` | `vlie-analysis` | 2        |
 | `J14018` | `PermittedSubtypeNotClosed`                | Error | `Semantic` | `vlie-analysis` | 3        |
 | `J14019` | `JInitializerInInterface`                  | Error | `Parser`   | `vlie-parser`   | 2        |
 | `J14020` | `JRecordComponentModifier`                 | Error | `Parser`   | `vlie-parser`   | 3        |
-| `J14021` | `JInvalidSupertype`                        | Error | `Semantic` | `vlie-analysis` | 5        |
+| `J14021` | `JInvalidSupertype`                        | Error | `Semantic` | `vlie-analysis` | 4        |
 | `J14022` | `EnumDeclaresFinalize`                     | Error | `Semantic` | `vlie-analysis` | 2        |
 | `J14023` | `NonSealedWithoutSealedSupertype`          | Error | `Semantic` | `vlie-analysis` | 3        |
 | `J14024` | `LocalClassExtendsSealed`                  | Error | `Semantic` | `vlie-analysis` | 3        |
-| `J14025` | `ImplicitClassWithoutMain`                 | Error | `Semantic` | `vlie-analysis` | 6        |
-| `J14026` | `NonCanonicalConstructorWithoutDelegation` | Error | `Semantic` | `vlie-analysis` | 4        |
-| `J14027` | `PermittedSubtypeInOtherPackage`           | Error | `Semantic` | `vlie-analysis` | 2        |
+| `J14025` | `ImplicitClassWithoutMain`                 | Error | `Semantic` | `vlie-analysis` | 3        |
+| `J14026` | `NonCanonicalConstructorWithoutDelegation` | Error | `Semantic` | `vlie-analysis` | 7        |
+| `J14027` | `PermittedSubtypeInOtherPackage`           | Error | `Semantic` | `vlie-analysis` | 3        |
 | `J14041` | `PermittedSubtypeInOtherModule`            | Error | `Semantic` | `vlie-analysis` | 0        |
 | `J14028` | `GenericEnum`                              | Error | `Parser`   | `vlie-parser`   | 1        |
-| `J14029` | `SealedLocalClass`                         | Error | `Parser`   | `vlie-parser`   | 2        |
+| `J14029` | `SealedLocalClass`                         | Error | `Parser`   | `vlie-parser`   | 3        |
 
 ## Scope
 
@@ -141,20 +142,22 @@ compilation unit (`REQ-9740`, JLS 8.1.6, 9.1.4). The `vlie-def`
 collector populates an omitted `permits` clause in the per-file
 `item_tree` with compilation-unit types naming the sealed type as a
 direct supertype (resolved via lexical scope, inherited compilation-unit
-member types, package qualification, and imports), so `J14015`,
-`J14016`, `J14017`, and `J14018` read one unified permitted list whether
-explicit or implied. A sealed interface with same-file implementations
-and no `permits` clause reports nothing.
+member types, package qualification, and imports). `J14016`, `J14017`
+and `J14018` use the permitted list whether explicit or implied. A
+sealed interface with same-file implementations and no `permits` clause
+reports nothing.
 
-Every violation of JLS 8.1.1.2, 8.1.6, and 9.1.4 is diagnosed from that
-list (`REQ-9758`): sealed types with no permitted subtypes (`J14017`),
-permitted subtypes lacking `final`/`sealed`/`non-sealed` (`J14018`),
-non-permitted subtypes (`J14016`), invalid `permits` entries (`J14015`),
-`non-sealed` types without a sealed direct supertype (`J14023`), local
-or anonymous classes extending a sealed type (`J14024`), and permitted
-subtypes in another package or module (`J14027`). Local and anonymous
-classes are excluded from the collector's implicit permitted list and
-handled by `J14024`.
+The checks for JLS 8.1.1.2, 8.1.6 and 9.1.4 (`REQ-9758`) identify the
+visited type by its own declaration even when it inherits a member class
+of the same name (`REQ-6869`). They check the declaration of `sealed` at
+a `permits` clause (`J14015`), its entries (`J14037` to `J14040`), and
+the package or module of each listed type (`J14027`, `J14041`). They
+also check for sealed types with no permitted subtypes (`J14017`),
+permitted subtypes lacking `final`, `sealed` or `non-sealed` (`J14018`),
+non-permitted subtypes (`J14016`) and `non-sealed` types without a
+sealed direct supertype (`J14023`). Local and anonymous classes
+extending a sealed type are excluded from the collector's implicit
+permitted list and handled by `J14024`.
 
 ### J14001 JEnumWithExtendsClause
 
@@ -404,7 +407,10 @@ same type match.
 ### J14015 PermitsClauseOnUnsealedType
 
 A type that is not sealed has a `permits` clause (`REQ-6023`,
-`REQ-6024`). A release that reads no `permits` clause, where
+`REQ-6024`). The check reads the declaration's own modifiers. A member
+of a local class can be sealed. HIR supplies its class item because the
+file's declaration tree omits local classes and their members. A release
+that reads no `permits` clause, where
 `JavaFeature::SealedClasses.parsed_in` is false (below 17 and not the
 compiler's own preview release), reports `J01021` instead (`REQ-5252`).
 At such a release `InvalidPermitsClauseCheck` (`J14015`, `J14027`,
@@ -738,8 +744,9 @@ tested by a fixture that names it with `//! tests:` and expects nothing.
 | `J14038` | `permits-entry-listed-twice`                             | a `permits` clause that lists one subclass twice                                                                                                                                                               |
 | `J14037` | `type-variable-entry`                                    | `permits T` where `T` is an enclosing class's type parameter                                                                                                                                                   |
 | `J14037` | `member-type-shadows-type-variable`                      | near miss: `permits T` in a member class names the member type that shadows the enclosing class's type parameter                                                                                               |
-| `J14015` | `listed-direct-subclass`                                 | near miss: `permits` lists only direct subclasses                                                                                                                                                              |
+| `J14015` | `listed-direct-subclass`                                 | near miss: `permits` lists only direct subtypes, including an enum implementing a sealed interface inside a local class                                                                                        |
 | `J14016` | `unlisted-subclass`                                      | a class extends a sealed class whose `permits` doesn't list it                                                                                                                                                 |
+| `J14016` | `declaration-shadowed-by-inherited-member`               | the unpermitted subclass has the same name as a member type it inherits                                                                                                                                        |
 | `J14016` | `unlisted-implementation`                                | a class implements a sealed interface whose `permits` doesn't list it                                                                                                                                          |
 | `J14016` | `listed-subclass`                                        | near miss: `final` and `non-sealed` subclasses the `permits` clause lists                                                                                                                                      |
 | `J14016` | `jdk-sealed-interface`                                   | a class implements the JDK's sealed `ConstantDesc`, whose `PermittedSubclasses` doesn't list it                                                                                                                |
@@ -767,6 +774,7 @@ tested by a fixture that names it with `//! tests:` and expects nothing.
 | `J14022` | `enum-overrides-finalize`                                | an enum declaring `protected void finalize()`                                                                                                                                                                  |
 | `J14022` | `finalize-overload-and-class-finalize`                   | near miss: an enum's `finalize(int)` and a class's `finalize()`                                                                                                                                                |
 | `J14023` | `non-sealed-class-of-an-open-superclass`                 | a `non-sealed` class extending a class that is not sealed                                                                                                                                                      |
+| `J14023` | `declaration-shadowed-by-inherited-member`               | a non-sealed class with an open superclass inherits a member type of its own name                                                                                                                              |
 | `J14023` | `non-sealed-interface-of-an-open-superinterface`         | a `non-sealed` interface extending an interface that is not sealed                                                                                                                                             |
 | `J14023` | `sealed-direct-supertype`                                | near miss: a `non-sealed` class and interface whose direct supertype is sealed                                                                                                                                 |
 | `J14024` | `local-class-of-a-sealed-interface`                      | a local class implementing a sealed interface                                                                                                                                                                  |

@@ -2,7 +2,7 @@
 id: SPC-0110
 artifact: spec
 status: live
-revised: 2026-12-30
+revised: 2026-12-31
 states:
   [
     REQ-0400,
@@ -487,17 +487,20 @@ and Wasmtime host during extension discovery (`SPC-0330`, `SPC-0333`).
   `crates/vlie-salsa/tests/it/partial_eq_guard.rs` enforces this across
   all workspace crates, failing on any hand-written `impl PartialEq`
   missing from its `REVIEWED` table (`REQ-1038`) or any stale entry
-  (`REQ-1048`). Nine hand-written impls are reviewed: `TypeDecl`,
-  `Constant`, `FieldConstant`, `Persisted`, `SharedContent`, `LazyText`,
-  `UnitIndex`, `PathGlobs`, and `BitSet`. `LazyText` compares
-  `expected_hash` and `Arc::ptr_eq` on its shared slot, so replacing a
-  lazy input with a new slot or loaded text always invalidates while
-  equal slots share one hash-verified text. `PathGlobs` compares the
-  patterns its compiled matcher is a pure function of, because the
-  matcher type has no equality to derive from. `BitSet`, the dataflow
-  state of `vlie-cfg`, compares its width and its whole canonical tree,
-  as a derive would, and is hand-written only to count the nodes a
-  comparison visits in `flow_state_words`.
+  (`REQ-1048`). The table records the reason for each comparison.
+  `IndexIdentity` keys the merged and source-set caches in `SPC-0740`.
+  It holds an immutable archive index alive and compares and hashes its
+  allocation. Salsa still compares the returned indexes structurally.
+  `ExpandedAliasType` compares every field and visits each pair of
+  shared nodes once. `LazyText` compares `expected_hash` and
+  `Arc::ptr_eq` on its shared slot, so replacing a lazy input with a new
+  slot or loaded text always invalidates while equal slots share one
+  hash-verified text. `PathGlobs` compares the patterns its compiled
+  matcher is a pure function of, because the matcher type has no
+  equality to derive from. `BitSet`, the dataflow state of `vlie-cfg`,
+  compares its width and its whole canonical tree, as a derive would,
+  and is hand-written only to count the nodes a comparison visits in
+  `flow_state_words`.
 - **Declaration equality.** `TypeDecl` compares `type_index` and the
   declaration kind structurally, including the reading compilation for
   view-dependent declarations. Only the derived member cache is

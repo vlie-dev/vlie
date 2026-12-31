@@ -14,34 +14,18 @@ use super::ParseError;
 ///
 /// Method code stays undecoded: javac's `ClassReader` reads none, and
 /// `cafebabe` sizes a switch's table by a count the file states, which can ask
-/// for gigabytes. Two kinds of class file are refused before `cafebabe` reads
-/// them. It links constant pool entries by reference count before it checks
-/// their kinds, so entries that name each other would leak, and only the kinds
-/// JVM Spec 4.4 allows can't. It recurses into annotation values and
-/// attributes as deep as the file says, so past [`MAX_NESTING`] the native
-/// stack overflows and the process aborts.
+/// for gigabytes. The reader links constant pool entries by reference count
+/// before it checks their kinds, so entries that name each other would leak.
+/// It also recurses into annotation values and attributes, so unchecked
+/// nesting can overflow the native stack and abort the process. The limits
+/// walk checks both hazards before the reader starts.
 pub(crate) fn read_class(bytes: &[u8]) -> Result<ClassFile<'_>, ParseError> {
-    if let Some(index) = pool_reference_of_wrong_kind(bytes) {
-        return Err(ParseError::ParseFailed(format!(
-            "constant pool entry {index} refers to an entry of the wrong kind"
-        )));
-    }
-    if AttributeWalk::deepest(bytes) > MAX_NESTING {
-        return Err(ParseError::ParseFailed(format!(
-            "annotation values or attributes nest more than {MAX_NESTING} deep"
-        )));
-    }
+    super::limits::check(bytes)?;
     let mut options = ParseOptions::default();
     options.parse_bytecode(false);
     cafebabe::parse_class_with_options(bytes, &options)
         .map_err(|e| ParseError::ParseFailed(e.to_string()))
 }
-
-/// The deepest that annotation values may nest in one another, and attributes
-/// in one another. An annotation inside an annotation takes two levels and one
-/// in an array three, while a method's code and a record's components, the
-/// only attributes that hold others, take two.
-const MAX_NESTING: usize = 64;
 
 pub(super) const LDC: u8 = 0x12;
 pub(super) const LDC_W: u8 = 0x13;
@@ -74,36 +58,41 @@ pub(super) fn string_constants(bytes: &[u8]) -> FxHashMap<usize, SmolStr> {
         .collect()
 }
 
-/// The string constants `code` loads with `ldc` and `ldc_w`, in order, of the
-/// class file `bytes`. The walk ends at a switch, which the code read this way
-/// has none of.
-pub(crate) fn loaded_strings(bytes: &[u8], code: &[u8]) -> Vec<SmolStr> {
+/// Follow the straight-line array initializer in the compiler's bundle.
+/// Only integer pushes, array construction and string loads precede its
+/// final return. An unresolved load or partial instruction invalidates
+/// all the pairs, since continuing can shift values onto unrelated keys.
+pub(crate) fn loaded_strings(bytes: &[u8], code: &[u8]) -> Option<Vec<SmolStr>> {
+    // JVM Spec 4.7.3 bounds a single method's instructions.
+    if code.len() > usize::from(u16::MAX) {
+        return None;
+    }
     let constants = string_constants(bytes);
     let mut loaded = Vec::new();
-    let mut at = 0;
-    while let Some(&opcode) = code.get(at) {
-        let operands = code.get(at + 1..).unwrap_or_default();
-        let index = match (opcode, operands) {
-            (LDC, &[index, ..]) => Some(u16::from(index)),
-            (LDC_W, &[high, low, ..]) => Some(u16::from_be_bytes([high, low])),
-            _ => None,
+    let mut cur = ClassCursor { bytes: code, at: 0 };
+    loop {
+        let index = match cur.u1()? {
+            LDC => u16::from(cur.u1()?),
+            LDC_W => cur.u2()?,
+            ARETURN if cur.at == code.len() && loaded.len().is_multiple_of(2) => {
+                return Some(loaded);
+            }
+            // iconst, aastore and dup
+            0x02..=0x08 | 0x53 | 0x59 => continue,
+            0x10 => {
+                // bipush
+                cur.skip(1)?;
+                continue;
+            }
+            0x11 | 0xBD => {
+                // sipush or anewarray
+                cur.skip(2)?;
+                continue;
+            }
+            _ => return None,
         };
-        loaded.extend(index.and_then(|index| constants.get(&usize::from(index)).cloned()));
-        // The instruction's length (JVM Spec 6.5).
-        at += match opcode {
-            0xAA | 0xAB => break,
-            0x10 | LDC | 0x15..=0x19 | 0x36..=0x3A | 0xA9 | 0xBC => 2,
-            0x11 | LDC_W | 0x14 | 0x84 | 0x99..=0xA8 | 0xB2..=0xB8 | 0xBB | 0xBD => 3,
-            0xC0 | 0xC1 | 0xC6 | 0xC7 => 3,
-            0xC5 => 4,
-            0xB9 | 0xBA | 0xC8 | 0xC9 => 5,
-            // `wide iinc` is the longer form of `wide`.
-            0xC4 if operands.first() == Some(&0x84) => 6,
-            0xC4 => 4,
-            _ => 1,
-        };
+        loaded.push(constants.get(&usize::from(index))?.clone());
     }
-    loaded
 }
 
 /// Whether a `CONSTANT_Utf8` entry of the class file `bytes` isn't modified
@@ -117,255 +106,6 @@ pub(super) fn invalid_utf8_in_pool(bytes: &[u8]) -> Option<bool> {
         invalid |= entry.tag == 1 && !modified_utf8(entry.body);
     })?;
     Some(invalid)
-}
-
-/// An attribute whose bytes nest: JVM Spec 4.7.3, 4.7.30, 4.7.16 to 4.7.22.
-#[derive(Copy, Clone)]
-enum Nesting {
-    Code,
-    Record,
-    Annotations,
-    ParameterAnnotations,
-    TypeAnnotations,
-    AnnotationDefault,
-}
-
-impl Nesting {
-    fn of(name: &[u8]) -> Option<Self> {
-        Some(match name {
-            b"Code" => Self::Code,
-            b"Record" => Self::Record,
-            b"RuntimeVisibleAnnotations" | b"RuntimeInvisibleAnnotations" => Self::Annotations,
-            b"RuntimeVisibleParameterAnnotations" | b"RuntimeInvisibleParameterAnnotations" => {
-                Self::ParameterAnnotations
-            }
-            b"RuntimeVisibleTypeAnnotations" | b"RuntimeInvisibleTypeAnnotations" => {
-                Self::TypeAnnotations
-            }
-            b"AnnotationDefault" => Self::AnnotationDefault,
-            _ => return None,
-        })
-    }
-}
-
-/// What is left of an attribute table, or of a record's components, each of
-/// which has an attribute table.
-enum Pending {
-    Attributes(u16),
-    Components(u16),
-}
-
-/// A walk of the attributes of a class file in the order `cafebabe` reads
-/// them, on an explicit stack, which measures how deep they nest.
-///
-/// Each step returns `None` where the walk ends early: past [`MAX_NESTING`],
-/// or where the file is malformed, which ends `cafebabe`'s reading too. What
-/// `deepest` holds then counts either way.
-struct AttributeWalk<'a> {
-    cursor: ClassCursor<'a>,
-    /// The attributes that nest, by the constant pool index of their name.
-    names: FxHashMap<u16, Nesting>,
-    deepest: usize,
-}
-
-impl<'a> AttributeWalk<'a> {
-    /// The deepest nesting in the class file `bytes`, or the first past
-    /// [`MAX_NESTING`].
-    fn deepest(bytes: &'a [u8]) -> usize {
-        let mut walk = Self {
-            cursor: ClassCursor::at_pool(bytes),
-            names: FxHashMap::default(),
-            deepest: 0,
-        };
-        let _ = walk.class();
-        walk.deepest
-    }
-
-    fn reach(&mut self, nesting: usize) -> Option<()> {
-        self.deepest = self.deepest.max(nesting);
-        (nesting <= MAX_NESTING).then_some(())
-    }
-
-    fn class(&mut self) -> Option<()> {
-        let names = &mut self.names;
-        self.cursor.pool(|entry| {
-            if entry.tag == 1
-                && let Some(nesting) = Nesting::of(entry.body)
-                && let Ok(index) = u16::try_from(entry.index)
-            {
-                names.insert(index, nesting);
-            }
-        })?;
-        // The access flags, the class and its superclass, then the interfaces.
-        self.cursor.skip(6)?;
-        let interfaces = usize::from(self.cursor.u2()?);
-        self.cursor.skip(2 * interfaces)?;
-        // The fields, then the methods.
-        for _ in 0..2 {
-            for _ in 0..self.cursor.u2()? {
-                self.cursor.skip(6)?;
-                self.attributes()?;
-            }
-        }
-        self.attributes()
-    }
-
-    /// Reads an attribute table and what its attributes hold.
-    fn attributes(&mut self) -> Option<()> {
-        let mut pending = vec![Pending::Attributes(self.cursor.u2()?)];
-        while let Some(top) = pending.last_mut() {
-            match top {
-                Pending::Attributes(0) | Pending::Components(0) => {
-                    pending.pop();
-                }
-                Pending::Components(left) => {
-                    *left -= 1;
-                    self.cursor.skip(4)?;
-                    pending.push(Pending::Attributes(self.cursor.u2()?));
-                }
-                Pending::Attributes(left) => {
-                    *left -= 1;
-                    pending.extend(self.attribute()?);
-                }
-            }
-            self.reach(pending.len())?;
-        }
-        Some(())
-    }
-
-    /// Reads one attribute, up to the table it holds if it holds one.
-    fn attribute(&mut self) -> Option<Option<Pending>> {
-        let name = self.cursor.u2()?;
-        let length = usize::try_from(self.cursor.u4()?).ok()?;
-        match self.names.get(&name).copied() {
-            None => self.cursor.skip(length)?,
-            Some(Nesting::Code) => {
-                self.cursor.skip(4)?;
-                let code = usize::try_from(self.cursor.u4()?).ok()?;
-                self.cursor.skip(code)?;
-                let handlers = usize::from(self.cursor.u2()?);
-                self.cursor.skip(8 * handlers)?;
-                return Some(Some(Pending::Attributes(self.cursor.u2()?)));
-            }
-            Some(Nesting::Record) => {
-                return Some(Some(Pending::Components(self.cursor.u2()?)));
-            }
-            Some(Nesting::Annotations) => self.annotations()?,
-            Some(Nesting::ParameterAnnotations) => {
-                for _ in 0..self.cursor.u1()? {
-                    self.annotations()?;
-                }
-            }
-            Some(Nesting::TypeAnnotations) => self.type_annotations()?,
-            Some(Nesting::AnnotationDefault) => self.values(1, false)?,
-        }
-        Some(None)
-    }
-
-    fn annotations(&mut self) -> Option<()> {
-        for _ in 0..self.cursor.u2()? {
-            self.annotation()?;
-        }
-        Some(())
-    }
-
-    fn annotation(&mut self) -> Option<()> {
-        self.cursor.skip(2)?;
-        let pairs = self.cursor.u2()?;
-        self.values(pairs, true)
-    }
-
-    /// Reads type annotations, each with its target and its path (JVM Spec
-    /// 4.7.20.1 and 4.7.20.2).
-    fn type_annotations(&mut self) -> Option<()> {
-        for _ in 0..self.cursor.u2()? {
-            let target = match self.cursor.u1()? {
-                0x13..=0x15 => 0,
-                0x00 | 0x01 | 0x16 => 1,
-                0x10..=0x12 | 0x17 | 0x42..=0x46 => 2,
-                0x47..=0x4B => 3,
-                0x40 | 0x41 => 6 * usize::from(self.cursor.u2()?),
-                _ => return None,
-            };
-            self.cursor.skip(target)?;
-            let path = usize::from(self.cursor.u1()?);
-            self.cursor.skip(2 * path)?;
-            self.annotation()?;
-        }
-        Some(())
-    }
-
-    /// Reads `count` annotation values (JVM Spec 4.7.16.1), each after its
-    /// name when `named`, as an annotation has them and an array doesn't.
-    fn values(&mut self, count: u16, named: bool) -> Option<()> {
-        let mut pending = vec![(count, named)];
-        while let Some((left, named)) = pending.last_mut() {
-            if *left == 0 {
-                pending.pop();
-                continue;
-            }
-            *left -= 1;
-            if *named {
-                self.cursor.skip(2)?;
-            }
-            match self.cursor.u1()? {
-                b'e' => self.cursor.skip(4)?,
-                b'@' => {
-                    self.cursor.skip(2)?;
-                    pending.push((self.cursor.u2()?, true));
-                }
-                b'[' => pending.push((self.cursor.u2()?, false)),
-                b'B' | b'C' | b'D' | b'F' | b'I' | b'J' | b'S' | b'Z' | b's' | b'c' => {
-                    self.cursor.skip(2)?;
-                }
-                _ => return None,
-            }
-            self.reach(pending.len())?;
-        }
-        Some(())
-    }
-}
-
-/// The index of the first constant pool entry that refers to anything but the
-/// kind of entry JVM Spec 4.4 names for it. `None` when every reference is
-/// right, or the constant pool can't be walked and so can't be parsed either.
-pub(super) fn pool_reference_of_wrong_kind(bytes: &[u8]) -> Option<usize> {
-    const UTF8: &[u8] = &[1];
-    const CLASS: &[u8] = &[7];
-    const NAME_AND_TYPE: &[u8] = &[12];
-    const MEMBER_REFS: &[u8] = &[9, 10, 11];
-
-    // Each slot's tag, 0 for a slot that holds no entry.
-    let mut tags = Vec::new();
-    let mut references = Vec::new();
-    ClassCursor::at_pool(bytes).pool(|entry| {
-        tags.resize(entry.index, 0);
-        tags.push(entry.tag);
-        let mut refer = |at: usize, allowed: &'static [u8]| {
-            if let Some(&[high, low]) = entry.body.get(at..at + 2) {
-                let target = usize::from(u16::from_be_bytes([high, low]));
-                references.push((entry.index, target, allowed));
-            }
-        };
-        match entry.tag {
-            7 | 8 | 16 | 19 | 20 => refer(0, UTF8),
-            9..=11 => {
-                refer(0, CLASS);
-                refer(2, NAME_AND_TYPE);
-            }
-            12 => {
-                refer(0, UTF8);
-                refer(2, UTF8);
-            }
-            15 => refer(1, MEMBER_REFS),
-            17 | 18 => refer(2, NAME_AND_TYPE),
-            _ => {}
-        }
-    })?;
-    references
-        .into_iter()
-        .find(|&(_, target, allowed)| !tags.get(target).is_some_and(|tag| allowed.contains(tag)))
-        .map(|(index, ..)| index)
 }
 
 /// A copy of the class file `bytes` whose `CONSTANT_Utf8` entries have each
@@ -479,6 +219,15 @@ impl<'a> ClassCursor<'a> {
         let slice = self.bytes.get(self.at..self.at.checked_add(len)?)?;
         self.at += len;
         Some(slice)
+    }
+
+    /// Advance past a length-delimited section and confine its reader to
+    /// that section, even when a nested count is malformed.
+    pub(super) fn section(&mut self, len: usize) -> Option<Self> {
+        Some(Self {
+            bytes: self.take(len)?,
+            at: 0,
+        })
     }
 
     pub(crate) fn skip(&mut self, len: usize) -> Option<()> {

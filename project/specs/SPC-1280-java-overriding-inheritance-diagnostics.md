@@ -2,7 +2,7 @@
 id: SPC-1280
 artifact: spec
 status: live
-revised: 2026-12-29
+revised: 2026-12-31
 states:
   [
     REQ-6894,
@@ -49,8 +49,8 @@ states:
 Theme `13` implements **30** diagnostic codes (`J13001`–`J13030`) and
 has **0** reserved codes: **25** errors and **5** warnings (`J13015` and
 `J13018` in `unchecked`; `J13016`, `J13017` and `J13025` in `overrides`,
-all off by default), backed by **172** gold fixtures grouped below by
-the primary diagnostic each fixture tests.
+all off by default). The **181** gold fixtures in theme `13` count once
+for each code they name in the table below.
 
 - **Emitting crate:** `vlie-analysis` (`semantic/java/inheritance.rs`,
   `semantic/java/checked.rs`, `semantic/java/name_clash.rs`,
@@ -58,34 +58,34 @@ the primary diagnostic each fixture tests.
 
 | Code     | Variant                             | Level   | Lint        | Stage      | Emitting crate  | Fixtures |
 | -------- | ----------------------------------- | ------- | ----------- | ---------- | --------------- | -------- |
-| `J13001` | `CyclicInheritance`                 | Error   | —           | `Semantic` | `vlie-analysis` | 4        |
-| `J13002` | `InheritsGenericWithDifferentArgs`  | Error   | —           | `Semantic` | `vlie-analysis` | 6        |
-| `J13003` | `RepeatedInterface`                 | Error   | —           | `Semantic` | `vlie-analysis` | 5        |
-| `J13004` | `OverrideIncompatibleReturn`        | Error   | —           | `Semantic` | `vlie-analysis` | 15       |
-| `J13005` | `OverrideWeakerAccess`              | Error   | —           | `Semantic` | `vlie-analysis` | 7        |
-| `J13006` | `OverrideThrowsBroaderChecked`      | Error   | —           | `Semantic` | `vlie-analysis` | 10       |
-| `J13007` | `OverridesFinalStaticOrPrivate`     | Error   | —           | `Semantic` | `vlie-analysis` | 5        |
-| `J13008` | `AbstractMethodNotImplemented`      | Error   | —           | `Semantic` | `vlie-analysis` | 31       |
-| `J13009` | `NameClashSameErasure`              | Error   | —           | `Semantic` | `vlie-analysis` | 5        |
-| `J13010` | `InheritsUnrelatedDefaults`         | Error   | —           | `Semantic` | `vlie-analysis` | 11       |
-| `J13026` | `InheritsDefaultAndAbstract`        | Error   | —           | `Semantic` | `vlie-analysis` | 2        |
+| `J13001` | `CyclicInheritance`                 | Error   | —           | `Semantic` | `vlie-analysis` | 5        |
+| `J13002` | `InheritsGenericWithDifferentArgs`  | Error   | —           | `Semantic` | `vlie-analysis` | 3        |
+| `J13003` | `RepeatedInterface`                 | Error   | —           | `Semantic` | `vlie-analysis` | 7        |
+| `J13004` | `OverrideIncompatibleReturn`        | Error   | —           | `Semantic` | `vlie-analysis` | 16       |
+| `J13005` | `OverrideWeakerAccess`              | Error   | —           | `Semantic` | `vlie-analysis` | 8        |
+| `J13006` | `OverrideThrowsBroaderChecked`      | Error   | —           | `Semantic` | `vlie-analysis` | 14       |
+| `J13007` | `OverridesFinalStaticOrPrivate`     | Error   | —           | `Semantic` | `vlie-analysis` | 4        |
+| `J13008` | `AbstractMethodNotImplemented`      | Error   | —           | `Semantic` | `vlie-analysis` | 32       |
+| `J13009` | `NameClashSameErasure`              | Error   | —           | `Semantic` | `vlie-analysis` | 4        |
+| `J13010` | `InheritsUnrelatedDefaults`         | Error   | —           | `Semantic` | `vlie-analysis` | 12       |
+| `J13026` | `InheritsDefaultAndAbstract`        | Error   | —           | `Semantic` | `vlie-analysis` | 4        |
 | `J13027` | `InheritsIncompatibleReturns`       | Error   | —           | `Semantic` | `vlie-analysis` | 2        |
-| `J13011` | `CannotInheritFromFinal`            | Error   | —           | `Semantic` | `vlie-analysis` | 9        |
+| `J13011` | `CannotInheritFromFinal`            | Error   | —           | `Semantic` | `vlie-analysis` | 4        |
 | `J13028` | `CannotInheritFromAnonymous`        | Error   | —           | `Semantic` | `vlie-analysis` | 2        |
-| `J13012` | `NotAnOverride`                     | Error   | —           | `Semantic` | `vlie-analysis` | 15       |
-| `J13013` | `InstanceMethodOverridesStatic`     | Error   | —           | `Semantic` | `vlie-analysis` | 3        |
-| `J13029` | `StaticMethodHidesInstance`         | Error   | —           | `Semantic` | `vlie-analysis` | 2        |
+| `J13012` | `NotAnOverride`                     | Error   | —           | `Semantic` | `vlie-analysis` | 17       |
+| `J13013` | `InstanceMethodOverridesStatic`     | Error   | —           | `Semantic` | `vlie-analysis` | 4        |
+| `J13029` | `StaticMethodHidesInstance`         | Error   | —           | `Semantic` | `vlie-analysis` | 3        |
 | `J13014` | `StaticMethodAnnotatedOverride`     | Error   | —           | `Semantic` | `vlie-analysis` | 2        |
-| `J13015` | `UncheckedOverrideThrows`           | Warning | `unchecked` | `Semantic` | `vlie-analysis` | 2        |
+| `J13015` | `UncheckedOverrideThrows`           | Warning | `unchecked` | `Semantic` | `vlie-analysis` | 5        |
 | `J13016` | `EqualsWithoutHashCode`             | Warning | `overrides` | `Semantic` | `vlie-analysis` | 6        |
 | `J13017` | `OverrideDropsVarargs`              | Warning | `overrides` | `Semantic` | `vlie-analysis` | 3        |
 | `J13025` | `OverrideAddsVarargs`               | Warning | `overrides` | `Semantic` | `vlie-analysis` | 1        |
 | `J13018` | `UncheckedOverrideReturn`           | Warning | `unchecked` | `Semantic` | `vlie-analysis` | 6        |
 | `J13019` | `DefaultOverridesObjectMember`      | Error   | —           | `Semantic` | `vlie-analysis` | 2        |
-| `J13020` | `AnonymousDiamondMethodNotOverride` | Error   | —           | `Semantic` | `vlie-analysis` | 3        |
+| `J13020` | `AnonymousDiamondMethodNotOverride` | Error   | —           | `Semantic` | `vlie-analysis` | 7        |
 | `J13021` | `ConcreteMethodsCollide`            | Error   | —           | `Semantic` | `vlie-analysis` | 2        |
-| `J13022` | `InheritedReturnTypesCollide`       | Error   | —           | `Semantic` | `vlie-analysis` | 1        |
-| `J13023` | `InheritedNameClash`                | Error   | —           | `Semantic` | `vlie-analysis` | 13       |
+| `J13022` | `InheritedReturnTypesCollide`       | Error   | —           | `Semantic` | `vlie-analysis` | 3        |
+| `J13023` | `InheritedNameClash`                | Error   | —           | `Semantic` | `vlie-analysis` | 11       |
 | `J13024` | `InheritedMethodsNameClash`         | Error   | —           | `Semantic` | `vlie-analysis` | 2        |
 | `J13030` | `InheritedStaticNameClash`          | Error   | —           | `Semantic` | `vlie-analysis` | 1        |
 
@@ -116,15 +116,17 @@ mismatches, and unchecked override `throws` and return conversions.
   `J07004`, live in `vlie-infer`).
 - Semantic checks resolve a top-level or member class's own `TypeId`
   from its package and enclosing class names when it has a source class
-  path (`checked::class_self_tid`). Local classes and member types
-  declared inside local or anonymous classes use their declaration sites
-  recorded by HIR lowering. The class's own simple name inside its body
-  can denote an inherited member type (JLS 6.4.1, 8.5, `REQ-6869`).
-- Every code except `J13006` is Java-only.
+  path (`semantic::common::declared_class`). Local classes and members
+  of local or anonymous classes use the declaration sites HIR records.
+  The class's simple name inside its body can denote an inherited member
+  type (JLS 6.4.1, 8.5, `REQ-6869`).
+- All thirty codes run on Java declarations. The overridden method can
+  come from another language or a class file.
 - Override pairing compares names and parameter erasures as members of
   the subclass. Generic subsignatures use the method variables in
-  declaration order. Each rule reports at most once per declared method.
-  A static mismatch ends comparison of that pair.
+  declaration order. A static mismatch ends comparison of that pair.
+  Each overridden method supplies its own `throws` contract, so two
+  targets can produce different diagnostics on the same override.
 - Exact duplicate methods are redeclarations handled outside `J13009`
   (theme `05`).
 - Every code except `J13015`–`J13018` and `J13025` has `Error` severity.
@@ -186,14 +188,21 @@ closure reports `J13002` (`REQ-9757`, JLS 8.1.5).
 
 A node-capped breadth-first walk from a declaration over the resolved
 `extends`/`implements` closure finds an edge back to the starting type
-(`REQ-4750`). The cycle is reported once, at its member declared first
-by file path and then by source position, matching `javac` 25.
+(`REQ-4750`). The worklist records each visited type in a hash set and
+keeps the predecessor of each reached type for the cycle path. The cycle
+is reported once, at its member declared first by file path and then by
+source position, matching `javac` 25.
 
 A type variable that is its own bound through the variables declared
-with it (`<A extends B, B extends A>`, JLS 4.4) reports the same code,
-once, at the first variable of the cycle. The bound is unknown to
-inference (`SPC-0500`, `SPC-0510`), so no use of the variable or of its
-capture reports a second error.
+with it (`<A extends B, B extends A>`, JLS 4.4) reports the same code. A
+depth-first walk follows bare type-variable bounds in declaration order,
+including the components of an intersection bound. The report points to
+the first parameter whose walk meets a cycle and names the repeated
+variable. An independently reached cycle is reported separately. Each
+bound edge is visited once; parameterized and array type forms are
+handled by their own checks. The cyclic bound is unknown to inference
+(`SPC-0500`, `SPC-0510`), so no use of the variable or of its capture
+reports a second error.
 
 - **Level:** Error
 - **Stage:** `Semantic` (`vlie-analysis`:
@@ -278,7 +287,13 @@ clauses are read as members of the subclass, substituting class type
 variables through direct and indirect supertypes and adapting matching
 method type variables or erasing them for raw supertypes. An exception
 covered only through the erasure of the overridden method's own type
-variable reports `J13015` instead.
+variable can produce `J13015`. Each target is checked separately. If any
+checked exception fails even after erasure, that target gives `J13006`
+on the overriding declaration header. Otherwise a failure before erasure
+gives `J13015` on its name. Each message names the last exception
+without exact coverage. Distinct targets may produce both diagnostics.
+The overriding member's `FileAstId` selects its syntax even when an
+earlier overload declares the same exceptions.
 
 - **Level:** Error
 - **Stage:** `Semantic` (`vlie-analysis`: `semantic/java/checked.rs`)
@@ -444,32 +459,30 @@ return type can't stand for any inherited one
 (`implementation_return_substitutable` is `Incompatible`) overrides
 nothing, so it has `J13012` beside `J13004`. `NotAnOverrideVisitor`
 (`crates/vlie-analysis/src/semantic/java/inheritance.rs`) resolves the
-visited class through its enclosing-class chain via
-`qualified_class_ref`—rather than bare simple name, which can collide
-with an unrelated same-named nested class in another compilation unit of
-the same package and produce false-positive `J13012` errors—and
-delegates supertype-closure resolution to
-`vlie_infer::overridden_methods` (resolving each `extends`/`implements`
-clause in its declaring class's scope via `direct_supertypes` and
-`resolve_type_ref_to_id_in_class_scope`, JLS 6.5.5.1, instead of walking
-CST clauses directly). The enclosing-class scope walk must agree with
-JLS 6.5.5.1 and 8.1.4 scoping (without pulling a class's own inherited
-member types into its own supertype clause); any case where class-scope
-resolution prefers a member type where `javac` picks an import or
-package type breaks override resolution and must match `javac`.
-Overridden candidates are matched by name and member-instantiated
-parameter erasures, with Kotlin `fun interface` declarations treated as
-interfaces in the supertype closure alongside plain interfaces and
-annotation types. Each source class-path segment retains the full
-identifier, including any `$` characters in a Java simple name. A
-top-level class with such a name resolves its same-package Kotlin
-interface through the normal supertype lookup, and its overriding
-methods are checked by the same signature comparison. An interface's
-closure includes only `Object`'s `public` methods (JLS 9.2), and a
-record's component accessors are exempt (JLS 9.6.4.4). An unreadable
-closure or signature leaves the method unchecked; `Object` method names
-are exempt only when the classpath lacks `Object`. Reported at the
-`@Override` annotation.
+visited class through `semantic::common::declared_class`. Its source
+identity distinguishes it from same-named nested classes in other
+compilation units and inherited member types. The visitor delegates
+supertype resolution to `vlie_infer::overridden_methods` (resolving each
+`extends`/`implements` clause in its declaring class's scope via
+`direct_supertypes` and `resolve_type_ref_to_id_in_class_scope`, JLS
+6.5.5.1, instead of walking CST clauses directly). The enclosing-class
+scope walk must agree with JLS 6.5.5.1 and 8.1.4 scoping (without
+pulling a class's own inherited member types into its own supertype
+clause); any case where class-scope resolution prefers a member type
+where `javac` picks an import or package type breaks override resolution
+and must match `javac`. Overridden candidates are matched by name and
+member-instantiated parameter erasures, with Kotlin `fun interface`
+declarations treated as interfaces in the supertype closure alongside
+plain interfaces and annotation types. Each source class-path segment
+retains the full identifier, including any `$` characters in a Java
+simple name. A top-level class with such a name resolves its
+same-package Kotlin interface through the normal supertype lookup, and
+its overriding methods are checked by the same signature comparison. An
+interface's closure includes only `Object`'s `public` methods (JLS 9.2),
+and a record's component accessors are exempt (JLS 9.6.4.4). An
+unreadable closure or signature leaves the method unchecked; `Object`
+method names are exempt only when the classpath lacks `Object`. Reported
+at the `@Override` annotation.
 
 - **Level:** Error
 - **Stage:** `Semantic` (`vlie-analysis`:

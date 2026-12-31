@@ -4,6 +4,9 @@
 //! Reconciling decoded Kotlin `@Metadata` declarations with structural
 //! class-file members.
 
+use std::rc::Rc;
+
+use rustc_hash::{FxHashMap, FxHashSet};
 use smol_str::SmolStr;
 
 use crate::class_stub::{
@@ -17,11 +20,9 @@ use crate::kotlin_model::{
     KotlinTypeProjection, KotlinValueParameter, KotlinVariance, KotlinVisibility,
 };
 
-use super::descriptors::RelocationMap;
 #[cfg(test)]
 pub(super) use super::descriptors::descriptor_arity;
-#[cfg(not(test))]
-use super::descriptors::descriptor_arity;
+use super::descriptors::{MethodDescriptor, RelocationMap};
 use super::fragment::metadata_function_member;
 
 // ── Member matching ──────────────────────────────────────────────────────────
@@ -140,8 +141,132 @@ struct MemberLookup<'a> {
     arity: usize,
 }
 
+type IndexedMethod = (usize, Rc<MethodDescriptor>);
+
+/// Relocation cannot change a primitive, dimension, class name or JDK
+/// package. Index those fixed parts once for structural and discarded
+/// methods. A declaration with no usable descriptor can still match by
+/// name and arity.
+#[derive(Default)]
+struct MethodIndex {
+    by_shape: FxHashMap<(SmolStr, SmolStr), Vec<IndexedMethod>>,
+    by_arity: FxHashMap<(SmolStr, usize), Vec<usize>>,
+}
+
+impl MethodIndex {
+    fn insert(
+        &mut self,
+        i: usize,
+        name: &SmolStr,
+        descriptor: Option<Rc<MethodDescriptor>>,
+        fallback: Option<usize>,
+    ) {
+        let arity = descriptor.as_ref().map(|d| d.arity).or(fallback);
+        if let Some(arity) = arity {
+            self.by_arity
+                .entry((name.clone(), arity))
+                .or_default()
+                .push(i);
+        }
+        if let Some(descriptor) = descriptor {
+            let key = (name.clone(), descriptor.shape.clone());
+            self.by_shape.entry(key).or_default().push((i, descriptor));
+        }
+    }
+
+    fn matching(&self, name: &SmolStr, descriptor: &MethodDescriptor) -> &[IndexedMethod] {
+        self.by_shape
+            .get(&(name.clone(), descriptor.shape.clone()))
+            .map_or(&[], Vec::as_slice)
+    }
+
+    fn arity(&self, name: &str, count: usize) -> &[usize] {
+        self.by_arity
+            .get(&(SmolStr::new(name), count))
+            .map_or(&[], Vec::as_slice)
+    }
+}
+
+/// Only structural members can be claimed. Metadata-only additions never
+/// enter these buckets. Iteration within a bucket follows class-file order.
+#[derive(Default)]
+struct Candidates<'a> {
+    by_name: FxHashMap<SmolStr, Vec<usize>>,
+    by_signature: FxHashMap<JvmMemberSignature, Vec<usize>>,
+    methods: MethodIndex,
+    no_descriptor: FxHashMap<SmolStr, Vec<usize>>,
+    discarded: &'a [DiscardedJvmMethod],
+    discarded_exact: FxHashMap<JvmMemberSignature, usize>,
+    discarded_methods: MethodIndex,
+}
+
+impl<'a> Candidates<'a> {
+    fn new(
+        members: &[MemberStub],
+        discarded: &'a [DiscardedJvmMethod],
+        relocations: &mut RelocationMap,
+    ) -> Self {
+        let mut index = Self {
+            discarded,
+            ..Self::default()
+        };
+        for (i, member) in members.iter().enumerate() {
+            index
+                .by_name
+                .entry(member.name.clone())
+                .or_default()
+                .push(i);
+            if !member.jvm_descriptor.is_empty() {
+                let key = JvmMemberSignature {
+                    name: member.name.clone(),
+                    desc: member.jvm_descriptor.clone(),
+                };
+                index.by_signature.entry(key).or_default().push(i);
+            } else {
+                index
+                    .no_descriptor
+                    .entry(member.name.clone())
+                    .or_default()
+                    .push(i);
+            }
+            if matches!(
+                member.kind,
+                MemberKind::Method { .. } | MemberKind::Constructor { .. }
+            ) {
+                index.methods.insert(
+                    i,
+                    &member.name,
+                    relocations.method(&member.jvm_descriptor),
+                    Some(member.signature.param_types.len()),
+                );
+            }
+        }
+        for (i, method) in discarded.iter().enumerate() {
+            index.discarded_exact.insert(
+                JvmMemberSignature {
+                    name: method.name.clone(),
+                    desc: method.jvm_descriptor.clone(),
+                },
+                i,
+            );
+            index.discarded_methods.insert(
+                i,
+                &method.name,
+                relocations.method(&method.jvm_descriptor),
+                None,
+            );
+        }
+        index
+    }
+
+    fn named(&self, name: &str) -> impl Iterator<Item = usize> + '_ {
+        self.by_name.get(name).into_iter().flatten().copied()
+    }
+}
+
 /// Exact JVM `(name, descriptor)` match against unclaimed members.
 fn find_member_exact(
+    candidates: &Candidates<'_>,
     members: &[MemberStub],
     claimed: &[bool],
     signature: Option<&JvmMemberSignature>,
@@ -151,9 +276,12 @@ fn find_member_exact(
     if sig.desc.is_empty() {
         return None;
     }
-    (0..members.len())
-        .filter(|i| !claimed[*i] && kind(&members[*i]))
-        .find(|&i| members[i].name == sig.name && members[i].jvm_descriptor == sig.desc)
+    candidates
+        .by_signature
+        .get(sig)?
+        .iter()
+        .copied()
+        .find(|&i| !claimed[i] && kind(&members[i]))
 }
 
 /// The member that is `func` itself, given the `found` one its metadata
@@ -164,6 +292,7 @@ fn find_member_exact(
 /// the function is kept as a member typed from its metadata, which a Kotlin
 /// call `result.getOrNull()` finds.
 fn own_method(
+    candidates: &Candidates<'_>,
     members: &[MemberStub],
     claimed: &[bool],
     func: &KotlinFunction,
@@ -173,7 +302,7 @@ fn own_method(
         return Some(found);
     }
     let own = unboxed_member_signature(&members[found], func)?;
-    find_member_exact(members, claimed, Some(&own), is_instance_method)
+    find_member_exact(candidates, members, claimed, Some(&own), is_instance_method)
 }
 
 /// Fallback match when an exact `JvmMemberSignature` match did not claim a
@@ -185,6 +314,7 @@ fn own_method(
 /// 2. When no explicit full-arity descriptor rules out a mismatch, match the
 ///    sole unclaimed member of the same name and JVM arity.
 fn find_member_fallback(
+    candidates: &Candidates<'_>,
     members: &[MemberStub],
     claimed: &[bool],
     lookup: &MemberLookup<'_>,
@@ -193,46 +323,39 @@ fn find_member_fallback(
 ) -> Result<Option<usize>, AmbiguousMembers> {
     let open = |i: &usize| !claimed[*i] && kind(&members[*i]);
     let wanted = lookup.signature.map_or(lookup.name, |s| s.name.as_str());
-    let explicit_sig = lookup.signature.filter(|s| !s.desc.is_empty());
-    let descriptor_rules_out_mismatch =
-        explicit_sig.is_some_and(|sig| descriptor_arity(&sig.desc) == Some(lookup.arity));
-
-    if descriptor_rules_out_mismatch && let Some(sig) = explicit_sig {
-        let mut matched = Vec::new();
-        for i in (0..members.len()).filter(open) {
-            if members[i].name != wanted {
-                continue;
-            }
-            let pending = if members[i].jvm_descriptor.is_empty() {
-                Vec::new()
-            } else if let Some(pending) =
-                relocations.match_method(&sig.desc, &members[i].jvm_descriptor)
+    if let Some(sig) = lookup.signature.filter(|s| !s.desc.is_empty())
+        && let Some(meta) = relocations.method(&sig.desc)
+        && meta.arity == lookup.arity
+    {
+        let mut matched: Vec<_> = candidates
+            .no_descriptor
+            .get(wanted)
+            .into_iter()
+            .flatten()
+            .copied()
+            .filter(open)
+            .collect();
+        let mut pending = Vec::new();
+        for (i, actual) in candidates.methods.matching(&sig.name, &meta) {
+            if open(i)
+                && let Some(pairs) = relocations.match_method(&meta, actual)
             {
-                pending
-            } else {
-                continue;
-            };
-            matched.push((i, pending));
+                matched.push(*i);
+                pending = pairs;
+            }
         }
         if matched.len() > 1 {
-            return Err(AmbiguousMembers(
-                matched.into_iter().map(|(i, _)| i).collect(),
-            ));
+            return Err(AmbiguousMembers(matched));
         }
-        return Ok(matched.pop().map(|(i, pending)| {
-            relocations.commit(pending);
-            i
-        }));
+        return Ok(matched.pop().inspect(|_| relocations.commit(pending)));
     }
 
-    let mut by_arity: Vec<_> = (0..members.len())
+    let mut by_arity: Vec<_> = candidates
+        .methods
+        .arity(wanted, lookup.arity)
+        .iter()
+        .copied()
         .filter(open)
-        .filter(|&i| {
-            members[i].name == wanted
-                && descriptor_arity(&members[i].jvm_descriptor)
-                    .unwrap_or(members[i].signature.param_types.len())
-                    == lookup.arity
-        })
         .collect();
     // Members of one name and arity can't be told apart without a descriptor.
     if by_arity.len() > 1 {
@@ -245,17 +368,18 @@ fn find_member_fallback(
 /// Convenience wrapper for single-declaration lookups (property accessors)
 /// running exact matching first and falling back cleanly.
 fn find_member(
+    candidates: &Candidates<'_>,
     members: &[MemberStub],
     claimed: &[bool],
     lookup: &MemberLookup<'_>,
     relocations: &mut RelocationMap,
     kind: impl Fn(&MemberStub) -> bool,
 ) -> Result<Option<usize>, AmbiguousMembers> {
-    if let Some(exact) = find_member_exact(members, claimed, lookup.signature, &kind) {
+    if let Some(exact) = find_member_exact(candidates, members, claimed, lookup.signature, &kind) {
         relocations.record_exact_method(&members[exact].jvm_descriptor);
         return Ok(Some(exact));
     }
-    find_member_fallback(members, claimed, lookup, relocations, kind)
+    find_member_fallback(candidates, members, claimed, lookup, relocations, kind)
 }
 
 /// A JVM method discarded by the structural class-file reader (`ACC_SYNTHETIC`
@@ -276,19 +400,23 @@ pub(crate) struct DiscardedJvmMethod {
 /// visible overload of an ordinary JAR.
 fn discarded_deprecated<'a>(
     func: &KotlinFunction,
-    discarded: &'a [DiscardedJvmMethod],
+    candidates: &Candidates<'a>,
 ) -> Result<Option<&'a DiscardedJvmMethod>, AmbiguousArity> {
     if let Some(sig) = func.jvm_signature.as_ref()
         && !sig.desc.is_empty()
     {
-        return Ok(discarded
-            .iter()
-            .find(|d| d.deprecated && d.name == sig.name && d.jvm_descriptor == sig.desc));
+        return Ok(candidates
+            .discarded_exact
+            .get(sig)
+            .map(|&i| &candidates.discarded[i])
+            .filter(|d| d.deprecated));
     }
-    let arity = function_arity(func);
-    let mut matching = discarded.iter().filter(|d| {
-        d.deprecated && d.name == func.name && descriptor_arity(&d.jvm_descriptor) == Some(arity)
-    });
+    let mut matching = candidates
+        .discarded_methods
+        .arity(&func.name, function_arity(func))
+        .iter()
+        .map(|&i| &candidates.discarded[i])
+        .filter(|d| d.deprecated);
     let first = matching.next();
     if matching.next().is_some() {
         Err(AmbiguousArity)
@@ -301,18 +429,21 @@ fn discarded_deprecated<'a>(
 /// descriptor to, for a function that matched no method exactly.
 fn discarded_deprecated_relocated<'a>(
     func: &KotlinFunction,
-    discarded: &'a [DiscardedJvmMethod],
+    candidates: &Candidates<'a>,
     relocations: &mut RelocationMap,
 ) -> Result<Option<&'a DiscardedJvmMethod>, AmbiguousArity> {
     let Some(sig) = func.jvm_signature.as_ref().filter(|s| !s.desc.is_empty()) else {
         return Ok(None);
     };
+    let Some(meta) = relocations.method(&sig.desc) else {
+        return Ok(None);
+    };
     let mut matched: Option<(&DiscardedJvmMethod, Vec<(SmolStr, SmolStr)>)> = None;
-    for method in discarded
-        .iter()
-        .filter(|d| d.deprecated && d.name == sig.name)
-    {
-        if let Some(pending) = relocations.match_method(&sig.desc, &method.jvm_descriptor) {
+    for (i, actual) in candidates.discarded_methods.matching(&sig.name, &meta) {
+        let method = &candidates.discarded[*i];
+        if method.deprecated
+            && let Some(pending) = relocations.match_method(&meta, actual)
+        {
             if matched.is_some() {
                 return Err(AmbiguousArity);
             }
@@ -333,26 +464,36 @@ fn discarded_deprecated_relocated<'a>(
 fn retain_discarded(
     stub: &mut ClassStub,
     claimed: &mut Vec<bool>,
-    func: &KotlinFunction,
+    mut function: KotlinFunction,
     method: &DiscardedJvmMethod,
     package: bool,
+    linked: &mut FxHashSet<JvmMemberSignature>,
 ) {
-    let mut function = func.clone();
-    for annotation in &method.annotations {
-        if !function
-            .annotations
-            .iter()
-            .any(|a| a.class == annotation.class)
-        {
-            function.annotations.push(annotation.clone());
-        }
+    // A discarded method has no structural slot in `claimed`. Give its
+    // annotations the same single owner as a visible method's.
+    if !linked.insert(JvmMemberSignature {
+        name: method.name.clone(),
+        desc: method.jvm_descriptor.clone(),
+    }) {
+        return;
     }
     if !function
         .annotations
         .iter()
+        .chain(&method.annotations)
         .any(|a| a.class == "kotlin.Deprecated")
     {
         return;
+    }
+    let mut seen: FxHashSet<_> = function
+        .annotations
+        .iter()
+        .map(|a| a.class.clone())
+        .collect();
+    for annotation in &method.annotations {
+        if seen.insert(annotation.class.clone()) {
+            function.annotations.push(annotation.clone());
+        }
     }
     sync_jvm_signature(
         &mut function.jvm_signature,
@@ -413,7 +554,7 @@ fn jvm_param_nullability(func: &KotlinFunction) -> Vec<MemberNullability> {
         .collect()
 }
 
-/// Overwrite an existing `JvmMemberSignature` with the reconciled bytecode
+/// Record a `JvmMemberSignature` from the reconciled bytecode
 /// member's actual name and descriptor so downstream consumers (binary
 /// annotation lookup, symbol identity, and documentation) need no relocation
 /// handling of their own.
@@ -422,11 +563,11 @@ fn sync_jvm_signature(
     member_name: &SmolStr,
     member_desc: &SmolStr,
 ) {
-    if !member_desc.is_empty()
-        && let Some(sig) = signature.as_mut()
-    {
-        sig.name = member_name.clone();
-        sig.desc = member_desc.clone();
+    if !member_desc.is_empty() {
+        *signature = Some(JvmMemberSignature {
+            name: member_name.clone(),
+            desc: member_desc.clone(),
+        });
     }
 }
 
@@ -439,19 +580,28 @@ pub(super) fn enrich_members(
     discarded: &[DiscardedJvmMethod],
 ) {
     let mut relocations = RelocationMap::default();
-    enrich_members_with_relocations(stub, functions, props, package, discarded, &mut relocations);
+    enrich_members_with_relocations(
+        stub,
+        functions.to_vec(),
+        props.to_vec(),
+        package,
+        discarded,
+        &mut relocations,
+    );
 }
 
 pub(super) fn enrich_members_with_relocations(
     stub: &mut ClassStub,
-    functions: &[KotlinFunction],
-    props: &[KotlinProperty],
+    functions: Vec<KotlinFunction>,
+    props: Vec<KotlinProperty>,
     package: bool,
     discarded: &[DiscardedJvmMethod],
     relocations: &mut RelocationMap,
 ) {
     let mut claimed = vec![false; stub.members.len()];
-    let mut ambiguous = Vec::new();
+    let mut ambiguous: FxHashSet<usize> = FxHashSet::default();
+    let candidates = Candidates::new(&stub.members, discarded, relocations);
+    let mut linked = FxHashSet::default();
 
     // ── Functions ─────────────────────────────────────────────────────────
     // Metadata is authoritative for Kotlin-level visibility and modality:
@@ -462,48 +612,44 @@ pub(super) fn enrich_members_with_relocations(
     // exact `JvmMethodSignature` matches before Pass 2 runs relocated
     // hidden checks and fallback matching, so an ordinary JAR's visible
     // overload is never dropped or stolen by a sibling.
-    let mut skipped: Vec<bool> = Vec::with_capacity(functions.len());
-    let mut exact_matches: Vec<Option<usize>> = Vec::with_capacity(functions.len());
+    let mut defaults = FxHashSet::default();
+    let mut pending = Vec::new();
     for func in functions {
+        if func.value_parameters.iter().any(|p| p.declares_default) {
+            defaults.insert(func.name.clone());
+        }
         // A deprecated synthetic method must never claim a real sibling.
-        let hidden = match discarded_deprecated(func, discarded) {
-            Err(AmbiguousArity) => true,
+        match discarded_deprecated(&func, &candidates) {
+            Err(AmbiguousArity) => continue,
             Ok(Some(method)) => {
-                retain_discarded(stub, &mut claimed, func, method, package);
-                true
+                retain_discarded(stub, &mut claimed, func, method, package, &mut linked);
+                continue;
             }
-            Ok(None) => false,
-        };
-        let exact = if hidden {
-            None
-        } else {
-            find_member_exact(
-                &stub.members,
-                &claimed,
-                func.jvm_signature.as_ref(),
-                is_method,
-            )
-            .and_then(|i| own_method(&stub.members, &claimed, func, i))
-        };
+            Ok(None) => {}
+        }
+        let exact = find_member_exact(
+            &candidates,
+            &stub.members,
+            &claimed,
+            func.jvm_signature.as_ref(),
+            is_method,
+        )
+        .and_then(|i| own_method(&candidates, &stub.members, &claimed, &func, i));
         if let Some(i) = exact {
             claimed[i] = true;
             relocations.record_exact_method(&stub.members[i].jvm_descriptor);
         }
-        skipped.push(hidden);
-        exact_matches.push(exact);
+        pending.push((func, exact));
     }
 
-    for (idx, func) in functions.iter().enumerate() {
-        if skipped[idx] {
-            continue;
-        }
-        let index = match exact_matches[idx] {
+    for (mut func, exact) in pending {
+        let index = match exact {
             Some(i) => Ok(Some(i)),
             None => {
-                match discarded_deprecated_relocated(func, discarded, relocations) {
+                match discarded_deprecated_relocated(&func, &candidates, relocations) {
                     Err(AmbiguousArity) => continue,
                     Ok(Some(method)) => {
-                        retain_discarded(stub, &mut claimed, func, method, package);
+                        retain_discarded(stub, &mut claimed, func, method, package, &mut linked);
                         continue;
                     }
                     Ok(None) => {}
@@ -516,12 +662,21 @@ pub(super) fn enrich_members_with_relocations(
                     let lookup = MemberLookup {
                         signature: func.jvm_signature.as_ref(),
                         name: &func.name,
-                        arity: function_arity(func),
+                        arity: function_arity(&func),
                     };
-                    find_member_fallback(&stub.members, &claimed, &lookup, relocations, is_method)
-                        .map(|found| {
-                            found.and_then(|i| own_method(&stub.members, &claimed, func, i))
+                    find_member_fallback(
+                        &candidates,
+                        &stub.members,
+                        &claimed,
+                        &lookup,
+                        relocations,
+                        is_method,
+                    )
+                    .map(|found| {
+                        found.and_then(|i| {
+                            own_method(&candidates, &stub.members, &claimed, &func, i)
                         })
+                    })
                 }
             }
         };
@@ -530,16 +685,15 @@ pub(super) fn enrich_members_with_relocations(
             Ok(Some(i)) => {
                 claimed[i] = true;
                 let member = &mut stub.members[i];
-                let mut func_owned = func.clone();
                 sync_jvm_signature(
-                    &mut func_owned.jvm_signature,
+                    &mut func.jvm_signature,
                     &member.name,
                     &member.jvm_descriptor,
                 );
                 member.visibility = crate::class_stub::Visibility::from_kotlin(func.visibility);
                 member.modality = stub_modality(func.modality);
                 member.nullability = type_nullability(&func.return_type);
-                let params = jvm_param_nullability(func);
+                let params = jvm_param_nullability(&func);
                 if params.len() == member.signature.param_types.len() {
                     member.param_nullability = params;
                     let prefix = func.context_receivers.len()
@@ -547,13 +701,13 @@ pub(super) fn enrich_members_with_relocations(
                         + usize::from(func.receiver.is_some());
                     fill_parameter_names(&mut member.signature, prefix, &func.value_parameters);
                 }
-                member.kotlin_info = Some(KotlinMemberInfo::Function(Box::new(func_owned)));
+                member.kotlin_info = Some(KotlinMemberInfo::Function(Box::new(func)));
             }
             // A function with no class-file method of its own, such as an
             // `@InlineOnly` one some compilers leave out: kept, typed from
             // its metadata, so Kotlin callers still find it.
             Ok(None) => {
-                let mut member = metadata_function_member(func.clone(), package);
+                let mut member = metadata_function_member(func, package);
                 member.kotlin_only = true;
                 stub.members.push(member);
                 claimed.push(true);
@@ -567,9 +721,7 @@ pub(super) fn enrich_members_with_relocations(
             continue;
         }
         if let Some(of) = member.name.strip_suffix("$default")
-            && functions
-                .iter()
-                .any(|f| f.name == of && f.value_parameters.iter().any(|p| p.declares_default))
+            && defaults.contains(of)
         {
             member.kotlin_info = Some(KotlinMemberInfo::DefaultBridge {
                 of: SmolStr::new(of),
@@ -580,16 +732,18 @@ pub(super) fn enrich_members_with_relocations(
 
     // ── Properties ────────────────────────────────────────────────────────
     for prop in props {
-        add_property(stub, &mut claimed, prop, package, discarded, relocations);
+        add_property(stub, &mut claimed, prop, package, &candidates, relocations);
     }
 
     // A later declaration may claim a member of an earlier ambiguous match.
     // Only the structural methods left unclaimed need the recovery view.
-    ambiguous.retain(|&i| !claimed[i] && stub.members[i].kotlin_info.is_none());
-    ambiguous.sort_unstable();
-    ambiguous.dedup();
-    stub.ambiguous_kotlin_function_members = ambiguous
-        .into_iter()
+    stub.ambiguous_kotlin_function_members = stub
+        .members
+        .iter()
+        .enumerate()
+        .filter_map(|(i, m)| {
+            (ambiguous.contains(&i) && !claimed[i] && m.kotlin_info.is_none()).then_some(i)
+        })
         .filter_map(|i| u32::try_from(i).ok())
         .collect();
 }
@@ -600,37 +754,40 @@ pub(super) fn enrich_members_with_relocations(
 fn sync_synthetic_annotation_method(
     sig: &mut JvmMemberSignature,
     members: &[MemberStub],
-    discarded: &[DiscardedJvmMethod],
+    index: &Candidates<'_>,
     relocations: &mut RelocationMap,
 ) {
     if sig.desc.is_empty() {
         return;
     }
-    let exact = discarded
-        .iter()
-        .any(|d| d.name == sig.name && d.jvm_descriptor == sig.desc)
-        || members
-            .iter()
-            .any(|m| is_method(m) && m.name == sig.name && m.jvm_descriptor == sig.desc);
-    if exact {
+    if index.discarded_exact.contains_key(sig)
+        || index
+            .by_signature
+            .get(sig)
+            .is_some_and(|indices| indices.iter().any(|&i| is_method(&members[i])))
+    {
         relocations.record_exact_method(&sig.desc);
         return;
     }
-    let candidates = discarded
+    let Some(meta) = relocations.method(&sig.desc) else {
+        return;
+    };
+    let candidates = index
+        .discarded_methods
+        .matching(&sig.name, &meta)
         .iter()
-        .map(|d| (&d.name, &d.jvm_descriptor))
+        .map(|(i, actual)| (&index.discarded[*i].jvm_descriptor, actual))
         .chain(
-            members
+            index
+                .methods
+                .matching(&sig.name, &meta)
                 .iter()
-                .filter(|m| is_method(m) && !m.jvm_descriptor.is_empty())
-                .map(|m| (&m.name, &m.jvm_descriptor)),
+                .filter(|(i, _)| is_method(&members[*i]))
+                .map(|(i, actual)| (&members[*i].jvm_descriptor, actual)),
         );
     let mut matched: Option<(SmolStr, Vec<(SmolStr, SmolStr)>)> = None;
-    for (name, desc) in candidates {
-        if name != &sig.name {
-            continue;
-        }
-        if let Some(pending) = relocations.match_method(&sig.desc, desc) {
+    for (desc, actual) in candidates {
+        if let Some(pending) = relocations.match_method(&meta, actual) {
             if matched.is_some() {
                 return;
             }
@@ -735,12 +892,11 @@ pub(crate) fn append_enum_entries(
 fn add_property(
     stub: &mut ClassStub,
     claimed: &mut Vec<bool>,
-    prop: &KotlinProperty,
+    mut prop: KotlinProperty,
     package: bool,
-    discarded: &[DiscardedJvmMethod],
+    candidates: &Candidates<'_>,
     relocations: &mut RelocationMap,
 ) {
-    let mut prop = prop.clone();
     let (default_getter, default_setter) = jvm_accessor_names(&prop.name);
     let receiver = usize::from(prop.receiver.is_some())
         + prop.context_receivers.len()
@@ -751,9 +907,16 @@ fn add_property(
             name: &default_getter,
             arity: receiver,
         };
-        find_member(&stub.members, claimed, &lookup, relocations, is_method)
-            .ok()
-            .flatten()
+        find_member(
+            candidates,
+            &stub.members,
+            claimed,
+            &lookup,
+            relocations,
+            is_method,
+        )
+        .ok()
+        .flatten()
     });
     let setter = prop.setter.as_ref().and_then(|_| {
         let lookup = MemberLookup {
@@ -761,20 +924,26 @@ fn add_property(
             name: &default_setter,
             arity: receiver + 1,
         };
-        find_member(&stub.members, claimed, &lookup, relocations, is_method)
-            .ok()
-            .flatten()
+        find_member(
+            candidates,
+            &stub.members,
+            claimed,
+            &lookup,
+            relocations,
+            is_method,
+        )
+        .ok()
+        .flatten()
     });
     let field_name = prop
         .jvm
         .field
         .as_ref()
         .map_or(prop.name.as_str(), |f| f.name.as_str());
-    let exact_field = (0..stub.members.len()).find(|&i| {
+    let exact_field = candidates.named(field_name).find(|&i| {
         let m = &stub.members[i];
         !claimed[i]
             && matches!(m.kind, MemberKind::Field { .. })
-            && m.name == field_name
             && prop
                 .jvm
                 .field
@@ -787,9 +956,9 @@ fn add_property(
     } else if let Some(field_sig) = prop.jvm.field.as_ref().filter(|f| !f.desc.is_empty()) {
         let mut matched: Option<(usize, Vec<(SmolStr, SmolStr)>)> = None;
         let mut ambiguous = false;
-        for i in 0..stub.members.len() {
+        for i in candidates.named(field_name) {
             let m = &stub.members[i];
-            if claimed[i] || !matches!(m.kind, MemberKind::Field { .. }) || m.name != field_name {
+            if claimed[i] || !matches!(m.kind, MemberKind::Field { .. }) {
                 continue;
             }
             if let Some(pending) = relocations.match_field(&field_sig.desc, &m.jvm_descriptor) {
@@ -834,7 +1003,7 @@ fn add_property(
         );
     }
     if let Some(syn_sig) = prop.jvm.synthetic_method.as_mut() {
-        sync_synthetic_annotation_method(syn_sig, &stub.members, discarded, relocations);
+        sync_synthetic_annotation_method(syn_sig, &stub.members, candidates, relocations);
     }
 
     // The property's JVM type is the getter's return type, or the backing
@@ -941,11 +1110,13 @@ pub(super) fn enrich_constructors_with_relocations(
     let has_class_file_ctor = stub.members.iter().any(is_ctor);
     let mut claimed = vec![false; stub.members.len()];
     let inner = usize::from(stub.is_inner);
+    let candidates = Candidates::new(&stub.members, &[], relocations);
 
     // Pass 1: claim exact JVM descriptor matches first.
     let mut exact_matches: Vec<Option<usize>> = Vec::with_capacity(constructors.len());
     for ctor in &constructors {
         let exact = find_member_exact(
+            &candidates,
             &stub.members,
             &claimed,
             ctor.jvm_signature.as_ref(),
@@ -968,9 +1139,16 @@ pub(super) fn enrich_constructors_with_relocations(
                     name: "<init>",
                     arity,
                 };
-                find_member_fallback(&stub.members, &claimed, &lookup, relocations, is_ctor)
-                    .ok()
-                    .flatten()
+                find_member_fallback(
+                    &candidates,
+                    &stub.members,
+                    &claimed,
+                    &lookup,
+                    relocations,
+                    is_ctor,
+                )
+                .ok()
+                .flatten()
             }
         };
         let visibility = crate::class_stub::Visibility::from_kotlin(ctor.visibility);

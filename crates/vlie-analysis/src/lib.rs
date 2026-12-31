@@ -27,6 +27,27 @@
 //!
 //! | Invariant | Category (REQ-9420) | Requirement | Test |
 //! | :-- | :-- | :-- | :-- |
+//! | Schema identity survives file renumbering and preserves the call and column order. | pure data structure or algorithm | REQ-8538 | `incremental_property::render::schema_identity_uses_file_path_call_and_ordered_columns` |
+//! | A relocated JVM accessor or backing field resolves to the same property slot. | bytecode decoding | — | `symbol::tests::property_of_resolves_relocated_property_accessors_and_field` |
+//! | A named argument takes one indexed lookup per label. | property over generated input | REQ-9929 | `argument_labels::tests::named_arguments_probe_each_label_once` |
+//! | A completed type shared across expressions is traversed once per file. | pure data structure or algorithm | — | `class_files::tests::completed_classes_expand_shared_expression_types_once_per_file` |
+//! | Live findings supersede captured answers in the same module and processor scope. | configuration, project-model or command-line parsing | REQ-6938 | `compilation::tests::captured_answers_respect_module_and_processor_scope` |
+//! | An earlier source-path miss removes only matching classes. | configuration, project-model or command-line parsing | REQ-5624 | `composition::javac::earlier_source_path_misses_remove_only_the_shared_classes` |
+//! | A quoted KDoc link follows edits of its imported target. | incremental recomputation | REQ-9843 | `documentation::tests::quoted_kdoc_tracks_import_and_declaration_edits` |
+//! | Malformed links leave adjacent targets intact. | property over generated input | REQ-9843 | `documentation::tests::malformed_kdoc_links_leave_the_next_target_intact` |
+//! | Marker levels are shared across bodies and invalidated by edits. | incremental recomputation | REQ-6301 | `hir::kotlin::optin::tests::marker_level_is_shared_across_calls_and_follows_edits` |
+//! | Sibling lambda checks share the body's enclosing receivers. | property over generated input | REQ-5904 | `hir::kotlin::outer_receivers::tests::unknown_call_sibling_lambdas_suppress_outer_receiver_linearly` |
+//! | Receiver lookup uses the scopes supplied with the body. | pure data structure or algorithm | — | `hir::tests::implicit_receivers_follow_the_supplied_body_scopes` |
+//! | Escaped package names follow changes to Kotlin and Java visibility. | incremental recomputation | REQ-1330 | `navigation::qualified::tests::quoted_package_tracks_callable_and_type_edits_in_both_languages` |
+//! | Class-name operands preserve identifier and owner boundaries. | configuration, project-model or command-line parsing | REQ-6945 | `processing::tests::operands_keep_binary_and_canonical_owner_prefixes` |
+//! | Once all answers are known, later processors are never read. | pure data structure or algorithm | REQ-6943 | `processing::tests::a_decided_round_never_loads_another_processor` |
+//! | Processor patterns and unmatched options retain first occurrence order. | pure data structure or algorithm | REQ-6943 | `processing::tests::supported_strings_and_unmatched_options_keep_first_occurrence_order` |
+//! | Anonymous sites share a single index and the correct creating expression. | property over generated input | — | `semantic::java::inheritance::anonymous_creations_are_indexed_once_per_context` |
+//! | Bound cycles exclude tails and visit each parameter once. | pure data structure or algorithm | REQ-6009 | `semantic::kotlin::generics::bounds::tests::kotlin_bound_walk_visits_each_parameter_once` |
+//! | Generated data members follow their own override edges. | pure data structure or algorithm | REQ-6283 | `semantic::kotlin::inheritance::class_kind::tests::generated_members_scan_inherited_methods_once` |
+//! | Super call default lookup groups each overload once. | pure data structure or algorithm | REQ-6212 | `semantic::kotlin::inheritance::super_calls::tests::super_defaults_bucket_each_candidate_once` |
+//! | Explicit unknown Java nullability leaves a parameter flexible when its declaration comes from source or bytecode. | bytecode decoding | REQ-6152, REQ-3101 | `tests/it/java_nullability.rs::explicit_unknown_nullability_overrides_source_parameter_defaults` |
+//! | Explicit unknown Java nullability leaves a parameter flexible when its declaration comes from source or bytecode. | bytecode decoding | REQ-6152, REQ-3101 | `tests/diagnostics/kotlin/12-nullability/` |
 //! | Preview gates and lint follow the compiling JDK, including an older target. | configuration, project-model or command-line parsing | REQ-6224 | `composition::tests::primitive_preview_gates_follow_compiling_jdk` |
 //! | A suppression follows an edit of the constant that names it in another file. | incremental recomputation | REQ-1039 | `suppression::tests::a_constant_edited_in_another_file_changes_what_an_annotation_names` |
 //! | A Kotlin `super` ambiguity follows an override edited into another file. | incremental recomputation | REQ-5903 | `semantic::kotlin::receivers::tests::super_call_ambiguity_follows_an_override_edited_into_another_file` |
@@ -70,6 +91,9 @@
 //! | Compilation findings preserve the maximum multiplicity across groups and discovery order. | pure data structure or algorithm | REQ-9420 | `compilation::tests::merge_findings_preserves_multiset_maximum_and_discovery_order` |
 //! | Rendered declarations preserve identity across databases. | pure data structure or algorithm | REQ-9420 | `incremental_property::render::rendered_declarations_preserve_identity_across_databases` |
 //! | Incremental observations include parameterized supertype arguments. | incremental recomputation | REQ-9420 | `incremental_property::single_file::rendered_parameterized_supertypes_preserve_arguments` |
+//! | Type variable bound walks inspect each edge once even on a long path to a cycle. | a pure data structure or algorithm | REQ-4750 | `semantic::java::redeclaration::tests::bound_cycle_walk_visits_each_edge_once` |
+//! | Folded constants skip enclosed ranges in one pass after sorting. | a pure data structure or algorithm | REQ-6806, REQ-6807 | `semantic::java::string_limits::tests::constant_ranges_are_visited_once` |
+//! | A serializable superclass cycle visits each owner at most once. | a pure data structure or algorithm | REQ-5690 | `semantic::java::serial::tests::serial_superclass_cycles_stop_before_revisiting_an_owner` |
 
 #[cfg(test)]
 use vlie_test_support as _;

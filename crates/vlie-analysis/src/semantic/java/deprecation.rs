@@ -461,7 +461,7 @@ impl SemanticVisitor for DeprecatedOverrideVisitor {
         if !removal && !ordinary {
             return;
         }
-        let Some(class) = super::checked::class_self_tid(cx, node) else {
+        let Some(class) = crate::semantic::common::declared_class(cx, node) else {
             return;
         };
         let lints = (removal, ordinary);

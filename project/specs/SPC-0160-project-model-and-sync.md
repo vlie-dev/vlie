@@ -2,7 +2,7 @@
 id: SPC-0160
 artifact: spec
 status: live
-revised: 2026-12-30
+revised: 2026-12-31
 states:
   [
     REQ-7930,
@@ -1366,10 +1366,11 @@ orchestrates Tier 2 extraction (REQ-8721):
    deduplicates by resolved path (preserving distinct classifier
    variants), fingerprints each entry with `xxh3_128`
    (`compute_jar_hash`) over an archive's bytes, or a class directory's
-   sorted `.class` relative paths and content hashes (REQ-8660),
-   includes unanalyzed `other_outputs` directories (REQ-9993), and
-   returns a `ResolvedClasspath` whose `unresolved` list names each
-   archive it left off (a missing path, an unreadable archive, or a
+   sorted relative paths and content hashes for `.class` files and
+   direct `META-INF/services/<service>` descriptors (REQ-8660), includes
+   unanalyzed `other_outputs` directories (REQ-9993), and returns a
+   `ResolvedClasspath` whose `unresolved` list names each archive it
+   left off (a missing path, an unreadable archive, or a
    `dependency_refs` index past the pool) instead of failing or dropping
    it silently, for the caller to report (REQ-8661).
 7. **Progress and warning reporting**: `vlie-project` prints nothing

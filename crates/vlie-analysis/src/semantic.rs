@@ -51,6 +51,54 @@ pub struct SemanticContext<'db> {
     /// The type names each block and anonymous class body of the file
     /// declares, read once on the first type reference resolved in a body.
     body_types: OnceCell<BodyTypeScopes>,
+    /// Identities and scopes recorded by lowering, shared by checks that
+    /// need to cross a Java body boundary.
+    body_sites: OnceCell<BodySites<'db>>,
+    /// Java bodies in declaration order, including field initializers.
+    java_bodies: OnceCell<Vec<FunctionLoc<'db>>>,
+    /// Anonymous declarations for this check pass. No inferred types.
+    anonymous: OnceCell<java::inheritance::AnonymousClasses<'db>>,
+}
+
+type StatementScope<'db> = (FunctionLoc<'db>, vlie_hir::ScopeIdx<'db>);
+
+/// HIR pointers are relative to the body that owns them. Index them in
+/// file coordinates once so a syntax visitor can look up a declaration
+/// or statement without walking all the bodies again.
+#[derive(Default)]
+struct BodySites<'db> {
+    classes: FxHashMap<(TextRange, SyntaxKind), TypeId<'db>>,
+    statements: FxHashMap<(TextRange, SyntaxKind), StatementScope<'db>>,
+}
+
+impl<'db> BodySites<'db> {
+    fn of(cx: &SemanticContext<'db>) -> Self {
+        let db = cx.db();
+        let mut sites = Self::default();
+        for &func in cx.java_bodies() {
+            let body = vlie_hir::function_body(db, func);
+            let base = vlie_hir::body_base_offset(db, func);
+            for (index, info) in body.body.local_classes.iter().enumerate() {
+                let site = &info.declaration_site;
+                if let Some(tid) = vlie_hir::local_class_type_id(db, &body.body, func, index as u32)
+                {
+                    sites
+                        .classes
+                        .entry((site.file_range(base), site.kind()))
+                        .or_insert(tid);
+                }
+            }
+            for (site, stmt) in body.source_map.stmt_sources() {
+                if let Some(&scope) = body.scopes.stmt_scopes.get(stmt) {
+                    sites
+                        .statements
+                        .entry((site.file_range(base), site.kind()))
+                        .or_insert((func, scope));
+                }
+            }
+        }
+        sites
+    }
 }
 
 /// The classes each block declares and the member types each local or
@@ -156,6 +204,9 @@ impl<'db> SemanticContext<'db> {
             language: file.language(db),
             view: vlie_def::ClassViewKey::of_file(db, file.file_id(db)),
             body_types: OnceCell::new(),
+            body_sites: OnceCell::new(),
+            java_bodies: OnceCell::new(),
+            anonymous: OnceCell::new(),
         }
     }
 
@@ -164,6 +215,18 @@ impl<'db> SemanticContext<'db> {
     fn body_types(&self) -> &BodyTypeScopes {
         self.body_types
             .get_or_init(|| BodyTypeScopes::of(&self.cst_root()))
+    }
+
+    fn java_bodies(&self) -> &[FunctionLoc<'db>] {
+        self.java_bodies.get_or_init(|| {
+            let mut bodies = self.functions();
+            bodies.extend(vlie_hir::file_field_initializers(self.db, self.file));
+            bodies
+        })
+    }
+
+    fn body_sites(&self) -> &BodySites<'db> {
+        self.body_sites.get_or_init(|| BodySites::of(self))
     }
 
     /// Find a source declaration in a scope that has no item-tree entry.

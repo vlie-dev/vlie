@@ -46,17 +46,9 @@ pub(super) fn last_ident(node: &SyntaxNode) -> Option<SmolStr> {
         .map(|t| SmolStr::new(vlie_parser::identifier_name(t.text())))
 }
 
-/// A [`TypeRef`] naming the class `node` declares, qualified by its enclosing
-/// class chain (`Outer.Inner`).
-///
-/// JLS §6.5.5.1 resolves a simple type name against enclosing class scopes
-/// before the package, so identifying a *nested* class by its bare name and
-/// resolving that through the file's import map can land on an unrelated
-/// same-named type: jackson-databind's test tree declares 24 nested `Animal`
-/// classes, 11 of them in one package, and `ExistingPropertyTest.Dog` resolved
-/// to a bare `Dog` in the package whose supertypes declare nothing the class
-/// actually overrides.
-pub(crate) fn qualified_class_ref(node: &SyntaxNode) -> Option<TypeRef> {
+/// A Kotlin class's written name qualified by its enclosing class chain
+/// (`Outer.Inner`), including unnamed companion objects.
+fn qualified_class_ref(node: &SyntaxNode) -> Option<TypeRef> {
     let own = crate::navigation::type_name(node)?;
     let mut qualifier: Vec<vlie_def::Name> = node
         .ancestors()
@@ -101,12 +93,26 @@ pub(crate) fn is_kotlin_local(node: &SyntaxNode) -> bool {
 
 /// The class `node` declares, identified by its file and class path: a lookup
 /// of its name can find a namesake, such as a member class named like the
-/// class around it. A local class has no class path, so its name is resolved
-/// where it is written.
+/// class around it. Java body-local classes use the declaration identity
+/// recorded by HIR; Kotlin local classes resolve in their lexical scope.
 pub(crate) fn declared_class<'db>(
     cx: &SemanticContext<'db>,
     node: &SyntaxNode,
 ) -> Option<TypeId<'db>> {
+    if !cx.language().is_kotlin() {
+        // A Java declaration's own identity is independent of name lookup
+        // in its body (JLS 6.4.1, 8.5). In particular, an inherited member
+        // type may have the declaration's simple name.
+        crate::navigation::type_name(node)?;
+        return if is_member_or_top_level(node) {
+            cx.class_at(&cx.import_map(), node)
+        } else {
+            cx.body_sites()
+                .classes
+                .get(&(node.text_range(), node.kind()))
+                .copied()
+        };
+    }
     let self_ref = qualified_class_ref(node)?;
     match &self_ref {
         TypeRef::Named {
@@ -127,6 +133,25 @@ pub(crate) fn declared_class<'db>(
     }
 }
 
+/// Whether a type declaration is a top-level class or a member of one
+/// through named classes alone, so its package and the names of its
+/// enclosing classes are its binary name.
+fn is_member_or_top_level(node: &SyntaxNode) -> bool {
+    node.ancestors().skip(1).all(|a| {
+        matches!(
+            a.kind(),
+            SyntaxKind::CLASS_BODY
+                | SyntaxKind::ENUM_BODY
+                | SyntaxKind::CLASS_DECL
+                | SyntaxKind::INTERFACE_DECL
+                | SyntaxKind::ENUM_DECL
+                | SyntaxKind::RECORD_DECL
+                | SyntaxKind::ANNOTATION_DECL
+                | SyntaxKind::SOURCE_FILE
+        )
+    })
+}
+
 /// A bare `TypeRef::Named` from a simple class name, for resolution.
 pub(super) fn named_ref(name: &str) -> TypeRef {
     TypeRef::named([], Name::new(name))
@@ -143,7 +168,10 @@ pub(super) fn is_interface(cx: &SemanticContext<'_>, tid: TypeId<'_>) -> bool {
 
 /// The source-declared [`ClassItem`] for `tid`, if it is a class defined in this
 /// workspace's sources.
-pub(crate) fn class_item_of(cx: &SemanticContext<'_>, tid: TypeId<'_>) -> Option<ClassItem> {
+pub(crate) fn class_item_of<'db>(
+    cx: &SemanticContext<'db>,
+    tid: TypeId<'_>,
+) -> Option<&'db ClassItem> {
     let DeclOrigin::Source(file_id) = cx.type_decl(tid).origin() else {
         return None;
     };
@@ -154,7 +182,7 @@ pub(crate) fn class_item_of(cx: &SemanticContext<'_>, tid: TypeId<'_>) -> Option
     // names a top-level `Item::Class`; each later segment must navigate one
     // level of nesting via `locate_class_path`, not be discarded.
     let loc = vlie_def::locate_class_path(tree, &tid.fqn(cx.db()).class_path)?;
-    vlie_def::navigate_class_item(tree, &loc).cloned()
+    vlie_def::navigate_class_item(tree, &loc)
 }
 
 /// The classes of its compilation unit that the source type `tid` permits
@@ -213,10 +241,10 @@ pub(crate) fn resolve_in_owner<'db>(
 /// the signatures as non-matching, conservatively). `owner` is the type whose
 /// declaration `type_ref` was written in, which [`resolve_in_owner`] reads it
 /// in.
-pub(super) fn erasure_key(
-    cx: &SemanticContext<'_>,
+pub(super) fn erasure_key<'db>(
+    cx: &SemanticContext<'db>,
     type_ref: &TypeRef,
-    owner: TypeId<'_>,
+    owner: TypeId<'db>,
 ) -> Option<String> {
     match type_ref.unannotated() {
         TypeRef::Named { .. } => {

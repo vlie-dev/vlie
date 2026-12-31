@@ -50,11 +50,17 @@
 //! | Primitive patterns have a preview window from Java 23 through Java 27. | a pure data structure or algorithm | REQ-6224 | `version::tests::primitive_patterns_preview_window` |
 //! | A comment in a fixture's file declares no module | pure algorithm | REQ-9424 | `fixture::tests::a_comment_names_no_module` |
 //! | A file behind a marker keeps the line endings of the fixture. | a pure data structure or algorithm | REQ-9424 | `fixture::tests::a_marked_file_keeps_its_line_endings` |
+//! | A transient archive result is never shared with another caller holding the same requested key. | concurrency or cancellation | REQ-3115 | `archive_memo::tests::archive_memo_does_not_share_another_callers_transient_result` |
+//! | Archive memo eviction preserves in-flight single-flight builds and releases the allowance on unwind. | concurrency or cancellation | REQ-3115 | `archive_memo::tests::archive_memo_shares_concurrent_misses_under_eviction_pressure` |
+//! | A runtime image hashes all its bytes despite a ZIP-like footer. | pure data structure or algorithm | REQ-3108 | `file_id::tests::runtime_image_hash_includes_bytes_before_a_zip_like_tail` |
+//! | ZIP64 locator archives hash as whole files even with small legacy fields. | pure data structure or algorithm | REQ-3108 | `file_id::tests::zip64_locator_requires_a_whole_file_hash_even_with_small_legacy_fields` |
+//! | A settled archive digest is read once across classpath scans and opened readers. | pure data structure or algorithm | REQ-3108 | `file_id::tests::settled_archive_digest_is_shared_by_the_scan_and_open_readers` |
 
 #[cfg(test)]
 use vlie_test_support as _;
 
 pub mod alloc_stats;
+pub mod archive_memo;
 pub mod cancellation;
 pub mod config_defaults;
 pub mod context;
@@ -104,7 +110,9 @@ pub use diagnostics::{
     TextReplacement, ThemeKind, Tier, TypeName, UnknownGroup, XlintCategory,
     debug_assert_declared_codes, javac_default_lint,
 };
-pub use file_id::{ContentHash, FileId, FileStamp};
+pub use file_id::{
+    ContentHash, FileId, FileStamp, SERVICE_DESCRIPTOR_PREFIX, classpath_service_name,
+};
 pub use fixture::{
     FixtureFile, JAR_MANIFEST, SOURCE_PATH_DIR, build_modules, carries_javac_verdict,
     class_path_jars, declared_module, module_path_jars, patch_archives, patch_module_args,

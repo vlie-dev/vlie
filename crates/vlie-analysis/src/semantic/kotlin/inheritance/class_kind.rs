@@ -87,7 +87,7 @@ impl SemanticVisitor for KotlinValueClassRecursiveContainmentVisitor {
             if !item.modifiers.is_value_class() {
                 return;
             }
-            let Some(param_type) = value_class_param_type(&item) else {
+            let Some(param_type) = value_class_param_type(item) else {
                 return;
             };
             let Some(next) =
@@ -330,37 +330,10 @@ impl SemanticVisitor for KotlinSealedSupertypeInLocalClassVisitor {
 
 // ── K14033/K14034 DataClassError (inherited-member facets, G6) ──────────────
 
-/// The primary-constructor parameter count for a `data class`'s own
-/// `ClassItem`, when it declares one — the primary constructor is always the
-/// first member the collector emits (see `collect_class` in
-/// `crates/vlie-def/src/collector/kotlin/decl.rs`), the same convention
-/// `value_class_param_type` relies on for value classes. `None` when the
-/// class has no primary constructor at all (already flagged structurally by
-/// `K14004 DataClassWithoutPrimaryConstructor`).
-fn data_class_primary_ctor_arity(item: &ClassItem) -> Option<usize> {
-    match item.members.first()? {
-        MemberItem::Constructor(ctor) => Some(ctor.params.len()),
-        _ => None,
-    }
-}
-
-/// `K14033 DataClassInheritedMemberConflict` / `K14034
-/// DataClassCopyOverrideDefaultValues` — the two model-level `data class`
-/// facets that needed the flattened inherited-member set (G6): a synthesized
-/// `copy`/`componentN` member conflicting with a member of the same name
-/// **inherited** from a
-/// supertype (as opposed to one declared in the class's own body, which is
-/// `DataClassOwnMemberConflict`
-/// (`K14021`)), and `copy`'s always-present default parameter values
-/// conflicting with an inherited, otherwise-overridable `copy`.
-///
-/// Reads the class's override table: for each name the
-/// compiler would synthesize (`copy`, and `component1`..`componentN` for a
-/// primary constructor of `N` parameters), skip it if the class declares that
-/// name itself (own-body territory, `K14021`'s concern — the compiler never
-/// synthesizes a member the class already declares), then look up the first
-/// inherited method of that name (staying silent when the table is
-/// incomplete):
+/// K14033 and K14034 check the data class's generated methods against
+/// the inherited declarations that they override. The collector supplies
+/// the methods only when every primary parameter is a property. A method
+/// the class writes itself owns its exact signature (K14021).
 ///
 /// - A member with another signature (parameter count or types, or type
 ///   parameters) is an overload and is left alone. One with the generated
@@ -414,29 +387,6 @@ impl SemanticVisitor for KotlinDataClassInheritedMemberVisitor {
         if !this_item.modifiers.contains(Modifiers::DATA) {
             return;
         }
-        let Some(n) = data_class_primary_ctor_arity(&this_item) else {
-            return;
-        };
-        if n == 0 {
-            // No primary-constructor properties: already flagged structurally
-            // by `K14004`; nothing is synthesized to conflict with here.
-            return;
-        }
-
-        // Names the class declares directly in its own body — `K14021`'s
-        // territory. A self-declared `copy`/`componentN` replaces the
-        // synthesized one entirely, so no inherited member of that name is
-        // ever synthesized against.
-        let own_names: FxHashSet<&str> = this_item
-            .members
-            .iter()
-            .filter(|m| !m.is_generated())
-            .filter_map(|m| match m {
-                MemberItem::Method(f) => Some(f.name.as_str()),
-                _ => None,
-            })
-            .collect();
-
         let Some(table) = supertype_table(cx, node) else {
             return;
         };
@@ -444,67 +394,84 @@ impl SemanticVisitor for KotlinDataClassInheritedMemberVisitor {
             return;
         }
 
-        // The generated `copy` takes the primary constructor's property types.
-        let copy_types: Vec<_> = this_item
-            .members
-            .first()
-            .into_iter()
-            .flat_map(|m| match m {
-                MemberItem::Constructor(ctor) => &ctor.params[..],
-                _ => &[],
-            })
-            .map(|param| {
-                table
-                    .declared
-                    .iter()
-                    .find(|m| m.property && m.name == param.name)
-                    .and_then(|m| m.ty)
-            })
-            .collect();
-
-        let mut targets: Vec<(String, usize)> = vec![(String::from("copy"), n)];
-        targets.extend((1..=n).map(|i| (format!("component{i}"), 0)));
-
-        for (target_name, expected_arity) in targets {
-            if own_names.contains(target_name.as_str()) {
-                continue;
-            }
-            // Only a member of the generated signature conflicts; any other
-            // is an overload.
-            let Some(inherited) = table.inherited.iter().find(|m| {
-                !m.from_any
-                    && !m.inaccessible
-                    && !m.property
-                    && !m.extension
-                    && m.receivers.is_empty()
-                    && m.name.as_str() == target_name
-                    && m.parameters.len() == expected_arity
-                    && m.type_parameters() == 0
-                    && m.parameters.iter().zip(&copy_types).all(|(p, own)| {
-                        !p.vararg
-                            && matches!((p.ty, *own), (Some(a), Some(b))
-                                if a == b
-                                    || m.is_java
-                                        && a.with_nullability_stripped(cx.db())
-                                            == b.with_nullability_stripped(cx.db()))
-                    })
-            }) else {
+        // Override edges already account for visibility, substitution,
+        // Java platform types and the generated parameter list. A written
+        // overload only takes precedence on the same inherited edge.
+        let mut written = FxHashSet::default();
+        let mut generated = Vec::new();
+        for (member, edges) in table.declared.iter().zip(&table.overrides) {
+            let Some(&first) = edges.overridden.first() else {
                 continue;
             };
-            let owner = inherited.owner_name(cx.db());
+            let Some(item) = this_item.members.get(member.index as usize) else {
+                continue;
+            };
+            if item.is_generated() {
+                generated.push((member, first));
+            } else {
+                written.extend(edges.overridden.iter().copied());
+            }
+        }
+        for (member, index) in generated {
+            if written.contains(&index) {
+                continue;
+            }
+            #[cfg(test)]
+            INHERITED_VISITS.set(INHERITED_VISITS.get() + 1);
+            let inherited = &table.inherited[index];
             if inherited.is_final {
                 out.push(Diagnostic::with_args(
                     DiagnosticKind::KDataClassInheritedMemberConflict,
                     name_node.text_range(),
-                    [SmolStr::new(target_name.as_str()), owner],
+                    [
+                        SmolStr::new(member.name.as_str()),
+                        inherited.owner_name(cx.db()),
+                    ],
                 ));
-            } else if target_name == "copy" {
+            } else if member.name.as_str() == "copy" {
                 out.push(Diagnostic::with_args(
                     DiagnosticKind::KDataClassCopyOverrideDefaultValues,
                     name_node.text_range(),
-                    [owner],
+                    [inherited.owner_name(cx.db())],
                 ));
             }
         }
+    }
+}
+
+#[cfg(test)]
+thread_local! {
+    static INHERITED_VISITS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+#[cfg(test)]
+mod tests {
+    use super::INHERITED_VISITS;
+    use vlie_common::DiagnosticKind;
+    use vlie_salsa::TestDb;
+
+    #[test]
+    fn generated_members_scan_inherited_methods_once() {
+        let scans = |properties: &str| {
+            let source = format!(
+                "open class Base {{ fun component1(): Int = 0 }}
+                 data class Derived({properties}) : Base()"
+            );
+            let (mut db, file) = TestDb::single_kotlin(&source);
+            db.seal_workspace();
+            INHERITED_VISITS.set(0);
+            let diagnostics = crate::all_diagnostics(db.db(), file);
+            assert_eq!(
+                diagnostics
+                    .iter()
+                    .filter(|d| d.kind == DiagnosticKind::KDataClassInheritedMemberConflict)
+                    .count(),
+                1
+            );
+            INHERITED_VISITS.get()
+        };
+        let single = scans("val a: Int");
+        assert!(single > 0);
+        assert_eq!(single, scans("val a: Int, val b: Int, val c: Int"));
     }
 }

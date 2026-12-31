@@ -477,3 +477,35 @@ fn rendered_declarations_preserve_identity_across_databases() {
         "same-index bindings in different methods have distinct owners"
     );
 }
+
+#[test]
+fn schema_identity_uses_file_path_call_and_ordered_columns() {
+    use vlie_salsa::{BodyOwner, DeclOrigin, Language, SchemaLocation};
+
+    let render = |pad, call, columns: [&str; 2]| {
+        let mut db = TestDb::new();
+        if pad {
+            db.add_kotlin("class Unrelated");
+        }
+        let (_, file) = db.add_file_at("Schema.kt", "fun frame() {}", Language::Kotlin);
+        db.seal_workspace();
+        let origin = DeclOrigin::Schema {
+            location: SchemaLocation {
+                file,
+                top_level: Some(0),
+                nesting: Box::default(),
+                owner: BodyOwner::Member(0),
+                inner: Box::default(),
+                call,
+            },
+            columns: columns.map(smol_str::SmolStr::new).into(),
+        };
+        (file, render_origin(db.db(), &origin))
+    };
+    let (a, first) = render(false, 0, ["a", "b"]);
+    let (b, other) = render(true, 0, ["a", "b"]);
+    assert_ne!(a, b);
+    assert_eq!(first, other);
+    assert_ne!(first, render(false, 1, ["a", "b"]).1);
+    assert_ne!(first, render(false, 0, ["b", "a"]).1);
+}

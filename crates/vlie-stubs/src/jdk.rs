@@ -276,7 +276,11 @@ pub fn list_jdk_entries(source: &JdkSource) -> Result<Vec<(String, String)>, Jdk
 
 fn list_jimage_entries(image_path: &Path) -> Result<Vec<(String, String)>, JdkError> {
     let image = JImage::open(image_path)?;
+    Ok(jimage_entries(&image))
+}
 
+/// The classes in the already opened runtime image.
+pub(crate) fn jimage_entries(image: &JImage) -> Vec<(String, String)> {
     let mut entries = Vec::new();
     for full in image.names() {
         if full.ends_with(".class") {
@@ -310,7 +314,7 @@ fn list_jimage_entries(image_path: &Path) -> Result<Vec<(String, String)>, JdkEr
         }
     }
 
-    Ok(entries)
+    entries
 }
 
 fn list_rt_jar_entries(jar_path: &Path) -> Result<Vec<(String, String)>, JdkError> {
@@ -335,11 +339,7 @@ fn list_rt_jar_classes(jar_path: &Path) -> Result<Vec<String>, JdkError> {
 }
 
 /// The detected JDK runtime-image entry, resolved once per process.
-///
-/// The entry carries a cheap 16-byte version fingerprint (file size and
-/// modification time) so distinct JDK installations keep distinct stub-cache
-/// keys while one installation's cache is shared across every database and
-/// process pointing at it. Returns `None` when no JDK is installed.
+/// Its key is the same content digest used by the workspace classpath scan.
 pub fn jdk_jar_entry() -> Option<&'static vlie_salsa::JarEntry> {
     static JDK: std::sync::OnceLock<Option<vlie_salsa::JarEntry>> = std::sync::OnceLock::new();
     JDK.get_or_init(|| {
@@ -353,22 +353,11 @@ pub fn jdk_jar_entry() -> Option<&'static vlie_salsa::JarEntry> {
     .as_ref()
 }
 
-/// A 16-byte version fingerprint for a JDK runtime image or archive: its byte
-/// length and modification time. Distinct across versions, stable for a given
-/// installed file, and cheap (a single `stat`, no file read).
+/// The content identity of a JDK runtime image or archive, shared with the
+/// classpath scan. Returns the unknown identity when hashing fails.
 pub fn archive_version_fingerprint(path: &Path) -> [u8; 16] {
-    let mut out = [0u8; 16];
-    if let Ok(meta) = std::fs::metadata(path) {
-        out[..8].copy_from_slice(&meta.len().to_le_bytes());
-        let mtime = meta
-            .modified()
-            .ok()
-            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
-            .map(|d| d.as_secs())
-            .unwrap_or(0);
-        out[8..16].copy_from_slice(&mtime.to_le_bytes());
-    }
-    out
+    vlie_common::ContentHash::of_classpath_entry_cached(path)
+        .map_or([0; 16], |hash| *hash.as_bytes())
 }
 
 /// Error type for JDK access failures.
@@ -388,6 +377,27 @@ pub enum JdkError {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn archive_version_fingerprint_reads_content_even_with_restored_mtime() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("modules");
+        std::fs::write(&path, b"one!").unwrap();
+        let modified = path.metadata().unwrap().modified().unwrap();
+        let first = archive_version_fingerprint(&path);
+        std::fs::write(&path, b"two!").unwrap();
+        File::options()
+            .write(true)
+            .open(&path)
+            .unwrap()
+            .set_modified(modified)
+            .unwrap();
+        assert_ne!(first, archive_version_fingerprint(&path));
+        assert_eq!(
+            archive_version_fingerprint(&path),
+            *vlie_common::ContentHash::of_bytes(b"two!").as_bytes()
+        );
+    }
 
     /// BUG-0853: a directory of JDKs, as macOS lays them out at
     /// `<name>.jdk/Contents/Home` and Linux at `/usr/lib/jvm/<name>`, gives

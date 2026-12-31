@@ -52,16 +52,24 @@ fn supertype_table<'db>(
     Some(vlie_infer::override_table(cx.db(), cx.view(), tid))
 }
 
-/// The members a type declares and inherits, `Any`'s aside.
+/// Accessible members other than `Any`'s. An inherited member carries
+/// its position in the table so callers can read slot facts directly.
 fn members_of<'a, 'db>(
     table: &'a OverrideTable<'db>,
-) -> impl Iterator<Item = &'a TableMember<'db>> {
+) -> impl Iterator<Item = (Option<usize>, &'a TableMember<'db>)> {
     table
         .declared
         .iter()
         .chain(table.delegated.iter().map(|d| &d.member))
-        .chain(&table.inherited)
-        .filter(|m| !m.from_any && !m.inaccessible)
+        .map(|member| (None, member))
+        .chain(
+            table
+                .inherited
+                .iter()
+                .enumerate()
+                .map(|(i, member)| (Some(i), member)),
+        )
+        .filter(|(_, m)| !m.from_any && !m.inaccessible)
 }
 
 /// Whether `tid` is a Java declaration, in source or on the classpath.

@@ -2,7 +2,7 @@
 id: SPC-0630
 artifact: spec
 status: live
-revised: 2026-12-29
+revised: 2026-12-31
 states:
   [
     REQ-2800,
@@ -424,12 +424,20 @@ package access at compile time.
   one of these modules reports J25016 at its package declaration.
 - **Module-path archives**: Each entry on `--module-path` (`-p`) is a
   named module — explicit when the archive or exploded class directory
-  contains `module-info.class` (decoded via `vlie-stubs`' `Module`
-  attribute reader, preserving `requires` with `transitive`, `exports`,
-  and `packages`), and an automatic module otherwise for JARs (an
-  exploded class directory without `module-info.class` is not a module,
-  `REQ-6928`). Classes loaded from such an archive belong to that named
-  module.
+  contains `module-info.class` in its selected multi-release view
+  (decoded via `vlie-stubs`' `Module` attribute reader, preserving
+  `requires` with `transitive`, `exports`, and `packages`), and an
+  automatic module otherwise for JARs (an exploded class directory
+  without `module-info.class` is not a module, `REQ-6928`). Classes
+  loaded from such an archive belong to that named module. Only an
+  absent descriptor permits an automatic name. The main manifest's
+  `Automatic-Module-Name` must be a Java name without extra whitespace.
+  An invalid name or an unreadable archive, manifest or selected
+  descriptor leaves the module unidentified. When the attribute is
+  absent, filename derivation removes `.jar` and truncates at the first
+  hyphen followed by ASCII digits and either a dot or the end. ASCII
+  alphanumeric runs join with dots. The result may start with a digit
+  but cannot be empty.
 - **Platform allowlist**: `PLATFORM_MODULES` lists the standard JDK 21
   module set (~70 `java.*` and `jdk.*` modules) so a `requires` or
   `import module` naming a platform module is never flagged as not found

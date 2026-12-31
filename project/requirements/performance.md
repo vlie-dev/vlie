@@ -176,10 +176,11 @@ left analysis at 4.99 to 5.05 s, the same as with every warning shown.
 
 - class: non-functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-31
 - verification: evaluation
 - tests: [crates/vlie-analysis/src/module_graph/diagnostics.rs,
-  crates/vlie-common/src/counters.rs, crates/vlie-infer/src/lib.rs]
+  crates/vlie-common/src/counters.rs,
+  crates/vlie-testsuite/tests/counts.rs, crates/vlie-infer/src/lib.rs]
 
 On every probe project, the executions of each diagnostic check, as the
 counters of the crate that runs it count them, MUST NOT exceed the

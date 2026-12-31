@@ -91,6 +91,38 @@ impl StubMemoShard {
     }
 }
 
+/// Fields drop in declaration order. Release the strong reference before
+/// checking the weak entry, including when several callers unwind at once.
+pub(crate) struct Flight<'a> {
+    lock: Arc<Mutex<()>>,
+    _registration: Registration<'a>,
+}
+
+impl Flight<'_> {
+    pub(crate) fn lock(&self) -> parking_lot::MutexGuard<'_, ()> {
+        self.lock.lock()
+    }
+}
+
+struct Registration<'a> {
+    shard: &'a Mutex<StubMemoShard>,
+    key: ([u8; 16], SmolStr),
+}
+
+impl Drop for Registration<'_> {
+    fn drop(&mut self) {
+        let mut shard = self.shard.lock();
+        // Another caller may have already installed a new lock for this key.
+        if shard
+            .flights
+            .get(&self.key)
+            .is_some_and(|weak| weak.strong_count() == 0)
+        {
+            shard.flights.remove(&self.key);
+        }
+    }
+}
+
 /// Sharded bounded in-memory memo for decoded [`ClassStub`]s keyed by
 /// `(jar_hash, class_path)` — the same immutable content key as the disk cache.
 pub(crate) struct StubMemo {
@@ -119,20 +151,22 @@ impl StubMemo {
 
     /// One lock per class being decoded, held independently of the shard's
     /// bounded memo. Weak entries expire even if a decoder unwinds.
-    pub(crate) fn flight(&self, jar_hash: [u8; 16], path_str: &str) -> Arc<Mutex<()>> {
-        let idx = Self::shard_index(&jar_hash, path_str);
-        let mut shard = self.shards[idx].lock();
-        shard.flights.retain(|_, flight| flight.strong_count() > 0);
-        let entry = shard
-            .flights
-            .entry((jar_hash, SmolStr::new(path_str)))
-            .or_default();
-        if let Some(flight) = entry.upgrade() {
-            return flight;
+    pub(crate) fn flight(&self, jar_hash: [u8; 16], path_str: &str) -> Flight<'_> {
+        let shard = &self.shards[Self::shard_index(&jar_hash, path_str)];
+        let key = (jar_hash, SmolStr::new(path_str));
+        let lock = {
+            let mut held = shard.lock();
+            let entry = held.flights.entry(key.clone()).or_default();
+            entry.upgrade().unwrap_or_else(|| {
+                let lock = Arc::new(Mutex::new(()));
+                *entry = Arc::downgrade(&lock);
+                lock
+            })
+        };
+        Flight {
+            lock,
+            _registration: Registration { shard, key },
         }
-        let flight = Arc::new(Mutex::new(()));
-        *entry = Arc::downgrade(&flight);
-        flight
     }
 
     pub(crate) fn insert(&self, jar_hash: [u8; 16], path_str: &str, decoded: Decoded) {
@@ -160,10 +194,12 @@ impl StubMemo {
     fn clear(&self) {
         for shard in &self.shards {
             let mut shard = shard.lock();
-            shard.current = FxHashMap::default();
-            shard.previous = FxHashMap::default();
+            let current = std::mem::take(&mut shard.current);
+            let previous = std::mem::take(&mut shard.previous);
             shard.current_len = 0;
             shard.used = FxHashMap::default();
+            drop(shard);
+            drop((current, previous));
         }
     }
 
@@ -184,6 +220,7 @@ impl StubMemo {
         }
         used.retain(|_, at| now.saturating_duration_since(*at) >= unused);
         let mut evicted = 0;
+        let mut removed = Vec::new();
         for shard in &mut shards {
             let shard = &mut **shard;
             for jar in used.keys() {
@@ -191,13 +228,15 @@ impl StubMemo {
                 if let Some(entries) = shard.current.remove(jar) {
                     shard.current_len -= entries.len();
                     evicted += entries.len();
+                    removed.push(entries);
                 }
-                evicted += shard
-                    .previous
-                    .remove(jar)
-                    .map_or(0, |entries| entries.len());
+                if let Some(entries) = shard.previous.remove(jar) {
+                    evicted += entries.len();
+                    removed.push(entries);
+                }
             }
         }
+        drop(shards);
         evicted
     }
 }
@@ -328,7 +367,9 @@ mod tests {
         memo.clear();
         assert_eq!(memo.size(), 0);
         assert!(memo.get(jar, path).is_none());
-        assert!(Arc::ptr_eq(&flight, &memo.flight(jar, path)));
+        assert!(Arc::ptr_eq(&flight.lock, &memo.flight(jar, path).lock));
+        drop(flight);
+        assert!(memo.shards[index].lock().flights.is_empty());
     }
 
     #[test]

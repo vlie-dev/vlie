@@ -2,7 +2,7 @@
 id: SPC-1120
 artifact: spec
 status: live
-revised: 2026-12-29
+revised: 2026-12-31
 states:
   [
     REQ-6865,
@@ -444,6 +444,7 @@ tested by a fixture that names it with `//! tests:` and expects nothing.
 | `J05014` | `repeated-component`                                | `record Point(int x, int x)`                                                                                                                                                                                                                                           |
 | `J05014` | `second-accessor`                                   | `record Point(int x, int x)` also repeats the accessor `x`, at the first component's type                                                                                                                                                                              |
 | `J05014` | `accessor-once-per-name`                            | three components named `i` give two component errors and one accessor error                                                                                                                                                                                            |
+| `J05014` | `interleaved-accessors`                             | three later components repeat two names, but only the name without a declared accessor produces an accessor error                                                                                                                                                      |
 | `J05014` | `declared-accessor`                                 | a declared `i` leaves only the component error                                                                                                                                                                                                                         |
 | `J05014` | `annotated-first-component`                         | the accessor error stands at the first component's type, past its annotation                                                                                                                                                                                           |
 | `J05014` | `object-method-name`                                | components named `hashCode` get no accessor error, and the repeated one's error takes `J14011`'s position                                                                                                                                                              |

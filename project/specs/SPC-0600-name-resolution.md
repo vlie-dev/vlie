@@ -440,6 +440,7 @@ afresh.
 pub struct FileImportMap<'db> {
  #[salsa_value(unsafe(prove(SmallVec<[ImportTarget<'db>; 1]>: salsa::SalsaValue)))]
  pub explicit: FxHashMap<SmolStr, SmallVec<[ImportTarget<'db>; 1]>>,
+ pub resolved_java_singles: Vec<usize>,
  pub on_demand: Vec<StarImport<'db>>,
  pub first_implicit: usize,
  pub module_on_demand: Vec<StarImport<'db>>,
@@ -449,6 +450,12 @@ pub struct FileImportMap<'db> {
  pub diagnostics: Vec<Diagnostic>,
 }
 ```
+
+Each Java single-type or single-static import that binds at least one
+target records its own item-tree import position once in
+`resolved_java_singles`. This preserves declaration identity even when
+several imports share a name or one import binds several overloads.
+`first_implicit` separates written on-demand imports from implicit ones.
 
 - **Single-pass construction and lazy on-demand storage**:
   `build_file_import_map` resolves a file's imports in a single linear
@@ -479,10 +486,10 @@ pub struct FileImportMap<'db> {
   `ImportTarget::Member` overloads alongside a same-named
   `ImportTarget::Type` member type (for example, Java
   `import static io.vavr.API.Match;`). Every consumer
-  (`resolve_name_via_import_map`, `vlie-infer`, unused-import checks,
-  navigation) iterates the full target set, and candidate filtering
-  excludes inaccessible or non-importable members per candidate because
-  `FileImportMap` defers visibility checks to use sites.
+  (`resolve_name_via_import_map`, `vlie-infer`, navigation) iterates the
+  full target set, and candidate filtering excludes inaccessible or
+  non-importable members per candidate because `FileImportMap` defers
+  visibility checks to use sites.
 
 #### Import categories and diagnostics
 

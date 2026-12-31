@@ -10,6 +10,7 @@ use vlie_common::{Diagnostic, DiagnosticKind, SyntaxKind};
 use vlie_def::{ExpandedType, Name, expand_kotlin_type};
 use vlie_parser::SyntaxNode;
 
+use super::resolution::is_type_node;
 use crate::semantic::{
     SemanticCheck, SemanticContext, SemanticVisitor, enclosing_class_path, kotlin_type_parameter_at,
 };
@@ -100,18 +101,6 @@ impl SemanticVisitor for RedundantReturnUnitVisitor {
             out.push(Diagnostic::new(kind, ret.text_range()));
         }
     }
-}
-
-/// Whether `kind` is a Kotlin type node.
-fn is_type_node(kind: SyntaxKind) -> bool {
-    matches!(
-        kind,
-        SyntaxKind::KT_USER_TYPE
-            | SyntaxKind::KT_NULLABLE_TYPE
-            | SyntaxKind::KT_FUNCTION_TYPE
-            | SyntaxKind::KT_PAREN_TYPE
-            | SyntaxKind::KT_DEFINITELY_NON_NULL_TYPE
-    )
 }
 
 /// K29006 — a setter parameter that writes a type. The parameter's type is

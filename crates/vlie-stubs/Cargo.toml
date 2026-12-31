@@ -29,6 +29,7 @@ serde = { version = "1", features = ["derive"] }
 serde_json = { workspace = true }
 thiserror = "2"
 zip = { workspace = true }
+url = "2"
 salsa = "0.28"
 tracing = { workspace = true }
 parking_lot = { workspace = true }

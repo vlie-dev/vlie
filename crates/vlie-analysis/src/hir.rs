@@ -32,7 +32,7 @@ mod kotlin;
 #[cfg(test)]
 mod tests;
 
-use std::cell::OnceCell;
+use std::cell::{OnceCell, RefCell};
 use std::sync::Arc;
 
 use vlie_common::{Diagnostic, DiagnosticKind, Language};
@@ -49,6 +49,23 @@ use crate::semantic::SemanticContext;
 
 type GraphProvider<'a, 'db> = fn(&HirContext<'a, 'db>) -> Arc<vlie_cfg::Cfg<'db>>;
 
+/// Facts shared by the body walks of a single file query.
+struct HirFileContext<'db> {
+    file: SourceFile,
+    language: Language,
+    opt_in: RefCell<kotlin::OptInFacts<'db>>,
+}
+
+impl HirFileContext<'_> {
+    fn new(db: &dyn Db, file: SourceFile) -> Self {
+        Self {
+            file,
+            language: file.language(db),
+            opt_in: RefCell::default(),
+        }
+    }
+}
+
 /// The read-only typed model for one function body, handed to every
 /// [`HirVisitor`] during the walk.
 ///
@@ -59,8 +76,7 @@ type GraphProvider<'a, 'db> = fn(&HirContext<'a, 'db>) -> Arc<vlie_cfg::Cfg<'db>
 pub struct HirContext<'a, 'db> {
     db: &'db dyn Db,
     func: FunctionLoc<'db>,
-    file: SourceFile,
-    language: Language,
+    shared: &'a HirFileContext<'db>,
     bwsm: &'a BodyWithSourceMap<'db>,
     inference: &'a InferenceResult<'db>,
     graph_provider: GraphProvider<'a, 'db>,
@@ -72,8 +88,7 @@ impl<'a, 'db> HirContext<'a, 'db> {
     fn new(
         db: &'db dyn Db,
         func: FunctionLoc<'db>,
-        file: SourceFile,
-        language: Language,
+        shared: &'a HirFileContext<'db>,
         bwsm: &'a BodyWithSourceMap<'db>,
         inference: &'a InferenceResult<'db>,
         graph_provider: GraphProvider<'a, 'db>,
@@ -81,8 +96,7 @@ impl<'a, 'db> HirContext<'a, 'db> {
         Self {
             db,
             func,
-            file,
-            language,
+            shared,
             bwsm,
             inference,
             graph_provider,
@@ -99,7 +113,7 @@ impl<'a, 'db> HirContext<'a, 'db> {
         Arc::new(vlie_cfg::body_cfg(
             cx.db,
             cx.func,
-            cx.file,
+            cx.file(),
             cx.bwsm,
             cx.inference,
         ))
@@ -117,17 +131,17 @@ impl<'a, 'db> HirContext<'a, 'db> {
 
     /// The file under analysis.
     pub fn file(&self) -> SourceFile {
-        self.file
+        self.shared.file
     }
 
     /// The file's language.
     pub fn language(&self) -> Language {
-        self.language
+        self.shared.language
     }
 
     /// Whether the configuration enables `kind` on this file.
     pub fn check_enabled(&self, kind: DiagnosticKind) -> bool {
-        vlie_salsa::check_enabled(self.db, self.file.file_id(self.db), kind)
+        vlie_salsa::check_enabled(self.db, self.file().file_id(self.db), kind)
     }
 
     /// The lowered body being walked.
@@ -190,8 +204,7 @@ impl<'a, 'db> HirContext<'a, 'db> {
     /// The implicit receivers in scope at the expression `id` of a Kotlin body,
     /// innermost first.
     pub fn implicit_receivers(&self, id: ExprId<'db>) -> Vec<Type<'db>> {
-        let body = function_body(self.db, self.func);
-        let scopes = &body.scopes;
+        let scopes = self.scopes();
         let scope = scopes.expr_scopes.get(&id).copied();
         self.receivers
             .get_or_init(|| ImplicitReceivers::of_body(self.db, self.func))
@@ -424,12 +437,17 @@ pub fn hir_diagnostics(db: &dyn Db, file: SourceFile) -> Arc<[Diagnostic]> {
         vlie_common::phase_spans::enter(vlie_common::counters::AnalysisPhase::SemanticChecks);
     let mut out = Vec::new();
     let functions = file_functions(db, file);
+    let fields = if checks.is_empty() && file_checks.is_empty() {
+        Vec::new()
+    } else {
+        file_field_initializers(db, file)
+    };
     if !file_checks.is_empty() {
         let cx = SemanticContext::new(db, file);
         // A file check inspects the bodies of the file, its field
         // initializers included: they are the constructs it counts
         // (REQ-3916).
-        let bodies = (functions.len() + file_field_initializers(db, file).len()) as u64;
+        let bodies = (functions.len() + fields.len()) as u64;
         for check in &file_checks {
             let before = out.len();
             check.check(&cx, &mut out);
@@ -451,23 +469,13 @@ pub fn hir_diagnostics(db: &dyn Db, file: SourceFile) -> Arc<[Diagnostic]> {
         );
     }
     if !checks.is_empty() {
-        for func in functions
-            .into_iter()
-            .chain(file_field_initializers(db, file))
-        {
+        let shared = HirFileContext::new(db, file);
+        for func in functions.into_iter().chain(fields) {
             // The counter counts the bodies the checks run on.
             crate::counters::HIR_CHECK_BODIES.incr();
             let bwsm = function_body(db, func);
             let infer = inference(db, func);
-            let cx = HirContext::new(
-                db,
-                func,
-                file,
-                language,
-                &bwsm,
-                &infer,
-                HirContext::cached_graph,
-            );
+            let cx = HirContext::new(db, func, &shared, &bwsm, &infer, HirContext::cached_graph);
             run_checks_on_body(&cx, &checks, &mut out);
         }
     }

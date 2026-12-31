@@ -42,13 +42,16 @@ pub fn class_files_completed<'db>(db: &'db dyn Db, file: SourceFile) -> Arc<[Typ
         return Arc::from([]);
     }
     declared_types(db, file, &mut found);
+    // An interned type has the same outgoing edges in every body of
+    // this file. Traverse each type once, including shared arguments.
+    let mut visited = FxHashSet::default();
     let functions = vlie_hir::file_functions(db, file)
         .into_iter()
         .chain(vlie_hir::file_field_initializers(db, file));
     for func in functions {
         let inference = vlie_infer::inference(db, func);
         for ty in inference.expr_types.values() {
-            type_classes(db, ty, &mut found);
+            type_classes(db, ty, &mut found, &mut visited);
         }
         let defs = inference
             .call_resolutions
@@ -271,14 +274,26 @@ fn type_ref_classes<'db>(
     }
 }
 
+#[cfg(test)]
+thread_local! {
+    static EXPANDED_TYPES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 /// Adds the classes `ty` names, its type arguments' included.
-fn type_classes<'db>(db: &'db dyn Db, ty: Type<'db>, found: &mut FxHashSet<TypeId<'db>>) {
-    let mut visited: FxHashSet<Type<'db>> = FxHashSet::default();
-    let mut stack = vec![ty];
-    while let Some(current) = stack.pop() {
+fn type_classes<'db>(
+    db: &'db dyn Db,
+    ty: Type<'db>,
+    found: &mut FxHashSet<TypeId<'db>>,
+    visited: &mut FxHashSet<Type<'db>>,
+) {
+    let mut stack = Vec::new();
+    let mut next = Some(ty);
+    while let Some(current) = next.take().or_else(|| stack.pop()) {
         if !visited.insert(current) {
             continue;
         }
+        #[cfg(test)]
+        EXPANDED_TYPES.set(EXPANDED_TYPES.get() + 1);
         match current.kind(db) {
             TypeKind::Applied { base, args, outer } => {
                 found.insert(*base);
@@ -785,6 +800,26 @@ mod tests {
     use vlie_salsa::TestDb;
 
     use super::*;
+
+    #[test]
+    fn completed_classes_expand_shared_expression_types_once_per_file() {
+        let (mut fixture, file) = TestDb::single_java(
+            "class C { int f(int x) { return x + x; } int g(int y) { return y + y; } }",
+        );
+        fixture.seal_workspace();
+        let db = fixture.db();
+        // All expressions here have leaf types. Repeating any of those
+        // types in either body contributes no new reachable class.
+        let mut distinct = FxHashSet::default();
+        for func in vlie_hir::file_functions(db, file) {
+            let inference = vlie_infer::inference(db, func);
+            distinct.extend(inference.expr_types.values());
+        }
+        assert!(!distinct.is_empty());
+        EXPANDED_TYPES.set(0);
+        class_files_completed(db, file);
+        assert_eq!(EXPANDED_TYPES.get(), distinct.len());
+    }
 
     /// ADR-0695: another build module's source class is a class file to the
     /// module that reads it, whose notes are what its class file holds: the

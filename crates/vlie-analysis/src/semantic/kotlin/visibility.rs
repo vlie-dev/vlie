@@ -25,7 +25,7 @@ use crate::semantic::common::{declared_class, is_interface, is_kotlin_local};
 use crate::semantic::{SemanticCheck, SemanticContext, SemanticVisitor};
 
 use super::modifiers::has_modifier;
-use super::resolution::{TypePositions, type_heads, user_type_name_token};
+use super::resolution::{TypePositions, is_type_node, type_heads, user_type_name_token};
 
 /// Declarations whose header type references can leak a less-visible type.
 const DECL_KINDS: &[SyntaxKind] = &[
@@ -96,17 +96,6 @@ fn is_same_or_subclass<'db>(
         }
     }
     false
-}
-
-fn is_type_node(kind: SyntaxKind) -> bool {
-    matches!(
-        kind,
-        SyntaxKind::KT_USER_TYPE
-            | SyntaxKind::KT_NULLABLE_TYPE
-            | SyntaxKind::KT_FUNCTION_TYPE
-            | SyntaxKind::KT_PAREN_TYPE
-            | SyntaxKind::KT_DEFINITELY_NON_NULL_TYPE
-    )
 }
 
 /// K04001 — a declaration leaks a type less visible than the declaration itself

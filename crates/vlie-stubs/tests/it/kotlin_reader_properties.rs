@@ -128,13 +128,29 @@ proptest! {
         edits in edits(),
     ) {
         let dir = tempfile::tempdir().unwrap();
-        for name in ["lib.jar", "lib.klib"] {
+        for (name, fallback) in [("lib.jar", "lib"), ("lib.klib", "lib.klib")] {
             let path = dir.path().join(name);
             std::fs::write(&path, apply(&archive, &edits)).unwrap();
             let _ = JarClassIndex::build_from_path(&path, Some(21));
             let _ = CompositeArchive::open(&path);
             let _ = vlie_stubs::manifest_class_path(&path);
-            prop_assert!(vlie_stubs::archive_module(&path).is_some());
+            // Only a readable archive can acquire a filename-derived name.
+            // A damaged manifest or descriptor can prevent identification.
+            let module = vlie_stubs::archive_module(&path);
+            let Ok(zip) = vlie_stubs::open_archive(&path) else {
+                prop_assert!(module.is_none());
+                continue;
+            };
+            if zip.index_for_name_raw(b"META-INF/MANIFEST.MF").is_none()
+                && zip.index_for_name_raw(b"module-info.class").is_none()
+            {
+                prop_assert_eq!(module.as_ref().map(|m| m.name.as_str()), Some(fallback));
+            } else if let Some(declared) = vlie_stubs::declared_archive_module(&path) {
+                prop_assert_eq!(module, Some(declared));
+            } else if let Some(automatic) = module {
+                prop_assert!(automatic.descriptor.is_none());
+                prop_assert_eq!(automatic.name.as_str(), fallback);
+            }
         }
     }
 }

@@ -1,7 +1,7 @@
 ---
 artifact: requirements
 topic: java-diagnostics-annotations
-revised: 2026-12-19
+revised: 2026-12-31
 ---
 
 # Java Diagnostics Annotations requirements
@@ -454,9 +454,14 @@ on a type there (JLS 9.7.5).
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-31
 - verification: behavioural
 - elaborates: [REQ-7200]
+- tests:
+  [tests/diagnostics/java/15-annotations/NonConstantAnnotationValue.java,
+  tests/diagnostics/java/15-annotations/NonConstantAnnotationValue_local.java,
+  tests/diagnostics/java/15-annotations/NonConstantAnnotationValue_local_negative.java,
+  tests/diagnostics/java/06-resolution/UnresolvedName_annotation_value_local_shadow_negative.java]
 
 When the value of a primitive or `String` element of a source annotation
 interface is `null`, reads a field that is not a constant variable, or

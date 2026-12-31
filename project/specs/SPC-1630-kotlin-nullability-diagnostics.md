@@ -2,7 +2,7 @@
 id: SPC-1630
 artifact: spec
 status: live
-revised: 2026-12-30
+revised: 2026-12-31
 states:
   [
     REQ-6151,
@@ -103,7 +103,7 @@ including near misses and recovery conditions.
 | Code     | Name                                                      | Severity                | Counterpart                                                                       | Stage                                                                             | Fixtures |
 | -------- | --------------------------------------------------------- | ----------------------- | --------------------------------------------------------------------------------- | --------------------------------------------------------------------------------- | -------- |
 | `K12001` | `KNullabilityMismatch`                                    | Error                   | `kotlinc["INITIALIZER_TYPE_MISMATCH", "TYPE_MISMATCH", "ARGUMENT_TYPE_MISMATCH"]` | `vlie-infer` (`walk/flow.rs`, `walk/kotlin_call/diagnostics.rs`)                  | 17       |
-| `K12002` | `KNullForNonNullType`                                     | Error                   | `kotlinc["NULL_FOR_NONNULL_TYPE"]`                                                | `vlie-infer` (`walk/flow.rs`, `walk/entry.rs`, `walk/kotlin_call/diagnostics.rs`) | 16       |
+| `K12002` | `KNullForNonNullType`                                     | Error                   | `kotlinc["NULL_FOR_NONNULL_TYPE"]`                                                | `vlie-infer` (`walk/flow.rs`, `walk/entry.rs`, `walk/kotlin_call/diagnostics.rs`) | 20       |
 | `K12003` | `KUnexpectedSafeCall`                                     | Error                   | `kotlinc["UNEXPECTED_SAFE_CALL"]`                                                 | `vlie-infer` (`walk/expr.rs`)                                                     | 5        |
 | `K12004` | `KUnsafeCall`                                             | Error                   | `kotlinc["UNSAFE_CALL"]`                                                          | `vlie-infer` (`walk/flow.rs`)                                                     | 28       |
 | `K12005` | `KUnsafeOperatorCall`                                     | Error                   | `kotlinc["UNSAFE_OPERATOR_CALL", "UNSAFE_CALL"]`                                  | `vlie-infer` (`walk/flow.rs`)                                                     | 7        |
@@ -155,10 +155,12 @@ including near misses and recovery conditions.
   literal as kotlinc does with `NULL_FOR_NONNULL_TYPE`. Kotlinc's
   `ArgumentCheckingProcessor` checks for a null literal and an expected
   type that is not marked or flexibly nullable before it produces that
-  diagnostic at the argument. A declared type or unsubstituted type
-  parameter that does not resolve to a concrete `NotNull` type is
-  skipped. Return positions read the enclosing function's declared
-  return type from the item tree and skip lambda bodies. (REQ-6152)
+  diagnostic at the argument. A JSR-305 nickname or default carrying
+  `When.UNKNOWN` leaves its target flexible even inside a non-null scope
+  (SPC-0530). A declared type or unsubstituted type parameter that does
+  not resolve to a concrete `NotNull` type is skipped. Return positions
+  read the enclosing function's declared return type from the item tree
+  and skip lambda bodies. (REQ-6152)
 - **Message:**
   `"Null cannot be a value of the non-null type '{0}'. Make the type nullable ('{0}?'), or provide a non-null value."`
 - **Compiler reference:** `kotlinc["NULL_FOR_NONNULL_TYPE"]`.
@@ -459,6 +461,8 @@ coverage (`REQ-9433`).
 | `K12002` | -                                                  | gate       | The rule has no language-level gate in the supported Kotlin versions.                                                                                                                  |
 | `K12002` | `binary-type`                                      | binary     | A declared non-null JDK class type rejects null.                                                                                                                                       |
 | `K12002` | `java-override-vararg-element`                     | fires      | A null literal passed to a non-null Kotlin vararg element or array inherited by a Java override reports at the argument, while nullable elements remain applicable.                    |
+| `K12002` | `jsr305-unknown-default`                           | binary     | An explicit `@Nonnull(when = When.UNKNOWN)` accepts null under a non-null parameter default; an unannotated parameter in the same scope rejects it.                                    |
+| `K12002` | `jsr305-unknown-meta`                              | fires      | A source nickname or default carrying `When.UNKNOWN` accepts null. Explicitly non-null parameters and siblings outside the default still reject it.                                    |
 | `K12002` | `null-expression-body-for-non-null-return-type`    | fires      | Null Expression Body For Non Null Return Type.                                                                                                                                         |
 | `K12002` | `null-for-unresolved-type`                         | unknown    | Null For Unresolved Type.                                                                                                                                                              |
 | `K12002` | `null-inferred-return-type-does-not-flag-ek1202`   | near-miss  | Null Inferred Return Type Does Not Flag Ek1202.                                                                                                                                        |

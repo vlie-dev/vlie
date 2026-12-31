@@ -37,11 +37,15 @@ pub(crate) const CLASS_REFERENCES_SCHEMA_VERSION: u32 = 1;
 const SYMBOLS: &[u8; 8] = b"symbols\0";
 /// The marker that follows it in the key of an archive's class references.
 const REFERENCES: &[u8; 8] = b"classref";
+/// The marker and schema of the Kotlin class-presence fact.
+const KOTLIN_PRESENCE: &[u8; 8] = b"kotlin\0\0";
+const KOTLIN_PRESENCE_SCHEMA_VERSION: u32 = 1;
 
 /// One value read out of an archive's classes.
 pub(crate) enum ArchiveValue {
     Symbols(Arc<LibrarySymbolIndex>),
     References(Arc<ClassReferences>),
+    KotlinClasses(bool),
 }
 
 /// One archive's value to store: the archive's content hash, target release
@@ -109,36 +113,41 @@ fn put_archive_values(
                 &archive_references_key(hash, release, source_set),
                 &**references,
             )?,
+            ArchiveValue::KotlinClasses(found) => w.put(
+                Table::DeclIndex,
+                &kotlin_classes_key(hash, release, source_set),
+                found,
+            )?,
         }
     }
     Ok(())
 }
 
-/// Whether the archive with this content has a class with Kotlin metadata,
-/// as an earlier search of its class files found.
-pub(crate) fn read_kotlin_classes(hash: &[u8; 16]) -> Option<bool> {
-    opened_library_store(&default_cache_dir(None))?.get(Table::DeclIndex, &kotlin_classes_key(hash))
+/// Whether the archive's class view has a class with Kotlin metadata, as
+/// an earlier search of that view found.
+pub(crate) fn read_kotlin_classes(
+    hash: &[u8; 16],
+    release: Option<u16>,
+    source_set: Option<&str>,
+) -> Option<bool> {
+    opened_library_store(&default_cache_dir(None))?.get(
+        Table::DeclIndex,
+        &kotlin_classes_key(hash, release, source_set),
+    )
 }
 
-/// Write the answer of each search of an archive's class files for Kotlin
-/// metadata in one transaction. One about content a classpath scan retired
-/// is skipped.
-pub(crate) fn write_kotlin_classes(answers: &[([u8; 16], bool)]) -> Result<(), CacheError> {
-    open_library_store(&default_cache_dir(None))?.write(|w| {
-        for (hash, found) in answers {
-            if !w.archive_retired(hash)? {
-                w.put(Table::DeclIndex, &kotlin_classes_key(hash), found)?;
-            }
-        }
-        Ok(())
-    })?;
-    Ok(())
-}
-
-/// The key of an archive's answer in `decl_index`. The content hash leads, so
-/// retiring the archive deletes it, and the marker is in no other key.
-fn kotlin_classes_key(hash: &[u8; 16]) -> Vec<u8> {
-    [&hash[..], b"kotlin classes\0"].concat()
+fn kotlin_classes_key(hash: &[u8; 16], release: Option<u16>, source_set: Option<&str>) -> Vec<u8> {
+    archive_value_key_of(
+        hash,
+        KOTLIN_PRESENCE,
+        release,
+        source_set,
+        [
+            KOTLIN_PRESENCE_SCHEMA_VERSION,
+            INDEX_SCHEMA_VERSION,
+            CACHE_FORMAT_VERSION,
+        ],
+    )
 }
 
 pub(crate) fn archive_symbols_key(

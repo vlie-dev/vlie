@@ -60,6 +60,16 @@ pub struct ContentHash([u8; 16]);
 
 /// The length of a ZIP archive's end-of-central-directory record, without its comment.
 const EOCD_LEN: u64 = 22;
+/// ZIP64 locator immediately before the legacy end-of-directory record.
+const ZIP64_LOCATOR_LEN: u64 = 20;
+const ARCHIVE_TAIL_LEN: u64 = EOCD_LEN + u16::MAX as u64 + ZIP64_LOCATOR_LEN;
+
+/// A runtime image can end in bytes shaped like a ZIP footer. Its magic
+/// determines its format and its identity covers the whole file.
+fn is_jimage_magic(bytes: &[u8]) -> bool {
+    bytes.starts_with(&0xCAFE_DADAu32.to_be_bytes())
+        || bytes.starts_with(&0xCAFE_DADAu32.to_le_bytes())
+}
 
 /// Where the central directory of an archive of `len` bytes starts and how
 /// many bytes it holds, given the archive's last bytes `tail`: the record
@@ -72,14 +82,33 @@ fn central_directory(tail: &[u8], len: u64) -> Option<(u64, u64)> {
         tail[at..].starts_with(b"PK\x05\x06")
             && usize::from(u16::from_le_bytes([tail[at + 20], tail[at + 21]])) == record - at
     })?;
+    // A ZIP64 end record and locator can be present even when every
+    // legacy field fits. The central directory no longer ends at `at`.
+    if at
+        .checked_sub(ZIP64_LOCATOR_LEN as usize)
+        .is_some_and(|locator| tail[locator..].starts_with(b"PK\x06\x07"))
+    {
+        return None;
+    }
     let size = u32::from_le_bytes(tail[at + 12..at + 16].try_into().ok()?);
     let offset = u32::from_le_bytes(tail[at + 16..at + 20].try_into().ok()?);
-    if size == u32::MAX || offset == u32::MAX {
+    let entries = u16::from_le_bytes(tail[at + 10..at + 12].try_into().ok()?);
+    if size == u32::MAX || offset == u32::MAX || entries == u16::MAX {
         return None;
     }
     let record_start = len - (tail.len() - at) as u64;
     let start = record_start.checked_sub(u64::from(size))?;
     Some((start, u64::from(size)))
+}
+
+/// The JVM service-provider configuration directory within an archive.
+pub const SERVICE_DESCRIPTOR_PREFIX: &str = "META-INF/services/";
+
+/// The service named by a direct provider configuration entry, or `None`
+/// for any other archive path (including a directory or a nested entry).
+pub fn classpath_service_name(path: &str) -> Option<&str> {
+    path.strip_prefix(SERVICE_DESCRIPTOR_PREFIX)
+        .filter(|name| !name.is_empty() && !name.contains('/'))
 }
 
 /// Size and modification time alone can be preserved across a replacement
@@ -94,7 +123,7 @@ fn central_directory(tail: &[u8], len: u64) -> Option<(u64, u64)> {
 /// within one tick can share it. A stamp is therefore trusted only when the
 /// file last changed at least one second before its hashing began; a file changed more
 /// recently is hashed again on every lookup until it settles.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct FileStamp {
     size: u64,
     modified: SystemTime,
@@ -133,52 +162,72 @@ impl FileStamp {
         let (Ok(secs), Ok(nanos)) = (u64::try_from(secs), u32::try_from(nanos)) else {
             return false;
         };
-        let changed = SystemTime::UNIX_EPOCH + std::time::Duration::new(secs, nanos);
-        changed + Self::SETTLE < instant
+        SystemTime::UNIX_EPOCH
+            .checked_add(std::time::Duration::new(secs, nanos))
+            .and_then(|changed| changed.checked_add(Self::SETTLE))
+            .is_some_and(|settled| settled < instant)
     }
+}
+
+#[cfg(test)]
+thread_local! {
+    static ARCHIVE_HASH_READS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
 impl ContentHash {
     /// Hash a classpath entry, reusing a file fingerprint only when its
     /// status-change stamp was settled before the original read. Class
-    /// directories always hash their classes.
+    /// directories always hash their classes and service descriptors.
     ///
     /// # Errors
     /// Returns an error reading the entry.
     pub fn of_classpath_entry_cached(path: &std::path::Path) -> std::io::Result<Self> {
         crate::cancellation::checkpoint();
-        use parking_lot::Mutex;
+        match std::fs::File::open(path) {
+            Ok(mut file) if file.metadata()?.is_file() => Self::of_open_archive_cached(&mut file),
+            Ok(_) => Self::of_class_directory(path),
+            Err(_) if path.is_dir() => Self::of_class_directory(path),
+            Err(error) => Err(error),
+        }
+    }
+
+    /// Hash an open archive, reusing a digest only for a settled, reliable
+    /// file-status stamp. The classpath scan and binary readers share this
+    /// bounded memo, keyed by the actual open file's identity.
+    ///
+    /// # Errors
+    /// Returns an error reading the file or when its status changes during
+    /// hashing.
+    pub fn of_open_archive_cached(file: &mut std::fs::File) -> std::io::Result<Self> {
+        use crate::archive_memo::ArchiveMemo;
         use std::{
-            collections::BTreeMap,
-            path::PathBuf,
-            sync::{Arc, OnceLock},
-            time::SystemTime,
+            io,
+            sync::{Arc, LazyLock},
         };
-        type Slot = Arc<Mutex<Option<(FileStamp, ContentHash)>>>;
-        static HASHES: OnceLock<Mutex<BTreeMap<PathBuf, Slot>>> = OnceLock::new();
-        let metadata = path.metadata()?;
-        if !metadata.is_file() {
-            return Self::of_classpath_entry(path);
-        }
-        let slot = HASHES
-            .get_or_init(Mutex::default)
-            .lock()
-            .entry(path.to_path_buf())
-            .or_default()
-            .clone();
-        let mut cached = slot.lock();
-        let stamp = FileStamp::of(&metadata);
-        if let Some((previous, hash)) = cached.as_ref()
-            && Some(previous) == stamp.as_ref()
-        {
-            return Ok(*hash);
-        }
+        type Digest = Result<ContentHash, Arc<io::Error>>;
+        static HASHES: LazyLock<ArchiveMemo<FileStamp, Digest>> =
+            LazyLock::new(|| ArchiveMemo::new(1024));
         let started = SystemTime::now();
-        let hash = Self::of_archive(path)?;
-        *cached = stamp
-            .filter(|stamp| stamp.settled_before(started))
-            .map(|stamp| (stamp, hash));
-        Ok(hash)
+        let stamp = FileStamp::of(&file.metadata()?);
+        let mut hash_file = || {
+            #[cfg(test)]
+            ARCHIVE_HASH_READS.set(ARCHIVE_HASH_READS.get() + 1);
+            let hash = Self::of_archive_reader(file)?;
+            if stamp != FileStamp::of(&file.metadata()?) {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    "archive changed while being hashed",
+                ));
+            }
+            Ok(hash)
+        };
+        if let Some(key) = stamp.as_ref().filter(|stamp| stamp.settled_before(started)) {
+            HASHES
+                .get_or_init_if(key.clone(), || hash_file().map_err(Arc::new), Result::is_ok)
+                .map_err(io::Error::other)
+        } else {
+            hash_file()
+        }
     }
 
     pub const UNKNOWN: Self = Self([0; 16]);
@@ -194,8 +243,12 @@ impl ContentHash {
 
     /// The hash of `bytes`, which [`Self::of`] gives a text's UTF-8 bytes.
     pub fn of_bytes(bytes: &[u8]) -> Self {
-        let hash = xxhash_rust::xxh3::xxh3_128(bytes);
-        Self(hash.to_le_bytes())
+        Self::from_xxh3_128(xxhash_rust::xxh3::xxh3_128(bytes))
+    }
+
+    /// Construct a content hash from an already streamed xxHash3 digest.
+    pub const fn from_xxh3_128(digest: u128) -> Self {
+        Self(digest.to_le_bytes())
     }
 
     /// Stream a file through the same hash as [Self::of_bytes].
@@ -206,12 +259,13 @@ impl ContentHash {
         let mut hasher = xxhash_rust::xxh3::Xxh3::new();
         let mut file = std::fs::File::open(path)?;
         std::io::copy(&mut file, &mut hasher)?;
-        Ok(Self(hasher.digest128().to_le_bytes()))
+        Ok(Self::from_xxh3_128(hasher.digest128()))
     }
 
     /// The content hash of a classpath entry: an archive's, as
     /// [`Self::of_archive`] gives it, or for a directory of `.class` files
-    /// each class's relative path and content hash in sorted order.
+    /// each class and service descriptor's relative path and content hash
+    /// in sorted order.
     ///
     /// A directory's own mtime moves only when an entry is added or removed,
     /// and its listing order differs between file systems, so neither can
@@ -232,9 +286,10 @@ impl ContentHash {
 
     /// [`Self::of_archive`] for an archive already in memory as `bytes`.
     pub fn of_archive_bytes(bytes: &[u8]) -> Self {
-        let tail = &bytes[bytes
-            .len()
-            .saturating_sub((EOCD_LEN + u64::from(u16::MAX)) as usize)..];
+        if is_jimage_magic(bytes) {
+            return Self::of_bytes(bytes);
+        }
+        let tail = &bytes[bytes.len().saturating_sub(ARCHIVE_TAIL_LEN as usize)..];
         match central_directory(tail, bytes.len() as u64) {
             Some((start, size)) => Self::of_bytes(&bytes[start as usize..(start + size) as usize]),
             None => Self::of_bytes(bytes),
@@ -251,33 +306,84 @@ impl ContentHash {
     /// # Errors
     /// Returns the error opening or reading the file.
     pub fn of_archive(path: &std::path::Path) -> std::io::Result<Self> {
-        use std::io::{Read, Seek, SeekFrom};
-        let mut file = std::fs::File::open(path)?;
-        let len = file.metadata()?.len();
-        let tail_len = len.min(EOCD_LEN + u64::from(u16::MAX));
-        file.seek(SeekFrom::Start(len - tail_len))?;
-        let mut tail = vec![0; tail_len as usize];
-        file.read_exact(&mut tail)?;
-        if let Some((start, size)) = central_directory(&tail, len) {
-            file.seek(SeekFrom::Start(start))?;
-            let mut directory = vec![0; size as usize];
-            file.read_exact(&mut directory)?;
-            return Ok(Self::of_bytes(&directory));
+        Self::of_archive_reader(&mut std::fs::File::open(path)?)
+    }
+
+    /// Hash an already opened archive, using the same identity as
+    /// `of_archive`. The central directory is streamed so a claimed size
+    /// never directly determines an allocation. The reader remains open.
+    ///
+    /// # Errors
+    /// Returns a seek/read error or an unexpectedly truncated directory.
+    pub fn of_archive_reader(
+        reader: &mut (impl std::io::Read + std::io::Seek),
+    ) -> std::io::Result<Self> {
+        use std::io::{Read, SeekFrom};
+        let range = Self::archive_byte_range(reader)?;
+        let size = range.end - range.start;
+        reader.seek(SeekFrom::Start(range.start))?;
+        let mut hasher = xxhash_rust::xxh3::Xxh3::new();
+        if std::io::copy(&mut reader.take(size), &mut hasher)? != size {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::UnexpectedEof,
+                "archive changed while its content was hashed",
+            ));
         }
-        Self::of_file(path)
+        Ok(Self::from_xxh3_128(hasher.digest128()))
+    }
+
+    /// The bytes that identify an archive, including the entire file
+    /// for ZIP64 or when there is no ordinary ZIP directory.
+    ///
+    /// # Errors
+    /// Returns an error when the header or end record cannot be read.
+    pub fn archive_byte_range(
+        reader: &mut (impl std::io::Read + std::io::Seek),
+    ) -> std::io::Result<std::ops::Range<u64>> {
+        use std::io::SeekFrom;
+        let len = reader.seek(SeekFrom::End(0))?;
+        let mut magic = [0; 4];
+        reader.seek(SeekFrom::Start(0))?;
+        let jimage = if len >= magic.len() as u64 {
+            reader.read_exact(&mut magic)?;
+            is_jimage_magic(&magic)
+        } else {
+            false
+        };
+        let (start, size) = if jimage {
+            (0, len)
+        } else {
+            let tail_len = len.min(ARCHIVE_TAIL_LEN);
+            reader.seek(SeekFrom::Start(len - tail_len))?;
+            let mut tail = vec![0; tail_len as usize];
+            reader.read_exact(&mut tail)?;
+            central_directory(&tail, len).unwrap_or((0, len))
+        };
+        Ok(start..start + size)
     }
 
     fn of_class_directory(path: &std::path::Path) -> std::io::Result<Self> {
+        Self::class_directory_snapshot(path).map(|(hash, _)| hash)
+    }
+
+    /// The content identity of a class directory and the hashes of its
+    /// individual classes and direct service descriptors in relative-path
+    /// order. A reader can verify a class against this snapshot without
+    /// hashing the entire tree again.
+    ///
+    /// # Errors
+    /// Returns an error when the tree or an indexed file cannot be read.
+    pub fn class_directory_snapshot(
+        path: &std::path::Path,
+    ) -> std::io::Result<(Self, Vec<(String, Self)>)> {
         let mut entries = Vec::new();
         let mut stack = vec![(path.to_path_buf(), String::new())];
         while let Some((dir, prefix)) = stack.pop() {
             crate::cancellation::checkpoint();
-            let Ok(read) = std::fs::read_dir(&dir) else {
-                continue;
-            };
-            for entry in read.flatten() {
+            for entry in std::fs::read_dir(&dir)? {
                 crate::cancellation::checkpoint();
-                let Ok(meta) = entry.metadata() else { continue };
+                let entry = entry?;
+                let meta = entry.metadata()?;
                 let name = entry.file_name().to_string_lossy().into_owned();
                 let rel = if prefix.is_empty() {
                     name
@@ -286,19 +392,21 @@ impl ContentHash {
                 };
                 if meta.is_dir() {
                     stack.push((entry.path(), rel));
-                } else if meta.is_file() && rel.ends_with(".class") {
+                } else if meta.is_file()
+                    && (rel.ends_with(".class") || classpath_service_name(&rel).is_some())
+                {
                     entries.push((rel, Self::of_file(&entry.path())?));
                 }
             }
         }
         entries.sort_unstable_by(|a, b| a.0.cmp(&b.0));
         let mut hasher = xxhash_rust::xxh3::Xxh3::new();
-        for (name, hash) in entries {
+        for (name, hash) in &entries {
             hasher.update(&(name.len() as u64).to_le_bytes());
             hasher.update(name.as_bytes());
             hasher.update(hash.as_bytes());
         }
-        Ok(Self(hasher.digest128().to_le_bytes()))
+        Ok((Self(hasher.digest128().to_le_bytes()), entries))
     }
 
     /// The hash its hexadecimal [`Display`](fmt::Display) form writes, or
@@ -351,6 +459,105 @@ mod tests {
         bytes.extend((comment.len() as u16).to_le_bytes());
         bytes.extend(comment);
         bytes
+    }
+
+    #[test]
+    fn runtime_image_hash_includes_bytes_before_a_zip_like_tail() {
+        for magic in [0xCAFE_DADAu32.to_be_bytes(), 0xCAFE_DADAu32.to_le_bytes()] {
+            let mut prefix = magic.to_vec();
+            prefix.extend(b"runtime image data");
+            let bytes = archive(&prefix, b"directory", b"");
+            let expected = ContentHash::of_bytes(&bytes);
+            assert_eq!(ContentHash::of_archive_bytes(&bytes), expected);
+            assert_eq!(
+                ContentHash::of_archive_reader(&mut std::io::Cursor::new(bytes)).unwrap(),
+                expected
+            );
+        }
+    }
+
+    #[test]
+    fn zip64_locator_requires_a_whole_file_hash_even_with_small_legacy_fields() {
+        let local = b"local bytes";
+        let directory = b"directory";
+        for comment in [Vec::new(), vec![b'x'; usize::from(u16::MAX)]] {
+            let mut bytes = archive(local, directory, &comment);
+            let end = local.len() + directory.len();
+            let mut extended = b"PK\x06\x06".to_vec();
+            extended.extend(44u64.to_le_bytes());
+            extended.extend(45u16.to_le_bytes());
+            extended.extend(45u16.to_le_bytes());
+            extended.extend([0; 8]); // disk numbers
+            extended.extend(1u64.to_le_bytes());
+            extended.extend(1u64.to_le_bytes());
+            extended.extend((directory.len() as u64).to_le_bytes());
+            extended.extend((local.len() as u64).to_le_bytes());
+            extended.extend(b"PK\x06\x07");
+            extended.extend(0u32.to_le_bytes());
+            extended.extend((end as u64).to_le_bytes());
+            extended.extend(1u32.to_le_bytes());
+            bytes.splice(end..end, extended);
+            let expected = ContentHash::of_bytes(&bytes);
+            assert_eq!(ContentHash::of_archive_bytes(&bytes), expected);
+            assert_eq!(
+                ContentHash::of_archive_reader(&mut std::io::Cursor::new(bytes)).unwrap(),
+                expected
+            );
+        }
+    }
+
+    #[test]
+    fn hashing_an_open_archive_matches_its_bytes() {
+        let bytes = archive(b"entry", b"directory", b"comment");
+        let expected = ContentHash::of_archive_bytes(&bytes);
+        let mut open = std::io::Cursor::new(bytes);
+        assert_eq!(ContentHash::of_archive_reader(&mut open).unwrap(), expected);
+        let mut plain = std::io::Cursor::new(b"runtime image");
+        assert_eq!(
+            ContentHash::of_archive_reader(&mut plain).unwrap(),
+            ContentHash::of_bytes(b"runtime image")
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn settled_archive_digest_is_shared_by_the_scan_and_open_readers() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settled.jar");
+        std::fs::write(&path, b"a settled archive").unwrap();
+        // A newly written file cannot yet use the settled-stamp cache.
+        std::thread::sleep(FileStamp::SETTLE + std::time::Duration::from_millis(100));
+        ARCHIVE_HASH_READS.set(0);
+        let scanned = ContentHash::of_classpath_entry_cached(&path).unwrap();
+        let mut open = std::fs::File::open(&path).unwrap();
+        assert_eq!(
+            ContentHash::of_open_archive_cached(&mut open).unwrap(),
+            scanned
+        );
+        assert_eq!(
+            ContentHash::of_classpath_entry_cached(&path).unwrap(),
+            scanned
+        );
+        assert_eq!(ARCHIVE_HASH_READS.get(), 1);
+    }
+
+    #[test]
+    fn cached_open_archive_hash_belongs_to_the_open_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("lib.jar");
+        std::fs::write(&path, b"original").unwrap();
+        let mut file = std::fs::File::open(&path).unwrap();
+        let original = ContentHash::of_open_archive_cached(&mut file).unwrap();
+        std::fs::rename(&path, dir.path().join("old.jar")).unwrap();
+        std::fs::write(&path, b"replacement").unwrap();
+        assert_eq!(
+            ContentHash::of_open_archive_cached(&mut file).unwrap(),
+            original
+        );
+        assert_ne!(
+            ContentHash::of_classpath_entry_cached(&path).unwrap(),
+            original
+        );
     }
 
     fn archive_hash(bytes: &[u8]) -> ContentHash {

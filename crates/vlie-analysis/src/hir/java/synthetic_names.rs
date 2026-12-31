@@ -42,7 +42,7 @@ use vlie_types::{Nullability, Type, TypeKind};
 
 use crate::hir::HirFileCheck;
 use crate::semantic::SemanticContext;
-use crate::semantic::common::qualified_class_ref;
+use crate::semantic::common::declared_class;
 use crate::semantic::java::construction::early_construction_context;
 
 /// J05016 for an inner class's kept enclosing-instance field that a field of
@@ -76,9 +76,7 @@ impl HirFileCheck for SyntheticNameConflictCheck {
             .descendants()
             .filter(|n| n.kind() == SyntaxKind::CLASS_DECL)
         {
-            let Some(class) =
-                qualified_class_ref(&node).and_then(|r| cx.resolve_type_ref_at(&node, &r))
-            else {
+            let Some(class) = declared_class(cx, &node) else {
                 continue;
             };
             if !matches!(class.origin(db), DeclOrigin::Source(_)) {
@@ -737,7 +735,7 @@ fn member_of<'db>(
     func.class_member(db, tree).cloned()
 }
 
-fn is_constructor(cx: &SemanticContext<'_>, func: FunctionLoc<'_>) -> bool {
+fn is_constructor<'db>(cx: &SemanticContext<'db>, func: FunctionLoc<'db>) -> bool {
     vlie_hir::is_default_constructor(cx.db(), func)
         || matches!(
             member_of(cx, func),
@@ -747,7 +745,7 @@ fn is_constructor(cx: &SemanticContext<'_>, func: FunctionLoc<'_>) -> bool {
 
 /// Whether the member whose body `func` is is static, a static method,
 /// initializer or field, where no enclosing instance exists.
-fn is_static_member(cx: &SemanticContext<'_>, func: FunctionLoc<'_>) -> bool {
+fn is_static_member<'db>(cx: &SemanticContext<'db>, func: FunctionLoc<'db>) -> bool {
     let db = cx.db();
     if func.inner_step(db).is_some() {
         return vlie_hir::is_static_inner_member(db, func)
@@ -792,7 +790,7 @@ fn supertype_closure<'db>(cx: &SemanticContext<'db>, class: TypeId<'db>) -> FxHa
 
 /// Whether `class` is `java.io.Serializable` or a subtype of it
 /// (`Resolve.isSerializable`).
-fn is_serializable(cx: &SemanticContext<'_>, class: TypeId<'_>) -> bool {
+fn is_serializable<'db>(cx: &SemanticContext<'db>, class: TypeId<'db>) -> bool {
     let db = cx.db();
     supertype_closure(cx, class)
         .iter()

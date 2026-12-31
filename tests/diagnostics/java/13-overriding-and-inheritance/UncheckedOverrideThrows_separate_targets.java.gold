@@ -1,0 +1,22 @@
+## Source
+//! xlint: unchecked
+//! verdict: javac 27.0.1.1 reject h=afe4f825f403c3e7 compiler.err.override.meth.doesnt.throw(compiler.misc.cant.implement,-)@13:17 compiler.warn.override.unchecked.thrown(compiler.misc.cant.implement,-)@13:17
+interface Generic {
+    <E extends Exception> void run() throws E;
+}
+
+interface Strict {
+    void run();
+}
+
+class Derived implements Generic, Strict {
+    @Override
+    public void run() throws java.io.IOException {}
+//  ^^^^^^^^^^^^^^^ J13006 interface-method
+//              ^^^ J13015 non-generic-override-of-generic-method
+}
+
+## Diagnostics
+  (count: 2)
+J13006    OverrideThrowsBroaderChecked         Overridden method does not throw 'IOException'. An override may not add checked exceptions — remove it, or catch internally.  13:5..13:20   "public void run"
+J13015    UncheckedOverrideThrows              'run' throws 'IOException', which the generic method it overrides allows only after erasure. Make the override generic, or throw a narrower exception.  13:17..13:20  "run"

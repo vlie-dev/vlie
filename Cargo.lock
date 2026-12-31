@@ -4639,10 +4639,12 @@ name = "vlie-common"
 version = "0.0.5-pre-alpha"
 dependencies = [
  "globset",
+ "hashlink",
  "libc",
  "parking_lot 0.13.0",
  "rayon",
  "rowan",
+ "rustc-hash 2.1.4",
  "serde",
  "serde_json",
  "smol_str",
@@ -5155,6 +5157,7 @@ dependencies = [
  "thiserror",
  "tokio",
  "tracing",
+ "url",
  "vlie-common",
  "vlie-salsa",
  "vlie-store",

@@ -1,7 +1,7 @@
 ---
 artifact: requirements
 topic: kotlin-diagnostics-class-kind
-revised: 2026-12-20
+revised: 2026-12-31
 ---
 
 # Kotlin Diagnostics Class Kind requirements
@@ -457,10 +457,12 @@ answers MUST report it too.
 
 - class: functional
 - status: approved
-- revised: 2026-12-29
+- revised: 2026-12-31
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/14-class-kind-semantics/DataClassInheritedMemberConflict_component_with_parameter.kt,
+  [crates/vlie-analysis/src/semantic/kotlin/inheritance/class_kind.rs,
+  tests/diagnostics/kotlin/14-class-kind-semantics/OwnOverloadsKeepInheritedDataClassConflicts.kt,
+  tests/diagnostics/kotlin/14-class-kind-semantics/DataClassInheritedMemberConflict_component_with_parameter.kt,
   tests/diagnostics/kotlin/14-class-kind-semantics/DataClassInheritedMemberConflict_copy_other_count.kt,
   tests/diagnostics/kotlin/14-class-kind-semantics/DataClassInheritedMemberConflict_package_private.kt,
   tests/diagnostics/kotlin/14-class-kind-semantics/DataClassInheritedMemberConflict_final_copy.kt]
@@ -468,21 +470,24 @@ answers MUST report it too.
 When a Kotlin data class inherits a copy or componentN member it does
 not redeclare, and that member is final and has the signature of the
 generated one, the semantic analysis MUST report K14033
-DataClassInheritedMemberConflict.
+DataClassInheritedMemberConflict. A written overload with a different
+signature MUST NOT suppress the inherited conflict.
 
 ## REQ-6284
 
 - class: functional
 - status: approved
-- revised: 2026-12-29
+- revised: 2026-12-31
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/14-class-kind-semantics/DataClassCopyOverrideDefaultValues_interface_copy.kt,
+  [tests/diagnostics/kotlin/14-class-kind-semantics/OwnOverloadsKeepInheritedDataClassConflicts.kt,
+  tests/diagnostics/kotlin/14-class-kind-semantics/DataClassCopyOverrideDefaultValues_interface_copy.kt,
   tests/diagnostics/kotlin/14-class-kind-semantics/DataClassCopyOverrideDefaultValues_open_class_copy.kt]
 
 When a Kotlin data class inherits an overridable copy function whose
 signature is that of the generated one, the semantic analysis MUST
-report K14034 DataClassCopyOverrideDefaultValues.
+report K14034 DataClassCopyOverrideDefaultValues. A written overload
+with a different signature MUST NOT suppress the inherited conflict.
 
 ## REQ-6285
 

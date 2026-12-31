@@ -3,20 +3,19 @@
 
 //! Exception-handling semantic checks (theme `EJ23`).
 //!
-//! Only the `catch`-ordering check ([`ExceptionOrderCheck`], J23004) lives here.
-//! The checked-exception-flow diagnostics of this theme
-//! (`UnreportedCheckedException`, `…DefaultConstructor`, `…ImplicitClose`,
-//! `ExceptionNeverThrownInTry`) require the JDK exception hierarchy to determine
-//! *checkedness* (`Throwable` / `Exception` / `RuntimeException` / `Error`), which
-//! the JDK-less gold harness deliberately excludes; they are tracked as reserved.
+//! J23004 checks catch ordering. J23010 checks interruptible close
+//! methods on declarations, anonymous classes and intersections. Inference
+//! owns resource variables and the other checked-exception flow rules.
 
+use rustc_hash::FxHashSet;
 use smol_str::SmolStr;
 use vlie_common::{Diagnostic, DiagnosticKind, SyntaxKind};
 use vlie_def::Name;
 use vlie_infer::SubtypeChecker;
 use vlie_parser::SyntaxNode;
 use vlie_salsa::TypeId;
-use vlie_types::{Nullability, Type, TypeKind};
+
+use crate::semantic::common::last_ident;
 
 use crate::semantic::{SemanticCheck, SemanticContext, SemanticVisitor};
 
@@ -90,7 +89,10 @@ impl SemanticVisitor for InterruptibleCloseVisitor {
             check_intersection(node, cx, out);
             return;
         }
-        let Some(body) = node.children().find(|c| c.kind() == SyntaxKind::CLASS_BODY) else {
+        let Some(body) = node
+            .children()
+            .find(|c| matches!(c.kind(), SyntaxKind::CLASS_BODY | SyntaxKind::ENUM_BODY))
+        else {
             return;
         };
         vlie_common::counters::record_check(kind);
@@ -128,7 +130,7 @@ impl SemanticVisitor for InterruptibleCloseVisitor {
             ));
             (base, brace.text_range(), name)
         } else {
-            let Some(this) = super::checked::class_self_tid(cx, node) else {
+            let Some(this) = crate::semantic::common::declared_class(cx, node) else {
                 return;
             };
             let Some(keyword) = vlie_parser::positioning::declaration_keyword(node) else {
@@ -137,7 +139,7 @@ impl SemanticVisitor for InterruptibleCloseVisitor {
             let name = node
                 .children()
                 .find(|c| c.kind() == SyntaxKind::NAME)
-                .and_then(|n| class_type_name(&n))
+                .and_then(|n| last_ident(&n))
                 .unwrap_or_default();
             (this, keyword.text_range(), name)
         };
@@ -292,7 +294,7 @@ fn is_no_argument_close(member: &SyntaxNode) -> bool {
         && member
             .children()
             .find(|c| c.kind() == SyntaxKind::NAME)
-            .and_then(|n| class_type_name(&n))
+            .and_then(|n| last_ident(&n))
             .is_some_and(|n| n == "close")
         && member
             .children()
@@ -310,14 +312,17 @@ fn inherited_close_throws<'db>(
 ) -> Option<Vec<TypeId<'db>>> {
     let db = cx.db();
     let mut queue = std::collections::VecDeque::from(types);
-    let mut seen: Vec<TypeId<'db>> = Vec::new();
+    let mut seen = FxHashSet::default();
+    let close_name = Name::new("close");
     while let Some(owner) = queue.pop_front() {
-        if seen.contains(&owner) || seen.len() > 64 {
+        if seen.len() > 64 {
+            break;
+        }
+        if !seen.insert(owner) {
             continue;
         }
-        seen.push(owner);
         let decl = cx.type_decl(owner);
-        let members = decl.members_by_name(db, &Name::new("close"));
+        let members = decl.members_by_name(db, &close_name);
         let close = members.iter().find(|m| {
             matches!(&m.kind, vlie_def::MemberDeclKind::Method { params, .. } if params.is_empty())
         });
@@ -347,39 +352,6 @@ fn inherited_close_throws<'db>(
         queue.extend(vlie_resolve::direct_supertypes_in(db, cx.view(), owner).iter());
     }
     None
-}
-
-/// The simple name (last `IDENT`) of a `CLASS_TYPE` node.
-fn class_type_name(node: &SyntaxNode) -> Option<SmolStr> {
-    node.descendants_with_tokens()
-        .filter_map(|c| c.into_token())
-        .filter(|t| t.kind() == SyntaxKind::IDENT)
-        .last()
-        .map(|t| SmolStr::new(t.text()))
-}
-
-/// Whether `sub` is a subtype of `sup`, comparing bare nominal types by id.
-fn is_subtype_id<'db>(
-    db: &'db dyn vlie_salsa::Db,
-    checker: &mut SubtypeChecker<'db>,
-    sub: TypeId<'db>,
-    sup: TypeId<'db>,
-) -> bool {
-    if sub == sup {
-        return true;
-    }
-    let mk = |t: TypeId<'db>| {
-        Type::new(
-            db,
-            TypeKind::Applied {
-                base: t,
-                args: Box::new([]),
-                outer: None,
-            },
-            Nullability::NotNull,
-        )
-    };
-    checker.is_subtype(mk(sub), mk(sup))
 }
 
 impl SemanticVisitor for ExceptionOrderVisitor {
@@ -412,11 +384,11 @@ impl SemanticVisitor for ExceptionOrderVisitor {
                 let Some(tid) = cx.resolve_type_ref_at(&ty_node, &type_ref) else {
                     continue;
                 };
-                let name = class_type_name(&ty_node).unwrap_or_default();
                 let dominated = earlier
                     .iter()
-                    .any(|&prev| is_subtype_id(cx.db(), &mut checker, tid, prev));
+                    .any(|&prev| super::checked::subtype(cx.db(), &mut checker, tid, prev));
                 if dominated {
+                    let name = last_ident(&ty_node).unwrap_or_default();
                     let range = if single {
                         vlie_parser::positioning::catch_clause_header(&clause)
                     } else {

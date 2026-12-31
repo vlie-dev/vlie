@@ -1,0 +1,17 @@
+## Source
+//! tests: J13001 type-variables-bounded-by-each-other
+//! varies: a path into one cycle and a second independent cycle
+//! verdict: javac 27.0.1.1 reject h=a3cf9d1fc0809ba4 compiler.err.cyclic.inheritance@4:22 compiler.err.cyclic.inheritance@6:22 compiler.err.cyclic.inheritance@9:25
+class SeparateCycles<Leading extends B, A extends B, B extends A,
+    //~^ J13001 type-variables-bounded-by-each-other
+                     C extends D, D extends C> {}
+    //~^ J13001 type-variables-bounded-by-each-other
+
+class IntersectionCycle<T extends Object & T> {}
+//~^ J13001 type-variables-bounded-by-each-other
+
+## Diagnostics
+  (count: 3)
+J13001    CyclicInheritance                    Cyclic inheritance involving 'B'. Remove one edge so the supertype hierarchy is acyclic.  4:22..4:29    "Leading"
+J13001    CyclicInheritance                    Cyclic inheritance involving 'C'. Remove one edge so the supertype hierarchy is acyclic.  6:22..6:23    "C"
+J13001    CyclicInheritance                    Cyclic inheritance involving 'T'. Remove one edge so the supertype hierarchy is acyclic.  9:25..9:26    "T"

@@ -1,7 +1,7 @@
 ---
 artifact: requirements
 topic: java-diagnostics-type-compatibility
-revised: 2026-12-19
+revised: 2026-12-31
 ---
 
 # Java Diagnostics Type Compatibility requirements
@@ -477,6 +477,9 @@ outside the rule.
 - status: approved
 - revised: 2026-11-25
 - verification: behavioural
+- tests:
+  [tests/diagnostics/java/08-type-compatibility/TypeVariableWithTypeArguments_cyclic_bound_recovery.java,
+  tests/diagnostics/java/08-type-compatibility/TypeVariableWithTypeArguments_type_variable_with_arguments.java]
 
 When a Java type names a type variable in scope by its simple name and
 gives it type arguments, as in `List<T<Integer>>`, the semantic analysis
@@ -726,11 +729,11 @@ lambda, because the lambda makes that candidate inapplicable (JLS
 
 - class: functional
 - status: approved
-- revised: 2026-12-01
+- revised: 2026-12-31
 - verification: behavioural
 - elaborates: [REQ-7200]
-- tests:
-  [tests/diagnostics/java/08-type-compatibility/ConstantStringTooLong_at_the_limit_negative.java,
+- tests: [crates/vlie-analysis/src/semantic/java/string_limits.rs,
+  tests/diagnostics/java/08-type-compatibility/ConstantStringTooLong_at_the_limit_negative.java,
   tests/diagnostics/java/08-type-compatibility/ConstantStringTooLong_constant_field_value.java,
   tests/diagnostics/java/08-type-compatibility/ConstantStringTooLong_escaped_characters_negative.java]
 
@@ -746,11 +749,11 @@ that class, because javac 25's `Gen.checkStringConstant` reports
 
 - class: functional
 - status: approved
-- revised: 2026-12-29
+- revised: 2026-12-31
 - verification: behavioural
 - elaborates: [REQ-7200]
-- tests:
-  [tests/diagnostics/java/08-type-compatibility/ConstantStringEncodingTooLong_recovery_continues_analysis.java,
+- tests: [crates/vlie-analysis/src/semantic/java/string_limits.rs,
+  tests/diagnostics/java/08-type-compatibility/ConstantStringEncodingTooLong_recovery_continues_analysis.java,
   tests/diagnostics/java/08-type-compatibility/ConstantStringTooLong_at_the_limit_negative.java,
   tests/diagnostics/java/08-type-compatibility/ConstantStringTooLong_constant_field_value.java,
   tests/diagnostics/java/08-type-compatibility/ConstantStringTooLong_escaped_characters_negative.java]

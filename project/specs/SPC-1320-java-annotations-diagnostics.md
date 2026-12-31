@@ -2,7 +2,7 @@
 id: SPC-1320
 artifact: spec
 status: live
-revised: 2026-12-19
+revised: 2026-12-31
 states:
   [
     REQ-5798,
@@ -570,7 +570,10 @@ reported by `LocalAnnotationValueCheck` (HIR analysis,
 the local's category from the type inference gave it, so a `var` local,
 a pattern binding, a lambda parameter and a parameter of an inner
 class's method count as a declared one does; the semantic check reports
-the values that read none.
+the values that read none. A field in a local class shadows an outer
+parameter of the same name in annotations on the class's members. The
+check reads that field's declaration and constant value through the
+local class's HIR identity.
 
 - Level: `Error` | Stage: semantic analysis (`vlie-analysis`)
 - javac ref: `compiler.err.attribute.value.must.be.constant`

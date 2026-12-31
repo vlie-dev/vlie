@@ -2,7 +2,7 @@
 id: SPC-1640
 artifact: spec
 status: live
-revised: 2026-12-30
+revised: 2026-12-31
 states:
   [
     REQ-6201,
@@ -294,8 +294,12 @@ Every descriptor in theme `13` has severity `Error`.
   it does not declare, an implementation from its superclass and another
   from an interface; or, with no superclass member, several interface
   members of which at least one is implemented. A member that another
-  inherited member overrides does not count. It needs a complete table,
-  and classes using `by` delegation are exempt. (REQ-6206)
+  inherited member overrides does not count. A single delegate
+  implements its own signatures. Other inherited signatures remain
+  subject to the same checks. Two delegates supplying the same signature
+  require an explicit override. The check needs a complete table and
+  reports one conflict, preferring a conflict between delegates.
+  (REQ-6206)
 - **Message:**
   `"Class '{0}' inherits conflicting members named '{1}' from unrelated supertypes. Override '{1}' to disambiguate."`
 - **Compiler reference:**
@@ -378,7 +382,9 @@ Every descriptor in theme `13` has severity `Error`.
   several candidates, nothing is reported here. Trailing lambdas fill
   the last parameters; a named argument can fill any parameter, so a
   call that uses one is reported when it leaves no more parameters out
-  than have defaults.
+  than have defaults. Candidates are grouped by parameter count. A
+  compiler that excludes inherited defaults uses a single index of the
+  inherited members still exposed by the table's slots.
 - **Compiler release**: a default that the called function inherits
   counts for a compiler from 2.1.20 on, and one it declares itself for
   every one (SPC-0180).
@@ -606,7 +612,7 @@ The conditions of each rule (`REQ-9433`).
 | `K13012` | `ambiguous-supertype`                              | near-miss | two candidate supertypes, which `K07003` reports                                                                                   |
 | `K13012` | `exact-arity-overload`                             | near-miss | an overload that takes exactly the arguments given                                                                                 |
 | `K13012` | `unresolved-supertype`                             | unknown   | an unresolved supertype                                                                                                            |
-| `K13012` | -                                                  | gate      | no language version changes the result                                                                                             |
+| `K13012` | -                                                  | gate      | Compiler 2.1.20 includes defaults inherited from overridden functions.                                                             |
 | `K13012` | `binary`                                           | binary    | `Random.nextBytes`, chosen among its overloads by argument count                                                                   |
 | `K13012` | `recovery`                                         | recovery  | one report, with the later members still read                                                                                      |
 | `K13012` | `own-default`                                      | fires     | a default the called function declares, for a compiler before 2.1.20                                                               |

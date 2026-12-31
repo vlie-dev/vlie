@@ -17,7 +17,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Weak};
 
 use parking_lot::Mutex;
-use rustc_hash::{FxBuildHasher, FxHashMap};
+use rustc_hash::{FxBuildHasher, FxHashMap, FxHashSet};
 use vlie_store::{Store, Table};
 
 use crate::class_stub::ClassStub;
@@ -141,7 +141,12 @@ use crate::jdk_modules::ModuleDescriptor;
 // 85: retain structural candidates of ambiguous Kotlin function reconciliation.
 // 86: KotlinType records raw_class_id when a class segment contains a literal '$'.
 // 87: class_annotations preserves '$' in JVM binary annotation names.
-pub(crate) const CACHE_FORMAT_VERSION: u32 = 87;
+// 88: reject overflowing or malformed generic signatures and metadata varints.
+// 89: cache only class bytes verified against their archive identity.
+// 90: explicit unknown Java nullability retains its qualifier provenance.
+// 91: verify JImage index and resource bytes against their opened identity.
+// 92: verified ZIP directories, checked class data and Kotlin metadata.
+pub(crate) const CACHE_FORMAT_VERSION: u32 = 92;
 
 /// The value format of the archive class indexes in `decl_index`. The
 /// index's schema and stub format versions are part of each index key, so
@@ -149,7 +154,8 @@ pub(crate) const CACHE_FORMAT_VERSION: u32 = 87;
 // 56: multi-release indexes ignore versioned entries below Java 9 and
 // consult only the main manifest section for the multi-release flag.
 // 58: an index holds the source sets of a composite metadata archive.
-const DECL_INDEX_FORMAT_VERSION: u32 = 58;
+// 59: class entries store only their archive paths.
+const DECL_INDEX_FORMAT_VERSION: u32 = 59;
 
 /// Error type for cache operations.
 #[derive(Debug, thiserror::Error)]
@@ -157,9 +163,6 @@ pub enum CacheError {
     /// The file system refused the operation.
     #[error("I/O error: {0}")]
     Io(#[from] std::io::Error),
-    /// A stub couldn't be encoded or decoded.
-    #[error("stub encoding error: {0}")]
-    Encoding(String),
     /// The persistent store refused the operation.
     #[error("stub store error: {0}")]
     Store(#[from] vlie_store::StoreError),
@@ -200,10 +203,10 @@ pub(crate) fn open_library_store(cache_dir: &Path) -> Result<Arc<Store>, CacheEr
 pub(crate) fn opened_library_store(cache_dir: &Path) -> Option<Arc<Store>> {
     {
         let mut ready = ready_stores().lock();
-        ready.retain(|_, store| store.strong_count() > 0);
         if let Some(store) = ready.get(cache_dir).and_then(Weak::upgrade) {
             return Some(store);
         }
+        ready.retain(|_, store| store.strong_count() > 0);
         if ready.is_empty() {
             return None;
         }
@@ -244,8 +247,8 @@ pub fn read_class_stub_from_cache(
     Ok(store.get(Table::Stubs, &stub_key(&jar_hash, fqn)))
 }
 
-/// Write every stub of `stubs`, each with its archive hash and dotted class
-/// name, to the cache in one write transaction (REQ-3114).
+/// Write every stub of `stubs`, each with its archive hash and class
+/// entry path, to the cache in one write transaction (REQ-3114).
 pub(crate) fn write_class_stubs_to_cache(
     stubs: &[([u8; 16], &str, &ClassStub)],
     cache_dir: &Path,
@@ -268,12 +271,12 @@ pub fn invalidate_stale_cache(cache_dir: &Path, valid_hashes: &[[u8; 16]]) -> st
         return Ok(());
     }
     let store = open_library_store(cache_dir).map_err(std::io::Error::other)?;
+    let valid: FxHashSet<_> = valid_hashes.iter().copied().collect();
     store
         .write(|w| {
             for table in [Table::Stubs, Table::DeclIndex] {
                 w.retain(table, |key| {
-                    key.get(..16)
-                        .is_some_and(|hash| valid_hashes.iter().any(|valid| valid == hash))
+                    key.get(..16).is_some_and(|hash| valid.contains(hash))
                 })?;
             }
             Ok(())
@@ -363,8 +366,9 @@ pub(crate) fn write_jdk_module_descriptors(
 ) -> Result<(), CacheError> {
     let store = open_library_store(cache_dir)?;
     let key = jdk_modules_key(fingerprint);
-    let descriptors = descriptors.to_vec();
-    store.write(|w| w.put(Table::DeclIndex, &key, &descriptors))?;
+    // Encode the shared slice with the Vec layout expected by the reader.
+    let value = rkyv::with::With::<_, rkyv::with::AsVec>::cast(&descriptors);
+    store.write(|w| w.put(Table::DeclIndex, &key, value))?;
     Ok(())
 }
 
@@ -386,7 +390,7 @@ pub(crate) fn write_archive_indexes(
     Ok(())
 }
 
-/// The `stubs` key of one class: its archive's hash, then its dotted name.
+/// The `stubs` key of one class: its archive's hash, then its entry path.
 fn stub_key(jar_hash: &[u8; 16], fqn: &str) -> Vec<u8> {
     vlie_store::archive_key(jar_hash, fqn)
 }
@@ -527,7 +531,7 @@ mod tests {
                 DECL_INDEX_FORMAT_VERSION,
                 xxhash_rust::xxh3::xxh3_64(&bytes)
             ),
-            (87, 58, 13_750_315_874_644_860_361)
+            (92, 59, 11_222_008_568_943_231_057)
         );
     }
 
@@ -745,6 +749,15 @@ mod tests {
                 .is_some()
         );
         assert_eq!(read_jdk_module_descriptors(7, &cache_dir), Some(Vec::new()));
+        let descriptor = crate::jdk_modules::module_descriptor_from_class_bytes(include_bytes!(
+            "../tests/fixtures/modules/api/module-info.class"
+        ))
+        .unwrap();
+        write_jdk_module_descriptors(7, std::slice::from_ref(&descriptor), &cache_dir).unwrap();
+        assert_eq!(
+            read_jdk_module_descriptors(7, &cache_dir),
+            Some(vec![descriptor])
+        );
     }
 
     #[test]
@@ -770,7 +783,7 @@ mod tests {
         write_class_stub_to_cache(dropped, "B", &ClassStub::new(SmolStr::from("B")), cache_dir)
             .unwrap();
 
-        invalidate_stale_cache(cache_dir, &[kept]).unwrap();
+        invalidate_stale_cache(cache_dir, &[[4; 16], kept, kept]).unwrap();
 
         assert!(
             read_class_stub_from_cache(kept, "A", cache_dir)

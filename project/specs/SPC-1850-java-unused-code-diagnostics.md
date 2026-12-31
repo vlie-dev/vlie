@@ -2,7 +2,7 @@
 id: SPC-1850
 artifact: spec
 status: live
-revised: 2026-12-28
+revised: 2026-12-31
 states: [REQ-6594, REQ-6595, REQ-9918]
 ---
 
@@ -13,7 +13,7 @@ states: [REQ-6594, REQ-6595, REQ-9918]
 | Field                         | Value                                                                                                                                                                                                                                                                             |
 | ----------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Theme metadata                | Theme `50` (`Category::UnusedCode`), slug `unused-code`, directory `50-unused-code`, kind `ThemeKind::Advisory` (`crates/vlie-common/src/diagnostics/category.rs`), languages `[Java, Kotlin]`                                                                                    |
-| Implemented codes (`kind.rs`) | `3` (`J50001 UnusedImport`: `REQ-9918`, `12` gold fixtures; `J50002 UnusedLocalVariable`: `REQ-6594`, `12` gold fixtures; `J50003 DeadStore`: `REQ-6595`, `9` gold fixtures)                                                                                                      |
+| Implemented codes (`kind.rs`) | `3` (`J50001 UnusedImport`: `REQ-9918`, `15` gold fixtures; `J50002 UnusedLocalVariable`: `REQ-6594`, `17` gold fixtures; `J50003 DeadStore`: `REQ-6595`, `11` gold fixtures)                                                                                                     |
 | Emitting crates               | `vlie-analysis` (`crates/vlie-analysis/src/semantic/java/unused_imports.rs`) for `J50001`; `vlie-cfg` (`crates/vlie-cfg/src/{liveness,unused_locals}.rs`) for `J50002` and `J50003`; quick-fix and source-action consumers in `vlie-service` (`crates/vlie-service/src/fixes.rs`) |
 
 ## Scope
@@ -72,14 +72,12 @@ Every diagnostic in theme `50` is an advisory (`ThemeKind::Advisory`,
 
 - **Rule**: A Java single-type import (`import a.b.C;`) or single-static
   import (`import static a.B.m;`) that resolves in the file's import map
-  (`FileImportMap::explicit` holds at least one
-  non-`ImportTarget::Unresolved` target for its simple name) and whose
-  simple name (`C` or `m`) is spelled by no `IDENT` token outside the
-  file's `IMPORT_DECL` and `PACKAGE_DECL` subtrees—with `ANNOTATION`
-  descendants of `PACKAGE_DECL` counted as outside so
-  `package-info.java` annotations keep their imports—and by no
-  identifier word (`alphanumeric`, `_`, or `$`) in any trivia/comment
-  token of the file fires on the import declaration (`REQ-9918`).
+  (`FileImportMap::resolved_java_singles` contains its own position)
+  fires when no identifier or comment spells its simple name
+  (`REQ-9918`). Import and module-import identifiers do not count.
+  Package declarations contribute only identifiers within annotations.
+  Comments count everywhere, including inside those declarations.
+  Comment words consist of alphanumeric characters, `_` and `$`.
 - **Exclusions**: On-demand imports (`import a.b.*;`,
   `import static a.B.*;`) never fire because their brought names cannot
   be checked without full resolution. Module imports
@@ -89,10 +87,10 @@ Every diagnostic in theme `50` is an advisory (`ThemeKind::Advisory`,
   hide the error.
 - **Emission**: Semantic analysis check `UnusedImportCheck`
   (`crates/vlie-analysis/src/semantic/java/unused_imports.rs`),
-  registered in `vlie_analysis::semantic_diagnostics`. Collects
-  non-wildcard `IMPORT_DECL` nodes during the shared CST walk and, in
-  `finish`, gates on `cx.check_enabled(DiagnosticKind::UnusedImport)`
-  before scanning the file's tokens once.
+  registered in `vlie_analysis::semantic_diagnostics`, runs at
+  `SOURCE_FILE` when enabled. One token walk removes used names from the
+  resolved candidates. Only unused declarations need formatted paths and
+  import spans.
 - **Level and metadata**: `Information`
   (`LevelRule::Fixed(Severity::Information)`), enabled by default
   because an unused import is a leftover in nearly every case,
@@ -226,17 +224,16 @@ fixture that names it with `//! tests:` and expects nothing.
   `UnusedImportCheck` reads tokens from the recovered CST and
   `vlie_analysis::all_diagnostics` retains `J50001` on Java syntax
   errors.
-- **Unresolved or malformed imports**: An import declaration whose
-  simple name does not resolve in `FileImportMap::explicit`, or that
-  yields no identifier token after parse recovery, emits no `J50001` so
-  it never masks `J03001 UnresolvedImport` or a syntax error.
+- **Unresolved or malformed imports**: An import declaration whose own
+  position has no resolved binding, or that yields no identifier token
+  after parse recovery, emits no `J50001` so it never masks
+  `J03001 UnresolvedImport` or a syntax error.
 - **Parse errors in a body**: A body holding an `Expr::Missing` reports
   neither `J50002` nor `J50003`, because recovery can drop the read that
   keeps a value live (`REQ-2723`). For uncapped files, both findings
   stay in other bodies because the diagnostic stages report
   independently (`SPC-0200`).
-- **Conservative name matching**: Because `spelled_names` inspects
-  identifier tokens and comment words rather than resolved symbols, a
-  local variable, parameter, member, or comment word sharing the
-  imported simple name keeps the import without firing, erring toward
-  zero false positives (`REQ-9207`).
+- **Conservative name matching**: `remove_used` removes a candidate when
+  an identifier or comment word spells the imported simple name. A local
+  variable, parameter, member or comment word can therefore keep an
+  import even when the name denotes another symbol (`REQ-9207`).

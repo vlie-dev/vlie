@@ -76,8 +76,8 @@ impl SemanticVisitor for KotlinOverrideRulesVisitor {
             return;
         }
         let table = vlie_infer::override_table(cx.db(), cx.view(), tid);
-        self.check_overrides(node, tid, &item, &table, cx, out);
-        check_inherited(node, &item, &table, cx, out);
+        self.check_overrides(node, tid, item, &table, cx, out);
+        check_inherited(node, item, &table, cx, out);
     }
 }
 
@@ -323,6 +323,7 @@ fn check_inherited(
             .any(|a| a.simple_name_is("Parcelize"));
 
     let mut missing = None;
+    let mut concrete_names = None;
     // Two delegates that both have the member hide every other conflict.
     let mut conflict = table
         .delegated
@@ -374,7 +375,13 @@ fn check_inherited(
                 .is_java
                 .then(|| mapped_member_name(member.name.as_str()));
             let stands = mapped.flatten().is_some_and(|kotlin| {
-                members_of(table).any(|m| !m.is_abstract && m.name.as_str() == kotlin)
+                concrete_names
+                    .get_or_insert_with(|| {
+                        members_of(table)
+                            .filter_map(|(_, m)| (!m.is_abstract).then_some(m.name.as_str()))
+                            .collect::<FxHashSet<_>>()
+                    })
+                    .contains(kotlin)
             });
             if !stands {
                 missing.get_or_insert(member);

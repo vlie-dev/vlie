@@ -27,6 +27,9 @@
 //! .knm:             [PackageFragment]
 //! ```
 
+use std::cell::RefCell;
+
+use rustc_hash::FxHashMap;
 use smol_str::{SmolStr, format_smolstr};
 
 use crate::class_stub::{
@@ -34,9 +37,9 @@ use crate::class_stub::{
     MemberStub, Modality, TypeArg, TypeParam, TypeRef, Visibility,
 };
 use crate::kotlin_model::{
-    KotlinAnnotation, KotlinClassifier, KotlinFunction, KotlinMemberInfo, KotlinMemberKind,
-    KotlinModality, KotlinModifiers, KotlinPropertyRole, KotlinType, KotlinTypeParameter,
-    KotlinTypeProjection, KotlinValueParameter, KotlinVariance, KotlinVisibility,
+    KotlinClassifier, KotlinFunction, KotlinMemberInfo, KotlinMemberKind, KotlinModality,
+    KotlinModifiers, KotlinPropertyRole, KotlinType, KotlinTypeParameter, KotlinTypeProjection,
+    KotlinValueParameter, KotlinVariance, KotlinVisibility,
 };
 use crate::kotlin_proto::{Ctx, Flavor, NameTable, ProtoError, Reader};
 
@@ -51,12 +54,55 @@ struct QualifiedName {
 
 /// A fragment's `StringTable` and `QualifiedNameTable`.
 #[derive(Default)]
-pub(crate) struct FragmentNames {
+struct FragmentNames {
     strings: Vec<SmolStr>,
     qnames: Vec<QualifiedName>,
+    // The table belongs to a single fragment decode. NameTable only
+    // exposes shared borrows, so cache resolved prefixes locally.
+    resolved: RefCell<ResolvedNames>,
+}
+
+const MAX_QUALIFIED_NAME_BYTES: usize = 64 << 20;
+
+#[derive(Default)]
+struct ResolvedNames {
+    names: FxHashMap<u32, Option<ResolvedName>>,
+    bytes: usize,
+}
+
+#[derive(Clone, Default)]
+struct ResolvedName {
+    binary: SmolStr,
+    raw: Option<SmolStr>,
 }
 
 impl FragmentNames {
+    /// Reconstruct the `ClassId` of a validated chain. Only names with a
+    /// literal dollar need this second spelling. Its length equals the
+    /// binary name's, so the caller can charge it before allocating.
+    fn raw_id(&self, mut index: u32) -> Option<SmolStr> {
+        let mut chain = Vec::new();
+        loop {
+            let qn = self.qnames.get(index as usize)?;
+            chain.push(qn);
+            if qn.parent == -1 {
+                break;
+            }
+            index = u32::try_from(qn.parent).ok()?;
+        }
+        let mut out = String::new();
+        let mut prev_class = false;
+        for qn in chain.into_iter().rev() {
+            let is_class = qn.kind != 1;
+            if !out.is_empty() {
+                out.push(if prev_class && is_class { '.' } else { '/' });
+            }
+            out.push_str(self.strings.get(qn.short_name as usize)?);
+            prev_class = is_class;
+        }
+        Some(SmolStr::new(out))
+    }
+
     fn parse_strings(&mut self, msg: &[u8]) -> Result<(), ProtoError> {
         let mut r = Reader::new(msg);
         while !r.at_end() {
@@ -104,73 +150,84 @@ impl FragmentNames {
     }
 }
 
-impl FragmentNames {
-    fn resolve_chain(&self, index: u32) -> Option<Vec<QualifiedName>> {
-        let mut chain: Vec<QualifiedName> = Vec::new();
-        let mut cur = i64::from(index);
-        while cur >= 0 {
-            if chain.len() > self.qnames.len() {
-                return None;
-            }
-            let qn = *self.qnames.get(usize::try_from(cur).ok()?)?;
-            chain.push(qn);
-            cur = i64::from(qn.parent);
-        }
-        chain.reverse();
-        Some(chain)
-    }
-}
-
 impl NameTable for FragmentNames {
     fn string(&self, index: u32) -> Option<SmolStr> {
         self.strings.get(index as usize).cloned()
     }
 
-    /// The package segments joined by `.`, the class segments by `$`, and
-    /// the two by `.`; a chain longer than the table is a cycle and fails.
+    /// Resolve each prefix once. A pending entry is also the cycle
+    /// marker. Invalid chains stay unresolved for every later lookup.
     fn class_name(&self, index: u32) -> Option<SmolStr> {
-        let chain = self.resolve_chain(index)?;
-        let mut out = String::new();
-        let mut prev_class = false;
-        for qn in &chain {
-            let segment = self.strings.get(qn.short_name as usize)?;
-            let is_class = qn.kind != 1;
-            if !out.is_empty() {
-                out.push(if prev_class && is_class { '$' } else { '.' });
+        let mut resolved = self.resolved.borrow_mut();
+        let mut chain = Vec::new();
+        let mut next = index;
+        let (mut prefix, mut prev_class) = loop {
+            let qn = self.qnames.get(usize::try_from(next).ok()?)?;
+            if let Some(name) = resolved.names.get(&next) {
+                break (name.clone()?, qn.kind != 1);
             }
-            out.push_str(segment);
+            resolved.names.insert(next, None);
+            chain.push((next, qn));
+            if qn.parent == -1 {
+                break (ResolvedName::default(), false);
+            }
+            next = u32::try_from(qn.parent).ok()?;
+        };
+        for (id, qn) in chain.into_iter().rev() {
+            let segment = self.strings.get(qn.short_name as usize)?;
+            if segment.is_empty() {
+                return None;
+            }
+            let is_class = qn.kind != 1;
+            let separator = if prefix.binary.is_empty() {
+                ""
+            } else if prev_class && is_class {
+                "$"
+            } else {
+                "."
+            };
+            let len = prefix
+                .binary
+                .len()
+                .checked_add(separator.len())?
+                .checked_add(segment.len())?;
+            let needs_raw = prefix.raw.is_some() || (is_class && segment.contains('$'));
+            let total = resolved.bytes.checked_add(len)?;
+            let total = if needs_raw {
+                total.checked_add(len)?
+            } else {
+                total
+            };
+            if total > MAX_QUALIFIED_NAME_BYTES {
+                return None;
+            }
+            resolved.bytes = total;
+            prefix.binary = if prefix.binary.is_empty() {
+                segment.clone()
+            } else {
+                format_smolstr!("{}{separator}{segment}", prefix.binary)
+            };
+            if let Some(raw) = &prefix.raw {
+                let separator = if prev_class && is_class { '.' } else { '/' };
+                prefix.raw = Some(format_smolstr!("{raw}{separator}{segment}"));
+            } else if needs_raw {
+                prefix.raw = Some(self.raw_id(id)?);
+            }
+            resolved.names.insert(id, Some(prefix.clone()));
             prev_class = is_class;
         }
-        (!out.is_empty()).then(|| SmolStr::new(out))
+        Some(prefix.binary)
     }
 
-    /// Preserves raw `pkg/Outer$1.Inner$2` form when any class segment
-    /// contains a literal `$`, returning `None` otherwise.
     fn raw_class_name(&self, index: u32) -> Option<SmolStr> {
-        let chain = self.resolve_chain(index)?;
-        let mut has_dollar = false;
-        for qn in &chain {
-            let segment = self.strings.get(qn.short_name as usize)?;
-            if qn.kind != 1 && segment.contains('$') {
-                has_dollar = true;
-                break;
-            }
-        }
-        if !has_dollar {
-            return None;
-        }
-        let mut out = String::new();
-        let mut prev_class = false;
-        for qn in &chain {
-            let segment = self.strings.get(qn.short_name as usize)?;
-            let is_class = qn.kind != 1;
-            if !out.is_empty() {
-                out.push(if prev_class && is_class { '.' } else { '/' });
-            }
-            out.push_str(segment);
-            prev_class = is_class;
-        }
-        (!out.is_empty()).then(|| SmolStr::new(out))
+        self.class_name(index)?;
+        self.resolved
+            .borrow()
+            .names
+            .get(&index)?
+            .as_ref()?
+            .raw
+            .clone()
     }
 }
 
@@ -206,12 +263,10 @@ pub(crate) fn parse_fragment(
         }
     }
     let ctx = Ctx::new(&names, flavor);
-    let mut fragment = Fragment::default();
-    for class in classes {
-        if let Ok(stub) = class_stub(&ctx, class) {
-            fragment.classes.push(stub);
-        }
-    }
+    let mut fragment = Fragment {
+        classes: ctx.declarations(classes, class_stub)?,
+        facade: None,
+    };
     if let Some(package) = package {
         let decoded = ctx.decode_package(package)?;
         if !decoded.functions.is_empty()
@@ -250,7 +305,7 @@ fn class_stub(ctx: &Ctx<'_, '_>, msg: &[u8]) -> Result<ClassStub, ProtoError> {
     let mut decoded = ctx.decode_class(msg)?;
     let fqn = decoded
         .fq_name
-        .clone()
+        .take()
         .ok_or(ProtoError::Missing("class name"))?;
     let functions = std::mem::take(&mut decoded.functions);
     let properties = std::mem::take(&mut decoded.properties);
@@ -592,16 +647,6 @@ fn function_class(family: &FunctionFamily, arity: usize) -> ClassStub {
         annotations: Vec::new(),
         hidden_api_since: None,
     };
-    let info = KotlinClassInfo {
-        kind: KotlinClassKind::Interface,
-        visibility: KotlinVisibility::Public,
-        modality: KotlinModality::Abstract,
-        type_parameters: type_parameters.clone(),
-        supertypes: supertypes.clone(),
-        is_fun: false,
-        annotations: Vec::<KotlinAnnotation>::new(),
-        ..KotlinClassInfo::default()
-    };
     ClassStub {
         fqn,
         kind: ClassKind::Interface,
@@ -619,19 +664,16 @@ fn function_class(family: &FunctionFamily, arity: usize) -> ClassStub {
             false,
         ),
         nullability_default: crate::class_stub::Nullability::NonNull,
-        kotlin_info: Some(info),
+        kotlin_info: Some(KotlinClassInfo {
+            kind: KotlinClassKind::Interface,
+            visibility: KotlinVisibility::Public,
+            modality: KotlinModality::Abstract,
+            type_parameters,
+            supertypes,
+            ..KotlinClassInfo::default()
+        }),
         ..ClassStub::default()
     }
-}
-
-/// Dotted fully-qualified names of every class a `.kotlin_builtins` resource
-/// declares (a thin projection of [`parse_builtins_classes`]).
-#[cfg(test)]
-pub fn parse_builtins_class_fqns(bytes: &[u8]) -> Vec<String> {
-    parse_builtins_classes(bytes)
-        .into_iter()
-        .map(|c| c.fqn.to_string())
-        .collect()
 }
 
 #[cfg(test)]
@@ -705,6 +747,7 @@ mod tests {
                     kind: 0,
                 },
             ],
+            ..FragmentNames::default()
         };
         let ctx = Ctx::new(&names, Flavor::Builtins);
         // Class flags: public enum, with or without hasEnumEntries (bit 15).
@@ -736,9 +779,51 @@ mod tests {
 
     #[test]
     fn empty_and_truncated_inputs_are_safe() {
-        assert!(parse_builtins_class_fqns(&[]).is_empty());
-        assert!(parse_builtins_class_fqns(&[0, 0, 0, 9]).is_empty());
-        assert!(parse_builtins_class_fqns(&[0, 0, 0, 0, 0x22, 0x7f, 0x01]).is_empty());
+        assert!(parse_builtins_classes(&[]).is_empty());
+        assert!(parse_builtins_classes(&[0, 0, 0, 9]).is_empty());
+        assert!(parse_builtins_classes(&[0, 0, 0, 0, 0x22, 0x7f, 0x01]).is_empty());
+    }
+
+    #[test]
+    fn metadata_shared_qualified_names_resolve_once() {
+        let mut names = FragmentNames::default();
+        names.strings.push("a".repeat(256).into());
+        names.qnames.push(QualifiedName {
+            parent: -1,
+            short_name: 0,
+            kind: 1,
+        });
+        names.qnames.push(QualifiedName {
+            parent: 0,
+            short_name: 0,
+            kind: 0,
+        });
+        let first = names.class_name(1).unwrap();
+        let second = names.class_name(1).unwrap();
+        assert_eq!(first.as_ptr(), second.as_ptr());
+        let mut cache = names.resolved.borrow_mut();
+        assert_eq!(cache.bytes, 256 + 513);
+        cache.bytes = MAX_QUALIFIED_NAME_BYTES;
+        drop(cache);
+        names.qnames.push(QualifiedName {
+            parent: 1,
+            short_name: 0,
+            kind: 0,
+        });
+        assert_eq!(names.class_name(2), None);
+        assert_eq!(names.class_name(1), Some(first));
+    }
+
+    #[test]
+    fn metadata_qualified_names_require_valid_parent_indices() {
+        let mut names = FragmentNames::default();
+        names.strings.push("a".into());
+        names.qnames.push(QualifiedName {
+            parent: -2,
+            short_name: 0,
+            kind: 0,
+        });
+        assert_eq!(names.class_name(0), None);
     }
 
     /// A qualified-name chain that loops back on itself names nothing.
@@ -751,6 +836,7 @@ mod tests {
                 short_name: 0,
                 kind: 0,
             }],
+            ..FragmentNames::default()
         };
         assert_eq!(names.class_name(0), None);
     }
@@ -787,6 +873,7 @@ mod tests {
                     kind: 0,
                 },
             ],
+            ..FragmentNames::default()
         };
         assert_eq!(
             names.class_name(3).as_deref(),
@@ -816,7 +903,11 @@ mod tests {
                 .unwrap()
                 .read_to_end(&mut bytes)
                 .unwrap();
-            all.extend(parse_builtins_class_fqns(&bytes));
+            all.extend(
+                parse_builtins_classes(&bytes)
+                    .into_iter()
+                    .map(|stub| stub.fqn),
+            );
         }
         for core in [
             "kotlin.Any",
@@ -1104,15 +1195,27 @@ mod tests {
                     kind: 0,
                 }, // 5: p/q/Outer$1.Inner$2
             ],
+            ..Default::default()
         };
         assert_eq!(names.class_name(3).as_deref(), Some("p.q.Outer$Inner"));
         assert_eq!(names.raw_class_name(3), None);
         assert_eq!(names.class_name(4).as_deref(), Some("p.q.Outer$1"));
         assert_eq!(names.raw_class_name(4).as_deref(), Some("p/q/Outer$1"));
+        let bytes = names.resolved.borrow().bytes;
+        assert_eq!(names.raw_class_name(4).as_deref(), Some("p/q/Outer$1"));
+        assert_eq!(names.resolved.borrow().bytes, bytes);
         assert_eq!(names.class_name(5).as_deref(), Some("p.q.Outer$1$Inner$2"));
         assert_eq!(
             names.raw_class_name(5).as_deref(),
             Some("p/q/Outer$1.Inner$2")
         );
+
+        // A binary spelling alone fits, but the raw ID must fit too.
+        let mut cache = names.resolved.borrow_mut();
+        cache.names.remove(&5);
+        cache.bytes = MAX_QUALIFIED_NAME_BYTES - "p.q.Outer$1$Inner$2".len();
+        drop(cache);
+        assert_eq!(names.class_name(5), None);
+        assert_eq!(names.raw_class_name(5), None);
     }
 }

@@ -17,7 +17,7 @@ use vlie_common::{Diagnostic, DiagnosticKind, SyntaxKind};
 use vlie_parser::SyntaxNode;
 use vlie_salsa::{TypeId, WellKnownType};
 
-use crate::semantic::common::{ident_text, qualified_class_ref};
+use crate::semantic::common::{declared_class, ident_text};
 use crate::semantic::{SemanticCheck, SemanticContext, SemanticVisitor};
 
 /// The declared-type advice for `Optional` and collections.
@@ -91,6 +91,7 @@ impl SemanticVisitor for DeclaredTypeAdviceVisitor {
         let advice = Advice {
             cx,
             enabled: &enabled,
+            mutated: std::cell::OnceCell::new(),
         };
         for n in node.descendants() {
             match n.kind() {
@@ -206,6 +207,7 @@ fn null_results(expr: &SyntaxNode, out: &mut Vec<SyntaxNode>) {
 struct Advice<'a, 'db> {
     cx: &'a SemanticContext<'db>,
     enabled: &'a [DiagnosticKind],
+    mutated: std::cell::OnceCell<FxHashSet<String>>,
 }
 
 impl Advice<'_, '_> {
@@ -387,7 +389,12 @@ impl Advice<'_, '_> {
                 .children()
                 .find(|c| c.kind() == SyntaxKind::CLASS_TYPE)
                 .map(|c| self.shape(&c));
-            if !matches!(created, Some(Shape::Container { .. })) || is_mutated(root, &name) {
+            if !matches!(created, Some(Shape::Container { .. }))
+                || self
+                    .mutated
+                    .get_or_init(|| mutated_names(root))
+                    .contains(&name)
+            {
                 continue;
             }
             out.push(Diagnostic::with_args(
@@ -435,10 +442,9 @@ impl Advice<'_, '_> {
     }
 
     /// What `method` overrides: a method declared in this workspace's
-    /// sources, one only a library declares, or none. A method of a local or
-    /// anonymous class, or one whose class has a supertype that doesn't
-    /// resolve, counts as overriding a library method, which errs towards
-    /// silence.
+    /// sources (including a local class), one only a library declares,
+    /// or none. A method with no identifiable owner, as in an anonymous
+    /// class, counts as overriding a library method.
     fn overrides(&self, method: &SyntaxNode) -> Overrides {
         let cx = self.cx;
         let db = cx.db();
@@ -474,10 +480,14 @@ impl Advice<'_, '_> {
         else {
             return Overrides::Library;
         };
-        let Some(own) = qualified_class_ref(&owner)
-            .and_then(|r| vlie_resolve::resolve_type_ref_to_id(db, &cx.import_map(), &r))
-        else {
+        let Some(own) = declared_class(cx, &owner) else {
             return Overrides::Library;
+        };
+        let name = vlie_def::Name::new(name.as_str());
+        let matches_method = |params, visibility, modifiers: vlie_def::Modifiers| {
+            params == arity
+                && visibility != vlie_def::Visibility::Private
+                && !modifiers.contains(vlie_def::Modifiers::STATIC)
         };
         let mut seen = FxHashSet::default();
         let mut work = vlie_infer::direct_supertypes(db, cx.view(), own);
@@ -486,21 +496,25 @@ impl Advice<'_, '_> {
             if !seen.insert(tid) {
                 continue;
             }
-            let decl = cx.type_decl(tid);
-            let declares = decl
-                .members_by_name(db, &vlie_def::Name::new(name.as_str()))
-                .iter()
-                .any(|m| {
-                    matches!(&m.kind, vlie_def::MemberDeclKind::Method { params, .. }
-                        if decl.member_param_count(db, m.member_index).unwrap_or(params.len()) == arity)
-                        && m.visibility != vlie_def::Visibility::Private
-                        && !m.modifiers.contains(vlie_def::Modifiers::STATIC)
-                });
-            if declares {
-                if matches!(decl.origin(), vlie_salsa::DeclOrigin::Source(_)) {
+            if let Some(members) = vlie_hir::local_or_anon_members(db, tid) {
+                if members.iter().any(|member| {
+                    matches!(member, vlie_def::MemberItem::Method(m) if m.name == name
+                        && matches_method(m.params.len(), m.visibility, m.modifiers))
+                }) {
                     return Overrides::Source;
                 }
-                found = Overrides::Library;
+            } else {
+                let decl = cx.type_decl(tid);
+                if decl.members_by_name(db, &name).iter().any(|m| {
+                    matches!(&m.kind, vlie_def::MemberDeclKind::Method { params, .. }
+                        if matches_method(decl.member_param_count(db, m.member_index)
+                            .unwrap_or(params.len()), m.visibility, m.modifiers))
+                }) {
+                    if matches!(decl.origin(), vlie_salsa::DeclOrigin::Source(_)) {
+                        return Overrides::Source;
+                    }
+                    found = Overrides::Library;
+                }
             }
             work.extend(vlie_infer::direct_supertypes(db, cx.view(), tid));
         }
@@ -706,15 +720,16 @@ fn is_null_literal(literal: &SyntaxNode) -> bool {
         .any(|t| t.kind() == SyntaxKind::NULL_LITERAL)
 }
 
-/// Whether the file uses the name `name` for anything but reading a
+/// Names the file uses for anything but reading a
 /// collection with a method of [`READ_ONLY_METHODS`]. A use of a local or a
 /// parameter of the same name counts as one, which keeps the advice silent
 /// where it can't tell.
-fn is_mutated(root: &SyntaxNode, name: &str) -> bool {
+fn mutated_names(root: &SyntaxNode) -> FxHashSet<String> {
     root.descendants()
         .filter(|n| n.kind() == SyntaxKind::NAME_REF)
-        .filter(|n| ident_text(n).as_deref() == Some(name))
-        .any(|reference| !is_read_only_receiver(&reference))
+        .filter(|reference| !is_read_only_receiver(reference))
+        .filter_map(|reference| ident_text(&reference))
+        .collect()
 }
 
 /// Whether the name `reference` is the receiver of a call to a method of

@@ -1,0 +1,20 @@
+## Source
+//! tests: J50001 unresolved-import
+//! verdict: javac 27.0.1.1 reject h=c1a26179591e5743 compiler.err.cant.resolve.location(compiler.misc.location,kindname.class)@5:17 compiler.err.cant.resolve.location(compiler.misc.location,kindname.static)@7:1
+import java.util.List;
+//~^ J50001 single-type-import-unused
+import java.lang.List;
+//~^ J03001
+import static java.lang.String.max;
+//~^ J03001
+import static java.lang.Math.max;
+//~^ J50001 static-import-unused
+
+class Example {}
+
+## Diagnostics
+  (count: 4)
+J50001    UnusedImport                         Import 'java.util.List' is never used. Remove it.   3:1..3:23     "import java.util.List;"
+J03001    UnresolvedImport                     Cannot resolve import 'java.lang.List'. Check the name and spelling, add the dependency that provides it, or remove the import.  5:1..5:23     "import java.lang.List;"
+J03001    UnresolvedImport                     Cannot resolve import 'java.lang.String.max'. Check the name and spelling, add the dependency that provides it, or remove the import.  7:1..7:36     "import static java.lang.String.max;"
+J50001    UnusedImport                         Import 'java.lang.Math.max' is never used. Remove it.  9:1..9:34     "import static java.lang.Math.max;"

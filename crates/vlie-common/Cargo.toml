@@ -14,12 +14,14 @@ workspace = true
 [dependencies]
 # Path globs of `[lint].exclude` and `[[lint.overrides]]` (Unlicense or MIT).
 globset = "0.4"
+hashlink = "0.12"
 vlie-config = { path = "../vlie-config" }
 vlie-java-ident = { path = "../vlie-java-ident" }
 parking_lot = { workspace = true }
 rayon = "1"
 tokio = { version = "1", features = ["rt", "sync", "macros", "time"] }
 rowan = "0.17"
+rustc-hash = { workspace = true }
 smol_str = { workspace = true }
 thiserror = "2"
 tracing = { workspace = true }

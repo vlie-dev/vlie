@@ -1,7 +1,7 @@
 ---
 artifact: requirements
 topic: java-diagnostics-exceptions
-revised: 2026-12-19
+revised: 2026-12-31
 ---
 
 # Java Diagnostics Exceptions requirements
@@ -156,9 +156,11 @@ handle what its `finally` throws.
 
 - class: functional
 - status: approved
-- revised: 2026-12-01
+- revised: 2026-12-31
 - verification: behavioural
 - elaborates: [REQ-7200]
+- tests:
+  [tests/diagnostics/java/23-exceptions/TryResourceCloseMayBeInterrupted_enum.java]
 
 When javac's `try` lint category is on and a class, interface, enum or
 record declaration, or an anonymous class, is a subtype of

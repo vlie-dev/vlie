@@ -3,21 +3,22 @@
 
 //! Parses .class files into `ClassStub` using the `cafebabe` library.
 
-use cafebabe::descriptors::ClassName;
+use cafebabe::descriptors::{ClassName, FieldDescriptor, FieldType, ReturnDescriptor};
 use cafebabe::{
     ClassAccessFlags, ClassFile, FieldAccessFlags, FieldInfo, MethodAccessFlags, MethodInfo,
 };
-use rustc_hash::FxHashMap;
+use rustc_hash::{FxHashMap, FxHashSet};
 use smol_str::SmolStr;
 use thiserror::Error;
 
 mod class_file;
+mod limits;
 
 use class_file::{ARETURN, LDC, LDC_W, invalid_utf8_in_pool, lenient_utf8_pool, string_constants};
 pub(crate) use class_file::{ClassCursor, loaded_strings, read_class};
 
 use crate::class_stub::{
-    ArrayParamElement, ClassKind, ClassStub, ConstantValue, Deprecation, FqName, MemberKind,
+    ArrayParamElement, ClassKind, ClassStub, ConstantValue, Deprecation, MemberKind,
     MemberSignature, MemberStub, Modality, PreviewApi, ProcessorSupport, TypeRef, UnreadableClass,
     Visibility, is_signature_polymorphic,
 };
@@ -28,14 +29,6 @@ pub enum ParseError {
     ParseFailed(String),
     #[error("class file too small")]
     Truncated,
-    #[error("missing required attribute: {0}")]
-    MissingAttribute(String),
-    #[error("invalid constant pool index: {0}")]
-    InvalidCpIndex(u16),
-    #[error("invalid UTF-8 in constant pool: {0}")]
-    InvalidUtf8(String),
-    #[error("signature parse error: {0}")]
-    SignatureError(String),
 }
 
 /// How often each class file, by content hash, has been parsed in this
@@ -75,30 +68,28 @@ pub fn parse_class_from_bytes(bytes: &[u8]) -> Result<ClassStub, ParseError> {
     // set, which JVM Spec 4.7.24 says to ignore, and the JDK's `ct.sym` writes
     // such entries (`StringBuffer`, `ClassDesc`). Masking the reserved bits and
     // parsing again reads the class as the JVM and javac do.
-    let masked;
-    let lenient;
-    // The bytes that parsed, which every later walk of the file reads.
+    let invalid_utf8 = invalid_utf8_in_pool(bytes).unwrap_or(false);
+    let mut repaired;
     let mut read = bytes;
     let class_file = match read_class(bytes) {
         Ok(class_file) => class_file,
-        Err(e) if e.to_string().contains("method parameter") => {
-            masked = mask_reserved_method_parameter_flags(bytes).ok_or(e)?;
-            read = &masked;
-            read_class(read)?
-        }
-        // javac reads a string that isn't modified UTF-8 leniently up to
-        // source level 21 (`ClassReader.readName`), so the class is read
-        // with each malformed byte taken as `?`, and `read_notes` records
-        // it for the compilation to report or reject.
-        Err(e) if invalid_utf8_in_pool(bytes) == Some(true) => {
-            lenient = lenient_utf8_pool(bytes).ok_or(e)?;
-            read = &lenient;
+        Err(e) if invalid_utf8 || e.to_string().contains("method parameter") => {
+            // javac accepts malformed text leniently through source level
+            // 21. Either defect can hide the other from the strict reader,
+            // so apply both repairs to the same copy, preserving offsets.
+            repaired = if invalid_utf8 {
+                lenient_utf8_pool(bytes).ok_or(ParseError::Truncated)?
+            } else {
+                bytes.to_vec()
+            };
+            mask_reserved_method_parameter_flags(bytes, &mut repaired).ok_or(e)?;
+            read = &repaired;
             read_class(read)?
         }
         Err(e) => return Err(e),
     };
 
-    let fqn = extract_class_name(&class_file)?;
+    let fqn = SmolStr::from(class_file.this_class.replace('/', "."));
     let (kind, visibility, modality) = classify_class(&class_file.access_flags);
 
     let mut stub = ClassStub::new(fqn);
@@ -202,8 +193,7 @@ pub fn parse_class_from_bytes(bytes: &[u8]) -> Result<ClassStub, ParseError> {
                             }
                             _ => None,
                         });
-                        let ty = generic
-                            .unwrap_or_else(|| descriptor_to_type_ref(&c.descriptor.to_string()));
+                        let ty = generic.unwrap_or_else(|| field_type(&c.descriptor));
                         (SmolStr::new(c.name.as_ref()), ty)
                     })
                     .collect(),
@@ -225,7 +215,7 @@ pub fn parse_class_from_bytes(bytes: &[u8]) -> Result<ClassStub, ParseError> {
         major,
         minor,
         future_attributes: future_attributes(&class_file, major),
-        invalid_utf8: invalid_utf8_in_pool(bytes).unwrap_or(false),
+        invalid_utf8,
         ..annotation_notes(&class_file)
     };
 
@@ -280,23 +270,22 @@ fn future_attributes(class_file: &ClassFile, major: u16) -> Vec<SmolStr> {
     found
 }
 
-/// A copy of the class file `bytes` with each `MethodParameters` entry's
-/// access flags cut to the bits JVM Spec 4.7.24 defines, `ACC_FINAL`,
-/// `ACC_SYNTHETIC` and `ACC_MANDATED`, or `None` when the bytes aren't a class
-/// file this walk can follow.
-fn mask_reserved_method_parameter_flags(bytes: &[u8]) -> Option<Vec<u8>> {
+/// Keep only ACC_FINAL, ACC_SYNTHETIC and ACC_MANDATED (JVM 4.7.24)
+/// in the same-length copy of the input. All pool entries spelling the
+/// attribute name are equivalent.
+fn mask_reserved_method_parameter_flags(bytes: &[u8], out: &mut [u8]) -> Option<()> {
     const DEFINED_FLAGS: u16 = 0x0010 | 0x1000 | 0x8000;
-    let mut out = bytes.to_vec();
     let mut cur = ClassCursor::at_pool(bytes);
 
-    // The constant pool, keeping the index of the `MethodParameters` name.
-    let mut method_parameters_name = None;
+    let mut names = FxHashSet::default();
     cur.pool(|entry| {
         if entry.tag == 1 && entry.body == b"MethodParameters" {
-            method_parameters_name = Some(entry.index);
+            names.insert(entry.index);
         }
     })?;
-    let method_parameters_name = method_parameters_name?;
+    if names.is_empty() {
+        return Some(());
+    }
 
     // Access flags, this class, superclass, then the interfaces.
     cur.skip(6)?;
@@ -317,8 +306,11 @@ fn mask_reserved_method_parameter_flags(bytes: &[u8]) -> Option<Vec<u8>> {
             let name = cur.u2()?;
             let len = cur.u4()? as usize;
             let start = cur.at;
-            if usize::from(name) == method_parameters_name {
+            if names.contains(&usize::from(name)) {
                 let count = usize::from(cur.u1()?);
+                if len != 1 + 4 * count {
+                    return None;
+                }
                 for _ in 0..count {
                     cur.skip(2)?;
                     let flags_at = cur.at;
@@ -330,7 +322,7 @@ fn mask_reserved_method_parameter_flags(bytes: &[u8]) -> Option<Vec<u8>> {
             cur.skip(len)?;
         }
     }
-    Some(out)
+    Some(())
 }
 
 /// Read the class's `@kotlin.Metadata`, if it has one, into `stub`.
@@ -427,11 +419,52 @@ fn extract_kotlin_metadata(class_file: &ClassFile, stub: &mut ClassStub) {
 /// Keep the annotations of binary-retained Kotlin declarations alongside
 /// their metadata, including annotation enum arguments.
 fn read_kotlin_binary_annotations(class_file: &ClassFile, stub: &mut ClassStub) {
-    use crate::kotlin_model::KotlinMemberInfo;
+    use crate::kotlin_model::{JvmMemberSignature, KotlinMemberInfo};
     let Some(info) = stub.kotlin_info.as_mut() else {
         return;
     };
     merge_binary_annotations(&class_file.attributes, &mut info.annotations);
+    // JVM members are unique by name and descriptor. Index just the ones
+    // carrying annotations and consume each link once, even when
+    // malformed metadata repeats a declaration.
+    let annotated = |attributes: &[cafebabe::attributes::AttributeInfo<'_>]| {
+        use cafebabe::attributes::AttributeData;
+        attributes.iter().any(|a| {
+            matches!(
+                a.data,
+                AttributeData::RuntimeVisibleAnnotations(_)
+                    | AttributeData::RuntimeInvisibleAnnotations(_)
+            )
+        })
+    };
+    let mut methods: FxHashMap<_, _> = class_file
+        .methods
+        .iter()
+        .filter(|method| annotated(&method.attributes))
+        .map(|method| {
+            (
+                JvmMemberSignature {
+                    name: SmolStr::new(method.name.as_ref()),
+                    desc: SmolStr::new(method.descriptor.to_string()),
+                },
+                method,
+            )
+        })
+        .collect();
+    let mut fields: FxHashMap<_, _> = class_file
+        .fields
+        .iter()
+        .filter(|field| annotated(&field.attributes))
+        .map(|field| {
+            (
+                JvmMemberSignature {
+                    name: SmolStr::new(field.name.as_ref()),
+                    desc: SmolStr::new(field.descriptor.to_string()),
+                },
+                field,
+            )
+        })
+        .collect();
     for member in &mut stub.members {
         let (signature, annotations) = match member.kotlin_info.as_mut() {
             Some(KotlinMemberInfo::Function(function)) => {
@@ -443,18 +476,12 @@ fn read_kotlin_binary_annotations(class_file: &ClassFile, stub: &mut ClassStub) 
             ),
             Some(KotlinMemberInfo::Property(property)) => {
                 if let Some(signature) = &property.jvm.synthetic_method
-                    && let Some(method) = class_file.methods.iter().find(|method| {
-                        method.name.as_ref() == signature.name.as_str()
-                            && method.descriptor.to_string() == signature.desc.as_str()
-                    })
+                    && let Some(method) = methods.remove(signature)
                 {
                     merge_binary_annotations(&method.attributes, &mut property.annotations);
                 }
                 if let Some(signature) = &property.jvm.getter
-                    && let Some(method) = class_file.methods.iter().find(|method| {
-                        method.name.as_ref() == signature.name.as_str()
-                            && method.descriptor.to_string() == signature.desc.as_str()
-                    })
+                    && let Some(method) = methods.remove(signature)
                 {
                     let target = property
                         .getter
@@ -464,18 +491,12 @@ fn read_kotlin_binary_annotations(class_file: &ClassFile, stub: &mut ClassStub) 
                 }
                 if let Some(signature) = &property.jvm.setter
                     && let Some(setter) = property.setter.as_mut()
-                    && let Some(method) = class_file.methods.iter().find(|method| {
-                        method.name.as_ref() == signature.name.as_str()
-                            && method.descriptor.to_string() == signature.desc.as_str()
-                    })
+                    && let Some(method) = methods.remove(signature)
                 {
                     merge_binary_annotations(&method.attributes, &mut setter.annotations);
                 }
                 if let Some(signature) = &property.jvm.field
-                    && let Some(field) = class_file.fields.iter().find(|field| {
-                        field.name.as_ref() == signature.name.as_str()
-                            && field.descriptor.to_string() == signature.desc.as_str()
-                    })
+                    && let Some(field) = fields.remove(signature)
                 {
                     merge_binary_annotations(&field.attributes, &mut property.annotations);
                 }
@@ -483,15 +504,14 @@ fn read_kotlin_binary_annotations(class_file: &ClassFile, stub: &mut ClassStub) 
             }
             _ => continue,
         };
-        let (name, desc) = signature.map_or(
-            (member.name.as_str(), member.jvm_descriptor.as_str()),
-            |sig| (sig.name.as_str(), sig.desc.as_str()),
-        );
-        if let Some(method) = class_file
-            .methods
-            .iter()
-            .find(|method| method.name.as_ref() == name && method.descriptor.to_string() == desc)
-        {
+        let method = match signature {
+            Some(signature) => methods.remove(signature),
+            None => methods.remove(&JvmMemberSignature {
+                name: member.name.clone(),
+                desc: member.jvm_descriptor.clone(),
+            }),
+        };
+        if let Some(method) = method {
             merge_binary_annotations(&method.attributes, annotations);
         }
     }
@@ -512,6 +532,7 @@ fn merge_binary_annotations(
                 .replace('/', "."),
         )
     }
+    let mut seen: FxHashSet<_> = out.iter().map(|a| a.class.clone()).collect();
     for attr in attributes {
         let (AttributeData::RuntimeVisibleAnnotations(annotations)
         | AttributeData::RuntimeInvisibleAnnotations(annotations)) = &attr.data
@@ -520,7 +541,7 @@ fn merge_binary_annotations(
         };
         for annotation in annotations {
             let class = binary(&annotation.type_descriptor.to_string());
-            if class == "kotlin.Metadata" || out.iter().any(|a| a.class == class) {
+            if class == "kotlin.Metadata" || !seen.insert(class.clone()) {
                 continue;
             }
             let arguments = annotation
@@ -550,12 +571,6 @@ fn merge_binary_annotations(
 fn class_name_to_typeref(cn: &ClassName) -> TypeRef {
     let s: &str = cn;
     TypeRef::simple(s.replace('/', "."))
-}
-
-fn extract_class_name(class_file: &ClassFile) -> Result<FqName, ParseError> {
-    let cn: &str = &class_file.this_class;
-    let name = cn.replace('/', ".");
-    Ok(SmolStr::from(name))
 }
 
 fn classify_class(flags: &ClassAccessFlags) -> (ClassKind, Visibility, Modality) {
@@ -705,16 +720,16 @@ fn parse_members(class_file: &ClassFile, stub: &mut ClassStub, inner_outer_fqn: 
     stub.nullability_default_annotation = defaults.nullability_default_annotation;
     stub.params_default_annotation = defaults.params_default_annotation.clone();
     for method in &class_file.methods {
-        if let Some(mut member) = parse_method(method, inner_outer_fqn, &stub.fqn, owner_interface)
+        if let Some((mut member, generic)) =
+            parse_method(method, inner_outer_fqn, &stub.fqn, owner_interface)
         {
             let index = stub.members.len() as u32;
             if safe_varargs(&method.attributes) {
                 stub.safe_varargs_members.push(index);
             }
-            // Only a method with parameter annotations needs its shape, and
-            // its descriptor read a second time.
+            // Only a method with parameter annotations needs its shape.
             let shape = has_parameter_annotations(&method.attributes)
-                .then(|| MethodShape::of(method, &member, owner_enum, owner_local));
+                .then(|| MethodShape::of(method, &member, generic, owner_enum, owner_local));
             if let Some(shape) = &shape {
                 for param in identity_params(&method.attributes, shape) {
                     stub.requires_identity.params.push((index, param));
@@ -800,7 +815,7 @@ fn is_directly_or_indirectly_local(class_file: &ClassFile<'_>) -> bool {
     {
         return true;
     }
-    let outer_of: FxHashMap<String, Option<String>> = class_file
+    let outer_of: FxHashMap<&str, Option<&str>> = class_file
         .attributes
         .iter()
         .filter_map(|attr| match &attr.data {
@@ -808,19 +823,14 @@ fn is_directly_or_indirectly_local(class_file: &ClassFile<'_>) -> bool {
             _ => None,
         })
         .flatten()
-        .map(|e| {
-            (
-                e.inner_class_info.to_string(),
-                e.outer_class_info.as_ref().map(|o| o.to_string()),
-            )
-        })
+        .map(|e| (e.inner_class_info.as_ref(), e.outer_class_info.as_deref()))
         .collect();
-    let mut current = class_file.this_class.to_string();
+    let mut current: &str = &class_file.this_class;
     for _ in 0..outer_of.len() {
-        match outer_of.get(&current) {
+        match outer_of.get(current) {
             None => return false,
             Some(None) => return true,
-            Some(Some(outer)) => current = outer.clone(),
+            Some(Some(outer)) => current = outer,
         }
     }
     false
@@ -850,17 +860,13 @@ impl MethodShape {
     fn of(
         method: &MethodInfo<'_>,
         member: &MemberStub,
+        has_signature: bool,
         owner_enum: bool,
         owner_local: bool,
     ) -> Self {
         use cafebabe::attributes::{AttributeData, MethodParameterAccessFlags};
         let arity = member.signature.param_types.len();
-        let descriptor_arity = parse_method_descriptor(&method.descriptor.to_string())
-            .map_or(arity, |(params, _)| params.len());
-        let has_signature = method.attributes.iter().any(|attr| {
-            matches!(&attr.data, AttributeData::Signature(sig)
-                if crate::signature::parse_method_signature(sig).is_ok())
-        });
+        let descriptor_arity = method.descriptor.parameters.len();
         let hidden = method.attributes.iter().find_map(|attr| match &attr.data {
             AttributeData::MethodParameters(params) => Some(
                 params
@@ -1001,7 +1007,7 @@ fn identity_params(
 /// enters them.
 fn member_classes(class_file: &cafebabe::ClassFile<'_>) -> Vec<SmolStr> {
     use cafebabe::attributes::{AttributeData, InnerClassAccessFlags};
-    let this = class_file.this_class.to_string();
+    let this: &str = &class_file.this_class;
     class_file
         .attributes
         .iter()
@@ -1025,7 +1031,7 @@ fn member_type_info(
     class_file: &cafebabe::ClassFile<'_>,
 ) -> Option<(cafebabe::attributes::InnerClassAccessFlags, SmolStr)> {
     use cafebabe::attributes::AttributeData;
-    let this = class_file.this_class.to_string();
+    let this: &str = &class_file.this_class;
     class_file.attributes.iter().find_map(|attr| {
         let AttributeData::InnerClasses(entries) = &attr.data else {
             return None;
@@ -1058,7 +1064,7 @@ fn enclosing_method_class(class_file: &cafebabe::ClassFile<'_>) -> Option<SmolSt
 /// simple name, which marks an anonymous class.
 fn is_anonymous(class_file: &cafebabe::ClassFile<'_>) -> bool {
     use cafebabe::attributes::AttributeData;
-    let this = class_file.this_class.to_string();
+    let this: &str = &class_file.this_class;
     class_file.attributes.iter().any(|attr| {
         let AttributeData::InnerClasses(entries) = &attr.data else {
             return false;
@@ -1091,7 +1097,7 @@ fn parse_field(field: &FieldInfo) -> Option<MemberStub> {
     if field.access_flags.contains(FieldAccessFlags::SYNTHETIC) {
         return None;
     }
-    let name = field.name.to_string();
+    let name = field.name.as_ref();
     let (visibility, modality) = classify_field_access(&field.access_flags);
 
     // JVM Spec §4.5: `ACC_ENUM` marks a field that is an enum constant. Read
@@ -1119,9 +1125,7 @@ fn parse_field(field: &FieldInfo) -> Option<MemberStub> {
         _ => None,
     });
     let signature = MemberSignature {
-        return_type: Some(
-            generic_type.unwrap_or_else(|| descriptor_to_type_ref(&field.descriptor.to_string())),
-        ),
+        return_type: Some(generic_type.unwrap_or_else(|| field_type(&field.descriptor))),
         ..Default::default()
     };
 
@@ -1238,7 +1242,7 @@ fn annotation_notes(class_file: &cafebabe::ClassFile<'_>) -> crate::class_stub::
             return;
         }
         let owner = binary(&descriptor);
-        if !a.elements.is_empty() && !notes.annotation_types.contains(&owner) {
+        if !a.elements.is_empty() {
             notes.annotation_types.push(owner.clone());
         }
         for element in &a.elements {
@@ -1278,6 +1282,12 @@ fn annotation_notes(class_file: &cafebabe::ClassFile<'_>) -> crate::class_stub::
     }
     for method in &class_file.methods {
         attributes(&method.attributes, &mut notes);
+    }
+    if notes.annotation_types.len() > 1 {
+        let mut seen = FxHashSet::default();
+        notes
+            .annotation_types
+            .retain(|name| seen.insert(name.clone()));
     }
     notes.retention = class_file
         .attributes
@@ -1548,7 +1558,7 @@ fn parse_method(
     inner_outer_fqn: Option<&str>,
     owner: &str,
     owner_is_interface: bool,
-) -> Option<MemberStub> {
+) -> Option<(MemberStub, bool)> {
     // A bridge method (JVM Spec §4.6, `ACC_BRIDGE`) is a compiler-synthesized
     // forwarder emitted for a covariant-return override — extremely common
     // throughout fluent, self-typed builder hierarchies (AssertJ's
@@ -1575,7 +1585,7 @@ fn parse_method(
     {
         return None;
     }
-    let name = method.name.to_string();
+    let name = method.name.as_ref();
 
     let (kind, visibility, modality) = if name == "<init>" {
         // A constructor keeps its own access: a private or protected one is
@@ -1613,15 +1623,19 @@ fn parse_method(
         (kind, visibility, modality)
     };
 
-    let mut signature = MemberSignature::default();
-    let desc_str = method.descriptor.to_string();
-    if let Some((params, return_type)) = parse_method_descriptor(&desc_str) {
-        signature.param_types = params;
-        signature.return_type = Some(return_type);
-    }
-    // The descriptor's parameters, before a generic `Signature` replaces
-    // them, give the local-variable slot of each.
-    let descriptor_params = signature.param_types.clone();
+    let mut signature = MemberSignature {
+        param_types: method
+            .descriptor
+            .parameters
+            .iter()
+            .map(field_type)
+            .collect(),
+        return_type: Some(match &method.descriptor.return_type {
+            ReturnDescriptor::Return(ty) => field_type(ty),
+            ReturnDescriptor::Void => TypeRef::simple("void"),
+        }),
+        ..MemberSignature::default()
+    };
 
     // Evaluated against the erased descriptor before reading member attributes
     // (`Signature` / annotations), matching javac 25's `ClassReader.readMethod`.
@@ -1722,7 +1736,7 @@ fn parse_method(
     // A class compiled with `-g` and without `-parameters` still names its
     // parameters in the `LocalVariableTable` of a method with a body.
     if signature.param_names.is_empty()
-        && let Some(mut names) = debug_parameter_names(method, &descriptor_params)
+        && let Some(mut names) = debug_parameter_names(method)
     {
         // An inner class's constructor takes its enclosing instance first in
         // the descriptor, which the signature leaves out.
@@ -1739,24 +1753,27 @@ fn parse_method(
 
     let (nullability, nullability_annotation) =
         crate::nullability::declared_nullability_info(&method.attributes);
-    Some(MemberStub {
-        name: SmolStr::from(name),
-        kind,
-        visibility,
-        modality,
-        signature,
-        nullability,
-        param_nullability: Vec::new(),
-        nullability_annotation,
-        param_nullability_annotations: Vec::new(),
-        jvm_descriptor: SmolStr::new(desc_str),
-        kotlin_only: false,
-        kotlin_info: None,
-        deprecation: deprecation(&method.attributes),
-        preview: preview_api(&method.attributes),
-        restricted: restricted(&method.attributes),
-        polymorphic_signature,
-    })
+    Some((
+        MemberStub {
+            name: SmolStr::from(name),
+            kind,
+            visibility,
+            modality,
+            signature,
+            nullability,
+            param_nullability: Vec::new(),
+            nullability_annotation,
+            param_nullability_annotations: Vec::new(),
+            jvm_descriptor: SmolStr::new(method.descriptor.to_string()),
+            kotlin_only: false,
+            kotlin_info: None,
+            deprecation: deprecation(&method.attributes),
+            preview: preview_api(&method.attributes),
+            restricted: restricted(&method.attributes),
+            polymorphic_signature,
+        },
+        has_generic_signature,
+    ))
 }
 
 /// The parameter names the `LocalVariableTable` of `method`'s `Code`
@@ -1765,17 +1782,15 @@ fn parse_method(
 /// variable slot, after `this` for an instance method, a `long` or `double`
 /// taking two slots. `None` when the method has no body or no table, or the
 /// table names no parameter.
-fn debug_parameter_names(
-    method: &MethodInfo,
-    descriptor_params: &[TypeRef],
-) -> Option<Box<[Option<SmolStr>]>> {
+fn debug_parameter_names(method: &MethodInfo) -> Option<Box<[Option<SmolStr>]>> {
     use cafebabe::attributes::AttributeData;
 
     let code = method.attributes.iter().find_map(|attr| match &attr.data {
         AttributeData::Code(code) => Some(code),
         _ => None,
     })?;
-    let table: Vec<_> = code
+    let mut table = FxHashMap::default();
+    for entry in code
         .attributes
         .iter()
         .filter_map(|attr| match &attr.data {
@@ -1784,16 +1799,21 @@ fn debug_parameter_names(
         })
         .flatten()
         .filter(|entry| entry.start_pc == 0)
-        .collect();
+    {
+        table.entry(entry.index).or_insert(entry.name.as_ref());
+    }
+    if table.is_empty() {
+        return None;
+    }
     let mut slot = u16::from(!method.access_flags.contains(MethodAccessFlags::STATIC));
-    let mut names = Vec::with_capacity(descriptor_params.len());
-    for param in descriptor_params {
-        let wide = matches!(param, TypeRef::Single(t) if t == "long" || t == "double");
+    let mut names = Vec::with_capacity(method.descriptor.parameters.len());
+    for param in &method.descriptor.parameters {
+        let wide = param.dimensions == 0
+            && matches!(param.field_type, FieldType::Long | FieldType::Double);
         names.push(
             table
-                .iter()
-                .find(|entry| entry.index == slot)
-                .map(|entry| entry.name.as_ref())
+                .get(&slot)
+                .copied()
                 .filter(|name| !is_synthetic_parameter_name(name))
                 .map(SmolStr::new),
         );
@@ -1864,126 +1884,29 @@ fn classify_method_access(flags: &MethodAccessFlags) -> Visibility {
     }
 }
 
-fn descriptor_to_type(desc: &str) -> String {
-    if desc.starts_with('L') && desc.ends_with(';') {
-        desc[1..desc.len() - 1].replace('/', ".")
-    } else if let Some(inner) = desc.strip_prefix('[') {
-        let inner_type = descriptor_to_type(inner);
-        format!("{}[]", inner_type)
+/// Use the class reader's descriptor tree directly. A valid JVM name
+/// may contain a closing parenthesis inside a parameter type.
+fn field_type(descriptor: &FieldDescriptor<'_>) -> TypeRef {
+    let element = match &descriptor.field_type {
+        FieldType::Byte => TypeRef::simple("byte"),
+        FieldType::Char => TypeRef::simple("char"),
+        FieldType::Double => TypeRef::simple("double"),
+        FieldType::Float => TypeRef::simple("float"),
+        FieldType::Integer => TypeRef::simple("int"),
+        FieldType::Long => TypeRef::simple("long"),
+        FieldType::Short => TypeRef::simple("short"),
+        FieldType::Boolean => TypeRef::simple("boolean"),
+        FieldType::Object(class) => class_name_to_typeref(class),
+    };
+    if descriptor.dimensions == 0 {
+        element
     } else {
-        match desc {
-            "B" => "byte".to_string(),
-            "C" => "char".to_string(),
-            "D" => "double".to_string(),
-            "F" => "float".to_string(),
-            "I" => "int".to_string(),
-            "J" => "long".to_string(),
-            "S" => "short".to_string(),
-            "Z" => "boolean".to_string(),
-            "V" => "void".to_string(),
-            _ => desc.to_string(),
-        }
+        TypeRef::array(element, descriptor.dimensions)
     }
-}
-
-/// Parse a single JVM type descriptor (a field descriptor, or a method's
-/// return-type descriptor) into a proper [`TypeRef`], unlike
-/// [`descriptor_to_type`] — whose array case appends a literal `"[]"` suffix
-/// to the element's own type *name* (`"org.javassist.CtMethod[]"`) rather
-/// than building a real [`TypeRef::Array`]. A method returning (or a field
-/// declared) as an array type — `CtMethod[] getMethods()`, `Field[]
-/// getDeclaredFields()`, `Class<?>[] getInterfaces()`, all real, common JDK/
-/// library method shapes — got a single bogus named type with brackets baked
-/// into its name, which `resolve_type_id` could obviously never resolve; the
-/// receiver's whole type collapsed to `Error`, so every method called on it
-/// (starting with the synthetic `iterator()`/`hasNext()`/`next()` a `for
-/// (T x : arr)` loop desugars to) misreported as an unresolved method.
-/// Mirrors the array-handling `parse_param_types` already does correctly for
-/// parameter types.
-fn descriptor_to_type_ref(desc: &str) -> TypeRef {
-    if let Some(inner) = desc.strip_prefix('[') {
-        let mut dims = 1u8;
-        let mut rest = inner;
-        while let Some(next) = rest.strip_prefix('[') {
-            dims += 1;
-            rest = next;
-        }
-        return TypeRef::array(descriptor_to_type_ref(rest), dims);
-    }
-    TypeRef::simple(descriptor_to_type(desc))
-}
-
-fn parse_method_descriptor(desc: &str) -> Option<(Vec<TypeRef>, TypeRef)> {
-    let desc = desc.trim();
-    if !desc.starts_with('(') {
-        return None;
-    }
-
-    let end_params = desc.find(')')?;
-    let params_str = &desc[1..end_params];
-    let return_str = &desc[end_params + 1..];
-
-    let param_types: Vec<TypeRef> = parse_param_types(params_str);
-    let return_type = descriptor_to_type_ref(return_str);
-
-    Some((param_types, return_type))
-}
-
-fn parse_param_types(params: &str) -> Vec<TypeRef> {
-    let mut types = Vec::new();
-    let mut chars = params.chars().peekable();
-
-    while chars.peek().is_some() {
-        let c = chars
-            .next()
-            .expect("invariant: peek() returned Some, so next() must return Some");
-        match c {
-            'B' => types.push(TypeRef::simple("byte")),
-            'C' => types.push(TypeRef::simple("char")),
-            'D' => types.push(TypeRef::simple("double")),
-            'F' => types.push(TypeRef::simple("float")),
-            'I' => types.push(TypeRef::simple("int")),
-            'J' => types.push(TypeRef::simple("long")),
-            'S' => types.push(TypeRef::simple("short")),
-            'Z' => types.push(TypeRef::simple("boolean")),
-            'L' => {
-                // `take_while` consumes the terminating `;` itself, so the
-                // stream is already positioned on the next parameter — an
-                // extra `next()` here would swallow that parameter's leading
-                // descriptor char, silently dropping or corrupting it.
-                let class_name: String = chars.by_ref().take_while(|c| *c != ';').collect();
-                types.push(TypeRef::simple(class_name.replace('/', ".")));
-            }
-            '[' => {
-                let mut dims = 1u8;
-                while chars.peek() == Some(&'[') {
-                    chars.next();
-                    dims += 1;
-                }
-                let inner = if chars.peek() == Some(&'L') {
-                    // `peek` left the `L` tag in the stream; drop it before
-                    // reading the class name, or it becomes part of the name.
-                    chars.next();
-                    let class_name: String = chars.by_ref().take_while(|c| *c != ';').collect();
-                    TypeRef::simple(class_name.replace('/', "."))
-                } else {
-                    let prim = chars.next().expect(
-                        "invariant: peek() returned Some (not 'L'), so next() must return Some",
-                    );
-                    TypeRef::simple(descriptor_to_type(&prim.to_string()))
-                };
-                types.push(TypeRef::array(inner, dims));
-            }
-            _ => {}
-        }
-    }
-
-    types
 }
 
 #[cfg(test)]
 mod tests {
-    use super::class_file::pool_reference_of_wrong_kind;
     use super::*;
 
     /// A class file named `Test`, extending `Object`, with access flags
@@ -2048,6 +1971,197 @@ mod tests {
     }
 
     #[test]
+    fn class_read_guard_validates_enclosing_method_text() {
+        for descriptor in [&[0xff][..], &[0xed, 0xa0, 0x80]] {
+            let mut bytes = class_bytes(61, 0x21, 1, Some(("EnclosingMethod", &[0, 4, 0, 9])), &[]);
+            let mut cursor = ClassCursor::at_pool(&bytes);
+            cursor.pool(|_| {}).unwrap();
+            let at = cursor.at;
+            let mut entries = vec![1, 0, descriptor.len() as u8];
+            entries.extend_from_slice(descriptor);
+            entries.extend([12, 0, 5, 0, 8]);
+            bytes.splice(at..at, entries);
+            bytes[9] += 2;
+            assert!(read_class(&bytes).is_err());
+            // The bad byte has a lenient repair. A lone surrogate does
+            // not represent a Unicode scalar and cannot be decoded.
+            let parsed = parse_class_from_bytes(&bytes);
+            if descriptor.len() == 1 {
+                assert!(parsed.unwrap().read_notes.invalid_utf8);
+            } else {
+                assert!(parsed.is_err());
+            }
+        }
+    }
+
+    #[test]
+    fn class_read_guard_bounds_bootstrap_attribute_scans() {
+        let count = 10_000u16;
+        let mut bytes = class_bytes(61, 0x21, 1, None, &[]);
+        let mut cursor = ClassCursor::at_pool(&bytes);
+        cursor.pool(|_| {}).unwrap();
+        let at = cursor.at;
+        let mut entries = vec![12, 0, 5, 0, 6];
+        entries.extend([18, 0, 0, 0, 8].repeat(usize::from(count)));
+        bytes.splice(at..at, entries);
+        bytes[8..10].copy_from_slice(&(count + 9).to_be_bytes());
+        bytes.truncate(bytes.len() - 2);
+        bytes.extend(count.to_be_bytes());
+        bytes.extend([0, 7, 0, 0, 0, 0].repeat(usize::from(count)));
+        assert!(limits::check(&bytes).is_err());
+    }
+
+    #[test]
+    fn class_read_guard_charges_descriptor_types_once_per_parameter() {
+        let descriptor = format!("({})V", "Ljava/lang/Object;".repeat(200));
+        let mut bytes = single_method_class_bytes("Test", 0x0101, &descriptor);
+        let mut cursor = ClassCursor::at_pool(&bytes);
+        cursor.pool(|_| {}).unwrap();
+        let at = cursor.at;
+        let mut names = Vec::new();
+        let mut methods = Vec::new();
+        for index in 7..337u16 {
+            let name = format!("m{index}");
+            names.extend([1, 0, name.len() as u8]);
+            names.extend_from_slice(name.as_bytes());
+            methods.extend([1, 1]);
+            methods.extend(index.to_be_bytes());
+            methods.extend([0, 6, 0, 0]);
+        }
+        bytes.splice(at..at, names);
+        bytes[8..10].copy_from_slice(&337u16.to_be_bytes());
+        bytes.truncate(bytes.len() - 12);
+        bytes.extend(330u16.to_be_bytes());
+        bytes.extend(methods);
+        bytes.extend([0, 0]);
+        assert_eq!(parse_class_from_bytes(&bytes).unwrap().members.len(), 330);
+    }
+
+    #[test]
+    fn class_read_guard_links_each_annotated_method_once() {
+        let mut bytes = class_bytes(61, 0x21, 1, None, &["RuntimeVisibleAnnotations", "LA;"]);
+        bytes.truncate(bytes.len() - 4);
+        bytes.extend([0, 1, 0, 8, 0, 0, 0, 6, 0, 1, 0, 9, 0, 0, 0, 0]);
+        let mut stub = parse_class_from_bytes(&bytes).unwrap();
+        // Two metadata functions name the one annotated test()V.
+        crate::kotlin_metadata::enrich_class_stub_with_kotlin_metadata(
+            &mut stub,
+            crate::kotlin_metadata::MetadataAnnotation {
+                kind: 1,
+                data1: vec![format!(
+                    "\0\0{}",
+                    "\x4a\x06\x10\0\x1a\x02\x30\x01".repeat(2)
+                )],
+                data2: vec!["test".into(), "kotlin/Unit".into()],
+                ..Default::default()
+            },
+        );
+        read_kotlin_binary_annotations(&read_class(&bytes).unwrap(), &mut stub);
+        let counts: Vec<_> = stub
+            .members
+            .iter()
+            .map(|m| {
+                m.kotlin_info
+                    .as_ref()
+                    .unwrap()
+                    .function()
+                    .unwrap()
+                    .annotations
+                    .len()
+            })
+            .collect();
+        assert_eq!(counts, [1, 0]);
+    }
+
+    #[test]
+    fn class_read_guard_combines_flag_and_text_recovery() {
+        let mut bytes = class_bytes(
+            61,
+            0x21,
+            1,
+            None,
+            &["MethodParameters", "MethodParameters", "(I)V"],
+        );
+        bytes.truncate(bytes.len() - 5);
+        // The method uses descriptor #10 and attribute name #8. Slot
+        // #9 holds the same name but isn't referenced.
+        bytes.extend([10, 0, 1, 0, 8, 0, 0, 0, 5, 1, 0, 5, 0, 1, 0, 0]);
+        let normal = parse_class_from_bytes(&bytes);
+        bytes[13] = 0xff;
+        let recovered = parse_class_from_bytes(&bytes);
+        assert_eq!(normal.unwrap().fqn, "Test");
+        assert_eq!(recovered.unwrap().fqn, "?est");
+    }
+
+    #[test]
+    fn class_read_guard_preserves_jvm_class_names_in_method_descriptors() {
+        let bytes = single_method_class_bytes("Test", 1, "(Lp/Paren)Name;I)V");
+        let stub = parse_class_from_bytes(&bytes).unwrap();
+        let method = &stub.members[0].signature;
+        assert_eq!(
+            method.param_types,
+            [TypeRef::simple("p.Paren)Name"), TypeRef::simple("int")]
+        );
+        assert_eq!(method.return_type, Some(TypeRef::simple("void")));
+    }
+
+    #[test]
+    fn class_read_guard_bounds_repeated_text_before_annotation_decoding() {
+        let text = "a".repeat(32 * 1024);
+        let mut annotation = vec![0, 1, 0, 8, 0, 1, 0, 5, b'['];
+        annotation.extend(2050u16.to_be_bytes());
+        for _ in 0..2050 {
+            annotation.extend([b's', 0, 9]);
+        }
+        let bytes = class_bytes(
+            61,
+            0x21,
+            1,
+            Some(("RuntimeVisibleAnnotations", &annotation)),
+            &["LA;", &text],
+        );
+        assert!(read_class(&bytes).is_err());
+        // The same bytes in an opaque attribute are not pool references.
+        let opaque = class_bytes(61, 0x21, 1, Some(("Opaque", &annotation)), &["LA;", &text]);
+        assert!(read_class(&opaque).is_ok());
+    }
+
+    #[test]
+    fn class_read_guard_bounds_annotation_recursion_and_nested_attributes() {
+        let mut value = [b'[', 0, 1].repeat(33);
+        value.extend([b's', 0, 5]);
+        let default = class_bytes(61, 0x21, 1, Some(("AnnotationDefault", &value)), &[]);
+        let mut code = vec![0; 10];
+        code.extend([0, 1, 0, 7, 0, 0, 0, 12]);
+        code.extend([0; 12]);
+        let nested = class_bytes(61, 0x21, 1, Some(("Code", &code)), &[]);
+        let truncated = class_bytes(61, 0x21, 1, Some(("AnnotationDefault", b"[")), &[]);
+        for (bytes, reason) in [
+            (default, "annotation values nest more than 32 deep"),
+            (nested, "Code and Record attributes cannot be nested"),
+            (truncated, "invalid class structure"),
+        ] {
+            assert!(matches!(
+                read_class(&bytes),
+                Err(ParseError::ParseFailed(message)) if message == reason
+            ));
+        }
+    }
+
+    #[test]
+    fn class_read_guard_requires_both_slots_of_a_long_or_double() {
+        let mut bytes = class_bytes(61, 0x21, 1, None, &[]);
+        let mut cursor = ClassCursor::at_pool(&bytes);
+        cursor.pool(|_| {}).unwrap();
+        let at = cursor.at;
+        bytes.splice(at..at, [5, 0, 0, 0, 0, 0, 0, 0, 0]);
+        bytes[9] += 1;
+        assert!(read_class(&bytes).is_err());
+        bytes[9] += 1;
+        assert!(read_class(&bytes).is_ok());
+    }
+
+    #[test]
     fn a_switch_count_in_the_code_asks_for_no_memory() {
         // `lookupswitch` with 0x7FFF_FFFF pairs, in the code of `test()V`.
         let mut code = vec![0, 1, 0, 1, 0, 0, 0, 12];
@@ -2067,12 +2181,26 @@ mod tests {
     }
 
     #[test]
+    fn incomplete_bundle_instructions_do_not_supply_partial_pairs() {
+        let bytes = pool_bytes(&[&[1, 0, 1, b'a'], &[8, 0, 1]]);
+        for code in [
+            &[LDC, 2, LDC, 2, LDC][..],
+            &[LDC, 2, LDC, 9, LDC, 2, ARETURN],
+            &[LDC, 2, LDC, 2, 0xAA],
+            &[LDC, 2, ARETURN],
+            &[LDC, 2, LDC, 2, 0x11, ARETURN],
+        ] {
+            assert!(loaded_strings(&bytes, code).is_none());
+        }
+    }
+
+    #[test]
     fn loaded_strings_follow_the_instructions() {
         let bytes = pool_bytes(&[&[1, 0, 1, b'a'], &[8, 0, 1]]);
         // `sipush` with operands that look like `ldc #2`, then `ldc #2`,
         // `ldc_w #2` and `areturn`.
         let code = [0x11, LDC, 2, LDC, 2, LDC_W, 0, 2, ARETURN];
-        assert_eq!(loaded_strings(&bytes, &code), ["a", "a"]);
+        assert_eq!(loaded_strings(&bytes, &code).unwrap(), ["a", "a"]);
     }
 
     /// The class file of the class `class`, whose `getName()` loads the
@@ -2138,7 +2266,7 @@ mod tests {
     #[test]
     fn entries_that_name_each_other_are_refused_before_they_are_linked() {
         // Each pool with the first entry that names the wrong kind.
-        let cycles: [(usize, &[&[u8]]); 3] = [
+        let cycles: [(usize, &[&[u8]]); 4] = [
             // A method reference and its name and type, as the fuzzer found.
             (
                 3,
@@ -2148,16 +2276,18 @@ mod tests {
             (1, &[&[7, 0, 2], &[7, 0, 1]]),
             // A method handle and a method type.
             (1, &[&[15, 5, 0, 2], &[16, 0, 1]]),
+            // Each pass finds an earlier failure: class, dynamic, handle.
+            (1, &[&[15, 5, 0, 2], &[17, 0, 0, 0, 3], &[7, 0, 1]]),
         ];
         for (entry, pool) in cycles {
             let bytes = pool_bytes(pool);
-            assert_eq!(
-                pool_reference_of_wrong_kind(&bytes),
-                Some(entry),
-                "{pool:?}"
-            );
             let error = parse_class_from_bytes(&bytes).unwrap_err().to_string();
-            assert!(error.contains("wrong kind"), "{error}");
+            assert!(
+                error.contains(&format!(
+                    "entry {entry} refers to an entry of the wrong kind"
+                )),
+                "{error}"
+            );
         }
     }
 
@@ -2171,7 +2301,12 @@ mod tests {
         }
         bytes.extend([5, 0, 0, 0, 0, 0, 0, 0, 0]);
         assert_eq!(invalid_utf8_in_pool(&bytes), Some(false));
-        assert_eq!(pool_reference_of_wrong_kind(&bytes), None);
+        assert!(
+            read_class(&bytes)
+                .unwrap_err()
+                .to_string()
+                .contains("slot count")
+        );
     }
 
     /// The fixtures in `tests/fixtures/inner` are javac 25's output, with
@@ -2379,8 +2514,8 @@ mod tests {
                 );
             }
         }
-        let member = parse_method(ctor, Some("Outer"), "Outer$Plain", false).unwrap();
-        let shape = MethodShape::of(ctor, &member, false, false);
+        let (member, generic) = parse_method(ctor, Some("Outer"), "Outer$Plain", false).unwrap();
+        let shape = MethodShape::of(ctor, &member, generic, false, false);
         assert_eq!(shape.arity, 2);
         assert_eq!(shape.descriptor_arity, 3);
         assert_eq!(identity_params(&ctor.attributes, &shape), vec![1]);
@@ -2616,7 +2751,7 @@ mod tests {
             &[("this$0", 1), ("size", 2)],
         );
         let class_file = cafebabe::parse_class(&bytes).unwrap();
-        let member = parse_method(
+        let (member, _) = parse_method(
             &class_file.methods[0],
             Some("p.Outer"),
             "p.Outer$Box",
@@ -2773,6 +2908,14 @@ mod tests {
         assert_eq!(support.options, None);
     }
 
+    /// Exercise descriptor conversion through a complete class read.
+    pub(super) fn method_types(descriptor: &str) -> (Vec<TypeRef>, TypeRef) {
+        let bytes = single_method_class_bytes("Test", 1, descriptor);
+        let mut stub = parse_class_from_bytes(&bytes).unwrap();
+        let signature = stub.members.pop().unwrap().signature;
+        (signature.param_types, signature.return_type.unwrap())
+    }
+
     #[test]
     fn class_annotations_preserves_binary_dollar() {
         // Pool entries 8..=10: regular, nested, and literal-dollar annotations.
@@ -2803,30 +2946,29 @@ mod tests {
 
     #[test]
     fn descriptor_to_type_primitive() {
-        assert_eq!(descriptor_to_type("I"), "int");
-        assert_eq!(descriptor_to_type("Z"), "boolean");
-        assert_eq!(descriptor_to_type("V"), "void");
+        let (params, result) = method_types("(IZ)V");
+        assert_eq!(params, [TypeRef::simple("int"), TypeRef::simple("boolean")]);
+        assert_eq!(result, TypeRef::simple("void"));
     }
 
     #[test]
     fn descriptor_to_type_object() {
-        assert_eq!(descriptor_to_type("Ljava/lang/String;"), "java.lang.String");
-    }
-
-    #[test]
-    fn descriptor_to_type_array() {
-        assert_eq!(descriptor_to_type("[I"), "int[]");
         assert_eq!(
-            descriptor_to_type("[[Ljava/lang/String;"),
-            "java.lang.String[][]"
+            method_types("()Ljava/lang/String;").1.display_name(),
+            "java.lang.String"
         );
     }
 
     #[test]
+    fn descriptor_to_type_array() {
+        let (params, result) = method_types("([I)[[Ljava/lang/String;");
+        assert_eq!(params[0].display_name(), "int[]");
+        assert_eq!(result.display_name(), "java.lang.String[][]");
+    }
+
+    #[test]
     fn parse_method_descriptor_simple() {
-        let result = parse_method_descriptor("(II)V");
-        assert!(result.is_some());
-        let (params, return_type) = result.unwrap();
+        let (params, return_type) = method_types("(II)V");
         assert_eq!(params.len(), 2);
         assert_eq!(return_type.display_name(), "void");
     }
@@ -2840,8 +2982,7 @@ mod tests {
         // `assertEquals(Object, Object)` (`(Ljava/lang/Object;Ljava/lang/
         // Object;)V`) parsed as a one-parameter method, so every
         // `assertEquals(x, y)` on two reference arguments reported J11002.
-        let (params, _) = parse_method_descriptor("(Ljava/lang/Object;Ljava/lang/Object;)V")
-            .expect("descriptor should parse");
+        let (params, _) = method_types("(Ljava/lang/Object;Ljava/lang/Object;)V");
         let names: Vec<String> = params.iter().map(|p| p.display_name()).collect();
         assert_eq!(names, ["java.lang.Object", "java.lang.Object"]);
 
@@ -2850,13 +2991,11 @@ mod tests {
         // lost the `short`, and `(Ljava/lang/Short;Ljava/lang/Short;)V`
         // reported `(Short, short)` — the `S` of `Short` in the second
         // parameter's own name.
-        let (params, _) =
-            parse_method_descriptor("(Ljava/lang/Short;S)V").expect("descriptor should parse");
+        let (params, _) = method_types("(Ljava/lang/Short;S)V");
         let names: Vec<String> = params.iter().map(|p| p.display_name()).collect();
         assert_eq!(names, ["java.lang.Short", "short"]);
 
-        let (params, _) = parse_method_descriptor("(SLjava/lang/Short;Ljava/lang/String;)V")
-            .expect("descriptor should parse");
+        let (params, _) = method_types("(SLjava/lang/Short;Ljava/lang/String;)V");
         let names: Vec<String> = params.iter().map(|p| p.display_name()).collect();
         assert_eq!(names, ["short", "java.lang.Short", "java.lang.String"]);
     }
@@ -2867,8 +3006,7 @@ mod tests {
         // name, so the tag became part of the name (`Ljava.lang.String`),
         // and the trailing `next()` then ate the following parameter's
         // leading character.
-        let (params, _) =
-            parse_method_descriptor("([Ljava/lang/String;I)V").expect("descriptor should parse");
+        let (params, _) = method_types("([Ljava/lang/String;I)V");
         assert_eq!(params.len(), 2);
         match &params[0] {
             TypeRef::Array { inner, dims } => {
@@ -2892,8 +3030,7 @@ mod tests {
         // method called on it — starting with the synthetic
         // `iterator()`/`hasNext()`/`next()` a `for (T x : arr)` loop
         // desugars to — misreported as unresolved.
-        let result = parse_method_descriptor("()[Ljavassist/CtMethod;");
-        let (_, return_type) = result.expect("descriptor should parse");
+        let (_, return_type) = method_types("()[Ljavassist/CtMethod;");
         match return_type {
             TypeRef::Array { inner, dims } => {
                 assert_eq!(dims, 1);
@@ -2905,7 +3042,10 @@ mod tests {
 
     #[test]
     fn parse_field_array_type_is_a_real_array_type_ref() {
-        let field_type = descriptor_to_type_ref("[I");
+        let field_type = field_type(&FieldDescriptor {
+            dimensions: 1,
+            field_type: FieldType::Integer,
+        });
         match field_type {
             TypeRef::Array { inner, dims } => {
                 assert_eq!(dims, 1);
@@ -2917,13 +3057,13 @@ mod tests {
 
     #[test]
     fn parse_param_types_single() {
-        let types = parse_param_types("I");
+        let types = method_types("(I)V").0;
         assert_eq!(types.len(), 1);
     }
 
     #[test]
     fn parse_param_types_multiple() {
-        let types = parse_param_types("II");
+        let types = method_types("(II)V").0;
         assert_eq!(types.len(), 2);
     }
 
@@ -3048,7 +3188,7 @@ mod return_type_presence {
     /// Kotlin `@Metadata` property that links no JVM getter or field.
     #[test]
     fn a_parsed_method_always_has_a_return_type_even_for_void() {
-        let (params, ret) = parse_method_descriptor("(I)V").expect("a void descriptor must parse");
+        let (params, ret) = tests::method_types("(I)V");
         assert_eq!(params.len(), 1);
         assert_eq!(ret, TypeRef::simple("void"));
     }

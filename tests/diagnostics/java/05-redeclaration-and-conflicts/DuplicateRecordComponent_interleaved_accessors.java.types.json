@@ -1,0 +1,10 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"c9c7ecdf8f391ee9",
+"files":["DuplicateRecordComponent_interleaved_accessors.java"],
+"records":[
+["7:29-30","e",":int"],
+["7:29-30","x",":int"]
+]
+}

@@ -6,6 +6,7 @@
 
 use vlie_test_support as _;
 
+mod java_nullability;
 mod jobs_invariance;
 mod member_signatures;
 mod multifile_const_val;

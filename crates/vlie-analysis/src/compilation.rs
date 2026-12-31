@@ -74,7 +74,7 @@ pub fn compilation_diagnostics(db: &dyn Db) -> Arc<[CompilationDiagnostic]> {
             platform: None,
             class_output_present: Some(false),
         };
-        let mut decided = Vec::new();
+        let mut decided = FxHashSet::default();
         let views = [vlie_def::ClassViewKey::POOL];
         diagnose_options(db, &None, &defaults, &facts, &views, &mut out, &mut decided);
         push_captured(db, &decided, &mut out);
@@ -101,11 +101,11 @@ pub fn compilation_diagnostics(db: &dyn Db) -> Arc<[CompilationDiagnostic]> {
             .collect();
     let placed = source_path_modules(db);
     let mut out = configuration_diagnostics(db);
-    let mut decided = Vec::new();
+    let mut decided = FxHashSet::default();
     let run = |key: Option<SmolStr>,
                group: &OptionGroup<'_>,
                out: &mut Vec<_>,
-               decided: &mut Vec<Decided>| {
+               decided: &mut FxHashSet<Decided>| {
         let javac = &*group.javac;
         // What the group's files turn on, or the module's where the model
         // lists no compilation.
@@ -366,22 +366,22 @@ fn merge_findings(
 
 /// A processing answer the live checks decided: the compilation's module,
 /// the code, and the processor it is about, `None` for the compilation.
-type Decided = (Option<SmolStr>, DiagnosticKind, Option<SmolStr>);
+type Decided = (Option<SmolStr>, &'static str, Option<SmolStr>);
 
 /// The compilation-level diagnostics the build's javac reported in the last
 /// sync, by the module whose compilation reported them (ADR-0592), but for
 /// one a live check decided, which is current where the capture may be
 /// stale (ADR-0591).
-fn push_captured(db: &dyn Db, decided: &[Decided], out: &mut Vec<CompilationDiagnostic>) {
+fn push_captured(db: &dyn Db, decided: &FxHashSet<Decided>, out: &mut Vec<CompilationDiagnostic>) {
     out.extend(
         crate::external::compilation_entries(db)
             .into_iter()
             .filter(|entry| {
-                !decided.iter().any(|(module, kind, processor)| {
-                    *module == entry.module
-                        && *kind == entry.diagnostic.kind
-                        && (processor.is_none() || *processor == entry.processor)
-                })
+                let code = entry.diagnostic.kind.code();
+                !decided.contains(&(entry.module.clone(), code, None))
+                    && !entry.processor.as_ref().is_some_and(|processor| {
+                        decided.contains(&(entry.module.clone(), code, Some(processor.clone())))
+                    })
             })
             .map(|entry| CompilationDiagnostic {
                 module: entry.module,
@@ -439,7 +439,7 @@ fn diagnose_options(
     facts: &OptionFacts<'_>,
     views: &[vlie_def::ClassViewKey<'_>],
     out: &mut Vec<CompilationDiagnostic>,
-    decided: &mut Vec<Decided>,
+    decided: &mut FxHashSet<Decided>,
 ) {
     let versions = facts.versions.copied().unwrap_or_default();
     let levels = Levels::of(db, OPTION_KINDS, facts.files, javac, &versions);
@@ -683,7 +683,7 @@ fn class_path_findings(
     javac: &JavacOptions,
     facts: &OptionFacts<'_>,
     module: &Option<SmolStr>,
-    decided: &mut Vec<Decided>,
+    decided: &mut FxHashSet<Decided>,
 ) -> Vec<(DiagnosticKind, Vec<SmolStr>)> {
     // REQ-6935 to REQ-6937: processor discovery, and what each processor
     // javac initializes supports.
@@ -697,10 +697,7 @@ fn class_path_findings(
         processing.runs,
     ));
     for (kind, processor) in processing.decided {
-        let entry = (module.clone(), kind, processor);
-        if !decided.contains(&entry) {
-            decided.push(entry);
-        }
+        decided.insert((module.clone(), kind.code(), processor));
     }
     // REQ-6927: `BasicJavacTask.initPlugins` starts each provider the
     // processor class loader's service loader finds, on the processor path
@@ -712,7 +709,7 @@ fn class_path_findings(
     if !javac.plugins.is_empty()
         && let Some(loader) = crate::processing::Loader::of(db, view, javac)
     {
-        let names: Option<Vec<SmolStr>> = loader
+        let names: Option<FxHashSet<SmolStr>> = loader
             .providers(db, PLUGIN_SERVICE)
             .iter()
             .map(|provider| crate::processing::constant_name(db, &loader, provider))
@@ -722,7 +719,7 @@ fn class_path_findings(
                 .plugins
                 .iter()
                 .map(|p| &p.name)
-                .filter(|p| !names.contains(p))
+                .filter(|p| !names.contains(*p))
             {
                 out.push((DiagnosticKind::PluginNotFound, vec![plugin.clone()]));
             }
@@ -1293,6 +1290,55 @@ mod tests {
             .map(|found| found.module.clone())
             .collect();
         assert_eq!(obsolete, [None]);
+    }
+
+    #[test]
+    fn captured_answers_respect_module_and_processor_scope() {
+        let (mut db, _) = vlie_salsa::TestDb::single_java("class A {}");
+        db.seal_workspace();
+        let version = "compiler.warn.proc.processor.incompatible.source.version";
+        let options = "compiler.warn.proc.unmatched.processor.options";
+        let captured = |module: &str, processor: &str, key: &str| vlie_salsa::ExternalDiagnostic {
+            producer: vlie_salsa::Producer::BuildJavac {
+                processor: Some(processor.into()),
+            },
+            key: key.into(),
+            error: false,
+            position: None,
+            module: Some(module.into()),
+            message: processor.into(),
+            provenance: "sync".into(),
+        };
+        let entries = vec![
+            captured("app", "P", version),
+            captured("app", "Q", version),
+            captured("app", "Q", options),
+            captured("lib", "P", version),
+        ];
+        let input =
+            vlie_salsa::ExternalDiagnostics::new(db.db_mut(), entries.into(), Arc::default());
+        db.db_mut().set_external_diagnostics(input);
+        let decided = [
+            (
+                Some("app".into()),
+                DiagnosticKind::ProcessorIncompatibleSourceVersion.code(),
+                Some("P".into()),
+            ),
+            (
+                Some("app".into()),
+                DiagnosticKind::ProcessorUnmatchedOptions.code(),
+                None,
+            ),
+        ]
+        .into_iter()
+        .collect();
+        let mut out = Vec::new();
+        push_captured(db.db(), &decided, &mut out);
+        assert_eq!(out.len(), 2);
+        assert_eq!(out[0].module.as_deref(), Some("app"));
+        assert!(out[0].diagnostic.args[0].starts_with("Q "));
+        assert_eq!(out[1].module.as_deref(), Some("lib"));
+        assert!(out[1].diagnostic.args[0].starts_with("P "));
     }
 
     #[test]

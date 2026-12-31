@@ -236,18 +236,11 @@ impl SemanticCheck for CreationFormCheck {
     }
 
     fn visitor(&self) -> Box<dyn SemanticVisitor> {
-        Box::new(CreationFormVisitor::default())
+        Box::new(CreationFormVisitor)
     }
 }
 
-#[derive(Default)]
-struct CreationFormVisitor {
-    /// Each anonymous class of the file by its position, and whether the
-    /// type its creation names, as inference resolved it in the creating
-    /// body's scope, is an interface; read once, on the first creation
-    /// with a class body.
-    interface_bases: Option<Vec<(rowan::TextRange, bool)>>,
-}
+struct CreationFormVisitor;
 
 impl SemanticVisitor for CreationFormVisitor {
     fn interested_kinds(&self) -> &'static [SyntaxKind] {
@@ -285,27 +278,26 @@ impl SemanticVisitor for CreationFormVisitor {
         if !node.children().any(|c| c.kind() == SyntaxKind::CLASS_BODY) {
             return;
         }
+        let first_arg = node
+            .children()
+            .find(|c| c.kind() == SyntaxKind::ARG_LIST)
+            .and_then(|args| args.children().next());
+        if type_args.is_none() && first_arg.is_none() {
+            return;
+        }
         // The name is read in the creating body's scope, where a member type
         // the enclosing anonymous or local class inherits shadows an import
         // (JLS 6.4.1): inference resolved it there as the class's supertype.
         let Some(at) = super::inheritance::anonymous_class_position(node) else {
             return;
         };
-        let bases = self.interface_bases.get_or_insert_with(|| {
-            let db = cx.db();
-            super::inheritance::anonymous_classes(cx)
-                .into_iter()
-                .map(|anonymous| {
-                    let interface = vlie_infer::direct_supertypes(db, cx.view(), anonymous.class)
-                        .into_iter()
-                        .any(|s| cx.type_decl(s).kind(db).is_interface_like());
-                    (anonymous.at, interface)
-                })
-                .collect()
-        });
-        if !bases
-            .iter()
-            .any(|&(base_at, interface)| base_at == at && interface)
+        let Some(anonymous) = super::inheritance::anonymous_class_at(cx, at) else {
+            return;
+        };
+        let db = cx.db();
+        if !vlie_infer::direct_supertypes(db, cx.view(), anonymous.class)
+            .into_iter()
+            .any(|s| cx.type_decl(s).kind(db).is_interface_like())
         {
             return;
         }
@@ -315,11 +307,7 @@ impl SemanticVisitor for CreationFormVisitor {
                 type_args.text_range(),
             ));
         }
-        if let Some(first_arg) = node
-            .children()
-            .find(|c| c.kind() == SyntaxKind::ARG_LIST)
-            .and_then(|args| args.children().next())
-        {
+        if let Some(first_arg) = first_arg {
             out.push(Diagnostic::new(
                 DiagnosticKind::AnonymousInterfaceWithArguments,
                 first_arg.text_range(),
@@ -698,7 +686,7 @@ impl SemanticVisitor for NestedTypeSelectionVisitor {
         let Some(outer_item) = class_item_of(cx, outer_tid) else {
             return;
         };
-        let Some((member_static, member_generic)) = nested_shape(&outer_item, &member_name) else {
+        let Some((member_static, member_generic)) = nested_shape(outer_item, &member_name) else {
             return;
         };
 

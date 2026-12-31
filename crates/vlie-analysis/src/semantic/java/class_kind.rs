@@ -10,7 +10,7 @@ use vlie_common::{Diagnostic, DiagnosticKind, SyntaxKind};
 use vlie_parser::positioning::{clause_range, declaration_header, declaration_keyword};
 use vlie_parser::{AstNode, SyntaxNode};
 
-use crate::semantic::common::{class_item_of, implied_permits_of, named_ref, source_text};
+use crate::semantic::common::{class_item_of, declared_class, implied_permits_of, source_text};
 use crate::semantic::{SemanticCheck, SemanticContext, SemanticVisitor, TypeNameAt, type_name_at};
 
 /// The `NAME`-node identifier of a declaration node.
@@ -198,6 +198,10 @@ impl SemanticVisitor for RecordMemberVisitor {
                 })
             })
             .collect();
+        let mut by_name = rustc_hash::FxHashMap::default();
+        for component in &components {
+            by_name.entry(&component.name).or_insert(component);
+        }
         let erasure_of = |n: &SyntaxNode| crate::semantic::declared_erasure(cx, n);
         let canonical_of = |n: &SyntaxNode| canonical_type_signature(cx, n);
 
@@ -232,7 +236,7 @@ impl SemanticVisitor for RecordMemberVisitor {
                     if !params_empty {
                         continue;
                     }
-                    let Some(component) = components.iter().find(|c| c.name == mname) else {
+                    let Some(component) = by_name.get(&mname) else {
                         continue;
                     };
                     let ret_ty = type_child_text(&member);
@@ -832,14 +836,20 @@ impl SemanticVisitor for InvalidPermitsClauseVisitor {
         };
         // Only a sealed class or interface may list what it permits
         // (JLS 8.1.6), and javac reports the clause once.
-        let Some(owner_tid) = cx.resolve_type_ref_at(&owner_decl, &named_ref(&owner_name)) else {
+        let Some(owner_tid) = declared_class(cx, &owner_decl) else {
             return;
         };
-        let sealed = class_item_of(cx, owner_tid)
-            .is_some_and(|c| c.modifiers.contains(vlie_def::Modifiers::SEALED));
+        // A member of a local class may itself be sealed. Its declaration
+        // belongs to the enclosing body, outside the file's item tree.
+        let Some(modifiers) = vlie_hir::local_class_item(cx.db(), owner_tid)
+            .map(|class| class.modifiers)
+            .or_else(|| class_item_of(cx, owner_tid).map(|class| class.modifiers))
+        else {
+            return;
+        };
         // The whole clause is out of place on a type that isn't sealed, and
         // javac reports it at `permits`.
-        if !sealed {
+        if !modifiers.is_sealed() {
             if node.children().any(|c| c.kind() == SyntaxKind::CLASS_TYPE) {
                 out.push(Diagnostic::with_args(
                     DiagnosticKind::PermitsClauseOnUnsealedType,
@@ -983,7 +993,7 @@ impl SemanticVisitor for SealedStructureVisitor {
         let Some(cname) = decl_name(node) else {
             return;
         };
-        let Some(tid) = cx.resolve_type_ref_at(node, &named_ref(&cname)) else {
+        let Some(tid) = declared_class(cx, node) else {
             return;
         };
         let Some(cls) = class_item_of(cx, tid) else {
@@ -1247,7 +1257,7 @@ impl SemanticVisitor for IllegalSealedSubtypeVisitor {
         let Some(cname) = decl_name(node) else {
             return;
         };
-        let Some(tid) = cx.resolve_type_ref_at(node, &named_ref(&cname)) else {
+        let Some(tid) = declared_class(cx, node) else {
             return;
         };
         let Some(cls) = class_item_of(cx, tid) else {

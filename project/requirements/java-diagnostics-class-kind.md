@@ -1,7 +1,7 @@
 ---
 artifact: requirements
 topic: java-diagnostics-class-kind
-revised: 2026-12-20
+revised: 2026-12-31
 ---
 
 # Java Diagnostics Class Kind requirements
@@ -182,7 +182,8 @@ reports `compiler.err.invalid.accessor.method.in.record` there (JLS
 - tests:
   [tests/diagnostics/java/14-class-kind-semantics/IllegalSealedSubtype.java,
   tests/diagnostics/java/14-class-kind-semantics/IllegalSealedSubtypeImplicitPermits_negative.java,
-  tests/diagnostics/java/14-class-kind-semantics/IllegalSealedSubtype_002.java]
+  tests/diagnostics/java/14-class-kind-semantics/IllegalSealedSubtype_002.java,
+  tests/diagnostics/java/14-class-kind-semantics/IllegalSealedSubtype_inherited_member_namesake.java]
 
 When a class or interface extends or implements a `sealed` supertype
 whose `permits` clause does not list it, the semantic analysis MUST
@@ -259,6 +260,7 @@ declare one, and javac 25 rejects it with
 - verification: behavioural
 - tests:
   [tests/diagnostics/java/14-class-kind-semantics/NonSealedWithoutSealedSupertype.java,
+  tests/diagnostics/java/14-class-kind-semantics/NonSealedWithoutSealedSupertype_inherited_member_namesake.java,
   tests/diagnostics/java/14-class-kind-semantics/NonSealedWithoutSealedSupertype_sealed_parent_negative.java,
   tests/diagnostics/java/27-version-gates/SealedClassBelowMinVersion_non_sealed_modifier.java]
 
@@ -450,13 +452,15 @@ of these.
 
 - class: functional
 - status: approved
-- revised: 2026-12-29
+- revised: 2026-12-31
 - verification: behavioural
 - elaborates: [REQ-7200]
 - tests:
   [tests/diagnostics/java/14-class-kind-semantics/IllegalSealedSubtype_ok.java,
   tests/diagnostics/java/14-class-kind-semantics/InvalidPermitsClause.java,
-  tests/diagnostics/java/14-class-kind-semantics/InvalidPermitsClause_002.java]
+  tests/diagnostics/java/14-class-kind-semantics/InvalidPermitsClause_002.java,
+  tests/diagnostics/java/14-class-kind-semantics/InvalidPermitsClause_not_sealed.java,
+  tests/diagnostics/java/14-class-kind-semantics/InvalidPermitsClause_local_member_negative.java]
 
 Semantic analysis MUST report J14015 PermitsClauseOnUnsealedType once at
 the first entry when a class or interface that is not declared `sealed`
@@ -538,10 +542,12 @@ with no `J14026`, `J14012` or `J14013`.
 
 - class: functional
 - status: approved
-- revised: 2026-12-05
+- revised: 2026-12-31
 - verification: behavioural
 - elaborates: [REQ-9720]
-- tests: []
+- tests:
+  [tests/diagnostics/java/14-class-kind-semantics/IllegalSealedSubtype_inherited_member_namesake.java,
+  tests/diagnostics/java/14-class-kind-semantics/NonSealedWithoutSealedSupertype_inherited_member_namesake.java]
 
 The semantic stage MUST take a top-level class or a member class of
 named classes as the type its package and the names of its enclosing

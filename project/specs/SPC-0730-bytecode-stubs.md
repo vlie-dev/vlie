@@ -81,15 +81,62 @@ bytecode-inspection exceptions: the parameter names of
 `class_parser::constant_name` inspects a two-instruction `ldc` +
 `areturn` body on `String getName` for javac `Plugin` discovery, and
 `proprietary.rs` reads `ldc` string pairs from
-`com.sun.tools.javac.resources.ct.getContents` in `lib/modules`.
+`com.sun.tools.javac.resources.ct.getContents` in `lib/modules`. The
+bundle must have a single `getContents()[[Ljava/lang/Object;`
+implementation with a straight-line array initializer, resolved `ldc` or
+`ldc_w` pairs and a final `areturn`. An unsupported or truncated
+initializer supplies no packages and no cached answer.
 
 `vlie-stubs::jimage` is owned directly in Vlie with no external jimage
 crate and no JVM `jrt-fs.jar`. It reads jimage 1.0 and 1.1 headers and
 tables in either little-endian or big-endian byte order, caches the
-sorted index per `(path, len, mtime)` in a process-global mutex map, and
-excludes preview-flagged locations (`ATTRIBUTE_PREVIEW_FLAGS` bits
-`0x2 | 0x4`) as well as `/<module>/META-INF/preview/` entries from both
-listing and lookup (`REQ-6036, REQ-6037`).
+sorted index per path and `FileStamp` in a process-global cache of the
+16 most recently read images, and excludes preview-flagged locations
+(`ATTRIBUTE_PREVIEW_FLAGS` bits `0x2 | 0x4`) as well as
+`/<module>/META-INF/preview/` entries from both listing and lookup
+(`REQ-6036, REQ-6037`). The index is limited to 64 MiB and 1,048,576
+table slots. The reader allows 64 MiB of expanded name components and 64
+MiB per resource. An unused offset-table slot is skipped, the count of
+used slots must match the header, and repeated location attributes or
+duplicate resource names are malformed. Section and resource offsets are
+checked before reading. The image retains its open file handle and
+verified whole-file content identity. A JImage magic in either byte
+order takes precedence over a ZIP-like footer. Positional reads check
+the open file's stamp before and after the read. When its reliable
+change time was unsettled at open, or the platform supplies no reliable
+change time, the identity stream also produces at most 1,048,576 block
+hashes, using blocks of at least 64 KiB. Header, index and resource
+reads verify the intersecting blocks and copy bytes from those same
+reads. A caller without a requested digest must reopen and hash the
+current pathname if the cached stamp was unreliable or unsettled.
+Replacing the pathname cannot redirect an existing image to the
+replacement file.
+
+A ZIP identity belongs to the open file supplying its directory. A
+settled, reliable status stamp must match across parsing. Otherwise the
+reader computes the identity and block hashes in a single pass. The
+identity covers the central directory for ordinary ZIP archives. The
+block checks include its end records and comment. ZIP64 and unrecognized
+layouts use whole-file coverage for both. The fixed-length reader
+verifies the end record's directory range and supplies protected bytes
+from the reads that verified their blocks. The reader uses at most
+1,048,576 hashes with blocks of at least 64 KiB. Entry reads check the
+directory CRC. A repaired archive uses its in-memory bytes for the
+identity before retagging.
+
+ZIP class files and module signature files are bounded to 64 MiB per
+read. Manifest and service-provider files are bounded to 4 MiB each, and
+the in-memory malformed extra-field repair is bounded to 256 MiB. Repair
+locates a ZIP end record that matches the actual comment length,
+resolves local offsets against the archive prefix, and changes only
+complete Unicode extra fields within their declared header bounds. ZIP64
+archives do not take this compatibility repair path. Duplicate raw ZIP
+entry names select the last central-directory entry and appear once in
+class indexes. Reads exceeding a bound fail without returning partial
+input. Class index discovery reads names from the central directory and
+opens only metadata entries that it consumes. A malformed unrelated
+local header does not discard the class names of the rest of the
+archive.
 
 ## Behaviour
 
@@ -109,7 +156,7 @@ flowchart LR
 
 `crates/vlie-stubs/src/class_stub.rs` defines the serialized stub model
 (persisted in `vlie-store`'s `stubs` table via `rkyv`,
-`CACHE_FORMAT_VERSION = 87`):
+`CACHE_FORMAT_VERSION = 92`):
 
 | Type                        | Key fields and variants                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
 | --------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -126,11 +173,13 @@ Kotlin class, function, constructor, and property annotations combine
 decoded metadata with visible and invisible JVM declaration annotations.
 The class reader matches member annotations by each declaration's
 reconciled `JvmMemberSignature`, including the synthetic annotation
-method, getter, setter, and backing field of a property, keeping JVM
-getter and setter annotations on `KotlinAccessor::annotations` alongside
-metadata getter/setter annotations decoded across JVM (fields 15/16),
-built-ins (fields 152/153), and klib (fields 177/178) flavors. Hidden
-`API_VERSION` entries in `VersionRequirementTable` are decoded as
+method, getter, setter, and backing field of a property. Each annotated
+JVM member supplies its annotations to one declaration, even if metadata
+repeats a signature. The reader keeps JVM getter and setter annotations
+on `KotlinAccessor::annotations` alongside metadata getter/setter
+annotations decoded across JVM (fields 15/16), built-ins (fields
+152/153), and klib (fields 177/178) flavors. Hidden `API_VERSION`
+entries in `VersionRequirementTable` are decoded as
 `(major, minor, patch)` into `hidden_api_since` on classes, functions,
 properties, constructors, and type aliases. Enum entries, strings, and
 booleans are retained as decoded argument values.
@@ -188,7 +237,8 @@ parses raw class bytes with `cafebabe`:
   masked before re-parsing, and invalid modified UTF-8 bytes in
   `CONSTANT_Utf8` entries are replaced with `?` while setting
   `read_notes.invalid_utf8 = true` so Java 21- compilations read
-  leniently and Java 22+ rejects the class.
+  leniently and Java 22+ rejects the class. One retry applies both
+  repairs and handles every pool entry spelling `MethodParameters`.
 - **One guarded read:** every class file is read through `read_class`.
   It refuses a constant pool entry that refers to any kind of entry but
   the one JVM Spec 4.4 names for it, because `cafebabe` links entries by
@@ -196,9 +246,18 @@ parses raw class bytes with `cafebabe`:
   entries that name each other. It leaves method code undecoded, as
   javac's `ClassReader` does, so a switch's stated size allocates
   nothing and faulty code does not reject a class. The readers that need
-  a method's string constants walk its instructions themselves. It
-  refuses a class whose annotation values or attributes nest more than
-  64 deep, because `cafebabe` reads them by recursion.
+  a method's string constants walk its instructions themselves. A
+  length-bounded walk checks both slots of every long and double before
+  decoding. It checks that every `NameAndType` descriptor decodes as
+  text, even when only `EnclosingMethod` references it. Pool references,
+  descriptor and signature expansion and selected attribute tables share
+  a 64 MiB allowance. The reader charges for each type separately from
+  its name bytes. It also charges one byte per class attribute scanned
+  for each `Dynamic` or `InvokeDynamic` entry. Annotations and array
+  values can nest up to 32 containers. Code and Record attributes cannot
+  occur inside other attributes. Unknown attribute bytes stay opaque.
+  Members use decoded descriptor trees, preserving binary names that
+  contain closing parentheses.
 - `MethodParameters` supplies optional names in signature order. The
   reader drops synthetic and mandated slots if doing so aligns the list
   with a shorter signature. It discards an unalignable list.
@@ -251,8 +310,14 @@ parses raw class bytes with `cafebabe`:
   clauses (overriding erased `Exceptions`), and enclosing class type
   arguments on inner-class suffixes (`Lp/Outer<TT;>.Inner<TU;>;`).
   Descriptors serve as the fallback when no `Signature` attribute is
-  present or it is malformed, which one with types nested more than 128
-  deep or an array of over 255 dimensions (JVMS 4.3.2) is.
+  present or when its signature fails to parse. The reader rejects an
+  array with more than 255 dimensions (JVMS 4.3.2), type structure
+  nested 128 levels deep, a missing method result or delimiter, and
+  trailing field-signature data. A superclass and its interfaces must be
+  class types. Fields, bounds and concrete type arguments require
+  reference types. Only a method result may be void. Throws signatures
+  name classes or type variables. Empty identifiers, name segments and
+  argument lists fail decoding.
 - **Member filtering and access:** `ACC_SYNTHETIC` fields and methods,
   `ACC_BRIDGE` methods, and `<clinit>` initializers are dropped during
   parsing. `ACC_ENUM` fields become `MemberKind::EnumConstant`.
@@ -278,7 +343,10 @@ parses raw class bytes with `cafebabe`:
   and top-level type-use annotations (`FormalParameter { index }`) set
   `MemberStub::param_nullability` and
   `MemberStub::param_nullability_annotations`. A statement of `Nullable`
-  wins over `NonNull` when both appear. A class annotated JSpecify
+  wins over `NonNull` when both appear. An explicit JSR-305
+  `@Nonnull(when = When.UNKNOWN)` or JSpecify `@NullnessUnspecified`
+  retains `Unknown` together with the qualifier FQN, overriding scope
+  defaults while leaving the type flexible. A class annotated JSpecify
   `@NullMarked` sets `nullability_default = NonNull` and
   `nullability_default_annotation`, while `@NullUnmarked` clears
   `nullability_default` to `Unknown` and retains its originating FQN in
@@ -312,9 +380,12 @@ parses raw class bytes with `cafebabe`:
   supplemented from `ct.sym` entry paths when absent), `deprecation`,
   and `not_resolved_by_default` (`ModuleResolution`). The decoder
   preserves directive order and converts internal package and class
-  names to dotted names. Empty export or open targets denote an
-  unqualified directive. Caching and per-compilation archive selection
-  live in `SPC-0740`.
+  names to dotted names. The class must be named `module-info` and set
+  `ACC_MODULE`. `Module`, `ModulePackages` and `ModuleResolution` cannot
+  repeat, and `ModuleResolution` must have two bytes. Expanded owned
+  names and their slots share a 64 MiB limit within a descriptor. Empty
+  export or open targets denote an unqualified directive. Caching and
+  per-compilation archive selection live in `SPC-0740`.
 
 ### Kotlin `@Metadata` decoding and enrichment
 
@@ -330,18 +401,24 @@ structural parsing: `class_parser.rs::extract_kotlin_metadata` reads
   `JvmProtoBuf.methodSignature`, `default_method_desc` synthesizes its
   descriptor from Kotlin parameter and return types: `kotlin.Unit` maps
   to `V` in return position and `Lkotlin/Unit;` in parameter position,
-  nullable Kotlin primitives map to their `java.lang` boxes, typed
-  `kotlin.Array<T>` maps to `[<elem>`,
-  `kotlin.coroutines.SuspendFunctionN` maps to
-  `Lkotlin/jvm/functions/Function{N+1};`, and `suspend` functions append
-  `Lkotlin/coroutines/Continuation;` with return descriptor
-  `Ljava/lang/Object;`. It rejects varints longer than ten bytes and
-  nesting deeper than 64 levels. Each class, package or package fragment
-  can expand at most 65,536 types across its declarations and nested
-  type tables. Repeated references count each time the decoder
-  materializes a type, which bounds expansion even for shallow graphs
-  with shared children. An annotation value with an omitted type tag
-  uses the protobuf default `BYTE`.
+  nullable primitives map to their `java.lang` boxes, and `Unit` fields
+  use `Lkotlin/Unit;`. Generic arrays box primitive elements. Star and
+  `in` projections use `Object[]`. Primitive arrays retain primitive
+  elements. For function types, `kotlin.coroutines.SuspendFunctionN`
+  maps to `Lkotlin/jvm/functions/Function{N+1};`, and `suspend`
+  functions append `Lkotlin/coroutines/Continuation;` with return
+  descriptor `Ljava/lang/Object;`. It rejects varints longer than ten
+  bytes or carrying more than 64 payload bits, and nesting deeper than
+  64 levels. Field numbers range from 1 through 2²⁹ − 1. A message
+  contains at most 1,048,576 fields. Each repeated index list has the
+  same limit, including packed indices. A class, package or fragment can
+  expand at most 65,536 types and 64 MiB of type-message bytes across
+  declarations and nested type tables. Inner scopes share inherited
+  tables and bindings, with inner bindings taking precedence. Repeated
+  references count each time the decoder materializes a type, which
+  bounds expansion even for shallow graphs with shared children. An
+  annotation value with an omitted type tag uses the protobuf default
+  `BYTE`.
 - **`d1` wire format:** `d1` decodes in two modes selected by its first
   character. UTF-8 mode (Kotlin 2.x) starts with `U+0000`; the marker is
   stripped and each remaining `char` is a byte. 8-to-7 mode (Kotlin 1.x)
@@ -356,7 +433,13 @@ structural parsing: `class_parser.rs::extract_kotlin_metadata` reads
   Class names convert from Kotlin's `ClassId` form
   (`kotlin/collections/Map.Entry`) to the stub convention
   (`kotlin.collections.Map$Entry`). A record range past `2^20` entries
-  is rejected.
+  is rejected. Substring positions count UTF-16 code units. A
+  zero-length range contributes no records. Each string and class name
+  projection is resolved once per index. A 64 MiB allowance per payload
+  covers the source length before substring selection, any growth from
+  character replacement, each class name conversion, and any copy needed
+  to strip a local class marker from a raw class ID. Substrings borrow
+  the source text. Overflow leaves structural members intact.
 - **Container dispatch (`REQ-3104`, `REQ-3105`):** `k = 1` decodes
   `ProtoBuf.Class`; `k = 2` (file facade) and `k = 5` (multi-file part)
   decode `ProtoBuf.Package` (`function = 3`, `property = 4`,
@@ -413,56 +496,61 @@ structural parsing: `class_parser.rs::extract_kotlin_metadata` reads
   receiver, so a function or property with context parameters keeps no
   context receivers. A JVM signature without a descriptor takes the
   descriptor kotlinc's `ClassMapperLite` computes from the Kotlin types.
-  A member that fails to decode is dropped; the rest of the class stays.
+  A malformed declaration can be dropped independently. Exhausting a
+  field, depth, type or type-table byte limit returns a `ProtoError` for
+  the enclosing class, package or fragment.
 - **Member reconciliation (`REQ-3102`):** reconciliation runs in two
   passes so exact matches claim their bytecode members before fallback
-  matching runs. In Pass 1, a function that exactly matches a deprecated
-  JVM method discarded during structural parsing as `ACC_SYNTHETIC` or
-  `ACC_BRIDGE` is set apart, and every remaining function or constructor
-  whose `JvmMemberSignature` matches an unclaimed bytecode member by
-  name and descriptor claims that slot and seeds the class's
-  package-relocation map with identity mappings. In Pass 2, any function
-  that missed Pass 1 is set apart if it matches a deprecated discarded
-  JVM method under the class's package-relocation map; otherwise, when
-  an explicit full-arity JVM descriptor missed — as in a relocated JAR
-  whose bytecode descriptors moved packages while compound
-  `JvmMethodSignature` descriptors stayed unrelocated — fallback
-  matching pairs the metadata descriptor slot by slot with a unique
-  unclaimed bytecode member whose descriptor differs only by consistent
-  non-`java.*` package relocation (both prefix-prepend and
-  prefix-replacement) with identical primitives, array dimensions, and
-  simple or nested class names. Without an explicit full-arity
-  descriptor, fallback matches the sole unclaimed member of its name and
-  JVM arity (context receivers, context parameters, receiver, value
-  parameters, and a `suspend` function's `Continuation`, plus an inner
-  class constructor's leading enclosing-instance parameter); an
-  ambiguous match claims nothing. For functions, reconciliation retains
-  the exact structural candidates of ambiguous matches in the class
-  stub, excluding any member that a later function, property or bridge
-  claims. Kotlin member and package lookup and the top-level library
-  callable index admit these structural JVM signatures as recovery
-  candidates. A discarded method retains its JVM signature and
-  annotation facts: if Kotlin deprecation annotations identify its
-  declaration, the function set apart is kept as a `kotlin_only` member
-  with those facts, without claiming a structural sibling, and one with
-  no Kotlin deprecation annotation is not restored from a bare JVM
-  `Deprecated` attribute. A function carrying
-  `@kotlin.Deprecated(..., level = HIDDEN)` can claim only an exact
-  structural method; otherwise its metadata-only declaration is
-  retained. The reader applies Kotlin API-version availability before
-  call selection (`SPC-0720`). Non-deprecated synthetic methods (such as
-  `reified inline` functions like `toTypedArray`) stay available to
-  Kotlin callers through metadata. Each claimed method or constructor
-  writes its bytecode `(name, descriptor)` back into `jvm_signature` and
-  takes the Kotlin visibility (`internal` becomes
-  `Visibility::Internal`), modality, return nullability, per-parameter
-  nullability, and `KotlinMemberInfo`. A function with no class-file
-  method, such as an `@InlineOnly` one, is added as a member typed from
-  its metadata and marked `kotlin_only` in a class-file stub.
-  Kotlin-only members are excluded from Java source lookup while
-  retaining their stable indices in the declaration. Package members in
-  file facades and multifile parts are static. A `name$default` method
-  of a function declaring defaults becomes
+  matching runs. Each distinct method descriptor is parsed once per
+  class. The reader indexes structural and discarded methods by name and
+  arity and by name and the descriptor parts that relocation preserves.
+  In Pass 1, a function that exactly matches a deprecated JVM method
+  discarded during structural parsing as `ACC_SYNTHETIC` or `ACC_BRIDGE`
+  is set apart, and every remaining function or constructor whose
+  `JvmMemberSignature` matches an unclaimed bytecode member by name and
+  descriptor claims that slot and seeds the class's package-relocation
+  map with identity mappings. In Pass 2, any function that missed Pass 1
+  is set apart if it matches a deprecated discarded JVM method under the
+  class's package-relocation map; otherwise, when an explicit full-arity
+  JVM descriptor missed — as in a relocated JAR whose bytecode
+  descriptors moved packages while compound `JvmMethodSignature`
+  descriptors stayed unrelocated — fallback matching pairs the metadata
+  descriptor slot by slot with a unique unclaimed bytecode member whose
+  descriptor differs only by consistent non-`java.*` package relocation
+  (both prefix-prepend and prefix-replacement) with identical
+  primitives, array dimensions, and simple or nested class names.
+  Without an explicit full-arity descriptor, fallback matches the sole
+  unclaimed member of its name and JVM arity (context receivers, context
+  parameters, receiver, value parameters, and a `suspend` function's
+  `Continuation`, plus an inner class constructor's leading
+  enclosing-instance parameter); an ambiguous match claims nothing. A
+  unique match records the structural JVM signature even if metadata
+  omits the descriptor. For functions, reconciliation retains the exact
+  structural candidates of ambiguous matches in the class stub,
+  excluding any member that a later function, property or bridge claims.
+  Kotlin member and package lookup and the top-level library callable
+  index admit these structural JVM signatures as recovery candidates. A
+  discarded method retains its JVM signature and annotation facts: if
+  Kotlin deprecation annotations identify its declaration, the function
+  set apart is kept as a `kotlin_only` member with those facts, without
+  claiming a structural sibling, and one with no Kotlin deprecation
+  annotation is not restored from a bare JVM `Deprecated` attribute. A
+  function carrying `@kotlin.Deprecated(..., level = HIDDEN)` can claim
+  only an exact structural method; otherwise its metadata-only
+  declaration is retained. The reader applies Kotlin API-version
+  availability before call selection (`SPC-0720`). Non-deprecated
+  synthetic methods (such as `reified inline` functions like
+  `toTypedArray`) stay available to Kotlin callers through metadata.
+  Each claimed method or constructor writes its bytecode
+  `(name, descriptor)` back into `jvm_signature` and takes the Kotlin
+  visibility (`internal` becomes `Visibility::Internal`), modality,
+  return nullability, per-parameter nullability, and `KotlinMemberInfo`.
+  A function with no class-file method, such as an `@InlineOnly` one, is
+  added as a member typed from its metadata and marked `kotlin_only` in
+  a class-file stub. Kotlin-only members are excluded from Java source
+  lookup while retaining their stable indices in the declaration.
+  Package members in file facades and multifile parts are static. A
+  `name$default` method of a function declaring defaults becomes
   `KotlinMemberInfo::DefaultBridge`. Constructors are added from
   metadata only when the class file has none.
 
@@ -509,7 +597,10 @@ and the JVM names of its `getter`, `setter` and `backing_field`:
   `ProtoBuf.PackageFragment` (`strings = 1`, `qualified_names = 2`,
   `package = 3`, `class = 4`). Its name table joins package segments
   with `.` and class segments with `$`, and fails on a qualified-name
-  chain that loops. Each class becomes a `ClassStub` typed from metadata
+  chain that loops. Only parent index −1 ends a chain. The iterative
+  resolver caches prefixes and limits expanded names to 64 MiB per
+  fragment, including the raw class IDs kept for names containing a
+  literal `$`. Each class becomes a `ClassStub` typed from metadata
   alone: kind, visibility, modality, type parameters with bounds,
   supertypes with their arguments (in `interfaces`), sealed subclasses
   (in `permitted_subclasses`), enum entries, constructors, functions,
@@ -544,19 +635,30 @@ and the JVM names of its `getter`, `setter` and `backing_field`:
   the version header (a word count, the version words, and from version
   1.4 a flags word) and `JvmModuleProtoBuf.Module`: each `PackageParts`
   entry's part classes and the multi-file facade each belongs to,
-  including parts whose JVM package differs. No reader refuses or skips
-  metadata because its version is old: the class files, `@Metadata`
-  annotations and `.kotlin_module` files of any Kotlin release from 1.0
-  are read, older than the oldest supported language version included
-  (`REQ-1175`). `KotlinModuleMapping::facade_classes` answers, per
-  package, the classes that hold its top-level declarations. Every
+  including parts whose JVM package differs. Package segments and short
+  names must be nonempty, NUL-free UTF-8 JVM names. A dot or slash
+  separates segments. The empty root package is valid. Readers accept
+  older metadata. Class files, `@Metadata` annotations and
+  `.kotlin_module` files of any Kotlin release from 1.0 are read, older
+  than the oldest supported language version included (`REQ-1175`).
+  `KotlinModuleMapping::facade_classes` answers, per package, the
+  classes that hold its top-level declarations. Every
   `META-INF/*.kotlin_module` file of an archive is merged into the
-  archive's index (`SPC-0740`).
+  archive's index (`SPC-0740`) in archive order, retaining the first
+  occurrence of each package part and facade. Explicit nonzero facade
+  indexes and relocated JVM package indexes must reference existing
+  names. A relocated part can reuse the last JVM package index when its
+  index is omitted. Expanded package and class names and package-part
+  storage share a 256 MiB budget across the module files of an archive.
 - **`.klib`:** `klib.rs::read_klib` requires a `<component>/manifest`,
   takes its `unique_name` as the module name, and parses every
   `<component>/linkdata/package_<fq name>/<file>.knm` and
   `linkdata/root_package/*.knm` as a fragment with the klib extensions.
-  Each fragment's package declarations become a file facade stub
+  Only direct children with nonempty filename stems qualify. Discovery
+  opens local headers only for the selected entries. An unreadable
+  project structure propagates a read error. An absent structure permits
+  ordinary archive discovery. Each fragment's package declarations
+  become a file facade stub
   `<package>.__<module>__[<source set>__[<component>__]]<file>` with
   static members, where `<module>` is the component's `unique_name`,
   `<source set>` the source set directory of a component of a composite
@@ -621,10 +723,11 @@ and the JVM names of its `getter`, `setter` and `backing_field`:
   total, with a 64 MiB limit on each entry. Built-ins and module
   mappings in a JAR share the budget. A klib manifest and its fragments
   share one budget.
-- **Unpacked size of an entry:** a class file, a module descriptor and a
-  JAR manifest are read at most 64 MiB, whatever size the archive
-  states. A larger class file is an error, and a larger descriptor or
-  manifest counts as absent.
+- **Unpacked size of an entry.** Class files and module descriptors have
+  a 64 MiB limit and JAR manifests have a 4 MiB limit. The reader checks
+  decompressed bytes regardless of the size the archive states. An
+  oversized class fails to load. An unreadable descriptor or manifest
+  prevents module identification and filename fallback.
 
 ## Failure paths
 
@@ -675,7 +778,8 @@ and the JVM names of its `getter`, `setter` and `backing_field`:
   structural members.
 - **Corrupt Kotlin resources:** Truncated or malformed
   `.kotlin_builtins` bytes yield no classes, a malformed
-  `.kotlin_module` is ignored (its archive's facades are then found by
-  reading its classes), a `.klib` without a manifest fails to index, and
+  `.kotlin_module` makes the archive's module mapping unavailable (its
+  facades are then found by reading its classes, even when another
+  module file decodes), a `.klib` without a manifest fails to index, and
   a composite metadata archive whose project structure document is
   malformed fails to index, all without panicking.

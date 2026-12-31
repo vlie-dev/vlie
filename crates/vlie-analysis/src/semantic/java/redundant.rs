@@ -48,8 +48,8 @@ impl SemanticVisitor for PotentialLambdaVisitor {
         let Some(body) = node.children().find(|c| c.kind() == SyntaxKind::CLASS_BODY) else {
             return;
         };
-        let members: Vec<SyntaxNode> = body.children().collect();
-        let [method] = members.as_slice() else {
+        let mut members = body.children();
+        let (Some(method), None) = (members.next(), members.next()) else {
             return;
         };
         if method.kind() != SyntaxKind::METHOD_DECL

@@ -12,7 +12,7 @@ use vlie_common::{Diagnostic, DiagnosticKind, SyntaxKind};
 use vlie_parser::SyntaxNode;
 use vlie_salsa::TypeId;
 
-use crate::semantic::common::{significant_text, source_text};
+use crate::semantic::common::{declared_class, significant_text, source_text};
 use crate::semantic::{
     SemanticCheck, SemanticContext, SemanticVisitor, TypeNameAt, TypeVarAt, is_class_header_part,
     type_name_at,
@@ -484,11 +484,7 @@ fn inherits_member_type(cx: &SemanticContext<'_>, decl: &SyntaxNode, name: &str)
     {
         return false;
     }
-    let Some(own_name) = decl_name(decl) else {
-        return false;
-    };
-    let own = own_type_ref(own_name.as_str());
-    let Some(class) = cx.resolve_type_ref_at(decl, &own) else {
+    let Some(class) = declared_class(cx, decl) else {
         return false;
     };
     matches!(
@@ -955,9 +951,6 @@ fn find_enclosing_instance<'db>(
             return EnclosingInstance::Unknown;
         }
         if TYPE_DECL_KINDS.contains(&scope.kind()) {
-            let Some(name) = decl_name(&scope) else {
-                return EnclosingInstance::Unknown;
-            };
             let local = scope
                 .ancestors()
                 .skip(1)
@@ -965,7 +958,7 @@ fn find_enclosing_instance<'db>(
             if local {
                 return EnclosingInstance::Unknown;
             }
-            let Some(tid) = cx.resolve_type_ref_at(&scope, &own_type_ref(&name)) else {
+            let Some(tid) = declared_class(cx, &scope) else {
                 return EnclosingInstance::Unknown;
             };
             let Some(is_outer) = inherits_from(cx, tid, outer) else {
@@ -996,11 +989,6 @@ fn find_enclosing_instance<'db>(
         }
     }
     EnclosingInstance::Missing
-}
-
-/// A bare reference to the type named `name`.
-fn own_type_ref(name: &str) -> vlie_def::TypeRef {
-    vlie_def::TypeRef::named([], vlie_def::Name::new(name))
 }
 
 /// Whether `tid` is `target` or has it among its superclasses, read from the

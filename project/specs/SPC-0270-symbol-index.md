@@ -2,7 +2,7 @@
 id: SPC-0270
 artifact: spec
 status: live
-revised: 2026-12-29
+revised: 2026-12-31
 states:
   [
     REQ-0734,
@@ -380,22 +380,22 @@ start from.
   for an ambiguously reconciled Kotlin function is indexed by its JVM
   name and visibility, with no known extension receiver. The facades are
   the classes the archive's `.kotlin_module` files name and the
-  synthetic facades of its metadata-only packages. An archive without a
-  module file contributes every class whose `@kotlin.Metadata` marks it
-  a facade.
+  synthetic facades of its metadata-only packages. When the module
+  mapping is missing, incomplete or malformed, every class whose
+  `@kotlin.Metadata` marks it a facade contributes.
 - **Archives that are read (`jar_callable_index`)**: Building a symbol
   index reads every class of the archive, so the query decides first
   whether the archive can hold a facade, and gives `None` where it
   can't. A JDK's runtime image and `ct.sym` never do. An archive with a
-  module file does when the file names one, and an archive with a
-  metadata-only package does. `@file:JvmName` can give a facade any
-  name, so the names in an archive that has class files and no module
-  file say nothing. `jar_may_hold_callables` searches the class files of
-  such an archive for the descriptor of `kotlin.Metadata`, stops at the
-  first, and parses none. The answer is stored per archive content
-  (`SPC-0740`), so a Java archive is searched once. An archive with an
-  unreadable class counts as one that can hold a facade, and that answer
-  is not stored.
+  complete module mapping does when the mapping names one, and an
+  archive with a metadata-only package does. `@file:JvmName` can give a
+  facade any name. With a missing, incomplete or malformed mapping,
+  class names alone say nothing about facade presence.
+  `jar_may_hold_callables` searches the class files of such an archive
+  for the descriptor of `kotlin.Metadata`, stops at the first, and
+  parses none. The answer is stored per archive content (`SPC-0740`), so
+  a Java archive is searched once. An archive with an unreadable class
+  counts as one that can hold a facade, and that answer is not stored.
 - **Workspace tables (`unit_top_levels`, `unit_extensions`)**: Each
   module (`SymbolUnit`) has a table of its functions, properties and
   typealiases sorted by name, joined from what each file declares
@@ -912,7 +912,9 @@ its path in the worktree.
 The shared library store keeps each archive's `LibrarySymbolIndex` in
 `Table::DeclIndex` beside its `JarClassIndex` and its `ClassReferences`;
 archive content, release, source set, or any layout version change makes
-the stored entry unreachable.
+the stored entry unreachable. A transient archive index whose bytes no
+longer match the scanned identity contributes open class-reference facts
+(it may name any class), and its symbol index is not persisted.
 
 In-memory per-module joins (`UnitIndex` FSTs and `UnitTrigrams`
 postings) are never persisted because persisting them would rewrite a
@@ -928,8 +930,9 @@ The 16-byte content hash prefixes every `Table::Stubs` and
 `Table::DeclIndex` key. A class path selects the stub, an optional
 release selects the archive class index, and a symbol or reference
 marker with the release and source set selects the archive's symbol
-index or class references (`SPC-0740`). JDK module descriptors use a
-separate fingerprint key.
+index or class references (`SPC-0740`). A Kotlin class-presence marker
+selects the result of a metadata search in that same release and source
+set. JDK module descriptors use a separate fingerprint key.
 
 ## Performance budgets
 

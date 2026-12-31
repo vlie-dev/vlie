@@ -2,7 +2,7 @@
 id: SPC-1750
 artifact: spec
 status: live
-revised: 2026-12-29
+revised: 2026-12-31
 states: [REQ-6751, REQ-6752, REQ-6753, REQ-6754, REQ-6755]
 ---
 
@@ -104,11 +104,12 @@ lint category, and `Counterpart::Kotlinc` in
   constructors, resolves each secondary constructor's `this(...)`
   delegation edge by exact unambiguous argument count, and flags every
   constructor whose chain reaches a cycle, including calls leading into
-  the cycle. Arity lookup and memoized graph traversal cost linear time
-  and space in the number of constructors. Classes where any constructor
-  has a default value (`=`) or `vararg` parameter are skipped. Edges
-  with a missing argument list during recovery or whose count matches
-  more than one constructor are dropped. (REQ-6752)
+  the cycle. Arity lookup and the iterative chain walk shared with
+  `K09009` take linear time and space in the number of constructors.
+  Classes where any constructor has a default value (`=`) or `vararg`
+  parameter are skipped. Edges with a missing argument list during
+  recovery or whose count matches more than one constructor are dropped.
+  (REQ-6752)
 - **Stage and range**: semantic analysis
   (`crates/vlie-analysis/src/semantic/kotlin/construction.rs`); anchored
   on each participating constructor's `KT_CONSTRUCTOR_DELEGATION_CALL`.

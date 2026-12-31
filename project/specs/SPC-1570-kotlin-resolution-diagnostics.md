@@ -2,7 +2,7 @@
 id: SPC-1570
 artifact: spec
 status: live
-revised: 2026-12-30
+revised: 2026-12-31
 states:
   [
     REQ-5851,
@@ -668,8 +668,10 @@ extension called on an incompatible receiver type (`K06011`) (REQ-8498).
   not a call callee, and not under an import or package directive). The
   path must consist entirely of name references connected by dots. A
   call, parenthesized or computed receiver is not a package path. The
-  whole path is a real package (`package_exists`) and does not resolve
-  to a type. (REQ-5860)
+  whole path is a real package and does not resolve to a type.
+  `package_exists` uses Kotlin's package view, including packages and
+  prefixes contributed only by top-level functions, properties or type
+  aliases in Kotlin source. (REQ-5860)
 - Message:
   `"Expression expected, but a package name was found. Append a member, e.g. '{0}.Date'."`
 - Emission: semantic analysis

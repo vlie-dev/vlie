@@ -1,7 +1,7 @@
 ---
 artifact: requirements
 topic: kotlin-diagnostics-overriding
-revised: 2026-12-29
+revised: 2026-12-31
 ---
 
 # Kotlin Diagnostics Overriding requirements
@@ -156,7 +156,7 @@ AbstractMemberNotImplemented.
 
 - class: functional
 - status: approved
-- revised: 2026-12-29
+- revised: 2026-12-31
 - verification: behavioural
 - tests:
   [tests/diagnostics/kotlin/13-overriding-and-inheritance/ConcreteDelegatingClassMissingOtherAbstractIsFlagged.kt,
@@ -176,6 +176,10 @@ implementation, or several interface members of which at least one is
 implemented, the semantic analysis MUST report K13006
 InheritedMemberConflict. An interface property without a getter is not
 implemented.
+
+A delegate MUST supply only the signatures it implements. Two delegates
+supplying the same signature MUST trigger K13006 unless the class
+overrides that member.
 
 ## REQ-6207
 
@@ -281,10 +285,12 @@ overrides nothing.
 
 - class: functional
 - status: approved
-- revised: 2026-12-28
+- revised: 2026-12-31
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/07-context-and-receivers/SuperCallWithDefaultParameters_past_inherited_abstract.kt,
+  [crates/vlie-analysis/src/semantic/kotlin/inheritance/super_calls.rs,
+  tests/diagnostics/kotlin/13-overriding-and-inheritance/SuperCallWithDefaultParameters_inherited_default_before_compiler_2_1_20.kt,
+  tests/diagnostics/kotlin/07-context-and-receivers/SuperCallWithDefaultParameters_past_inherited_abstract.kt,
   tests/diagnostics/kotlin/07-context-and-receivers/SuperCallWithDefaultParameters_trailing_lambda.kt,
   tests/diagnostics/kotlin/07-context-and-receivers/SuperCallWithDefaultParameters_trailing_lambda_fills_last.kt,
   tests/diagnostics/kotlin/07-context-and-receivers/SuperInAnonymousObjectErrors.kt,
@@ -297,6 +303,10 @@ overrides nothing.
 
 When a Kotlin super call omits arguments covered only by default values,
 the semantic analysis MUST report K13012
-KSuperCallWithDefaultParameters, and when a secondary constructor in a
-class with a primary constructor does not delegate through this, K13019
+KSuperCallWithDefaultParameters. A default declared only by an
+overridden function MUST count toward K13012 for compilers from 2.1.20
+and MUST be excluded for earlier compilers.
+
+When a secondary constructor in a class with a primary constructor does
+not delegate through this, the semantic analysis MUST report K13019
 KPrimaryConstructorDelegationCallExpected.

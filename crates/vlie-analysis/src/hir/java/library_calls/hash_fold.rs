@@ -345,11 +345,11 @@ mod tests {
         let hash_code = vlie_hir::file_functions(db.db(), file)[0];
         let bwsm = vlie_hir::function_body(db.db(), hash_code);
         let infer = vlie_infer::inference(db.db(), hash_code);
+        let shared = crate::hir::HirFileContext::new(db.db(), file);
         let cx = HirContext::new(
             db.db(),
             hash_code,
-            file,
-            vlie_common::Language::Java,
+            &shared,
             &bwsm,
             &infer,
             HirContext::cached_graph,

@@ -2,7 +2,7 @@
 id: SPC-1420
 artifact: spec
 status: live
-revised: 2026-12-29
+revised: 2026-12-31
 states:
   [
     REQ-5812,
@@ -306,7 +306,8 @@ anonymous class subtype of `AutoCloseable` (excluding `AutoCloseable`
 itself) whose parameterless `close` (declared or first inherited,
 superclasses before interfaces) declares `InterruptedException` or a
 supertype fires at its declaration keyword or anonymous body `{`
-(REQ-5110). Intersection types (type parameter bounds or intersection
+(REQ-5110). The declaration check visits enum bodies as well as ordinary
+class bodies. Intersection types (type parameter bounds or intersection
 casts) with at least one `AutoCloseable` bound are checked similarly at
 the type parameter name or cast `(`, skipping intersections where a
 non-`AutoCloseable` bound declares `close` (REQ-5728).

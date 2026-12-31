@@ -140,8 +140,10 @@ impl ProjectStructure {
     pub fn read<R: Read + Seek>(
         archive: &mut zip::ZipArchive<R>,
     ) -> Result<Option<Self>, JarReadError> {
-        let Ok(entry) = archive.by_name(PROJECT_STRUCTURE_ENTRY) else {
-            return Ok(None);
+        let entry = match archive.by_name(PROJECT_STRUCTURE_ENTRY) {
+            Ok(entry) => entry,
+            Err(zip::result::ZipError::FileNotFound) => return Ok(None),
+            Err(error) => return Err(error.into()),
         };
         let bytes = crate::jar::read_entry(entry, 16 << 20)?;
         Self::parse(&bytes)
@@ -214,31 +216,39 @@ impl ProjectStructure {
     /// recognized as the Kotlin Gradle plugin names it: its target name
     /// extends another variant's, and it holds fewer source sets.
     fn common_source_sets(&self) -> BTreeSet<SmolStr> {
-        let mut alone = self
+        // A proper prefix sorts before every name that extends it. Keep
+        // just those prefixes on the stack, including all their usages.
+        let mut variants: Vec<_> = self
             .variants
             .iter()
-            .filter(|(name, sets)| !self.is_feature_variant(name, sets))
-            .map(|(_, sets)| sets);
-        let Some(first) = alone.next() else {
-            return BTreeSet::new();
-        };
-        alone.fold(first.clone(), |acc, sets| {
-            acc.intersection(sets).cloned().collect()
-        })
-    }
-
-    /// Whether variant `name`, compiled from `sets`, publishes a feature of
-    /// another variant's target: one whose target name `name`'s extends,
-    /// compiled from a strict superset of `sets`.
-    fn is_feature_variant(&self, name: &str, sets: &BTreeSet<SmolStr>) -> bool {
-        let target = variant_target(name);
-        self.variants.iter().any(|(other, other_sets)| {
-            let base = variant_target(other);
-            target.len() > base.len()
-                && target.starts_with(base)
-                && sets.is_subset(other_sets)
-                && sets.len() < other_sets.len()
-        })
+            .map(|(name, sets)| (variant_target(name), sets))
+            .collect();
+        variants.sort_unstable_by_key(|&(target, _)| target);
+        let mut bases: Vec<(&str, &BTreeSet<SmolStr>)> = Vec::new();
+        let mut common: Option<BTreeSet<SmolStr>> = None;
+        for (target, sets) in variants {
+            while bases
+                .last()
+                .is_some_and(|(base, _)| !target.starts_with(*base))
+            {
+                bases.pop();
+            }
+            let feature = bases.iter().any(|(base, other)| {
+                base.len() < target.len() && sets.len() < other.len() && sets.is_subset(other)
+            });
+            bases.push((target, sets));
+            if !feature {
+                if let Some(common) = &mut common {
+                    common.retain(|name| sets.contains(name));
+                    if common.is_empty() {
+                        return BTreeSet::new();
+                    }
+                } else {
+                    common = Some(sets.clone());
+                }
+            }
+        }
+        common.unwrap_or_default()
     }
 
     /// The source sets seen through platform compilations that resolved
@@ -249,6 +259,7 @@ impl ProjectStructure {
         visibility: KmpMetadataVisibility,
     ) -> BTreeSet<SmolStr> {
         let mut visible: Option<BTreeSet<SmolStr>> = None;
+        let mut saw_concrete = false;
         for resolution in platforms {
             let sets: BTreeSet<SmolStr> = match resolution {
                 PlatformResolution::Unrecorded => continue,
@@ -275,6 +286,10 @@ impl ProjectStructure {
                     sets
                 }
                 PlatformResolution::ConcreteArtifact => {
+                    if saw_concrete {
+                        continue;
+                    }
+                    saw_concrete = true;
                     let common = self.common_source_sets();
                     if common.is_empty() {
                         return BTreeSet::new();
@@ -292,15 +307,14 @@ impl ProjectStructure {
 
     /// `visible` ordered so that a source set comes before every source set
     /// it depends on, as the Kotlin Gradle plugin orders a consumer's
-    /// libraries so that an `actual` comes before its `expect`. Source sets
-    /// the `dependsOn` relation doesn't order keep their declaration order.
+    /// libraries so that an `actual` comes before its `expect`. The traversal
+    /// starts from declared source sets in document order.
     pub(crate) fn most_specific_first(&self, visible: &BTreeSet<SmolStr>) -> Vec<SmolStr> {
         let edges: FxHashMap<&str, &[SmolStr]> = self
             .source_sets
             .iter()
             .map(|(name, parents)| (name.as_str(), parents.as_slice()))
             .collect();
-        let declared: FxHashSet<&str> = edges.keys().copied().collect();
         let roots = self
             .source_sets
             .iter()
@@ -309,7 +323,7 @@ impl ProjectStructure {
             .chain(
                 visible
                     .iter()
-                    .filter(|name| !declared.contains(name.as_str())),
+                    .filter(|name| !edges.contains_key(name.as_str())),
             );
         let mut visited: FxHashSet<&str> = FxHashSet::default();
         let mut order = Vec::with_capacity(visible.len());
@@ -554,6 +568,23 @@ mod tests {
     }
 
     #[test]
+    fn metadata_feature_selection_compares_only_proper_target_prefixes() {
+        let structure = ProjectStructure::parse(
+            br#"{"projectStructure":{"variants":[
+                {"name":"abcApiElements","sourceSet":["a","b","c"]},
+                {"name":"abcFeatureApiElements","sourceSet":["a"]},
+                {"name":"abcSourcesElements","sourceSet":["a","b"]},
+                {"name":"abdApiElements","sourceSet":["a","b","c"]}
+            ]}}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            structure.common_source_sets(),
+            BTreeSet::from(["a".into(), "b".into()])
+        );
+    }
+
+    #[test]
     fn a_variant_names_its_target() {
         assert_eq!(variant_target("jvmApiElements-published"), "jvm");
         assert_eq!(variant_target("wasmJsRuntimeElements"), "wasmJs");
@@ -592,6 +623,23 @@ mod tests {
             structure.visible_source_sets(&[Some(&["a"][..])], KmpMetadataVisibility::AllPlatforms);
         order.sort();
         assert_eq!(names(&order), ["x", "y"]);
+    }
+
+    #[test]
+    fn metadata_read_distinguishes_an_unreadable_structure_from_absence() {
+        use std::io::Cursor;
+
+        let mut writer = zip::ZipWriter::new(Cursor::new(Vec::new()));
+        writer
+            .start_file(
+                PROJECT_STRUCTURE_ENTRY,
+                zip::write::SimpleFileOptions::default(),
+            )
+            .unwrap();
+        let mut bytes = writer.finish().unwrap().into_inner();
+        bytes[0] = 0;
+        let mut archive = zip::ZipArchive::new(Cursor::new(bytes)).unwrap();
+        assert!(ProjectStructure::read(&mut archive).is_err());
     }
 
     #[test]

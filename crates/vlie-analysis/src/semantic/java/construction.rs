@@ -9,6 +9,7 @@
 //! enum-constructor `super()` prohibition. The enum static-reference rule
 //! also reads the constant evaluator to classify declared fields.
 
+use rustc_hash::{FxHashMap, FxHashSet};
 use smol_str::SmolStr;
 use vlie_common::{Diagnostic, DiagnosticKind, SyntaxKind};
 use vlie_def::{MemberItem, Modifiers};
@@ -325,7 +326,7 @@ impl SemanticVisitor for PrologueVisitor {
     fn visit(&mut self, node: &SyntaxNode, _cx: &SemanticContext<'_>, out: &mut Vec<Diagnostic>) {
         let Some(body) = class_body(node) else { return };
         let fields = instance_fields(&body);
-        let initialized: Vec<&SmolStr> = fields
+        let initialized: FxHashSet<&SmolStr> = fields
             .iter()
             .filter(|f| f.has_init)
             .map(|f| &f.name)
@@ -363,7 +364,7 @@ impl SemanticVisitor for PrologueVisitor {
                     let Some((fname, fnode)) = assign_field_target(&target) else {
                         continue;
                     };
-                    if initialized.iter().any(|f| **f == fname) {
+                    if initialized.contains(&fname) {
                         let root = assign.ancestors().last().unwrap_or_else(|| assign.clone());
                         out.push(Diagnostic::with_args(
                             DiagnosticKind::AssignInitializedFieldBeforeConstructor,
@@ -510,8 +511,22 @@ impl SemanticVisitor for RecursiveConstructorVisitor {
         if ctors.is_empty() {
             return;
         }
-        // Arity and varargs flag of each constructor's parameter list.
-        let arities: Vec<(usize, bool)> = ctors.iter().map(param_arity).collect();
+        let mut fixed = FxHashMap::default();
+        let mut varargs = Vec::new();
+        for (index, ctor) in ctors.iter().enumerate() {
+            let (count, variable) = param_arity(ctor);
+            if variable && count > 0 {
+                varargs.push((count - 1, index));
+            } else {
+                fixed
+                    .entry(count)
+                    .and_modify(|candidate| *candidate = None)
+                    .or_insert(Some(index));
+            }
+        }
+        // Only the two smallest varargs minima matter: if the second
+        // matches, the target cannot be unique.
+        varargs.sort_unstable();
 
         // Delegation edge: ctor i → the constructor whose arity (fixed or
         // varargs) matches its `this(...)` argument count, only when that
@@ -521,17 +536,12 @@ impl SemanticVisitor for RecursiveConstructorVisitor {
         for ctor in &ctors {
             let (target_arity, call_node) = this_delegation(ctor);
             let dst = target_arity.and_then(|a| {
-                let matches: Vec<usize> = (0..arities.len())
-                    .filter(|&j| {
-                        let (count, varargs) = arities[j];
-                        if varargs && count > 0 {
-                            a >= count - 1
-                        } else {
-                            count == a
-                        }
-                    })
-                    .collect();
-                (matches.len() == 1).then(|| matches[0])
+                let candidate = fixed.get(&a);
+                match varargs.as_slice() {
+                    [_, (second, _), ..] if *second <= a => None,
+                    [(first, index), ..] if *first <= a => candidate.is_none().then_some(*index),
+                    _ => candidate.copied().flatten(),
+                }
             });
             edge.push(dst);
             this_call.push(call_node);
@@ -542,8 +552,8 @@ impl SemanticVisitor for RecursiveConstructorVisitor {
         // constructor the walk already holds. A constructor the walk has
         // passed is settled, so a later walk through it stops there.
         let mut settled = vec![false; ctors.len()];
+        let mut held = vec![false; ctors.len()];
         for start in 0..ctors.len() {
-            let mut held = vec![false; ctors.len()];
             let mut path: Vec<usize> = Vec::new();
             let mut cur = Some(start);
             while let Some(c) = cur {
@@ -564,6 +574,7 @@ impl SemanticVisitor for RecursiveConstructorVisitor {
                 cur = edge[c];
             }
             for c in path {
+                held[c] = false;
                 settled[c] = true;
             }
         }
@@ -731,13 +742,7 @@ impl SemanticVisitor for SuperCallInObjectVisitor {
 
 // ── J24012 QualifiedForwardReference ─────────────────────────────────────
 
-/// A field of a class body in declaration order: its name, whether it is
-/// static, and its position among the body's initializers.
-struct OrderedField {
-    name: SmolStr,
-    is_static: bool,
-    position: usize,
-}
+type FieldPositions = FxHashMap<(SmolStr, bool), usize>;
 
 /// An initializer of a class body: a field's initializer expression or an
 /// initializer block, with its position and whether it runs in the static
@@ -752,8 +757,8 @@ struct OrderedInitializer {
 /// the order they run. A field shares its position with its own initializer,
 /// so a read at the same position is a self-reference. An interface's fields
 /// are static (JLS 9.3).
-fn ordered_initializers(decl: &SyntaxNode) -> (Vec<OrderedField>, Vec<OrderedInitializer>) {
-    let mut fields = Vec::new();
+fn ordered_initializers(decl: &SyntaxNode) -> (FieldPositions, Vec<OrderedInitializer>) {
+    let mut fields = FieldPositions::default();
     let mut initializers = Vec::new();
     let Some(body) = class_body(decl) else {
         return (fields, initializers);
@@ -774,11 +779,7 @@ fn ordered_initializers(decl: &SyntaxNode) -> (Vec<OrderedField>, Vec<OrderedIni
                         .find(|c| c.kind() == SyntaxKind::NAME)
                         .and_then(|n| name_ident(&n))
                     {
-                        fields.push(OrderedField {
-                            name,
-                            is_static,
-                            position,
-                        });
+                        fields.entry((name, is_static)).or_insert(position);
                     }
                     let has_init = declarator
                         .children_with_tokens()
@@ -966,13 +967,10 @@ impl SemanticVisitor for QualifiedForwardReferenceVisitor {
                 let Some(name) = selected_name(&access) else {
                     continue;
                 };
-                let Some(field) = fields
-                    .iter()
-                    .find(|f| f.name == name && f.is_static == init.is_static)
-                else {
+                let Some(&position) = fields.get(&(name.clone(), init.is_static)) else {
                     continue;
                 };
-                if field.position < init.position {
+                if position < init.position {
                     continue;
                 }
                 let root = access.ancestors().last().unwrap_or_else(|| access.clone());
@@ -984,7 +982,7 @@ impl SemanticVisitor for QualifiedForwardReferenceVisitor {
                         || access.text_range(),
                         |n| vlie_parser::positioning::member_selection(&root, n.text_range()),
                     );
-                let kind = if field.position == init.position {
+                let kind = if position == init.position {
                     DiagnosticKind::QualifiedSelfReference
                 } else {
                     DiagnosticKind::QualifiedForwardReference
@@ -1004,7 +1002,7 @@ impl SemanticVisitor for QualifiedForwardReferenceVisitor {
 fn enum_static_non_constants<'db>(
     cx: &SemanticContext<'db>,
     owner: TypeId<'db>,
-) -> Option<Vec<SmolStr>> {
+) -> Option<FxHashSet<SmolStr>> {
     let db = cx.db();
     let from = cx.file().file_id(db);
     let local_members;
@@ -1081,7 +1079,7 @@ fn enum_instance_contexts(body: &SyntaxNode, out: &mut Vec<SyntaxNode>) {
 /// The names `context` declares as locals, parameters or pattern bindings,
 /// any of which shadows a field of that name; a read of such a name is left
 /// alone.
-fn declared_local_names(context: &SyntaxNode) -> Vec<SmolStr> {
+fn declared_local_names(context: &SyntaxNode) -> FxHashSet<SmolStr> {
     context
         .descendants()
         .filter(|d| {
@@ -1116,7 +1114,7 @@ fn declared_local_names(context: &SyntaxNode) -> Vec<SmolStr> {
 fn enum_static_reads(
     node: &SyntaxNode,
     enum_name: &str,
-    targets: &[SmolStr],
+    targets: &FxHashSet<SmolStr>,
     out: &mut Vec<(SmolStr, SyntaxNode)>,
 ) {
     for child in node.children() {
@@ -1207,7 +1205,7 @@ impl SemanticVisitor for IllegalEnumStaticReferenceVisitor {
         else {
             return;
         };
-        let Some(owner) = super::checked::class_self_tid(cx, node) else {
+        let Some(owner) = crate::semantic::common::declared_class(cx, node) else {
             return;
         };
         let Some(targets) = enum_static_non_constants(cx, owner) else {

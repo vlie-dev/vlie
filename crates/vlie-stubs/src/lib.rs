@@ -11,6 +11,52 @@
 //!
 //! | Invariant | Category (REQ-9420) | Requirement | Test |
 //! | :-- | :-- | :-- | :-- |
+//! | Source-set keys retain the actual archive index and distinguish equal but separate indexes. | pure data structure or algorithm | REQ-3108 | `queries::tests::source_set_keys_keep_their_archive_index_alive_and_distinct` |
+//! | Invalid pool links report the earliest entry across dependency levels. | bytecode decoding | REQ-8662 | `class_parser::tests::entries_that_name_each_other_are_refused_before_they_are_linked` |
+//! | Enclosing methods require valid name and descriptor text. | bytecode decoding | REQ-8662 | `class_parser::tests::class_read_guard_validates_enclosing_method_text` |
+//! | Bootstrap attribute scans have a work limit. | bytecode decoding | REQ-8662 | `class_parser::tests::class_read_guard_bounds_bootstrap_attribute_scans` |
+//! | Descriptor expansion counts types independently of name length. | bytecode decoding | REQ-8662 | `class_parser::tests::class_read_guard_charges_descriptor_types_once_per_parameter` |
+//! | Repeated metadata links cannot duplicate method annotations. | bytecode decoding | REQ-8662 | `class_parser::tests::class_read_guard_links_each_annotated_method_once` |
+//! | Substring projections charge their full input. | bytecode decoding | REQ-3103 | `kotlin_metadata::tests::metadata_substring_budget_counts_the_source` |
+//! | A member budget failure propagates to the container. | bytecode decoding | REQ-3103 | `kotlin_proto::tests::metadata_member_budget_exhaustion_fails_the_container` |
+//! | Overload lookup reuses parsed descriptors. | bytecode decoding | REQ-3102 | `kotlin_metadata::tests::metadata_overloads_parse_descriptors_once` |
+//! | Discarded annotations belong to a single declaration. | bytecode decoding | REQ-3102 | `kotlin_metadata::tests::metadata_discarded_annotations_are_linked_once` |
+//! | Generated files use their individual digests. | bytecode decoding | REQ-3108 | `queries::tests::generated_class_hash_skips_directory_snapshot_and_caches_the_stub` |
+//! | Stale directory probes share verification without cache admission. | bytecode decoding | REQ-3108 | `queries::tests::stale_directory_reads_verify_one_tree_without_publishing` |
+//! | Runtime images bypass archive module and service scans. | bytecode decoding | REQ-3108 | `queries::tests::runtime_images_skip_zip_metadata_reads` |
+//! | A verified negative module answer is reusable. | bytecode decoding | REQ-3110 | `queries::tests::proven_absent_module_uses_one_archive_read` |
+//! | An unreadable archive or class adds no wildcard dependencies. | bytecode decoding | REQ-3108 | `queries::tests::unreadable_inputs_do_not_invent_external_references` |
+//! | A stale session reuses the observed image. | bytecode decoding | REQ-3108 | `jimage::tests::stale_image_request_reuses_the_observed_image` |
+//! | A long or double occupies two pool slots. | bytecode decoding | REQ-8662 | `class_parser::tests::class_read_guard_requires_both_slots_of_a_long_or_double` |
+//! | Shared text consumes the expansion budget on each use. | bytecode decoding | REQ-8662 | `class_parser::tests::class_read_guard_bounds_repeated_text_before_annotation_decoding` |
+//! | Annotation depth and nested attributes are bounded. | bytecode decoding | REQ-8662 | `class_parser::tests::class_read_guard_bounds_annotation_recursion_and_nested_attributes` |
+//! | JVM class names preserve method descriptor boundaries. | bytecode decoding | REQ-8663 | `class_parser::tests::class_read_guard_preserves_jvm_class_names_in_method_descriptors` |
+//! | A signature is valid only in its grammar position. | bytecode decoding | REQ-8663 | `signature::tests::class_read_guard_rejects_malformed_signature_positions` |
+//! | Repeated class entries name one text slot. | pure data structure or algorithm | — | `class_references::tests::class_read_guard_hashes_each_referenced_text_slot_once` |
+//! | An incomplete bundle yields no partial pairs. | bytecode decoding | REQ-3100 | `class_parser::tests::incomplete_bundle_instructions_do_not_supply_partial_pairs` |
+//! | Loaded strings follow the bytecode instructions. | bytecode decoding | REQ-3100 | `class_parser::tests::loaded_strings_follow_the_instructions` |
+//! | Reserved parameter flags and malformed text recover together. | bytecode decoding | REQ-8662 | `class_parser::tests::class_read_guard_combines_flag_and_text_recovery` |
+//! | A restored ZIP64 rewrite cannot change the directory being parsed. | bytecode decoding | REQ-3108 | `jar::tests::zip64_identity_survives_a_restored_rewrite_during_parsing` |
+//! | A restored ZIP rewrite cannot change the directory being parsed. | bytecode decoding | REQ-3108 | `jar::tests::zip_identity_survives_a_restored_rewrite_during_parsing` |
+//! | Filename versions follow javac boundaries. | bytecode decoding | REQ-3110 | `automatic_module::tests::module_identity_uses_javac_filename_version_boundaries` |
+//! | A module requires a readable archive and descriptor. | bytecode decoding | REQ-3110 | `automatic_module::tests::module_identity_requires_a_readable_archive_and_descriptor` |
+//! | An invalid manifest name precludes filename fallback. | bytecode decoding | REQ-3110 | `automatic_module::tests::module_identity_rejects_invalid_manifest_names_without_filename_fallback` |
+//! | The release selects a unique descriptor matching its module directory. | bytecode decoding | REQ-3108 | `jdk_modules::tests::module_identity_matches_the_unique_release_directory` |
+//! | Component lookup ignores unrelated local headers. | bytecode decoding | REQ-3103 | `klib::tests::metadata_components_ignore_unrelated_local_headers` |
+//! | Only direct fragment entries count. | bytecode decoding | REQ-3103 | `klib::tests::metadata_fragments_require_direct_children` |
+//! | Qualified names require valid parent indices. | bytecode decoding | REQ-3103 | `kotlin_builtins::tests::metadata_qualified_names_require_valid_parent_indices` |
+//! | Qualified names share resolved prefixes. | bytecode decoding | REQ-3103 | `kotlin_builtins::tests::metadata_shared_qualified_names_resolve_once` |
+//! | Variant selection respects target boundaries. | bytecode decoding | REQ-3103 | `kotlin_project_structure::tests::metadata_feature_selection_compares_only_proper_target_prefixes` |
+//! | An unreadable project structure differs from an absent one. | bytecode decoding | REQ-3103 | `kotlin_project_structure::tests::metadata_read_distinguishes_an_unreadable_structure_from_absence` |
+//! | Invalid package and part names invalidate a module mapping. | bytecode decoding | REQ-3103 | `kotlin_module::tests::metadata_module_rejects_malformed_package_and_part_names` |
+//! | Nested scopes share inherited tables. | bytecode decoding | REQ-3103 | `kotlin_proto::tests::metadata_nested_scopes_share_inherited_tables` |
+//! | Wire field numbers must be in range. | bytecode decoding | REQ-3103 | `kotlin_proto::tests::metadata_rejects_out_of_range_field_numbers` |
+//! | Generic arrays box elements and fields cannot be void. | bytecode decoding | REQ-3103 | `kotlin_proto::tests::metadata_uses_reference_array_elements_and_nonvoid_fields` |
+//! | Repeated type messages share a byte limit. | bytecode decoding | REQ-3103 | `kotlin_proto::tests::metadata_repeated_type_messages_have_a_byte_limit` |
+//! | Wire field counts are bounded. | bytecode decoding | REQ-3103 | `kotlin_proto::tests::metadata_field_counts_are_bounded` |
+//! | Repeated JVM names share storage. | bytecode decoding | REQ-3102 | `kotlin_metadata::tests::metadata_repeated_jvm_names_share_storage` |
+//! | Substring offsets count UTF-16 code units. | bytecode decoding | REQ-3102 | `kotlin_metadata::tests::metadata_substrings_count_utf16_code_units` |
+//! | A unique arity match retains the structural descriptor. | bytecode decoding | REQ-3102 | `kotlin_metadata::tests::metadata_unique_arity_records_the_structural_signature` |
 //! | A scheduled prefetch uses only admitted shared background workers. | concurrency or cancellation | REQ-3121 | `prefetch::tests::shared_prefetch_uses_only_admitted_workers` |
 //! | Deprecated synthetic Kotlin declarations retain their versioned annotation facts. | pure data structure or algorithm | REQ-3102 | `kotlin_metadata::tests::discarded_deprecated_method_keeps_versioned_kotlin_annotations` |
 //! | Ambiguous arity matching retains structural candidates without claiming any. | pure data structure or algorithm | REQ-3102 | `kotlin_metadata::tests::ambiguous_arity_claims_nothing` |
@@ -31,6 +77,36 @@
 //! | A mutated archive is read or refused without a panic. | error path that no source file can reach | REQ-9442 | `tests/it/kotlin_reader_properties.rs::a_mutated_archive_never_panics` |
 //! | A damaged runtime image reads or fails without a panic. | error path that no source file can reach | REQ-9470 | `tests/it/jimage.rs::a_damaged_image_reads_or_fails` |
 //! | A signature nested deeper than the limit, or with over 255 array dimensions, is malformed. | error path that no source file can reach | REQ-9442 | `signature::tests::a_deeply_nested_signature_is_malformed` |
+//! | An opened archive's module name comes from its own manifest. | bytecode decoding | REQ-3108 | `automatic_module::tests::opened_archive_uses_its_own_manifest_after_path_replacement` |
+//! | A manifest recognizes main-section attributes regardless of ASCII case. | bytecode decoding | — | `automatic_module::tests::manifest_attributes_use_the_main_section_and_ignore_ascii_case` |
+//! | A versioned module descriptor is eligible only in the archive's multi-release view. | bytecode decoding | — | `automatic_module::tests::versioned_module_descriptors_require_manifest_opt_in_and_release` |
+//! | Indexing class names does not open unrelated ZIP local headers. | bytecode decoding | — | `jar::tests::class_index_does_not_open_unrelated_zip_entries` |
+//! | Release views of one open signature archive keep their own class sets. | bytecode decoding | REQ-7931 | `jar::tests::ct_sym_release_views_share_one_open_archive` |
+//! | A missing first class still exposes an archive replacement before cache admission. | bytecode decoding | REQ-3108 | `queries::tests::replacement_bytes_never_fill_the_stub_cache_for_the_old_archive` |
+//! | Partial module descriptor lists are never admitted to the shared cache. | bytecode decoding | REQ-9779 | `jdk_modules::tests::incomplete_ct_sym_descriptor_list_is_not_cached` |
+//! | A Kotlin metadata presence result is specific to one release view of an archive. | pure data structure or algorithm | REQ-3108 | `queries::tests::kotlin_presence_in_a_multi_release_jar_is_keyed_by_release` |
+//! | Failed indexes remain transient while the warning is shared per path and caller context. | error path that no source file can reach | REQ-3108 | `queries::tests::transient_index_failures_share_the_warning_for_one_path` |
+//! | Service descriptor changes select a new class-directory identity, including restored-mtime replacement. | incremental recomputation | REQ-3108 | `queries::class_directory::directory_service_changes_select_a_new_jar_identity` |
+//! | Invalid part references invalidate a module mapping. | bytecode decoding | REQ-3103 | `kotlin_module::tests::invalid_kotlin_module_part_references_are_rejected` |
+//! | Relocated parts reuse the final package index. | bytecode decoding | REQ-3103 | `kotlin_module::tests::relocated_parts_reuse_the_last_package_id` |
+//! | One malformed Kotlin module file leaves the archive's class scanning open. | bytecode decoding | REQ-3103 | `jar::tests::a_malformed_module_mapping_requires_class_scanning` |
+//! | Expanded names share a budget across module files. | pure data structure or algorithm | REQ-3103 | `kotlin_module::tests::expanded_module_names_share_a_budget_across_files` |
+//! | Merged module parts keep first occurrence order. | pure data structure or algorithm | REQ-3103 | `kotlin_module::tests::module_merge_keeps_first_occurrence_order` |
+//! | Explicit unknown qualifiers retain provenance under defaults. | bytecode decoding | REQ-3101 | `nullability::tests::nullness_unspecified_keeps_its_provenance_under_a_parameter_default` |
+//! | Nullable annotations win conflicts. | bytecode decoding | REQ-3101 | `nullability::tests::a_nullable_statement_wins` |
+//! | Image reads reject changes even without a reliable stamp. | bytecode decoding | REQ-3108 | `jimage::tests::untrusted_stamp_cannot_admit_changed_resource_bytes` |
+//! | Unhashed opens require current content. | bytecode decoding | REQ-3108 | `jimage::tests::untrusted_stamp_with_no_expected_hash_observes_current_image` |
+//! | Verified image reads can cross block boundaries. | bytecode decoding | REQ-3108 | `jimage::tests::verified_image_ranges_cross_block_boundaries` |
+//! | JImage rejects count mismatches and duplicate resource names. | bytecode decoding | REQ-6036 | `jimage::tests::image_rejects_resource_count_disagreement_and_duplicate_names` |
+//! | Vacated workers count against the cap until completion. | concurrency or cancellation | REQ-3121 | `prefetch::tests::replacement_does_not_stack_workers_that_have_vacated_but_not_exited` |
+//! | A saturated joiner runs its own prefetch and checks cancellation between archives. | concurrency or cancellation | REQ-3121 | `prefetch::tests::a_scheduler_worker_can_join_when_its_other_workers_are_occupied` |
+//! | A runtime join avoids blocking receives. | concurrency or cancellation | REQ-3121 | `prefetch::tests::joining_shared_prefetch_in_runtime_context_does_not_panic` |
+//! | A stopped join abandons unclaimed archives. | concurrency or cancellation | REQ-3121 | `prefetch::tests::a_stopped_join_abandons_its_unclaimed_queue` |
+//! | Repair finds the directory despite prefixes and misleading comments. | bytecode decoding | REQ-3108 | `jar::tests::unicode_path_repair_handles_prefixes_and_zip_like_comment_bytes` |
+//! | Duplicate ZIP names select the last entry. | bytecode decoding | REQ-3108 | `jar::tests::duplicate_zip_entries_serve_the_last_class_once` |
+//! | Manifest class-path references name decoded local paths. | configuration, project-model or command-line parsing | REQ-6966 | `jar::tests::manifest_class_path_decodes_local_uri_references` |
+//! | Only a valid module class header can declare a module. | bytecode decoding | REQ-3108 | `jdk_modules::descriptor::tests::only_a_single_module_attribute_of_module_info_defines_a_descriptor` |
+//! | Expanded descriptor names share a limit. | bytecode decoding | REQ-3108 | `jdk_modules::descriptor::tests::repeated_pool_names_cannot_expand_a_module_descriptor_without_bound` |
 
 #[cfg(test)]
 use vlie_test_support as _;
@@ -64,14 +140,15 @@ mod signature;
 mod stub_memo;
 mod symbol_cache;
 mod timing;
+mod verified;
 
 /// Core data model for bytecode stubs.
 pub use class_stub::{
     AnnotationEnumConstant, ArrayParamElement, ClassKind, ClassStub, ConstantValue, Deprecation,
     FqName, InvocationKind, JavaNullabilityAnnotation, KotlinClassInfo, KotlinClassKind,
     KotlinValueParam, MemberKind, MemberNullability, MemberSignature, MemberStub, Modality,
-    Nullability, PreviewApi, ProcessorSupport, ReadNotes, RequiresIdentity, TypeArg, TypeKind,
-    TypeParam, TypeRef, UnreadableClass, Visibility, is_signature_polymorphic,
+    Nullability, PreviewApi, ProcessorSupport, ReadNotes, RequiresIdentity, TypeArg, TypeParam,
+    TypeRef, UnreadableClass, Visibility, is_signature_polymorphic,
 };
 
 /// The outside classes an archive's class files name.
@@ -106,7 +183,7 @@ pub use proprietary::jdk_proprietary_packages;
 pub use queries::{has_kotlin_metadata, jdk_has_class_at, jdk_release_view};
 
 /// Accounting for time spent lazily decoding the classpath into stubs.
-pub use timing::{reset_stub_decode_elapsed, stub_decode_elapsed};
+pub use timing::stub_decode_elapsed;
 
 /// The module a JAR is, and the automatic module name of a plain
 /// (non-modular) JAR, read from the file outside any database.
