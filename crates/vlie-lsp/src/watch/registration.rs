@@ -131,11 +131,7 @@ pub(super) fn coverage_changed(state: &mut ServerState) {
 /// Everything the client has to watch for the current configuration and build
 /// inputs.
 fn client_patterns(state: &ServerState, coverage: &ClientCoverage) -> Patterns {
-    let relative = coverage
-        .client
-        .filter()
-        .negotiated()
-        .watched_files_relative;
+    let relative = coverage.client.filter().negotiated().watched_files_relative;
     let config = state.workspace.watch.config.read();
     watchers(&state.roots, relative, &config.project_watch_targets)
         .into_iter()

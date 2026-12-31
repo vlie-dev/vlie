@@ -235,17 +235,16 @@ configuration across a daemon restart (SPC-0755).
   recreating or shadowing one of these files leaves it unchanged. When
   the directory of the user file doesn't exist, the deepest missing
   ancestor is watched in its place, and a report of it rereads the
-  configuration.
-  Reindexing the same roots retains these paths and previously known
-  extension imports until the new configuration is read. Named import
-  paths include missing files, so their creation is observable. Covered
-  import paths and incoming file and ancestor notifications compare in
-  canonical native filesystem form, including symlink aliases. The
-  client's watchers are the distinct patterns that the configurations
-  and the build inputs need together. Only a change to that set
-  advances the desired watch revision. Physical native watch targets
-  follow each change while the client hasn't confirmed the desired
-  revision.
+  configuration. Reindexing the same roots retains these paths and
+  previously known extension imports until the new configuration is
+  read. Named import paths include missing files, so their creation is
+  observable. Covered import paths and incoming file and ancestor
+  notifications compare in canonical native filesystem form, including
+  symlink aliases. The client's watchers are the distinct patterns that
+  the configurations and the build inputs need together. Only a change
+  to that set advances the desired watch revision. Physical native watch
+  targets follow each change while the client hasn't confirmed the
+  desired revision.
 - **Client dynamic watchers**: When the client declares
   `workspace.didChangeWatchedFiles.dynamicRegistration`, the server
   registers watchers (replacing any prior registration under

@@ -419,10 +419,7 @@ mod tests {
             dir.path(),
             "Manifest-Version: 1.0\nAutomatic-Module-Name: org.slf4j\n",
         );
-        assert_eq!(
-            manifest_module_name(&jar),
-            Some(SmolStr::new("org.slf4j"))
-        );
+        assert_eq!(manifest_module_name(&jar), Some(SmolStr::new("org.slf4j")));
         assert_eq!(automatic_module_name(&jar), Some(SmolStr::new("org.slf4j")));
     }
 

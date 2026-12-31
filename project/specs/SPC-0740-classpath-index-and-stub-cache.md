@@ -638,29 +638,28 @@ The on-disk cache uses `vlie-store` (LMDB via `heed`) located at
   Request-derived workspace archive fingerprints use
   `ContentHash::of_authorized_classpath_entry_cached`, which reads
   through authorized file and directory handles and shares the hash
-  registry. Both readers use the same class-directory walk: a directory
-  that denies its listing is skipped, and any other failure to list a
-  directory or to open or hash a listed file is returned.
-  `load_class_stub_through` passes `path_str` (the entry path inside the
-  archive, such as `java/lang/String.class` or
-  `META-INF/versions/17/Foo.class`) as the second half of the stub key.
-  ZIP and jimage readers verify the identity of the open file, which
-  also supplies index names, manifest, Kotlin fragments, service lists,
-  and descriptors. ZIP entry reads check the central-directory CRC.
-  Directory parsing checks a settled open-file stamp or verifies the
-  directory and footer in blocks from the identity stream. Jimage reads
-  check the settled open-file stamp or block hashes from the same
-  streamed whole-file digest (`SPC-0730`). A stale session can reuse an
-  observed image with the same path stamp. Bytes under a different
-  identity can be decoded for the caller but cannot populate the shared
-  decoded-stub memo or writer. Indexes of replacement content stay
-  transient. They have no persistent symbol key, their callable presence
-  is conservative, and their references are open (may name any class). A
-  failed read alone adds no references. An incomplete read cannot
-  populate the persistent reference cache. A Kotlin class-presence fact
-  is keyed by the index's release and source set as well as content and
-  schema versions; a negative result at one release cannot exclude
-  facades at another.
+  registry. Both readers use the same class-directory walk: a failure to
+  list a directory or to open or hash a listed file is returned, so part
+  of a tree never has a content identity. `load_class_stub_through`
+  passes `path_str` (the entry path inside the archive, such as
+  `java/lang/String.class` or `META-INF/versions/17/Foo.class`) as the
+  second half of the stub key. ZIP and jimage readers verify the
+  identity of the open file, which also supplies index names, manifest,
+  Kotlin fragments, service lists, and descriptors. ZIP entry reads
+  check the central-directory CRC. Directory parsing checks a settled
+  open-file stamp or verifies the directory and footer in blocks from
+  the identity stream. Jimage reads check the settled open-file stamp or
+  block hashes from the same streamed whole-file digest (`SPC-0730`). A
+  stale session can reuse an observed image with the same path stamp.
+  Bytes under a different identity can be decoded for the caller but
+  cannot populate the shared decoded-stub memo or writer. Indexes of
+  replacement content stay transient. They have no persistent symbol
+  key, their callable presence is conservative, and their references are
+  open (may name any class). A failed read alone adds no references. An
+  incomplete read cannot populate the persistent reference cache. A
+  Kotlin class-presence fact is keyed by the index's release and source
+  set as well as content and schema versions; a negative result at one
+  release cannot exclude facades at another.
 - **Maintenance helpers.** `disk_cache::invalidate_stale_cache` prunes
   obsolete archives. `library_cache_status`, `clear_library_cache`, and
   `compact_library_cache` delegate explicit maintenance of the shared

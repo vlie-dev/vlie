@@ -310,13 +310,12 @@ mod tests {
         std::fs::create_dir_all(&services).unwrap();
         let descriptor = services.join("p.Svc");
         std::fs::write(&descriptor, "p.One\n").unwrap();
-        let stamps = [ArchiveAccess::Ordinary, ArchiveAccess::Authorized].map(|access| {
-            ArchiveStamp {
+        let stamps =
+            [ArchiveAccess::Ordinary, ArchiveAccess::Authorized].map(|access| ArchiveStamp {
                 path: root.to_owned(),
                 hash: ArchiveStamp::hash(root, access),
                 access,
-            }
-        });
+            });
         assert!(stamps[0].hash.is_some() && stamps[0].hash == stamps[1].hash);
         assert!(stamps.iter().all(ArchiveStamp::is_current));
         std::fs::write(&descriptor, "p.Two\n").unwrap();
@@ -325,7 +324,7 @@ mod tests {
 
     #[cfg(unix)]
     #[test]
-    fn unreadable_processor_subdirectory_keeps_fingerprint_current() {
+    fn an_unreadable_processor_subdirectory_omits_the_entry_until_it_is_readable() {
         use std::os::unix::fs::PermissionsExt;
         use std::sync::Arc;
 
@@ -343,7 +342,7 @@ mod tests {
         std::fs::create_dir_all(&unreadable).unwrap();
         std::fs::write(&class, b"processor").unwrap();
         std::fs::write(unreadable.join("Hidden.class"), b"hidden").unwrap();
-        let _mode = RestoreMode(unreadable.clone());
+        let mode = RestoreMode(unreadable.clone());
         std::fs::set_permissions(&unreadable, std::fs::Permissions::from_mode(0o000)).unwrap();
 
         let javac = Arc::new(vlie_salsa::JavacOptions {
@@ -351,11 +350,9 @@ mod tests {
             ..Default::default()
         });
         let archives = crate::bootstrap::processor_archives([&javac]);
-        assert_eq!(archives.len(), 1);
-        assert_eq!(
-            archives[0].hash,
-            vlie_project::compute_jar_hash(&directory).unwrap()
-        );
+        // Neither reader gives part of a tree a content identity.
+        assert!(archives.is_empty());
+        assert!(vlie_project::compute_jar_hash(&directory).is_err());
 
         let mut db = vlie_salsa::VlieDatabase::new();
         let options = vlie_salsa::CompilerOptions::builder(
@@ -370,7 +367,7 @@ mod tests {
         let stamps = ArchiveStamp::of(&db, &[], Default::default());
         let stamp = stamps.iter().find(|stamp| stamp.path == directory).unwrap();
         assert!(stamp.is_current());
-        std::fs::write(&class, b"changed").unwrap();
+        drop(mode);
         assert!(!stamp.is_current());
     }
 

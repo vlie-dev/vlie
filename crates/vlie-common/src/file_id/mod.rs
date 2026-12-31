@@ -249,12 +249,8 @@ impl ContentHash {
                 if !is_directory {
                     return Err(error);
                 }
-                Self::walk_class_directory(
-                    path,
-                    filesystem::read_directory,
-                    filesystem::open_read,
-                )
-                .map(|(hash, _)| hash)
+                Self::walk_class_directory(path, filesystem::read_directory, filesystem::open_read)
+                    .map(|(hash, _)| hash)
             }
         }
     }
@@ -460,10 +456,10 @@ impl ContentHash {
         std::fs::read_dir(path)?
             .map(|entry| {
                 let entry = entry?;
-                let metadata = entry.metadata()?;
-                let kind = if metadata.is_dir() {
+                let meta = entry.metadata()?;
+                let kind = if meta.is_dir() {
                     EntryKind::Directory
-                } else if metadata.is_file() {
+                } else if meta.is_file() {
                     EntryKind::File
                 } else {
                     EntryKind::Other
@@ -477,8 +473,8 @@ impl ContentHash {
     }
 
     /// Hash the classes and direct service descriptors under `path`, which
-    /// `list` and `open` read. A directory that denies its listing holds no
-    /// class any reader can load, so the walk passes over it.
+    /// `list` and `open` read. A directory that can't be listed fails the
+    /// walk, so part of a tree never gets a content identity.
     fn walk_class_directory(
         path: &std::path::Path,
         list: impl Fn(&std::path::Path) -> std::io::Result<Vec<crate::filesystem::DirectoryEntry>>,
@@ -489,12 +485,7 @@ impl ContentHash {
         let mut stack = vec![(path.to_path_buf(), String::new())];
         while let Some((dir, prefix)) = stack.pop() {
             crate::cancellation::checkpoint();
-            let read = match list(&dir) {
-                Ok(read) => read,
-                Err(error) if error.kind() == std::io::ErrorKind::PermissionDenied => continue,
-                Err(error) => return Err(error),
-            };
-            for entry in read {
+            for entry in list(&dir)? {
                 crate::cancellation::checkpoint();
                 let name = entry.name.to_string_lossy();
                 let relative = if prefix.is_empty() {

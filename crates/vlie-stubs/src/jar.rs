@@ -4,7 +4,7 @@
 //! JAR and multi-release JAR (MRJAR) reading.
 
 use std::fs::File;
-use std::io::{BufReader, Cursor, Read, Seek};
+use std::io::{BufReader, Cursor, Read, Seek, SeekFrom};
 use std::path::Path;
 
 use crate::verified::{IO_CHUNK_BYTES, VerifiedFile};
@@ -106,7 +106,7 @@ fn open_archive_impl(
 ) -> Result<(ZipArchive<JarBytes>, Option<ContentHash>), JarReadError> {
     #[cfg(test)]
     OPENS.set(OPENS.get() + 1);
-    let mut opened = file.try_clone()?;
+    let check = file.try_clone()?;
     let settled = if identify {
         let started = std::time::SystemTime::now();
         FileStamp::of(&file.metadata()?).filter(|stamp| stamp.settled_before(started))
@@ -131,7 +131,7 @@ fn open_archive_impl(
     match parsed {
         Ok(archive) => {
             let stamp_changed = match settled {
-                Some(stamp) => FileStamp::of(&opened.metadata()?) != Some(stamp),
+                Some(stamp) => FileStamp::of(&check.metadata()?) != Some(stamp),
                 None => false,
             };
             if stamp_changed
@@ -144,10 +144,11 @@ fn open_archive_impl(
             Ok((archive, identity))
         }
         Err(error @ zip::result::ZipError::InvalidArchive(_)) => {
-            opened.rewind()?;
+            let mut file = check;
+            file.seek(SeekFrom::Start(0))?;
             // Repair is a compatibility path; never allocate a whole
             // arbitrarily large invalid archive on that path.
-            let mut bytes = read_bounded(opened, 256 << 20, "archive repair")?;
+            let mut bytes = read_bounded(file, 256 << 20, "archive repair")?;
             let mut identity = None;
             if !retag_unicode_extra_fields(&mut bytes, |original| {
                 identity = identify.then(|| ContentHash::of_archive_bytes(original));
