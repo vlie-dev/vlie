@@ -3,70 +3,98 @@
 
 //! Which Dependabot pull requests are trusted, and their squash text.
 
-use std::fmt::Write;
-use std::process::Command;
+use std::path::Path;
 use std::sync::LazyLock;
 
 use anyhow::{Context, Result, bail};
 use regex::Regex;
+use serde::Deserialize;
 use serde_json::{Value, json};
 
-use super::{field, integer, message_problems, pattern, pipe, text};
+use super::{field, integer, message_problems, pattern, text};
+use crate::github::{GitHub, encode_query};
+use crate::workspace::workspace_root;
 
 const DEPENDABOT: &str = "dependabot[bot]";
 
-static WORKFLOW_FILE: LazyLock<Regex> =
-    LazyLock::new(|| pattern(r"^\.github/workflows/[^/]+\.ya?ml$"));
-static DEPENDENCY_FILE: LazyLock<Regex> = LazyLock::new(|| {
-    pattern(concat!(
-        r"^(?:Cargo\.(?:toml|lock)|fuzz/Cargo\.(?:toml|lock)|crates/[^/]+/Cargo\.toml|",
-        r"(?:editors/(?:vscode|sublime|vim/coc-vlie)|grammars)/package(?:-lock)?\.json|",
-        r"editors/vscode/test/e2e/maven/pom\.xml)$",
-    ))
-});
+/// What Dependabot updates, relative to the repository root.
+const CONFIGURATION: &str = ".github/dependabot.yml";
+
+/// A workflow, or the definition of a local action.
+static ACTIONS_FILE: LazyLock<Regex> =
+    LazyLock::new(|| pattern(r"^\.github/(?:workflows/[^/]+|actions/[^/]+/action)\.ya?ml$"));
+
+/// Manifests that get security updates only, which Dependabot sends without an
+/// entry in its configuration.
+const SECURITY_ONLY: [&str; 1] = ["editors/vscode/test/e2e/maven/pom.xml"];
+
+/// The files that a Dependabot update can change: the manifests and the lock
+/// files of each location that `.github/dependabot.yml` names. The list has no
+/// second copy here, so a location that Dependabot starts to update is accepted.
+pub(super) struct SupportedFiles(Vec<Regex>);
+
+#[derive(Deserialize)]
+struct Configuration {
+    updates: Vec<Ecosystem>,
+}
+
+#[derive(Deserialize)]
+struct Ecosystem {
+    #[serde(rename = "package-ecosystem")]
+    name: String,
+    directories: Vec<String>,
+}
+
+impl SupportedFiles {
+    pub(super) fn load(root: &Path) -> Result<Self> {
+        let path = root.join(CONFIGURATION);
+        let text =
+            std::fs::read_to_string(&path).with_context(|| format!("reading {}", path.display()))?;
+        Self::parse(&text).with_context(|| format!("parsing {}", path.display()))
+    }
+
+    pub(super) fn parse(configuration: &str) -> Result<Self> {
+        let configuration: Configuration = oneyaml::from_str(configuration)?;
+        let mut files: Vec<Regex> = SECURITY_ONLY
+            .iter()
+            .map(|path| pattern(&format!("^{}$", regex::escape(path))))
+            .collect();
+        for ecosystem in &configuration.updates {
+            for directory in &ecosystem.directories {
+                let directory = directory.trim_matches('/');
+                let names = match (ecosystem.name.as_str(), directory) {
+                    // The members of the root workspace share its lock file.
+                    ("cargo", "") => r"(?:Cargo\.(?:toml|lock)|crates/[^/]+/Cargo\.toml)",
+                    ("cargo", _) => r"Cargo\.(?:toml|lock)",
+                    ("npm", _) => r"package(?:-lock)?\.json",
+                    ("github-actions", "") => r"\.github/workflows/[^/]+\.ya?ml",
+                    ("github-actions", _) => r"action\.ya?ml",
+                    (other, _) => bail!("the ecosystem {other} is not supported"),
+                };
+                let prefix = match directory {
+                    "" => String::new(),
+                    _ => regex::escape(directory).replace(r"\*", "[^/]+") + "/",
+                };
+                files.push(pattern(&format!("^{prefix}{names}$")));
+            }
+        }
+        Ok(Self(files))
+    }
+
+    pub(super) fn contains(&self, path: &str) -> bool {
+        self.0.iter().any(|file| file.is_match(path))
+    }
+}
 
 pub(super) fn is_dependabot(pr: &Value) -> bool {
     pr["user"]["login"] == DEPENDABOT && pr["user"]["type"] == "Bot"
-}
-
-fn api(endpoint: &str, paginate: bool, payload: Option<&Value>) -> Result<Value> {
-    let mut command = Command::new("gh");
-    let method = if payload.is_some() { "PATCH" } else { "GET" };
-    command.args(["api", "--method", method, endpoint]);
-    if paginate {
-        command.args(["--paginate", "--slurp"]);
-    }
-    if payload.is_some() {
-        command.args(["--input", "-"]);
-    }
-    let input = payload.map(Value::to_string);
-    let output = pipe(command, input.as_deref())?;
-    if !output.status.success() {
-        bail!(
-            "GitHub API request failed for {endpoint}: {}",
-            String::from_utf8_lossy(&output.stderr).trim()
-        );
-    }
-    let value: Value = serde_json::from_slice(&output.stdout)
-        .with_context(|| format!("parsing the GitHub API response for {endpoint}"))?;
-    if !paginate {
-        return Ok(value);
-    }
-    let pages = value.as_array().context("expected a list of pages")?;
-    Ok(Value::Array(
-        pages
-            .iter()
-            .filter_map(Value::as_array)
-            .flatten()
-            .cloned()
-            .collect(),
-    ))
 }
 
 /// The changed paths of an update that only Dependabot and GitHub wrote.
 pub(super) fn scope(
     pr: &Value,
     repository: &str,
+    supported: &SupportedFiles,
     commits: &[Value],
     files: &[Value],
 ) -> Result<Vec<String>> {
@@ -105,7 +133,7 @@ pub(super) fn scope(
     for item in files {
         let path = text(item, "filename")?;
         if text(item, "status")? != "modified"
-            || !(DEPENDENCY_FILE.is_match(path) || WORKFLOW_FILE.is_match(path))
+            || !supported.contains(path)
         {
             bail!("{path} is outside the supported dependency and workflow changes.");
         }
@@ -115,23 +143,22 @@ pub(super) fn scope(
 }
 
 pub(super) fn read(
-    endpoint: &str,
-    repository: &str,
+    github: &GitHub,
+    number: u64,
     expected_head: Option<&str>,
 ) -> Result<(Value, Vec<String>)> {
-    let pr = api(endpoint, false, None)?;
+    let endpoint = format!("pulls/{number}");
+    let pr = github.get(&endpoint)?;
     if let Some(expected) = expected_head
         && text(field(&pr, "head")?, "sha")? != expected
     {
         bail!("Dependabot PR head changed. Check the latest revision.");
     }
-    let list = |what: &str| -> Result<Vec<Value>> {
-        let value = api(&format!("{endpoint}/{what}?per_page=100"), true, None)?;
-        Ok(value.as_array().cloned().unwrap_or_default())
-    };
+    let list = |what: &str| github.list(&format!("{endpoint}/{what}?per_page=100"), None);
     let commits = list("commits")?;
     let files = list("files")?;
-    let paths = scope(&pr, repository, &commits, &files)?;
+    let supported = SupportedFiles::load(&workspace_root()?)?;
+    let paths = scope(&pr, github.repository(), &supported, &commits, &files)?;
     Ok((pr, paths))
 }
 
@@ -141,7 +168,7 @@ pub(super) fn message(number: u64, paths: &[String]) -> Value {
     if paths.iter().all(|p| p.starts_with("editors/vscode/")) {
         component = "VS Code ";
     }
-    if paths.iter().all(|p| WORKFLOW_FILE.is_match(p)) {
+    if paths.iter().all(|p| ACTIONS_FILE.is_match(p)) {
         component = "GitHub Actions ";
     }
     json!({
@@ -153,24 +180,7 @@ pub(super) fn message(number: u64, paths: &[String]) -> Value {
     })
 }
 
-/// Percent-encodes a query value, with `+` for a space.
-fn encode(value: &str) -> String {
-    let mut out = String::new();
-    for byte in value.bytes() {
-        match byte {
-            b' ' => out.push('+'),
-            b if b.is_ascii_alphanumeric() || b"_.-~".contains(&b) => out.push(char::from(b)),
-            b => {
-                // Writing to a `String` cannot fail.
-                let _ = write!(out, "%{b:02X}");
-            }
-        }
-    }
-    out
-}
-
-pub(super) fn normalize(event: &Value, repository: &str) -> Result<()> {
-    let prefix = format!("repos/{repository}/pulls");
+pub(super) fn normalize(event: &Value, github: &GitHub) -> Result<()> {
     let (number, expected_head) = match event.get("workflow_run").filter(|run| !run.is_null()) {
         None => {
             let input = field(field(event, "inputs")?, "pull_request")?;
@@ -181,15 +191,14 @@ pub(super) fn normalize(event: &Value, repository: &str) -> Result<()> {
             (number, None)
         }
         Some(run) => {
+            let repository = github.repository();
             let owner = repository.split('/').next().unwrap_or(repository);
             let head = format!("{owner}:{}", text(run, "head_branch")?);
-            let query = format!("state=open&head={}&per_page=100", encode(&head));
+            let query = format!("state=open&head={}&per_page=100", encode_query(&head));
             let expected = text(run, "head_sha")?;
-            let listed = api(&format!("{prefix}?{query}"), true, None)?;
+            let listed = github.list(&format!("pulls?{query}"), None)?;
             let matches: Vec<&Value> = listed
-                .as_array()
-                .into_iter()
-                .flatten()
+                .iter()
                 .filter(|pr| is_dependabot(pr) && pr["head"]["sha"] == expected)
                 .collect();
             match matches.as_slice() {
@@ -202,13 +211,12 @@ pub(super) fn normalize(event: &Value, repository: &str) -> Result<()> {
             }
         }
     };
-    let endpoint = format!("{prefix}/{number}");
-    let (pr, paths) = read(&endpoint, repository, expected_head)?;
+    let (pr, paths) = read(github, number, expected_head)?;
     // The number checked is the listed one, which the fetched PR repeats.
     if message_problems(&pr)?.is_empty() {
         println!("Dependabot PR #{number} already has valid squash text.");
     } else {
-        api(&endpoint, false, Some(&message(number, &paths)))?;
+        github.patch(&format!("pulls/{number}"), &message(number, &paths))?;
         println!("Prepared squash text for Dependabot PR #{number}.");
     }
     Ok(())

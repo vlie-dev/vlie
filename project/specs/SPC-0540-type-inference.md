@@ -222,7 +222,7 @@ Bodies participating in a cycle run at least twice (seed plus recovered
 pass) and cycle-dependent types collapse to `Error`. Cross-thread cycle
 recovery is monitored through `vlie_infer::cycle_initials`
 (`counters::CYCLE_SEEDS`, baseline 3 on `pmd` across all job counts) and
-`crates/vlie-analysis/tests/jobs_invariance.rs`.
+`crates/vlie-analysis/tests/it/jobs_invariance.rs`.
 
 ### `InferenceContext` and `InferenceTable`
 

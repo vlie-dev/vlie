@@ -12,7 +12,7 @@ on:
       publish:
         description: "Whether this run publishes the release"
         required: true
-        type: string
+        type: boolean
       artifact:
         description: "The artifact that holds the assembled distribution"
         required: true
@@ -46,14 +46,14 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: tools/verify-release.sh "$GITHUB_REF" dist "$GITHUB_REPOSITORY"
 
-  # The signing job proves a binary was signed on the runner that built it. This
+  # The signing job proves a binary was signed on the runner that signed it. This
   # job downloads the assembled distribution on a Mac of each macOS architecture
   # and checks what a recipient's Mac checks (REQ-9961), so nothing publishes
   # until both architectures accept the bytes that would ship.
   verify-macos:
     name: macOS archive (${{ matrix.platform }})
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 15
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
@@ -66,47 +66,37 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - uses: ./.github/actions/setup-mise
+      - uses: ./.github/actions/release-xtask
+        with:
+          artifact: xtask-${{ matrix.platform }}
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: ${{ inputs.artifact }}
           path: ${{ runner.temp }}/download
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: xtask-${{ matrix.platform }}
-          path: ${{ runner.temp }}/xtask
       - name: Verify the downloaded archive
         env:
           VERSION: ${{ inputs.version }}
           PLATFORM: ${{ matrix.platform }}
-        run: |
-          set -euo pipefail
-          chmod +x "$RUNNER_TEMP/xtask/xtask"
-          export VLIE_XTASK="$RUNNER_TEMP/xtask/xtask"
-          download="$RUNNER_TEMP/download"
-          result="$RUNNER_TEMP/verification/$PLATFORM.txt"
-          mkdir -p "$(dirname "$result")"
-          status=$(jq -r --arg platform "$PLATFORM" '.signing[$platform]' "$download/build-info.json")
-          if [ "$status" != "signed and notarized" ]; then
-            echo "::warning title=Unverified binary::$PLATFORM is $status, so there is no signature to verify"
-          fi
-          tools/verify-macos-release.sh "$download" "$VERSION" "$PLATFORM" "$status" | tee "$RUNNER_TEMP/verification.log"
-          tail -n 1 "$RUNNER_TEMP/verification.log" > "$result"
-          cat "$result" >> "$GITHUB_STEP_SUMMARY"
+        run: >-
+          mise run release:verify-archive "$RUNNER_TEMP/download" "$VERSION" "$PLATFORM"
+          --result "$RUNNER_TEMP/verification/$PLATFORM.txt"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: verification-${{ matrix.platform }}
           path: ${{ runner.temp }}/verification/*.txt
           overwrite: true
+          retention-days: 90
           if-no-files-found: error
 
-  # Recipients run the same script on the published archives. Each win32 archive
-  # is opened on its own architecture, whether it is signed or not, and runs both
-  # version commands and the release smoke test from the extracted bytes.
-  # An archive recorded as signed must also verify before publication.
+  # Each win32 archive is opened on its own architecture, whether it is signed or
+  # not, and runs both version commands and the release smoke test from the
+  # extracted bytes. One that is recorded as signed must also pass the script
+  # that recipients run, tools/verify-windows-release.ps1.
   verify-windows:
     name: Windows archive (${{ matrix.platform }})
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 15
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
@@ -119,97 +109,47 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - uses: ./.github/actions/setup-mise
+      - uses: ./.github/actions/release-xtask
+        with:
+          artifact: xtask-${{ matrix.platform }}
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: ${{ inputs.artifact }}
           path: dist
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: xtask-${{ matrix.platform }}
-          path: ${{ runner.temp }}/xtask
-      - name: Verify the archive
-        shell: pwsh
-        env:
-          PLATFORM: ${{ matrix.platform }}
-          SIGNER_SUBJECT: ${{ vars.WINDOWS_SIGNER_SUBJECT }}
-        run: |
-          $ErrorActionPreference = 'Stop'
-          $info = Get-Content -Raw dist/build-info.json | ConvertFrom-Json
-          $status = $info.signing.$env:PLATFORM
-          $name = "vlie-$($info.version)-$env:PLATFORM.zip"
-          $archive = Join-Path dist $name
-          $expected = ((Select-String -LiteralPath dist/SHA256SUMS -SimpleMatch "  $name").Line -split '\s+')[0]
-          $actual = (Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash.ToLowerInvariant()
-          if ($actual -ne $expected) { throw "$name does not match SHA256SUMS" }
-          $stage = Join-Path $env:RUNNER_TEMP 'extracted'
-          Expand-Archive -LiteralPath $archive -DestinationPath $stage
-          $entries = @(Get-ChildItem -Force $stage | ForEach-Object Name | Sort-Object)
-          if (($entries -join ',') -ne 'LICENSE,THIRD-PARTY-NOTICES.txt,vlie.exe,vlied.exe') { throw "$name has unexpected root contents: $($entries -join ',')" }
-          if ($status -eq 'signed') {
-            & ./tools/verify-windows-release.ps1 -Archive $archive -Subject $env:SIGNER_SUBJECT
-          } else {
-            Write-Output "::warning title=Unsigned binary::$env:PLATFORM is recorded as '$status', so its signature is not verified"
-          }
-      - name: Check the extracted pair
+      - name: Verify the downloaded archive
         shell: bash
         env:
           VERSION: ${{ inputs.version }}
-        run: |
-          stage="$(cygpath -u "$RUNNER_TEMP")/extracted"
-          tools/verify-server-pair.sh "$stage/vlie.exe" "$stage/vlied.exe" "$VERSION"
-      - name: Smoke test the extracted pair
-        shell: pwsh
-        env:
-          VLIE_XTASK: ${{ runner.temp }}\xtask\xtask.exe
-        run: ./tools/release-smoke.ps1 -Binary (Join-Path $env:RUNNER_TEMP 'extracted/vlie.exe')
+          PLATFORM: ${{ matrix.platform }}
+          SIGNER_SUBJECT: ${{ vars.WINDOWS_SIGNER_SUBJECT }}
+        run: mise run release:verify-archive dist "$VERSION" "$PLATFORM"
+
+  # The debug binaries of the preparation passed these jobs before the tag. The
+  # final ones come from other compiler passes, and BOLT has rewritten some.
+  acceptance:
+    name: Acceptance
+    permissions:
+      contents: read
+      actions: read
+    uses: ./.github/workflows/release-acceptance.yml
+    with:
+      version: ${{ inputs.version }}
+      artifact: ${{ inputs.artifact }}
 
   # Measures first-use diagnostic latency of the optimized Linux binary against
   # the 60-second cached budget and syntax-before-sync invariant (REQ-2043).
   first-use:
     name: First-use timing
     needs: [verify]
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: ${{ inputs.artifact }}
-          path: dist
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: xtask-linux-x64-glibc
-          path: ${{ runner.temp }}/xtask
-      - uses: jdx/mise-action@a5ec3d509d64a7ab52a24d42140b1d69468bb72d # v5.7.1
-        with:
-          version: 2026.12.5
-          install: false
-          cache: false
-      - run: mise install java maven gradle
-        env:
-          MISE_GITHUB_TOKEN: ${{ github.token }}
-      - name: Prepare Android SDK
-        run: |
-          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-36' 'build-tools;36.0.0'
-      - name: Measure first use
-        env:
-          VERSION: ${{ inputs.version }}
-        run: |
-          chmod +x "$RUNNER_TEMP/xtask/xtask"
-          mise exec java maven gradle -- "$RUNNER_TEMP/xtask/xtask" release-first-use dist "$VERSION" "$RUNNER_TEMP/first-use.json"
-      - name: Upload phase timings
-        if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: first-use-timings
-          path: ${{ runner.temp }}/first-use.json
-          overwrite: true
-          if-no-files-found: error
+    uses: ./.github/workflows/first-use.yml
+    with:
+      distribution: ${{ inputs.artifact }}
+      xtask: xtask-linux-x64-glibc
 
   # Exercises the documented `cargo install` command from the release tag into
-  # an empty root on Linux, macOS and Windows (REQ-0966).
+  # an empty root on Linux, macOS and Windows (REQ-0966), with the oldest Rust
+  # that the workspace promises to build with.
   verify-cargo-install:
     name: Cargo install (${{ matrix.runner }})
     runs-on: ${{ matrix.runner }}
@@ -217,18 +157,29 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        runner: [ubuntu-24.04, macos-15, windows-2025]
+        include:
+          - { runner: ubuntu-24.04, platform: linux-x64-glibc }
+          - { runner: macos-15, platform: darwin-arm64 }
+          - { runner: windows-2025, platform: win32-x64 }
+    defaults:
+      run:
+        shell: bash
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Install the toolchain
-        shell: bash
+      - uses: ./.github/actions/setup-mise
+      - uses: ./.github/actions/release-xtask
+        with:
+          artifact: xtask-${{ matrix.platform }}
+      - name: Install the oldest supported Rust
         run: |
-          rustup toolchain install
-          cargo --version
+          set -euo pipefail
+          rust=$(sed -n 's/^rust-version = "\(.*\)"$/\1/p' Cargo.toml)
+          test -n "$rust" || { echo "::error::Cargo.toml names no rust-version"; exit 1; }
+          tools/attempt.sh "Rust $rust" rustup toolchain install "$rust" --profile minimal
+          echo "RUSTUP_TOOLCHAIN=$rust" >> "$GITHUB_ENV"
       - name: Install vlie and vlied from source into an empty root
-        shell: bash
         env:
           VERSION: ${{ inputs.version }}
           PUBLISH: ${{ inputs.publish }}
@@ -236,22 +187,17 @@ jobs:
           COMMIT: ${{ github.sha }}
         run: |
           set -euo pipefail
-          if [ "$RUNNER_OS" = Windows ]; then
-            root_bash="$(cygpath -u "$RUNNER_TEMP")/cargo-install-root"
-            root_cargo="$RUNNER_TEMP\\cargo-install-root"
-            exe=.exe
-          else
-            root_bash="$RUNNER_TEMP/cargo-install-root"
-            root_cargo="$root_bash"
-            exe=
-          fi
-          rm -rf "$root_bash"
-          mkdir -p "$root_bash"
-          repo_url="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}"
+          rustc --version
+          root=$RUNNER_TEMP exe=
+          if [ "$RUNNER_OS" = Windows ]; then root=$(cygpath -m "$RUNNER_TEMP") exe=.exe; fi
+          root="$root/cargo-install-root"
+          rm -rf "$root"
+          mkdir -p "$root"
           if [ "$PUBLISH" = true ]; then
             ref_args=(--tag "$TAG")
           else
             ref_args=(--rev "$COMMIT")
           fi
-          cargo install --locked --git "$repo_url" "${ref_args[@]}" --root "$root_cargo" vlie vlied
-          tools/verify-server-pair.sh "$root_bash/bin/vlie$exe" "$root_bash/bin/vlied$exe" "$VERSION"
+          cargo install --locked --git "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" "${ref_args[@]}" \
+            --root "$root" vlie vlied
+          mise run release:verify-pair "$root/bin/vlie$exe" "$root/bin/vlied$exe" "$VERSION"

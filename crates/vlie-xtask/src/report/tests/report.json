@@ -1,0 +1,485 @@
+{
+  "artifacts": [
+    {
+      "name": "0.0.6+20261231.gce47cc7b5412",
+      "section": "build-info",
+      "status": "read"
+    },
+    {
+      "name": "cache-use-ci",
+      "section": "cache",
+      "status": "read"
+    },
+    {
+      "name": "corpus-report-java",
+      "section": "corpus",
+      "status": "read"
+    },
+    {
+      "name": "debug-binaries",
+      "section": "binaries",
+      "status": "read"
+    },
+    {
+      "name": "first-use-timings",
+      "section": "first-use",
+      "status": "read"
+    },
+    {
+      "name": "kotlin-probes-a",
+      "section": "kotlin-probes",
+      "status": "read"
+    },
+    {
+      "name": "lsp-a",
+      "section": "lsp-budgets",
+      "status": "read"
+    },
+    {
+      "name": "lsp-references",
+      "section": "references",
+      "status": "read"
+    },
+    {
+      "name": "memory-a",
+      "section": "memory",
+      "status": "read"
+    },
+    {
+      "name": "oracle-javac-1-of-1",
+      "section": "oracle",
+      "status": "read"
+    },
+    {
+      "name": "oracle-kotlin-1-of-1",
+      "section": "oracle",
+      "status": "read"
+    },
+    {
+      "name": "pgo-compare",
+      "section": "pgo-compare",
+      "status": "read"
+    },
+    {
+      "name": "verification-darwin-arm64",
+      "section": "signing",
+      "status": "read"
+    }
+  ],
+  "binaries": [
+    {
+      "bytes": 6,
+      "name": "vlie",
+      "platform": "Linux",
+      "profile": "debug"
+    },
+    {
+      "bytes": 10,
+      "name": "vlied",
+      "platform": "Linux",
+      "profile": "debug"
+    }
+  ],
+  "cache": {
+    "compiler": [
+      {
+        "bytes": 1500000000,
+        "hits": 9,
+        "misses": 3,
+        "name": "debug"
+      }
+    ],
+    "repository": {
+      "bytes": 9000000000,
+      "caches": 31
+    }
+  },
+  "findings": [],
+  "idle": false,
+  "jobs": [
+    {
+      "name": "binaries",
+      "result": "success"
+    },
+    {
+      "name": "guide",
+      "result": "skipped"
+    }
+  ],
+  "performance": {
+    "figures": [
+      {
+        "change": null,
+        "gated": true,
+        "headroom_percent": 83.33333333333333,
+        "input": "maven (cached)",
+        "limit": 60.0,
+        "limit_inclusive": true,
+        "met": true,
+        "name": "first correct diagnostic",
+        "record": "first-use",
+        "runs": 1,
+        "section": "first-use",
+        "spread_percent": 0.0,
+        "status": "pass",
+        "unit": "seconds",
+        "value": 10.0
+      },
+      {
+        "change": null,
+        "gated": true,
+        "headroom_percent": 83.33333333333333,
+        "input": "gradle (cached)",
+        "limit": 60.0,
+        "limit_inclusive": true,
+        "met": true,
+        "name": "first correct diagnostic",
+        "record": "first-use",
+        "runs": 1,
+        "section": "first-use",
+        "spread_percent": 0.0,
+        "status": "pass",
+        "unit": "seconds",
+        "value": 10.0
+      },
+      {
+        "change": null,
+        "gated": true,
+        "headroom_percent": 83.33333333333333,
+        "input": "android (cached)",
+        "limit": 60.0,
+        "limit_inclusive": true,
+        "met": true,
+        "name": "first correct diagnostic",
+        "record": "first-use",
+        "runs": 1,
+        "section": "first-use",
+        "spread_percent": 0.0,
+        "status": "pass",
+        "unit": "seconds",
+        "value": 10.0
+      },
+      {
+        "change": null,
+        "gated": false,
+        "headroom_percent": null,
+        "input": "p",
+        "limit": null,
+        "limit_inclusive": null,
+        "met": true,
+        "name": "total",
+        "record": "a-check",
+        "runs": 2,
+        "section": "kotlin-probes",
+        "spread_percent": 25.0,
+        "status": "pass",
+        "unit": "seconds",
+        "value": 2.0
+      },
+      {
+        "change": null,
+        "gated": true,
+        "headroom_percent": 80.0,
+        "input": "p",
+        "limit": 0.05,
+        "limit_inclusive": false,
+        "met": true,
+        "name": "p95 hover",
+        "record": "a-lsp-gate",
+        "runs": 1,
+        "section": "lsp-budgets",
+        "spread_percent": 0.0,
+        "status": "pass",
+        "unit": "seconds",
+        "value": 0.01
+      },
+      {
+        "change": null,
+        "gated": true,
+        "headroom_percent": null,
+        "input": "p",
+        "limit": 0.0,
+        "limit_inclusive": true,
+        "met": true,
+        "name": "interrupted requests",
+        "record": "a-references",
+        "runs": 1,
+        "section": "references",
+        "spread_percent": 0.0,
+        "status": "pass",
+        "unit": "count",
+        "value": 0.0
+      },
+      {
+        "change": null,
+        "gated": true,
+        "headroom_percent": 50.0,
+        "input": "p",
+        "limit": 4000000000.0,
+        "limit_inclusive": false,
+        "met": true,
+        "name": "batch peak RSS",
+        "record": "a-memory",
+        "runs": 1,
+        "section": "memory",
+        "spread_percent": 0.0,
+        "status": "pass",
+        "unit": "bytes",
+        "value": 2000000000.0
+      }
+    ],
+    "notes": [],
+    "previous": null
+  },
+  "pipeline": "ci",
+  "run": {
+    "commit": "ce47cc7b5412",
+    "event": "schedule",
+    "id": "42",
+    "time": "2026-12-31T01:00:00Z",
+    "url": "https://github.com/o/r/actions/runs/42"
+  },
+  "schema_version": 1,
+  "sections": {
+    "build-info": {
+      "build_id": "0.0.6+20261231.gce47cc7b5412",
+      "commit": "ce47cc7b5412",
+      "version": "0.0.6"
+    },
+    "corpus": [
+      {
+        "added": 0,
+        "crashed": [],
+        "duration_secs": 3.0,
+        "errors": 0,
+        "fixed": 4,
+        "language": "java",
+        "lines": 2000,
+        "peak_rss_bytes": 200000000,
+        "projects": 2,
+        "regressed": [],
+        "unsynced": [
+          "b"
+        ],
+        "without_baseline": []
+      }
+    ],
+    "first-use": [
+      {
+        "cache": "cold",
+        "first_correct_semantic_s": 10.0,
+        "first_syntax_s": 1.0,
+        "install_s": 0.5,
+        "project": "maven",
+        "sync_end_s": 9.0
+      },
+      {
+        "cache": "cached",
+        "first_correct_semantic_s": 10.0,
+        "first_syntax_s": 1.0,
+        "install_s": 0.5,
+        "project": "maven",
+        "sync_end_s": 9.0
+      },
+      {
+        "cache": "cold",
+        "first_correct_semantic_s": 10.0,
+        "first_syntax_s": 1.0,
+        "install_s": 0.5,
+        "project": "gradle",
+        "sync_end_s": 9.0
+      },
+      {
+        "cache": "cached",
+        "first_correct_semantic_s": 10.0,
+        "first_syntax_s": 1.0,
+        "install_s": 0.5,
+        "project": "gradle",
+        "sync_end_s": 9.0
+      },
+      {
+        "cache": "cold",
+        "first_correct_semantic_s": 10.0,
+        "first_syntax_s": 1.0,
+        "install_s": 0.5,
+        "project": "android",
+        "sync_end_s": 9.0
+      },
+      {
+        "cache": "cached",
+        "first_correct_semantic_s": 10.0,
+        "first_syntax_s": 1.0,
+        "install_s": 0.5,
+        "project": "android",
+        "sync_end_s": 9.0
+      }
+    ],
+    "kotlin-probes": [
+      {
+        "conditions": {
+          "cache": "warm",
+          "cpu_model": "EPYC",
+          "jobs": "auto",
+          "load": "0.50, 1.25, 2.00",
+          "machine": "linux x86_64, 4 cores",
+          "profile": "release",
+          "revision": "ce47cc7b5412",
+          "runner_class": "hosted"
+        },
+        "gated": false,
+        "inputs": [
+          {
+            "language": "java",
+            "name": "p"
+          }
+        ],
+        "kind": "check",
+        "label": "a-check"
+      }
+    ],
+    "lsp-budgets": [
+      {
+        "conditions": {
+          "cache": "warm",
+          "cpu_model": "EPYC",
+          "jobs": "auto",
+          "load": "0.50, 1.25, 2.00",
+          "machine": "linux x86_64, 4 cores",
+          "profile": "release",
+          "revision": "ce47cc7b5412",
+          "runner_class": "hosted"
+        },
+        "gated": true,
+        "inputs": [
+          {
+            "language": "java",
+            "name": "p"
+          }
+        ],
+        "kind": "lsp-gate",
+        "label": "a-lsp-gate"
+      }
+    ],
+    "memory": [
+      {
+        "conditions": {
+          "cache": "warm",
+          "cpu_model": "EPYC",
+          "jobs": "auto",
+          "load": "0.50, 1.25, 2.00",
+          "machine": "linux x86_64, 4 cores",
+          "profile": "release",
+          "revision": "ce47cc7b5412",
+          "runner_class": "hosted"
+        },
+        "gated": true,
+        "inputs": [
+          {
+            "language": "java",
+            "name": "p"
+          }
+        ],
+        "kind": "memory",
+        "label": "a-memory"
+      }
+    ],
+    "oracle": [
+      {
+        "compilers": [
+          "javac 27"
+        ],
+        "counts": [
+          {
+            "name": "examples",
+            "value": 3
+          },
+          {
+            "name": "level_false_negative",
+            "value": 1
+          },
+          {
+            "name": "level_false_positive",
+            "value": 0
+          },
+          {
+            "name": "match",
+            "value": 3
+          },
+          {
+            "name": "missed",
+            "value": 1
+          },
+          {
+            "name": "warning_only_lines_with_vlie_error",
+            "value": 0
+          }
+        ],
+        "shard": "javac-1-of-1"
+      },
+      {
+        "compilers": [
+          "kotlinc 2.4.0"
+        ],
+        "counts": [
+          {
+            "name": "acceptance_agree",
+            "value": 7
+          },
+          {
+            "name": "acceptance_false_positive",
+            "value": 1
+          },
+          {
+            "name": "failed_runs",
+            "value": 1
+          }
+        ],
+        "shard": "kotlin-1-of-1"
+      }
+    ],
+    "pgo-compare": [
+      {
+        "baseline_ms": 2000.0,
+        "optimized_ms": 1500.0,
+        "platform": "linux-x64-glibc",
+        "ratio": 0.75,
+        "runs": 5
+      }
+    ],
+    "references": [
+      {
+        "conditions": {
+          "cache": "warm",
+          "cpu_model": "EPYC",
+          "jobs": "auto",
+          "load": "0.50, 1.25, 2.00",
+          "machine": "linux x86_64, 4 cores",
+          "profile": "release",
+          "revision": "ce47cc7b5412",
+          "runner_class": "hosted"
+        },
+        "gated": true,
+        "inputs": [
+          {
+            "language": "java",
+            "name": "p"
+          }
+        ],
+        "kind": "references",
+        "label": "a-references"
+      }
+    ],
+    "signing": [
+      {
+        "platform": "darwin-arm64",
+        "status": "signed and notarized",
+        "verification": "accepted"
+      },
+      {
+        "platform": "linux-x64-glibc",
+        "status": "unsigned"
+      }
+    ]
+  },
+  "status": "pass"
+}

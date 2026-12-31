@@ -4,6 +4,8 @@
 //! Folder-scoped diagnostic gates. This binary holds one test because check
 //! execution counters are process-wide.
 
+use vlie_test_support as _;
+
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 use std::sync::Arc;

@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Regression checks for `tools/package-server-archive.sh`.
+//! Regression checks for `cargo xtask release package-archive`.
 
 #![cfg(unix)]
 
@@ -13,12 +13,11 @@ use std::process::Command;
 
 use anyhow::{Context, Result};
 use flate2::read::GzDecoder;
-use regex::Regex;
 use serde_json::{Value, json};
 use tar::Archive;
 use zip::ZipArchive;
 
-use crate::support::{prepend_path, repo_root};
+use crate::support::{prepend_path, workflow};
 use vlie_test_support::write_executable;
 
 struct PackagedArchive {
@@ -26,6 +25,31 @@ struct PackagedArchive {
     record: String,
     entries: BTreeMap<String, Vec<u8>>,
     modes: BTreeMap<String, (u32, u64, u64)>,
+}
+
+/// The target of each row that packages an archive, by its platform. The rows
+/// that build the pairs name it.
+fn targets() -> Result<BTreeMap<String, String>> {
+    let matrix = |name: &str, job: &str| -> Result<Vec<Value>> {
+        let parsed: Value = oneyaml::from_str(&workflow(name)?)?;
+        parsed["jobs"][job]["strategy"]["matrix"]["include"]
+            .as_array()
+            .cloned()
+            .context("the matrix")
+    };
+    let platforms: BTreeSet<_> = matrix("release-package", "package")?
+        .iter()
+        .filter_map(|row| row["platform"].as_str().map(str::to_owned))
+        .collect();
+    let targets: BTreeMap<_, _> = matrix("release-build", "build")?
+        .iter()
+        .filter_map(|row| {
+            let platform = row["platform"].as_str()?.to_owned();
+            Some((platform, row["target"].as_str()?.to_owned()))
+        })
+        .collect();
+    assert!(platforms.iter().eq(targets.keys()));
+    Ok(targets)
 }
 
 fn package_archive(
@@ -46,8 +70,7 @@ fn package_archive(
         fs::write(&binary, name.as_bytes())?;
         fs::set_permissions(&binary, fs::Permissions::from_mode(0o644))?;
     }
-    let status = root.join("status");
-    fs::write(&status, "signed and notarized\n")?;
+    fs::write(binaries.join("signing"), "signed and notarized\n")?;
     let out = root.join("dist");
     fs::write(root.join("NOTICE"), "upstream attribution\n")?;
 
@@ -80,7 +103,7 @@ fn package_archive(
         r#"#!/bin/sh
 case "$1" in
   about)
-    test "$3 $4 $5 $6" = "--locked --fail --target fixture-target" &&
+    test "$3 $4 $5 $6" = "--locked --fail --target $EXPECTED_TARGET" &&
       test "$7 $8 $9 ${10}" = "--config about.toml --manifest-path crates/vlied/Cargo.toml" &&
       test -n "$ABOUT_OUTPUT" && printf '%s\n' "$ABOUT_OUTPUT"
     ;;
@@ -91,22 +114,18 @@ case "$1" in
       printf '%s\n' "$CARGO_METADATA_FIXTURE"
     fi ;;
   tree) printf '%s\n' 'fixture v1.0.0' ;;
-  --locked) test "$2" = xtask && shift 2 && exec "$XTASK_BINARY" "$@" ;;
   *) exit 2 ;;
 esac
 "#,
     )?;
 
-    let result = Command::new("bash")
-        .arg(repo_root()?.join("tools/package-server-archive.sh"))
-        .args([platform, "1.2.3"])
+    let result = Command::new(crate::xtask())
+        .args(["release", "package-archive", platform, "1.2.3"])
         .arg(&binaries)
-        .arg(&status)
         .arg(&out)
-        .arg("fixture-target")
         .env("PATH", prepend_path(root)?)
         .env("ABOUT_OUTPUT", about_output)
-        .env("XTASK_BINARY", crate::xtask())
+        .env("EXPECTED_TARGET", &targets()?[platform])
         .env("CARGO_METADATA_FIXTURE", metadata.to_string())
         .env("SBOM_METADATA_FIXTURE", sbom_metadata.to_string())
         .output()?;
@@ -235,21 +254,9 @@ fn release_archive_windows_is_zip_of_executables_and_license() -> Result<()> {
 
 #[test]
 fn release_archive_packages_the_complete_eight_target_matrix() -> Result<()> {
-    let workflow = fs::read_to_string(repo_root()?.join(".github/workflows/release-package.yml"))?;
-    let job = workflow
-        .split("\n  package:\n")
-        .nth(1)
-        .unwrap()
-        .split("\n  checksums:\n")
-        .next()
-        .unwrap();
-    let platform_re = Regex::new(r"platform: ([\w-]+),")?;
-    let platforms: BTreeSet<&str> = platform_re
-        .captures_iter(job)
-        .map(|c| c.get(1).unwrap().as_str())
-        .collect();
-    assert_eq!(platforms.len(), 8);
-    for platform in platforms {
+    let targets = targets()?;
+    assert_eq!(targets.len(), 8);
+    for platform in targets.keys() {
         let pkg = package_archive(platform, DEFAULT_ABOUT)?.unwrap();
         let suffix = if platform.starts_with("win32-") {
             ".exe"
@@ -300,16 +307,19 @@ fn release_archive_license_and_missing_binary_failures_prevent_packaging() -> Re
 
     let dir = tempfile::tempdir()?;
     let root = dir.path();
-    let res = Command::new("bash")
-        .arg(repo_root()?.join("tools/package-server-archive.sh"))
-        .args(["darwin-x64", "1.2.3"])
-        .arg(root.join("none"))
-        .arg(root.join("none"))
-        .arg(root.join("dist"))
-        .arg("fixture-target")
-        .output()?;
-    assert_eq!(res.status.code(), Some(1));
-    assert!(String::from_utf8_lossy(&res.stderr).contains("::error::darwin-x64"));
-    assert!(!root.join("dist").exists());
+    // Neither a signing record nor a binary, and then only no binary.
+    for missing in ["signing", "vlie"] {
+        let res = Command::new(crate::xtask())
+            .args(["release", "package-archive", "darwin-x64", "1.2.3"])
+            .arg(root)
+            .arg(root.join("dist"))
+            .output()?;
+        assert_eq!(res.status.code(), Some(1));
+        let stderr = String::from_utf8_lossy(&res.stderr);
+        assert!(stderr.contains("::error::darwin-x64: "), "{stderr}");
+        assert!(stderr.contains(&format!("/{missing}: ")), "{stderr}");
+        assert!(!root.join("dist").exists());
+        fs::write(root.join("signing"), "unsigned\n")?;
+    }
     Ok(())
 }

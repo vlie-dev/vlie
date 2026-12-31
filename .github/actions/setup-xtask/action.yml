@@ -1,0 +1,35 @@
+# Gives a job the `xtask` of this checkout before `binaries.yml` has built it.
+# The cache key is a hash of everything the binary is built from, so only the
+# first job after a change to it compiles, which takes a minute or two. The
+# `mise` tasks run the binary that `VLIE_XTASK` names.
+name: Set up xtask
+description: Restore or build the repository's xtask, and name it in VLIE_XTASK
+
+runs:
+  using: composite
+  steps:
+    - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      id: cache
+      with:
+        path: ${{ runner.temp }}/xtask
+        key: xtask-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('crates/vlie-xtask/**', '!crates/vlie-xtask/tests/**', 'Cargo.toml', 'Cargo.lock', 'rust-toolchain.toml') }}
+    - if: steps.cache.outputs.cache-hit != 'true'
+      shell: bash
+      run: |
+        "$GITHUB_ACTION_PATH/../../../tools/attempt.sh" "Rust toolchain" rustup toolchain install
+        cargo build --locked -p vlie-xtask --bin xtask --target-dir "$RUNNER_TEMP/xtask-build"
+        mkdir -p "$RUNNER_TEMP/xtask"
+        suffix=
+        if [ "$RUNNER_OS" = Windows ]; then suffix=.exe; fi
+        cp "$RUNNER_TEMP/xtask-build/debug/xtask$suffix" "$RUNNER_TEMP/xtask/"
+    # Two jobs can miss at once; the one that saves second only warns.
+    - if: steps.cache.outputs.cache-hit != 'true'
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ runner.temp }}/xtask
+        key: ${{ steps.cache.outputs.cache-primary-key }}
+    - shell: bash
+      run: |
+        directory=$RUNNER_TEMP suffix=
+        if [ "$RUNNER_OS" = Windows ]; then directory=$(cygpath -m "$RUNNER_TEMP") suffix=.exe; fi
+        echo "VLIE_XTASK=$directory/xtask/xtask$suffix" >> "$GITHUB_ENV"

@@ -235,6 +235,7 @@ fn format_value(value: f64, unit: Unit) -> String {
         Unit::Seconds => format!("{value:.2} s"),
         Unit::Bytes => format!("{:.0} MB", value / 1_000_000.0),
         Unit::Count => format!("{value:.0}"),
+        Unit::Percent => format!("{value:.1}%"),
     }
 }
 

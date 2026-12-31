@@ -2,7 +2,7 @@
 id: SPC-0100
 artifact: spec
 status: live
-revised: 2026-12-29
+revised: 2026-12-31
 states:
   [
     REQ-9460,
@@ -344,7 +344,7 @@ declared in `Cargo.toml`. A plain `cargo build` builds `vlie` and
 | `vlie-mcp`          | MCP framing, discovery, validation, cancellation, progress, logging, change notifications, and bounded results. The `EvalHost` boundary supplies evaluation, the packaged scripts, and API text. Workspace dependencies stop at `vlie-common`.                                                                                          |
 | `vlie-gold`         | Unified gold test output format, fixture headers, and JDK/Kotlin stdlib harness wiring                                                                                                                                                                                                                                                  |
 | `vlie-testsuite`    | Diagnostics gold suite (`tests/diagnostics`), coverage, counts, counterpart, and Salsa fixpoint-eviction guard tests; its library is the end-to-end harness of the `vlie` binary                                                                                                                                                        |
-| `vlie-test-support` | `write_executable` and `copy_executable`, through which every test writes or copies a program it then runs: on Unix a child process writes the file, so the test process holds no descriptor that keeps it from running. No dependencies                                                                                                |
+| `vlie-test-support` | `write_executable` and `copy_executable`, through which every test writes or copies a program it then runs: on Unix a child process writes the file, so the test process holds no descriptor that keeps it from running. Gives each test executable an empty `XDG_CONFIG_HOME` before `main`. No dependencies                           |
 | `vlie-xtask`        | `cargo xtask` dispatcher running `codegen`, the repository checks, the editor client tests and the other development jobs directly and forwarding engine jobs; links no workspace crate outside its tests                                                                                                                               |
 | `vlie-corpus`       | Upstream source corpus download and checks (`corpus`), and real-world project checking (`check-corpus`)                                                                                                                                                                                                                                 |
 | `vlie-bench`        | Performance and server comparison tools and CI memory and latency gates                                                                                                                                                                                                                                                                 |
@@ -352,17 +352,20 @@ declared in `Cargo.toml`. A plain `cargo build` builds `vlie` and
 
 Every development job starts through `cargo xtask <job>`, which runs
 `codegen`, `check-jobs`, `check-contribution`, `check-editor-protocol`,
-`check-python`, `check-zed`, `editor-test`, `guide-test`,
-`license-headers`, `release-version`, `release-notes`, `release-sbom`,
-`release-smoke`, `installer-smoke`, `release-acceptance`, `pgo-train`,
-`release-zip`, `server-notices`, `sweep`, `verify`, and `worktree-seed`
+`check-python`, `check-zed`, `ci`, `editor-test`, `guide-test`,
+`license-headers`, `nightly`, `pgo`, `pgo-train`, `release`,
+`release-version`, `release-notes`, `release-sbom`, `release-smoke`,
+`release-first-use`, `installer-smoke`, `release-acceptance`,
+`server-notices`, `sweep`, `test-jobs`, `verify`, and `worktree-seed`
 directly and forwards `corpus`, `check-corpus`, `bench`, `oracle`, and
 `verdict` to their own crates in its active build profile (`REQ-9460`).
 `cargo xtask check-python` refuses any tracked `.py` file outside the
 documented allowlist for `editors/sublime/` (corpus and test-data trees
-are excluded), so building, checking, and releasing Vlie requires only
-the Rust, JVM/Kotlin, Node.js, and auxiliary tools pinned in the root
-`mise.toml` and no Python toolchain. Hot-loop tasks in `mise.toml`
+are excluded), and any call of Python in a workflow, a local action, or
+`tools/`, except in `editor-sublime.yml`. So building, checking, and
+releasing Vlie requires only the Rust, JVM/Kotlin, Node.js, and
+auxiliary tools pinned in the root `mise.toml` and no Python toolchain.
+Hot-loop tasks in `mise.toml`
 invoke `vlie-corpus`, `vlie-bench`, and `vlie-oracle` directly to avoid
 nested `cargo run` overhead while `cargo xtask <job>` remains the single
 CLI entry point forwarding every job. Because `vlie-xtask` links no
@@ -682,42 +685,71 @@ Rust release and components are pinned in `rust-toolchain.toml`, which
 [reference kotlinc](SPC-0790-gold-test-harness.md#reference-compilers),
 read from `tests/oracle/reference.toml`), Node.js (`26.14.0`), Gradle,
 Maven, `cargo-nextest`, `cargo-deny`, `cargo-about` (`0.8.4`),
-`cargo-fuzz` (`0.13.1`), `markdownlint-cli2`, and `prettier`. CI sets up
-a pinned mise release with `jdx/mise-action` and `install: false`, then
-installs each job's tools from the shared configuration so local and CI
-runs use the same versions. A `url_replacements` setting in `mise.toml`
-sends the Maven binary and checksum downloads to the Google-hosted
-mirror of Maven Central in place of `archive.apache.org`.
+`cargo-fuzz` (`0.13.1`), `sccache`, `markdownlint-cli2`, and `prettier`.
+The `mise.lock` beside each `mise.toml` holds the address and the
+SHA-256 of every archive for the six systems, and an archive with
+another checksum isn't installed. A `url_replacements` setting in
+`mise.toml` sends the Maven binary and checksum downloads to the
+Google-hosted mirror of Maven Central in place of `archive.apache.org`.
+
+A workflow is a graph of jobs, and what a job runs is a `mise` task,
+which runs `cargo xtask` for anything that needs more than one command.
+`mise run` starts the same task in CI and on a contributor's machine.
+The variables `VLIE_XTASK`, `VLIE_CORPUS`, `VLIE_ORACLE` and
+`VLIE_BENCH` name a built program that the tasks run in place of
+`cargo run`, so a job behind a build compiles nothing. Jobs share these
+parts:
+
+- `.github/actions/setup-mise` installs `mise` and the tools a job
+  names. It is the one place that installs a tool, and gives the job's
+  read-only token to that step alone, so its GitHub API requests don't
+  draw on the anonymous rate limit.
+- `.github/actions/setup-xtask` restores `xtask` from a cache whose key
+  is a hash of its sources, or builds it, and sets `VLIE_XTASK`. No
+  release workflow uses a cache.
+- `tools/attempt.sh` runs a download with a time limit and three
+  attempts, logs how long each took, and names the download when all
+  fail. By default all attempts together end within ten minutes.
+  `tools/download.sh` fetches a file that way, from the first of its
+  addresses that answers, and keeps it only when its SHA-256 matches.
+
+`cargo xtask ci` holds the logic of the CI run: which jobs a change
+needs, the exact build, the test environment, the caches to retire, and
+the verdict. `cargo xtask nightly`, `release` and `pgo` do the same for
+the other pipelines. The caches of the repository have a budget of 10
+GB, and `ci retire-caches` keeps the newest of each family of keys after
+a push to `main`. `crates/vlie-xtask/tests/it/workflow_rules.rs` holds
+every workflow and action to the shared rules, such as a time limit for
+each job, a lock file for each Cargo command, and a checksum for each
+download.
 
 The JDK pin (`temurin-27.0.1.1+4`) matches the `javac` version recorded
 in `tests/oracle/reference.toml` (27.0.1.1 by default, with
 release-specific pins) so `cargo xtask verdict` accepts
 `$(mise where java)/bin/java` directly, and both pins move together.
 Development helpers that no gate check depends on (`gh`, `cargo-watch`,
-`flamegraph`, `cargo-machete`) track `latest`. These workflow files
-carry explicit tool release pins: the `checks` jobs of
-`.github/workflows/editor-vscode.yml` and `editor-vim.yml`, and the
-`plugins` job of the latter, repeat root `mise.toml`'s `node-version`
-(`26.14.0`) because those jobs run without `mise`; `editor-neovim.yml`
-pins Neovim 0.11.5 (its `checks` job also runs the `stable` and
-`nightly` releases, which move) plus the commits of nvim-cmp,
-cmp-nvim-lsp, blink.cmp and nvim-treesitter; and
-`.github/workflows/build-and-test.yml` downloads the reference kotlinc's
-`kotlin-stdlib` jar (verified by the SHA-256 checksum
-`tests/oracle/reference.toml` states), runs the JDK 27 `jimage` 1.1 test
-(`REQ-6036, REQ-6037`) on the `java` pin of `mise.toml`, and pins Gradle
-5.5.1 with `java@temurin-11.0.33.1+1` for the legacy Gradle model test
-(REQ-8721). Every GitHub Action in `.github/workflows/` is pinned to a
-full commit SHA, every job pins an explicit runner image release (never
-`*-latest`, though weekly runner image updates can shift preinstalled
-system packages), and each tool pin moves in a dedicated commit
-alongside any fixes required by the new release (or immediately if a
-pinned release becomes unavailable upstream).
+`flamegraph`, `cargo-machete`) follow the latest release that
+`mise.lock` was refreshed with. No workflow pins a tool of its own:
+`editors/<name>/mise.toml` pins the editors,
+`tests/toolchains/gold/mise.toml` the JDKs of the explicit releases that
+gold fixtures name, and `tests/toolchains/sync/mise.toml` Gradle 5.5.1
+with `java@temurin-11.0.33.1+1` for the legacy Gradle model test
+(REQ-8721). `editor-neovim.yml` and `editor-emacs.yml` pin the commits
+of the plugins they test with. CI downloads the reference kotlinc's
+`kotlin-stdlib` jar, verified by the SHA-256 checksum
+`tests/oracle/reference.toml` states, and runs the JDK 27 `jimage` 1.1
+test (`REQ-6036, REQ-6037`) on the `java` pin of `mise.toml`. Every
+GitHub Action in `.github/` is pinned to a full commit SHA, every job
+pins an explicit runner image release (never `*-latest`, though weekly
+runner image updates can shift preinstalled system packages), and each
+tool pin moves in a dedicated commit alongside any fixes required by the
+new release (or immediately if a pinned release becomes unavailable
+upstream).
 
 The manifest fuzz job in `code-checks.yml` and the fuzzing jobs in
-`fuzz.yml` pin `nightly-2026-12-23` for sanitizer instrumentation
-alongside the stable toolchain and install `cargo-fuzz` from
-`mise.toml`.
+`fuzz.yml` use the nightly Rust that the variable `fuzz_toolchain` of
+`mise.toml` names, for sanitizer instrumentation, alongside the stable
+toolchain, and `cargo-fuzz` from `mise.toml`.
 
 `mise run lint-workflows` runs `actionlint`, with `shellcheck` on `run:`
 scripts, over every file in `.github/workflows/`, at the versions

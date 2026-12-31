@@ -1,0 +1,6 @@
+# The JDKs of the gold tests besides the one in the root mise.toml: the javac
+# of each explicit release in tests/oracle/reference.toml, whose version the
+# test environment checks these against. Run `mise lock` here after moving one.
+
+[tools]
+java = ["temurin-25.0.5+8.0.LTS", "temurin-26.0.2.1+1"]

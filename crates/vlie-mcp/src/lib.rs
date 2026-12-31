@@ -14,6 +14,9 @@
 //! | UTF-8 output bounds preserve complete diagnostic pairs and count omissions. | a pure data structure or algorithm | REQ-0751 | `tests/it/conformance.rs::bounded_results_keep_diagnostic_objects_and_text_in_sync` |
 //! | Transaction diff truncation preserves the status and counts. | a pure data structure or algorithm | REQ-0754 | `result::tests::transaction_result_keeps_status_under_the_byte_limit` |
 
+#[cfg(test)]
+use vlie_test_support as _;
+
 mod notify;
 mod protocol;
 mod result;

@@ -31,7 +31,7 @@ workspace-trust refusal from diagnostic findings and other errors.
 - tests: [crates/vlie-project/src/sync/inputs.rs,
   crates/vlie-project/src/sync/inspection.rs,
   crates/vlie-project/src/sync/run.rs,
-  crates/vlie-project/tests/bazel_sync.rs,
+  crates/vlie-project/tests/it/bazel_sync.rs,
   crates/vlie-project/tests/it/freshness.rs,
   crates/vlie-project/tests/it/freshness/settings.rs,
   crates/vlie-project/tests/it/run_record.rs,
@@ -289,7 +289,7 @@ later or a `JAVA_HOME` setting.
 - tests: [crates/vlie-lsp/src/staleness.rs,
   crates/vlie-lsp/src/watch.rs,
   crates/vlie-project/tests/it/freshness.rs,
-  crates/vlie-project/tests/bazel_sync.rs, tests/it/trust_cli.rs,
+  crates/vlie-project/tests/it/bazel_sync.rs, tests/it/trust_cli.rs,
   crates/vlie-project/src/sync/hashes/tests.rs,
   crates/vlie-lsp/tests/it/session.rs]
 
@@ -476,7 +476,7 @@ re-parse a loadable class for each import.
 - revised: 2026-12-01
 - verification: behavioural
 - tests: [crates/vlie-def/src/decl_queries/archive_views.rs,
-  crates/vlie-resolve/tests/patched_classes.rs]
+  crates/vlie-resolve/tests/it/patched_classes.rs]
 
 A class Vlie reads from class files MUST be one type, named by its
 binary name, in every compilation that sees it, whichever archive or
@@ -565,8 +565,8 @@ diagnostics.
   tests/diagnostics/java/30-deprecation-and-opt-in/DeprecatedApiUse_annotation_element.java,
   tests/diagnostics/java/30-deprecation-and-opt-in/DeprecatedApiUse_anonymous_class_field_argument_negative.java,
   tests/layers/types/java/PolymorphicSignatureReleaseEight.java,
-  crates/vlie-resolve/tests/patched_classes.rs,
-  crates/vlie-workspace/tests/kotlin_compilations.rs,
+  crates/vlie-resolve/tests/it/patched_classes.rs,
+  crates/vlie-workspace/tests/it/kotlin_compilations.rs,
   tests/diagnostics/java/11-call-application/ArgumentTypeMismatch_other_compilation_platform_stub_negative.java]
 
 The JDK classes, members and annotations that Java files of a
@@ -599,7 +599,7 @@ release, and Vlie read the JDK 25 image for every file, so it reported
 - tests: [crates/vlie-def/src/decl_queries/archive_views.rs,
   tests/diagnostics/java/27-version-gates/PreviewApiDisabled.java,
   tests/diagnostics/java/27-version-gates/PreviewApiDisabled_preview_enabled_negative.java,
-  crates/vlie-resolve/tests/patched_classes.rs]
+  crates/vlie-resolve/tests/it/patched_classes.rs]
 
 A class an archive of a compilation's `--patch-module` holds MUST be the
 copy that compilation reads, before its platform's copy of the same
@@ -756,7 +756,7 @@ fall back gracefully when no convention matches.
   crates/vlie-project/src/sync/maven/compilation_tests.rs,
   crates/vlie-project/src/sync/nested.rs,
   crates/vlie-project/src/sync/refinement.rs,
-  crates/vlie-project/tests/kotlin_sync.rs,
+  crates/vlie-project/tests/it/kotlin_sync.rs,
   crates/vlie-salsa/src/javac_options.rs,
   crates/vlie-workspace/src/bootstrap/model/tests.rs,
   crates/vlie-service/src/portable.rs]
@@ -862,7 +862,7 @@ or copied tree can mislead.
 - elaborates: [REQ-7200]
 - tests: [crates/vlie-workspace/src/bootstrap/apply/placement_tests.rs,
   crates/vlie-workspace/src/lib.rs,
-  crates/vlie-workspace/tests/source_paths.rs,
+  crates/vlie-workspace/tests/it/source_paths.rs,
   tests/diagnostics/java/06-resolution/UnresolvedTypeRef_sibling_source_path.java,
   tests/diagnostics/java/06-resolution/UnresolvedTypeRef_own_source_path_negative.java]
 
@@ -1013,9 +1013,9 @@ element.
   crates/vlie-project/src/sync/bazel/incremental_tests.rs,
   crates/vlie-project/src/sync/bazel/tests.rs,
   crates/vlie-project/src/sync/capture_policy.rs,
-  crates/vlie-project/tests/bazel_kotlin_sync.rs,
-  crates/vlie-project/tests/bazel_sync.rs,
-  crates/vlie-workspace/tests/bazel_bootstrap.rs]
+  crates/vlie-project/tests/it/bazel_kotlin_sync.rs,
+  crates/vlie-project/tests/it/bazel_sync.rs,
+  crates/vlie-workspace/tests/it/bazel_bootstrap.rs]
 
 `vlie sync` MUST import a Bazel workspace's Java and Kotlin targets by
 running Bazel with an aspect, leaving build resolution to Bazel, and
@@ -1040,9 +1040,9 @@ be established reliably.
 - revised: 2026-12-29
 - verification: behavioural
 - tests: [crates/vlie-project/src/sync/bazel/tests.rs,
-  crates/vlie-project/tests/bazel_kotlin_sync.rs,
-  crates/vlie-project/tests/bazel_sync.rs,
-  crates/vlie-workspace/tests/bazel_bootstrap.rs]
+  crates/vlie-project/tests/it/bazel_kotlin_sync.rs,
+  crates/vlie-project/tests/it/bazel_sync.rs,
+  crates/vlie-workspace/tests/it/bazel_bootstrap.rs]
 
 For each imported Bazel Java or Kotlin target, the synced project model
 MUST record the sources, class paths, compiler options, generated
@@ -1062,7 +1062,7 @@ code, and compiler flags that the build itself compiles with.
 - tests: [crates/vlie-config/src/sync.rs,
   crates/vlie-project/src/config/sync.rs,
   crates/vlie-project/src/sync/bazel/tests.rs,
-  crates/vlie-project/tests/bazel_sync.rs, src/cli.rs]
+  crates/vlie-project/tests/it/bazel_sync.rs, src/cli.rs]
 
 `vlie sync` MUST allow limiting Bazel workspace import to a
 user-supplied Bazel target pattern.
@@ -1079,8 +1079,8 @@ model size bounded to the targets being worked on.
 - verification: behavioural
 - tests: [crates/vlie-project/src/sync/bazel/actions.rs,
   crates/vlie-project/src/sync/bazel/tests.rs,
-  crates/vlie-project/tests/bazel_sync.rs,
-  crates/vlie-workspace/tests/bazel_bootstrap.rs]
+  crates/vlie-project/tests/it/bazel_sync.rs,
+  crates/vlie-workspace/tests/it/bazel_bootstrap.rs]
 
 `vlie sync` MUST import the Java and Kotlin compilations of Bazel
 `android_library` and `android_binary` targets as plain JVM targets, and

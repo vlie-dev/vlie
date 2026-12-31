@@ -17,6 +17,9 @@
 //! | A capture that is its own bound is bounded by the error type. | an error path that no source file can reach | REQ-1202 | `kind::capture::tests::a_capture_that_is_its_own_bound_is_bounded_by_the_error_type` |
 //! | Following upper bounds ends for a chain that leads back into itself. | an error path that no source file can reach | REQ-1202 | `kind::capture::tests::a_chain_of_upper_bounds_that_never_ends_reads_as_the_error_type` |
 
+#[cfg(test)]
+use vlie_test_support as _;
+
 pub mod constant;
 mod flags;
 mod infer_ty;

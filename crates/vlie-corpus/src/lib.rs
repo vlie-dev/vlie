@@ -5,6 +5,9 @@
 //! peak-resident-set reporter shared by `check-corpus` and benchmarks.
 //! The commands live in the `vlie-corpus` binary, the one target that prints.
 
+#[cfg(test)]
+use vlie_test_support as _;
+
 /// Running a child under a peak-resident-set reporter, shared with the
 /// benchmarks.
 pub mod rusage;

@@ -167,7 +167,7 @@ resolves simple name `x` to `a.x`.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-service/tests/sweep.rs]
+- tests: [crates/vlie-service/tests/it/sweep.rs]
 
 When the server proposes an edit—such as a rename, a code action fix, or
 a completion import—it MUST either include every change required across
@@ -183,7 +183,7 @@ inconsistent or broken state without the user's consent.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-service/tests/sweep.rs]
+- tests: [crates/vlie-service/tests/it/sweep.rs]
 
 Before sending a proposed edit to the client, the server MUST validate
 it and refuse the edit with an error if any of its text changes overlap,
@@ -251,7 +251,7 @@ currency overwrites newer analysis state with stale data.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-service/tests/sweep.rs,
+- tests: [crates/vlie-service/tests/it/sweep.rs,
   crates/vlie-lsp/tests/it/conformance.rs]
 
 Every location or symbol record the server sends for a
@@ -270,7 +270,7 @@ in editors.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-service/tests/sweep.rs,
+- tests: [crates/vlie-service/tests/it/sweep.rs,
   crates/vlie-lsp/tests/it/conformance.rs]
 
 Whenever the server returns a `LocationLink`, it MUST set
@@ -374,8 +374,8 @@ and publish an empty diagnostic set for it.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-vfs/tests/change_pipeline.rs,
-  crates/vlie-vfs/tests/vfs.rs, crates/vlie-lsp/src/server/tests.rs,
+- tests: [crates/vlie-vfs/tests/it/change_pipeline.rs,
+  crates/vlie-vfs/tests/it/vfs.rs, crates/vlie-lsp/src/server/tests.rs,
   crates/vlie-lsp/tests/it/lifecycle.rs,
   crates/vlie-lsp/tests/it/lifecycle/watched_files.rs]
 
@@ -1321,7 +1321,7 @@ that range alone.
 - status: approved
 - revised: 2026-11-14
 - verification: behavioural
-- tests: [crates/vlie-formatter/tests/range.rs,
+- tests: [crates/vlie-formatter/tests/it/range.rs,
   crates/vlie-service/src/on_type.rs,
   crates/vlie-lsp/tests/it/session.rs]
 
@@ -1468,7 +1468,7 @@ unrepresentable package MUST receive no starting text.
   crates/vlie-lsp/src/disk_sync/rescan.rs,
   crates/vlie-lsp/src/session/actor.rs,
   crates/vlie-lsp/src/workspace.rs,
-  crates/vlie-workspace/tests/changes.rs]
+  crates/vlie-workspace/tests/it/changes.rs]
 
 When the client reports created, renamed or deleted files through
 `workspace/didCreateFiles`, `workspace/didRenameFiles` or
@@ -1544,7 +1544,7 @@ to replace, such as a generated method body or a new variable's name.
 - status: approved
 - revised: 2026-12-22
 - verification: behavioural
-- tests: [crates/vlie-service/tests/sweep.rs,
+- tests: [crates/vlie-service/tests/it/sweep.rs,
   crates/vlie-lsp/tests/it/conformance.rs,
   crates/vlie-service/src/library.rs,
   crates/vlie-service/src/library/tests.rs,
@@ -1787,7 +1787,7 @@ the workspace loads.
 - verification: behavioural
 - tests: [crates/vlie-analysis/src/driver.rs,
   crates/vlie-analysis/src/driver/pool.rs,
-  crates/vlie-analysis/tests/jobs_invariance.rs,
+  crates/vlie-analysis/tests/it/jobs_invariance.rs,
   crates/vlie-lsp/src/diagnostics.rs]
 
 The LSP server MUST return the same result for the same request on the
@@ -2170,12 +2170,12 @@ dependent declarations change elsewhere in the workspace.
 - status: approved
 - revised: 2026-12-27
 - verification: behavioural
-- tests: [crates/vlie-infer/tests/kotlin_constructors.rs,
+- tests: [crates/vlie-infer/tests/it/kotlin_constructors.rs,
   crates/vlie-lsp/tests/it/constructor_calls.rs,
   crates/vlie-service/src/spelling/tests.rs,
   crates/vlie-service/src/references.rs,
   crates/vlie-service/src/rename/tests.rs,
-  crates/vlie-service/tests/sweep.rs,
+  crates/vlie-service/tests/it/sweep.rs,
   tests/layers/semantic/kotlin/ReferencesInKDoc.kt,
   crates/vlie-lsp/tests/it/session.rs]
 
@@ -2310,7 +2310,7 @@ their diagnostic's only fix.
 - revised: 2026-12-19
 - verification: behavioural
 - tests: [crates/vlie-lsp/tests/it/session.rs,
-  crates/vlie-service/tests/inlay_hints.rs]
+  crates/vlie-service/tests/it/inlay_hints.rs]
 
 For a Java or Kotlin call argument that is a literal or `null`, the LSP
 server MUST return an inlay hint of kind `Parameter` naming the
@@ -2350,7 +2350,7 @@ the client asks again, and only the refresh tells it to.
 - elaborates: REQ-8483
 - tests: [crates/vlie-lsp/tests/it/session.rs,
   crates/vlie-lsp/src/workspace/settings.rs,
-  crates/vlie-service/tests/inlay_hints.rs]
+  crates/vlie-service/tests/it/inlay_hints.rs]
 
 The editor settings `vlie.inlayHints.types`,
 `vlie.inlayHints.parameterNames`, `vlie.inlayHints.lambdaReceivers` and
@@ -2370,7 +2370,7 @@ without this setting.
 - revised: 2026-12-19
 - verification: behavioural
 - tests: [crates/vlie-lsp/tests/it/session.rs,
-  crates/vlie-service/tests/inlay_hints.rs]
+  crates/vlie-service/tests/it/inlay_hints.rs]
 
 The LSP server MUST give an inlay hint a tooltip with the documentation
 of the type or parameter it names, and each label part that names a
@@ -2446,8 +2446,8 @@ picks it.
 - revised: 2026-12-25
 - verification: behavioural
 - tests: [crates/vlie-service/src/semantic_tokens/tests.rs,
-  crates/vlie-service/tests/semantic_tokens.rs,
-  crates/vlie-service/tests/semantic_token_modifiers.rs]
+  crates/vlie-service/tests/it/semantic_tokens.rs,
+  crates/vlie-service/tests/it/semantic_token_modifiers.rs]
 
 `textDocument/semanticTokens` MUST give the `readonly` modifier to every
 use of a Java local variable or parameter that is effectively final and
@@ -2484,7 +2484,7 @@ the first folder's configuration doesn't decide every other folder's.
 - revised: 2026-12-25
 - verification: behavioural
 - tests: [crates/vlie-service/src/semantic_tokens/tests.rs,
-  crates/vlie-service/tests/semantic_token_modifiers.rs]
+  crates/vlie-service/tests/it/semantic_token_modifiers.rs]
 
 `textDocument/semanticTokens` MUST mark each use of a Kotlin name that a
 smart cast narrows at that use with a custom `smartCast` modifier, and
@@ -2738,8 +2738,8 @@ the descriptor holds the options that cause it.
 - status: approved
 - revised: 2026-12-25
 - verification: behavioural
-- tests: [crates/vlie-service/tests/semantic_token_modifiers.rs,
-  crates/vlie-service/tests/editor_legend.rs,
+- tests: [crates/vlie-service/tests/it/semantic_token_modifiers.rs,
+  crates/vlie-service/tests/it/editor_legend.rs,
   crates/vlie-lsp/tests/it/semantic_tokens.rs]
 
 `textDocument/semanticTokens` MUST mark Kotlin extension functions and

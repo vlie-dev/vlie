@@ -1,7 +1,7 @@
 ---
 artifact: requirements
 topic: release
-revised: 2026-12-19
+revised: 2026-12-31
 ---
 
 # Release requirements
@@ -42,10 +42,11 @@ authentic, officially released server binary.
 
 - class: functional
 - status: approved
-- revised: 2026-12-23
+- revised: 2026-12-31
 - verification: static
 - tests: [editors/vscode/test/release-assets.test.ts,
   editors/vscode/test/release-workflow.test.ts,
+  crates/vlie-xtask/src/release/vsix.rs,
   crates/vlie-xtask/tests/it/release_archives.rs]
 
 The `vlie` binary in each platform package for macOS and Linux MUST
@@ -243,7 +244,7 @@ run an incompatible server without alerting the user.
 
 - class: functional
 - status: approved
-- revised: 2026-12-30
+- revised: 2026-12-31
 - verification: judgement
 - verifier: person
 
@@ -282,20 +283,24 @@ diagnostics through `vlie check --no-sync` with exit status 1 and
 through LSP stdio diagnostic pulls after initialization. It MUST
 complete LSP shutdown and exit with status 0. The macOS and Windows
 verification jobs MUST repeat the smoke test on the binaries extracted
-from the assembled archives. The probe and workflow wiring are covered
-by
+from the assembled archives. The workflow MUST also repeat the Linux
+package lifecycle checks and the Linux acceptance scenario on the final
+files. The probe and workflow wiring are covered by
 [the release smoke tests](../../crates/vlie-xtask/tests/it/release_smoke.rs).
 
 The release MUST include POSIX and PowerShell installers that select the
 host archive, verify its checksum, and install the paired binaries. Both
 MUST support an explicit version, destination, and local `--assets`
 directory, upgrade on repeated invocation, and require an explicit
-version to downgrade. A failed staging or engine replacement MUST
-preserve the installed pair. Preparation local installer smoke tests
-MUST confirm the version, matching sibling build IDs, reinstall, and
-reject a corrupted archive; native draft installer smoke tests MUST
-confirm download from the draft, signed attestation verification, and
-the installed final pair's version and matching build IDs. See
+version to downgrade. By default they MUST select the newest versioned
+release and never a nightly build, and they MUST support selecting the
+newest nightly build and a nightly build by its date. A failed staging
+or engine replacement MUST preserve the installed pair. Preparation
+local installer smoke tests MUST confirm the version, matching sibling
+build IDs, reinstall, and reject a corrupted archive; native draft
+installer smoke tests MUST confirm download from the draft, signed
+attestation verification, and the installed final pair's version and
+matching build IDs. See
 [installer tests](../../crates/vlie-xtask/tests/it/installers.rs) and
 [installer smoke checks](../../crates/vlie-xtask/src/release/installer_smoke.rs).
 Release notes MUST link the passing preparation acceptance run.
@@ -308,14 +313,16 @@ let users verify the published files.
 
 - class: functional
 - status: approved
-- revised: 2026-12-24
+- revised: 2026-12-31
 - verification: static
 - tests: [crates/vlie-xtask/tests/it/release_workflow.rs,
   crates/vlie-xtask/src/release/sbom/tests.rs,
   crates/vlie-xtask/src/release/notes/tests.rs,
   editors/vscode/test/release-workflow.test.ts,
   crates/vlie-xtask/src/release/installer_smoke.rs,
-  crates/vlie-xtask/tests/it/installers.rs]
+  crates/vlie-xtask/tests/it/installers.rs,
+  crates/vlie-xtask/tests/it/installers/channels.rs,
+  crates/vlie-xtask/tests/it/installers/smoke.rs]
 
 A published release MUST include a CycloneDX SBOM for each server
 archive and each VSIX package, and a signed attestation that binds each
@@ -431,10 +438,12 @@ from shipping unnoticed.
 
 - class: functional
 - status: approved
-- revised: 2026-12-30
+- revised: 2026-12-31
 - verification: static
-- tests: [.github/workflows/release-package.yml,
+- tests: [.github/workflows/release-acceptance.yml,
+  .github/workflows/release-package.yml,
   .github/workflows/release-prepare.yml,
+  crates/vlie-xtask/src/release/linux.rs,
   crates/vlie-xtask/tests/it/linux_packages.rs,
   crates/vlie-xtask/tests/it/release_workflow.rs]
 
@@ -447,7 +456,8 @@ attestations. Before the release tag is set, release preparation MUST
 install, upgrade, and remove both architectures' packages in current
 Debian, Ubuntu and Fedora containers, with `vlie version` matching the
 release, and MUST check that a system with an older glibc refuses them
-and names the required version.
+and names the required version. The release MUST repeat these checks on
+the final packages before it publishes them.
 
 Debian, Ubuntu, Fedora and RHEL users expect a native package, which
 records its files and removes them cleanly, and a refusal at install

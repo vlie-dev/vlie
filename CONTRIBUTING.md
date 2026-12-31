@@ -135,7 +135,7 @@ limit: 1907 MiB, configurable via `[analysis] memory_limit`).
   and diet modes):**
 
 ```sh
-mise run bench-keystroke-check
+mise run bench:keystroke
 ```
 
 - **Interactive LSP latency and 5,000-edit memory growth:** after
@@ -172,9 +172,7 @@ cargo xtask release-first-use dist VERSION report.json
 - **Linux release acceptance scenario:** exercises assembled release
   artifacts on mixed Java/Kotlin projects and a cross-language MCP
   caller query; see [the scenario](tools/acceptance/scenario.md).
-- **Release smoke checks:** run `cargo xtask release-smoke <binary>`,
-  `tools/release-smoke.sh <binary>` (Linux/macOS), or
-  `./tools/release-smoke.ps1 -Binary <binary>` (Windows).
+- **Release smoke checks:** run `cargo xtask release-smoke <binary>`.
 
 ## Fuzzing
 

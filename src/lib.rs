@@ -146,6 +146,9 @@
 //! | Hook checks skip unavailable models and untrusted workspaces, keep only new dependent errors, and bound the output | an error path that no source file can reach | REQ-6225 | `tests/it/daemon.rs::agent_hook_checks_edited_sources_and_new_dependent_errors` |
 //! | `vlie refactor` accepts `<kind> <range>`, `--list <range>`, `--apply`, and `--option key=value` while rejecting conflicting or incomplete arguments | configuration, project-model or command-line parsing | REQ-6221 | `cli::tests::refactor_parses_kind_range_list_and_options` |
 
+#[cfg(test)]
+use vlie_test_support as _;
+
 pub mod agent_setup;
 pub mod atomic_output;
 pub mod cli;

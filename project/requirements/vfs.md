@@ -12,8 +12,8 @@ revised: 2026-12-20
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [crates/vlie-vfs/tests/pipeline_ordering.rs,
-  crates/vlie-vfs/tests/change_pipeline.rs,
+- tests: [crates/vlie-vfs/tests/it/pipeline_ordering.rs,
+  crates/vlie-vfs/tests/it/change_pipeline.rs,
   crates/vlie-vfs/src/validate.rs,
   crates/vlie-lsp/src/disk_sync/rescan.rs,
   crates/vlie-lsp/src/workspace.rs,
@@ -28,8 +28,8 @@ the overlaid file.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-vfs/tests/vfs.rs,
-  crates/vlie-workspace/tests/changes.rs]
+- tests: [crates/vlie-vfs/tests/it/vfs.rs,
+  crates/vlie-workspace/tests/it/changes.rs]
 
 Every byte of an interned source file MUST appear in exactly one VFS
 entry.
@@ -40,8 +40,8 @@ entry.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-vfs/tests/vfs.rs,
-  crates/vlie-workspace/tests/changes.rs]
+- tests: [crates/vlie-vfs/tests/it/vfs.rs,
+  crates/vlie-workspace/tests/it/changes.rs]
 
 Two paths that canonicalize to the same file, including two symlinks to
 one file, MUST map to one `FileId`.
@@ -52,9 +52,9 @@ one file, MUST map to one `FileId`.
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [crates/vlie-vfs/tests/pipeline_ordering.rs,
+- tests: [crates/vlie-vfs/tests/it/pipeline_ordering.rs,
   crates/vlie-vfs/src/channel.rs,
-  crates/vlie-vfs/tests/change_pipeline.rs]
+  crates/vlie-vfs/tests/it/change_pipeline.rs]
 
 The change pipeline MUST apply editor overlay events immediately,
 without debouncing.
@@ -67,8 +67,8 @@ without debouncing.
 - verification: behavioural
 - tests: [crates/vlie-lsp/src/workspace.rs,
   crates/vlie-vfs/src/validate.rs, crates/vlie-vfs/src/exclusion.rs,
-  crates/vlie-vfs/src/reader.rs, crates/vlie-vfs/tests/vfs.rs,
-  crates/vlie-workspace/tests/changes.rs]
+  crates/vlie-vfs/src/reader.rs, crates/vlie-vfs/tests/it/vfs.rs,
+  crates/vlie-workspace/tests/it/changes.rs]
 
 The VFS MUST NOT intern files under VCS directories, build outputs,
 dependency caches, or `.vlie/cache`, or files above the configured size
@@ -128,8 +128,8 @@ the lexer.
 - revised: 2026-12-20
 - verification: behavioural
 - tests: [crates/vlie-vfs/src/validate.rs,
-  crates/vlie-vfs/tests/pipeline_ordering.rs,
-  crates/vlie-vfs/tests/change_pipeline.rs,
+  crates/vlie-vfs/tests/it/pipeline_ordering.rs,
+  crates/vlie-vfs/tests/it/change_pipeline.rs,
   crates/vlie-lsp/src/disk_sync.rs]
 
 A disk event whose content hash equals the stored content MUST NOT bump
@@ -142,7 +142,7 @@ a Salsa revision.
 - revised: 2026-12-20
 - verification: behavioural
 - tests: [crates/vlie-vfs/src/scanner.rs,
-  crates/vlie-vfs/tests/change_pipeline.rs,
+  crates/vlie-vfs/tests/it/change_pipeline.rs,
   crates/vlie-lsp/tests/it/lifecycle.rs,
   crates/vlied/src/watch/session.rs]
 
@@ -155,7 +155,7 @@ including when the client lacks watched-file support.
 - status: approved
 - revised: 2026-12-19
 - verification: static
-- tests: [crates/vlie-vfs/tests/change_pipeline.rs]
+- tests: [crates/vlie-vfs/tests/it/change_pipeline.rs]
 
 Applying validated changes MUST update the existing `Workspace` input's
 file list in place rather than create a new `Workspace` input.
@@ -167,7 +167,7 @@ file list in place rather than create a new `Workspace` input.
 - revised: 2026-12-23
 - verification: behavioural
 - tests: [crates/vlie-salsa/src/vfs_bridge.rs,
-  crates/vlie-vfs/tests/change_pipeline.rs]
+  crates/vlie-vfs/tests/it/change_pipeline.rs]
 
 When a file is deleted, its `SourceFile` content MUST become empty
 before its `FileId` leaves the lookup map, so in-flight queries read
@@ -191,7 +191,7 @@ line break.
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [crates/vlie-store/tests/processes.rs]
+- tests: [crates/vlie-store/tests/it/processes.rs]
 
 The disk cache MUST stay usable after a crash, never serving a partially
 written entry.
@@ -227,7 +227,7 @@ CI MUST fail.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-vfs/tests/change_pipeline.rs]
+- tests: [crates/vlie-vfs/tests/it/change_pipeline.rs]
 
 The VFS MUST give each file a stable `FileId` identity.
 
@@ -247,8 +247,8 @@ Each source root MUST carry its own encoding and line-ending setting.
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [crates/vlie-vfs/tests/pipeline_ordering.rs,
-  crates/vlie-vfs/tests/change_pipeline.rs,
+- tests: [crates/vlie-vfs/tests/it/pipeline_ordering.rs,
+  crates/vlie-vfs/tests/it/change_pipeline.rs,
   crates/vlie-lsp/src/disk_sync/rescan.rs]
 
 The VFS change pipeline MUST NOT block an editor-originated change.
@@ -261,8 +261,8 @@ The VFS change pipeline MUST NOT block an editor-originated change.
 - verification: behavioural
 - tests: [crates/vlie-vfs/src/debouncer.rs,
   crates/vlie-vfs/src/channel.rs,
-  crates/vlie-vfs/tests/pipeline_ordering.rs,
-  crates/vlie-vfs/tests/change_pipeline.rs]
+  crates/vlie-vfs/tests/it/pipeline_ordering.rs,
+  crates/vlie-vfs/tests/it/change_pipeline.rs]
 
 The VFS change pipeline MUST debounce disk events with a configurable
 window and bulk-edit threshold, so bulk operations such as a git
@@ -277,8 +277,8 @@ checkout cause no redundant work.
 - tests: [crates/vlie-lsp/src/disk_sync.rs,
   crates/vlie-lsp/tests/it/lifecycle.rs,
   crates/vlie-vfs/src/validate.rs,
-  crates/vlie-vfs/tests/pipeline_ordering.rs,
-  crates/vlie-workspace/tests/changes.rs,
+  crates/vlie-vfs/tests/it/pipeline_ordering.rs,
+  crates/vlie-workspace/tests/it/changes.rs,
   crates/vlied/src/watch/session.rs, crates/vlied/src/watch/tests.rs]
 
 A change to a file on disk MUST propagate end to end to the
@@ -363,7 +363,7 @@ without the daemon, including while it waits for standard input.
 - verification: behavioural
 - tests: [crates/vlied/src/watch/session.rs,
   crates/vlie-vfs/src/validate.rs,
-  crates/vlie-workspace/tests/changes.rs,
+  crates/vlie-workspace/tests/it/changes.rs,
   crates/vlie-lsp/src/disk_sync.rs, tests/it/smoke.rs]
 
 In watch mode, external file changes, additions, and deletions MUST

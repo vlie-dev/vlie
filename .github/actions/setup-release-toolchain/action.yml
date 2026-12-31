@@ -1,6 +1,6 @@
 # Installs the pinned Rust toolchain and target link settings shared by
 # `release-prepare.yml` and `release-build.yml`, so both stages compile with
-# identical C runtime and linker flags.
+# identical C runtime and linker flags. The checkout comes first.
 name: Setup release toolchain
 description: Install the pinned Rust toolchain and target linker settings for a release platform
 
@@ -17,7 +17,8 @@ runs:
   steps:
     # rust-toolchain.toml names the channel. The x64 images carry rustup, but
     # the `windows-11-arm` image isn't known to, so rustup is installed where
-    # it's missing and one image can't block every release.
+    # it's missing and one image can't block every release. Take the checksums
+    # of another version from the `.sha256` file beside each installer.
     - name: Install rustup (Windows)
       if: runner.os == 'Windows'
       shell: bash
@@ -26,16 +27,15 @@ runs:
       run: |
         set -euo pipefail
         if command -v rustup > /dev/null; then exit 0; fi
-        host="${TARGET%%-*}-pc-windows-msvc"
-        url="https://static.rust-lang.org/rustup/dist/$host/rustup-init.exe"
-        curl --proto '=https' --tlsv1.2 -sSf -o "$RUNNER_TEMP/rustup-init.exe" "$url"
-        expected=$(curl --proto '=https' --tlsv1.2 -sSf "$url.sha256" | cut -d' ' -f1)
-        actual=$(sha256sum "$RUNNER_TEMP/rustup-init.exe" | cut -d' ' -f1)
-        if [ "$expected" != "$actual" ]; then
-          echo "::error::rustup-init.exe doesn't match its published checksum"
-          exit 1
-        fi
-        "$RUNNER_TEMP/rustup-init.exe" -y --profile minimal --default-toolchain none
+        case "$TARGET" in
+          x86_64-*) checksum=0dc87b5146cae6cc2f7dd73ba0c44d5937cdbb50b3937d6a5bb3b9a8f303876b ;;
+          aarch64-*) checksum=0d1c9c7694cc96d5d578fbc014b0dad3ee9672759a8647e2db36198ba9fa8297 ;;
+          *) echo "::error::no rustup is pinned for $TARGET"; exit 1 ;;
+        esac
+        installer="$(cygpath -u "$RUNNER_TEMP")/rustup-init.exe"
+        tools/download.sh rustup "$checksum" "$installer" \
+          "https://static.rust-lang.org/rustup/archive/1.29.4/$TARGET/rustup-init.exe"
+        "$installer" -y --profile minimal --default-toolchain none
         printf '%s\\bin\n' "${CARGO_HOME:-$USERPROFILE\\.cargo}" >> "$GITHUB_PATH"
 
     - name: Install the toolchain
@@ -43,8 +43,8 @@ runs:
       env:
         TARGET: ${{ inputs.target }}
       run: |
-        rustup toolchain install
-        rustup target add "$TARGET"
+        tools/attempt.sh "Rust toolchain" rustup toolchain install
+        tools/attempt.sh "Rust target $TARGET" rustup target add "$TARGET"
         rustc --version
 
     - name: Install musl tools
@@ -53,8 +53,8 @@ runs:
       env:
         PLATFORM: ${{ inputs.platform }}
       run: |
-        sudo apt-get update
-        sudo apt-get install --yes musl-tools
+        sudo tools/attempt.sh "apt package lists" apt-get update
+        sudo tools/attempt.sh "musl tools" apt-get install --yes musl-tools
         echo "RUSTFLAGS=-C target-feature=+crt-static" >> "$GITHUB_ENV"
         if [ "$PLATFORM" = linux-x64-musl ]; then
           echo "CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER=musl-gcc" >> "$GITHUB_ENV"

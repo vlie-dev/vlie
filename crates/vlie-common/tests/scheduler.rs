@@ -1,6 +1,11 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
+//! When the scheduler's workers release memory. The purge hook is
+//! process-wide, so this file holds a single test and runs as its own binary.
+
+use vlie_test_support as _;
+
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Barrier};
 

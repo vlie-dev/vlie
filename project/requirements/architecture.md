@@ -202,8 +202,8 @@ engine hosted by `vlied`.
 - verification: evaluation
 - tests: [crates/vlie-bench/src/bench/memory.rs,
   crates/vlie-bench/src/lsp_client/process.rs,
-  crates/vlie-def/tests/warm_top_levels.rs,
-  crates/vlie-def/tests/warm_types.rs, crates/vlie-lsp/src/idle.rs,
+  crates/vlie-def/tests/it/warm_top_levels.rs,
+  crates/vlie-def/tests/it/warm_types.rs, crates/vlie-lsp/src/idle.rs,
   crates/vlie-lsp/src/idle/mapped_pages.rs,
   crates/vlie-lsp/tests/it/session.rs]
 
@@ -335,15 +335,15 @@ persistent stub caches by toolchain identity with bounded eviction.
 - revised: 2026-12-27
 - verification: static
 - tests: [crates/vlie-testsuite/tests/it/crate_graph.rs,
-  crates/vlie-resolve/tests/hierarchy.rs,
-  crates/vlie-resolve/tests/body_hierarchy.rs,
-  crates/vlie-resolve/tests/supertypes.rs,
-  crates/vlie-resolve/tests/implicit_supertypes.rs,
-  crates/vlie-resolve/tests/classpath_supertypes.rs,
-  crates/vlie-resolve/tests/patched_classes.rs,
-  crates/vlie-resolve/tests/override_visibility.rs,
-  crates/vlie-resolve/tests/internal_names.rs,
-  crates/vlie-resolve/tests/value_class_abi.rs,
+  crates/vlie-resolve/tests/it/hierarchy.rs,
+  crates/vlie-resolve/tests/it/body_hierarchy.rs,
+  crates/vlie-resolve/tests/it/supertypes.rs,
+  crates/vlie-resolve/tests/it/implicit_supertypes.rs,
+  crates/vlie-resolve/tests/it/classpath_supertypes.rs,
+  crates/vlie-resolve/tests/it/patched_classes.rs,
+  crates/vlie-resolve/tests/it/override_visibility.rs,
+  crates/vlie-resolve/tests/it/internal_names.rs,
+  crates/vlie-resolve/tests/it/value_class_abi.rs,
   crates/vlie-resolve/src/import_map.rs]
 
 Declaration, stub, HIR, and resolution crates MUST maintain strict
@@ -365,10 +365,10 @@ duplicate import resolution or cyclic optional features.
   crates/vlie-testsuite/tests/it/crate_graph.rs,
   tests/it/daemon/address.rs, tests/it/daemon/address/mapped.rs,
   tests/it/daemon/address/mcp.rs, tests/it/ipc_protocol.rs,
-  crates/vlie-ipc/tests/remote.rs, crates/vlie-config/src/lib.rs,
+  crates/vlie-ipc/tests/it/remote.rs, crates/vlie-config/src/lib.rs,
   crates/vlie-project/src/path_map.rs,
   crates/vlie-project/tests/confined_discovery.rs,
-  crates/vlie-project/tests/path_map.rs,
+  crates/vlie-project/tests/it/path_map.rs,
   crates/vlie-project/src/sync/model_file.rs,
   crates/vlie-vfs/tests/confined_reader.rs,
   crates/vlie-workspace/src/config.rs,

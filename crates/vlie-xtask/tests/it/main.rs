@@ -3,11 +3,16 @@
 
 //! Tests of the `xtask` executable.
 
+use vlie_test_support as _;
+
 mod check_python;
+mod editor_workflows;
 mod fuzz_workflow;
 mod installers;
 mod license_headers;
 mod linux_packages;
+mod network_scripts;
+mod nightly_workflow;
 mod release;
 mod release_archives;
 #[cfg(target_os = "linux")]
@@ -19,6 +24,7 @@ mod release_workflow;
 mod stub_checks;
 mod support;
 mod test_jobs_workflow;
+mod workflow_rules;
 
 /// The `xtask` binary. A `cargo nextest` archive replayed on another runner
 /// names it at run time, where the compile-time path doesn't exist.

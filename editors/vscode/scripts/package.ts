@@ -14,6 +14,7 @@ import { parseArgs } from "node:util";
 import {
   PLATFORMS,
   archiveName,
+  bundle,
   extractServer,
   packageVersion,
   parseChecksums,
@@ -58,10 +59,13 @@ const vsce = (args: string[]) =>
   );
 
 mkdirSync(out, { recursive: true });
+bundle(root);
 try {
   for (const platform of PLATFORMS) {
     rmSync(serverDir, { recursive: true, force: true });
     await extractServer(join(assets, archiveName(version, platform)), platform, serverDir);
+    // The list of files includes the server that was just unpacked.
+    execFileSync("node", ["scripts/check-package.ts"], { cwd: root, stdio: "inherit" });
     vsce(["--target", platform, "--out", join(out, `vlie-${version}-${platform}.vsix`)]);
   }
 } finally {

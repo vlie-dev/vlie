@@ -6,6 +6,9 @@
 //! Provides a unified abstraction over file contents (disk, editor buffers, generated sources)
 //! with snapshot-consistent views, content hashing, and a dual-channel change pipeline.
 
+#[cfg(test)]
+use vlie_test_support as _;
+
 mod channel;
 mod debouncer;
 mod encoding;

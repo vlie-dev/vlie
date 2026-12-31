@@ -1,25 +1,32 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! `cargo xtask test-jobs`: the test jobs of a CI run, one for each crate and
-//! one for each topic of the gold tests.
+//! `cargo xtask test-jobs`: the test jobs of a CI run.
 //!
-//! A pull request gets the jobs of what `verify --fast` selects, and every
-//! other run gets all of them. No list of crates or topics is kept by hand:
-//! the crates come from the tests nextest lists in the binaries CI built, and
-//! the topics from the folders of the gold fixtures. A crate names the tools
-//! its tests start in its own manifest, under `[package.metadata.vlie]`. The
-//! same list decides which test archives are written (`archives`).
+//! A pull request gets the tests its change can break most directly
+//! ([`ChangeScope::pull_request_crates`]), and every other run gets all of
+//! them. No list of crates or fixtures is kept by hand: the crates come from
+//! the tests nextest lists in the binaries CI built, and the fixtures from the
+//! gold trees. A crate names what its tests start in its own manifest, under
+//! `[package.metadata.vlie]`. The same list decides which test archives are
+//! written (`archives`).
+//!
+//! A crate that starts a tool has a job of its own. The others share jobs of
+//! about the same number of tests, apart by whether they read a JDK, so a job
+//! downloads no JDK that none of its tests opens. The gold fixtures are dealt
+//! out in turn, which spreads each topic over all of the gold jobs.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
-use anyhow::{Context, Result, bail, ensure};
+use anyhow::{Context, Result, ensure};
 use clap::Args;
 use serde::{Deserialize, Serialize};
 
 use super::changes::rust_diff;
-use super::{ChangeScope, EditScope, Tier, WorkspaceGraph, archives, selection};
+use super::graph::WorkspaceGraph;
+use super::scope::ChangeScope;
+use super::{EditScope, archives, selection};
 use crate::workspace::workspace_root;
 
 /// Arguments for `cargo xtask test-jobs`.
@@ -27,19 +34,19 @@ use crate::workspace::workspace_root;
 pub(crate) struct TestJobsArgs {
     /// What `cargo nextest list --workspace --message-format json` printed.
     #[arg(long)]
-    tests: PathBuf,
+    pub(crate) tests: PathBuf,
     /// Keep to what the commits since this Git reference can affect. Without
     /// it, every test runs.
     #[arg(long)]
-    base: Option<String>,
+    pub(crate) base: Option<String>,
     /// Directory to write the fixture list of each gold job to, for
     /// `VLIE_GOLD_ONLY`.
     #[arg(long)]
-    gold: PathBuf,
-    /// Directory to write the test archive of each crate job to, as
+    pub(crate) gold: PathBuf,
+    /// Directory to write the test archive of each crate with a job to, as
     /// `nextest-<crate>.tar.zst`. The workspace's tests must be built.
     #[arg(long)]
-    archives: Option<PathBuf>,
+    pub(crate) archives: Option<PathBuf>,
 }
 
 /// A tool only some crates' tests start, which their jobs install.
@@ -53,6 +60,8 @@ pub(super) enum TestTool {
     /// The oldest Gradle the sync supports, which runs on JDK 11.
     #[serde(rename = "gradle-5")]
     Gradle5,
+    /// The default JDK and the Kotlin libraries of the test environment.
+    Jdk,
     #[serde(rename = "jdk-11")]
     Jdk11,
     Kotlinc,
@@ -63,12 +72,87 @@ pub(super) enum TestTool {
     Rust,
 }
 
-/// The job that runs the tests of one crate.
-#[derive(Debug, PartialEq, Eq, Serialize)]
-pub(super) struct CrateJob {
-    #[serde(rename = "crate")]
+impl TestTool {
+    /// Whether tests that start it run builds, which take minutes.
+    pub(super) fn is_build_tool(self) -> bool {
+        match self {
+            Self::Android | Self::Bazel | Self::Gradle | Self::Gradle5 | Self::Maven => true,
+            Self::Jdk | Self::Jdk11 | Self::Kotlinc | Self::Rust => false,
+        }
+    }
+
+    /// The name of its pin in the root `mise.toml`, for one that has a pin.
+    fn mise(self) -> Option<&'static str> {
+        match self {
+            Self::Bazel => Some("bazel"),
+            Self::Gradle => Some("gradle"),
+            Self::Kotlinc => Some("kotlin"),
+            Self::Maven => Some("maven"),
+            Self::Android | Self::Gradle5 | Self::Jdk | Self::Jdk11 | Self::Rust => None,
+        }
+    }
+
+    /// The name of its pin in `tests/toolchains/sync/mise.toml`.
+    fn sync_toolchain(self) -> Option<&'static str> {
+        match self {
+            Self::Gradle5 => Some("gradle"),
+            Self::Jdk11 => Some("java"),
+            _ => None,
+        }
+    }
+}
+
+/// The most jobs that the crates without a tool of their own share.
+const SHARED_JOBS: usize = 3;
+/// The same for the crates that read a JDK and start no tool.
+const SHARED_JDK_JOBS: usize = 4;
+/// A job that crates share gets about this many tests before another starts, so
+/// a small change doesn't start several machines.
+const TESTS_PER_JOB: usize = 250;
+/// The most jobs of the gold fixtures, and how many each gets before another
+/// one starts.
+const GOLD_JOBS: usize = 8;
+const FIXTURES_PER_JOB: usize = 150;
+
+/// A crate whose tests run, with what they need.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct CrateTests {
     pub(super) krate: String,
     tools: Vec<TestTool>,
+    /// The number of its tests, which stands for the time they take.
+    tests: usize,
+}
+
+/// A job that runs the tests of some crates.
+#[derive(Debug, PartialEq, Eq, Serialize)]
+pub(super) struct CrateJob {
+    name: String,
+    /// The crates, separated by spaces.
+    pub(super) crates: String,
+    tools: BTreeSet<TestTool>,
+    /// The tools to install, by their names in `mise.toml`.
+    mise: String,
+    /// The tools to install from `tests/toolchains/sync`.
+    sync: String,
+}
+
+impl CrateJob {
+    fn new(name: String, mut crates: Vec<CrateTests>) -> Self {
+        crates.sort_by(|a, b| a.krate.cmp(&b.krate));
+        let tools: BTreeSet<_> = crates.iter().flat_map(|c| c.tools.clone()).collect();
+        let named = |pin: fn(TestTool) -> Option<&'static str>| {
+            let names: Vec<_> = tools.iter().filter_map(|tool| pin(*tool)).collect();
+            names.join(" ")
+        };
+        let names: Vec<_> = crates.iter().map(|c| c.krate.as_str()).collect();
+        Self {
+            name,
+            crates: names.join(" "),
+            mise: named(TestTool::mise),
+            sync: named(TestTool::sync_toolchain),
+            tools,
+        }
+    }
 }
 
 /// The tests of the workspace, as nextest lists them.
@@ -114,19 +198,21 @@ struct FilterMatch {
 }
 
 impl TestList {
-    /// The crates with a test a plain run starts: neither ignored nor left to
-    /// the gold jobs by nextest's default filter.
-    fn crates(&self) -> BTreeSet<&str> {
-        self.suites
-            .values()
-            .filter(|suite| {
-                suite
-                    .testcases
-                    .values()
-                    .any(|test| test.filter.status == "matches")
-            })
-            .map(|suite| suite.package.as_str())
-            .collect()
+    /// The crates with a test a plain run starts, neither ignored nor left to
+    /// the gold jobs by nextest's default filter, and how many each has.
+    fn crates(&self) -> BTreeMap<&str, usize> {
+        let mut crates = BTreeMap::new();
+        for suite in self.suites.values() {
+            let tests = suite
+                .testcases
+                .values()
+                .filter(|test| test.filter.status == "matches")
+                .count();
+            if tests > 0 {
+                *crates.entry(suite.package.as_str()).or_default() += tests;
+            }
+        }
+        crates
     }
 
     /// The ids of the test binaries of the package `krate`.
@@ -151,37 +237,80 @@ impl TestList {
     }
 }
 
-/// One job for each crate that has tests and is `selected`; `None` selects
-/// all of them.
-pub(super) fn crate_jobs(
+/// Each crate that has tests and is `selected`; `None` selects all of them.
+pub(super) fn tested_crates(
     list: &TestList,
     graph: &WorkspaceGraph,
     selected: Option<&BTreeSet<String>>,
-) -> Vec<CrateJob> {
+) -> Vec<CrateTests> {
     list.crates()
         .into_iter()
-        .filter(|krate| selected.is_none_or(|selected| selected.contains(*krate)))
-        .map(|krate| CrateJob {
+        .filter(|(krate, _)| selected.is_none_or(|selected| selected.contains(*krate)))
+        .map(|(krate, tests)| CrateTests {
             krate: krate.to_owned(),
             tools: graph.test_tools.get(krate).cloned().unwrap_or_default(),
+            tests,
         })
         .collect()
 }
 
-/// The fixtures of each topic, a folder of `tests/diagnostics/<language>/` or
-/// `tests/pipeline/<language>/`. Java and Kotlin share a topic.
-fn gold_topics(fixtures: &BTreeSet<String>) -> Result<BTreeMap<String, Vec<&str>>> {
-    let mut topics: BTreeMap<String, Vec<&str>> = BTreeMap::new();
-    for fixture in fixtures {
-        let parts: Vec<_> = fixture.split('/').collect();
-        let topic = match parts.as_slice() {
-            ["tests", "diagnostics", _, topic, _] => (*topic).to_owned(),
-            ["tests", "pipeline", _, topic, _] => format!("pipeline-{topic}"),
-            _ => bail!("{fixture} is in no topic of the gold tests"),
-        };
-        topics.entry(topic).or_default().push(fixture);
+/// The jobs that run the tests of `crates`, each crate in one of them.
+fn crate_jobs(crates: Vec<CrateTests>) -> Vec<CrateJob> {
+    let mut jobs = Vec::new();
+    let mut plain = Vec::new();
+    let mut with_jdk = Vec::new();
+    for krate in crates {
+        match krate.tools.as_slice() {
+            [] => plain.push(krate),
+            [TestTool::Jdk] => with_jdk.push(krate),
+            _ => jobs.push(CrateJob::new(krate.krate.clone(), vec![krate])),
+        }
     }
-    Ok(topics)
+    jobs.extend(shared_jobs("Crates", plain, SHARED_JOBS));
+    jobs.extend(shared_jobs("Crates with a JDK", with_jdk, SHARED_JDK_JOBS));
+    jobs
+}
+
+/// Spreads `crates` over at most `most` jobs: the crate with the most tests
+/// first, each to the job with the fewest so far.
+fn shared_jobs(name: &str, mut crates: Vec<CrateTests>, most: usize) -> Vec<CrateJob> {
+    let tests: usize = crates.iter().map(|c| c.tests).sum();
+    let count = tests.div_ceil(TESTS_PER_JOB).min(most).min(crates.len());
+    if count == 0 {
+        return Vec::new();
+    }
+    crates.sort_by(|a, b| b.tests.cmp(&a.tests).then_with(|| a.krate.cmp(&b.krate)));
+    let mut shares: Vec<(usize, Vec<CrateTests>)> = vec![(0, Vec::new()); count];
+    for krate in crates {
+        // The first of equal ones, so the same list always gives the same jobs.
+        if let Some((tests, share)) = shares.iter_mut().min_by_key(|(tests, _)| *tests) {
+            *tests += krate.tests;
+            share.push(krate);
+        }
+    }
+    shares
+        .into_iter()
+        .enumerate()
+        .map(|(index, (_, share))| {
+            CrateJob::new(format!("{name} {} of {count}", index + 1), share)
+        })
+        .collect()
+}
+
+/// The fixtures of each gold job, by the job's name. Fixtures that follow each
+/// other are about one rule and cost about the same, so they are dealt out in
+/// turn.
+fn gold_jobs(fixtures: &BTreeSet<String>) -> Vec<(String, Vec<&str>)> {
+    let count = fixtures.len().div_ceil(FIXTURES_PER_JOB).min(GOLD_JOBS);
+    (0..count)
+        .map(|index| {
+            let share = fixtures.iter().skip(index).step_by(count);
+            (
+                format!("{}-of-{count}", index + 1),
+                share.map(String::as_str).collect(),
+            )
+        })
+        .collect()
 }
 
 fn write_list<'a>(dir: &Path, name: &str, lines: impl IntoIterator<Item = &'a str>) -> Result<()> {
@@ -192,6 +321,13 @@ fn write_list<'a>(dir: &Path, name: &str, lines: impl IntoIterator<Item = &'a st
 
 /// Prints the jobs as `name=value` lines for `GITHUB_OUTPUT`.
 pub(crate) fn run(args: &TestJobsArgs) -> Result<()> {
+    print!("{}", plan(args)?);
+    Ok(())
+}
+
+/// Lists the jobs as `name=value` lines, and writes the fixture lists and the
+/// archives that `args` names.
+pub(crate) fn plan(args: &TestJobsArgs) -> Result<String> {
     let root = workspace_root()?;
     let graph = WorkspaceGraph::load(&root)?;
     let text = std::fs::read_to_string(&args.tests)
@@ -210,87 +346,48 @@ pub(crate) fn run(args: &TestJobsArgs) -> Result<()> {
             ensure!(scope.git_available, "git cannot tell what changed");
             let fixtures = selection::select(&root, &scope, &rust_diff(&root, Some(base)))?;
             (
-                crate_jobs(&list, &graph, Some(&scope.fast_crates())),
+                tested_crates(&list, &graph, Some(&scope.pull_request_crates(&graph))),
                 fixtures,
                 scope.run_layers,
                 EditScope::Stated,
             )
         }
         None => (
-            crate_jobs(&list, &graph, None),
+            tested_crates(&list, &graph, None),
             selection::all(&root)?,
             true,
             EditScope::Full,
         ),
     };
 
-    let topics = gold_topics(&fixtures)?;
+    let gold = gold_jobs(&fixtures);
     std::fs::create_dir_all(&args.gold)
         .with_context(|| format!("creating {}", args.gold.display()))?;
-    for (topic, of_topic) in &topics {
-        write_list(&args.gold, topic, of_topic.iter().copied())?;
+    for (name, share) in &gold {
+        write_list(&args.gold, name, share.iter().copied())?;
     }
     if let Some(dir) = &args.archives {
         archives::write(&root, &list, &graph, &crates, dir)?;
     }
 
-    println!("crates={}", serde_json::to_string(&crates)?);
-    println!(
-        "topics={}",
-        serde_json::to_string(&topics.keys().collect::<Vec<_>>())?
-    );
-    println!("layers={layers}");
-    println!("edits={}", edits.as_env());
-    Ok(())
-}
-
-impl ChangeScope {
-    /// Every crate whose tests `verify --fast` runs: those of its crate test
-    /// step, and `vlie-testsuite`, which has a step of its own.
-    fn fast_crates(&self) -> BTreeSet<String> {
-        let mut crates = self.test_crates(Tier::Fast);
-        if self.run_meta_testsuite {
-            crates.insert(super::TESTSUITE.to_owned());
-        }
-        crates
-    }
+    let gold: Vec<_> = gold.iter().map(|(name, _)| name).collect();
+    Ok(format!(
+        "crates={}\ngold={}\nlayers={layers}\nedits={}\n",
+        serde_json::to_string(&crate_jobs(crates))?,
+        serde_json::to_string(&gold)?,
+        edits.as_env()
+    ))
 }
 
 #[cfg(test)]
 pub(super) mod tests {
     use serde_json::json;
 
-    use super::super::{CargoMetadata, MetaPackage};
     use super::*;
 
-    /// The workspace's own manifests, read without Cargo: CI replays these
-    /// tests from an archive on a machine without the toolchain.
     pub(in super::super) fn workspace() -> (PathBuf, WorkspaceGraph) {
         let root = workspace_root().expect("workspace root");
-        let manifest = |dir: &Path| -> toml::Table {
-            let text = std::fs::read_to_string(dir.join("Cargo.toml")).expect("a manifest");
-            toml::from_str(&text).expect("a valid manifest")
-        };
-        let members = manifest(&root)["workspace"]["members"].clone();
-        let members: Vec<String> = members.try_into().expect("member paths");
-        let packages = std::iter::once(String::new())
-            .chain(members)
-            .map(|member| {
-                let dir = root.join(member);
-                let mut package = manifest(&dir)["package"].clone();
-                let metadata = package
-                    .as_table_mut()
-                    .and_then(|table| table.remove("metadata"))
-                    .map(|tables| tables.try_into().expect("metadata tables"));
-                MetaPackage {
-                    name: package["name"].as_str().expect("a name").to_owned(),
-                    manifest_path: dir.join("Cargo.toml"),
-                    dependencies: vec![],
-                    metadata,
-                }
-            })
-            .collect();
-        let graph = WorkspaceGraph::from_metadata(&root, CargoMetadata { packages });
+        let graph = WorkspaceGraph::load(&root).expect("the workspace's manifests");
         (root, graph)
     }
 
@@ -329,53 +426,120 @@ pub(super) mod tests {
         ChangeScope::classify(graph, files, true)
     }
 
-    fn names(jobs: &[CrateJob]) -> Vec<&str> {
-        jobs.iter().map(|job| job.krate.as_str()).collect()
+    fn names(crates: &[CrateTests]) -> Vec<&str> {
+        crates.iter().map(|c| c.krate.as_str()).collect()
     }
 
-    /// A job runs the tests of the package it is named after, so each test
-    /// runs once when each package has one job.
+    fn crates(jobs: &[CrateJob]) -> Vec<&str> {
+        jobs.iter().flat_map(|job| job.crates.split(' ')).collect()
+    }
+
     #[test]
-    fn a_full_run_has_one_job_for_every_crate_with_tests() {
+    fn a_full_run_tests_every_crate_in_one_job() {
         let (_, graph) = workspace();
         let list = listing(&graph);
-        let jobs = crate_jobs(&list, &graph, None);
+        let tested = tested_crates(&list, &graph, None);
         let expected: Vec<_> = graph.all_packages.iter().map(String::as_str).collect();
-        assert_eq!(names(&jobs), expected);
-        for suite in list.suites.values() {
-            let of_suite = jobs.iter().filter(|job| job.krate == suite.package);
-            assert_eq!(of_suite.count(), 1, "{}", suite.package);
+        assert_eq!(names(&tested), expected);
+        let jobs = crate_jobs(tested);
+        let mut run = crates(&jobs);
+        run.sort_unstable();
+        assert_eq!(run, expected);
+    }
+
+    /// Neither a JDK nor a tool is installed for a crate that starts none.
+    #[test]
+    fn a_job_installs_only_what_its_crates_name() {
+        let (_, graph) = workspace();
+        let jobs = crate_jobs(tested_crates(&listing(&graph), &graph, None));
+        for job in &jobs {
+            for krate in job.crates.split(' ') {
+                let named = graph.test_tools.get(krate).cloned().unwrap_or_default();
+                let named: BTreeSet<_> = named.into_iter().collect();
+                assert_eq!(job.tools, named, "{krate} in {}", job.name);
+            }
         }
+        let of = |krate: &str| {
+            let mut jobs = jobs.iter();
+            jobs.find(|job| job.crates == krate).expect("a job of its own")
+        };
+        let project = of("vlie-project");
+        assert_eq!(project.name, "vlie-project");
+        assert_eq!(project.mise, "bazel gradle maven");
+        assert_eq!(project.sync, "gradle java");
+        assert_eq!(of("vlie-oracle").mise, "kotlin");
+        assert_eq!(of("vlie-xtask").mise, "");
     }
 
     #[test]
-    fn a_change_gets_the_jobs_of_the_crates_it_selects() {
+    fn crates_share_jobs_of_about_the_same_size() {
+        let krate = |name: &str, tests| CrateTests {
+            krate: name.to_owned(),
+            tools: Vec::new(),
+            tests,
+        };
+        let list = [
+            krate("a", 900),
+            krate("b", 500),
+            krate("c", 400),
+            krate("d", 300),
+            krate("e", 200),
+        ];
+        let shares = |crates: &[CrateTests]| -> Vec<(String, String)> {
+            let jobs = shared_jobs("Crates", crates.to_vec(), 3);
+            jobs.into_iter().map(|job| (job.name, job.crates)).collect()
+        };
+        let expected = [
+            ("Crates 1 of 3", "a"),
+            ("Crates 2 of 3", "b e"),
+            ("Crates 3 of 3", "c d"),
+        ];
+        let expected = expected.map(|(name, crates)| (name.to_owned(), crates.to_owned()));
+        assert_eq!(shares(&list), expected);
+        // A few tests start one machine, not three.
+        let few = [krate("a", 20), krate("b", 30)];
+        assert_eq!(
+            shares(&few),
+            [("Crates 1 of 1".to_owned(), "a b".to_owned())]
+        );
+        assert!(shares(&[]).is_empty());
+    }
+
+    #[test]
+    fn a_change_gets_the_tests_of_the_crates_it_selects() {
         let (_, graph) = workspace();
         let list = listing(&graph);
-        for (files, expected) in [
-            (vec!["crates/vlie-config/src/lib.rs"], vec!["vlie-config"]),
-            // The client and the engine start each other.
-            (vec!["crates/vlied/src/lib.rs"], vec!["vlie", "vlied"]),
-            // An analysis crate also runs the suite over its diagnostics.
-            (
-                vec![
-                    "crates/vlie-def/src/lib.rs",
-                    "crates/vlie-config/src/lib.rs",
-                ],
-                vec!["vlie-config", "vlie-def", "vlie-testsuite"],
-            ),
-            (
-                vec![".github/actions/upload-files/upload.mjs"],
-                vec!["vlie-xtask"],
-            ),
-            (vec!["guide/src/SUMMARY.md"], vec![]),
-        ] {
-            let selected = scope(&graph, &files).fast_crates();
-            let jobs = crate_jobs(&list, &graph, Some(&selected));
-            assert_eq!(names(&jobs), expected, "{files:?}");
+        let selected = |files: &[&str]| -> Vec<String> {
+            let selected = scope(&graph, files).pull_request_crates(&graph);
+            let tested = tested_crates(&list, &graph, Some(&selected));
+            names(&tested).into_iter().map(str::to_owned).collect()
+        };
+        // The client and the engine start each other.
+        assert_eq!(
+            selected(&["src/main.rs"]),
+            ["vlie", "vlied"]
+        );
+        // The benchmarks start the engine through its library.
+        assert_eq!(
+            selected(&["crates/vlied/src/lib.rs"]),
+            ["vlie", "vlie-bench", "vlied"]
+        );
+        assert_eq!(
+            selected(&[".github/actions/upload-files/upload.mjs"]),
+            ["vlie-xtask"]
+        );
+        assert!(selected(&["guide/src/SUMMARY.md"]).is_empty());
+        // The crates that use an analysis crate, and the suite over its
+        // diagnostics, but not those whose tests run builds.
+        let def = selected(&["crates/vlie-def/src/lib.rs"]);
+        for krate in ["vlie-def", "vlie-resolve", "vlie-testsuite"] {
+            assert!(def.iter().any(|name| name == krate), "{krate}: {def:?}");
         }
-        let selected = scope(&graph, &[".config/nextest.toml"]).fast_crates();
-        assert_eq!(selected, graph.all_packages);
+        for krate in ["vlie-project", "vlie-workspace"] {
+            assert!(def.iter().all(|name| name != krate), "{krate}: {def:?}");
+        }
+        let everything = scope(&graph, &[".config/nextest.toml"]).pull_request_crates(&graph);
+        assert_eq!(everything, graph.all_packages);
     }
 
     #[test]
@@ -396,7 +560,7 @@ pub(super) mod tests {
             "vlie-testsuite::layers": {"package-name": "vlie-testsuite", "status": "skipped"},
         }}))
         .expect("a test list");
-        assert_eq!(names(&crate_jobs(&list, &graph, None)), ["vlie-config"]);
+        assert_eq!(names(&tested_crates(&list, &graph, None)), ["vlie-config"]);
     }
 
     #[test]
@@ -411,61 +575,80 @@ pub(super) mod tests {
         };
         assert_eq!(with(TestTool::Android), ["vlie-project"]);
         assert_eq!(with(TestTool::Bazel), ["vlie-project", "vlie-workspace"]);
+        // Its tests start the `cargo` and the `rustfmt` the repository pins.
+        assert_eq!(with(TestTool::Rust), ["vlie-xtask"]);
     }
 
-    /// Its tests start the `cargo` and the `rustfmt` the repository pins.
+    /// A test that needs the JDK or the Kotlin libraries fails in CI without
+    /// them, and a crate gets them only when its manifest says so.
     #[test]
-    fn the_job_of_xtask_installs_rust() {
-        let (_, graph) = workspace();
-        assert_eq!(graph.test_tools["vlie-xtask"], [TestTool::Rust]);
-    }
-
-    #[test]
-    fn the_topics_hold_every_fixture_once() {
-        let (root, _) = workspace();
-        let fixtures = selection::all(&root).expect("fixtures");
-        let topics = gold_topics(&fixtures).expect("topics");
-        let listed: Vec<_> = topics.values().flatten().copied().collect();
-        assert_eq!(listed.len(), fixtures.len());
-        let listed: BTreeSet<_> = listed.into_iter().collect();
-        assert_eq!(listed, fixtures.iter().map(String::as_str).collect());
-        for tree in ["tests/diagnostics", "tests/pipeline"] {
-            for language in ["java", "kotlin"] {
-                let dir = root.join(tree).join(language);
-                for entry in std::fs::read_dir(dir).expect("a language folder") {
-                    let folder = entry.expect("a topic folder").file_name();
-                    let folder = folder.to_string_lossy();
-                    let topic = match tree {
-                        "tests/pipeline" => format!("pipeline-{folder}"),
-                        _ => folder.into_owned(),
-                    };
-                    assert!(topics.contains_key(&topic), "{tree}/{language}: {topic}");
-                }
+    fn a_crate_that_checks_for_a_jdk_names_it() {
+        let (root, graph) = workspace();
+        for package in &graph.all_packages {
+            let dirs: Vec<_> = match package.as_str() {
+                // It implements the check, and this crate searches for it.
+                "vlie-common" | "vlie-xtask" => continue,
+                "vlie" => vec![root.join("src"), root.join("tests/it")],
+                name => ["src", "tests"]
+                    .map(|dir| root.join("crates").join(name).join(dir))
+                    .to_vec(),
+            };
+            if dirs.iter().any(|dir| checks_for_a_jdk(dir)) {
+                let tools = graph.test_tools.get(package).into_iter().flatten();
+                assert!(
+                    tools.copied().any(|tool| tool == TestTool::Jdk),
+                    "{package} names no jdk in [package.metadata.vlie]"
+                );
             }
         }
     }
 
+    fn checks_for_a_jdk(dir: &Path) -> bool {
+        let Ok(entries) = std::fs::read_dir(dir) else {
+            return false;
+        };
+        entries.flatten().any(|entry| {
+            let path = entry.path();
+            if path.is_dir() {
+                return checks_for_a_jdk(&path);
+            }
+            path.extension().is_some_and(|extension| extension == "rs")
+                && std::fs::read_to_string(&path).is_ok_and(|text| {
+                    if text.contains("detect_kotlin_stdlib()") || text.contains("detect_jdk()") {
+                        return true;
+                    }
+                    let mut checks = text.split("lacks(").skip(1);
+                    checks.any(|rest| {
+                        let what = rest.trim_start().get(..60).unwrap_or(rest);
+                        ["JDK", "Kotlin", "kotlin-stdlib", "ct.sym"]
+                            .iter()
+                            .any(|name| what.contains(name))
+                    })
+                })
+        })
+    }
+
     #[test]
-    fn a_topic_joins_the_languages_and_no_other_folder() {
-        let fixtures = BTreeSet::from(
-            [
-                "tests/diagnostics/java/02-modifiers/A.java",
-                "tests/diagnostics/java/02-modifiers-and-declaration/B.java",
-                "tests/diagnostics/kotlin/02-modifiers/C.kt",
-                "tests/pipeline/kotlin/02-modifiers/D.kt",
-            ]
-            .map(str::to_owned),
-        );
-        let topics = gold_topics(&fixtures).expect("topics");
-        let sizes: Vec<_> = topics.iter().map(|(t, f)| (t.as_str(), f.len())).collect();
+    fn the_gold_jobs_hold_every_fixture_once() {
+        let (root, _) = workspace();
+        let fixtures = selection::all(&root).expect("fixtures");
+        let jobs = gold_jobs(&fixtures);
+        assert_eq!(jobs.len(), GOLD_JOBS);
+        let mut dealt: Vec<_> = jobs.iter().flat_map(|(_, share)| share).copied().collect();
+        dealt.sort_unstable();
+        assert_eq!(dealt, fixtures.iter().map(String::as_str).collect::<Vec<_>>());
+        let sizes = jobs.iter().map(|(_, share)| share.len());
+        let (least, most) = (sizes.clone().min(), sizes.max());
+        assert!(most.zip(least).is_some_and(|(most, least)| most - least <= 1));
+    }
+
+    #[test]
+    fn a_few_fixtures_get_one_job() {
+        let fixtures = BTreeSet::from(["a", "b"].map(str::to_owned));
         assert_eq!(
-            sizes,
-            [
-                ("02-modifiers", 2),
-                ("02-modifiers-and-declaration", 1),
-                ("pipeline-02-modifiers", 1),
-            ]
+            gold_jobs(&fixtures),
+            [("1-of-1".to_owned(), vec!["a", "b"])]
         );
-        assert!(gold_topics(&BTreeSet::from(["tests/layers/A.java".to_owned()])).is_err());
+        assert!(gold_jobs(&BTreeSet::new()).is_empty());
     }
 }

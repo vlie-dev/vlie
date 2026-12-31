@@ -31,7 +31,8 @@ workspace = true
 [dependencies]
 anyhow = "1"
 base64 = { workspace = true }
-clap = { version = "4", features = ["derive"] }
+clap = { version = "4", features = ["derive", "env"] }
+flate2 = "1"
 jiff = "1"
 # The release workflow matrix the supported platforms page is checked against.
 oneyaml = "1.4"
@@ -43,6 +44,8 @@ semver = "1"
 serde = { version = "1", features = ["derive"] }
 serde_json = { workspace = true }
 sha1 = "0.10"
+sha2 = "0.10"
+tar = "0.4"
 # Temporary directories for the editor and release checks; the same crate the thin client uses.
 tempfile = "3"
 toml = "1"
@@ -57,6 +60,3 @@ rustix = { version = "1", features = ["process", "event"] }
 
 [dev-dependencies]
 vlie-test-support = { path = "../vlie-test-support" }
-flate2 = "1"
-sha2 = "0.10"
-tar = "0.4"

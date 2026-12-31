@@ -2,7 +2,7 @@
 id: SPC-0130
 artifact: spec
 status: live
-revised: 2026-12-30
+revised: 2026-12-31
 states:
   [
     REQ-1075,
@@ -34,10 +34,10 @@ states:
 
 ## Status
 
-| Dimension            | Current state                                                                                                                                                                                                                                                                    |
-| -------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Implementation state | **Implemented** — batch, streaming, and resuming entry points, standalone and shared Rayon pools, barrier-free body scheduling, panic isolation, and jobs invariance                                                                                                             |
-| Owning crate         | `crates/vlie-analysis/src/driver.rs`, `crates/vlie-analysis/src/driver/{schedule,unit,costs,longest_first,pool}.rs` and `crates/vlie-analysis/src/driver/longest_first/plan.rs` (with `crates/vlie-xtask/src/check_jobs.rs` and `crates/vlie-analysis/tests/jobs_invariance.rs`) |
+| Dimension            | Current state                                                                                                                                                                                                                                                                       |
+| -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Implementation state | **Implemented** — batch, streaming, and resuming entry points, standalone and shared Rayon pools, barrier-free body scheduling, panic isolation, and jobs invariance                                                                                                                |
+| Owning crate         | `crates/vlie-analysis/src/driver.rs`, `crates/vlie-analysis/src/driver/{schedule,unit,costs,longest_first,pool}.rs` and `crates/vlie-analysis/src/driver/longest_first/plan.rs` (with `crates/vlie-xtask/src/check_jobs.rs` and `crates/vlie-analysis/tests/it/jobs_invariance.rs`) |
 
 ## Scope
 
@@ -500,8 +500,8 @@ The driver supports cancellation of in-flight batches in two modes
   by key and are never iterated.
 - **Jobs invariance (`REQ-1078`, `REQ-7370`, `REQ-7401`, `REQ-7402`,
   `REQ-8540`)**:
-- `crates/vlie-analysis/tests/jobs_invariance.rs` analyzes every file of
-  the diagnostics gold suite's recursion fixtures
+- `crates/vlie-analysis/tests/it/jobs_invariance.rs` analyzes every file
+  of the diagnostics gold suite's recursion fixtures
   (`tests/diagnostics/{java,kotlin}/10-type-inference/`: self-recursion
   including explicit type arguments, overload probes in both declaration
   orders, and direct two-member and indirect `a -> b -> c -> a` cycles
@@ -527,13 +527,12 @@ The driver supports cancellation of in-flight batches in two modes
   downloaded `xtask` and `vlie` binaries. It invokes
   `xtask check-jobs --project hikaricp --binary "$RUNNER_TEMP/debug-binaries/vlie"`
   (`REQ-7402`). When no cached copy of the prepared project matches, the
-  job first runs
-  `vlie-corpus check-corpus --project hikaricp --prepare`, up to three
-  times, because Maven downloads the project's plugins and dependencies
-  there. The first attempt uses Maven Central directly. The remaining
-  attempts use the Google-hosted Central mirror so a failure of the
-  primary endpoint does not prevent dependency resolution. The job fails
-  if all three attempts fail.
+  job first runs `cargo xtask ci prepare-hikaricp`, which prepares it
+  with `vlie-corpus`, up to three times, because Maven downloads the
+  project's plugins and dependencies there. The first attempt uses Maven
+  Central directly. The remaining attempts use the Google-hosted Central
+  mirror so a failure of the primary endpoint does not prevent
+  dependency resolution. The job fails if all three attempts fail.
 - **Full-pipeline fuzzing (`REQ-9892`)**:
   `fuzz/fuzz_targets/full_pipeline.rs` (`fuzz/Cargo.toml`) exercises the
   complete pipeline from parse to semantic diagnostics under

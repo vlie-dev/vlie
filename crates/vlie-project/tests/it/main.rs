@@ -2,19 +2,24 @@
 // SPDX-License-Identifier: Apache-2.0
 
 //! `vlie-project`'s integration tests, built as one test binary so a change
-//! relinks one executable instead of one per file.
+//! relinks one executable instead of one per file. `confined_discovery` stays
+//! its own binary, because it confines its whole process to one directory.
 //!
 //! The sync tests stand a shell script in for the build tool, so they run
 //! where a shell does.
 
+mod bazel_kotlin_sync;
+mod bazel_sync;
 #[cfg(unix)]
 mod capture_mode;
 #[cfg(unix)]
 mod concurrency;
 #[cfg(unix)]
 mod freshness;
+mod kotlin_sync;
 #[cfg(unix)]
 mod nested_builds;
+mod path_map;
 #[cfg(unix)]
 mod private_network;
 mod repo_group;
@@ -28,6 +33,8 @@ mod support;
 mod template;
 #[cfg(unix)]
 mod trust_gate;
+
+use vlie_test_support as _;
 
 use vlie_project::{SyncError, SyncOptions, sync};
 

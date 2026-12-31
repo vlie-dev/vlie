@@ -10,7 +10,7 @@ description = "Bridges vlie-project and vlie-vfs into the Salsa workspace"
 
 # What the tests start: CI installs it in this crate's job only.
 [package.metadata.vlie]
-test-tools = ["bazel", "jdk-11"]
+test-tools = ["bazel", "jdk", "jdk-11"]
 
 [lints]
 workspace = true

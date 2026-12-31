@@ -23,6 +23,9 @@
 //! | Class entry paths retain the binary name across archive formats. | bytecode decoding | REQ-6040 | `queries::tests::archive_entry_binary_names_preserve_class_identity` |
 //! | Unreadable stubs retain their failure kind and reason in the persistent cache. | pure data structure or algorithm | REQ-3526 | `disk_cache::tests::unreadable_class_stubs_round_trip` |
 
+#[cfg(test)]
+use vlie_test_support as _;
+
 mod automatic_module;
 mod cache_writer;
 mod class_parser;

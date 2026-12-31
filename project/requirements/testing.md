@@ -174,6 +174,7 @@ diagnostic code numbering.
 - status: approved
 - revised: 2026-12-19
 - verification: static
+- tests: [crates/vlie-xtask/src/ci/prepare_env.rs]
 
 CI SHOULD pin the Kotlin stdlib version through `$KOTLIN_STDLIB` when
 byte-stable gold output matters.
@@ -244,9 +245,9 @@ against a stored baseline is a local goal, measured with
 - status: approved
 - revised: 2026-12-19
 - verification: evaluation
-- tests: [fuzz/fuzz_targets/kotlin_parser.rs,
-  fuzz/fuzz_targets/java_parser.rs,
-  crates/vlie-xtask/tests/it/fuzz_workflow.rs]
+- tests: [crates/vlie-xtask/src/ci/fuzz.rs,
+  crates/vlie-xtask/tests/it/fuzz_workflow.rs,
+  fuzz/fuzz_targets/java_parser.rs, fuzz/fuzz_targets/kotlin_parser.rs]
 
 Every lexer SHOULD have a fuzz target that asserts the lossless
 invariant, runs crash-free for at least one hour, and runs nightly in
@@ -258,7 +259,7 @@ CI.
 - status: approved
 - revised: 2026-12-23
 - verification: behavioural
-- tests: [crates/vlie-corpus/tests/cli.rs]
+- tests: [crates/vlie-corpus/tests/it/cli.rs]
 
 One `cargo xtask corpus` command MUST drive every conformance check,
 with one manifest format across languages, shared corpus download and
@@ -1085,6 +1086,7 @@ written for that path.
 - revised: 2026-12-30
 - verification: behavioural
 - tests: [crates/vlie-testsuite/tests/it/main.rs,
+  crates/vlie-xtask/src/ci/gate.rs,
   crates/vlie-xtask/src/verify/archives.rs,
   crates/vlie-xtask/tests/it/test_jobs_workflow.rs]
 
@@ -1163,8 +1165,9 @@ builds.
 - status: approved
 - revised: 2026-11-14
 - verification: static
-- tests: [crates/vlie-analysis/tests/jobs_invariance.rs,
-  crates/vlie-testsuite/tests/layers.rs]
+- tests: [crates/vlie-analysis/tests/it/jobs_invariance.rs,
+  crates/vlie-testsuite/tests/layers.rs,
+  crates/vlie-xtask/tests/it/fuzz_workflow.rs]
 
 A fuzz target MUST run the whole analysis pipeline, past the parser, on
 inputs made by mutating real corpus files.

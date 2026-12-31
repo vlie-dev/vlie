@@ -1,8 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! `cargo xtask release-zip`: write a deflated `.zip` archive from files in a
-//! staging directory without invoking Python or an external `zip` binary.
+//! The `.zip` archives of a release, written without an external `zip`.
 
 use std::fs::{self, File};
 use std::io;
@@ -12,23 +11,8 @@ use anyhow::{Context, Result, bail, ensure};
 use zip::write::SimpleFileOptions;
 use zip::{CompressionMethod, ZipWriter};
 
-#[derive(clap::Args)]
-pub(crate) struct ZipArgs {
-    /// Destination `.zip` file path.
-    archive: PathBuf,
-    /// Directory containing the files to archive.
-    #[arg(long)]
-    dir: PathBuf,
-    /// Relative file paths inside `--dir` to write at the archive root.
-    #[arg(required = true)]
-    entries: Vec<PathBuf>,
-}
-
-pub(crate) fn run(args: &ZipArgs) -> Result<()> {
-    create_zip(&args.archive, &args.dir, &args.entries)
-}
-
-fn create_zip(archive: &Path, dir: &Path, entries: &[PathBuf]) -> Result<()> {
+/// Writes the named files of `dir` to a deflated archive.
+pub(super) fn create_zip(archive: &Path, dir: &Path, entries: &[PathBuf]) -> Result<()> {
     if let Some(parent) = archive.parent()
         && !parent.as_os_str().is_empty()
     {

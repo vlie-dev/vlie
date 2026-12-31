@@ -9,12 +9,14 @@
 # inside the part's directory.
 monorepo_root = true
 # The oldest mise that reads this file: `gate` lists its steps as `{ task = … }`
-# entries, which older releases can't parse. CI runs the release its
-# `mise-action` steps pin.
+# entries, which older releases can't parse. CI runs the release that
+# `.github/actions/setup-mise` pins.
 min_version = "2026.12.3"
 
 [monorepo]
-config_roots = ["grammars", "editors/*"]
+config_roots = ["grammars", "editors/*", "tests/toolchains/*"]
+# Each part locks the tools it pins in its own `mise.lock`.
+lockfile = false
 
 [monorepo.path_aliases]
 vscode = "editors/vscode"
@@ -25,8 +27,19 @@ emacs = "editors/emacs"
 helix = "editors/helix"
 sublime = "editors/sublime"
 
+[vars]
+# How a task runs xtask: the binary `VLIE_XTASK` names, which a CI job sets to
+# the one it downloaded, and otherwise a build of this checkout.
+xtask = "{{ get_env(name='VLIE_XTASK', default='cargo --locked xtask') }}"
+# The programs of the corpora, the oracle, and the benchmarks, the same way: a
+# job of the nightly run names those that `binaries.yml` built.
+corpus = "{{ get_env(name='VLIE_CORPUS', default='cargo run --locked --release -p vlie-corpus --') }}"
+oracle = "{{ get_env(name='VLIE_ORACLE', default='cargo run --locked --release -p vlie-oracle --') }}"
+bench = "{{ get_env(name='VLIE_BENCH', default='cargo run --locked --release -p vlie-bench --') }}"
+# The nightly Rust of the fuzz targets, whose sanitizers need it.
+fuzz_toolchain = "nightly-2026-12-23"
+
 # The stable Rust release and components come from `rust-toolchain.toml`.
-# The fuzz jobs pin their additional nightly in code-checks.yml and fuzz.yml.
 [settings]
 idiomatic_version_file_enable_tools = ["rust"]
 # Maven's binaries download from the Google-hosted mirror of Maven Central.
@@ -35,9 +48,9 @@ idiomatic_version_file_enable_tools = ["rust"]
 # mirror serves the same archive and its `.sha512`.
 url_replacements = { 'regex:^https://archive\.apache\.org/dist/maven/maven-3/([^/]+)/binaries/' = "https://maven-central.storage-download.googleapis.com/maven2/org/apache/maven/apache-maven/$1/" }
 
-# CI installs these gate and workflow tools at the versions pinned here.
-# Move a pin in its own commit. The VS Code extension's stages job
-# names the Node.js release itself, because it runs without mise.
+# CI installs these gate and workflow tools at the versions pinned here, and
+# checks each download against its checksum in `mise.lock`. Move a pin in its
+# own commit, and run `mise lock` for the platforms the lock file names.
 [tools]
 # Pinned to JDK 27, the default reference release for gold fixture verdicts
 # and the default analysis target, so the gold harness reads the same JDK
@@ -59,6 +72,8 @@ gradle = "9.9.3"
 maven = "3.10.2"
 bazel = "8.9.0"
 "github:nextest-rs/nextest" = { version = "0.9.145", version_prefix = "cargo-nextest-" }
+# Keeps the compiler's results between the debug builds of CI.
+sccache = "0.23.0"
 # The workflow lint, and the shell checker it runs on `run:` scripts.
 actionlint = "1.7.12"
 shellcheck = "0.11.0"
@@ -69,7 +84,7 @@ nfpm = "2.49.0"
 "github:EmbarkStudios/cargo-deny" = "0.22.2"
 # CI's Markdown lint job installs the same two versions.
 "npm:markdownlint-cli2" = "0.24.2"
-"npm:prettier" = "3.10.2"
+"npm:prettier" = "3.10.3"
 # The user guide's site generator and the check of its internal links. The
 # GitHub backend, because the registry one has no mdBook for arm64 Linux.
 "github:rust-lang/mdBook" = "0.5.4"
@@ -77,8 +92,8 @@ lychee = "0.24.1"
 # The fuzz jobs and local reproduction use this release.
 "cargo:cargo-fuzz" = "0.13.1"
 
-# Development helpers no check depends on, so they follow their latest
-# release.
+# Development helpers no check depends on, so they follow the latest release
+# that `mise.lock` was refreshed with.
 gh = "latest"
 "cargo:cargo-watch" = "latest"
 "cargo:flamegraph" = "latest"
@@ -96,19 +111,19 @@ gh = "latest"
 # deferring full test and gold runs to CI, coordinated across parallel agents
 # and Docker worker containers via `VLIE_AGENT_SLOTS_DIR`.
 [tasks.verify-fast]
-run = "cargo xtask verify --fast"
+run = "{{vars.xtask}} verify --fast"
 description = "Inner-loop verification: changed crates, affected gold themes, and stated edits"
 
 [tasks.verify]
-run = "cargo xtask verify"
+run = "{{vars.xtask}} verify"
 description = "Commit verification: fmt, codegen, clippy, reverse-dep tests, layers, meta, affected gold themes, and cargo deny when manifests change"
 
 [tasks.verify-push]
-run = "cargo xtask verify --push"
+run = "{{vars.xtask}} verify --push"
 description = "Full local pre-push gate: fmt, codegen, clippy, alloc-stats, 100% workspace tests, layers, diagnostics/edit gold, rustdoc, doctests, build, cargo deny/grammars/vscode when touched, and Markdown"
 
 [tasks.worktree-seed]
-run = "cargo xtask worktree-seed"
+run = "{{vars.xtask}} worktree-seed"
 description = "Clone target/debug from a sibling worktree via copy-on-write (APFS/reflink) for fast parallel agent startup"
 
 [tasks.gate]
@@ -135,58 +150,78 @@ run = "git config --unset core.hooksPath"
 description = "Stop using .githooks/, so git reads .git/hooks/ again"
 
 [tasks.check]
-run = "cargo clippy --workspace --all-targets -- -D warnings"
+run = "cargo clippy --locked --workspace --all-targets -- -D warnings"
 description = "Run clippy with strict warnings"
 
 [tasks.typecheck]
-run = "cargo check --workspace --all-targets"
+run = "cargo check --locked --workspace --all-targets"
 description = "Type-check every target"
 
 [tasks.build]
-run = "cargo build --workspace --bin vlie --bin vlied"
+run = "cargo build --locked --workspace --bin vlie --bin vlied"
 description = "Build debug binaries of vlie and vlied using the unified workspace feature set"
 
 [tasks.build-release]
-run = "cargo build --release -p vlie -p vlied"
+run = "cargo build --locked --release -p vlie -p vlied"
 description = "Build release binaries of vlie and vlied"
 
 [tasks.test]
 run = [
-  "cargo nextest run --workspace",
-  "cargo test --workspace --doc",
-  "cargo test --workspace --test layers",
-  "cargo test --workspace --test diagnostics",
+  "cargo nextest run --locked --workspace",
+  "cargo test --locked --workspace --doc",
+  "cargo test --locked --workspace --test layers",
+  "cargo test --locked --workspace --test diagnostics",
 ]
 description = "Run all tests: nextest, the doctests, the combined layer gold suite, then the diagnostics gold suite"
 
 [tasks.maven-test-repository]
-run = "cargo xtask maven-test-repository"
+run = "{{vars.xtask}} maven-test-repository"
 description = "Download the Maven plugins the offline Maven sync tests of vlie-project build with"
 
 [tasks.gradle-test-store]
 usage = 'arg "<output>" help="Directory to populate with the prepared read-only Gradle store"'
-run = 'cargo xtask gradle-test-store "$usage_output"'
+run = '{{vars.xtask}} gradle-test-store "$usage_output"'
 description = "Prepare a read-only Gradle store of derived caches for vlie-project tests"
 
 [tasks.doc]
-run = "cargo doc --workspace --no-deps"
+run = "cargo doc --locked --workspace --no-deps"
 env = { RUSTDOCFLAGS = "-D warnings" }
 description = "Build the API docs, failing on any rustdoc warning, as CI does"
 
 [tasks.codegen-check]
-run = "cargo xtask codegen --check"
+run = "{{vars.xtask}} codegen --check"
 description = "Fail if a committed generated file differs from a fresh run"
 
 [tasks.deny]
-run = "cargo deny check advisories bans licenses sources"
+run = "cargo deny --locked check advisories bans licenses sources"
 description = "Check the dependency graph against deny.toml"
 
+# `fuzz/Cargo.lock` names the versions of the workspace's crates, which each
+# release changes, so it is brought up to date first. The targets never ship,
+# so their licenses aren't checked.
+[tasks.deny-parts]
+run = [
+  "cargo deny --locked --manifest-path editors/zed/Cargo.toml --config deny.toml check advisories bans licenses sources",
+  "cargo update --workspace --manifest-path fuzz/Cargo.toml",
+  "cargo deny --locked --manifest-path fuzz/Cargo.toml --config deny.toml check advisories bans sources",
+]
+description = "Check the crates of the Zed extension and the fuzz targets against deny.toml"
+
+[tasks.audit-npm]
+run = '''
+set -e
+for directory in .github/actions/upload-files editors/vim/coc-vlie editors/vscode grammars; do
+  tools/attempt.sh "npm audit of $directory" npm audit --prefix "$directory" --package-lock-only --audit-level=high
+done
+'''
+description = "Fail on a high or critical advisory in an npm package"
+
 [tasks.sweep]
-run = "cargo xtask sweep"
+run = "{{vars.xtask}} sweep"
 description = "Remove the build variants in target/ no build has used for a day, keeping each crate's newest (`-- --dry-run` lists them)"
 
 [tasks.watch]
-run = "cargo watch -x 'clippy --workspace --all-targets'"
+run = "cargo watch -x 'clippy --locked --workspace --all-targets'"
 description = "Watch for changes and run clippy"
 
 [tasks.fmt]
@@ -198,15 +233,15 @@ run = "cargo fmt --all -- --check"
 description = "Check formatting without modifying files"
 
 [tasks.add-license-headers]
-run = "cargo xtask license-headers --apply"
+run = "{{vars.xtask}} license-headers --apply"
 description = "Add missing SPDX headers to Vlie source files"
 
 [tasks.license-headers]
-run = "cargo xtask license-headers"
+run = "{{vars.xtask}} license-headers"
 description = "Check SPDX headers on Vlie source files without modifying files"
 
 [tasks.check-python]
-run = "cargo xtask check-python"
+run = "{{vars.xtask}} check-python"
 description = "Refuse tracked .py files outside the documented allowlist and corpus/test data"
 
 [tasks.lint-workflows]
@@ -237,7 +272,7 @@ run = 'lychee --offline --include-fragments --no-progress --root-dir "$PWD/targe
 description = "Fail on a broken internal link in the built user guide"
 
 [tasks.guide-test]
-run = ["cargo build --bin vlie --bin vlied", "cargo xtask guide-test"]
+run = ["cargo build --locked --bin vlie --bin vlied", "{{vars.xtask}} guide-test"]
 description = "Run the user guide's verified commands on a Maven and a Gradle project"
 
 [tasks.guide]
@@ -245,15 +280,15 @@ depends = ["guide-links", "guide-test"]
 description = "Run every check the user guide's CI job runs"
 
 [tasks.corpus-download]
-run = "cargo xtask corpus download all"
+run = "{{vars.xtask}} corpus download all"
 description = "Download Java and Kotlin source corpora"
 
 [tasks.corpus-download-java]
-run = "cargo xtask corpus download java"
+run = "{{vars.xtask}} corpus download java"
 description = "Download Java source corpora"
 
 [tasks.corpus-download-kotlin]
-run = "cargo xtask corpus download kotlin"
+run = "{{vars.xtask}} corpus download kotlin"
 description = "Download Kotlin source corpus"
 
 [tasks.fixtures-jar]
@@ -261,54 +296,98 @@ run = "rm -rf target/fixtures-jar && javac --release 17 -d target/fixtures-jar $
 description = "Rebuild the committed Java test library jar from tools/test-fixtures/java-lib"
 
 [tasks.corpus-dump]
-run = "cargo xtask corpus dump"
+run = "{{vars.xtask}} corpus dump"
 description = "Regenerate the offline javac parse-only manifest (tests/corpus-javac-manifest.json) from the downloaded Java corpus; needs a JDK"
 
 [tasks.corpus-check]
-run = "cargo run --release -p vlie-corpus -- corpus check"
+run = "{{vars.corpus}} corpus check"
 description = "Run lexer, parser, syntax validator, roundtrip, structural, and HIR checks on all corpora"
 
 [tasks.corpus-check-path]
 usage = 'arg "<path>" help="A path under tests/.cache/, language prefix included, e.g. kotlin/compiler/testData"'
-run = 'cargo run --release -p vlie-corpus -- corpus check "$usage_path"'
+run = '{{vars.corpus}} corpus check "$usage_path"'
 description = "Run all corpus checks for one path under tests/.cache/"
 
 [tasks.corpus]
 depends = ["corpus-download", "corpus-check"]
 description = "Download all corpora and run the unified corpus check"
 
-[tasks.bench-check]
-run = "cargo run --release -p vlie-bench -- bench check"
+# The benchmarks. Arguments after the task's name go to the benchmark. A record
+# is comparable only with one of the same runner class (SPC-0830). CI runs
+# `bench:lsp:gate`, `bench:keystroke`, `bench:references`, `bench:memory`,
+# `bench:check`, and `bench:edit` at night, and none of the others.
+[tasks."bench:check"]
+run = "{{vars.bench}} bench check"
 description = "Time `vlie check` on the eight-project multilingual probe set (minimum of N runs) and save the figures under target/bench/"
 
-[tasks.bench-keystroke-check]
-run = "cargo run --locked --release -p vlie-bench -- bench keystroke --check"
+[tasks."bench:edit"]
+run = "{{vars.bench}} bench edit"
+description = "Time an edit and the diagnostics after it in a running server"
+
+[tasks."bench:lsp"]
+run = "{{vars.bench}} bench lsp"
+description = "Time the requests of an editor session, such as completion and hover, on a synced project"
+
+[tasks."bench:lsp:gate"]
+run = "{{vars.bench}} bench lsp --gate"
+description = "Fail when a request of an editor session exceeds its budget"
+
+[tasks."bench:keystroke"]
+run = "{{vars.bench}} bench keystroke --check"
 description = "Check the 5 ms reparse budget for full and diet Java and Kotlin trees"
 
+[tasks."bench:references"]
+run = "{{vars.bench}} bench references"
+description = "Time a reference search over a large project"
+
+[tasks."bench:memory"]
+run = "{{vars.bench}} bench memory --binary target/release/vlie"
+description = "Check the memory budgets of the release build in target/release/"
+
+[tasks."bench:parse"]
+run = "{{vars.bench}} bench parse"
+description = "Time the parsers"
+
+[tasks."bench:format"]
+run = "{{vars.bench}} bench format"
+description = "Time the formatters"
+
+[tasks."bench:attach"]
+run = "{{vars.bench}} bench attach"
+description = "Time the start of a session on a running engine"
+
+[tasks."bench:workspace"]
+run = "{{vars.bench}} bench workspace"
+description = "Time a generated workspace of the size its arguments give"
+
+[tasks."bench:compare"]
+run = "{{vars.bench}} bench compare"
+description = "Compare two records under target/bench/"
+
 [tasks.corpus-toolchains]
-run = "cargo xtask corpus toolchains"
+run = "{{vars.xtask}} corpus toolchains"
 description = "Install corpus JDKs and Gradle 8 (8.14.2, then 8) before updating Maven toolchains"
 
 [tasks.corpus-prepare]
 depends = ["corpus-toolchains"]
 usage = 'arg "[project]" help="One check-corpus project by name; every project when omitted"'
-run = 'cargo run --release -p vlie-corpus -- check-corpus --prepare ${usage_project:+--project "$usage_project"}'
+run = '{{vars.corpus}} check-corpus --prepare ${usage_project:+--project "$usage_project"}'
 description = "Download each check-corpus project at its pinned commit and run vlie sync on it, which runs the project's own build as far as the model needs"
 
 [tasks.check-corpus]
 usage = 'arg "[project]" help="One check-corpus project by name; every project when omitted"'
-run = 'cargo run -p vlie-corpus -- check-corpus ${usage_project:+--project "$usage_project"}'
+run = 'cargo run --locked -p vlie-corpus -- check-corpus ${usage_project:+--project "$usage_project"}'
 description = "Run vlie check against real-world project snapshots and compare to baselines"
 
 [tasks.check-corpus-update-baseline]
 usage = 'arg "[project]" help="One check-corpus project by name; every project when omitted"'
-run = 'cargo run -p vlie-corpus -- check-corpus --update-baseline ${usage_project:+--project "$usage_project"}'
+run = 'cargo run --locked -p vlie-corpus -- check-corpus --update-baseline ${usage_project:+--project "$usage_project"}'
 description = "Regenerate check-corpus baselines from the current vlie check output"
 
 [tasks.corpus-oracle]
 usage = 'arg "[project]" help="One check-corpus project by name; every Java corpus project, smallest first, when omitted"'
 run = [
-  "cargo build --release -p vlie -p vlied -p vlie-oracle -p vlie-corpus",
+  "cargo build --locked --release -p vlie -p vlied -p vlie-oracle -p vlie-corpus",
   'status=0; for dir in $(target/release/vlie-corpus check-corpus --list --language java ${usage_project:+--project "$usage_project"}); do target/release/vlie-oracle oracle --project "$dir" || status=1; done; exit $status',
 ]
 description = "Compare javac 27 with vlie check on each synced Java check-corpus project, one at a time, writing target/oracle/project/<name>/"
@@ -316,7 +395,7 @@ description = "Compare javac 27 with vlie check on each synced Java check-corpus
 [tasks.oracle-javac-examples]
 depends = ["corpus-download-java"]
 run = [
-  "cargo build --release -p vlie -p vlied -p vlie-oracle",
+  "cargo build --locked --release -p vlie -p vlied -p vlie-oracle",
   "target/release/vlie-oracle oracle --javac-examples tests/.cache/java/test/langtools/tools/javac/diags/examples --vlie target/release/vlie",
 ]
 description = "Compare javac 27 with vlie check on OpenJDK's javac diagnostic examples"
@@ -325,7 +404,7 @@ description = "Compare javac 27 with vlie check on OpenJDK's javac diagnostic ex
 depends = ["corpus-download-kotlin"]
 usage = 'arg "[suite]" help="Subset of Kotlin compiler tests: all (default), kotlin, or mixed"'
 run = [
-  "cargo build --release -p vlie -p vlied -p vlie-oracle",
+  "cargo build --locked --release -p vlie -p vlied -p vlie-oracle",
   'target/release/vlie-oracle oracle --kotlin-testdata --suite "${usage_suite:-all}" tests/.cache/kotlin/compiler/testData/diagnostics/tests tests/.cache/kotlin/compiler/testData/diagnostics/testsWithStdLib tests/.cache/kotlin/compiler/testData/diagnostics/testsWithJvmBackend --vlie target/release/vlie --out "target/oracle/kotlin-testdata-${usage_suite:-all}.json"',
 ]
 description = "Compare kotlinc with vlie check on upstream Kotlin compiler diagnostics (tests, testsWithStdLib, testsWithJvmBackend)"
@@ -349,3 +428,172 @@ depends = ["//zed:ci"]
 [tasks."ci:clients"]
 description = "Check thin editor clients"
 depends = ["//neovim:ci", "//emacs:ci", "//helix:ci", "//sublime:ci"]
+
+# The steps of the CI workflows. Each is a subcommand of `cargo xtask ci`, and its
+# tests are in `vlie-xtask`.
+[tasks."ci:select"]
+run = "{{vars.xtask}} ci select"
+description = "Select the checks that the event of a CI run needs"
+
+[tasks."ci:exact-build"]
+run = "{{vars.xtask}} ci exact-build"
+description = "Find, restore, or make the debug build of this exact commit"
+
+[tasks."ci:retire-caches"]
+run = "{{vars.xtask}} ci retire-caches"
+description = "Delete the repository caches that newer ones replace"
+
+[tasks."ci:verify-gate"]
+run = "{{vars.xtask}} ci verify-gate"
+description = "Fail unless every selected job of a CI run succeeded"
+
+[tasks."ci:prepare-env"]
+run = "{{vars.xtask}} ci prepare-env"
+description = "Collect the JDKs and the Kotlin libraries of the test jobs"
+
+[tasks."ci:test-crates"]
+run = "{{vars.xtask}} ci test-crates"
+description = "Run the archived tests of the crates of one CI job"
+
+[tasks."ci:prepare-hikaricp"]
+run = "{{vars.xtask}} ci prepare-hikaricp"
+description = "Prepare the project that the determinism check reads"
+
+[tasks."ci:fuzz-toolchain"]
+run = "rustup toolchain install {{vars.fuzz_toolchain}} --profile minimal"
+description = "Install the nightly Rust of the fuzz targets"
+
+[tasks."ci:fuzz-manifest"]
+run = "mkdir -p fuzz/corpus/extension_manifest && rustup run {{vars.fuzz_toolchain}} cargo fuzz run extension_manifest --no-default-features fuzz/corpus/extension_manifest fuzz/seeds/extension_manifest -- -max_total_time=30"
+description = "Fuzz the extension manifest parser for 30 seconds"
+
+[tasks."ci:fuzz-seeds"]
+run = "{{vars.xtask}} ci fuzz seeds"
+description = "Collect the seeds of a fuzz target"
+
+[tasks."ci:fuzz-cmin"]
+run = "{{vars.xtask}} ci fuzz cmin"
+description = "Minimize the corpus of a fuzz target"
+
+[tasks."ci:oracle-matrix"]
+run = "{{vars.xtask}} ci oracle-matrix"
+description = "List the shards of a compiler oracle run"
+
+[tasks."ci:report"]
+run = "{{vars.xtask}} ci report"
+description = "Write report.json and summary.md of a CI run"
+
+# The steps of the nightly run, and of its channel of pre-releases.
+[tasks."nightly:gate"]
+run = "{{vars.xtask}} nightly gate"
+description = "Decide whether tonight's commit needs a run"
+
+[tasks."nightly:package"]
+run = "{{vars.xtask}} nightly package"
+description = "Package the nightly builds with their checksums"
+
+[tasks."nightly:publish"]
+run = "{{vars.xtask}} nightly publish"
+description = "Publish the packages as the pre-release nightly-<date>"
+
+[tasks."nightly:prune"]
+run = "{{vars.xtask}} nightly prune"
+description = "Delete all but the newest nightly pre-releases"
+
+[tasks."nightly:report"]
+run = "{{vars.xtask}} nightly report"
+description = "Write report.json and summary.md of a nightly run"
+
+[tasks."nightly:track"]
+run = "{{vars.xtask}} nightly track"
+description = "Open, update, or close the issue that tracks failed nights"
+
+# The steps of a release (SPC-0884). `WORKFLOW.md` describes their order.
+[tasks."release:check-prepare"]
+run = "{{vars.xtask}} release check-prepare"
+description = "Check that the repository is ready for a release"
+
+[tasks."release:check-static"]
+run = "{{vars.xtask}} release check-static"
+description = "Check that the musl binaries need no shared library"
+
+[tasks."release:check-tag"]
+run = "{{vars.xtask}} release check-tag"
+description = "Check a release tag and its signature"
+
+[tasks."release:check-tools"]
+run = "{{vars.xtask}} release check-tools"
+description = "Check that each platform has every tool of its release build"
+
+[tasks."release:check-vsix"]
+run = "{{vars.xtask}} release check-vsix"
+description = "Check the packages of the Visual Studio Code extension"
+
+[tasks."release:verify-pair"]
+run = "{{vars.xtask}} release verify-pair"
+description = "Check that a client and an engine belong together"
+
+[tasks."release:verify-archive"]
+run = "{{vars.xtask}} release verify-archive"
+description = "Check a server archive"
+
+[tasks."release:verify-linux-packages"]
+run = "{{vars.xtask}} release verify-linux-packages"
+description = "Install, upgrade, and remove the Linux packages in containers"
+
+[tasks."release:sign-macos"]
+run = "{{vars.xtask}} release sign-macos"
+description = "Sign and notarize the macOS binaries"
+
+[tasks."release:package-archive"]
+run = "{{vars.xtask}} release package-archive"
+description = "Package a client and an engine as a server archive"
+
+[tasks."release:package-linux"]
+run = "{{vars.xtask}} release package-linux"
+description = "Package the .deb and .rpm files"
+
+[tasks."release:checksums"]
+run = "{{vars.xtask}} release checksums"
+description = "Write and check SHA256SUMS"
+
+[tasks."release:bundle"]
+run = "{{vars.xtask}} release bundle"
+description = "Collect the assets of a release"
+
+[tasks."release:publish-draft"]
+run = "{{vars.xtask}} release publish-draft"
+description = "Upload the assets to a draft release"
+
+[tasks."release:publish-final"]
+run = "{{vars.xtask}} release publish-final"
+description = "Verify a draft release and publish it"
+
+[tasks."release:publish-npm"]
+run = "{{vars.xtask}} release publish-npm"
+description = "Publish the npm package of a release"
+
+[tasks."release:report"]
+run = "{{vars.xtask}} release report"
+description = "Write report.json and summary.md of a release run"
+
+# The training of the release builds with recorded profiles.
+[tasks."pgo:prepare"]
+run = "{{vars.xtask}} pgo prepare"
+description = "Prepare the projects that train a release build"
+
+[tasks."pgo:train"]
+run = "{{vars.xtask}} pgo train"
+description = "Record the profiles of a training build"
+
+[tasks."pgo:merge"]
+run = "{{vars.xtask}} pgo merge"
+description = "Merge the recorded profiles"
+
+[tasks."pgo:bolt"]
+run = "{{vars.xtask}} pgo bolt"
+description = "Optimize the layout of the Linux binaries"
+
+[tasks."pgo:compare"]
+run = "{{vars.xtask}} pgo compare"
+description = "Compare a trained build with one without training"

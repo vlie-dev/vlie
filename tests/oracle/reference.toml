@@ -37,3 +37,14 @@ lombok = "org.projectlombok:lombok:1.18.48"
 # `lombok.accessors.makeFinal` covers final, as 1.18.48 doesn't.
 [processors.releases.25]
 lombok = "org.projectlombok:lombok:1.18.46"
+
+# The Kotlin libraries that tests read besides the standard library, by
+# Maven artifact of `org.jetbrains.kotlinx`. CI downloads them, and checks each
+# against its checksum.
+[libraries.kotlinx-coroutines-core-jvm]
+version = "1.10.2"
+sha256 = "5ca175b38df331fd64155b35cd8cae1251fa9ee369709b36d42e0a288ccce3fd"
+
+[libraries.kotlinx-serialization-core-jvm]
+version = "1.9.0"
+sha256 = "1f0afa172110e45a7231ef1b44ae8fd84c1ebaff96f3fc3ad68ef8c48120b59c"

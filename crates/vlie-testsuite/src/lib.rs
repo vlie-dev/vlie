@@ -36,7 +36,10 @@
 //! | Typed condition tables report missing owed kinds, unknown kinds and missing exemption reasons | pure data structure or algorithm | REQ-3435 | `tests/it/coverage.rs::typed_conditions_require_owed_kinds_and_reasons` |
 //! | Header-required conditions need header targets while legacy tables keep condition coverage | pure data structure or algorithm | REQ-3435 | `tests/it/coverage.rs::header_conditions_require_header_targets_and_legacy_tables_remain_valid` |
 //! | A complete typed condition table accepts explicit exemptions and fixture targets | pure data structure or algorithm | REQ-3435 | `tests/it/coverage.rs::complete_typed_list_accepts_named_and_exempt_conditions` |
-//! | A common delegated override is compatible in each refining compilation view. | configuration, project-model or command-line parsing | REQ-9716 | `tests/compilation_views.rs::delegated_generic_override_returns_match_in_refining_views` |
+//! | A common delegated override is compatible in each refining compilation view. | configuration, project-model or command-line parsing | REQ-9716 | `tests/it/compilation_views.rs::delegated_generic_override_returns_match_in_refining_views` |
+
+#[cfg(test)]
+use vlie_test_support as _;
 
 mod daemon_log;
 mod end_to_end;

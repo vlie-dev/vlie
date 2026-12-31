@@ -10,7 +10,7 @@ description = "Type inference engine — SubtypeChecker, parameterized_supertype
 
 # What the tests start: CI installs it in this crate's job only.
 [package.metadata.vlie]
-test-tools = ["kotlinc"]
+test-tools = ["jdk", "kotlinc"]
 
 [lints]
 workspace = true
@@ -32,6 +32,6 @@ smol_str = { workspace = true }
 salsa = "0.28"
 
 [dev-dependencies]
-expect-test = "1"
+vlie-test-support = { path = "../vlie-test-support" }
 vlie-stubs = { path = "../vlie-stubs" }
 tempfile = "3"

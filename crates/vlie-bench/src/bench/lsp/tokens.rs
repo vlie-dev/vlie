@@ -21,6 +21,7 @@ use serde_json::{Value, json};
 use super::sources::source_files;
 use super::{REQUEST_TIMEOUT, file_uri};
 use crate::bench::budgets::Budget as Threshold;
+use crate::bench::record::Bound;
 use crate::lsp_client::Client;
 
 /// The line count a measured file is chosen by, and how far from it a file
@@ -46,27 +47,18 @@ pub(super) const DELTA_WARM: &str = "semanticTokens/full/delta, warm";
 const RANGE_COLD: &str = "semanticTokens/range, cold";
 const RANGE_WARM: &str = "semanticTokens/range, warm";
 
-/// Every row measured, with its budget at p95 in seconds, if it has one:
-/// REQ-1380's for a cold full request, REQ-8385's for its computation,
-/// REQ-1381's for a cached delta.
-pub(super) const ROWS: &[(&str, Option<f64>)] = &[
-    (FULL_COLD, Some(Threshold::ColdFullTokens.seconds())),
-    (COMPUTE_COLD, Some(Threshold::SemanticTokens.seconds())),
+/// Every row measured, with its budget at p95, if it has one: REQ-1380's for
+/// a cold full request, REQ-8385's for its computation, REQ-1381's for a
+/// cached delta.
+pub(super) const ROWS: &[(&str, Option<Bound>)] = &[
+    (FULL_COLD, Some(Threshold::ColdFullTokens.bound())),
+    (COMPUTE_COLD, Some(Threshold::SemanticTokens.bound())),
     (FULL_WARM, None),
     (DELTA_COLD, None),
-    (DELTA_WARM, Some(Threshold::CachedDeltaTokens.seconds())),
+    (DELTA_WARM, Some(Threshold::CachedDeltaTokens.bound())),
     (RANGE_COLD, None),
     (RANGE_WARM, None),
 ];
-
-/// Computation must stay strictly below its budget; latency includes its bound.
-pub(super) fn over(row: &str, p95: f64, limit: f64) -> bool {
-    if row == COMPUTE_COLD {
-        p95 >= limit
-    } else {
-        p95 > limit
-    }
-}
 
 /// Each row's latencies in seconds.
 pub(super) type Samples = Vec<(&'static str, f64)>;

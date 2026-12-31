@@ -324,6 +324,9 @@
 //!   thread-spawn exhaustion and has no deterministic unit fixture; the
 //!   synchronous persist path itself is exercised by every non-delta check.
 
+#[cfg(test)]
+use vlie_test_support as _;
+
 pub mod agent;
 mod check;
 pub mod check_fix;

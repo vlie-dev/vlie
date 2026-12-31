@@ -12,11 +12,13 @@ use serde_json::json;
 
 use super::sources::Gaps;
 use super::{Class, REQUEST_TIMEOUT, percentile, report, sample, tokens};
-use crate::bench::record::{Figure, Record, Unit};
+use crate::bench::budgets::Budget;
+use crate::bench::record::{Bound, Figure, Record, Unit};
 use crate::bench::servers::sampler::{Sampler, resident_at};
 use crate::bench::soak::{
-    COMPLETION_EVERY, EDITS, MAX_GROWTH_PERCENT, PACE, WINDOW, space_edit, within_memory_budget,
+    COMPLETION_EVERY, EDITS, PACE, WINDOW, space_edit,
 };
+use crate::bench::summary;
 use crate::facts::check::completion_has;
 use crate::facts::positions::{Expected, Site};
 use crate::facts::schema::Pos;
@@ -26,6 +28,28 @@ use vlie_parser::{ParseMode, SyntaxNode, parse_kotlin};
 
 fn memory_figure(window: usize) -> String {
     format!("soak RSS window {window}")
+}
+
+/// How far the soak's last RSS window is above its first, in percent. The
+/// figure has no sample when a window is missing.
+pub(super) fn growth_figure(figures: &[Figure]) -> Figure {
+    let windows: Option<Vec<f64>> = (1..=EDITS / WINDOW)
+        .map(|window| {
+            let name = memory_figure(window);
+            let figure = figures.iter().find(|figure| figure.name == name)?;
+            figure.samples.first().copied().filter(|&rss| rss > 0.0)
+        })
+        .collect();
+    let growth = windows
+        .as_deref()
+        .and_then(|windows| Some((windows.first()?, windows.last()?)))
+        .map(|(first, last)| 100.0 * (last - first) / first);
+    Figure::new(
+        "soak RSS growth",
+        Unit::Percent,
+        growth.into_iter().collect(),
+    )
+    .with_budget(Budget::MemoryGrowth.bound())
 }
 
 /// Run the shared editing schedule on a validated Java or Kotlin member select.
@@ -203,11 +227,14 @@ fn soak_edits(
     let drained = collect_completions(&mut samples, flight.drain(client), &target.label);
     for (window, samples) in samples.iter().enumerate() {
         if samples.len() == WINDOW / COMPLETION_EVERY {
-            figures.push(Figure::new(
-                format!("soak completion p95 window {}", window + 1),
-                Unit::Seconds,
-                vec![percentile(samples, 0.95)],
-            ));
+            figures.push(
+                Figure::new(
+                    format!("soak completion p95 window {}", window + 1),
+                    Unit::Seconds,
+                    vec![percentile(samples, 0.95)],
+                )
+                .with_budget(Budget::Typing.bound()),
+            );
         }
     }
     result?;
@@ -260,7 +287,7 @@ fn collect_completions(
 /// Evaluate all recorded budgets, emitting the summary before failing CI.
 pub(super) fn check(record: &Record, gaps: &Gaps) -> Result<()> {
     let (passed, summary) = evaluate(record, &gaps.failures, &gaps.without_tokens);
-    emit_summary(&summary)?;
+    summary::emit(&summary)?;
     ensure!(
         passed,
         "LSP benchmark budget breached or measurement missing"
@@ -288,6 +315,15 @@ fn evaluate(record: &Record, failures: &[String], without_tokens: &[String]) -> 
                 project.name
             );
         };
+        // `failed` rejects a latency that would pass by its value alone.
+        let mut latency = |name: &str, measured: Option<f64>, budget: Bound, failed: bool| {
+            row(
+                name,
+                measured.map(|value| value * 1000.0),
+                budget.limit * 1000.0,
+                failed || measured.is_none_or(|value| !budget.admits(value)),
+            );
+        };
         for (name, budget) in [
             ("cold start: syntax answer", super::COLD_START_BUDGET),
             (
@@ -296,18 +332,13 @@ fn evaluate(record: &Record, failures: &[String], without_tokens: &[String]) -> 
             ),
         ] {
             let measured = project.figure(name).and_then(Figure::stats).map(|s| s.max);
-            row(
-                name,
-                measured.map(|v| v * 1000.0),
-                budget * 1000.0,
-                measured.is_none_or(|v| v > budget),
-            );
+            latency(name, measured, budget, false);
         }
         for &(method, class, _) in sample::METHODS {
             if class == Class::PrivateReferences && project.name.ends_with("(kt)") {
                 continue;
             }
-            let Some(budget) = class.budget() else {
+            let Some(budget) = report::budget(method, class) else {
                 continue;
             };
             let value = project
@@ -318,87 +349,37 @@ fn evaluate(record: &Record, failures: &[String], without_tokens: &[String]) -> 
                 .figure(&report::errors_figure(method))
                 .and_then(Figure::stats)
                 .is_some_and(|s| s.max > 0.0);
-            row(
-                method,
-                value.map(|v| v * 1000.0),
-                budget * 1000.0,
-                errors
-                    || value.is_none_or(|v| {
-                        if report::hard_limit(method).is_some() {
-                            v >= budget
-                        } else {
-                            class.over(v)
-                        }
-                    }),
-            );
+            latency(method, value, budget, errors);
             if let Some(limit) = report::hard_limit(method) {
-                row(
-                    "hover hard limit",
-                    value.map(|v| v * 1000.0),
-                    limit * 1000.0,
-                    errors || value.is_none_or(|v| v > limit),
-                );
+                latency("hover hard limit", value, limit, errors);
             }
         }
         for &(name, budget) in tokens::ROWS {
-            if let Some(limit) = budget.filter(|_| !without_tokens.contains(&project.name)) {
+            if let Some(budget) = budget.filter(|_| !without_tokens.contains(&project.name)) {
                 let measured = project
                     .figure(&format!("p95 {name}"))
                     .and_then(Figure::stats)
                     .map(|s| s.max);
-                row(
-                    name,
-                    measured.map(|v| v * 1000.0),
-                    limit * 1000.0,
-                    measured.is_none_or(|v| tokens::over(name, v, limit)),
-                );
+                latency(name, measured, budget, false);
             }
         }
-        let rss = |window| {
-            project
-                .figure(&memory_figure(window))
-                .and_then(|f| f.samples.first())
-                .copied()
-        };
-        let growth = rss(1).zip(rss(EDITS / WINDOW));
         for window in 1..=EDITS / WINDOW {
             let name = format!("soak completion p95 window {window}");
             let measured = project.figure(&name).and_then(Figure::stats).map(|s| s.max);
-            let limit = crate::bench::budgets::Budget::Typing.seconds();
-            row(
-                &name,
-                measured.map(|v| v * 1000.0),
-                limit * 1000.0,
-                measured.is_none_or(|v| v > limit),
-            );
+            latency(&name, measured, Budget::Typing.bound(), false);
         }
-        let complete = (1..=EDITS / WINDOW).all(|window| rss(window).is_some_and(|v| v > 0.0));
+        let growth = growth_figure(&project.figures);
         row(
             "soak RSS growth (%)",
-            growth.map(|(first, last)| (last / first - 1.0) * 100.0),
-            MAX_GROWTH_PERCENT as f64,
-            !complete
-                || growth
-                    .is_none_or(|(first, last)| !within_memory_budget(first as u64, last as u64)),
+            growth.measured(),
+            Budget::MemoryGrowth.bound().limit,
+            !growth.meets_budget(),
         );
     }
     for failure in failures {
         let _ = writeln!(summary, "\n- {failure}");
     }
     (passed, summary)
-}
-
-fn emit_summary(summary: &str) -> Result<()> {
-    println!("{summary}");
-    if let Some(path) = std::env::var_os("GITHUB_STEP_SUMMARY") {
-        use std::io::Write as _;
-        std::fs::OpenOptions::new()
-            .create(true)
-            .append(true)
-            .open(path)?
-            .write_all(summary.as_bytes())?;
-    }
-    Ok(())
 }
 
 #[cfg(test)]
@@ -452,6 +433,7 @@ mod tests {
         Record {
             kind: "lsp-gate".into(),
             label: "test".into(),
+            gated: true,
             conditions: Conditions::current("release", None, false),
             projects: vec![ProjectRecord {
                 language: None,

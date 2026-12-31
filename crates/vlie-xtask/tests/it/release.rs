@@ -220,6 +220,102 @@ fn release_workflow_tag_check_rejects_already_tagged_and_reused_versions() {
     }
 }
 
+/// `gh` for the checks of a preparation: the runs of CI, the jobs of one run,
+/// and the milestones.
+#[cfg(unix)]
+const PREPARATION_GH: &str = r#"#!/bin/sh
+case "$*" in
+  *actions/workflows/ci.yml/runs*) printf '%s' "$CI_RUNS" ;;
+  *actions/runs/7/jobs*) printf '%s' "$CI_JOBS" ;;
+  *milestones*) printf '%s' "$MILESTONES" ;;
+  *) echo "unexpected call: $*" >&2; exit 1 ;;
+esac
+"#;
+
+/// Each check of `release check-prepare` stops a preparation by itself.
+#[cfg(unix)]
+#[test]
+fn a_preparation_needs_versions_notes_ci_and_a_closed_milestone() -> Result<()> {
+    let dir = release_repo(true)?;
+    let root = dir.path();
+    let version = "0.0.2-pre-alpha";
+    let applied = prepare(root, &["--apply", "--version", version])?;
+    ensure!(
+        applied.status.success(),
+        "{}",
+        String::from_utf8_lossy(&applied.stderr)
+    );
+    git(root, &["add", "."])?;
+    git(root, &["commit", "-qm", "chore(release): fixture"])?;
+    git(root, &["update-ref", "refs/remotes/origin/main", "HEAD"])?;
+    let head = Command::new("git")
+        .args(["rev-parse", "HEAD"])
+        .current_dir(root)
+        .output()?;
+    let head = String::from_utf8(head.stdout)?.trim().to_owned();
+    let tools = tempfile::tempdir()?;
+    let gh = tools.path().join("gh");
+    vlie_test_support::write_executable(&gh, PREPARATION_GH)?;
+    let outputs = tools.path().join("outputs");
+
+    let runs = format!(
+        r#"{{"workflow_runs": [{{"id": 7, "event": "merge_group", "head_branch": "queue", "head_sha": "{head}", "conclusion": "success"}}]}}"#
+    );
+    let jobs = r#"[{"jobs": [{"name": "Code checks / Clippy", "conclusion": "success"}, {"name": "Build and test / Test", "conclusion": "success"}]}]"#;
+    let closed = r#"[[{"title": "v0.0.2-pre-alpha", "state": "closed", "open_issues": 0}]]"#;
+    let check = |env: &[(&str, &str)]| -> Result<(Output, String)> {
+        fs::write(&outputs, "")?;
+        let output = Command::new(xtask())
+            .args(["release", "check-prepare"])
+            .current_dir(root)
+            .env("PATH", crate::support::prepend_path(tools.path())?)
+            .env("GITHUB_REPOSITORY", "vlie-dev/vlie")
+            .env("GITHUB_OUTPUT", &outputs)
+            .env("CI_RUNS", &runs)
+            .env("CI_JOBS", jobs)
+            .env("MILESTONES", closed)
+            .envs(env.iter().copied())
+            .output()?;
+        Ok((output, fs::read_to_string(&outputs)?))
+    };
+    let refused = |env: &[(&str, &str)], message: &str| -> Result<()> {
+        let (output, written) = check(env)?;
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert_eq!(output.status.code(), Some(1), "{message}");
+        assert!(stderr.contains(message), "{message}: {stderr}");
+        assert_eq!(written, "", "{message}");
+        Ok(())
+    };
+
+    let (output, written) = check(&[])?;
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "{stderr}");
+    assert!(written.contains("version=0.0.2-pre-alpha\n"), "{written}");
+    assert!(written.contains("build_id=prep+"), "{written}");
+
+    refused(&[("CI_RUNS", r#"{"workflow_runs": []}"#)], "no CI run passed")?;
+    refused(
+        &[("CI_JOBS", r#"[{"jobs": [{"name": "Code checks", "conclusion": "skipped"}]}]"#)],
+        "no CI run passed",
+    )?;
+    refused(&[("MILESTONES", &closed.replace("closed", "open"))], "is not closed")?;
+    for (file, message) in [
+        ("editors/sublime/package.json", "editors/sublime/package.json"),
+        ("skills/vlie-cli/SKILL.md", "skills/vlie-cli/SKILL.md"),
+        ("CHANGELOG.md", version),
+    ] {
+        let text = fs::read_to_string(root.join(file))?;
+        write(root, file, &text.replace(version, "0.0.1"))?;
+        refused(&[], message)?;
+        write(root, file, &text)?;
+    }
+    git(root, &["tag", "v0.0.2"])?;
+    refused(&[], "reuses numeric version")?;
+    git(root, &["tag", "-d", "v0.0.2"])?;
+    git(root, &["commit", "--allow-empty", "-qm", "fix(cli): not on main"])?;
+    refused(&[], "a release needs a commit of main")
+}
+
 #[test]
 fn release_version_check_milestone_requires_unique_closed_milestone() {
     for (payload, expected_status, expected_err) in [

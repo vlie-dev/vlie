@@ -1,6 +1,8 @@
-# cargo-deny's policy for Vlie's dependency graph. CI runs `cargo deny check`
-# on every pull request; CODING_GUIDELINES.md, "Dependencies and toolchain",
-# says how a finding ends in a decision.
+# cargo-deny's policy for Vlie's dependency graph, for the Zed extension, and,
+# without the licenses, for the fuzz targets. CI runs `cargo deny check` on every
+# change to a manifest or a lock file, and each night, as advisories appear
+# without one. CODING_GUIDELINES.md, "Dependencies and toolchain", says how a
+# finding ends in a decision.
 
 [graph]
 all-features = true

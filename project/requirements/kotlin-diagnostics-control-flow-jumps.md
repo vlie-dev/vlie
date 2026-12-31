@@ -113,7 +113,7 @@ label follows.
 - status: approved
 - revised: 2026-12-29
 - verification: behavioural
-- tests: [crates/vlie-cfg/tests/flow_jumps.rs,
+- tests: [crates/vlie-cfg/tests/it/flow_jumps.rs,
   tests/diagnostics/kotlin/19-control-flow-jumps/ReturnNotAllowed_invoke_inline_setter_param.kt,
   tests/diagnostics/kotlin/19-control-flow-jumps/ReturnNotAllowed_invoke_in_inline_context.kt,
   tests/diagnostics/kotlin/19-control-flow-jumps/ReturnNotAllowed_invoke_in_standalone_lambda.kt,

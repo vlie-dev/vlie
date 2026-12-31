@@ -48,7 +48,7 @@ Checker Framework, FindBugs, and Error Prone families, and apply them to
 - tests: [crates/vlie-analysis/src/symbol.rs,
   crates/vlie-def/src/decl_provider.rs,
   crates/vlie-def/src/decl_queries.rs,
-  crates/vlie-infer/tests/kotlin_constructors.rs,
+  crates/vlie-infer/tests/it/kotlin_constructors.rs,
   crates/vlie-stubs/src/kotlin_metadata/relocation_tests.rs,
   crates/vlie-stubs/src/kotlin_metadata/tests.rs,
   crates/vlie-stubs/src/library_callables.rs,
@@ -141,7 +141,7 @@ or from a specification. An earlier guess of 1/2/3 for
 - revised: 2026-12-19
 - verification: behavioural
 - tests: [crates/vlie-stubs/src/queries.rs,
-  crates/vlie-workspace/tests/changes.rs]
+  crates/vlie-workspace/tests/it/changes.rs]
 
 A classpath entry that is a directory of `.class` files MUST be indexed,
 readable, cached, and invalidated as a JAR entry is, so that classes in

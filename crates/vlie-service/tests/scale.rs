@@ -12,6 +12,8 @@
 //! builds enforce the release targets, and debug builds check for larger
 //! regressions on the same input.
 
+use vlie_test_support as _;
+
 use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
 
@@ -24,7 +26,8 @@ use vlie_service::usages::UsageIndex;
 use vlie_service::workspace_symbols::unit_index;
 use vlie_service::{FoundSymbol, SearchScope, workspace_symbols};
 
-// Measure indexing and reclamation with the server's allocator.
+// Measure indexing and reclamation with the server's allocator. An executable
+// has one allocator, so this file is its own binary.
 #[global_allocator]
 static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
 

@@ -206,9 +206,9 @@ fn a_file_without_a_body_has_no_edit() {
 
 #[test]
 fn a_figure_within_the_budget_passes_and_one_over_fails() {
-    assert!(within_budget(0.049));
-    assert!(within_budget(EDIT_BUDGET));
-    assert!(!within_budget(0.051));
+    assert!(EDIT_BUDGET.admits(0.049));
+    assert!(EDIT_BUDGET.admits(0.050));
+    assert!(!EDIT_BUDGET.admits(0.051));
 }
 
 #[test]
@@ -222,6 +222,7 @@ fn check_names_each_project_over_the_budget() {
     let record = Record {
         kind: "edit".to_string(),
         label: "t".to_string(),
+        gated: true,
         conditions: Conditions::current("debug", None, false),
         projects: vec![project("fast", 0.010), project("slow", 0.080)],
     };

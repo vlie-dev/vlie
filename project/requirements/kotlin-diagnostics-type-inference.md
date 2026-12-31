@@ -42,7 +42,7 @@ revised: 2026-12-29
   tests/diagnostics/kotlin/10-type-inference/RecursionInImplicitTypes_object-mutual-recursion.kt,
   tests/diagnostics/kotlin/10-type-inference/RecursionInImplicitTypes_self-recursion.kt,
   tests/diagnostics/kotlin/10-type-inference/RecursionInImplicitTypes_unknown-callee.kt,
-  crates/vlie-analysis/tests/jobs_invariance.rs]
+  crates/vlie-analysis/tests/it/jobs_invariance.rs]
 
 When computing an omitted Kotlin return type depends on that same
 declaration's inferred return type, directly or through mutual

@@ -75,7 +75,7 @@ K13002 KSupertypeInitializedInInterface.
 - status: approved
 - revised: 2026-12-30
 - verification: behavioural
-- tests: [crates/vlie-analysis/tests/member_signatures.rs,
+- tests: [crates/vlie-analysis/tests/it/member_signatures.rs,
   tests/diagnostics/kotlin/13-overriding-and-inheritance/AbstractMemberNotImplemented_binary.kt,
   tests/diagnostics/kotlin/13-overriding-and-inheritance/AbstractMemberNotImplemented_mapped_supertypes.kt,
   tests/diagnostics/kotlin/13-overriding-and-inheritance/MappedJvmSuperScope.kt,
@@ -108,7 +108,7 @@ NothingToOverride.
 - status: approved
 - revised: 2026-12-29
 - verification: behavioural
-- tests: [crates/vlie-analysis/tests/member_signatures.rs,
+- tests: [crates/vlie-analysis/tests/it/member_signatures.rs,
   tests/diagnostics/kotlin/13-overriding-and-inheritance/FinalSupertype_java_class.kt,
   tests/diagnostics/kotlin/13-overriding-and-inheritance/NothingToOverride_binary.kt,
   tests/diagnostics/kotlin/13-overriding-and-inheritance/NothingToOverride_recovery.kt,
@@ -127,7 +127,7 @@ OverridingFinalMember.
 - status: approved
 - revised: 2026-12-29
 - verification: behavioural
-- tests: [crates/vlie-analysis/tests/member_signatures.rs,
+- tests: [crates/vlie-analysis/tests/it/member_signatures.rs,
   tests/diagnostics/kotlin/11-call-application/InapplicableCandidate_java-override-specialized-nullability.kt,
   tests/diagnostics/kotlin/13-overriding-and-inheritance/AbstractDelegatingBaseExtraAbstractIsFlagged.kt,
   tests/diagnostics/kotlin/13-overriding-and-inheritance/AbstractDelegatingBaseSubclassIsClean.kt,
@@ -183,8 +183,8 @@ implemented.
 - status: approved
 - revised: 2026-12-29
 - verification: behavioural
-- tests: [crates/vlie-analysis/tests/member_signatures.rs,
-  crates/vlie-testsuite/tests/compilation_views.rs,
+- tests: [crates/vlie-analysis/tests/it/member_signatures.rs,
+  crates/vlie-testsuite/tests/it/compilation_views.rs,
   tests/diagnostics/kotlin/13-overriding-and-inheritance/AbstractMemberNotImplemented_binary.kt,
   tests/diagnostics/kotlin/13-overriding-and-inheritance/BuiltinOverrideReturnsWithoutStdlibAreClean.kt,
   tests/diagnostics/kotlin/13-overriding-and-inheritance/DelegatedGenericOverrideReturnInPlatformView.kt,

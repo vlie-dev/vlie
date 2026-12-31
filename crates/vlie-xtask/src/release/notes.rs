@@ -85,7 +85,7 @@ pub(crate) fn run(args: NotesArgs) -> Result<()> {
     }
 }
 
-fn notes(changelog: &str, version: &str) -> Result<String> {
+pub(super) fn notes(changelog: &str, version: &str) -> Result<String> {
     let v = regex::escape(version);
     let heading = Regex::new(&format!(r"(?m)^## (?:\[{v}\]|{v})(?: - [\d-]+)?$"))?;
     let found = heading
@@ -103,7 +103,7 @@ fn notes(changelog: &str, version: &str) -> Result<String> {
     Ok(body.to_owned())
 }
 
-fn verification(tag: &str, repo: &str, run_url: &str) -> String {
+pub(super) fn verification(tag: &str, repo: &str, run_url: &str) -> String {
     format!(
         "### Verify this release\n\nEvery archive, VSIX and Linux package has a CycloneDX SBOM (`.cdx.json`; a `.deb` or `.rpm` shares its glibc archive's) and signed attestations from [this workflow run]({run_url}), listed at https://github.com/{repo}/attestations.\n\nVerify one download (GitHub CLI 2.68 or later):\n\n\x60\x60\x60sh\ngh attestation verify <asset> --repo {repo} --source-ref refs/tags/{tag}\n\x60\x60\x60\n\nVerify every asset, its checksum and its SBOM from a directory holding all of them and `SHA256SUMS`:\n\n\x60\x60\x60sh\ntools/verify-release.sh {tag} <directory> {repo}\n\x60\x60\x60"
     )
@@ -426,9 +426,14 @@ fn manifests(root: &Path, v: &Version) -> Result<Vec<(PathBuf, String)>> {
         ),
     ] {
         let path = root.join(name);
+        let text = read_text(&path)?;
+        ensure!(
+            Regex::new(pattern)?.is_match(&text),
+            "{name} declares no version"
+        );
         updated.push((
-            path.clone(),
-            replace(&read_text(&path)?, pattern, &format!("${{1}}{v}${{2}}"), 1)?,
+            path,
+            replace(&text, pattern, &format!("${{1}}{v}${{2}}"), 1)?,
         ));
     }
     let mut skills = Vec::new();
@@ -445,6 +450,36 @@ fn manifests(root: &Path, v: &Version) -> Result<Vec<(PathBuf, String)>> {
         updated.push((path, text));
     }
     Ok(updated)
+}
+
+/// Fails unless every file that carries the version has this one, and the
+/// changelog has its notes.
+pub(super) fn check(root: &Path, v: &Version) -> Result<()> {
+    let mut stale = Vec::new();
+    for (path, expected) in manifests(root, v)? {
+        let text = read_text(&path)?;
+        let name = path.strip_prefix(root)?.display().to_string();
+        if text != expected || (name.ends_with(".json") && !package_carries(&text, v)?) {
+            stale.push(name);
+        }
+    }
+    ensure!(
+        stale.is_empty(),
+        "these files don't carry the workspace version {v}: {}",
+        stale.join(", ")
+    );
+    notes(&read_text(&root.join("CHANGELOG.md"))?, &v.to_string())?;
+    Ok(())
+}
+
+/// Whether the root package of a lock file has the version of the file, and the
+/// extension's manifest the full version.
+fn package_carries(text: &str, v: &Version) -> Result<bool> {
+    let data: Value = serde_json::from_str(text)?;
+    let root = &data["packages"][""];
+    let full = &data["vlieVersion"];
+    Ok((root.is_null() || root["version"] == data["version"])
+        && (full.is_null() || *full == v.to_string()))
 }
 
 #[cfg(test)]

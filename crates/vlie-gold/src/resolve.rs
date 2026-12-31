@@ -3,7 +3,7 @@
 
 //! Resolution, visible-names, and import-map stages for the gold writer.
 //!
-//! Ported from `crates/vlie-resolve/tests/common/mod.rs`.
+//! Ported from `crates/vlie-resolve/tests/it/common.rs`.
 
 use std::fmt::Write;
 

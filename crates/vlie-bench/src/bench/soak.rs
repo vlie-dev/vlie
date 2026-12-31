@@ -16,7 +16,7 @@ pub(super) const COMPLETION_EVERY: usize = 10;
 /// The number of edits per measurement window.
 pub(super) const WINDOW: usize = 500;
 /// The maximum permitted increase between the first and last RSS samples.
-pub(super) const MAX_GROWTH_PERCENT: u64 = super::budgets::Budget::MemoryGrowth.limit();
+const MAX_GROWTH_PERCENT: u64 = super::budgets::Budget::MemoryGrowth.limit();
 
 /// Whether the last window's resident memory meets the growth budget.
 pub(super) fn within_memory_budget(first: u64, last: u64) -> bool {

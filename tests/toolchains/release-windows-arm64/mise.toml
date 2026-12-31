@@ -1,0 +1,11 @@
+# The JDKs of `../release/mise.toml` for Windows on ARM64. Temurin has none of
+# these there, and no other vendor has them all. JDK 25 runs the builds.
+
+[tools]
+java = [
+  "zulu-25.38.201.0",
+  "liberica-11.0.33.1+5",
+  "liberica-17.0.21.1+5",
+  "liberica-21.0.13.1+5",
+  "liberica-26.0.2.1+1",
+]

@@ -1,6 +1,8 @@
 # The checks that compile the code for themselves: Clippy, the API
 # documentation, the EditorConfig core tests, the minimum supported Rust
-# version, and the fuzz run. They don't wait for `binaries.yml`. `ci.yml` and `nightly.yml` call it.
+# version, and a short fuzz run. They don't wait for `binaries.yml`. `ci.yml` and
+# `nightly.yml` call it. The nightly run leaves the short fuzz run out, because
+# `fuzz.yml` fuzzes the same target for an hour.
 name: Code checks
 
 on:
@@ -11,7 +13,7 @@ on:
         required: true
         type: boolean
       fuzz:
-        description: "Fuzz the extension manifest parser"
+        description: "Fuzz the extension manifest parser for 30 seconds"
         required: true
         type: boolean
   workflow_dispatch:
@@ -21,12 +23,18 @@ on:
         type: boolean
         default: true
       fuzz:
-        description: "Fuzz the extension manifest parser"
+        description: "Fuzz the extension manifest parser for 30 seconds"
         type: boolean
         default: true
 
 permissions:
   contents: read
+
+# A run by hand replaces an older one of the same branch and inputs. A run that another
+# workflow calls has a group of its own.
+concurrency:
+  group: code-checks-${{ github.workflow == 'Code checks' && format('{0}-{1}-{2}', github.ref, inputs.full, inputs.fuzz) || github.run_id }}
+  cancel-in-progress: true
 
 env:
   CARGO_TERM_COLOR: always
@@ -43,12 +51,14 @@ jobs:
         with:
           persist-credentials: false
       - &toolchain
-        run: rustup toolchain install
+        run: tools/attempt.sh "Rust toolchain" rustup toolchain install
+      - &mise
+        uses: ./.github/actions/setup-mise
       - &cache
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
-      - run: cargo clippy --workspace --all-targets -- -D warnings
+      - run: mise run check
       - name: Check the daemon upgrade integration test
         env:
           VLIE_TEST_UPGRADE_BUILD: "1"
@@ -56,7 +66,7 @@ jobs:
       # Every other job leaves the `alloc-stats` feature off.
       - name: Check the alloc-stats feature
         if: ${{ !cancelled() }}
-        run: cargo check -p vlied --all-targets --features alloc-stats
+        run: cargo check --locked -p vlied --all-targets --features alloc-stats
 
   docs:
     name: API documentation
@@ -65,14 +75,13 @@ jobs:
     steps:
       - *checkout
       - *toolchain
+      - *mise
       - *cache
-      - run: cargo doc --workspace --no-deps
-        env:
-          RUSTDOCFLAGS: "-D warnings"
+      - run: mise run doc
       # Nextest doesn't run doctests, so a doc example that stops compiling
       # would otherwise go unnoticed. They run here, beside rustdoc's own
       # build.
-      - run: cargo test --workspace --doc
+      - run: cargo test --locked --workspace --doc
         env:
           XDG_CONFIG_HOME: ${{ runner.temp }}/doctest-config
 
@@ -121,7 +130,7 @@ jobs:
             echo "::error::Cargo.toml [workspace.package] does not declare rust-version"
             exit 1
           fi
-          rustup toolchain install "$msrv" --profile minimal
+          tools/attempt.sh "Rust $msrv" rustup toolchain install "$msrv" --profile minimal
           echo "version=$msrv" >> "$GITHUB_OUTPUT"
           echo "RUSTUP_TOOLCHAIN=$msrv" >> "$GITHUB_ENV"
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
@@ -137,19 +146,14 @@ jobs:
     name: Extension manifest fuzzing
     if: inputs.fuzz
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - *checkout
-      - uses: jdx/mise-action@a5ec3d509d64a7ab52a24d42140b1d69468bb72d # v5.7.1
+      # cargo-fuzz is built from source, which takes longer than a download.
+      - uses: ./.github/actions/setup-mise
         with:
-          version: 2026.12.5
-          install: false
-          cache: false
-      - run: rustup toolchain install nightly-2026-12-23 --profile minimal
-      - run: mise install rust cargo:cargo-fuzz
+          tools: rust cargo:cargo-fuzz
+          limit: "300"
+      - run: tools/attempt.sh "Nightly Rust" mise run ci:fuzz-toolchain
       - name: Fuzz manifest parser for 30 seconds
-        run: |
-          mkdir -p fuzz/corpus/extension_manifest
-          mise exec cargo:cargo-fuzz -- rustup run nightly-2026-12-23 cargo fuzz run \
-            extension_manifest --no-default-features \
-            fuzz/corpus/extension_manifest fuzz/seeds/extension_manifest -- -max_total_time=30
+        run: mise run ci:fuzz-manifest

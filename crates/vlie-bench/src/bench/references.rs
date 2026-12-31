@@ -3,6 +3,7 @@
 
 //! Exact-answer reference searches over generated Java, Kotlin and mixed projects.
 
+use std::fmt::Write as _;
 use std::fs;
 use std::path::Path;
 use std::process::Command;
@@ -16,7 +17,8 @@ use crate::lsp_client::Client;
 
 use super::budgets::Budget;
 use super::lsp::{file_uri, percentile, reply_to};
-use super::record::{Conditions, Figure, ProjectRecord, Record, Unit};
+use super::record::{Bound, Conditions, Figure, ProjectRecord, Record, Unit};
+use super::summary;
 
 /// Allow cold indexing and semantic confirmation on heavily loaded hosts.
 const TIMEOUT: Duration = Duration::from_secs(600);
@@ -24,6 +26,8 @@ const TIMEOUT: Duration = Duration::from_secs(600);
 const SMALL_FILES: usize = 64;
 /// The fixed mixed-project size used by the nightly cold-reference budget.
 const REFERENCE_MIXED_FILES: usize = 2000;
+/// The figure counting the requests the server interrupted.
+const INTERRUPTED: &str = "interrupted requests";
 /// Enough repeated requests to measure p50 and p95 without another cold scan.
 const REPEATS: usize = 20;
 
@@ -346,7 +350,7 @@ fn session(
         ),
         Figure::new("edit to complete", Unit::Seconds, vec![edit_delay]),
         Figure::new(
-            "interrupted requests",
+            INTERRUPTED,
             Unit::Count,
             vec![interruptions as f64],
         ),
@@ -402,12 +406,7 @@ pub(super) fn run(args: ReferencesArgs) -> Result<()> {
     } else {
         super::probe::benchmark_binary(&root)?
     };
-    let mut conditions = Conditions::current(profile, None, true);
-    if args.gate
-        && let Ok(class) = std::env::var("VLIE_BENCH_RUNNER_CLASS")
-    {
-        conditions.machine = format!("{class}: {}", conditions.machine);
-    }
+    let conditions = Conditions::current(profile, None, true);
     println!("{}", conditions.describe());
     let mut projects = Vec::new();
     let mut failures = Vec::new();
@@ -424,8 +423,11 @@ pub(super) fn run(args: ReferencesArgs) -> Result<()> {
         for &name in names {
             let title = format!("{} ({files} files), {name}", project.name());
             println!("{title}");
+            let reference = matches!(project, Project::Mixed) && files == REFERENCE_MIXED_FILES;
+            let budgets = budgets(name, reference);
             match session(&binary, project, files, name, args.profile_search) {
                 Ok(figures) => {
+                    let figures = with_budgets(figures, &budgets);
                     for figure in &figures {
                         match figure.unit {
                             Unit::Seconds => {
@@ -435,8 +437,7 @@ pub(super) fn run(args: ReferencesArgs) -> Result<()> {
                         }
                     }
                     if args.gate
-                        && let Err(error) =
-                            check_budget(name, matches!(project, Project::Mixed), &figures)
+                        && let Err(error) = check_budgets(&budgets, &figures)
                     {
                         failures.push(format!("{title}: {error}"));
                     }
@@ -447,57 +448,142 @@ pub(super) fn run(args: ReferencesArgs) -> Result<()> {
                         figures,
                     });
                 }
-                Err(error) => failures.push(format!("{title}: {error:#}")),
+                Err(error) => {
+                    failures.push(format!("{title}: {error:#}"));
+                    projects.push(ProjectRecord {
+                        language: None,
+                        invalid_reason: Some(format!("{error:#}")),
+                        name: title,
+                        figures: Vec::new(),
+                    });
+                }
             }
         }
     }
     let record = Record {
         kind: "references".into(),
         label: args.label,
+        gated: args.gate,
         conditions,
         projects,
     };
     println!("saved {}", record.save(&root)?.display());
+    println!();
+    summary::emit(&render_summary(&record, &failures))?;
     ensure!(failures.is_empty(), "{}", failures.join("\n"));
     Ok(())
 }
 
-fn check_budget(name: &str, large: bool, figures: &[Figure]) -> Result<()> {
-    let value = |name| {
-        figures
-            .iter()
-            .find(|f| f.name == name)
-            .and_then(Figure::stats)
-            .map(|s| s.max)
-    };
-    ensure!(
-        value("interrupted requests") == Some(0.0),
-        "a reference request was interrupted"
-    );
-    let budget = match name {
+/// The figures a search for `name` is judged by, each with its budget.
+/// `reference` is the fixed mixed workspace, which the cold budget names.
+fn budgets(name: &str, reference: bool) -> Vec<(&'static str, Bound)> {
+    let mut budgets = vec![(INTERRUPTED, Bound::at_most(0.0))];
+    let repeated = match name {
         "packageOnly" => Budget::PackageReferences,
         "value" => Budget::PublicReferences,
-        _ => return Ok(()),
+        _ => return budgets,
     };
-    ensure!(
-        value("p95 repeated complete").is_some_and(|value| value < budget.seconds()),
-        "reference p95 is missing or exceeded {} ms",
-        budget.limit()
-    );
-    if large && name == "value" {
-        let cold = Budget::ColdPublicReferences;
+    budgets.push(("p95 repeated complete", repeated.bound()));
+    if reference && name == "value" {
+        budgets.push(("first complete", Budget::ColdPublicReferences.bound()));
+    }
+    budgets
+}
+
+/// `figures` with each of `budgets` beside the figure it judges.
+fn with_budgets(figures: Vec<Figure>, budgets: &[(&str, Bound)]) -> Vec<Figure> {
+    figures
+        .into_iter()
+        .map(|figure| {
+            let budget = budgets
+                .iter()
+                .find_map(|&(name, bound)| (name == figure.name).then_some(bound));
+            figure.with_budget(budget)
+        })
+        .collect()
+}
+
+/// Fails when a figure `budgets` names is missing or misses its budget.
+fn check_budgets(budgets: &[(&str, Bound)], figures: &[Figure]) -> Result<()> {
+    for &(name, bound) in budgets {
+        let figure = figures
+            .iter()
+            .find(|figure| figure.name == name)
+            .with_context(|| format!("{name} is missing"))?;
         ensure!(
-            value("first complete").is_some_and(|value| value < cold.seconds()),
-            "first public reference answer is missing or exceeded {} ms",
-            cold.limit()
+            figure.measured().is_some_and(|value| bound.admits(value)),
+            "{name}: {}",
+            cell(Some(figure))
         );
     }
     Ok(())
 }
 
+/// The figures the summary shows, with their column titles.
+const COLUMNS: &[(&str, &str)] = &[
+    ("First answer", "first complete"),
+    ("Repeated p50", "p50 repeated complete"),
+    ("Repeated p95", "p95 repeated complete"),
+    ("After an edit", "edited complete"),
+    ("Interrupted", INTERRUPTED),
+];
+
+/// The Markdown result: one row per project and name searched for, then each
+/// failure.
+fn render_summary(record: &Record, failures: &[String]) -> String {
+    let mut out = format!(
+        "## Reference search\n\n{}\n\n",
+        record.conditions.describe()
+    );
+    if !record.gated {
+        out.push_str("This run doesn't enforce the limits.\n\n");
+    }
+    let titles: Vec<&str> = COLUMNS.iter().map(|&(title, _)| title).collect();
+    let _ = writeln!(out, "| Project | {} | Result |", titles.join(" | "));
+    let _ = writeln!(out, "| --- |{} --- |", " ---: |".repeat(COLUMNS.len()));
+    for project in &record.projects {
+        let cells: Vec<String> = COLUMNS
+            .iter()
+            .map(|&(_, name)| cell(project.figure(name)))
+            .collect();
+        let passed =
+            project.invalid_reason.is_none() && project.figures.iter().all(Figure::meets_budget);
+        let _ = writeln!(
+            out,
+            "| {} | {} | {} |",
+            project.name,
+            cells.join(" | "),
+            if passed { "PASS" } else { "FAIL" }
+        );
+    }
+    for failure in failures {
+        let _ = writeln!(out, "\n- {failure}");
+    }
+    out
+}
+
+/// A figure's value, with its limit when it has one.
+fn cell(figure: Option<&Figure>) -> String {
+    let Some((figure, value)) = figure.and_then(|figure| Some((figure, figure.measured()?))) else {
+        return "missing".to_string();
+    };
+    let value = figure.unit.show(value);
+    match figure.budget {
+        Some(budget) if budget.inclusive => {
+            format!("{value} (limit {})", figure.unit.show(budget.limit))
+        }
+        Some(budget) => format!("{value} (limit < {})", figure.unit.show(budget.limit)),
+        None => value,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn check(name: &str, reference: bool, figures: &[Figure]) -> Result<()> {
+        check_budgets(&budgets(name, reference), figures)
+    }
 
     #[test]
     fn reference_gate_rejects_missing_interrupted_and_over_budget_answers() {
@@ -505,13 +591,13 @@ mod tests {
             let figures = |time, interruptions| {
                 [
                     Figure::new("p95 repeated complete", Unit::Seconds, vec![time]),
-                    Figure::new("interrupted requests", Unit::Count, vec![interruptions]),
+                    Figure::new(INTERRUPTED, Unit::Count, vec![interruptions]),
                 ]
             };
-            assert!(check_budget(name, false, &figures(bound - 0.001, 0.0)).is_ok());
-            assert!(check_budget(name, false, &figures(bound, 0.0)).is_err());
-            assert!(check_budget(name, false, &figures(bound - 0.001, 1.0)).is_err());
-            assert!(check_budget(name, false, &figures(bound, 0.0)[1..]).is_err());
+            assert!(check(name, false, &figures(bound - 0.001, 0.0)).is_ok());
+            assert!(check(name, false, &figures(bound, 0.0)).is_err());
+            assert!(check(name, false, &figures(bound - 0.001, 1.0)).is_err());
+            assert!(check(name, false, &figures(bound, 0.0)[1..]).is_err());
         }
     }
 
@@ -519,12 +605,71 @@ mod tests {
     fn mixed_cold_public_gate_requires_a_complete_answer_under_five_seconds() {
         let mut figures = vec![
             Figure::new("p95 repeated complete", Unit::Seconds, vec![0.010]),
-            Figure::new("interrupted requests", Unit::Count, vec![0.0]),
+            Figure::new(INTERRUPTED, Unit::Count, vec![0.0]),
         ];
-        assert!(check_budget("value", true, &figures).is_err());
+        assert!(check("value", true, &figures).is_err());
         figures.push(Figure::new("first complete", Unit::Seconds, vec![4.999]));
-        assert!(check_budget("value", true, &figures).is_ok());
+        assert!(check("value", true, &figures).is_ok());
         figures[2].samples[0] = 5.0;
-        assert!(check_budget("value", true, &figures).is_err());
+        assert!(check("value", true, &figures).is_err());
+    }
+
+    /// The summary names each figure with its limit, a breach and a search
+    /// that gave no answer, and the record keeps the same budgets.
+    #[test]
+    fn the_summary_shows_every_search_with_its_limits() {
+        let figures = |p95| {
+            vec![
+                Figure::new("first complete", Unit::Seconds, vec![1.5]),
+                Figure::new("p50 repeated complete", Unit::Seconds, vec![0.008]),
+                Figure::new("p95 repeated complete", Unit::Seconds, vec![p95]),
+                Figure::new("edited complete", Unit::Seconds, vec![0.03]),
+                Figure::new(INTERRUPTED, Unit::Count, vec![0.0]),
+            ]
+        };
+        let project = |name: &str, figures, invalid_reason| ProjectRecord {
+            language: None,
+            invalid_reason,
+            name: name.into(),
+            figures,
+        };
+        let mut record = Record {
+            kind: "references".into(),
+            label: "test".into(),
+            gated: true,
+            conditions: Conditions::current("release", None, true),
+            projects: vec![
+                project(
+                    "mixed",
+                    with_budgets(figures(0.012), &budgets("value", true)),
+                    None,
+                ),
+                project(
+                    "slow",
+                    with_budgets(figures(0.05), &budgets("packageOnly", false)),
+                    None,
+                ),
+                project("broken", vec![], Some("no answer".into())),
+            ],
+        };
+        let summary = render_summary(&record, &["broken: no answer".into()]);
+        assert_eq!(
+            summary,
+            format!(
+                "## Reference search\n\n{}\n\n\
+                 | Project | First answer | Repeated p50 | Repeated p95 | After an edit \
+                 | Interrupted | Result |\n\
+                 | --- | ---: | ---: | ---: | ---: | ---: | --- |\n\
+                 | mixed | 1500.000 ms (limit < 5000.000 ms) | 8.000 ms \
+                 | 12.000 ms (limit < 200.000 ms) | 30.000 ms | 0 (limit 0) | PASS |\n\
+                 | slow | 1500.000 ms | 8.000 ms | 50.000 ms (limit < 50.000 ms) | 30.000 ms \
+                 | 0 (limit 0) | FAIL |\n\
+                 | broken | missing | missing | missing | missing | missing | FAIL |\n\n\
+                 - broken: no answer\n",
+                record.conditions.describe()
+            )
+        );
+        record.gated = false;
+        assert!(render_summary(&record, &[]).contains("This run doesn't enforce the limits."));
     }
 }

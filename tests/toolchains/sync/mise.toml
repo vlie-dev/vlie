@@ -1,0 +1,6 @@
+# The oldest Gradle that the sync supports, and a JDK it runs on. Run
+# `mise lock` here after moving one.
+
+[tools]
+java = "temurin-11.0.33.1+1"
+gradle = "5.5.1"

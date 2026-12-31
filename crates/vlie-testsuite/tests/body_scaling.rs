@@ -23,6 +23,8 @@
 //! as its own binary. The databases hold no JDK or Kotlin standard library,
 //! so the counts don't depend on the machine.
 
+use vlie_test_support as _;
+
 use std::fmt::Write as _;
 
 use vlie_common::Language;

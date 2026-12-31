@@ -65,7 +65,7 @@ and navigation ranges MUST reflect its current position.
 - status: approved
 - revised: 2026-12-29
 - verification: static
-- tests: [crates/vlie-workspace/tests/lazy_text.rs,
+- tests: [crates/vlie-workspace/tests/it/lazy_text.rs,
   crates/vlie-vfs/src/text_source.rs,
   crates/vlie-salsa/src/text_source.rs,
   crates/vlie-def/src/persist/tests.rs]
@@ -83,7 +83,7 @@ verified by hash.
 - elaborates: SPC-0175
 - tests: [crates/vlie-store/src/tests.rs,
   crates/vlie-stubs/src/queries.rs,
-  crates/vlie-store/tests/processes.rs]
+  crates/vlie-store/tests/it/processes.rs]
 
 When two Vlie builds whose value formats differ open the same store,
 such as the shared stub cache or a project's index store, neither build
@@ -176,7 +176,7 @@ Linux.
 - verification: behavioural
 - tests: [crates/vlie-store/src/tests.rs,
   crates/vlie-store/src/rkyv_with.rs,
-  crates/vlie-store/tests/processes.rs]
+  crates/vlie-store/tests/it/processes.rs]
 
 A cache file with a bad checksum or truncated content MUST be detected
 and not used.
@@ -198,7 +198,7 @@ only on a mismatch.
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [crates/vlie-store/tests/processes.rs,
+- tests: [crates/vlie-store/tests/it/processes.rs,
   crates/vlie-store/src/sys.rs]
 
 When reading the memory-mapped cache faults, the server MUST mark the
@@ -227,7 +227,7 @@ configuration inputs, including inputs outside workspace roots.
 - revised: 2026-12-23
 - verification: behavioural
 - tests: [crates/vlie-store/src/lock.rs,
-  crates/vlie-store/tests/processes.rs]
+  crates/vlie-store/tests/it/processes.rs]
 
 When an instance cannot acquire the cache lock within 2 seconds, it MUST
 run in cache-read-only mode.
@@ -238,7 +238,7 @@ run in cache-read-only mode.
 - status: approved
 - revised: 2026-12-23
 - verification: behavioural
-- tests: [crates/vlie-store/tests/processes.rs]
+- tests: [crates/vlie-store/tests/it/processes.rs]
 
 When the process recorded in the cache lock file is no longer alive, the
 lock MUST be treated as stale.
@@ -314,7 +314,7 @@ dependencies.
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [crates/vlie-store/tests/processes.rs]
+- tests: [crates/vlie-store/tests/it/processes.rs]
 
 When the process is killed at any point while it writes persisted state,
 the next start MUST read the state as it stood after the last completed
@@ -329,7 +329,8 @@ the session, and the user can't see the cause.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-store/tests/processes.rs, tests/it/lsp_process.rs]
+- tests: [crates/vlie-store/tests/it/processes.rs,
+  tests/it/lsp_process.rs]
 
 Two processes that use the persisted state of one workspace at the same
 time, such as an editor's server and a `vlie check` run, MUST both get

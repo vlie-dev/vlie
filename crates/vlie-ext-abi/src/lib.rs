@@ -24,6 +24,9 @@
 //! | A pack is accepted when its major version is the interface's and its minor version is not newer. | a pure data structure or algorithm | REQ-1432 | `version::tests::a_pack_of_this_major_version_and_no_newer_minor_is_compatible` |
 //! | The WIT package and the Rust model describe the same types. | a pure data structure or algorithm | REQ-1432 | `tests/it/wit.rs::the_wit_types_mirror_the_rust_model` |
 
+#[cfg(test)]
+use vlie_test_support as _;
+
 mod bridge;
 mod host;
 mod version;

@@ -12,7 +12,7 @@ revised: 2026-12-30
 - status: approved
 - revised: 2026-12-19
 - verification: static
-- tests: [crates/vlie-types/tests/cross_language_mapping.rs]
+- tests: [crates/vlie-types/tests/it/cross_language_mapping.rs]
 
 Every resolved `Type` MUST be Salsa-interned so that two types compare
 for equality in constant time.
@@ -23,7 +23,7 @@ for equality in constant time.
 - status: approved
 - revised: 2026-12-27
 - verification: static
-- tests: [crates/vlie-types/tests/cross_language_mapping.rs,
+- tests: [crates/vlie-types/tests/it/cross_language_mapping.rs,
   crates/vlie-types/src/kind.rs]
 
 The type representation MUST keep `Nullability::Unknown` as a third
@@ -35,7 +35,7 @@ state for platform types, distinct from `NotNull` and `Nullable`.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-types/tests/cross_language_mapping.rs]
+- tests: [crates/vlie-types/tests/it/cross_language_mapping.rs]
 
 A `Nullable(T)` value MUST NOT be assignable to a `NotNull(T)` position.
 
@@ -45,7 +45,7 @@ A `Nullable(T)` value MUST NOT be assignable to a `NotNull(T)` position.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-types/tests/cross_language_mapping.rs]
+- tests: [crates/vlie-types/tests/it/cross_language_mapping.rs]
 
 When a platform-typed `Unknown(T)` value flows into a `NotNull(T)`
 position, the analyzer MUST report a coercion warning for a possible
@@ -72,7 +72,7 @@ packages at the declaration boundary.
 - status: approved
 - revised: 2026-12-19
 - verification: static
-- tests: [crates/vlie-types/tests/cross_language_mapping.rs]
+- tests: [crates/vlie-types/tests/it/cross_language_mapping.rs]
 
 Declaration-site variance, such as Kotlin `class List<out T>`, MUST be
 recorded on the type parameter declaration (`TypeParamDecl.variance`),
@@ -84,7 +84,7 @@ with no copy on a `TypeArg`.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-types/tests/cross_language_mapping.rs]
+- tests: [crates/vlie-types/tests/it/cross_language_mapping.rs]
 
 Java wildcards and Kotlin use-site projections MUST share one
 type-argument model, in which `? extends T` and `out T` are covariant,
@@ -106,7 +106,7 @@ An inference-only `InferTy` value MUST NOT be stored in a Salsa output.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-types/tests/cross_language_mapping.rs]
+- tests: [crates/vlie-types/tests/it/cross_language_mapping.rs]
 
 A numeric literal with an `L`, `f`, or `F` suffix MUST resolve to `Long`
 or `Float` whatever its expected type, never narrowing or widening to
@@ -120,7 +120,7 @@ that expected type.
 - verification: behavioural
 - tests:
   [tests/diagnostics/kotlin/10-type-inference/IncompatibleInferenceBounds_literals-beside-a-reference-take-its-parameter-type.kt,
-  crates/vlie-types/tests/cross_language_mapping.rs]
+  crates/vlie-types/tests/it/cross_language_mapping.rs]
 
 A numeric literal with no suffix MUST resolve to its expected type when
 that type is numeric, and otherwise to its default type, `Int` for an
@@ -142,7 +142,7 @@ An unannotated Java reference type MUST map to a Vlie type with
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-types/tests/cross_language_mapping.rs]
+- tests: [crates/vlie-types/tests/it/cross_language_mapping.rs]
 
 Kotlin built-in types MUST keep Kotlin semantics when mapped to JVM
 declarations: `Nothing` is the bottom type, `Unit` maps to `void` or
@@ -156,7 +156,7 @@ declarations: `Nothing` is the bottom type, `Unit` maps to `void` or
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-types/tests/cross_language_mapping.rs]
+- tests: [crates/vlie-types/tests/it/cross_language_mapping.rs]
 
 The `Error` type MUST be both a subtype and a supertype of every type in
 subtyping and assignability checks.
@@ -167,7 +167,7 @@ subtyping and assignability checks.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-types/tests/cross_language_mapping.rs]
+- tests: [crates/vlie-types/tests/it/cross_language_mapping.rs]
 
 The unification, subtyping, and assignability checks MUST NOT panic on
 any input; each answers with a boolean.
@@ -178,7 +178,7 @@ any input; each answers with a boolean.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-types/tests/cross_language_mapping.rs]
+- tests: [crates/vlie-types/tests/it/cross_language_mapping.rs]
 
 When either side of a type-mismatch check is already `Error`, the
 analyzer MUST NOT report a type mismatch, so one root-cause diagnostic
@@ -190,7 +190,7 @@ never cascades into a second.
 - status: approved
 - revised: 2026-12-27
 - verification: behavioural
-- tests: [crates/vlie-types/tests/cross_language_mapping.rs,
+- tests: [crates/vlie-types/tests/it/cross_language_mapping.rs,
   tests/diagnostics/kotlin/08-type-compatibility/TypeMismatch_alias-subtyping.kt,
   tests/diagnostics/kotlin/08-type-compatibility/TypeMismatch_initializer-type.kt,
   crates/vlie-infer/src/subtype_checker/tests.rs]
@@ -217,7 +217,7 @@ its components is a subtype of `T` (JLS 4.9).
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-types/tests/cross_language_mapping.rs]
+- tests: [crates/vlie-types/tests/it/cross_language_mapping.rs]
 
 Array covariance MUST apply only to Java reference arrays.
 
@@ -227,7 +227,7 @@ Array covariance MUST apply only to Java reference arrays.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-types/tests/cross_language_mapping.rs]
+- tests: [crates/vlie-types/tests/it/cross_language_mapping.rs]
 
 Function-type subtyping MUST treat parameter types contravariantly and
 the return type covariantly.
@@ -238,7 +238,7 @@ the return type covariantly.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-types/tests/cross_language_mapping.rs]
+- tests: [crates/vlie-types/tests/it/cross_language_mapping.rs]
 
 Assignability MUST accept, beyond subtyping, primitive widening, boxing,
 unboxing, SAM conversion, platform coercion, literal narrowing, and raw
@@ -260,7 +260,7 @@ possible null pointer exception.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-types/tests/cross_language_mapping.rs]
+- tests: [crates/vlie-types/tests/it/cross_language_mapping.rs]
 
 When a parameterized value is assigned to a raw type, the analyzer MUST
 accept it with an unchecked-conversion warning rather than a type
@@ -272,7 +272,7 @@ mismatch.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-types/tests/cross_language_mapping.rs]
+- tests: [crates/vlie-types/tests/it/cross_language_mapping.rs]
 
 When a direct or negated integer literal initializes a `byte`, `short`,
 or `char` variable and its value lies outside the target's range, the
@@ -504,7 +504,7 @@ expansion.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-types/tests/cross_language_mapping.rs]
+- tests: [crates/vlie-types/tests/it/cross_language_mapping.rs]
 
 When no kotlin-stdlib is on the classpath, the hand-modelled Kotlin core
 type table MUST answer with no members rather than inventing any.
@@ -515,7 +515,7 @@ type table MUST answer with no members rather than inventing any.
 - status: approved
 - revised: 2026-12-24
 - verification: behavioural
-- tests: [crates/vlie-types/tests/cross_language_mapping.rs,
+- tests: [crates/vlie-types/tests/it/cross_language_mapping.rs,
   tests/diagnostics/kotlin/11-call-application/InapplicableCandidate_java-collection-of-collections-fits-kotlin-parameter.kt,
   crates/vlie-infer/src/subtype_checker/tests.rs]
 
@@ -541,7 +541,7 @@ Kotlin file and the Java spelling in a Java file.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-types/tests/cross_language_mapping.rs]
+- tests: [crates/vlie-types/tests/it/cross_language_mapping.rs]
 
 Type arguments MUST survive the Kotlin-to-JVM mapped-type correspondence
 positionally and unchanged.
@@ -552,7 +552,7 @@ positionally and unchanged.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-types/tests/cross_language_mapping.rs]
+- tests: [crates/vlie-types/tests/it/cross_language_mapping.rs]
 
 When kotlin-stdlib is on the classpath, a Kotlin core type such as
 `kotlin.collections.List` MUST resolve to the real stdlib declaration,
@@ -588,7 +588,7 @@ test, because a wrong entry silently equates two unrelated types.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-types/tests/cross_language_mapping.rs]
+- tests: [crates/vlie-types/tests/it/cross_language_mapping.rs]
 
 When inference reduces a constraint between two applied types with
 different bases, it MUST map a Kotlin core base to its JVM counterpart
@@ -602,7 +602,7 @@ the return type.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-types/tests/cross_language_mapping.rs]
+- tests: [crates/vlie-types/tests/it/cross_language_mapping.rs]
 
 A supertype read from a `.kotlin_builtins` fragment MUST keep its type
 arguments, so `List<E>: Collection<E>` arrives parameterized and
@@ -614,7 +614,7 @@ inherited members substitute `E`.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-types/tests/cross_language_mapping.rs]
+- tests: [crates/vlie-types/tests/it/cross_language_mapping.rs]
 
 A type reference in a `.kotlin_builtins` declaration's signature MUST
 carry non-null nullability, not platform nullability, because the
@@ -670,7 +670,7 @@ type bounded below by its not-null form and above by its nullable form.
 - status: approved
 - revised: 2026-12-19
 - verification: static
-- tests: [crates/vlie-types/tests/cross_language_mapping.rs]
+- tests: [crates/vlie-types/tests/it/cross_language_mapping.rs]
 
 Every type value MUST carry its nullability as part of the type itself,
 not as an annotation layered over it.

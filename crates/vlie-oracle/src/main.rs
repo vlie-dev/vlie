@@ -19,6 +19,9 @@
     reason = "vlie-oracle is a command-line binary that writes progress and warnings to stderr"
 )]
 
+#[cfg(test)]
+use vlie_test_support as _;
+
 mod jdk;
 mod kotlinc;
 mod oracle;

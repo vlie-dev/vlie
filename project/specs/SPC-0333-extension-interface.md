@@ -218,19 +218,19 @@ host after its store has been dropped.
 
 ## Verification
 
-| Behavior                                                                           | Test                                             |
-| ---------------------------------------------------------------------------------- | ------------------------------------------------ |
-| The WIT types and the Rust model match, in both directions                         | `crates/vlie-ext-abi/tests/it/wit.rs`            |
-| The package version is `API_VERSION`                                               | `crates/vlie-ext-abi/tests/it/wit.rs`            |
-| The world's host functions are a pinned list, with no export                       | `crates/vlie-ext-abi/tests/it/wit.rs`            |
-| Same major and older minor accepted; newer minor or other major refused            | `crates/vlie-ext-abi/src/version.rs`             |
-| A change under `wit/` selects the `vlie-ext-abi` and `vlie-wasm` tests             | `crates/vlie-xtask/src/verify.rs`                |
-| Engine settings, store freshness, fuel accounting, limits, and cancellation        | `crates/vlie-wasm/src/tests.rs`                  |
-| Forbidden imports, tampered binaries, and the reviewed linker                      | `crates/vlie-wasm/src/tests.rs`                  |
-| Every semantic import checks cancellation and returns no answer when unavailable   | `crates/vlie-wasm/src/imports.rs`                |
-| Failed packs produce warnings while other extensions continue                      | `crates/vlie-workspace/tests/wasm_extensions.rs` |
-| Second load of a cached pack deserializes without recompiling                      | `crates/vlie-wasm/src/tests.rs`                  |
-| Changing an engine setting or `wasmtime` version misses the cache                  | `crates/vlie-wasm/src/tests.rs`                  |
-| Truncated, tampered, unreadable, mismatched, or undeserializable entries fall back | `crates/vlie-wasm/src/tests.rs`                  |
-| Unsafe or unwritable cache directories fail closed to source compilation           | `crates/vlie-wasm/src/tests.rs`                  |
-| Concurrent cache loads never observe partial files                                 | `crates/vlie-wasm/src/tests.rs`                  |
+| Behavior                                                                           | Test                                                |
+| ---------------------------------------------------------------------------------- | --------------------------------------------------- |
+| The WIT types and the Rust model match, in both directions                         | `crates/vlie-ext-abi/tests/it/wit.rs`               |
+| The package version is `API_VERSION`                                               | `crates/vlie-ext-abi/tests/it/wit.rs`               |
+| The world's host functions are a pinned list, with no export                       | `crates/vlie-ext-abi/tests/it/wit.rs`               |
+| Same major and older minor accepted; newer minor or other major refused            | `crates/vlie-ext-abi/src/version.rs`                |
+| A change under `wit/` selects the `vlie-ext-abi` and `vlie-wasm` tests             | `crates/vlie-xtask/src/verify.rs`                   |
+| Engine settings, store freshness, fuel accounting, limits, and cancellation        | `crates/vlie-wasm/src/tests.rs`                     |
+| Forbidden imports, tampered binaries, and the reviewed linker                      | `crates/vlie-wasm/src/tests.rs`                     |
+| Every semantic import checks cancellation and returns no answer when unavailable   | `crates/vlie-wasm/src/imports.rs`                   |
+| Failed packs produce warnings while other extensions continue                      | `crates/vlie-workspace/tests/it/wasm_extensions.rs` |
+| Second load of a cached pack deserializes without recompiling                      | `crates/vlie-wasm/src/tests.rs`                     |
+| Changing an engine setting or `wasmtime` version misses the cache                  | `crates/vlie-wasm/src/tests.rs`                     |
+| Truncated, tampered, unreadable, mismatched, or undeserializable entries fall back | `crates/vlie-wasm/src/tests.rs`                     |
+| Unsafe or unwritable cache directories fail closed to source compilation           | `crates/vlie-wasm/src/tests.rs`                     |
+| Concurrent cache loads never observe partial files                                 | `crates/vlie-wasm/src/tests.rs`                     |

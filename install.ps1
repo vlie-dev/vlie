@@ -10,14 +10,30 @@ $repository = 'vlie-dev/vlie'
 $windows = [System.Environment]::OSVersion.Platform -eq 'Win32NT'
 $directory = if ($windows) { Join-Path $env:LOCALAPPDATA 'Programs/vlie' } else { Join-Path $HOME '.local/bin' }
 $version = $null
+$channel = $null
 $pinned = $false
 $assets = $null
+$versionPattern = '^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-(pre-alpha|alpha|beta|rc))?$'
+$nightlyPattern = '^nightly-[0-9]{4}(0[1-9]|1[0-2])(0[1-9]|[12][0-9]|3[01])$'
+# Whether $Left comes after $Right in SemVer precedence.
+function Test-LaterVersion([string]$Left, [string]$Right) {
+    $leftNumbers, $leftStage = $Left -split '-', 2
+    $rightNumbers, $rightStage = $Right -split '-', 2
+    if ([version]$leftNumbers -ne [version]$rightNumbers) { return [version]$leftNumbers -gt [version]$rightNumbers }
+    if (!$leftStage -or !$rightStage) { return !$leftStage -and !!$rightStage }
+    return [string]::CompareOrdinal($leftStage, $rightStage) -gt 0
+}
 for ($index = 0; $index -lt $args.Count; $index++) {
     switch -Regex ($args[$index]) {
         '^--?version$' {
             if (++$index -ge $args.Count) { throw 'Missing version' }
             $version = $args[$index]
             $pinned = $true
+        }
+        '^--?channel$' {
+            if (++$index -ge $args.Count) { throw 'Missing channel' }
+            $channel = "$($args[$index])".ToLowerInvariant()
+            if ($channel -notin @('release', 'nightly')) { throw "Unknown channel: $($args[$index]); use release or nightly" }
         }
         '^--?dir$' {
             if (++$index -ge $args.Count -or !$args[$index]) { throw 'Missing directory' }
@@ -27,7 +43,14 @@ for ($index = 0; $index -lt $args.Count; $index++) {
             if (++$index -ge $args.Count -or !(Test-Path -LiteralPath $args[$index] -PathType Container)) { throw 'Missing asset directory' }
             $assets = $args[$index]
         }
-        '^--?help$' { Write-Output 'Usage: install.ps1 [--version VERSION] [--dir DIRECTORY] [--assets DIRECTORY]'; exit 0 }
+        '^--?help$' {
+            Write-Output 'Usage: install.ps1 [--channel release|nightly] [--version VERSION]'
+            Write-Output '                   [--dir DIRECTORY] [--assets DIRECTORY]'
+            Write-Output ''
+            Write-Output 'Without --version, installs the newest build of the channel, by default the'
+            Write-Output 'newest release. VERSION is a release such as 0.1.0, or nightly-YYYYMMDD.'
+            exit 0
+        }
         default { throw "Unknown argument: $($args[$index])" }
     }
 }
@@ -57,44 +80,79 @@ if ($windows) {
     } else { throw 'Unsupported operating system' }
 }
 if ($assets -and !$pinned) { throw '--assets requires --version' }
-if (!$pinned) {
-    $releases = Invoke-RestMethod "https://api.github.com/repos/$repository/releases?per_page=1"
-    $version = $releases[0].tag_name -replace '^v', ''
-}
-$pattern = '^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-(pre-alpha|alpha|beta|rc))?$'
-if ($version -cnotmatch $pattern) { throw "Invalid release version: $version" }
-$installed = Join-Path $directory $binaries[0]
-if (!$pinned -and (Test-Path -LiteralPath $installed)) {
-    $old = (& $installed version) -replace '^vlie ', ''
-    if ($LASTEXITCODE -ne 0 -or $old -cnotmatch $pattern) { throw 'Cannot identify installed version' }
-    $oldNumber = [version]($old -split '-', 2)[0]
-    $newNumber = [version]($version -split '-', 2)[0]
-    $oldStage = ($old -split '-', 2)[1]
-    $newStage = ($version -split '-', 2)[1]
-    $stageDowngrade = $newStage -and (!$oldStage -or [string]::CompareOrdinal($oldStage, $newStage) -gt 0)
-    if ($oldNumber -gt $newNumber -or ($oldNumber -eq $newNumber -and $stageDowngrade)) {
-        throw "Refusing downgrade from $old to $version; specify --version"
+if ($pinned) {
+    if ($version -clike 'nightly-*') {
+        if ($version -cnotmatch $nightlyPattern) { throw "Invalid nightly version: $version; use nightly-YYYYMMDD" }
+        if ($channel -eq 'release') { throw "--channel release contradicts --version $version" }
+        $channel = 'nightly'
+        $tag = $version
+    } else {
+        if ($version -cnotmatch $versionPattern) { throw "Invalid release version: $version" }
+        if ($channel -eq 'nightly') { throw "--channel nightly contradicts --version $version" }
+        $channel = 'release'
+        $tag = "v$version"
+    }
+} else {
+    # The list has prereleases, unlike /releases/latest. At most a few nightly
+    # builds are kept, so one page always reaches the newest release.
+    $releases = Invoke-RestMethod "https://api.github.com/repos/$repository/releases?per_page=30"
+    $published = @($releases | Where-Object { !$_.draft } | ForEach-Object { $_.tag_name })
+    if ($channel -eq 'nightly') {
+        $tag = $published | Where-Object { $_ -cmatch $nightlyPattern } | Sort-Object | Select-Object -Last 1
+        if (!$tag) { throw 'No nightly build is published' }
+    } else {
+        $channel = 'release'
+        foreach ($name in $published) {
+            if ($name -cnotlike 'v*' -or $name.Substring(1) -cnotmatch $versionPattern) { continue }
+            if (!$version -or (Test-LaterVersion $name.Substring(1) $version)) { $version = $name.Substring(1) }
+        }
+        if (!$version) { throw 'No release is published' }
+        $tag = "v$version"
     }
 }
+$installed = Join-Path $directory $binaries[0]
 
 $stage = Join-Path ([System.IO.Path]::GetTempPath()) ([guid]::NewGuid().ToString())
 New-Item -ItemType Directory -Path $stage | Out-Null
-$archive = "vlie-$version-$platform.$extension"
+function Save-Asset([string]$Asset) {
+    if ($assets) {
+        Copy-Item -LiteralPath (Join-Path $assets $Asset) -Destination (Join-Path $stage $Asset)
+    } elseif (($env:GH_TOKEN -or $env:GITHUB_TOKEN) -and (Get-Command gh -ErrorAction SilentlyContinue)) {
+        & gh release download $tag --repo $repository --pattern $Asset --dir $stage
+        if ($LASTEXITCODE -ne 0) { throw "Cannot download $Asset of $tag" }
+    } else {
+        Invoke-WebRequest "https://github.com/$repository/releases/download/$tag/$Asset" -OutFile (Join-Path $stage $Asset)
+    }
+}
 try {
-    foreach ($asset in @($archive, 'SHA256SUMS')) {
-        if ($assets) {
-            Copy-Item -LiteralPath (Join-Path $assets $asset) -Destination (Join-Path $stage $asset)
-        } elseif (($env:GH_TOKEN -or $env:GITHUB_TOKEN) -and (Get-Command gh -ErrorAction SilentlyContinue)) {
-            & gh release download "v$version" --repo $repository --pattern $asset --dir $stage
-            if ($LASTEXITCODE -ne 0) { throw "Download failed: $asset" }
-        } else {
-            Invoke-WebRequest "https://github.com/$repository/releases/download/v$version/$asset" -OutFile (Join-Path $stage $asset)
+    Save-Asset 'SHA256SUMS'
+    # A record is exactly what sha256sum writes: the digest, two spaces, the name.
+    $records = @(Get-Content -LiteralPath (Join-Path $stage 'SHA256SUMS') | Where-Object { $_ -match '^[0-9a-fA-F]{64}  ' })
+    if ($channel -eq 'nightly') {
+        # A nightly tag names a date, so the version comes from the archive's name.
+        $suffix = "-$platform.$extension"
+        $versions = @(foreach ($record in $records) {
+            $name = $record.Substring(66)
+            if ($name -clike "vlie-*$suffix" -and $name.Length -gt 5 + $suffix.Length) {
+                $name.Substring(5, $name.Length - 5 - $suffix.Length)
+            }
+        })
+        if ($versions.Count -ne 1 -or $versions[0] -cnotmatch $versionPattern) { throw "$tag has no archive for $platform" }
+        $version = $versions[0]
+    }
+    if (!$pinned -and (Test-Path -LiteralPath $installed)) {
+        $old = (& $installed version) -replace '^vlie ', ''
+        if ($LASTEXITCODE -ne 0 -or $old -cnotmatch $versionPattern) { throw 'Cannot identify installed version' }
+        if (Test-LaterVersion $old $version) {
+            throw "Refusing downgrade from $old to $version; specify --version $($tag -creplace '^v', '')"
         }
     }
+    $archive = "vlie-$version-$platform.$extension"
+    Save-Asset $archive
     $archivePath = Join-Path $stage $archive
-    $escaped = [regex]::Escape($archive)
-    $checksums = @(Get-Content (Join-Path $stage 'SHA256SUMS') | Where-Object { $_ -match "^[0-9a-fA-F]{64}  $escaped$" })
-    if ($checksums.Count -ne 1 -or (Get-FileHash $archivePath -Algorithm SHA256).Hash -ne ($checksums[0] -split ' ')[0]) {
+    $checksums = @($records | Where-Object { $_.Substring(66) -ceq $archive })
+    if ($checksums.Count -ne 1) { throw "Missing or invalid checksum for $archive" }
+    if ((Get-FileHash -LiteralPath $archivePath -Algorithm SHA256).Hash -ne $checksums[0].Substring(0, 64)) {
         throw "$archive does not match SHA256SUMS"
     }
     if ($assets) {
@@ -112,7 +170,9 @@ try {
             if ($LASTEXITCODE -ne 0) {
                 Write-Warning 'GitHub CLI is not authenticated; run gh auth login to verify attestations. Verified checksum only.'
             } else {
-                & gh attestation verify $archivePath --repo $repository --signer-workflow "$repository/.github/workflows/release.yml" --source-ref "refs/tags/v$version"
+                # A nightly build is attested by its workflow's run on the main branch.
+                $signer, $ref = if ($channel -eq 'nightly') { 'nightly.yml', 'refs/heads/main' } else { 'release.yml', "refs/tags/$tag" }
+                & gh attestation verify $archivePath --repo $repository --signer-workflow "$repository/.github/workflows/$signer" --source-ref $ref
                 if ($LASTEXITCODE -ne 0) { throw 'Attestation verification failed' }
             }
         }
@@ -163,7 +223,8 @@ try {
     } finally {
         if ($transaction) { Remove-Item -LiteralPath $transaction -Recurse -Force }
     }
-    Write-Output "Installed Vlie $version in $directory. Add this directory to PATH."
+    $build = if ($channel -eq 'nightly') { "$version ($tag)" } else { $version }
+    Write-Output "Installed Vlie $build in $directory. Add this directory to PATH."
 } finally {
     Remove-Item -LiteralPath $stage -Recurse -Force
 }

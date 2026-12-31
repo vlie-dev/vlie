@@ -143,6 +143,7 @@ pub(super) fn run(args: &ApiChangeArgs) -> Result<()> {
     let record = Record {
         kind: "api-change".to_owned(),
         label: args.label.clone(),
+        gated: false,
         conditions,
         projects,
     };

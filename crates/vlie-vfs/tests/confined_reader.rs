@@ -3,6 +3,8 @@
 
 //! Confined reader checks in a process with its own filesystem policy.
 
+use vlie_test_support as _;
+
 use std::{fs, io::ErrorKind, path::Path};
 
 use vlie_vfs::{DiskRead, Vfs, read_bytes};

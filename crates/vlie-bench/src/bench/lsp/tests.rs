@@ -80,7 +80,7 @@ fn a_private_symbol_position_comes_from_the_facts_in_the_20_ms_class() {
         .find(|(name, _, _)| *name == PRIVATE_REFERENCES)
         .map(|&(_, class, _)| class)
         .unwrap();
-    assert_eq!(class.budget(), Some(0.020));
+    assert_eq!(class.budget(), Some(Bound::below(0.020)));
 }
 
 #[test]
@@ -88,6 +88,19 @@ fn a_percentile_is_the_sample_at_its_rank() {
     let samples = [5.0, 1.0, 3.0, 2.0, 4.0];
     assert_eq!(percentile(&samples, 0.5), 3.0);
     assert_eq!(percentile(&samples, 0.95), 5.0);
+}
+
+/// REQ-3949: the keystroke count puts the p95 below the slowest sample, so
+/// one outlier doesn't move it.
+#[test]
+fn a_keystroke_p95_is_not_the_slowest_sample() {
+    assert!(KEYSTROKES >= 20);
+    let mut samples: Vec<f64> = (1..=KEYSTROKES).map(|rank| rank as f64).collect();
+    samples.reverse();
+    let p95 = percentile(&samples, 0.95);
+    assert_eq!(p95, 24.0);
+    samples[0] = 1_000.0;
+    assert_eq!(percentile(&samples, 0.95), p95);
 }
 
 /// One lookup that errs, finds nothing or answers elsewhere leaves the record
@@ -119,7 +132,7 @@ fn a_failed_private_lookup_leaves_no_private_latency_in_the_record() {
             language: None,
             invalid_reason: None,
             name: "p".to_string(),
-            figures: figures(&[run]),
+            figures: figures(&[run], "java"),
         }
     };
     let failed = |record: &ProjectRecord| record.figure(FAILED_LOOKUPS).unwrap().samples.clone();
@@ -145,11 +158,82 @@ fn a_failed_private_lookup_leaves_no_private_latency_in_the_record() {
 
 #[test]
 fn strict_latency_budgets_exclude_their_bound() {
-    assert!(!Class::PrivateReferences.over(0.019_999));
-    assert!(Class::PrivateReferences.over(0.020));
-    assert!(Class::Formatting.over(0.100));
-    assert!(!Class::Syntax.over(0.020));
-    assert!(!Class::Workspace.over(60.0));
+    let admits = |class: Class, p95| class.budget().unwrap().admits(p95);
+    assert!(admits(Class::PrivateReferences, 0.019_999));
+    assert!(!admits(Class::PrivateReferences, 0.020));
+    assert!(!admits(Class::Formatting, 0.100));
+    assert!(admits(Class::Syntax, 0.020));
+    assert_eq!(Class::Workspace.budget(), None);
+}
+
+/// A record names each budget beside its figure, a session that failed
+/// included, so its reader needs no table of budgets to see what is missing.
+#[test]
+fn a_failed_session_keeps_its_budgeted_figures() {
+    let record = |language| ProjectRecord {
+        language: None,
+        invalid_reason: None,
+        name: "p".to_string(),
+        figures: figures(&[], language),
+    };
+    let java = record("java");
+    for (name, budget) in [
+        ("cold start: syntax answer", Bound::at_most(1.0)),
+        (
+            "keystroke: p95 reparse and syntax answer",
+            Bound::at_most(0.005),
+        ),
+        ("p95 textDocument/hover", Bound::below(0.050)),
+        ("p95 textDocument/definition", Bound::at_most(0.050)),
+        (
+            "p95 textDocument/references (private)",
+            Bound::below(0.020),
+        ),
+        ("errors textDocument/hover", Bound::at_most(0.0)),
+    ] {
+        let figure = java.figure(name).unwrap_or_else(|| panic!("no {name}"));
+        assert_eq!(figure.budget, Some(budget), "{name}");
+        assert!(!figure.meets_budget(), "{name}");
+    }
+    for name in [
+        "p50 textDocument/hover",
+        "p95 workspace/symbol",
+        "errors workspace/symbol",
+    ] {
+        assert_eq!(java.figure(name).unwrap().budget, None, "{name}");
+    }
+    // No Kotlin file is asked for private references, so none is missing.
+    assert!(record("kt").figure(&format!("p95 {PRIVATE_REFERENCES}")).is_none());
+}
+
+/// The soak's growth is the last window's share over the first, and a missing
+/// window leaves it without a sample.
+#[test]
+fn soak_growth_compares_the_last_window_with_the_first() {
+    let windows = |last: f64| -> Vec<Figure> {
+        (1..=10)
+            .map(|window| {
+                let rss = if window == 10 { last } else { 1_000.0 };
+                Figure::new(
+                    format!("soak RSS window {window}"),
+                    Unit::Bytes,
+                    vec![rss],
+                )
+            })
+            .collect()
+    };
+    let growth = gate::growth_figure(&windows(1_100.0));
+    assert_eq!((growth.unit, growth.measured()), (Unit::Percent, Some(10.0)));
+    assert_eq!(growth.budget, Some(Bound::at_most(10.0)));
+    assert!(growth.meets_budget());
+    assert!(!gate::growth_figure(&windows(1_101.0)).meets_budget());
+    assert_eq!(gate::growth_figure(&windows(900.0)).measured(), Some(-10.0));
+
+    let mut missing = windows(1_000.0);
+    missing.remove(4);
+    let growth = gate::growth_figure(&missing);
+    assert!(growth.samples.is_empty());
+    assert!(!growth.meets_budget());
 }
 
 /// Semantic tokens are measured on the file of the asked language nearest
@@ -207,7 +291,7 @@ fn token_samples_aggregate_per_row_and_run() {
         language: None,
         invalid_reason: None,
         name: "p".to_string(),
-        figures: figures(&[run(1.0), run(10.0)]),
+        figures: figures(&[run(1.0), run(10.0)], "java"),
     };
     let samples = |label: &str, row: &str| {
         record
@@ -379,6 +463,9 @@ fn run_rejects_zero_runs_and_zero_positions() {
     );
 }
 
+/// The keystrokes sent: each space typed is deleted again.
+const TYPED: usize = KEYSTROKES.next_multiple_of(2);
+
 /// REQ-9883: `bench lsp` keystrokes must target a line inside a method or
 /// function body so the server exercises incremental body reparsing even when
 /// the file's midpoint line lies on a declaration, comment, or blank line.
@@ -452,7 +539,7 @@ fn keystrokes_edit_inside_a_body_for_incremental_reparse() {
                         "result": []
                     });
                     server.write_all(&frame(&reply)).unwrap();
-                    if changes.len() == 10 {
+                    if changes.len() == TYPED {
                         break;
                     }
                 }
@@ -462,10 +549,10 @@ fn keystrokes_edit_inside_a_body_for_incremental_reparse() {
 
         client.open(uri, language_id, text).unwrap();
         let samples = keystrokes(&mut client, uri, text).unwrap();
-        assert_eq!(samples.len(), 10, "{uri}");
+        assert_eq!(samples.len(), KEYSTROKES, "{uri}");
         drop(client);
         let changes = thread.join().unwrap();
-        assert_eq!(changes.len(), 10, "{uri}");
+        assert_eq!(changes.len(), TYPED, "{uri}");
 
         let line_offset = |src: &str, line: usize, character: usize| -> TextSize {
             let start = if line == 0 {
@@ -518,6 +605,8 @@ fn keystrokes_edit_inside_a_body_for_incremental_reparse() {
                 green = new_green;
                 errors = new_errors;
             }
+            // The later requests ask at positions of the text on disk.
+            assert_eq!(&**tokens.snapshot().source_arc(), text, "{uri}");
         }
     }
 }
@@ -614,7 +703,7 @@ fn keystrokes_warms_document_and_handles_kotlin_script_and_bodyless_files() {
                     "result": []
                 });
                 server.write_all(&frame(&reply)).unwrap();
-                if changes == 10 {
+                if changes == TYPED {
                     break;
                 }
             }
@@ -625,7 +714,7 @@ fn keystrokes_warms_document_and_handles_kotlin_script_and_bodyless_files() {
     let uri = "file:///build.gradle.kts";
     client.open(uri, "kotlin", script).unwrap();
     let samples = keystrokes(&mut client, uri, script).unwrap();
-    assert_eq!(samples.len(), 10);
+    assert_eq!(samples.len(), KEYSTROKES);
     drop(client);
     let methods = thread.join().unwrap();
     assert_eq!(methods[0], "textDocument/didOpen");
@@ -635,5 +724,5 @@ fn keystrokes_warms_document_and_handles_kotlin_script_and_bodyless_files() {
     );
     assert_eq!(methods[2], "textDocument/didChange");
     assert_eq!(methods[3], "textDocument/foldingRange");
-    assert_eq!(methods.len(), 1 + 1 + 20);
+    assert_eq!(methods.len(), 1 + 1 + 2 * TYPED);
 }

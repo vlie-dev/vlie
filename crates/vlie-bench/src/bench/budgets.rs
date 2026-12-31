@@ -3,11 +3,14 @@
 
 //! Requirements-backed thresholds for the LSP benchmarks and nightly gate.
 
+use super::record::Bound;
+
 /// One row of the budget table. Latencies are milliseconds; growth is percent.
 #[derive(Copy, Clone)]
 pub(super) enum Budget {
     Syntax,
     Semantics,
+    WarmHover,
     Typing,
     PrivateReferences,
     PackageReferences,
@@ -28,7 +31,8 @@ impl Budget {
     pub(super) const fn limit(self) -> u64 {
         match self {
             Self::Syntax => 20,                 // REQ-9881
-            Self::Semantics => 50,              // REQ-9882, REQ-1478
+            Self::Semantics => 50,              // REQ-9882
+            Self::WarmHover => 50,              // REQ-1478
             Self::Typing => 50,                 // REQ-1345, REQ-1366
             Self::PrivateReferences => 20,      // REQ-3900
             Self::PackageReferences => 50,      // REQ-1339
@@ -48,5 +52,28 @@ impl Budget {
     /// A latency threshold in seconds, the benchmark's record unit.
     pub(super) const fn seconds(self) -> f64 {
         self.limit() as f64 / 1000.0
+    }
+
+    /// The threshold in the unit a record keeps the figure in, with whether
+    /// the requirement lets the figure reach it.
+    pub(super) const fn bound(self) -> Bound {
+        match self {
+            Self::MemoryGrowth => Bound::at_most(self.limit() as f64),
+            Self::Syntax
+            | Self::Semantics
+            | Self::Typing
+            | Self::ColdFullTokens
+            | Self::CachedDeltaTokens
+            | Self::Hover
+            | Self::ColdStart
+            | Self::Keystroke => Bound::at_most(self.seconds()),
+            Self::WarmHover
+            | Self::PrivateReferences
+            | Self::PackageReferences
+            | Self::PublicReferences
+            | Self::ColdPublicReferences
+            | Self::SemanticTokens
+            | Self::Formatting => Bound::below(self.seconds()),
+        }
     }
 }

@@ -13,19 +13,34 @@ on:
 
 permissions: {}
 
+# The runs for one branch wait for each other. A run that the job skips has a
+# group of its own, so it can't take the place of one that waits.
+concurrency:
+  group: >-
+    dependabot-${{
+      github.event.workflow_run.display_title == 'CI (text edit)' && github.run_id ||
+      format('{0}-{1}', github.event.workflow_run.head_repository.full_name,
+      github.event.workflow_run.head_branch || inputs.pull_request)
+    }}
+  cancel-in-progress: false
+
 jobs:
   normalize:
     name: Prepare squash message
+    # Dependabot pushes an update and edits the text of its pull request, and
+    # each starts CI. `ci.yml` names the run for the edit "CI (text edit)", and
+    # this job leaves it out, so it prepares each update once.
     if: >-
       (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') ||
       (github.event.workflow_run.event == 'pull_request' &&
+       github.event.workflow_run.display_title != 'CI (text edit)' &&
        github.event.workflow_run.actor.login == 'dependabot[bot]' &&
        github.event.workflow_run.head_repository.full_name == github.repository)
     permissions:
       contents: read
       pull-requests: write
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    timeout-minutes: 15
     steps:
       # For workflow_run, github.sha names the trusted default branch. The
       # PR branch, artifacts, and dependencies are never loaded by this job.
@@ -33,9 +48,10 @@ jobs:
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
-      - run: rustup toolchain install
-      # Built without the token, which only the run below receives.
-      - run: cargo build --locked -p vlie-xtask
-      - run: ./target/debug/xtask check-contribution --normalize-dependabot
+      # The run belongs to the default branch, so it reads only caches that
+      # `main` saved. A pull request can't write those. The token goes to the
+      # last step alone.
+      - uses: ./.github/actions/setup-xtask
+      - run: '"$VLIE_XTASK" check-contribution --normalize-dependabot'
         env:
           GH_TOKEN: ${{ github.token }}

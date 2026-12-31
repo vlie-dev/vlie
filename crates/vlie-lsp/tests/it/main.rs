@@ -4,6 +4,8 @@
 //! The language server's integration tests, built as one test binary so a
 //! change relinks one executable instead of one per file.
 
+use vlie_test_support as _;
+
 mod conformance;
 mod constructor_calls;
 mod delivery;

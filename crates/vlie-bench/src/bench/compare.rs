@@ -15,13 +15,17 @@
 //!
 //! The base is `main` at the branch point, measured on the same machine in
 //! the same session as the change, so the comparison warns when the two
-//! records name different conditions.
+//! records name different conditions. Runs of one runner class compare
+//! across the processors the class hands out, and the comparison then names
+//! both.
+
+use std::fmt::Write as _;
 
 use anyhow::{Result, bail};
 use clap::Args;
 
 use super::probe;
-use super::record::{Figure, Record, Stats, Unit};
+use super::record::{Conditions, Figure, Record, Stats, Unit};
 
 #[derive(Args)]
 pub(crate) struct CompareArgs {
@@ -65,7 +69,7 @@ fn compare(base: &Record, change: &Record) -> Vec<Row> {
             continue;
         };
         for figure in &project.figures {
-            if figure.unit == Unit::Count {
+            if !matches!(figure.unit, Unit::Seconds | Unit::Bytes) {
                 continue;
             }
             if figure.name.starts_with("phase:") && !phases_comparable {
@@ -129,8 +133,32 @@ fn format_value(unit: Unit, value: f64) -> String {
     match unit {
         Unit::Seconds => format!("{value:.3}s"),
         Unit::Bytes => probe::format_mb(Some(value)),
-        Unit::Count => format!("{value}"),
+        Unit::Count | Unit::Percent => format!("{value}"),
     }
+}
+
+/// What the two records' conditions say about the comparison: a warning when
+/// they don't compare, and the processors when those differ. Empty when
+/// nothing does.
+fn conditions_note(base: &Conditions, change: &Conditions) -> String {
+    let mut note = String::new();
+    if !base.comparable_with(change) {
+        note.push_str(
+            "\nwarning: the two records were measured under different conditions, so a \
+             difference may come from the conditions rather than the change. Measure \
+             both in one session on one machine.\n",
+        );
+    }
+    if base.cpu_model != change.cpu_model {
+        let _ = writeln!(
+            note,
+            "\nnote: the CPU model changed from {} to {}, so a difference may come from \
+             the processor rather than the change.",
+            base.cpu(),
+            change.cpu()
+        );
+    }
+    note
 }
 
 /// Invalid measurements cannot be compared; gate records require matching conditions.
@@ -155,15 +183,8 @@ fn validate_records(base: &Record, change: &Record) -> Result<()> {
         }
     }
 
-    if base.kind == "lsp-gate" {
-        let (b, c) = (&base.conditions, &change.conditions);
-        if b.machine != c.machine
-            || b.profile != c.profile
-            || b.jobs != c.jobs
-            || b.cache != c.cache
-        {
-            bail!("LSP gate records require the same runner class and measurement conditions");
-        }
+    if base.kind == "lsp-gate" && !base.conditions.comparable_with(&change.conditions) {
+        bail!("LSP gate records require the same runner class and measurement conditions");
     }
     Ok(())
 }
@@ -176,15 +197,7 @@ pub(crate) fn run(args: &CompareArgs) -> Result<()> {
 
     println!("base:   {}", base.conditions.describe());
     println!("change: {}", change.conditions.describe());
-    let (b, c) = (&base.conditions, &change.conditions);
-    if b.machine != c.machine || b.profile != c.profile || b.jobs != c.jobs || b.cache != c.cache {
-        println!();
-        println!(
-            "warning: the two records were measured under different conditions, so a \
-             difference may come from the conditions rather than the change. Measure \
-             both in one session on one machine."
-        );
-    }
+    print!("{}", conditions_note(&base.conditions, &change.conditions));
 
     let rows = compare(&base, &change);
     println!();
@@ -299,10 +312,13 @@ mod tests {
         Record {
             kind: "check".to_string(),
             label: "test".to_string(),
+            gated: false,
             conditions: Conditions {
                 revision: "abc".to_string(),
                 profile: "dist".to_string(),
                 machine: "m".to_string(),
+                runner_class: None,
+                cpu_model: Some("old CPU".to_string()),
                 jobs: jobs.to_string(),
                 cache: "warm".to_string(),
                 load: None,
@@ -329,15 +345,53 @@ mod tests {
     fn nightly_records_compare_only_on_the_same_runner_class() {
         let mut base = record("4", vec![]);
         base.kind = "lsp-gate".into();
+        base.conditions.runner_class = Some("hosted".into());
         let mut change = base.clone();
         assert!(validate_records(&base, &change).is_ok());
         // Records of two runs compare whatever the load of each was.
         change.conditions.load = Some("3.10, 2.00, 1.00".into());
         assert!(validate_records(&base, &change).is_ok());
-        change.conditions.machine = "another runner class".into();
+        change.conditions.cpu_model = Some("new CPU".into());
+        assert!(validate_records(&base, &change).is_ok());
+        change.conditions.runner_class = Some("another runner class".into());
+        assert!(validate_records(&base, &change).is_err());
+        change.conditions.runner_class = None;
         assert!(validate_records(&base, &change).is_err());
         change.kind = "lsp".into();
         assert!(validate_records(&base, &change).is_err());
+    }
+
+    /// A runner class compares across its processors and names them; without
+    /// one, another processor is another machine.
+    #[test]
+    fn a_changed_processor_is_named_and_warns_only_without_a_runner_class() {
+        let mut base = record("4", vec![]).conditions;
+        let mut change = base.clone();
+        assert_eq!(conditions_note(&base, &change), "");
+
+        change.cpu_model = Some("new CPU".into());
+        let note = "note: the CPU model changed from old CPU to new CPU";
+        let alone = conditions_note(&base, &change);
+        assert!(alone.contains("warning: "), "{alone}");
+        assert!(alone.contains(note), "{alone}");
+
+        base.runner_class = Some("hosted".into());
+        change.runner_class = Some("hosted".into());
+        let hosted = conditions_note(&base, &change);
+        assert!(!hosted.contains("warning: "), "{hosted}");
+        assert!(hosted.contains(note), "{hosted}");
+    }
+
+    /// A share moves with the figure it's of, so it's never a row of its own.
+    #[test]
+    fn compare_leaves_out_shares() {
+        let with_growth = |growth| {
+            let figures = vec![Figure::new("growth", Unit::Percent, vec![growth])];
+            record("4", figures)
+        };
+        let (base, change) = (with_growth(1.0), with_growth(9.0));
+        assert!(compare(&base, &change).is_empty());
+        assert!(changed_counts(&base, &change).is_empty());
     }
 
     /// Phase times compare only between two `--jobs 1` records, and counts
@@ -394,10 +448,13 @@ mod tests {
         let make = |secs: f64, bytes: f64| Record {
             kind: "parse".into(),
             label: "parse".into(),
+            gated: false,
             conditions: Conditions {
                 revision: "abc".into(),
                 profile: "dist".into(),
                 machine: "m".into(),
+                runner_class: None,
+                cpu_model: None,
                 jobs: "auto".into(),
                 cache: "warm".into(),
                 load: None,

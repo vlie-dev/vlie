@@ -2,7 +2,7 @@
 id: SPC-0830
 artifact: spec
 status: live
-revised: 2026-12-30
+revised: 2026-12-31
 states:
   [
     REQ-2043,
@@ -66,10 +66,10 @@ states:
 
 ## Status
 
-| Field                   | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
-| ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Implementation state    | **Partially implemented**                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
-| Owning crates / modules | `crates/vlie-common/src/{counters,phase_spans,stage_spans,alloc_stats,depth}.rs`, `crates/vlie-analysis/src/{counters,driver}.rs`, `crates/vlie-salsa/src/lib.rs`, `crates/vlied/src/{main,lib,bench,logging}.rs`, `tools/pgo.sh`, `crates/vlie-bench/src/bench/`, `crates/vlie-xtask/src/{main,check_jobs}.rs`, `crates/vlie-xtask/src/release/pgo_train.rs`, `crates/vlie-xtask/src/release/pgo_train/`, `crates/vlie-corpus/src/rusage.rs`, `crates/vlie-testsuite/tests/{counts,disabled_checks,body_scaling}.rs`, `crates/vlie-parser/src/positioning.rs`, `crates/vlie-cfg/src/{bitset,counters}.rs`, `crates/vlie-hir/src/scope_index.rs`, `crates/vlie-lsp/src/logging.rs`, `Cargo.toml`, `crates/vlie-xtask/src/release/first_use.rs`, `crates/vlie-xtask/src/release/server.rs`, `.github/workflows/{ci,release,release-prepare,release-build,release-package,first-use,release-verify,lsp-budgets,kotlin-probes,nightly}.yml` |
+| Field                   | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| ----------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Implementation state    | **Partially implemented**                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| Owning crates / modules | `crates/vlie-common/src/{counters,phase_spans,stage_spans,alloc_stats,depth}.rs`, `crates/vlie-analysis/src/{counters,driver}.rs`, `crates/vlie-salsa/src/lib.rs`, `crates/vlied/src/{main,lib,bench,logging}.rs`, `crates/vlie-bench/src/bench/`, `crates/vlie-xtask/src/{main,check_jobs}.rs`, `crates/vlie-xtask/src/pgo.rs`, `crates/vlie-xtask/src/pgo/`, `crates/vlie-xtask/src/release/pgo_train.rs`, `crates/vlie-xtask/src/release/pgo_train/`, `crates/vlie-corpus/src/rusage.rs`, `crates/vlie-testsuite/tests/{counts,disabled_checks,body_scaling}.rs`, `crates/vlie-parser/src/positioning.rs`, `crates/vlie-cfg/src/{bitset,counters}.rs`, `crates/vlie-hir/src/scope_index.rs`, `crates/vlie-lsp/src/logging.rs`, `Cargo.toml`, `crates/vlie-xtask/src/release/first_use.rs`, `crates/vlie-xtask/src/release/server.rs`, `.github/workflows/{ci,release,release-prepare,release-build,release-package,first-use,release-verify,lsp-budgets,kotlin-probes,nightly}.yml` |
 
 ## Scope
 
@@ -181,13 +181,14 @@ under `--label` (default `delta`). It gates nothing.
 ### Reference workspace memory gate
 
 The `memory` job of `.github/workflows/build-and-test.yml` runs
-`vlie-bench bench memory` on Ubuntu 24.04 with the `release` profile. It
-runs each night. The driver generates 500 packages of 50 pairs of Java
-and Kotlin sources. Every file has a method body, and each Kotlin file
-calls the Java method in its pair. The server and batch check each get a
-fresh directory, workspace store, and user cache. The server's
-background analysis is capped at two workers, and batch analysis uses
-two workers.
+`mise run bench:memory` on Ubuntu 24.04, when the caller sets the input
+`memory`, as the nightly run does. It measures the `release` build of
+`vlie` that the run's `binaries.yml` made. The driver generates 500
+packages of 50 pairs of Java and Kotlin sources. Every file has a method
+body, and each Kotlin file calls the Java method in its pair. The server
+and batch check each get a fresh directory, workspace store, and user
+cache. The server's background analysis is capped at two workers, and
+batch analysis uses two workers.
 
 The driver starts `vlie` without the daemon (`VLIE_NO_DAEMON=1`), so
 `vlie` runs the `vlied` beside it in the same process and each reading
@@ -208,9 +209,20 @@ through each checkpoint is included for context.
 
 The separate batch budget applies to the kernel-reported peak RSS in a
 fresh `vlie check --all --no-sync --jobs 2 --project <dir>` process that
-analyzes all 50,000 sources. The report goes to the CI job summary. An
-unavailable measurement, failed workload, or reading at or above its
-limit fails the required check.
+analyzes all 50,000 sources. The Markdown report on standard output goes
+to the CI job summary. An unavailable measurement, failed workload, or
+reading at or above its limit fails the required check.
+
+The driver also writes a record of kind `memory` to
+`target/bench/<revision>-<label>.json` (`--label`, default `memory`),
+even when the check fails, and names its path on standard error. The job
+keeps it for 14 days as the artifact `memory-budgets`. The record holds
+`server RSS after indexing`, `server RSS after 100 edits`,
+`server RSS after closing documents` and `batch peak RSS`, each with its
+limit. A reading that never came keeps its figure without a sample. Each
+checkpoint adds the server's high-water mark (`server peak RSS <phase>`)
+and the bytes attributed to queries (`query memos <phase>`), which have
+no limit.
 
 #### Reporting rules for performance changes
 
@@ -782,6 +794,40 @@ flowchart LR
  R --> CMP["compare base change"]
 ```
 
+#### Benchmark records
+
+A record is `target/bench/<revision>-<label>.json`. Every subcommand of
+the suite writes the same shape, except `bench servers` (`SPC-0831`) and
+`bench workspace`, which saves none:
+
+- `kind` names the subcommand, `label` is the saved name, and `gated`
+  says whether the run fails when a figure misses its budget. In a
+  record that isn't gated a budget is a goal the run only reports.
+- `conditions` holds `revision`, `profile`, `machine` (operating system,
+  architecture and core count), `runner_class`, `cpu_model`, `jobs`,
+  `cache` and `load` (`REQ-3920`). `runner_class` is the value of
+  `VLIE_BENCH_RUNNER_CLASS`, or null when that is unset or blank.
+  `cpu_model` is null where the operating system reports none.
+- `projects` lists each measured input with its `name`, its `language`
+  when the corpus catalog knows it, and its `figures`. An input that
+  could not be measured has an `invalid_reason` and no figures.
+- A figure has a `name`, a `unit` (`seconds`, `bytes`, `count` or
+  `percent`), `samples` with one value per run, and a `budget` when one
+  judges it. The budget's `limit` is in the figure's unit, and
+  `inclusive` says whether a figure equal to the limit meets it.
+
+A budget judges the minimum of a figure's samples, or the maximum of a
+count. A budgeted figure without samples is a missing measurement and
+misses its budget. A figure with two limits, as hover has, carries the
+tighter one.
+
+A record loads when it lacks `gated`, `load`, `runner_class` or
+`cpu_model`: `gated` reads as false and the others as unknown. A
+`machine` that also names a processor or a runner class is kept as it
+is, so such a record compares only with one that names the same machine.
+
+#### Subcommands
+
 - **`bench check`:** Selects the probe set (or `--project <name>`),
   prefers `target/dist/vlie` (warning on fallback to
   `target/release/vlie`), runs `--runs` iterations (default `5`), and
@@ -846,9 +892,10 @@ flowchart LR
   single-profile consistency (`REQ-9463`) by running the `vlie` binary
   from `probe::own_profile`, refusing to run if that binary is absent.
   Writes `target/bench/<revision>-<label>.json` with the known corpus
-  project language (`java`, `kotlin`, or `mixed`). `bench check`,
-  `bench daemon`, `bench flow`, `bench infer`, and `bench lsp` also
-  record the known corpus project language.
+  project language (`java`, `kotlin`, or `mixed`) and the budget beside
+  `body:file`, gated under `--check`. `bench check`, `bench daemon`,
+  `bench flow`, `bench infer`, and `bench lsp` also record the known
+  corpus project language.
 - **`bench parse`:** Loads `.kt`/`.kts` or `.java` files into memory
   from `<workspace>/tests/.cache/<lang>` (matching `corpus download`) or
   `--dir`, failing when the directory is absent, unreadable, or holds no
@@ -878,10 +925,12 @@ flowchart LR
   `--kotlin` select custom corpus inputs. Inputs whose byte length plus
   one inserted byte exceeds `u32::MAX` are rejected before parsing.
   `--check` fails when any file and mode has a minimum reparse time
-  above 5 ms, including whole-parse fallback in the timed samples. The
-  nightly run calls `mise run bench-keystroke-check`. Writes
-  `target/bench/<revision>-<label>.json` even when the budget check
-  fails.
+  above 5 ms, including whole-parse fallback in the timed samples, or
+  any declined reparse: the selector saw every edited line reparse
+  incrementally, and the minimum of the other samples would hide the
+  fallback. The nightly run calls `mise run bench:keystroke`.
+  Writes `target/bench/<revision>-<label>.json`, with both budgets
+  beside their figures, even when the check fails.
 - **`bench flow`:** Times the four flow passes on every function body
   flow analysis checks in each probe project, in process (a declaration
   with no body is not counted) (`REQ-2727`–`REQ-2730`). It opens the
@@ -1007,28 +1056,32 @@ groups of 2,048 files and sweeps transient syntax trees between groups.
   `workspace` streamed with `budget == None`), two verdicts for
   `textDocument/hover` (within the warm target only under 50 ms,
   `REQ-1478`; within the hard limit up to and including 100 ms,
-  `REQ-1365`), and 10 keystroke `didChange` + `foldingRange` round-trips
+  `REQ-1365`), and 25 keystroke `didChange` + `foldingRange` round-trips
   (5 ms budget) measured before closing any secondary short formatting
   document so close-time sweeps and usage collection do not overlap
-  keystroke 0. Before timing those 10 keystrokes, `bench lsp` warms the
-  measured document with one untimed `foldingRange` request and selects
-  the line inside a method or function body nearest the middle of the
-  file where inserting and deleting a leading space reparses
-  incrementally in both full and diet modes (falling back to the
-  midpoint only when the file has no reparseable body). Documented
-  `prepareRename` refusals for non-renamable declarations count as valid
-  timed responses. Unexpected error replies are excluded from latency
-  measurements and counted per method. The first error per method is
-  printed to standard error, and the report gives the count with no
-  verdict when no request succeeded. The default invocation reports
-  figures. Before sampling, the measured document and any separate short
-  formatting document each wait for a successful diagnostic pull. A
-  `-32802 ServerCancelled` response triggers another pull within the
-  same 600-second readiness deadline per document. If the readiness
-  deadline expires after a cancellation, the failure includes the last
-  cancellation response. Other error responses fail the session and
-  report the server's error. The nightly gate described below enforces
-  the budgets. Deterministic cold-start responsiveness
+  keystroke 0. A percentile is the sample at rank `ceil(n * quantile)`,
+  so the keystroke p95 is the 24th fastest of the 25 and one outlier
+  doesn't decide it. A last untimed keystroke deletes the space the 25th
+  typed, so the later requests find the original text. Before timing the
+  keystrokes, `bench lsp` warms the measured document with one untimed
+  `foldingRange` request and selects the line inside a method or
+  function body nearest the middle of the file where inserting and
+  deleting a leading space reparses incrementally in both full and diet
+  modes (falling back to the midpoint only when the file has no
+  reparseable body). Documented `prepareRename` refusals for
+  non-renamable declarations count as valid timed responses. Unexpected
+  error replies are excluded from latency measurements and counted per
+  method. The first error per method is printed to standard error, and
+  the report gives the count with no verdict when no request succeeded.
+  The default invocation reports figures. Before sampling, the measured
+  document and any separate short formatting document each wait for a
+  successful diagnostic pull. A `-32802 ServerCancelled` response
+  triggers another pull within the same 600-second readiness deadline
+  per document. If the readiness deadline expires after a cancellation,
+  the failure includes the last cancellation response. Other error
+  responses fail the session and report the server's error. The nightly
+  gate described below enforces the budgets. Deterministic cold-start
+  responsiveness
   (`crates/vlie-lsp/tests/it/session.rs::static_requests_degrade_before_the_workspace_is_indexed`,
   `REQ-9894`) and Salsa invalidation
   (`crates/vlie-lsp/tests/it/invalidation.rs`, `REQ-9880`) are enforced
@@ -1091,11 +1144,17 @@ groups of 2,048 files and sweeps transient syntax trees between groups.
   or kotlinc rejects the transaction. It needs the network, a JDK and
   Maven. Writes `target/bench/<revision>-<label>.json`.
 - **`bench compare <base> <change>`:** Loads two JSON records of the
-  same `kind`, records every condition (`revision`, `profile`,
-  `machine`, `jobs`, `cache`, `REQ-3920`), and warns if conditions
-  differ. The records also name the load averages at the start of each
-  run, which are shown and never compared. Flags a timing or memory
-  figure as a regression iff
+  same `kind`, prints every condition of each (`REQ-3920`), and warns
+  when they don't compare. Two records compare when their `profile`,
+  `machine`, `jobs` and `cache` are equal and they name the same
+  `runner_class`, whatever processor each run was given, because a
+  runner class hands out several. When neither names a runner class,
+  their `cpu_model` must be equal too, and a record with a runner class
+  never compares with one without. A changed CPU model is always
+  reported by name. The load averages at the start of each run are shown
+  and never compared. `percent` figures are left out, because the
+  figures they relate are compared. Flags a timing or memory figure as a
+  regression iff
   `change.min > base.min * (1.0 + max(base.spread, change.spread, 0.05))`
   (`REQ-3918`). Compares `phase:*` figures only when both records used
   `--jobs 1` (`REQ-3917`), prints a table of changed `Unit::Count`
@@ -1108,11 +1167,14 @@ groups of 2,048 files and sweeps transient syntax trees between groups.
 ### Nightly LSP budget gate
 
 `.github/workflows/lsp-budgets.yml` runs nightly and on manual dispatch.
-Its jobs build the tools without restoring or saving Actions caches. Two
-independent jobs on the fixed `ubuntu-24.04` runner class prepare the
-pinned Java `hikaricp` and Kotlin `kittinunf-result` corpus projects and
-measure the release binary with
-`bench lsp --project <name> --runs 1 --gate`. Each job checks the
+Its jobs measure the release build that the run's `binaries.yml` made,
+and the workflow calls `binaries.yml` itself only when it is started by
+hand. They name the runner class `github-hosted-ubuntu-24.04` in
+`VLIE_BENCH_RUNNER_CLASS`. The `keystroke` job runs
+`mise run bench:keystroke`. Two independent jobs on the fixed
+`ubuntu-24.04` runner class prepare the pinned Java `hikaricp` and
+Kotlin `kittinunf-result` corpus projects and run
+`mise run bench:lsp:gate --project <name> --runs 1`. Each job checks the
 thresholds in `crates/vlie-bench/src/bench/budgets.rs` against the
 measured p95, including cold full and cached delta semantic-token
 latency, the measured full-token computation time, full-document
@@ -1143,39 +1205,118 @@ Markdown budget verdict table to the job summary. The record names the
 machine, its load averages when the run began, and the release profile.
 The gate uses absolute thresholds within its runner class, without
 reading historical measurements from other runners. Gate records have
-kind `lsp-gate`; `bench compare` rejects comparisons with different
-machines, profiles, worker counts, or cache states.
+kind `lsp-gate` and hold each threshold beside its figure, the RSS
+growth as `soak RSS growth` in percent and an allowance of zero errors
+for each method with a budget. A session that fails leaves its budgeted
+latency figures without samples and records no semantic-token figure,
+which a record also lacks when no file is eligible. `bench compare`
+rejects gate records that don't compare, instead of warning.
 
-A separate nightly job runs `vlie-bench bench references --gate` on
-64-file Java and Kotlin projects and a 2,000-file mixed project, each
-with an empty store. Generated callers provide exact expected locations,
-and unrelated declarations spell the same common name. The benchmark
-records indexing wait, the first answer after indexing, time from open
-to the first partial result and complete answer, repeated p50/p95 over
-20 requests, and a request after a leading newline moves one caller's
+The `references` job runs `mise run bench:references --gate` on 64-file
+Java and Kotlin projects and a 2,000-file mixed project, each with an
+empty store. Generated callers provide exact expected locations, and
+unrelated declarations spell the same common name. The benchmark records
+indexing wait, the first answer after indexing, time from open to the
+first partial result and complete answer, repeated p50/p95 over 20
+requests, and a request after a leading newline moves one caller's
 locations. All responses are checked against the exact locations, and
 interrupted requests are counted. The gate rejects incomplete, wrong, or
 interrupted answers, missing measurements, package-private p95 at 50 ms
 or more, and common public p95 at 200 ms or more, and the first common
 public answer in the fixed mixed workspace at five seconds or more
 (`REQ-1338`). The JSON record identifies the release profile, machine,
-runner class, and load averages. With `--profile-search`, the server
-also logs the per-request candidate, archive, resolution and
-result-delivery phase times and counts.
+runner class, processor, and load averages, and holds each budget beside
+its figure. A search that gave no valid answer is recorded with the
+reason and no figures. The benchmark prints a Markdown table of every
+search with its limits and verdict, and appends it to the file
+`$GITHUB_STEP_SUMMARY` names when that is set, before a failed gate ends
+the run. With `--profile-search`, the server also logs the per-request
+candidate, archive, resolution and result-delivery phase times and
+counts.
 
 ### Nightly Kotlin probe benchmarks
 
 `.github/workflows/kotlin-probes.yml` runs nightly (called from
 `.github/workflows/nightly.yml`) and on manual dispatch, never on a pull
-request or in the merge queue. Its jobs neither restore nor save Actions
-caches. A build job compiles `vlie`, `vlied`, `vlie-bench`, and
-`vlie-corpus` once in the `release` profile on `ubuntu-24.04`. A matrix
-job over `hamkrest` (Kotlin), `ktlint` (Kotlin), and `retrofit` (mixed)
-prepares each pinned corpus project and runs
-`vlie-bench bench check --project <name> --runs 3` and
-`vlie-bench bench edit --project <name> --runs 3`, uploading the
-resulting `target/bench/` JSON records (each naming the project's
-language) as workflow artifacts.
+request or in the merge queue. A matrix job over `hamkrest` (Kotlin),
+`ktlint` (Kotlin), and `retrofit` (mixed) downloads the release build
+that the run's `binaries.yml` made, prepares the pinned corpus project,
+and runs `mise run bench:check --project <name> --runs 3` and
+`mise run bench:edit --project <name> --runs 3` under the runner class
+`github-hosted-ubuntu-24.04`. It uploads the resulting `target/bench/`
+JSON records, each naming the project's language, and keeps them for 14
+days. The workflow calls `binaries.yml` itself only when it is started
+by hand.
+
+### Pipeline reports and performance snapshots
+
+`cargo xtask ci report`, `cargo xtask nightly report` and
+`cargo xtask release report` (`crates/vlie-xtask/src/report/`) read the
+artifacts of a run, one folder for each, and the results of its jobs.
+They write `report.json`, `summary.md` and `perf-snapshot.json`, add
+`summary.md` to the summary page of the run, and exit non-zero when the
+report has a failure. `summary.md` is rendered from the report alone.
+Both JSON files have `schema_version: 1`.
+
+`report.json` names the pipeline (`ci`, `nightly`, `prepare` or
+`release`), its `status` (`pass`, `warn` or `fail`), the `run` (commit,
+id, URL, event and time), the `findings` with their severity and
+section, the `jobs` with their results, the `artifacts` with whether
+each was read, missing, skipped or malformed, the sizes of `vlie` and
+`vlied` per platform in `binaries`, `cache` when a job recorded its
+cache use, `sections`, and `performance`. `sections` holds what the
+parts of the run found: `corpus`, `oracle`, `lsp-budgets`,
+`kotlin-probes`, `memory`, `references`, `first-use`, `pgo-compare`,
+`build-info`, `signing` and `attestation`. A part that gave nothing is
+absent. Each benchmark record keeps the conditions it was measured under
+(`REQ-3920`).
+
+`performance.figures` has every figure with a budget, and the figures
+whose change is watched without one: `total` and `peak_rss` of
+`bench check`, and the p95 of `bench keystroke`. A figure carries its
+value, unit, number of runs, spread, limit, headroom and status, and its
+change against the previous snapshot. The value is the minimum of the
+runs, or the maximum of a count. The headroom is the part of the limit
+that is left; a limit of zero has none.
+
+| Severity | Condition                                                                                                                                         |
+| -------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Failure  | A gated record misses a budget, or exceeds a limit of zero                                                                                        |
+| Failure  | A budgeted figure of a gated record has no value, an input is invalid, or a record measured nothing                                               |
+| Failure  | An artifact with figures, or `build-info.json`, is missing although the run needs its job                                                         |
+| Failure  | A file of an artifact doesn't parse, or a binary or an expected record isn't in its artifact                                                      |
+| Failure  | A job failed or was cancelled, a corpus project crashed or reported an error outside its baseline, or a first use failed                          |
+| Warning  | A record that isn't gated misses a budget                                                                                                         |
+| Warning  | Less than 20 % of a budget is left                                                                                                                |
+| Warning  | A time or an amount of memory rose by more than the noise and by more than 10 % (`REQ-3919`)                                                      |
+| Warning  | A budgeted figure of the previous snapshot is absent                                                                                              |
+| Warning  | An artifact without figures is missing, a release has an unsigned macOS or Windows binary, or the optimized build isn't faster than the plain one |
+
+The noise is the largest of both spreads and 5 %. A rise past it is
+marked as a regression (`REQ-3918`), and only a rise of more than 10 %
+is a warning. Counts and percentages have no comparison. Two records
+compare when their runner class, machine, build profile, worker count
+and stub cache are equal, and without a runner class also their CPU
+model. The report says why a record isn't compared, and it names a
+change of the CPU model within a runner class. First-use timings don't
+name their machine, so they are judged against their budget only.
+
+`perf-snapshot.json` holds the same figures by record, each with its
+value, spread and limit, and the conditions of the record. It is written
+when the run has a figure. A missing previous snapshot gives a report
+without changes, one of another version is a warning, and one that
+doesn't parse is a failure.
+
+After every part, the `report` job of `nightly.yml` runs
+`mise run nightly:report` and keeps its files for 14 days as the
+artifact `nightly-report`. The previous snapshot is the one published
+with the newest nightly build (`SPC-0884`), so a night compares with the
+last one that was published. When no nightly build is published, it is
+the one of the newest versioned release. In a nightly run every part is
+needed, so a part that was skipped leaves its figures missing. When the
+gate's output `run` is `false`, the last night passed on the same
+commit: `idle` is true, no artifact is expected, there are no figures,
+and only the jobs decide the result.
 
 ### Build profiles and release builds
 
@@ -1226,25 +1367,29 @@ archives and SHA-256 checksums.
 ### Release-only optimization passes
 
 Every release build leg builds the thin client with plain `dist` and
-runs `tools/pgo.sh` for `vlied` on its own native runner, in this order:
+runs the `mise run pgo:*` tasks, which are the commands of
+`cargo xtask pgo`, for `vlied` on its own native runner, in this order:
 
 1. **Training projects.** `cargo xtask pgo-train list` names ten Java,
    ten Kotlin, and ten mixed projects of the check corpus, from small
    libraries to `pmd` with its 78,148-line file, chosen for different
    loads: deep generics, annotation processors, multiplatform builds,
-   DSLs, long expressions, and wide classpaths. The leg prepares them
-   with `vlie-corpus check-corpus --prepare`, because a prepared model
-   names absolute jar paths and cannot move between runners. A project
-   that fails to prepare, as when a repository refuses a download, gets
-   two more tries. The leg installs Java 11, 17, 21, and 26 for the
-   builds that ask Gradle for one of them.
+   DSLs, long expressions, and wide classpaths. `pgo:prepare` prepares
+   them with `vlie-corpus check-corpus --prepare`, two at once, because
+   a prepared model names absolute jar paths and cannot move between
+   runners. A project that fails to prepare, as when a repository
+   refuses a download, gets two more tries. The leg installs the JDKs
+   that its folder of `tests/toolchains/release*` pins: the first one
+   runs the builds, and the others are for builds that ask Gradle for
+   one of them. The Intel Mac runner is over twice as slow as the
+   others, so `darwin-x64` prepares and trains on every other project
+   (`--half`).
 2. **Instrumented build.** `--profile dist` with `-C profile-generate`
    and the `vlied` feature `pgo-train` into its own target directory. On
    Windows the feature ends the run through the C runtime, which writes
    the profile; `std::process::exit` skips it.
-3. **Profile collection.** `pgo.sh train` runs `cargo xtask pgo-train`,
-   which uses each project in three scenarios with the instrumented
-   binary:
+3. **Profile collection.** `pgo:train` uses each project in three
+   scenarios with the instrumented binary:
 
    - the command line: `check --all`, a check after an edit, `fmt`,
      `outline`, `def`, `refs`, `hover`, and `symbols`;
@@ -1260,7 +1405,7 @@ runs `tools/pgo.sh` for `vlied` on its own native runner, in this order:
    and writes to no source. A crash, a refused session, a missing
    project, or a scenario without a profile fails the leg, because a
    profile from a smaller workload would optimize for something else.
-   `pgo.sh merge` merges the raw profiles with the toolchain's
+   `pgo:merge` merges the raw profiles with the toolchain's
    `llvm-profdata` (`rustup component add llvm-tools`) and weighs the
    scenarios so that each counts the same: a check of whole projects
    runs many times more code than a session. On `win32-arm64` the
@@ -1271,7 +1416,7 @@ runs `tools/pgo.sh` for `vlied` on its own native runner, in this order:
    `-C profile-use=<merged profile>`. The three BOLT legs also link with
    `-C link-arg=-Wl,--emit-relocs`, which BOLT needs.
 5. **BOLT (ELF targets only).** Three Linux legs (`linux-x64-glibc`,
-   `linux-arm64-glibc`, `linux-arm64-musl`) run `pgo.sh bolt`, which
+   `linux-arm64-glibc`, `linux-arm64-musl`) run `pgo:bolt`, which
    instruments the optimized binary with `llvm-bolt -instrument`, runs a
    smaller workload (three projects of each kind, one process for each
    scenario and start), merges the profile, and rewrites the binary in
@@ -1296,7 +1441,9 @@ Signing, version and build identity verification, static linkage checks
 on musl, and packaging cover both final executables. A manual `Release`
 run with the `measure` input builds the plain `dist` engine of
 `linux-x64-glibc` too and writes the best-of-five wall time of both on
-BOLT's workload and their ratio to the job summary (`pgo.sh compare`).
+BOLT's workload and their ratio to the job summary (`pgo:compare`). The
+run keeps the numbers as the artifact `pgo-compare`, which the release
+report reads.
 
 ### Semantic validator check gating (`J09010`)
 
@@ -1323,7 +1470,9 @@ execution count when disabled).
 | `vlie check` timing output cannot be parsed                                           | `bench check` / `bench edit` fails and prints stderr                                                                                                                                                                             |
 | `bench edit` cannot find `target/<own-profile>/vlie`                                  | Refuses to run and prints the matching `cargo build --profile ...` command (`REQ-9463`)                                                                                                                                          |
 | `bench compare` receives different `kind` records                                     | Bails and refuses to compare                                                                                                                                                                                                     |
-| `bench compare` receives mismatched conditions                                        | Prints the comparison table with a warning that conditions differ                                                                                                                                                                |
+| `bench compare` receives records that don't compare                                   | Prints the comparison table with a warning, or refuses for `lsp-gate`                                                                                                                                                            |
+| A report needs an artifact that is missing, or a file of one doesn't parse            | The report names the artifact, writes its files, and exits non-zero                                                                                                                                                              |
+| The previous performance snapshot has another `schema_version`                        | The report warns and shows no changes                                                                                                                                                                                            |
 | `vlie bench workspace` runs with `VLIE_STORE=0`                                       | Exits `2` before clearing caches or starting a child and reports that the persistent store is required                                                                                                                           |
 | The timing child cannot open the workspace store                                      | The child reports the unavailable store and the benchmark exits `2` without startup figures                                                                                                                                      |
 | `vlie bench workspace` cannot clear its isolated cache                                | Exits `2` before timing and reports the cache path and filesystem error                                                                                                                                                          |
@@ -1354,6 +1503,8 @@ incomplete-model warning; when a sync fails, they include the server's
 error message from `window/showMessageRequest`, `window/showMessage`, or
 `window/logMessage`. Syntax must arrive before sync ends in each trial.
 The cached trial must reach the correct semantic diagnostic within 60
-seconds. Nightly (`first-use.yml`) and release verification
-(`release-verify.yml`, `first-use`) upload the JSON report and fail on
-violations.
+seconds. Nightly, `first-use.yml` measures the release build that the
+run's `binaries.yml` made, and release verification measures the
+assembled distribution. Both upload the JSON report as
+`first-use-timings`, kept for 14 days in a nightly run and for 90 days
+in a release, and fail on violations.

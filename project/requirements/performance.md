@@ -215,7 +215,8 @@ scheduling, not its cost.
 - revised: 2026-12-19
 - verification: evaluation
 - tests: [crates/vlie-bench/src/bench/compare.rs,
-  crates/vlie-bench/src/bench/record.rs]
+  crates/vlie-bench/src/bench/record.rs,
+  crates/vlie-xtask/src/report/tests.rs]
 
 A benchmark comparison MUST flag a timing or memory figure as a
 regression exactly when its minimum exceeds the base's minimum by more
@@ -231,6 +232,7 @@ larger of the three is the smallest difference the runs can support.
 - status: approved
 - revised: 2026-12-19
 - verification: evaluation
+- tests: [crates/vlie-xtask/src/report/tests.rs]
 
 The conformance work MUST NOT raise, on any probe project, the warm
 whole-run minimum or the peak resident set by more than 10% over the
@@ -583,7 +585,8 @@ slow one a user meets.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-bench/src/bench/servers/stats.rs]
+- tests: [crates/vlie-bench/src/bench/lsp/tests.rs,
+  crates/vlie-bench/src/bench/servers/stats.rs]
 
 A server comparison MUST report a p95 from fewer than 20 samples, or a
 p99 from fewer than 100, as the maximum and label it so.
@@ -1619,6 +1622,7 @@ files changed and time of both.
 - revised: 2026-12-28
 - verification: evaluation
 - tests: [crates/vlie-xtask/src/release/first_use/tests.rs,
+  crates/vlie-xtask/src/report/tests.rs,
   crates/vlie-xtask/tests/it/release_first_use.rs,
   .github/workflows/first-use.yml, .github/workflows/release-verify.yml]
 

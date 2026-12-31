@@ -71,7 +71,7 @@ resolve every candidate file from scratch.
 - tests: [tests/it/daemon.rs, tests/it/lsp_process.rs,
   tests/it/lsp_process/recovery.rs, src/daemon.rs,
   src/client/relay/lsp.rs, src/client/relay/mirror.rs,
-  crates/vlie-ipc/tests/local.rs, crates/vlied/src/invocation.rs,
+  crates/vlie-ipc/tests/it/local.rs, crates/vlied/src/invocation.rs,
   crates/vlied/tests/it/main.rs, tests/it/daemon/upgrade.rs,
   tests/it/daemon/mcp.rs, tests/it/daemon/management.rs]
 
@@ -215,7 +215,7 @@ text version produced the answer.
   tests/it/lsp_process.rs, crates/vlied/src/daemon/host.rs,
   tests/it/engine.rs, tests/it/build_id.rs,
   crates/vlied/tests/it/main.rs, crates/vlie-ipc/src/lib.rs,
-  crates/vlie-ipc/tests/remote.rs, tests/it/daemon/address.rs,
+  crates/vlie-ipc/tests/it/remote.rs, tests/it/daemon/address.rs,
   tests/it/daemon/upgrade.rs, src/atomic_output.rs]
 
 A client whose binary version, store format, or launch options differ
@@ -243,7 +243,7 @@ engine file differ from the daemon's.
 - status: approved
 - revised: 2026-12-23
 - verification: behavioural
-- tests: [crates/vlie-ipc/tests/local.rs,
+- tests: [crates/vlie-ipc/tests/it/local.rs,
   crates/vlie-ipc/src/sys/unix.rs]
 
 The channel between a client and its daemon MUST work on macOS, Linux,
@@ -263,7 +263,7 @@ named pipes on Windows.
 - verification: behavioural
 - tests: [crates/vlie-ipc/src/sys/unix.rs,
   crates/vlie-ipc/src/sys/windows.rs, tests/it/daemon/ends.rs,
-  crates/vlie-ipc/tests/remote.rs, tests/it/daemon/address.rs]
+  crates/vlie-ipc/tests/it/remote.rs, tests/it/daemon/address.rs]
 
 A daemon MUST accept calls only from processes running as the user who
 started it. At a `tcp://` address it listens on by request, where the
@@ -283,7 +283,7 @@ descriptor with peer-SID verification on Windows named pipes.
 - revised: 2026-12-25
 - verification: behavioural
 - tests: [tests/it/daemon.rs, tests/it/lsp_process/recovery.rs,
-  src/client/relay/lsp.rs, crates/vlie-ipc/tests/local.rs]
+  src/client/relay/lsp.rs, crates/vlie-ipc/tests/it/local.rs]
 
 A client MUST NOT treat a channel left behind by a terminated daemon as
 a live daemon, including when reconnecting an established editor
@@ -301,7 +301,7 @@ cleaning it up, and starting a live daemon.
 - revised: 2026-12-25
 - verification: behavioural
 - tests: [tests/it/daemon/upgrade.rs,
-  crates/vlie-store/tests/processes.rs]
+  crates/vlie-store/tests/it/processes.rs]
 
 Two Vlie binaries whose store formats differ MUST NOT clear or misread
 each other's stored data in the same workspace.

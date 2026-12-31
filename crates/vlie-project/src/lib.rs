@@ -53,6 +53,9 @@
 //! | A rejected value stays reachable through the error source chain | configuration, project-model or command-line parsing | REQ-3302 | `config::tests::a_rejected_value_keeps_its_source_chain` |
 //! | Two Gradle tests seeded from one read-only store keep isolated writable homes and see neither each other's state nor the user's | concurrency or cancellation | — | `sync::gradle::invocation_tests::two_gradle_tests_do_not_see_each_others_state` |
 
+#[cfg(test)]
+use vlie_test_support as _;
+
 mod cache_identity;
 pub mod config;
 pub mod convention;

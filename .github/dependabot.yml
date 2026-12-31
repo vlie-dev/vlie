@@ -1,8 +1,11 @@
+# `cargo xtask check-contribution` reads this file and accepts an update only
+# from the locations it names.
 version: 2
 updates:
   - package-ecosystem: cargo
     directories:
       - "/"
+      - "/editors/zed"
       - "/fuzz"
     schedule:
       interval: weekly
@@ -21,6 +24,7 @@ updates:
       - "/editors/sublime"
       - "/editors/vim/coc-vlie"
       - "/editors/vscode"
+      - "/grammars"
     schedule:
       interval: weekly
       day: monday
@@ -39,7 +43,7 @@ updates:
   - package-ecosystem: github-actions
     directories:
       - "/"
-      - "/.github/actions/upload-files"
+      - "/.github/actions/*"
     schedule:
       interval: weekly
       day: monday

@@ -2,7 +2,7 @@
 id: SPC-0886
 artifact: spec
 status: live
-revised: 2026-12-28
+revised: 2026-12-31
 states: [REQ-8830, REQ-9967, REQ-0797]
 ---
 
@@ -145,12 +145,13 @@ or Maven build file or `.git`, else the file's directory.
   with pinned ALE and coc.nvim releases.
 - The `checks` and `plugins` jobs of `.github/workflows/editor-vim.yml`
   run the same stages and also fail when the recorded settings schema
-  differs from the built server's. `ci.yml` selects them on merge groups
-  and Dependabot pull requests for changes to `editors/vim/`, this
-  specification, `SPC-0880`, `mise.toml`, `ci.yml`, `binaries.yml`,
-  `editors.yml`, `editor-vim.yml` or a release workflow, on the full
-  runs and nightly. Both jobs restore npm downloads from the lockfile
-  cache, which main runs populate.
+  differs from the built server's. `SPC-0880` lists the changes that
+  select them, to which this specification and the release workflows
+  add. The full runs and the nightly run include them. The `checks` job
+  saves the npm downloads on `main`, and `plugins` only reads them.
+- `ale#vlie#FindProjectRoot` returns the nearest folder that holds
+  `.git`, as a folder or as the file of a worktree or a submodule, for a
+  file outside any build.
 - Publishing to npm is off until the repository variable `PUBLISH_NPM`
   is `true`. Until then users build the extension from a checkout and
   add its folder to Vim's `runtimepath`.
@@ -158,8 +159,8 @@ or Maven build file or `.git`, else the file's directory.
   `release-publish.yml` runs after the GitHub release is public. It
   checks the release archives, packs them into `coc-vlie`, and drives
   the packed extension in headless Vim using its bundled Linux x64 pair,
-  and publishes that same file with `tools/publish-coc-vlie.sh`. Manual
-  runs and pull requests publish nothing.
+  and publishes that same file with `cargo xtask release publish-npm`.
+  Manual runs and pull requests publish nothing.
 - A stable version publishes under npm's `latest` dist-tag, which
   `:CocInstall coc-vlie` installs. A suffixed version publishes under
   `next` (`REQ-6064`, `REQ-0957`) and is installed by naming its full

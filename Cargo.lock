@@ -4503,7 +4503,6 @@ dependencies = [
  "jsonc-parser",
  "libc",
  "oneyaml",
- "parking_lot 0.13.0",
  "postcard",
  "proptest",
  "pulldown-cmark",
@@ -4545,7 +4544,6 @@ dependencies = [
 name = "vlie-analysis"
 version = "0.0.5-pre-alpha"
 dependencies = [
- "expect-test",
  "parking_lot 0.13.0",
  "rayon",
  "rkyv",
@@ -4570,6 +4568,7 @@ dependencies = [
  "vlie-starlark",
  "vlie-store",
  "vlie-stubs",
+ "vlie-test-support",
  "vlie-types",
 ]
 
@@ -4604,6 +4603,7 @@ dependencies = [
  "vlie-salsa",
  "vlie-service",
  "vlie-stubs",
+ "vlie-test-support",
  "vlie-vfs",
  "vlie-workspace",
  "vlied",
@@ -4630,6 +4630,7 @@ dependencies = [
  "vlie-parser",
  "vlie-resolve",
  "vlie-salsa",
+ "vlie-test-support",
  "vlie-types",
 ]
 
@@ -4653,6 +4654,7 @@ dependencies = [
  "tracing-subscriber",
  "unicode-general-category",
  "vlie-config",
+ "vlie-test-support",
  "windows-sys 0.61.2",
  "xxhash-rust",
 ]
@@ -4669,6 +4671,7 @@ dependencies = [
  "thiserror",
  "toml",
  "ureq",
+ "vlie-test-support",
 ]
 
 [[package]]
@@ -4726,6 +4729,7 @@ dependencies = [
  "vlie-salsa",
  "vlie-store",
  "vlie-stubs",
+ "vlie-test-support",
  "vlie-types",
  "xxhash-rust",
  "zip",
@@ -4739,6 +4743,7 @@ dependencies = [
  "smol_str",
  "syn 2.0.119",
  "thiserror",
+ "vlie-test-support",
  "wit-parser",
 ]
 
@@ -4754,6 +4759,7 @@ dependencies = [
  "thiserror",
  "vlie-common",
  "vlie-parser",
+ "vlie-test-support",
 ]
 
 [[package]]
@@ -4761,7 +4767,6 @@ name = "vlie-gold"
 version = "0.0.5-pre-alpha"
 dependencies = [
  "expect-test",
- "la-arena",
  "libtest-mimic",
  "parking_lot 0.13.0",
  "rowan",
@@ -4778,6 +4783,7 @@ dependencies = [
  "vlie-salsa",
  "vlie-starlark",
  "vlie-stubs",
+ "vlie-test-support",
  "vlie-types",
  "vlie-vfs",
 ]
@@ -4786,7 +4792,6 @@ dependencies = [
 name = "vlie-hir"
 version = "0.0.5-pre-alpha"
 dependencies = [
- "expect-test",
  "la-arena",
  "rowan",
  "rustc-hash 2.1.4",
@@ -4798,6 +4803,7 @@ dependencies = [
  "vlie-def",
  "vlie-parser",
  "vlie-salsa",
+ "vlie-test-support",
  "vlie-types",
 ]
 
@@ -4805,7 +4811,6 @@ dependencies = [
 name = "vlie-infer"
 version = "0.0.5-pre-alpha"
 dependencies = [
- "expect-test",
  "la-arena",
  "parking_lot 0.13.0",
  "rowan",
@@ -4821,6 +4826,7 @@ dependencies = [
  "vlie-resolve",
  "vlie-salsa",
  "vlie-stubs",
+ "vlie-test-support",
  "vlie-types",
 ]
 
@@ -4839,6 +4845,7 @@ dependencies = [
  "thiserror",
  "tokio",
  "tokio-util",
+ "vlie-test-support",
  "widestring",
  "windows-sys 0.61.2",
  "xxhash-rust",
@@ -4891,6 +4898,7 @@ dependencies = [
  "serde_json",
  "thiserror",
  "vlie-common",
+ "vlie-test-support",
 ]
 
 [[package]]
@@ -4934,6 +4942,7 @@ dependencies = [
  "unicode-ident",
  "vlie-common",
  "vlie-salsa",
+ "vlie-test-support",
 ]
 
 [[package]]
@@ -4968,9 +4977,7 @@ dependencies = [
 name = "vlie-resolve"
 version = "0.0.5-pre-alpha"
 dependencies = [
- "expect-test",
  "inventory",
- "la-arena",
  "parking_lot 0.13.0",
  "rkyv",
  "rowan",
@@ -4987,6 +4994,7 @@ dependencies = [
  "vlie-salsa",
  "vlie-store",
  "vlie-stubs",
+ "vlie-test-support",
  "vlie-types",
  "xxhash-rust",
  "zip",
@@ -5007,6 +5015,7 @@ dependencies = [
  "tracing",
  "vlie-common",
  "vlie-ext-abi",
+ "vlie-test-support",
 ]
 
 [[package]]
@@ -5035,6 +5044,7 @@ dependencies = [
  "vlie-service",
  "vlie-starlark",
  "vlie-stubs",
+ "vlie-test-support",
  "vlie-vfs",
  "vlie-workspace",
  "yaml-rust2",
@@ -5076,6 +5086,7 @@ dependencies = [
  "vlie-starlark",
  "vlie-store",
  "vlie-stubs",
+ "vlie-test-support",
  "vlie-types",
  "xxhash-rust",
  "zip",
@@ -5097,6 +5108,7 @@ dependencies = [
  "tracing",
  "unicode-ident",
  "vlie-ext-abi",
+ "vlie-test-support",
 ]
 
 [[package]]
@@ -5114,6 +5126,7 @@ dependencies = [
  "thiserror",
  "tracing",
  "vlie-common",
+ "vlie-test-support",
  "xxhash-rust",
  "yoke",
 ]
@@ -5140,6 +5153,7 @@ dependencies = [
  "vlie-common",
  "vlie-salsa",
  "vlie-store",
+ "vlie-test-support",
  "xxhash-rust",
  "zip",
 ]
@@ -5175,6 +5189,7 @@ dependencies = [
  "vlie-resolve",
  "vlie-salsa",
  "vlie-service",
+ "vlie-test-support",
 ]
 
 [[package]]
@@ -5184,8 +5199,8 @@ dependencies = [
  "expect-test",
  "salsa",
  "serde",
- "smol_str",
  "vlie-salsa",
+ "vlie-test-support",
 ]
 
 [[package]]
@@ -5203,6 +5218,7 @@ dependencies = [
  "tracing",
  "tracing-subscriber",
  "vlie-common",
+ "vlie-test-support",
  "walkdir",
 ]
 
@@ -5219,6 +5235,7 @@ dependencies = [
  "thiserror",
  "tracing",
  "vlie-ext-abi",
+ "vlie-test-support",
  "wasmparser",
  "wasmtime",
  "wat",
@@ -5333,6 +5350,7 @@ dependencies = [
  "vlie-service",
  "vlie-store",
  "vlie-stubs",
+ "vlie-test-support",
  "vlie-vfs",
  "vlie-workspace",
  "windows-sys 0.61.2",

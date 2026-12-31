@@ -2,7 +2,7 @@
 id: SPC-0815
 artifact: spec
 status: live
-revised: 2026-12-30
+revised: 2026-12-31
 states:
   [
     REQ-7071,
@@ -325,10 +325,10 @@ section and directive drift:
   under `invalid_comparisons`. It enters no figure, and a run holding
   only such bundles still writes its report.
 - The annotated Java generic integration test in
-  `crates/vlie-oracle/tests/kotlin_testdata.rs` uses the ordinary shared
-  content-addressed library cache (SPC-0740) and its own configuration
-  directory. The oracle stages the fixture's sources and classpath for
-  each comparison.
+  `crates/vlie-oracle/tests/it/kotlin_testdata.rs` uses the ordinary
+  shared content-addressed library cache (SPC-0740) and its own
+  configuration directory. The oracle stages the fixture's sources and
+  classpath for each comparison.
 - Partitions modules into compilation units by connected components of
   `refines` edges, ordered by their highest declaration index, and runs
   `kotlinc -Xrender-internal-diagnostic-names` on each unit holding
@@ -626,17 +626,20 @@ Vlie against OpenJDK's `test/langtools/tools/javac/diags/examples` tree:
   `vlie-oracle` directly to avoid nested `cargo run` overhead, while
   `cargo xtask oracle` forwards the same CLI entry point).
   `.github/workflows/oracle.yml` runs `vlie-oracle` nightly and on
-  manual dispatch across `javac` (`--javac-examples`), `kotlin`
-  (`--kotlin-testdata --suite kotlin`), and `mixed`
-  (`--kotlin-testdata --suite mixed`) suites and uploads the logs and
-  JSON reports as workflow artifacts. Its jobs build the oracle and
-  install tools without reading or writing Actions caches. `--shard K/N`
+  manual dispatch across the suites `javac` (`--javac-examples`),
+  `kotlin` (`--kotlin-testdata --suite kotlin`), and `mixed`
+  (`--kotlin-testdata --suite mixed`). It downloads the release builds
+  of `vlie`, `vlied`, `vlie-corpus`, and `vlie-oracle` that the run's
+  `binaries.yml` made, and calls `binaries.yml` itself only when it is
+  started by hand (`standalone`). `mise run ci:oracle-matrix`
+  (`crates/vlie-xtask/src/ci/oracle.rs`) lists the jobs. `--shard K/N`
   makes a `--kotlin-testdata` run take every `N`th matching test,
   starting with the `K`th, in file-name order; CI runs `kotlin` in 8
   shards and `mixed` in 2 on separate runners, because one `kotlinc` run
-  per test doesn't fit a job's time limit, and uploads one artifact per
-  shard (`oracle-<suite>-<K>-of-<N>`). A `subpath` dispatch runs one
-  shard.
+  per test doesn't fit a job's time limit. A dispatch with a `subpath`
+  runs each suite in one shard. Each job fails when the oracle does, and
+  uploads its log and JSON report as one artifact
+  (`oracle-<suite>-<K>-of-<N>`), which is kept for 14 days.
 
 ## Failure paths
 

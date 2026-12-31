@@ -5,12 +5,11 @@
 
 #![cfg(unix)]
 
-use std::fs;
 use std::process::{Command, Output};
 
 use anyhow::Result;
 
-use crate::support::{prepend_path, release_workflows, repo_root, workflow_jobs};
+use crate::support::{release_workflows, workflow_jobs};
 use vlie_test_support::write_executable;
 
 fn sh_quote(text: &str) -> String {
@@ -33,10 +32,9 @@ fn smoke(failure: &str) -> Result<Output> {
     let dir = tempfile::tempdir()?;
     let binary = dir.path().join("stand-in vlie");
     write_smoke_stub(&binary)?;
-    Ok(Command::new("bash")
-        .arg(repo_root()?.join("tools/release-smoke.sh"))
+    Ok(Command::new(crate::xtask())
+        .arg("release-smoke")
         .arg(&binary)
-        .env("VLIE_XTASK", crate::xtask())
         .env("SMOKE_FAILURE", failure)
         .env("VLIE_NO_DAEMON", "1")
         .env("VLIE_DAEMON_ADDR", "elsewhere")
@@ -145,74 +143,17 @@ fn release_smoke_other_lsp_errors_remain_fatal() -> Result<()> {
 }
 
 #[test]
-fn release_smoke_wrapper_works_from_outside_repository_without_vlie_xtask() -> Result<()> {
+fn release_smoke_resolves_the_binary_from_the_caller_s_directory() -> Result<()> {
     let dir = tempfile::tempdir()?;
-    let caller_dir = dir.path().canonicalize()?;
-    let repo = repo_root()?;
-    // Put a bogus toolchain pin in the caller's directory and a stub `cargo` on
-    // `PATH` to verify the wrapper resolves the relative binary against the
-    // caller's working directory and enters the repository before invoking
-    // `cargo --locked xtask`, without compiling Rust on nextest archive shards.
-    fs::write(
-        caller_dir.join("rust-toolchain.toml"),
-        "[toolchain]\nchannel = \"nonexistent-caller-toolchain\"\n",
-    )?;
-    let bin_dir = caller_dir.join("stub-bin");
-    fs::create_dir(&bin_dir)?;
-    let stub_cargo = bin_dir.join("cargo");
-    write_executable(
-        &stub_cargo,
-        r#"#!/bin/sh
-set -eu
-test "$(pwd -P)" = "$EXPECTED_REPO"
-test "$1" = "--locked"
-test "$2" = "xtask"
-test "$3" = "release-smoke"
-test "$4" = "$EXPECTED_BINARY"
-shift 2
-exec "$XTASK_BINARY" "$@"
-"#,
-    )?;
-    let binary = caller_dir.join("stand-in-vlie");
-    write_smoke_stub(&binary)?;
-    let path = prepend_path(&bin_dir)?;
-    let result = Command::new("bash")
-        .arg(repo.join("tools/release-smoke.sh"))
-        .arg("stand-in-vlie")
-        .current_dir(&caller_dir)
-        .env("PATH", &path)
-        .env("EXPECTED_REPO", &repo)
-        .env("EXPECTED_BINARY", &binary)
-        .env("XTASK_BINARY", crate::xtask())
-        .env_remove("VLIE_XTASK")
-        .env_remove("RUSTUP_TOOLCHAIN")
-        .env("SMOKE_FAILURE", "")
-        .output()?;
-    let stdout = String::from_utf8_lossy(&result.stdout);
-    let stderr = String::from_utf8_lossy(&result.stderr);
-    assert_eq!(result.status.code(), Some(0), "{stdout}{stderr}");
-    assert!(stdout.contains("LSP initialize, diagnostics, and shutdown passed"));
-
-    if which::which("pwsh").is_ok() {
-        let ps = Command::new("pwsh")
-            .args(["-NoProfile", "-File"])
-            .arg(repo.join("tools/release-smoke.ps1"))
-            .args(["-Binary", "stand-in-vlie"])
-            .current_dir(&caller_dir)
-            .env("PATH", &path)
-            .env("EXPECTED_REPO", &repo)
-            .env("EXPECTED_BINARY", &binary)
-            .env("XTASK_BINARY", crate::xtask())
-            .env_remove("VLIE_XTASK")
-            .env_remove("RUSTUP_TOOLCHAIN")
+    write_smoke_stub(&dir.path().join("stand-in-vlie"))?;
+    for binary in ["stand-in-vlie", "./stand-in-vlie"] {
+        let result = Command::new(crate::xtask())
+            .args(["release-smoke", binary])
+            .current_dir(&dir)
             .env("SMOKE_FAILURE", "")
             .output()?;
-        let ps_out = String::from_utf8_lossy(&ps.stdout);
-        let ps_err = String::from_utf8_lossy(&ps.stderr);
-        assert_eq!(ps.status.code(), Some(0), "{ps_out}{ps_err}");
-        assert!(ps_out.contains("LSP initialize, diagnostics, and shutdown passed"));
-    } else if std::env::var_os("CI").is_some() {
-        anyhow::bail!("PowerShell 7 (pwsh) is required in CI");
+        let stderr = String::from_utf8_lossy(&result.stderr);
+        assert_eq!(result.status.code(), Some(0), "{binary}: {stderr}");
     }
     Ok(())
 }
@@ -225,10 +166,7 @@ fn release_smoke_build_and_download_verification_gate_publication() -> Result<()
     let build = jobs["build"];
     assert_eq!(build.matches("- platform:").count(), 8);
     assert!(build.contains(
-        "if: runner.os != 'Windows' && !endsWith(matrix.target, '-musl')\n        run: tools/release-smoke.sh \"$BIN\""
-    ));
-    assert!(build.contains(
-        "if: runner.os == 'Windows'\n        shell: pwsh\n        run: ./tools/release-smoke.ps1 -Binary $env:BIN"
+        "if: ${{ !endsWith(matrix.target, '-musl') }}\n        run: '\"$VLIE_XTASK\" release-smoke \"$BIN\"'"
     ));
     let alpine = build
         .split("- name: Verify static Linux linkage and smoke test in Alpine")
@@ -241,29 +179,24 @@ fn release_smoke_build_and_download_verification_gate_publication() -> Result<()
     assert!(alpine.contains("docker run --rm --network none"));
     assert!(alpine.contains("xtask release-smoke /usr/local/bin/vlie"));
     assert!(build.find("Lay out the engine with BOLT").unwrap() < build.find(alpine).unwrap());
-    assert!(
-        build.find("tools/release-smoke.ps1").unwrap()
-            < build.find("Keep the unsigned binaries").unwrap()
-    );
-    assert!(
-        build.find("tools/release-smoke.sh").unwrap()
-            < build.find("Keep the final binaries").unwrap()
-    );
+    let smoke = build.find("release-smoke \"$BIN\"").unwrap();
+    assert!(smoke < build.find("Keep the binaries").unwrap());
+    assert!(build.find(alpine).unwrap() < build.find("Keep the binaries").unwrap());
     assert!(build.contains("name: xtask-${{ matrix.platform }}"));
-    assert!(jobs["verify-macos"].contains("tools/verify-macos-release.sh \"$download\""));
-    assert!(jobs["verify-macos"].contains("name: xtask-${{ matrix.platform }}"));
-    assert!(jobs["verify-windows"].contains("./tools/release-smoke.ps1 -Binary"));
-    assert!(jobs["verify-windows"].contains("name: xtask-${{ matrix.platform }}"));
+    // This command makes the smoke test of the unpacked pair.
+    for job in ["verify-macos", "verify-windows"] {
+        assert!(jobs[job].contains("mise run release:verify-archive "));
+        assert!(jobs[job].contains("artifact: xtask-${{ matrix.platform }}"));
+    }
     assert!(jobs["packaging"].contains("needs: [meta, build]"));
     assert!(jobs["packaging"].contains("uses: ./.github/workflows/release-package.yml"));
     assert!(jobs["check-windows"].contains("name: binary-${{ matrix.platform }}"));
     assert!(jobs["publish"].contains("uses: ./.github/workflows/release-publish.yml"));
     assert!(jobs["publish"].contains(
-        "needs: [meta, packaging, verify]\n    if: needs.meta.outputs.publish == 'true'\n"
+        "needs: [meta, packaging, verify, report]\n    if: needs.meta.outputs.publish == 'true'\n"
     ));
     assert!(jobs["release"].contains("needs: [draft, verify-installers]"));
     assert!(jobs["verify-installers"].contains("installer-smoke \"$VERSION\""));
-    assert!(jobs["verify-installers"].contains("name: xtask-${{ matrix.platform }}"));
-    assert!(jobs["bundle"].contains("cp install.sh install.ps1 dist/"));
+    assert!(jobs["verify-installers"].contains("artifact: xtask-${{ matrix.platform }}"));
     Ok(())
 }

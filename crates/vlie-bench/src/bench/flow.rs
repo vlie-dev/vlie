@@ -106,6 +106,7 @@ pub(crate) fn run(args: FlowArgs) -> Result<()> {
     let record = Record {
         kind: "flow".to_string(),
         label: args.label.unwrap_or_else(|| "flow".to_string()),
+        gated: false,
         conditions,
         projects,
     };

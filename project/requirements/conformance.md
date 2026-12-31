@@ -256,8 +256,8 @@ hides which one moved.
   crates/vlie-oracle/src/oracle/kotlin_testdata/runs_tests.rs,
   crates/vlie-oracle/src/oracle/examples/mod.rs,
   crates/vlie-oracle/src/oracle/report.rs,
-  crates/vlie-oracle/tests/out_flag.rs,
-  crates/vlie-oracle/tests/kotlin_testdata.rs,
+  crates/vlie-oracle/tests/it/out_flag.rs,
+  crates/vlie-oracle/tests/it/kotlin_testdata.rs,
   crates/vlied/src/check/tests.rs]
 
 For each Java or Kotlin source file it is given, the conformance oracle
@@ -358,7 +358,7 @@ agrees with Vlie by construction.
   crates/vlie-oracle/src/oracle/kotlin_testdata/runs_tests.rs,
   crates/vlie-oracle/src/oracle/kotlin_testdata/annotation_tests.rs,
   crates/vlie-oracle/src/oracle/test_dependencies.rs,
-  crates/vlie-oracle/tests/kotlin_testdata.rs]
+  crates/vlie-oracle/tests/it/kotlin_testdata.rs]
 
 The false-negative measure MUST draw its inputs from compiler test
 sources marked as rejected, read from the local cache and never
@@ -486,9 +486,9 @@ defect sources requires measured pilot data before standing adoption.
   tests/diagnostics/java/10-type-inference/CaptureResultProjection_structured_target.java,
   tests/diagnostics/java/10-type-inference/IncompatibleInferenceBounds_overloaded_reference_unboxes_and_widens_negative.java,
   tests/diagnostics/java/10-type-inference/IncompatibleInferenceBounds_overloaded_reference_unboxes_and_widens_shapes_negative.java,
-  crates/vlie-infer/tests/java_callback_captures.rs,
+  crates/vlie-infer/tests/it/java_callback_captures.rs,
   tests/diagnostics/java/11-call-application/AmbiguousMethodInvocation_kotlin_subtype_overload_specificity_negative.java,
-  crates/vlie-infer/tests/java_kotlin_overload.rs,
+  crates/vlie-infer/tests/it/java_kotlin_overload.rs,
   tests/diagnostics/java/06-resolution/UnresolvedMethod_covariant_clone_recursive_wildcard_negative.java,
   tests/diagnostics/java/06-resolution/UnresolvedMethod_covariant_clone_recursive_wildcard_missing_member.java,
   tests/diagnostics/java/06-resolution/UnresolvedMethod_recursive_capture_projection_shapes_negative.java,
@@ -532,7 +532,7 @@ rules of its own release, as javac 27 applies them for that release.
 - revised: 2026-12-30
 - verification: behavioural
 - tests: [crates/vlie-testsuite/tests/diagnostics.rs,
-  crates/vlie-testsuite/tests/ktor_dsl_receivers.rs,
+  crates/vlie-testsuite/tests/it/ktor_dsl_receivers.rs,
   tests/diagnostics/kotlin/18-operators-and-conventions/InapplicableOperatorModifier_parenthesized_types.kt,
   tests/diagnostics/kotlin/46-nullness/JavaGenericMemberPlatformReads.kt,
   tests/diagnostics/kotlin/06-resolution/MapNotNullInferredElementIsNonNull.kt,
@@ -540,15 +540,15 @@ rules of its own release, as javac 27 applies them for that release.
   tests/diagnostics/kotlin/06-resolution/NestedExtensionReceiverMembersAreClean.kt,
   tests/diagnostics/kotlin/06-resolution/NiaReceiverPlatformOverload.kt,
   tests/diagnostics/kotlin/06-resolution/NiaReceiverPlatformOverloadInvalid.kt,
-  crates/vlie-service/tests/mapped_member_completion.rs,
+  crates/vlie-service/tests/it/mapped_member_completion.rs,
   crates/vlie-stubs/src/kotlin_builtins.rs,
   crates/vlie-stubs/src/kotlin_metadata/tests.rs,
   crates/vlie-stubs/src/kotlin_project_structure.rs,
   crates/vlie-stubs/tests/it/jar_integration.rs,
-  crates/vlie-testsuite/tests/compilation_views.rs,
+  crates/vlie-testsuite/tests/it/compilation_views.rs,
   crates/vlie-infer/src/lib.rs,
-  crates/vlie-infer/tests/companion_value_properties.rs,
-  crates/vlie-infer/tests/dataframe_refinement.rs,
+  crates/vlie-infer/tests/it/companion_value_properties.rs,
+  crates/vlie-infer/tests/it/dataframe_refinement.rs,
   tests/diagnostics/kotlin/06-resolution/ExplicitImportOutranksDefaultNamedImport.kt,
   tests/diagnostics/kotlin/06-resolution/ExplicitJavaObjectMonitorReceiver.kt,
   tests/diagnostics/kotlin/06-resolution/ExplicitJavaObjectMonitorReceiverInvalid.kt,
@@ -793,12 +793,12 @@ rules of its own release, as javac 27 applies them for that release.
   tests/diagnostics/kotlin/12-nullability/NullForNonNullType_java-overrides-kotlin-generic-nullability.kt,
   tests/diagnostics/kotlin/12-nullability/NullabilityMismatch_hidden-callable-source-extrema.kt,
   tests/diagnostics/kotlin/12-nullability/NullabilityMismatch_iterable-extrema-nullability.kt,
-  crates/vlie-infer/tests/refinements.rs,
+  crates/vlie-infer/tests/it/refinements.rs,
   crates/vlie-project/src/sync/gradle/kotlin_model_tests.rs,
   crates/vlie-project/src/sync/gradle/kotlin_settings_tests.rs,
   crates/vlie-project/src/sync/gradle/resolution_generation_tests.rs,
   crates/vlie-project/src/sync/gradle/resolution_tests.rs,
-  crates/vlie-project/tests/kotlin_sync.rs,
+  crates/vlie-project/tests/it/kotlin_sync.rs,
   tests/diagnostics/kotlin/12-nullability/NullabilityMismatch_nullable-type-variable-occurrence-stays-nullable.kt,
   tests/diagnostics/kotlin/12-nullability/TypedReceiverConformanceInvalidComponents.kt,
   tests/diagnostics/kotlin/12-nullability/UnsafeCall_enclosing-builtin-member-extension.kt,
@@ -855,9 +855,9 @@ rules of its own release, as javac 27 applies them for that release.
   tests/diagnostics/kotlin/11-call-application/MiskReceiverJavaCalls.kt,
   tests/it/multiplatform.rs, tests/it/multiplatform/inline_callables.rs,
   tests/layers/types/kotlin/SingletonQualifiedCallableReferences.kt,
-  crates/vlie-infer/tests/kotlin_constructors.rs,
-  crates/vlie-infer/tests/kotlin_imports.rs,
-  crates/vlie-infer/tests/kotlin_multifile_overload.rs,
+  crates/vlie-infer/tests/it/kotlin_constructors.rs,
+  crates/vlie-infer/tests/it/kotlin_imports.rs,
+  crates/vlie-infer/tests/it/kotlin_multifile_overload.rs,
   tests/diagnostics/kotlin/01-syntax/GetAfterLocalProperty.kt,
   tests/diagnostics/kotlin/01-syntax/GetAfterLocalPropertyNestedClass.kt,
   tests/diagnostics/kotlin/03-imports-and-packages/HiddenCallableBinaryImports.kt,
@@ -939,10 +939,10 @@ rules of its own release, as javac 27 applies them for that release.
   tests/diagnostics/kotlin/06-resolution/ReviewTypedReceiverSparkStreaming.kt,
   tests/diagnostics/kotlin/06-resolution/SparkOverloadedBinaryReceivers.kt,
   tests/diagnostics/kotlin/06-resolution/SparkTypedCallbacks.kt,
-  crates/vlie-testsuite/tests/nullable_java_generic_call_chain.rs,
+  crates/vlie-testsuite/tests/it/nullable_java_generic_call_chain.rs,
   crates/vlie-workspace/src/bootstrap/model/completeness_tests.rs,
   crates/vlie-workspace/src/kmp_metadata.rs,
-  crates/vlie-workspace/tests/kotlin_compilations.rs,
+  crates/vlie-workspace/tests/it/kotlin_compilations.rs,
   tests/diagnostics/java/06-resolution/UnresolvedField_kotlin_enum_entries.java,
   tests/diagnostics/java/06-resolution/UnresolvedMethod_kotlin_inferred_jvm_field_types.java,
   tests/diagnostics/java/06-resolution/UnresolvedMethod_kotlin_inferred_property_members.java,
@@ -959,7 +959,7 @@ rules of its own release, as javac 27 applies them for that release.
   tests/diagnostics/kotlin/06-resolution/ExplicitReceiverIgnoresEnclosingValues.kt,
   tests/diagnostics/kotlin/06-resolution/ExpressionExpectedPackageFound_function_names_hide_no_package.kt,
   tests/diagnostics/kotlin/06-resolution/ExtensionOnNestedPlatformResultIsClean.kt,
-  crates/vlie-infer/tests/java_kotlin_overload.rs]
+  crates/vlie-infer/tests/it/java_kotlin_overload.rs]
 
 Vlie MUST report no error-level diagnostic on a Kotlin source file that
 kotlinc compiles without an error at the project's language version and
@@ -1116,7 +1116,7 @@ reports with the warnings Vlie reports.
 - verification: behavioural
 - tests: [crates/vlie-oracle/src/jdk.rs,
   crates/vlie-oracle/src/oracle/kotlin_testdata/annotation_tests.rs,
-  crates/vlie-oracle/tests/kotlin_testdata.rs]
+  crates/vlie-oracle/tests/it/kotlin_testdata.rs]
 
 The conformance oracle MUST analyze each Kotlin input in Vlie against
 the same Kotlin standard library that kotlinc compiles it against, and
@@ -1211,7 +1211,7 @@ javac rejects with `ref.ambiguous`.
 - status: approved
 - revised: 2026-12-23
 - verification: behavioural
-- tests: [crates/vlie-cfg/tests/cfg.rs,
+- tests: [crates/vlie-cfg/tests/it/cfg.rs,
   crates/vlie-testsuite/tests/layers.rs,
   tests/diagnostics/java/20-reachability-and-returns/ConstantConditionReadsKotlinUnsigned.java]
 
@@ -1226,7 +1226,7 @@ not one, such as `false && x`.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-cfg/tests/cfg.rs,
+- tests: [crates/vlie-cfg/tests/it/cfg.rs,
   crates/vlie-testsuite/tests/layers.rs]
 
 An exhaustive Java switch with no default label MUST be treated as
@@ -1242,7 +1242,7 @@ missing a return.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-cfg/tests/cfg.rs,
+- tests: [crates/vlie-cfg/tests/it/cfg.rs,
   crates/vlie-testsuite/tests/layers.rs]
 
 Java definite assignment MUST analyze every catch block and finally
@@ -1256,7 +1256,7 @@ operation that can throw.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-cfg/tests/cfg.rs,
+- tests: [crates/vlie-cfg/tests/it/cfg.rs,
   crates/vlie-testsuite/tests/layers.rs]
 
 Java definite assignment MUST analyze the bodies of lambda expressions,
@@ -1320,7 +1320,7 @@ every expression whose type is parameterized with a wildcard, so that
 - verification: behavioural
 - tests: [crates/vlie-infer/src/subtype_checker/tests.rs,
   tests/diagnostics/java/08-type-compatibility/ConditionalCommonSupertypeCommutative.java,
-  crates/vlie-types/tests/cross_language_mapping.rs]
+  crates/vlie-types/tests/it/cross_language_mapping.rs]
 
 The least upper bound of Java reference types MUST be computed as JLS
 4.10.4 defines it, an intersection type where several minimal supertypes
@@ -1489,7 +1489,7 @@ require.
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [crates/vlie-def/tests/warm_types.rs,
+- tests: [crates/vlie-def/tests/it/warm_types.rs,
   tests/layers/items/java/CompactMembers.java,
   tests/layers/items/java/query_headers/Script.java,
   tests/diagnostics/java/27-version-gates/CompactSourceFile_member_types_negative.java,
@@ -1588,7 +1588,7 @@ whether the class declares that constructor or gets a default one.
 - status: approved
 - revised: 2026-12-27
 - verification: behavioural
-- tests: [crates/vlie-types/tests/cross_language_mapping.rs,
+- tests: [crates/vlie-types/tests/it/cross_language_mapping.rs,
   crates/vlie-infer/src/subtype_checker/tests.rs,
   tests/diagnostics/java/08-type-compatibility/TypeMismatch_rigid_array_arguments.java]
 
@@ -1690,7 +1690,7 @@ show it.
   crates/vlie-project/src/sync/nested.rs,
   crates/vlie-workspace/src/bootstrap/layout.rs,
   crates/vlie-workspace/src/bootstrap/model/resolution_tests.rs,
-  crates/vlie-workspace/tests/changes.rs,
+  crates/vlie-workspace/tests/it/changes.rs,
   crates/vlied/src/watch/session.rs]
 
 `vlie check` MUST NOT report an Error-severity diagnostic on a file that

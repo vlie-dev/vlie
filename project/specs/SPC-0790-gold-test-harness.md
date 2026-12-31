@@ -2,7 +2,7 @@
 id: SPC-0790
 artifact: spec
 status: live
-revised: 2026-12-30
+revised: 2026-12-31
 states:
   [
     REQ-0518,
@@ -196,11 +196,11 @@ its workspace-relative path with `/` separators (`REQ-0518`).
   platform indexes across its fixtures. Nextest starts one process per
   test and sets
   `slow-timeout = { period = "60s", terminate-after = 5 }`. In
-  `.github/workflows/build-and-test.yml`, each crate that has tests has
-  a job of its own, named after it, and so has each topic of the gold
-  tests. All of them run prebuilt artifacts and no failure stops another
-  job, so a crate's test failure cannot hide the gold verdict
-  (`REQ-9446`). The section "Test jobs of a CI run" describes how the
+  `.github/workflows/build-and-test.yml`, the tests of the crates and the
+  gold tests are in different jobs. All of them run prebuilt artifacts
+  and no failure stops another job, so a crate's test failure cannot
+  hide the gold verdict (`REQ-9446`). The section "Test jobs of a CI
+  run" describes how the
   jobs are chosen. The Gradle model tests, the private-network Gradle
   test, and the Kotlin test-data oracle integration test share a nextest
   group (`real-jvm`) limited to four concurrent JVM tool runs, matching
@@ -240,90 +240,125 @@ its workspace-relative path with `/` separators (`REQ-0518`).
   `VLIE_TEST_BAZEL_ANDROID_WORKSPACE` with a Bazel disk cache
   (`VLIE_TEST_BAZEL_DISK_CACHE`) keyed on the fixture and `mise.toml` so
   unchanged runs reuse compiled `rules_android` tool outputs without
-  recompiling them. The runner's Bazel downloader tries Central's
-  Google-hosted mirror and retains the official repositories as fallback
-  URLs for the same verified artifacts. The `prepare` job restores the
-  reference `kotlin-stdlib` jar and the pinned kotlinx jars from a cache
-  saved on `main`, or downloads them from Maven Central with its
-  Google-hosted mirror as fallback, verifies each SHA-256 checksum, and
-  packs them for every test job, which exports `KOTLIN_STDLIB`
-  (`REQ-7908`).
+  recompiling them. The runner's Bazel
+  downloader tries Central's Google-hosted mirror and retains the
+  official repositories as fallback URLs for the same verified
+  artifacts. Every test job that reads a JDK exports `KOTLIN_STDLIB`,
+  the reference `kotlin-stdlib` jar, which CI checks against the SHA-256
+  of `tests/oracle/reference.toml` (`REQ-7908`).
 - **Integration test binary layout:** Crates with multiple
   standard-harness integration tests combine them into one
   `tests/it/main.rs` binary (`[[test]] name = "it"`) to bound link-time
-  rewrites and `target/` size, keeping only `harness = false` runners
-  (`diagnostics`, `layers`) and tests requiring process isolation for
-  global counters (`counts.rs`, `disabled_checks.rs`,
-  `folder_diagnostics.rs`) separate. The local verifier runs the `meta`,
-  `counts`, `disabled_checks`, and `folder_diagnostics` binaries
-  together in its applicable meta step.
+  rewrites and `target/` size. In `vlie-testsuite` that binary is named
+  `meta`. A test file stays a separate binary only when it depends on
+  its process: the `harness = false` runners (`diagnostics`, `layers`);
+  readers of process-wide counters (`body_scaling.rs`, `counts.rs`,
+  `disabled_checks.rs` and `folder_diagnostics.rs` in `vlie-testsuite`,
+  `scope_lookup.rs` in `vlie-resolve`); tests that confine their process
+  to a few directories (`confined_reader.rs` in `vlie-vfs`,
+  `confined_discovery.rs` in `vlie-project`); the test that sets the
+  memory purge hook (`scheduler.rs` in `vlie-common`); and the test with
+  the server's global allocator (`scale.rs` in `vlie-service`). The
+  local verifier runs the `meta`, `counts`, `disabled_checks`, and
+  `folder_diagnostics` binaries together in its applicable meta step.
+- **Configuration root of a test process:** Every test executable links
+  `vlie-test-support`, which the C runtime calls before `main`. It makes
+  an empty directory that only the user can open, points
+  `XDG_CONFIG_HOME` at it, and removes it when the process ends, so no
+  test reads the settings of the developer or of another test. When the
+  caller has a global mise configuration below its own root,
+  `MISE_GLOBAL_CONFIG_FILE` names it, so a test that starts Cargo gets
+  the same toolchain. A test executable that a test starts keeps the
+  environment it is given. The `config_isolation` meta test fails for a
+  test target or a documentation example that doesn't link the crate.
 
 ### Test jobs of a CI run
 
-`cargo xtask test-jobs` (`crates/vlie-xtask/src/verify/jobs.rs`) prints
-the jobs of a run and writes a test archive for each crate job.
-`binaries.yml` runs it after the build, and the `prepare` job of
-`build-and-test.yml` turns the list into the matrices of the `test` and
-`gold` jobs. No list of crates or topics is kept by hand.
+`crates/vlie-xtask/src/verify/jobs.rs` lists the jobs of a run and
+writes a test archive for each crate with a job. `binaries.yml` runs it
+after the build, through `cargo xtask ci exact-build make`, and
+`build-and-test.yml` makes the matrices of its `test` and `gold` jobs
+from the list. `cargo xtask test-jobs` prints the same list. No list of
+crates or fixtures is kept by hand.
 
 - **Crates** — `binaries.yml` builds every test once, with the features
   unified for the whole workspace, and lists them with
-  `cargo nextest list`. Each package with a test that runs by default
-  gets one job, so all jobs together run each test once.
-- **Exact build** — `binaries.yml` looks for a one-day build artifact
-  with the same commit, source tree, ref, toolchain, runner image, flags
-  and build mode. It checks the source workflow run before downloading
-  the bundle of staged binaries, test listing and every crate's test
-  archive. On an exact hit it performs no workspace compilation and
-  reports zero workspace crate compilations. Job selection runs anew
-  against the current base and publishes only the selected archives. The
-  bundle occupies workflow artifact storage; it contains no test
-  verdicts.
-- **Compiler cache** — on an exact miss, the debug build uses one local
-  sccache wrapper for the workspace libraries and test build, with
-  incremental compilation disabled, proc-macro caching enabled and a 2
-  GiB disk limit. A main-only cache archive is restored by toolchain and
-  commit, or the latest compatible prefix. Main pushes reusing a merge
-  group verdict warm both build layers without running tests. The
-  summary reports workspace target build requests, executable and
-  test-harness compilations, and compiler hits, misses and non-cacheable
-  calls. On a miss, unit-test harnesses, integration tests, binaries and
-  build scripts compile in full when Cargo needs them.
-- **Archives** — each crate job has a nextest archive of its own,
-  `nextest-<crate>.tar.zst`, and downloads no other
-  (`crates/vlie-xtask/src/verify/archives.rs`). The archives are cut
-  from the one build, so nothing is compiled again. An archive holds the
-  test binaries and the programs of its crate, and the programs of other
-  crates that the manifest names as `test-binaries` under
-  `[package.metadata.vlie]`: `vlied` for `vlie`, and both for
-  `vlie-oracle`. The command reads back what each archive holds and
-  fails unless together they hold each test binary of the crates with a
-  job exactly once. `.github/actions/upload-files` uploads each archive
-  as an artifact.
-- **Topics** — a topic is a folder of `tests/diagnostics/<lang>/`, or of
-  `tests/pipeline/<lang>/` with the prefix `pipeline-`. Java and Kotlin
-  share the job of a topic. The command writes the fixtures of each
-  topic to a file, which the topic's job names in `VLIE_GOLD_ONLY`. A
-  Java fixture of `tests/diagnostics/` is checked for agreement of the
-  two reachability judgments in the job of its topic. One more job runs
-  `layers`, which holds the layer golds only.
+  `cargo nextest list`. A crate whose tests start a tool has a job of
+  its own, named after it. The other crates share jobs: one for each 250
+  tests, at most three for the crates that read no JDK and at most four
+  for those that do. The crate with the most tests is placed first, each
+  in the job with the fewest so far. Each crate is in one job, so all
+  jobs together run each test once.
+- **Gold fixtures** — the fixtures of `tests/diagnostics/` and
+  `tests/pipeline/` share jobs of their own, one for each 150 fixtures
+  and at most eight. They are dealt out in turn, which spreads the
+  fixtures of a topic, whose costs are alike, over all jobs. The command
+  writes the fixtures of each job to a file, which the job names in
+  `VLIE_GOLD_ONLY`. A Java fixture of `tests/diagnostics/` is checked in
+  the same job for agreement of the two reachability judgments. One more
+  job runs `layers`, which holds the layer golds only.
 - **Selection** — a full run, as in the merge queue and at night, gets
-  every job and checks every edit. A pull request passes `--base` and
-  gets the crates, the topics and the fixtures that
-  `cargo xtask verify --fast` selects, with `VLIE_GOLD_EDITS=stated`. A
-  crate or topic without a selected test has no job.
-- **Setup** — `prepare` installs the reference JDKs (including the
-  explicit release pins) and nextest, fetches the Kotlin libraries, and
-  packs them with `xtask` into one artifact, which every test job
-  unpacks. A crate names any other tool its tests start in its manifest,
-  as `test-tools` under `[package.metadata.vlie]`, and only its job
-  installs that tool. `vlie-project` alone names `android`, whose
+  every job and checks every edit. A pull request gets the changed
+  crates and the crates that name one of them in their manifest, except
+  those whose tests start a build tool, with `vlie` and `vlied`
+  together. It gets the gold fixtures that `cargo xtask verify --fast`
+  selects, with `VLIE_GOLD_EDITS=stated`. A crate or fixture that isn't
+  selected is in no job.
+- **Exact build** — `cargo xtask ci exact-build`
+  (`crates/vlie-xtask/src/ci/exact_build.rs`) gives each commit one
+  debug build. The name of a build is a hash of the commit, the
+  toolchain, the runner image, the flags, and whether it holds the
+  tests, and all of them or those of a change. A run that builds uploads
+  the programs, the job list and the test archives, and then an artifact
+  of that name, which so proves that the others are there. A later run
+  of the same commit finds it and compiles nothing. It takes a build
+  only from a run of this repository that GitHub reports for the same
+  commit, from an event it can trust as much as its own, and that is
+  less than 18 hours old, because the archives are kept for a day. It
+  downloads the programs and reads the archives from the run that made
+  them. A build holds no test verdict.
+- **Compiler cache** — a run without an exact build compiles with
+  `sccache`, with incremental compilation disabled, procedural macros
+  cached, and a limit of 2 GiB. Only `main` saves the cache, and every
+  run restores the one of the toolchain and the commit, or the newest of
+  the toolchain. A push to `main` that the merge queue has verified, and
+  that changes Rust, fills the cache and runs no test. The summary of
+  the job shows the hits, the misses and the calls that can't be cached.
+  Linux x64 links with `rust-lld`, the toolchain's default.
+- **Archives** — each crate with a job has a nextest archive of its own,
+  `nextest-<crate>.tar.zst`, and a job downloads only those of its
+  crates (`crates/vlie-xtask/src/verify/archives.rs`). The archives are
+  cut from the one build, four at a time, so nothing is compiled again.
+  An archive holds the test binaries and the programs of its crate, and
+  the programs of other crates that the manifest names as
+  `test-binaries` under `[package.metadata.vlie]`: `vlied` for `vlie`,
+  and both for `vlie-oracle`. The command reads back what each archive
+  holds and fails unless together they hold each test binary of the
+  crates with a job exactly once. `.github/actions/upload-files` uploads
+  each archive as an artifact.
+- **Test environment** — what several jobs read is kept in three caches:
+  `runner` holds `cargo-nextest`, `jdk` the default JDK and the Kotlin
+  libraries, and `gold` the JDKs of the explicit releases that fixtures
+  name. A key holds the lock files and `tests/oracle/reference.toml`, so
+  a cache lasts until a pin moves. The `prepare` job looks each of them
+  up, and fills the ones that are missing with
+  `cargo xtask ci prepare-env`. `.github/actions/setup-test-environment`
+  restores in a test job only the layers its tests read, and sets the
+  variables that name them.
+- **Tools of a crate** — a crate names what else its tests start, as
+  `test-tools` under `[package.metadata.vlie]` in its manifest, and only
+  its job installs that. `jdk` names the `jdk` layer: a crate whose
+  tests look for a JDK without it fails the tests of `vlie-xtask`.
+  `tests/toolchains/sync/mise.toml` pins the oldest supported Gradle and
+  the JDK it runs on. `vlie-project` alone names `android`, whose
   fixture Bazel builds ahead of the tests.
-- **Verdict** — a job has 60 minutes. The required check `CI` reads the
-  result of the whole workflow, so it fails when a test job fails, is
-  cancelled or runs out of time, and passes when a job was not needed.
+- **Verdict** — a job has 60 minutes. `cargo xtask ci verify-gate`
+  decides the required check `CI` from the results of all workflows and
+  from the ones the run selected. It fails when one of them fails or is
+  cancelled, and when a selected one was skipped, as after a failed
+  build.
 
-### Applied quick fixes
+## Applied quick fixes
 
 A diagnostics gold does not apply a code action. The applied result of a
 quick fix is verified on fixtures with the same `//!` headers and
@@ -1017,30 +1052,35 @@ The edit sequence covers:
   limit counts the whole process, with the sanitizer and the loaded
   corpus: it is 4,096 MB for `full_pipeline` and 2,048 MB for the other
   targets. A single allocation is limited to 2,048 MB for every target.
-  Fuzzing and corpus minimization run under the same limits. Every job
-  also reads seed inputs from the checkout: the Java or Kotlin files
-  under `tests/diagnostics/` for the parsers, both with the language
-  selector byte for `full_pipeline`, the classes of the `vlie-stubs`
-  test jars for `class_reader`, and `fuzz/seeds/extension_manifest/`.
-  The target starts from the checked-in seeds, minimizes its generated
-  corpus with `cargo fuzz cmin` after the run, and uploads the corpus as
-  a one-day run artifact, also when the run found a failure. A crash,
-  hang, or out-of-memory input fails the job and is uploaded as the
-  `fuzz-crash-<target>` artifact. A failed `cargo fuzz cmin` also fails
-  the job and leaves the corpus whole.
+  Fuzzing and corpus minimization run under the same limits. For every
+  job, `mise run ci:fuzz-seeds` also collects seed inputs from the
+  checkout: the Java or Kotlin files under `tests/diagnostics/` for the
+  parsers, both with the language selector byte for `full_pipeline`, the
+  classes of the `vlie-stubs` test jars for `class_reader`, and
+  `fuzz/seeds/extension_manifest/`.
+  The target starts from the checked-in seeds and from the corpus of the
+  nights before. After the run, `mise run ci:fuzz-cmin` minimizes the
+  corpus with `cargo fuzz cmin`, also when the run found a failure, and
+  a run on `main` saves the result in a cache. `ci retire-caches` keeps
+  the newest corpus of each target. A failed minimization fails the job
+  and saves nothing, so the next night starts from the corpus before. A
+  crash, hang, or out-of-memory input fails the job and is uploaded as
+  the `fuzz-crash-<target>` artifact.
   `crates/vlie-xtask/tests/it/fuzz_workflow.rs` requires a matrix job
   and seed inputs for every target in `fuzz/Cargo.toml`, runs the seed
-  and minimization scripts, and checks the time limits and artifact
-  uploads. A change to a workflow or to `fuzz/Cargo.toml` selects the
-  `vlie-xtask` tests in `cargo xtask verify`.
+  and minimization commands with a stub `cargo fuzz`, checks the time
+  limits and the artifact uploads, and holds the toolchain pins of
+  `mise.toml`, `fuzz.yml` and `code-checks.yml` together. A change to a
+  workflow or to `fuzz/Cargo.toml` selects the `vlie-xtask` tests in
+  `cargo xtask verify`.
 - **Extension manifest fuzzing (`SPC-0330`):** The `extension_manifest`
   target calls `Manifest::parse` with arbitrary UTF-8 and checks that a
   typed refusal renders a nonempty message. It also checks that adding
   an unknown top-level key to a valid manifest produces a TOML refusal.
   Besides the nightly hour, the `fuzz-extension-manifest` CI job runs it
-  for 30 seconds with the bundled Lombok manifest as a seed, each night,
-  in the manual run before a release, and in the merge queue for changes
-  to `crates/vlie-starlark/`, `crates/vlie-ext-abi/`, `extensions/`,
+  for 30 seconds with the bundled Lombok manifest as a seed, in the
+  manual run before a release and in the merge queue for changes to
+  `crates/vlie-starlark/`, `crates/vlie-ext-abi/`, `extensions/`,
   `fuzz/`, `ci.yml` and `code-checks.yml`. Mutated inputs go in a
   separate writable corpus.
 

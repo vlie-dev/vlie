@@ -8,6 +8,9 @@ repository.workspace = true
 publish.workspace = true
 description = "The Vlie engine, which the vlie client runs"
 
+[package.metadata.vlie]
+test-tools = ["jdk"]
+
 [[bin]]
 name = "vlied"
 path = "src/main.rs"
@@ -67,6 +70,7 @@ rustix = { version = "1", features = ["process"] }
 windows-sys = { version = "0.61", features = ["Win32_System_Console", "Win32_System_Threading"] }
 
 [dev-dependencies]
+vlie-test-support = { path = "../vlie-test-support" }
 tempfile = "3"
 zip = { workspace = true }
 
@@ -77,6 +81,6 @@ path = "tests/it/main.rs"
 [features]
 ## Forward `vlie-common`'s allocation counters, for `VLIE_ALLOC_STATS=1`.
 alloc-stats = ["vlie-common/alloc-stats"]
-## The instrumented build of the release pipeline (`tools/pgo.sh train`). No
+## The instrumented build of the release pipeline (`cargo xtask pgo train`). No
 ## shipped binary has it.
 pgo-train = []

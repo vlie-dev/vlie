@@ -258,8 +258,8 @@ type with the same name to bypass `PartialEq` backdating review.
 - tests: [crates/vlie-lsp/tests/it/invalidation.rs,
   tests/diagnostics/kotlin/06-resolution/UnresolvedTypeRef_imported_package_type_alias.kt,
   crates/vlie-def/src/queries.rs,
-  crates/vlie-def/tests/warm_top_levels.rs,
-  crates/vlie-def/tests/warm_types.rs]
+  crates/vlie-def/tests/it/warm_top_levels.rs,
+  crates/vlie-def/tests/it/warm_types.rs]
 
 An edit confined to a function body MUST NOT invalidate any cross-file
 query, including name resolution, type inference of other functions, and
@@ -384,7 +384,7 @@ once per session.
 - verification: behavioural
 - tests: [tests/it/smoke.rs, crates/vlie-def/src/persist/tests.rs,
   crates/vlie-resolve/src/subtype_edges.rs,
-  crates/vlie-workspace/tests/lazy_text.rs,
+  crates/vlie-workspace/tests/it/lazy_text.rs,
   crates/vlied/tests/it/worktrees.rs]
 
 Analysis results MUST NOT depend on whether a previous session warmed a
@@ -398,7 +398,7 @@ persisted index.
 - verification: behavioural
 - tests: [crates/vlie-def/src/persist/tests.rs,
   crates/vlie-service/src/usages/tests.rs,
-  crates/vlie-service/tests/usage_freshness.rs,
+  crates/vlie-service/tests/it/usage_freshness.rs,
   crates/vlie-service/tests/scale.rs,
   crates/vlie-service/src/declarations.rs,
   crates/vlie-service/src/dependencies/graph.rs,
@@ -416,7 +416,7 @@ changed supertype.
 - revised: 2026-12-24
 - verification: behavioural
 - tests: [crates/vlie-def/src/persist/workspace.rs,
-  crates/vlie-store/tests/processes.rs, tests/it/smoke.rs,
+  crates/vlie-store/tests/it/processes.rs, tests/it/smoke.rs,
   tests/it/doctor_cli.rs, crates/vlied/src/doctor.rs,
   crates/vlie-lsp/tests/it/session.rs]
 

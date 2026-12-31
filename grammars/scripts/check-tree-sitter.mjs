@@ -16,6 +16,8 @@ import { Report, readToml, root } from "./lib.mjs";
 
 const EXTENSIONS = { java: [".java"], kotlin: [".kt", ".kts"] };
 const treeSitter = join(root, "node_modules", ".bin", "tree-sitter");
+// Limits the time of a download and tries it again.
+const attempt = join(root, "..", "tools", "attempt.sh");
 
 const pins = await readToml("tree-sitter/pins.toml");
 const report = new Report("check-tree-sitter");
@@ -44,7 +46,12 @@ try {
     const ok =
       run(language, "git", ["init", "--quiet", checkout], root) &&
       run(language, "git", ["remote", "add", "origin", pin.repository], checkout) &&
-      run(language, "git", ["fetch", "--quiet", "--depth", "1", "origin", pin.commit], checkout) &&
+      run(
+        language,
+        attempt,
+        [`${language} grammar`, "git", "fetch", "--quiet", "--depth", "1", "origin", pin.commit],
+        checkout,
+      ) &&
       run(language, "git", ["checkout", "--quiet", "--detach", pin.commit], checkout);
     if (!ok) continue;
 

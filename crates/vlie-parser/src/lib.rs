@@ -67,6 +67,9 @@
 //! | Kotlin statements survive `MAX_DEPTH` nesting on the default thread stack, stay lossless past the limit and preserve following declarations. | pure data structure or algorithm | REQ-9889 | `tests/it/deep_nesting_default_stack.rs::kotlin_parser_survives_max_depth_nested_statements_on_default_stack` |
 //! | Orphaned Java `case`/`default` switch groups inside a block report `J01076` once and wrap all trailing switch groups in one `ERROR` node. | pure data structure or algorithm | REQ-4176 | `tests/it/deep_nesting_default_stack.rs::java_orphaned_switch_groups_wrap_all_groups_in_one_error` |
 
+#[cfg(test)]
+use vlie_test_support as _;
+
 pub mod analysis;
 pub mod ast;
 pub mod counters;

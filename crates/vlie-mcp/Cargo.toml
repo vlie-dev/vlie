@@ -17,6 +17,9 @@ serde_json = { workspace = true }
 thiserror = "2"
 vlie-common = { path = "../vlie-common" }
 
+[dev-dependencies]
+vlie-test-support = { path = "../vlie-test-support" }
+
 [[test]]
 name = "conformance"
 path = "tests/it/conformance.rs"

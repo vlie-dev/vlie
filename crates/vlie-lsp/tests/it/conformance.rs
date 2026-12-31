@@ -13,6 +13,8 @@
     reason = "test code: a failed unwrap fails the test"
 )]
 
+use vlie_test_support as _;
+
 use std::collections::BTreeSet;
 use std::task::Poll;
 

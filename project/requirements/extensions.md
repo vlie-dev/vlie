@@ -1048,7 +1048,7 @@ warning diagnostic on its `.star` file.
 - verification: behavioural
 - tests: [crates/vlie-starlark/src/tests.rs,
   crates/vlie-def/src/extensions/tests.rs,
-  crates/vlie-workspace/tests/extensions.rs]
+  crates/vlie-workspace/tests/it/extensions.rs]
 
 A Starlark rule evaluated on the same tracked inputs MUST produce the
 same outcome, including whether it times out.
@@ -1260,7 +1260,7 @@ on two runs gives a stale or a wrong answer after the next edit.
 - revised: 2026-12-19
 - verification: behavioural
 - tests: [crates/vlie-wasm/src/tests.rs,
-  crates/vlie-workspace/tests/wasm_extensions.rs]
+  crates/vlie-workspace/tests/it/wasm_extensions.rs]
 
 When a WebAssembly pack's call exceeds its step budget or its memory
 cap, or traps, Vlie MUST stop the call with a warning diagnostic naming
@@ -1277,7 +1277,7 @@ stages and extensions.
 - revised: 2026-12-19
 - verification: behavioural
 - tests: [crates/vlie-wasm/src/tests.rs,
-  crates/vlie-workspace/tests/wasm_extensions.rs]
+  crates/vlie-workspace/tests/it/wasm_extensions.rs]
 
 Vlie MUST refuse to load a WebAssembly pack that imports anything
 outside the extension interface and report which import it refused.
@@ -1447,7 +1447,7 @@ to their respective languages.
 - tests: [tests/diagnostics/java/33-compilation,
   crates/vlie-testsuite/tests/diagnostics.rs,
   crates/vlie-starlark/src/tests.rs,
-  crates/vlie-workspace/tests/extensions.rs,
+  crates/vlie-workspace/tests/it/extensions.rs,
   crates/vlie-analysis/src/semantic/java/extensions.rs]
 
 When a plugin fails on a class—by a runtime error or trap, by exceeding
@@ -1468,7 +1468,7 @@ same file.
 - revised: 2026-12-19
 - verification: behavioural
 - tests: [crates/vlie-service/src/completion/top_level_tests.rs,
-  crates/vlie-workspace/tests/extensions.rs,
+  crates/vlie-workspace/tests/it/extensions.rs,
   crates/vlie-service/src/navigation.rs]
 
 Go to definition on a use of a member added by a plugin MUST navigate to
@@ -1566,7 +1566,7 @@ feature.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-workspace/tests/extensions.rs]
+- tests: [crates/vlie-workspace/tests/it/extensions.rs]
 
 A plugin MUST be able to change the access level and the `static` and
 `final` modifiers of a Java class or of one of its source fields and
@@ -1804,7 +1804,7 @@ javac with Lombok reports J13007 on an override of a getter
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-workspace/tests/extensions.rs]
+- tests: [crates/vlie-workspace/tests/it/extensions.rs]
 
 A plugin MUST be able to replace the type of a Java class's source field
 and to add annotations to the class or to one of its source members, the
@@ -1879,7 +1879,7 @@ javac with Lombok reports `cant.assign.val.to.var` on
 - tests: [crates/vlie-lsp/tests/it/session.rs,
   crates/vlie-lsp/src/workspace.rs, crates/vlie-lsp/src/watch.rs,
   crates/vlie-workspace/src/extensions.rs,
-  crates/vlie-workspace/tests/extensions.rs]
+  crates/vlie-workspace/tests/it/extensions.rs]
 
 When a configuration file an enabled extension's manifest names, or a
 file one of them imports, is created, changed or deleted while the
@@ -2184,10 +2184,10 @@ extension cannot starve the analysis of other files.
 - revised: 2026-12-23
 - verification: behavioural
 - tests: [crates/vlie-analysis/src/semantic/java/extensions.rs,
-  crates/vlie-workspace/tests/extensions.rs,
+  crates/vlie-workspace/tests/it/extensions.rs,
   crates/vlie-workspace/src/extensions.rs,
   crates/vlie-starlark/src/tests.rs, crates/vlie-wasm/src/tests.rs,
-  crates/vlie-workspace/tests/wasm_extensions.rs]
+  crates/vlie-workspace/tests/it/wasm_extensions.rs]
 
 When extension code breaks a rule in REQ-8810 to REQ-8813, the host MUST
 fail that call, discard its whole output, and report the failure to the
@@ -2232,7 +2232,7 @@ privileges and defeats the sandbox before it starts.
 - revised: 2026-12-23
 - verification: static
 - tests: [crates/vlie-wasm/src/tests.rs,
-  crates/vlie-workspace/tests/wasm_extensions.rs]
+  crates/vlie-workspace/tests/it/wasm_extensions.rs]
 
 A single `vlied` serving several workspaces MUST keep each workspace's
 sources, configuration, extension inputs, and extension outputs apart,

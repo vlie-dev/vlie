@@ -183,7 +183,10 @@ describe("npm run package:local (REQ-0962, REQ-0963)", () => {
     }
   }, 120_000);
 
-  it("generates notices offline for a freshly built server", () => {
+  it.each([
+    ["the xtask that Cargo builds", "", "cargo --locked xtask"],
+    ["the xtask that VLIE_XTASK names", "/built/xtask", "/built/xtask"],
+  ])("generates notices offline for a freshly built server with %s", (_, named, command) => {
     const out = mkdtempSync(join(tmpdir(), "vlie-local-"));
     const { server, notices: adjacentNotices } = stageServer(out);
     const platform = localPlatform(
@@ -200,13 +203,14 @@ test "$MISE_EXEC_AUTO_INSTALL" = false
 test "$MISE_OFFLINE" = true
 test "$MISE_ACTIVATE_AGGRESSIVE" = true
 test "$CARGO_NET_OFFLINE" = true
-test "$*" = "exec github:EmbarkStudios/cargo-about -- cargo --locked xtask server-notices --offline --target ${rustTarget(platform)}"
+test "$*" = "exec github:EmbarkStudios/cargo-about -- ${command} server-notices --offline --target ${rustTarget(platform)}"
 printf 'generated notices\n'
 `,
       { mode: 0o755 },
     );
     const result = run(["--server", server, "--out", out], {
       ...process.env,
+      VLIE_XTASK: named,
       PATH: [out, process.env.PATH].join(delimiter),
     });
     expect(result.status, result.stderr).toBe(0);

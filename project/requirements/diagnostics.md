@@ -1205,7 +1205,7 @@ needs.
 - revised: 2026-12-20
 - verification: behavioural
 - tests: [tests/diagnostics/java/50-unused-code,
-  crates/vlie-cfg/tests/liveness.rs]
+  crates/vlie-cfg/tests/it/liveness.rs]
 
 When J50002 UnusedLocalVariable is enabled and a reachable Java local
 variable declaration declares a local that no expression of its body
@@ -1226,7 +1226,7 @@ is a matter of taste javac never reports.
 - revised: 2026-12-20
 - verification: behavioural
 - tests: [tests/diagnostics/java/50-unused-code,
-  crates/vlie-cfg/tests/liveness.rs]
+  crates/vlie-cfg/tests/it/liveness.rs]
 
 When J50003 DeadStore is enabled and a reachable write to a Java local
 that some expression reads is followed on every path by another write to
@@ -1370,7 +1370,7 @@ code is off by default.
 - verification: behavioural
 - tests: [tests/diagnostics/java/54-simplifiable-library-calls,
   crates/vlie-testsuite/tests/disabled_checks.rs,
-  crates/vlie-testsuite/tests/library_call_fixes.rs]
+  crates/vlie-testsuite/tests/it/library_call_fixes.rs]
 
 When J54001 TemporaryObjectOnStringParse is enabled and a Java call
 `valueOf(s)` with a `String` first argument, with or without a radix, or
@@ -1396,7 +1396,7 @@ by default.
 - verification: behavioural
 - tests: [tests/diagnostics/java/54-simplifiable-library-calls,
   crates/vlie-testsuite/tests/disabled_checks.rs,
-  crates/vlie-testsuite/tests/library_call_fixes.rs]
+  crates/vlie-testsuite/tests/it/library_call_fixes.rs]
 
 When J54002 TemporaryObjectOnToString is enabled and a Java call
 `valueOf(v)` or a `new` expression of a primitive wrapper with one
@@ -1419,7 +1419,7 @@ The code is off by default.
 - verification: behavioural
 - tests: [tests/diagnostics/java/54-simplifiable-library-calls,
   crates/vlie-testsuite/tests/disabled_checks.rs,
-  crates/vlie-testsuite/tests/library_call_fixes.rs]
+  crates/vlie-testsuite/tests/it/library_call_fixes.rs]
 
 When J54003 ManualPrimitiveHashCode is enabled and a Java cast to `int`
 of `v ^ (v >>> 32)`, in either operand order, reads one variable `v` of
@@ -1439,7 +1439,7 @@ without `Long.hashCode(long)` are never reported. The quick fix calls
 - verification: behavioural
 - tests: [tests/diagnostics/java/54-simplifiable-library-calls,
   crates/vlie-testsuite/tests/disabled_checks.rs,
-  crates/vlie-testsuite/tests/library_call_fixes.rs]
+  crates/vlie-testsuite/tests/it/library_call_fixes.rs]
 
 When J54004 HashOfHashCode is enabled and a Java call of
 `java.util.Objects.hash` has exactly one argument, which is a call of
@@ -1459,7 +1459,7 @@ default.
 - verification: behavioural
 - tests: [tests/diagnostics/java/54-simplifiable-library-calls,
   crates/vlie-testsuite/tests/disabled_checks.rs,
-  crates/vlie-testsuite/tests/library_call_fixes.rs]
+  crates/vlie-testsuite/tests/it/library_call_fixes.rs]
 
 When J54005 DoubleDateComparison is enabled and a Java `||` joins a call
 of `java.util.Date.before` or `after` and a call of `Date.equals`, in
@@ -1483,7 +1483,7 @@ default.
 - verification: behavioural
 - tests: [tests/diagnostics/java/54-simplifiable-library-calls,
   crates/vlie-testsuite/tests/disabled_checks.rs,
-  crates/vlie-testsuite/tests/library_call_fixes.rs]
+  crates/vlie-testsuite/tests/it/library_call_fixes.rs]
 
 When J54006 ManualHashCombination is enabled and a Java instance method
 `hashCode()` with no parameters holds only `int result = <init>;`, then

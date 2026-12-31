@@ -16,6 +16,9 @@
     reason = "the vlie-corpus binary's commands write progress and warnings to stderr"
 )]
 
+#[cfg(test)]
+use vlie_test_support as _;
+
 /// `vlie check` on real-world project snapshots, compared with their baselines.
 mod check_corpus;
 /// Downloading, dumping and checking the upstream source corpora.

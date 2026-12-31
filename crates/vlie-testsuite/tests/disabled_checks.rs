@@ -15,6 +15,8 @@
 //! fixtures declare every type they use, so the result doesn't depend on the
 //! JDK or Kotlin standard library a machine has.
 
+use vlie_test_support as _;
+
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 

@@ -734,7 +734,7 @@ state to the worker.
   blocking is the primary source of potential parallel/serial result
   divergence, monitored via `vlie_infer::cycle_initials`
   (`counters::CYCLE_SEEDS`, which must remain invariant across worker
-  counts) and `crates/vlie-analysis/tests/jobs_invariance.rs`. The
+  counts) and `crates/vlie-analysis/tests/it/jobs_invariance.rs`. The
   declaration hierarchy in `vlie-resolve` also uses the uncapped
   fixed-point query `source_supertypes`. A supertype name whose lookup
   returns to the class it is written on starts from no supertypes, and

@@ -497,20 +497,20 @@ documentation and the server contract.
 
 - class: non-functional
 - status: approved
-- revised: 2026-12-25
+- revised: 2026-12-31
 - verification: static
-- tests: [editors/vscode/test/manifest.test.ts,
-  editors/vscode/test/assets.test.ts]
+- tests: [crates/vlie-xtask/src/verify/scope.rs,
+  crates/vlie-xtask/tests/it/editor_workflows.rs,
+  editors/vscode/test/assets.test.ts, editors/vscode/test/manifest.test.ts]
 
 A pull request MUST run an editor plugin's checks or the grammars'
 checks only when the change modifies that component, or a specification,
-grammar, tool pin, or workflow that component relies on. As an
-exception, every pull request modifying `editors/` or `crates/vlie-lsp/`
-MUST run the VS Code and thin-client checks, including their
-installed-client end-to-end jobs. A change to the editors workflow file
-also runs both.
+grammar, tool pin, workflow, or shared file that component relies on.
+The checks of an editor include its installed-client end-to-end jobs. A
+change to `crates/vlie-lsp/`, or to a file under `editors/` that no
+single editor owns, MUST run the checks of every editor.
 
-Scoping checks by affected path prevents unrelated server-only changes
-from paying the build and verification cost of every editor's toolchain.
-The installed-client checks exercise the shared server-client contract
-across editor changes and LSP changes.
+Scoping checks by affected path prevents unrelated changes from paying
+the build and verification cost of every editor's toolchain. The
+language server is the contract that all clients share, so a change to
+it is checked in all of them.

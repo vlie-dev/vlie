@@ -16,6 +16,10 @@ use std::process::Command;
 use anyhow::{Context, Result, ensure};
 use serde::{Deserialize, Serialize};
 
+/// The environment variable that names the class of the runner a benchmark
+/// runs on.
+const RUNNER_CLASS: &str = "VLIE_BENCH_RUNNER_CLASS";
+
 /// The conditions a figure was measured under (REQ-3920).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct Conditions {
@@ -23,8 +27,15 @@ pub(crate) struct Conditions {
     pub revision: String,
     /// The build profile of the code measured: `dist`, `release` or `debug`.
     pub profile: String,
-    /// The machine: OS, architecture, processor and core count.
+    /// The machine: OS, architecture and core count.
     pub machine: String,
+    /// The pool of interchangeable machines the run was given one of, such as
+    /// a hosted CI runner image, or `None` on a machine of its own.
+    #[serde(default)]
+    pub runner_class: Option<String>,
+    /// The processor model, or `None` where the OS reports none.
+    #[serde(default)]
+    pub cpu_model: Option<String>,
     /// The analysis worker count, or `auto`.
     pub jobs: String,
     /// `cold` when the stub cache was cleared before every run, else `warm`.
@@ -42,6 +53,10 @@ impl Conditions {
             revision: revision(),
             profile: profile.to_string(),
             machine: machine(),
+            runner_class: std::env::var(RUNNER_CLASS)
+                .ok()
+                .filter(|class| !class.trim().is_empty()),
+            cpu_model: processor_model(),
             jobs: jobs.map_or_else(|| "auto".to_string(), |n| n.to_string()),
             cache: if cold { "cold" } else { "warm" }.to_string(),
             load: sysinfo::System::load_average()
@@ -52,15 +67,43 @@ impl Conditions {
 
     /// One line naming every condition, for a report header.
     pub(crate) fn describe(&self) -> String {
+        let class = self
+            .runner_class
+            .as_deref()
+            .map_or(String::new(), |class| format!(", runner class {class}"));
         format!(
-            "revision {}, profile {}, {} jobs, {} stub cache, on {}, load {}",
+            "revision {}, profile {}, {} jobs, {} stub cache, on {}, CPU {}{class}, load {}",
             self.revision,
             self.profile,
             self.jobs,
             self.cache,
             self.machine,
+            self.cpu(),
             self.load.as_deref().unwrap_or("unknown")
         )
+    }
+
+    /// The processor model for a report.
+    pub(crate) fn cpu(&self) -> &str {
+        self.cpu_model.as_deref().unwrap_or("unknown")
+    }
+
+    /// Whether a figure measured under these conditions compares with one
+    /// measured under `other`. Two runs of one runner class compare whatever
+    /// processor each was given, because the class hands out several. Without
+    /// a class the processor decides, like every other condition. The
+    /// revision and the load never do.
+    pub(crate) fn comparable_with(&self, other: &Self) -> bool {
+        let same_pool = match (&self.runner_class, &other.runner_class) {
+            (Some(class), Some(other)) => class == other,
+            (None, None) => self.cpu_model == other.cpu_model,
+            _ => false,
+        };
+        same_pool
+            && self.machine == other.machine
+            && self.profile == other.profile
+            && self.jobs == other.jobs
+            && self.cache == other.cache
     }
 }
 
@@ -74,6 +117,56 @@ pub(crate) enum Unit {
     Bytes,
     /// Counted work, which has no noise and is reported when it changes.
     Count,
+    /// A share of another figure in the record, which `bench compare` leaves
+    /// to that figure.
+    Percent,
+}
+
+impl Unit {
+    /// `value` for a Markdown report, a time in milliseconds.
+    pub(crate) fn show(self, value: f64) -> String {
+        match self {
+            Unit::Seconds => format!("{:.3} ms", value * 1000.0),
+            Unit::Bytes => format!("{value:.0} bytes"),
+            Unit::Count => format!("{value:.0}"),
+            Unit::Percent => format!("{value:.2}%"),
+        }
+    }
+}
+
+/// The budget a figure is judged against, in the figure's unit.
+#[derive(Copy, Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub(crate) struct Bound {
+    pub limit: f64,
+    /// Whether a figure that equals `limit` meets the budget.
+    pub inclusive: bool,
+}
+
+impl Bound {
+    /// A budget met up to and including `limit`.
+    pub(crate) const fn at_most(limit: f64) -> Self {
+        Self {
+            limit,
+            inclusive: true,
+        }
+    }
+
+    /// A budget met only under `limit`.
+    pub(crate) const fn below(limit: f64) -> Self {
+        Self {
+            limit,
+            inclusive: false,
+        }
+    }
+
+    /// Whether `value` meets the budget.
+    pub(crate) fn admits(self, value: f64) -> bool {
+        if self.inclusive {
+            value <= self.limit
+        } else {
+            value < self.limit
+        }
+    }
 }
 
 /// One figure of one project: every run's value.
@@ -81,7 +174,11 @@ pub(crate) enum Unit {
 pub(crate) struct Figure {
     pub name: String,
     pub unit: Unit,
+    /// Every run's value; empty when the measurement failed.
     pub samples: Vec<f64>,
+    /// The tightest budget the figure is judged against, if it has one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub budget: Option<Bound>,
 }
 
 impl Figure {
@@ -90,7 +187,31 @@ impl Figure {
             name: name.into(),
             unit,
             samples,
+            budget: None,
         }
+    }
+
+    /// The figure with the budget it's judged against, if any.
+    pub(crate) fn with_budget(mut self, budget: impl Into<Option<Bound>>) -> Self {
+        self.budget = budget.into();
+        self
+    }
+
+    /// The one value a budget judges: the minimum of the runs, or the maximum
+    /// of a count, which has no noise. `None` with no runs.
+    pub(crate) fn measured(&self) -> Option<f64> {
+        let stats = self.stats()?;
+        Some(match self.unit {
+            Unit::Count => stats.max,
+            Unit::Seconds | Unit::Bytes | Unit::Percent => stats.min,
+        })
+    }
+
+    /// Whether the figure meets its budget, if it has one. A figure with no
+    /// runs misses it.
+    pub(crate) fn meets_budget(&self) -> bool {
+        self.budget
+            .is_none_or(|budget| self.measured().is_some_and(|value| budget.admits(value)))
     }
 
     /// The minimum and spread of the runs, or `None` with no runs.
@@ -125,6 +246,10 @@ pub(crate) struct Record {
     pub kind: String,
     /// The name the run was saved under, beside its revision.
     pub label: String,
+    /// Whether the run fails when a figure misses its budget. An ungated
+    /// record's budgets are goals the run only reports.
+    #[serde(default)]
+    pub gated: bool,
     pub conditions: Conditions,
     pub projects: Vec<ProjectRecord>,
 }
@@ -212,13 +337,11 @@ fn revision() -> String {
     if dirty { format!("{head}-dirty") } else { head }
 }
 
-/// The machine, as far as a figure needs it to be compared: OS, architecture,
-/// processor model where the OS reports one, and core count.
+/// The machine beside its processor model: OS, architecture and core count.
 fn machine() -> String {
     let cores = std::thread::available_parallelism().map_or(0, |n| n.get());
-    let model = processor_model().unwrap_or_else(|| "unknown processor".to_string());
     format!(
-        "{} {} {model}, {cores} cores",
+        "{} {}, {cores} cores",
         std::env::consts::OS,
         std::env::consts::ARCH
     )
@@ -256,10 +379,13 @@ mod tests {
         Record {
             kind: "lsp".into(),
             label: "test".into(),
+            gated: false,
             conditions: Conditions {
                 revision: "0123456789ab".into(),
                 profile: "release".into(),
-                machine: "linux x86_64 test, 4 cores".into(),
+                machine: "linux x86_64, 4 cores".into(),
+                runner_class: None,
+                cpu_model: Some("test".into()),
                 jobs: "auto".into(),
                 cache: "warm".into(),
                 load: load.map(str::to_owned),
@@ -301,7 +427,7 @@ mod tests {
         assert_eq!(
             loaded.conditions.describe(),
             "revision 0123456789ab, profile release, auto jobs, warm stub cache, \
-             on linux x86_64 test, 4 cores, load 0.50, 1.25, 2.00"
+             on linux x86_64, 4 cores, CPU test, load 0.50, 1.25, 2.00"
         );
     }
 
@@ -318,6 +444,95 @@ mod tests {
         let loaded = Record::load(root.path(), path.to_str().unwrap()).unwrap();
         assert_eq!(loaded, record(None));
         assert!(loaded.conditions.describe().ends_with(", load unknown"));
+    }
+
+    /// REQ-3920: the runner class and the processor model are fields of their
+    /// own, and a budget keeps its bound beside the figure.
+    #[test]
+    fn a_saved_record_keeps_its_runner_class_and_budgets() {
+        let mut measured = record(None);
+        measured.gated = true;
+        measured.conditions.runner_class = Some("hosted".into());
+        measured.projects[0].figures = vec![
+            Figure::new("p95 hover", Unit::Seconds, vec![0.01]).with_budget(Bound::below(0.05)),
+            Figure::new("growth", Unit::Percent, vec![]).with_budget(Bound::at_most(10.0)),
+        ];
+        let root = tempfile::tempdir().unwrap();
+        let path = measured.save(root.path()).unwrap();
+        assert_eq!(
+            Record::load(root.path(), path.to_str().unwrap()).unwrap(),
+            measured
+        );
+
+        let json: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+        assert_eq!(json["gated"], true);
+        assert_eq!(json["conditions"]["runner_class"], "hosted");
+        assert_eq!(json["conditions"]["cpu_model"], "test");
+        assert_eq!(json["conditions"]["machine"], "linux x86_64, 4 cores");
+        let figures = &json["projects"][0]["figures"];
+        assert_eq!(
+            figures[0]["budget"],
+            serde_json::json!({"limit": 0.05, "inclusive": false})
+        );
+        assert_eq!(figures[1]["unit"], "percent");
+        assert!(
+            measured
+                .conditions
+                .describe()
+                .contains("CPU test, runner class hosted, load")
+        );
+    }
+
+    /// A record whose machine still holds the processor and the runner class
+    /// loads with neither, and only a record with the same text compares.
+    #[test]
+    fn a_record_without_a_processor_field_loads() {
+        let mut saved = serde_json::to_value(record(None)).unwrap();
+        saved.as_object_mut().unwrap().remove("gated");
+        let conditions = saved["conditions"].as_object_mut().unwrap();
+        conditions.remove("runner_class");
+        conditions.remove("cpu_model");
+        conditions["machine"] = "hosted: linux x86_64 test, 4 cores".into();
+        let loaded: Record = serde_json::from_value(saved).unwrap();
+        assert!(!loaded.gated);
+        assert_eq!(loaded.conditions.runner_class, None);
+        assert_eq!(loaded.conditions.cpu_model, None);
+        assert!(loaded.conditions.comparable_with(&loaded.conditions));
+        assert!(!loaded.conditions.comparable_with(&record(None).conditions));
+    }
+
+    #[test]
+    fn the_runner_class_stands_for_the_processor_model() {
+        let base = record(None).conditions;
+        let mut other = base.clone();
+        other.cpu_model = Some("another".into());
+        assert!(!base.comparable_with(&other));
+
+        let hosted = |conditions: &Conditions, class: &str| Conditions {
+            runner_class: Some(class.into()),
+            ..conditions.clone()
+        };
+        assert!(hosted(&base, "a").comparable_with(&hosted(&other, "a")));
+        assert!(!hosted(&base, "a").comparable_with(&hosted(&base, "b")));
+        assert!(!hosted(&base, "a").comparable_with(&base));
+        let mut resized = hosted(&base, "a");
+        resized.machine = "linux x86_64, 2 cores".into();
+        assert!(!hosted(&base, "a").comparable_with(&resized));
+    }
+
+    #[test]
+    fn a_budget_judges_the_fastest_run_and_the_highest_count() {
+        let time =
+            |samples| Figure::new("t", Unit::Seconds, samples).with_budget(Bound::below(0.05));
+        assert!(time(vec![0.09, 0.04]).meets_budget());
+        assert!(!time(vec![0.09, 0.05]).meets_budget());
+        assert!(!time(vec![]).meets_budget());
+        let count =
+            |samples| Figure::new("c", Unit::Count, samples).with_budget(Bound::at_most(0.0));
+        assert!(count(vec![0.0, 0.0]).meets_budget());
+        assert!(!count(vec![0.0, 1.0]).meets_budget());
+        assert!(Figure::new("none", Unit::Count, vec![]).meets_budget());
     }
 
     #[test]

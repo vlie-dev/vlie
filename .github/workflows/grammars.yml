@@ -9,12 +9,11 @@ on:
 permissions:
   contents: read
 
-defaults:
-  run:
-    working-directory: grammars
-
-env:
-  MISE_TASK_RUN_AUTO_INSTALL: "false"
+# A run by hand replaces an older one of the same branch. A run that another
+# workflow calls has a group of its own.
+concurrency:
+  group: grammars-${{ github.workflow == 'Grammars' && github.ref || github.run_id }}
+  cancel-in-progress: true
 
 jobs:
   check:
@@ -35,6 +34,7 @@ jobs:
             task: check:editing-rules
           - name: Corpus compilation
             task: check:corpus-compiles
+            tools: java kotlin
           - name: Corpus highlighting
             task: check:corpus
           - name: Tree-sitter grammars
@@ -43,16 +43,29 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      # The grammars' tasks inherit the root's tools, the server's toolchain
-      # included, so the job installs only the three it uses.
-      - uses: jdx/mise-action@a5ec3d509d64a7ab52a24d42140b1d69468bb72d # v5.7.1
+      # The corpus compiles with the JDK and kotlinc alone. Every other task is a
+      # Node.js script with the npm tools.
+      - uses: ./.github/actions/setup-mise
         with:
-          version: 2026.12.5
-          install: false
-          cache: false
-      - name: Install the grammars' tools
-        run: mise install node java kotlin
+          tools: ${{ matrix.tools || 'node' }}
+      - name: Restore npm downloads
+        id: npm-cache
+        if: matrix.tools == ''
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.npm
+          key: npm-v1-grammars-${{ hashFiles('grammars/package-lock.json') }}
       - name: Install the npm tools
-        run: mise run install
+        if: matrix.tools == ''
+        run: tools/attempt.sh "npm packages" mise run //grammars:install
+      # One of the jobs saves the cache that all of them read.
+      - name: Save npm downloads
+        if: github.ref == 'refs/heads/main' && matrix.task == 'check:textmate' && steps.npm-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.npm
+          key: ${{ steps.npm-cache.outputs.cache-primary-key }}
       - name: Run ${{ matrix.task }}
-        run: mise run "${{ matrix.task }}"
+        env:
+          TASK: ${{ matrix.task }}
+        run: mise run "//grammars:$TASK"

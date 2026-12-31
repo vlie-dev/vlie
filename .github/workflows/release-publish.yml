@@ -32,7 +32,7 @@ jobs:
   draft:
     name: Draft release
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 20
     permissions:
       contents: write
       attestations: read
@@ -40,7 +40,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - run: rustup toolchain install
+      - uses: ./.github/actions/setup-mise
+      - uses: ./.github/actions/release-xtask
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: ${{ inputs.artifact }}
@@ -50,49 +51,24 @@ jobs:
           pattern: verification-*
           path: ${{ runner.temp }}/verification
           merge-multiple: true
-      # A retry can complete a draft. Published assets are immutable here.
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-report
+          path: ${{ runner.temp }}/report
+      # A retry can complete a draft. Published assets are immutable here. The
+      # draft is the final asset set, so it is verified as a recipient would
+      # verify a download before it becomes public.
       - name: Create the release
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ github.ref_name }}
           VERSION: ${{ inputs.version }}
           VERIFY_RESULT: ${{ inputs.verification }}
           PREP_RUN_ID: ${{ inputs.preparation_run }}
           SIGNER_SUBJECT: ${{ vars.WINDOWS_SIGNER_SUBJECT }}
-        run: |
-          set -euo pipefail
-          prerelease=$(cargo --locked xtask release-version "$VERSION" prerelease)
-          notes="$RUNNER_TEMP/release-notes.md"
-          cargo --locked xtask release-notes notes "$VERSION" > "$notes"
-          {
-            jq -r '"\nBuild: `\(.build_id)`\n\n### Native binary signing\n", (.signing | to_entries[] | "- \(.key): \(.value)")' dist/build-info.json
-            printf '\nAcceptance: [release acceptance run](%s/%s/actions/runs/%s).\n' "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$PREP_RUN_ID"
-            cargo --locked xtask release-notes verification "$TAG" "$GITHUB_REPOSITORY" \
-              "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
-            printf '\n### macOS verification after download\n\n'
-            sed 's/^/- /' "$RUNNER_TEMP"/verification/*.txt
-            echo
-            echo "Evidence: [workflow run]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID). The \`verify-windows\` job finished with \`$VERIFY_RESULT\`; it verifies each \`signed\` win32 archive with \`tools/verify-windows-release.ps1\`."
-            if jq -e '[.signing["win32-x64"], .signing["win32-arm64"]] | any(. == "signed")' dist/build-info.json > /dev/null; then
-              echo "Windows signer: \`$SIGNER_SUBJECT\`"
-            fi
-          } >> "$notes"
-          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft > "$RUNNER_TEMP/release-draft"; then
-            if ! grep -Fxq true "$RUNNER_TEMP/release-draft"; then
-              echo "::error::$TAG is already published"
-              exit 1
-            fi
-            gh release upload "$TAG" dist/* --repo "$GITHUB_REPOSITORY" --clobber
-          else
-            gh release create "$TAG" dist/* --repo "$GITHUB_REPOSITORY" \
-              --draft --verify-tag --title "Vlie $VERSION" --notes-file "$notes" --prerelease="$prerelease"
-          fi
-          gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --notes-file "$notes"
-          # The draft is the final asset set, so it is verified as a recipient
-          # would verify a download before it becomes public.
-          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" \
-            --dir "$RUNNER_TEMP/draft" --pattern 'vlie-*' --pattern SHA256SUMS
-          tools/verify-release.sh "refs/tags/$TAG" "$RUNNER_TEMP/draft" "$GITHUB_REPOSITORY"
+        run: >-
+          mise run release:publish-draft "$VERSION" dist
+          --snapshot "$RUNNER_TEMP/report/perf-snapshot.json"
+          --verification "$RUNNER_TEMP/verification"
 
   verify-installers:
     name: Installer (${{ matrix.runner }})
@@ -112,27 +88,26 @@ jobs:
           - { runner: macos-15, platform: darwin-arm64 }
           - { runner: windows-2025, platform: win32-x64 }
           - { runner: windows-11-arm, platform: win32-arm64 }
+    defaults:
+      run:
+        shell: bash
     steps:
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          name: xtask-${{ matrix.platform }}
-          path: ${{ runner.temp }}/xtask
+          persist-credentials: false
+      - uses: ./.github/actions/release-xtask
+        with:
+          artifact: xtask-${{ matrix.platform }}
       - if: runner.os == 'Linux'
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: xtask-${{ matrix.musl_platform }}
           path: ${{ runner.temp }}/xtask-musl
+      # A draft can only be read with a token that may write.
       - env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ inputs.version }}
-        run: |
-          if [ "$RUNNER_OS" = "Windows" ]; then
-            "$RUNNER_TEMP/xtask/xtask.exe" installer-smoke "$VERSION"
-          else
-            chmod +x "$RUNNER_TEMP/xtask/xtask"
-            "$RUNNER_TEMP/xtask/xtask" installer-smoke "$VERSION"
-          fi
-        shell: bash
+        run: '"$VLIE_XTASK" installer-smoke "$VERSION"'
       - name: Verify the musl installer on Alpine
         if: runner.os == 'Linux'
         env:
@@ -140,16 +115,15 @@ jobs:
           VERSION: ${{ inputs.version }}
         run: |
           chmod +x "$RUNNER_TEMP/xtask-musl/xtask"
-          docker run --rm -e GH_TOKEN -e VERSION \
-            -v "$RUNNER_TEMP/xtask-musl/xtask:/usr/local/bin/xtask:ro" \
-            alpine:3.22@sha256:49340b346798875b5592e5d420241f2f9cfba5f47e62ebb1446a1b34734e898f \
-            sh -ec 'apk add --no-cache github-cli curl; xtask installer-smoke "$VERSION"'
+          "$VLIE_XTASK" installer-smoke \
+            --container alpine:3.22@sha256:49340b346798875b5592e5d420241f2f9cfba5f47e62ebb1446a1b34734e898f \
+            --container-xtask "$RUNNER_TEMP/xtask-musl/xtask" "$VERSION"
 
   release:
     name: GitHub release
     needs: [draft, verify-installers]
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 20
     permissions:
       contents: write
       attestations: read
@@ -157,18 +131,23 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - run: rustup toolchain install
+      - uses: ./.github/actions/setup-mise
+      - uses: ./.github/actions/release-xtask
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ inputs.artifact }}
+          path: dist
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-report
+          path: ${{ runner.temp }}/report
+      # The draft becomes public only with the assets of this run.
       - env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ github.ref_name }}
           VERSION: ${{ inputs.version }}
-        run: |
-          set -euo pipefail
-          prerelease=$(cargo --locked xtask release-version "$VERSION" prerelease)
-          gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false --prerelease="$prerelease"
-          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" \
-            --dir "$RUNNER_TEMP/published" --pattern 'vlie-*' --pattern SHA256SUMS
-          tools/verify-release.sh "refs/tags/$TAG" "$RUNNER_TEMP/published" "$GITHUB_REPOSITORY"
+        run: >-
+          mise run release:publish-final "$VERSION" dist
+          --snapshot "$RUNNER_TEMP/report/perf-snapshot.json"
 
   # Publishes the user guide of the released commit to https://vlie.dev, after
   # the GitHub release is public. It is off until the repository variable
@@ -187,31 +166,32 @@ jobs:
     environment:
       name: github-pages
       url: ${{ steps.deploy.outputs.page_url }}
-    env:
-      MISE_TASK_RUN_AUTO_INSTALL: "false"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: jdx/mise-action@a5ec3d509d64a7ab52a24d42140b1d69468bb72d # v5.7.1
+      - uses: ./.github/actions/setup-mise
         with:
-          version: 2026.12.5
-          install: false
-          cache: false
-      - run: mise install github:rust-lang/mdBook lychee
+          tools: github:rust-lang/mdBook lychee
       - run: mise run guide-links
       - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
         with:
           path: target/guide
       - id: deploy
         uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
+      # The pages take a moment to appear.
       - name: Check that the published pages answer
-        run: curl --fail --silent --show-error --retry 10 --retry-delay 15 --retry-all-errors --output /dev/null https://vlie.dev/getting-started
+        env:
+          ATTEMPTS: 10
+        run: |
+          echo "https://vlie.dev/getting-started" > "$RUNNER_TEMP/published.txt"
+          tools/attempt.sh "The published guide" \
+            mise exec lychee -- lychee --no-progress "$RUNNER_TEMP/published.txt"
 
   # Publishes coc-vlie after its matching GitHub release is public. It
   # bundles the release archives and drives the tarball in headless Vim against
   # the released server, publishes the same file by npm trusted publishing and
-  # checks what the registry serves (`tools/publish-coc-vlie.sh`). It is off
+  # checks what the registry serves (`mise run release:publish-npm`). It is off
   # until the repository variable PUBLISH_NPM is `true`.
   npm-coc-vlie:
     name: coc-vlie on npm
@@ -228,13 +208,12 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - run: rustup toolchain install
-      # No `registry-url`: it writes a token line to .npmrc, which npm would
-      # use instead of the workflow's identity.
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      # No step writes a registry or a token to .npmrc: npm would use the token
+      # instead of the workflow's identity.
+      - uses: ./.github/actions/setup-mise
         with:
-          node-version: 26.14.0
-          package-manager-cache: false
+          tools: node
+      - uses: ./.github/actions/release-xtask
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: server-archives
@@ -242,21 +221,21 @@ jobs:
       - name: Stage the published server archives
         run: |
           set -euo pipefail
-          cd "$RUNNER_TEMP/server-archives"
-          sha256sum --check SHA256SUMS
+          mise run release:checksums "$RUNNER_TEMP/server-archives" --check
           stage="$GITHUB_WORKSPACE/editors/vim/coc-vlie/server"
           mkdir "$stage"
+          cd "$RUNNER_TEMP/server-archives"
           cp -- *.tar.gz *.zip *.tar.gz.sha256 *.zip.sha256 "$stage/"
+      - run: tools/attempt.sh "npm packages" mise run //vim:install
       - name: Build and test the package
         working-directory: editors/vim/coc-vlie
         run: |
-          npm ci
-          npm exec -- tsc --noEmit
-          npm exec -- vitest run
-          npm run build
-          npm run -s check-package -- --with-server
-          npm run -s settings -- --check
-          npm pack --pack-destination "$RUNNER_TEMP"
+          mise exec node -- npm exec -- tsc --noEmit
+          mise exec node -- npm exec -- vitest run
+          mise exec node -- npm run build
+          mise exec node -- npm run -s check-package -- --with-server
+          mise exec node -- npm run -s settings -- --check
+          mise exec node -- npm pack --pack-destination "$RUNNER_TEMP"
       - name: Test the package in Vim against the released server
         run: |
           set -euo pipefail
@@ -264,7 +243,11 @@ jobs:
           (cd "$RUNNER_TEMP/server-archives" && sha256sum --check "$archive.sha256")
           mkdir "$RUNNER_TEMP/server"
           tar -xzf "$RUNNER_TEMP/server-archives/$archive" -C "$RUNNER_TEMP/server" vlie vlied
-          command -v vim >/dev/null || { sudo apt-get update && sudo apt-get install -y vim-nox; }
-          VLIE_COC_USE_BUNDLE=1 editors/vim/test/run.sh "$RUNNER_TEMP/server/vlie" "$RUNNER_TEMP/coc-vlie-$VERSION.tgz"
+          if ! command -v vim >/dev/null; then
+            sudo tools/attempt.sh "apt package lists" apt-get update
+            sudo tools/attempt.sh "Vim" apt-get install --yes vim-nox
+          fi
+          VLIE_COC_USE_BUNDLE=1 mise exec node -- \
+            editors/vim/test/run.sh "$RUNNER_TEMP/server/vlie" "$RUNNER_TEMP/coc-vlie-$VERSION.tgz"
       - name: Publish to npm and check the registry
-        run: tools/publish-coc-vlie.sh "$VERSION" "$RUNNER_TEMP/coc-vlie-$VERSION.tgz"
+        run: mise run release:publish-npm "$VERSION" "$RUNNER_TEMP/coc-vlie-$VERSION.tgz"

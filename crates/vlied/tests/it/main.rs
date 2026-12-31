@@ -5,6 +5,8 @@
 //! `vlie`, in the root package's `tests/it`. These tests also make Cargo and
 //! nextest build the binary that suite runs.
 
+use vlie_test_support as _;
+
 mod body_edit;
 mod script;
 mod worktrees;

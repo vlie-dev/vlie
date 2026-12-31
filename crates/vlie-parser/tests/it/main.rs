@@ -5,6 +5,8 @@
 //! change relinks one executable instead of one per file. `layer_lexer` and
 //! `layer_cst` stay their own binaries, because each runs its own harness.
 
+use vlie_test_support as _;
+
 mod deep_nesting_default_stack;
 mod edit_durability;
 mod fault_recovery;

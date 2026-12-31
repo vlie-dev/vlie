@@ -1,3 +1,11 @@
+# The Neovim client's tasks and pins, a part of the repository's mise monorepo.
+# `mise.lock` holds the checksum of each archive; run `mise lock` here after
+# moving a version.
+
+[tools]
+# The oldest supported release, which is the default, and the stable one.
+neovim = ["0.11.5", "0.12.7"]
+
 [tasks.ci]
 description = "Check the Vlie neovim client"
-run = "cargo xtask editor-test neovim"
+run = "{{vars.xtask}} editor-test neovim"

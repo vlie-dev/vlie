@@ -7,8 +7,8 @@
 //! | :-- | :-- | :-- | :-- |
 //! | A proper outer fixation constrains variables inside nested result bounds. | pure data structure or algorithm | REQ-2409 | `infer::kotlin::tests::kotlin_fixation_constrains_other_nested_variables` |
 //! | Schema properties retain inherited receiver arguments and scalar or column types. | pure data structure or algorithm | REQ-8491 | `schema_properties::tests::generated_schema_property_types_follow_inherited_receiver_arguments` |
-//! | Configured schema operations construct ordered columns and group key and source schemas. | pure data structure or algorithm | REQ-8491 | `tests/dataframe_refinement.rs::dataframe_refinement_constructs_and_groups_columns` |
-//! | A source shift preserves schema identity and backdates cross-file readers. | incremental recomputation | REQ-8538 | `tests/dataframe_refinement.rs::dataframe_schema_identity_backdates_cross_file_reader` |
+//! | Configured schema operations construct ordered columns and group key and source schemas. | pure data structure or algorithm | REQ-8491 | `tests/it/dataframe_refinement.rs::dataframe_refinement_constructs_and_groups_columns` |
+//! | A source shift preserves schema identity and backdates cross-file readers. | incremental recomputation | REQ-8538 | `tests/it/dataframe_refinement.rs::dataframe_schema_identity_backdates_cross_file_reader` |
 //! | Occurrence checks see inference variables in every compound type position. | pure data structure or algorithm | — | `infer::substitution::tests::compound_mentions_checks_every_position` |
 //! | Fixed inference variables are substituted in every compound type position while preserving occurrence nullability. | pure data structure or algorithm | — | `infer::substitution::tests::compound_substitution_replaces_fixed_variables` |
 //! | A selected inference variable is replaced throughout compound types. | pure data structure or algorithm | — | `infer::substitution::tests::compound_replace_var_rewrites_all_occurrences` |
@@ -23,9 +23,9 @@
 //! | A `try` body deeper than the recursion budget yields its thrown set on a default-size stack. | property over generated input | REQ-2202 | `walk::tests::checked_exception_thrown_set_reaches_deep_call_on_default_stack` |
 //! | A type is closed only when no subtype can exist beyond the listed ones. | pure data structure or algorithm | REQ-9204 | `subtypes::tests::final_sealed_and_private_java_types_are_closed` |
 //! | A method body edit does not run `known_subtypes` again. | incremental recomputation | REQ-9204 | `subtypes::tests::editing_a_method_body_runs_the_query_no_more` |
-//! | A generic method reference records a projected SAM with no invocation-local capture or error type. | pure data structure or algorithm | REQ-2401 | `tests/java_callback_captures.rs::java_method_reference_projects_wildcard_result_before_fixup` |
-//! | An overloaded method reference accepts an inferred boxed input by unboxing and widening and records the invocation result. | pure data structure or algorithm | REQ-9714 | `tests/java_callback_captures.rs::java_overloaded_method_reference_unboxes_and_widens` |
-//! | Upward projection of a recursive wildcard capture projects self-placeholders to `?` so covariant interface `clone()` propagates its substituted return type. | pure data structure or algorithm | REQ-9714 | `tests/java_covariant_clone.rs::covariant_clone_on_recursively_bounded_wildcard_receiver` |
+//! | A generic method reference records a projected SAM with no invocation-local capture or error type. | pure data structure or algorithm | REQ-2401 | `tests/it/java_callback_captures.rs::java_method_reference_projects_wildcard_result_before_fixup` |
+//! | An overloaded method reference accepts an inferred boxed input by unboxing and widening and records the invocation result. | pure data structure or algorithm | REQ-9714 | `tests/it/java_callback_captures.rs::java_overloaded_method_reference_unboxes_and_widens` |
+//! | Upward projection of a recursive wildcard capture projects self-placeholders to `?` so covariant interface `clone()` propagates its substituted return type. | pure data structure or algorithm | REQ-9714 | `tests/it/java_covariant_clone.rs::covariant_clone_on_recursively_bounded_wildcard_receiver` |
 //! | Projecting an outer capture preserves an unprojected nested capture's same-key self-placeholder. | pure data structure or algorithm | REQ-9714 | `walk::tests::unprojected_nested_capture_preserves_same_key_self_placeholder` |
 //! | Projecting mutually bounded captures meets each once and leaves none of them. | pure data structure or algorithm | REQ-9714 | `walk::resolve::tests::projecting_mutually_bounded_captures_meets_each_once` |
 //! | Projecting an invocation's captures leaves an expression's captures with their whole cycle. | pure data structure or algorithm | REQ-9714 | `walk::resolve::tests::projecting_an_invocations_captures_keeps_an_expressions_whole_group` |
@@ -33,10 +33,10 @@
 //! | Closing mutually bounded captures ends and leaves none of them. | pure data structure or algorithm | REQ-9714 | `walk::solve::tests::closing_a_cycle_of_captures_leaves_none_of_them` |
 //! | Closing a capture projects a position that leads back to it to `?`, or to `Object` inside an array. | pure data structure or algorithm | REQ-9714 | `walk::solve::tests::closing_a_capture_projects_each_position_that_leads_back_to_it` |
 //! | The least containing argument of a mutually bounded capture names whole captures. | pure data structure or algorithm | REQ-2446 | `subtype_checker::tests::least_containing_argument_of_a_mutually_bounded_capture_names_whole_captures` |
-//! | A capture whose bounds are one type is that type for the parameters declared after it. | pure data structure or algorithm | REQ-6890 | `tests/java_captured_wildcard_calls.rs::an_exact_capture_is_its_bound_for_the_parameters_declared_after_it` |
-//! | A call an unresolved argument leaves open has the error type. | pure data structure or algorithm | REQ-4657 | `tests/java_unresolved_arguments.rs::a_call_an_unresolved_argument_leaves_open_has_the_error_type` |
-//! | A call an unresolved argument leaves decided keeps its type. | pure data structure or algorithm | REQ-4657 | `tests/java_unresolved_arguments.rs::a_call_an_unresolved_argument_leaves_decided_keeps_its_type` |
-//! | Resolved arguments select their overload in the phase that applies it. | pure data structure or algorithm | REQ-4657 | `tests/java_unresolved_arguments.rs::a_resolved_argument_selects_across_phases` |
+//! | A capture whose bounds are one type is that type for the parameters declared after it. | pure data structure or algorithm | REQ-6890 | `tests/it/java_captured_wildcard_calls.rs::an_exact_capture_is_its_bound_for_the_parameters_declared_after_it` |
+//! | A call an unresolved argument leaves open has the error type. | pure data structure or algorithm | REQ-4657 | `tests/it/java_unresolved_arguments.rs::a_call_an_unresolved_argument_leaves_open_has_the_error_type` |
+//! | A call an unresolved argument leaves decided keeps its type. | pure data structure or algorithm | REQ-4657 | `tests/it/java_unresolved_arguments.rs::a_call_an_unresolved_argument_leaves_decided_keeps_its_type` |
+//! | Resolved arguments select their overload in the phase that applies it. | pure data structure or algorithm | REQ-4657 | `tests/it/java_unresolved_arguments.rs::a_resolved_argument_selects_across_phases` |
 //! | A collection-bounded receiver selects `Iterable.intersect` with the common element type instead of an array overload. | pure data structure or algorithm | REQ-5858 | `tests::collection_bounded_receiver_intersect_selects_iterable_extension` |
 //! | Iterable extrema select library declarations with the correct result nullability. | pure data structure or algorithm | REQ-9716 | `tests::iterable_extrema_select_declarations_with_correct_nullability` |
 //! | Iterable extrema skip the compatibility declaration hidden at every supported API version. | pure data structure or algorithm | REQ-9716 | `tests::iterable_extrema_skip_the_hidden_compatibility_declaration` |
@@ -46,7 +46,7 @@
 //! | `KotlinCompletionMode::UntilFirstLambda` commits fork points, fixes input variables, and holds non-function upper-bounded postponed outputs open. | pure data structure or algorithm | REQ-6053, REQ-8499 | `infer::kotlin::completion::tests::kotlin_until_first_lambda_mode_resolves_forks_fixes_inputs_and_holds_non_function_outputs` |
 //! | `KotlinCompletionMode::PclaPostponedCall` commits fork points, fixes constrained variables, and leaves unconstrained or declared-bound-only variables open. | pure data structure or algorithm | REQ-6053, REQ-8499 | `infer::kotlin::completion::tests::kotlin_pcla_postponed_call_mode_resolves_forks_fixes_constrained_and_leaves_unconstrained_open` |
 //! | K2's completion-mode calculator selects `Full` versus `Partial` by return-type variance and integer-literal bounds. | pure data structure or algorithm | REQ-6053, REQ-8499 | `infer::kotlin::completion::tests::completion_mode_calculator_follows_k2_variance_and_ilt_rules` |
-//! | A diamond gives a thrown class parameter the `throws` bound for a class read from a class file and not for one read from source or the source path. | configuration, project-model or command-line parsing | REQ-5888 | `tests/java_diamonds.rs::a_source_path_class_is_source_only_to_the_compilation_that_reads_it_there` |
+//! | A diamond gives a thrown class parameter the `throws` bound for a class read from a class file and not for one read from source or the source path. | configuration, project-model or command-line parsing | REQ-5888 | `tests/it/java_diamonds.rs::a_source_path_class_is_source_only_to_the_compilation_that_reads_it_there` |
 //! | K2's direction calculator classifies contravariant-only, covariant, mixed, and transitive return-type positions deterministically. | pure data structure or algorithm | REQ-2403, REQ-8499 | `infer::kotlin::direction::tests::resolve_direction_classifies_contravariant_covariant_mixed_and_transitive_positions` |
 //! | A Kotlin type variable occurring only contravariantly in the return type resolves from its upper bounds first. | pure data structure or algorithm | REQ-8499 | `infer::kotlin::direction::tests::contravariant_only_variable_resolves_from_upper_bounds_first` |
 //! | An unknown upper bound leaves the known ones to decide, wherever it stands among them. | pure data structure or algorithm | REQ-2403, REQ-8499 | `infer::kotlin::tests::an_unknown_upper_bound_leaves_the_known_ones_to_decide` |
@@ -75,6 +75,9 @@
 //! | Kotlin star capture preserves intersection nullability for all-nullable versus mixed bounds while Java capture retains `java.lang.Object`. | pure data structure or algorithm | REQ-6055 | `walk::tests::kotlin_star_capture_preserves_all_nullable_vs_mixed_intersection_nullability` |
 //! | Distinct joined Kotlin invocations allocate unique `CaptureSite::JoinedArgument` identities and unresolved declared bounds emit no `K10005`. | pure data structure or algorithm | REQ-6054, REQ-6055 | `walk::tests::joined_kotlin_invocations_mint_distinct_argument_capture_sites` |
 //! | Kotlin result-type substitution keeps widened and error/unconstrained solutions while projecting transient captures on direct and joined calls. | pure data structure or algorithm | REQ-2415, REQ-6055 | `walk::tests::kotlin_result_type_preserves_widened_error_and_projected_captures` |
+
+#[cfg(test)]
+use vlie_test_support as _;
 
 mod abstract_members;
 #[cfg(test)]

@@ -48,6 +48,8 @@
 //! workspace root:
 //! `cargo test --workspace --test diagnostics -- 01-syntax`.
 
+use vlie_test_support as _;
+
 mod gold_trials;
 mod reachability_agreement;
 

@@ -40,7 +40,7 @@ pub(crate) struct SmokeArgs {
 }
 
 pub(crate) fn run(args: &SmokeArgs) -> Result<ExitCode> {
-    match run_inner(&args.binary) {
+    match check(&args.binary) {
         Ok(()) => Ok(ExitCode::SUCCESS),
         Err(error) => {
             eprintln!("Release smoke: {error:#}");
@@ -49,7 +49,9 @@ pub(crate) fn run(args: &SmokeArgs) -> Result<ExitCode> {
     }
 }
 
-fn run_inner(binary: &Path) -> Result<()> {
+/// Checks the diagnostics of a client and its engine on the command line and
+/// through the language server.
+pub(super) fn check(binary: &Path) -> Result<()> {
     let binary = canonical_path(binary)?;
     let work_dir = tempfile::Builder::new()
         .prefix("vlie release smoke ")

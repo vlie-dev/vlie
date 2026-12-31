@@ -388,9 +388,9 @@ handlers, and lambda graphs each start at their own entry. Join tasks
 consume the completed paths in order, and scope exit tasks restore loop,
 label, switch, handler, and finally frames even after divergence. The
 builder materializes the structural graph at any nesting depth its
-arenas represent. A default-stack test in `crates/vlie-cfg/tests/cfg.rs`
-checks that the deepest assignment and the code after it remain
-reachable.
+arenas represent. A default-stack test in
+`crates/vlie-cfg/tests/it/cfg.rs` checks that the deepest assignment and
+the code after it remain reachable.
 
 | HIR construct                                   | CFG lowering                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
 | ----------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -465,7 +465,7 @@ Key CFG lowering invariants and trade-offs:
   exit can create a copy per pending `finally` body it leaves.
   Reachability checks every copy through `expr_copy_blocks`, and
   per-binding diagnostics deduplicate by source position.
-  `crates/vlie-cfg/tests/cfg.rs` checks the reachability of copies
+  `crates/vlie-cfg/tests/it/cfg.rs` checks the reachability of copies
   entered by a return or break and the routing of a return from an inner
   `finally` through its enclosing `finally`.
   `YieldRunsFinallyIsClean.java` checks that the assignment facts from
@@ -626,7 +626,7 @@ Key CFG lowering invariants and trade-offs:
   uses an explicit heap stack (`Enter`/`Exit` pattern matching `Cfg::po`
   and `RenameState::rename`, avoiding native stack overflow on deep
   dominator trees and verified on a 20,000-statement chain in
-  `crates/vlie-cfg/tests/cfg.rs::ssa_rename_does_not_overflow_on_a_deep_dominator_tree`).
+  `crates/vlie-cfg/tests/it/cfg.rs::ssa_rename_does_not_overflow_on_a_deep_dominator_tree`).
 
 ### Java flow diagnostics
 
@@ -966,9 +966,9 @@ bodies of the larger projects (9% to 56% for pmd and vavr).
   `definite_assignment_survives_an_unrelated_missing_expr_in_the_same_body`
   and
   `unreachable_code_stays_suppressed_by_a_missing_expr_in_the_same_body`
-  in `crates/vlie-cfg/tests/cfg.rs`. Any `Expr::Missing` suppresses all
-  `clean_parse`-gated diagnostics across the whole body regardless of
-  distance from the error.
+  in `crates/vlie-cfg/tests/it/cfg.rs`. Any `Expr::Missing` suppresses
+  all `clean_parse`-gated diagnostics across the whole body regardless
+  of distance from the error.
 - **Malformed catch clauses (`REQ-8589`)**: A catch clause with no
   exception type lowers with an empty `exception_types` slice and
   receives exception edges.

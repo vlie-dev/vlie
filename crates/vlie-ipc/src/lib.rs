@@ -8,16 +8,16 @@
 //!
 //! | Invariant | Category (REQ-9420) | Requirement | Test |
 //! | :-- | :-- | :-- | :-- |
-//! | A deep workspace can exchange every message family. | error path that no source file can reach | REQ-0769 | `tests/local.rs::deep_workspace_round_trips_all_messages` |
+//! | A deep workspace can exchange every message family. | error path that no source file can reach | REQ-0769 | `tests/it/local.rs::deep_workspace_round_trips_all_messages` |
 //! | Unix rejects a peer before sending any bytes. | error path that no source file can reach | REQ-0770 | `sys::unix::tests::rejected_peer_gets_no_answer` |
 //! | The Windows descriptor grants access to the named SID only. | error path that no source file can reach | REQ-0770 | `sys::windows::tests::pipe_dacl_has_only_the_owner_ace` |
-//! | Leaving a Unix socket behind does not make it live. | error path that no source file can reach | REQ-0771 | `tests/local.rs::dead_unix_listener_leaves_a_stale_endpoint` |
+//! | Leaving a Unix socket behind does not make it live. | error path that no source file can reach | REQ-0771 | `tests/it/local.rs::dead_unix_listener_leaves_a_stale_endpoint` |
 //! | A build mismatch ends the connection after an explicit refusal. | error path that no source file can reach | REQ-0768 | `tests::mismatched_build_receives_only_a_refusal` |
 //! | Overlapping version ranges meet at the highest common one; disjoint ones are refused with both. | a pure data structure or algorithm | REQ-6222 | `tests::overlapping_version_ranges_meet_at_the_highest_common_version` |
 //! | A version the client didn't offer is rejected. | error path that no source file can reach | REQ-6222 | `tests::a_version_that_was_not_offered_is_rejected` |
-//! | A TCP connection without the token, or with a wrong one, gets no answer. | error path that no source file can reach | REQ-6222 | `tests/remote.rs::a_connection_without_the_token_gets_no_answer` |
-//! | No TCP address is bound without a token. | error path that no source file can reach | REQ-6222 | `tests/remote.rs::tcp_is_never_bound_without_a_token` |
-//! | An addressed socket admits a client of another build. | error path that no source file can reach | REQ-6222 | `tests/remote.rs::an_address_admits_a_client_of_another_build` |
+//! | A TCP connection without the token, or with a wrong one, gets no answer. | error path that no source file can reach | REQ-6222 | `tests/it/remote.rs::a_connection_without_the_token_gets_no_answer` |
+//! | No TCP address is bound without a token. | error path that no source file can reach | REQ-6222 | `tests/it/remote.rs::tcp_is_never_bound_without_a_token` |
+//! | An addressed socket admits a client of another build. | error path that no source file can reach | REQ-6222 | `tests/it/remote.rs::an_address_admits_a_client_of_another_build` |
 //! | The frame prefix is a four-byte network-order payload length. | a pure data structure or algorithm | — | `wire::tests::cancellation_has_a_big_endian_length_prefix` |
 //! | Oversized, truncated, and trailing data fail decoding. | error path that no source file can reach | — | `wire::tests::rejects_oversized_truncated_and_trailing_frames` |
 //! | Build IDs cannot change path components. | error path that no source file can reach | REQ-0769 | `tests::build_id_cannot_change_endpoint_components` |
@@ -25,13 +25,16 @@
 //! | A retiring daemon leaves its successor's socket in place. | concurrency or cancellation | REQ-0771 | `tests::closing_keeps_a_successors_socket` |
 //! | The runtime directory rejects broad permissions and symlinks. | error path that no source file can reach | REQ-0770 | `sys::unix::tests::runtime_directory_rejects_broad_permissions_and_symlinks` |
 //! | An overlong directory is refused rather than truncated. | error path that no source file can reach | REQ-0769 | `sys::unix::tests::a_directory_too_long_for_a_socket_is_refused` |
-//! | Callers with different environments meet at one address. | error path that no source file can reach | REQ-0761 | `tests/local.rs::callers_with_other_environments_reach_one_endpoint` |
+//! | Callers with different environments meet at one address. | error path that no source file can reach | REQ-0761 | `tests/it/local.rs::callers_with_other_environments_reach_one_endpoint` |
 //! | The Windows run directory admits its user, and one open to others is refused. | error path that no source file can reach | REQ-0770 | `sys::windows::tests::the_run_directory_is_private_and_one_open_to_others_is_refused` |
 //! | The runtime directory rejects a writable, non-sticky ancestor. | error path that no source file can reach | REQ-0770 | `sys::unix::tests::runtime_directory_rejects_an_untrusted_ancestor` |
 //! | A full Linux backlog stays live and connection attempts retry. | concurrency or cancellation | REQ-0771 | `sys::unix::tests::full_backlog_is_live_and_connect_retries` |
 //! | A protocol mismatch is surfaced as a refusal by both peers. | error path that no source file can reach | — | `tests::protocol_refusal_reaches_both_peers` |
 //! | A silent peer times out without delaying a second handshake. | concurrency or cancellation | — | `tests::silent_client_does_not_delay_a_second_handshake` |
 //! | A client times out when a server fails to answer Hello. | concurrency or cancellation | — | `tests::client_times_out_without_a_handshake_reply` |
+
+#[cfg(test)]
+use vlie_test_support as _;
 
 use std::io::{self, ErrorKind};
 use std::path::{Path, PathBuf};

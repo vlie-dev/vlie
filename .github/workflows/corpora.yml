@@ -4,30 +4,57 @@ name: Corpus checks
 
 on:
   workflow_call:
+    inputs:
+      standalone:
+        description: "Build the binaries first, as no other workflow has"
+        type: boolean
+        default: false
   workflow_dispatch:
+    inputs:
+      standalone:
+        description: "Build the binaries first, as no other workflow has"
+        type: boolean
+        default: true
 
 permissions:
   contents: read
+  actions: read
+
+# `github.workflow` is the name of the workflow that was started. A called run
+# gets a group of its own, so it can't wait for its caller.
+concurrency:
+  group: corpora-${{ github.workflow == 'Corpus checks' && github.ref || github.run_id }}
+  cancel-in-progress: false
 
 jobs:
+  binaries:
+    name: Binaries
+    if: inputs.standalone
+    uses: ./.github/workflows/binaries.yml
+    with:
+      release: Linux
+      tools: true
+
   java:
     name: Java
+    needs: binaries
+    if: ${{ !failure() && !cancelled() }}
     uses: ./.github/workflows/corpus.yml
     with:
       language: java
 
   kotlin:
     name: Kotlin
-    needs: java
-    if: ${{ !cancelled() }}
+    needs: [binaries, java]
+    if: ${{ !cancelled() && needs.binaries.result != 'failure' }}
     uses: ./.github/workflows/corpus.yml
     with:
       language: kotlin
 
   mixed:
     name: Mixed
-    needs: kotlin
-    if: ${{ !cancelled() }}
+    needs: [binaries, kotlin]
+    if: ${{ !cancelled() && needs.binaries.result != 'failure' }}
     uses: ./.github/workflows/corpus.yml
     with:
       language: mixed

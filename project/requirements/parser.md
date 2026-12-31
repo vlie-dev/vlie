@@ -951,7 +951,7 @@ local goal, measured with `cargo xtask bench`.
 - status: approved
 - revised: 2026-12-23
 - verification: evaluation
-- tests: [crates/vlie-corpus/tests/cli.rs,
+- tests: [crates/vlie-corpus/tests/it/cli.rs,
   crates/vlie-corpus/src/corpus/check/javac.rs]
 
 The Java parser MUST report no parse error on any file of the OpenJDK
@@ -2120,7 +2120,7 @@ The build MUST NOT depend on running the typed-CST codegen in CI.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-def/tests/warm_types.rs,
+- tests: [crates/vlie-def/tests/it/warm_types.rs,
   crates/vlie-parser/src/queries/module_dispatch_tests.rs,
   tests/layers/cst/java/ModuleInfoTwoDeclarations.java,
   tests/layers/cst/java/ModuleInfoPackageAndImport.java,

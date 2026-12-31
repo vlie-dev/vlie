@@ -423,7 +423,8 @@ where
         other => bail!("unsupported acceptance architecture: {other}"),
     };
     let vscode_status = Command::new("xvfb-run")
-        .args(["-a", "node", "scripts/e2e.ts"])
+        .args(["-a", "-s", "-screen 0 1280x1024x24"])
+        .args(["node", "scripts/e2e.ts"])
         .arg(assets.join(format!("vlie-{version}-linux-{arch}.vsix")))
         .current_dir(root.join("editors/vscode"))
         .envs(&editor_env)

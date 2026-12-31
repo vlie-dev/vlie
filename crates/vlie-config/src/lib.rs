@@ -18,6 +18,9 @@
 //! | Upgrade notices identify common installation paths | a pure data structure or algorithm | REQ-0797 | `release::tests::release_notice_upgrade_commands` |
 //! | Concurrent checks do not wait for the lookup, and a failed attempt is not retried that day | concurrency or cancellation | REQ-0797 | `release::tests::release_notice_concurrent_check_does_not_wait_for_network` |
 
+#[cfg(test)]
+use vlie_test_support as _;
+
 use std::error::Error as _;
 use std::ffi::OsString;
 use std::fs;

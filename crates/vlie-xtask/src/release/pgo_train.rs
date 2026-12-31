@@ -121,47 +121,47 @@ enum PgoTrainCommand {
     Run(RunArgs),
 }
 
-#[derive(Args, Clone)]
-struct FilterArgs {
+#[derive(Args, Clone, Default)]
+pub(crate) struct FilterArgs {
     /// Select only the BOLT training subset.
     #[arg(long)]
-    bolt: bool,
+    pub(crate) bolt: bool,
     /// Select every other project of each kind.
     #[arg(long)]
-    half: bool,
+    pub(crate) half: bool,
     /// Restrict to one language category.
     #[arg(long, value_enum)]
-    language: Option<Language>,
+    pub(crate) language: Option<Language>,
     /// Select a single training project by name.
     #[arg(long)]
-    project: Option<String>,
+    pub(crate) project: Option<String>,
 }
 
 #[derive(ValueEnum, Clone, Copy, Debug, PartialEq, Eq)]
-enum Language {
+pub(crate) enum Language {
     Java,
     Kotlin,
     Mixed,
 }
 
-#[derive(Args)]
-struct RunArgs {
+#[derive(Args, Default)]
+pub(crate) struct RunArgs {
     /// Path to the `vlied` executable to train.
-    binary: PathBuf,
+    pub(crate) binary: PathBuf,
     /// Directory where per-scenario raw LLVM profiles are written.
     #[arg(long)]
-    profiles: Option<PathBuf>,
+    pub(crate) profiles: Option<PathBuf>,
     /// Use one thread per engine and train projects in parallel.
     #[arg(long)]
-    parallel: bool,
+    pub(crate) parallel: bool,
     /// Fixed profile path written by a static BOLT-instrumented binary.
     #[arg(long)]
-    static_profile: Option<PathBuf>,
+    pub(crate) static_profile: Option<PathBuf>,
     /// Path to `merge-fdata` used to validate static BOLT profiles.
     #[arg(long)]
-    merge_fdata: Option<PathBuf>,
+    pub(crate) merge_fdata: Option<PathBuf>,
     #[command(flatten)]
-    filter: FilterArgs,
+    pub(crate) filter: FilterArgs,
 }
 
 /// One of the three workload scenarios executed per training project.
@@ -174,6 +174,13 @@ pub(super) enum Scenario {
     /// Model Context Protocol session running the `tools/pgo-scripts/*.star` scripts.
     Mcp,
 }
+
+/// The folder of each scenario's raw profiles.
+pub(crate) const SCENARIOS: [&str; 3] = [
+    Scenario::Cli.as_str(),
+    Scenario::Lsp.as_str(),
+    Scenario::Mcp.as_str(),
+];
 
 impl Scenario {
     const ALL: [Self; 3] = [Self::Cli, Self::Lsp, Self::Mcp];
@@ -231,20 +238,22 @@ fn run_inner(args: &PgoTrainArgs) -> Result<()> {
             println!("{}", names.join("\n"));
             Ok(())
         }
-        PgoTrainCommand::Run(run_args) => {
-            let names = selected(&run_args.filter)?;
-            let repo_root = workspace_root()?;
-            let corpus = match std::env::var_os("VLIE_PGO_CORPUS") {
-                Some(val) if !val.is_empty() => PathBuf::from(val),
-                _ => repo_root.join("tests/.cache/check-corpus"),
-            };
-            let trainer = Trainer::new(repo_root, corpus, run_args)?;
-            trainer.run(&names)
-        }
+        PgoTrainCommand::Run(run_args) => train(run_args),
     }
 }
 
-fn selected(filter: &FilterArgs) -> Result<Vec<&'static str>> {
+/// Runs the training workload.
+pub(crate) fn train(args: &RunArgs) -> Result<()> {
+    let names = selected(&args.filter)?;
+    let repo_root = workspace_root()?;
+    let corpus = match std::env::var_os("VLIE_PGO_CORPUS") {
+        Some(val) if !val.is_empty() => PathBuf::from(val),
+        _ => repo_root.join("tests/.cache/check-corpus"),
+    };
+    Trainer::new(repo_root, corpus, args)?.run(&names)
+}
+
+pub(crate) fn selected(filter: &FilterArgs) -> Result<Vec<&'static str>> {
     let step = if filter.half { 2 } else { 1 };
     let mut names: Vec<&'static str> = PROJECTS
         .iter()

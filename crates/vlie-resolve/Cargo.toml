@@ -10,7 +10,7 @@ description = "Name resolution — FileImportMap, BodyScopes, core resolution ty
 
 # What the tests start: CI installs it in this crate's job only.
 [package.metadata.vlie]
-test-tools = ["kotlinc"]
+test-tools = ["jdk", "kotlinc"]
 
 [lints]
 workspace = true
@@ -22,7 +22,6 @@ vlie-def = { path = "../vlie-def" }
 vlie-hir = { path = "../vlie-hir" }
 vlie-parser = { path = "../vlie-parser" }
 vlie-types = { path = "../vlie-types" }
-la-arena = "0.3"
 rowan = "0.17"
 rustc-hash = { workspace = true }
 inventory = "0.3"
@@ -35,7 +34,7 @@ vlie-store = { path = "../vlie-store" }
 xxhash-rust = { workspace = true }
 
 [dev-dependencies]
-expect-test = "1"
+vlie-test-support = { path = "../vlie-test-support" }
 vlie-stubs = { path = "../vlie-stubs" }
 zip = { workspace = true }
 tempfile = "3"

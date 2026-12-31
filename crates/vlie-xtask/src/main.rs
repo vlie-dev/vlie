@@ -19,18 +19,27 @@
     reason = "xtask is a command-line binary that reports task diagnostics to stderr"
 )]
 
+#[cfg(test)]
+use vlie_test_support as _;
+
+mod actions;
 mod check_jobs;
 mod check_python;
 mod check_zed;
+mod ci;
 mod codegen;
 mod contribution;
 mod editor_protocol;
 mod editor_test;
+mod github;
 mod gradle_store;
 mod guide;
 mod license_headers;
 mod maven_repository;
+mod nightly;
+mod pgo;
 mod release;
+mod report;
 mod server_notices;
 mod slots;
 mod sweep;
@@ -70,6 +79,14 @@ enum Command {
     EditorTest(editor_test::EditorTestArgs),
     /// Refuse tracked `.py` files outside the documented allowlist and corpus/test data.
     CheckPython(check_python::CheckPythonArgs),
+    /// Run one step of the CI and nightly workflows, as the `ci:*` tasks do.
+    Ci(ci::CiArgs),
+    /// Train the release builds, as the `pgo:*` tasks do.
+    Pgo(pgo::PgoArgs),
+    /// Run one step of the nightly workflow alone, as the `nightly:*` tasks do.
+    Nightly(nightly::NightlyArgs),
+    /// Run one step of the release workflows, as the `release:*` tasks do.
+    Release(release::ReleaseArgs),
     /// Check the Zed extension against the grammar pins and the server version.
     CheckZed(check_zed::CheckZedArgs),
     /// Prepare a read-only Gradle store of derived caches for `vlie-project` tests.
@@ -98,8 +115,6 @@ enum Command {
     ReleaseFirstUse(release::first_use::FirstUseArgs),
     /// List or run the release PGO and BOLT training workload.
     PgoTrain(release::pgo_train::PgoTrainArgs),
-    /// Create a deflated `.zip` archive from files in a staging directory.
-    ReleaseZip(release::zip_archive::ZipArgs),
     /// Generate the third-party notices for locked release targets.
     ServerNotices(server_notices::ServerNoticesArgs),
     /// Remove the build variants in `target/` no build has used for days.
@@ -156,6 +171,10 @@ fn main() -> Result<ExitCode> {
         Command::CheckEditorProtocol(args) => editor_protocol::run(&args),
         Command::EditorTest(args) => editor_test::run(args),
         Command::CheckPython(args) => check_python::run(&args),
+        Command::Ci(args) => ci::run(args),
+        Command::Pgo(args) => pgo::run(args),
+        Command::Nightly(args) => nightly::run(args),
+        Command::Release(args) => Ok(release::run(args)),
         Command::CheckZed(args) => check_zed::run(args),
         Command::GradleTestStore(args) => {
             gradle_store::run(&workspace::workspace_root()?, &args)?;
@@ -179,7 +198,6 @@ fn main() -> Result<ExitCode> {
         #[cfg(target_os = "linux")]
         Command::ReleaseFirstUse(args) => release_result(release::first_use::run(&args)),
         Command::PgoTrain(args) => release::pgo_train::run(&args),
-        Command::ReleaseZip(args) => release_result(release::zip_archive::run(&args)),
         Command::ServerNotices(args) => server_notices::run(&args),
         Command::Sweep(args) => {
             sweep::run(&args)?;

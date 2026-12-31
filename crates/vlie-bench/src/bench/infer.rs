@@ -119,6 +119,7 @@ fn build_record(selected: &[Selected], args: &InferArgs, conditions: Conditions)
     Ok(Record {
         kind: "infer".to_string(),
         label: args.label.clone().unwrap_or_else(|| "infer".to_string()),
+        gated: false,
         conditions,
         projects,
     })
@@ -554,7 +555,9 @@ mod tests {
         let conditions = Conditions {
             revision: "0123456789ab".into(),
             profile: "dist".into(),
-            machine: "linux aarch64 test, 4 cores".into(),
+            machine: "linux aarch64, 4 cores".into(),
+            runner_class: None,
+            cpu_model: Some("test".into()),
             jobs: "1".into(),
             cache: "warm".into(),
             load: Some("1.00, 1.50, 2.00".into()),

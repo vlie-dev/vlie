@@ -59,6 +59,9 @@
     reason = "the gold harness runs only inside tests, where a failed unwrap fails the fixture"
 )]
 
+#[cfg(test)]
+use vlie_test_support as _;
+
 pub mod agreement;
 pub mod annotations;
 mod config;

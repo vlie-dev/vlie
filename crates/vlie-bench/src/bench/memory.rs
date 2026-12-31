@@ -15,6 +15,7 @@ use clap::Args;
 use serde_json::{Value, json};
 use vlie_lsp::debug::{Memory, Metrics};
 
+use super::record::{Bound, Conditions, Figure, ProjectRecord, Record, Unit};
 use super::{lsp, probe};
 use crate::lsp_client::Client;
 
@@ -25,10 +26,18 @@ const EDITS: usize = 100;
 const LSP_LIMIT: u64 = 2_000_000_000;
 /// Allows for full transient analysis waves across the reference workspace.
 const BATCH_LIMIT: u64 = 4_000_000_000;
-const ANALYSIS_JOBS: &str = "2";
+const ANALYSIS_JOBS: usize = 2;
 const CHECKPOINT_TIMEOUT: Duration = Duration::from_secs(600);
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
 const RANKED_QUERIES: usize = 10;
+/// The server's three readings, in order.
+const CHECKPOINTS: [&str; 3] = [
+    "After indexing",
+    "After 100 edits",
+    "After closing documents",
+];
+/// The figure of the batch check's peak resident memory.
+const BATCH_PEAK: &str = "batch peak RSS";
 
 /// Inputs for the reference memory check.
 #[derive(Args)]
@@ -37,22 +46,68 @@ pub(super) struct MemoryArgs {
     /// vlied beside it.
     #[arg(long)]
     binary: PathBuf,
+    /// The name the results are saved under in `target/bench/`, after the
+    /// revision.
+    #[arg(long, default_value = "memory")]
+    label: String,
 }
 
-/// Run both measurements even when one fails, and emit the report before
-/// returning the status so CI keeps it on a budget failure.
+/// Run both measurements even when one fails, and emit the report and the
+/// record before returning the status so CI keeps them on a budget failure.
 pub(super) fn run(args: &MemoryArgs) -> Result<()> {
     let binary = args.binary.canonicalize().context("locating vlie binary")?;
     println!("## Memory budgets for the {FILES}-file reference workspace");
-    let server = server(&binary);
-    let batch = batch(&binary);
+    let conditions =
+        Conditions::current(&probe::profile_of(&binary), Some(ANALYSIS_JOBS), true);
+    let mut figures = Vec::new();
+    let server = server(&binary, &mut figures);
+    let batch = batch(&binary, &mut figures);
     for (mode, outcome) in [("Language server", &server), ("Batch check", &batch)] {
         if let Err(error) = outcome {
             println!();
             println!("**{mode} failed:** {error:#}");
         }
     }
+    let saved = record(&args.label, conditions, figures).save(&probe::workspace_root()?)?;
+    // Standard output is the Markdown report alone.
+    eprintln!("saved {}", saved.display());
     server.and(batch)
+}
+
+/// The run's record. A budgeted figure whose reading never came is there
+/// without a sample, so a reader sees that it's missing.
+fn record(label: &str, conditions: Conditions, mut figures: Vec<Figure>) -> Record {
+    let server = CHECKPOINTS.map(|phase| rss_figure(server_rss(phase), None, LSP_LIMIT));
+    let batch = rss_figure(BATCH_PEAK.to_string(), None, BATCH_LIMIT);
+    for budgeted in server.into_iter().chain([batch]) {
+        if !figures.iter().any(|figure| figure.name == budgeted.name) {
+            figures.push(budgeted);
+        }
+    }
+    Record {
+        kind: "memory".to_string(),
+        label: label.to_string(),
+        gated: true,
+        conditions,
+        projects: vec![ProjectRecord {
+            language: Some(probe::ProbeLanguage::Mixed),
+            invalid_reason: None,
+            name: format!("reference workspace ({FILES} files)"),
+            figures,
+        }],
+    }
+}
+
+/// The name of the server's resident memory at `phase`.
+fn server_rss(phase: &str) -> String {
+    format!("server RSS {}", phase.to_lowercase())
+}
+
+/// A resident-memory figure with its limit. A reading of zero is no reading.
+fn rss_figure(name: String, bytes: Option<u64>, limit: u64) -> Figure {
+    let samples = bytes.filter(|&bytes| bytes > 0).map(|bytes| bytes as f64);
+    Figure::new(name, Unit::Bytes, samples.into_iter().collect())
+        .with_budget(Bound::below(limit as f64))
 }
 
 fn generate(root: &Path) -> Result<()> {
@@ -80,7 +135,7 @@ fn generate(root: &Path) -> Result<()> {
     Ok(())
 }
 
-fn server(binary: &Path) -> Result<()> {
+fn server(binary: &Path, figures: &mut Vec<Figure>) -> Result<()> {
     let workspace = tempfile::tempdir()?;
     let root = workspace.path();
     generate(root).context("generating the LSP reference workspace")?;
@@ -92,11 +147,11 @@ fn server(binary: &Path) -> Result<()> {
         .env("VLIE_NO_RELEASE_CHECK", "1")
         .current_dir(root)
         .env("XDG_CACHE_HOME", runtime.path())
-        .env("VLIE_JOBS", ANALYSIS_JOBS)
+        .env("VLIE_JOBS", ANALYSIS_JOBS.to_string())
         // The budget is this process's, not a daemon's.
         .env("VLIE_NO_DAEMON", "1");
     let mut client = Client::spawn(command, Some(&log), Box::new(lsp::reply_to))?;
-    let measured = measure_server(&mut client, root).and_then(|within_budget| {
+    let measured = measure_server(&mut client, root, figures).and_then(|within_budget| {
         // Shutdown can persist indexes across the whole workspace.
         client.finish_checked(CHECKPOINT_TIMEOUT)?;
         ensure!(within_budget, "the server exceeded the RSS budget");
@@ -108,7 +163,8 @@ fn server(binary: &Path) -> Result<()> {
     })
 }
 
-fn measure_server(client: &mut Client, root: &Path) -> Result<bool> {
+fn measure_server(client: &mut Client, root: &Path, figures: &mut Vec<Figure>) -> Result<bool> {
+    let [after_indexing, after_edits, after_closing] = CHECKPOINTS;
     request(
         client,
         "initialize",
@@ -135,18 +191,18 @@ fn measure_server(client: &mut Client, root: &Path) -> Result<bool> {
     );
     trace(client, "usage collection finished")?;
     trace(client, "idle memory flushed")?;
-    let indexed = checkpoint(client, "After indexing", 0)?;
+    let indexed = checkpoint(client, after_indexing, 0, figures)?;
 
     client.clear_notifications();
     let documents = edit_documents(client, root)?;
-    let edited = checkpoint(client, "After 100 edits", documents.len())?;
+    let edited = checkpoint(client, after_edits, documents.len(), figures)?;
 
     client.clear_notifications();
     for uri in documents {
         client.close(&uri)?;
     }
     trace(client, "idle memory flushed")?;
-    let closed = checkpoint(client, "After closing documents", 0)?;
+    let closed = checkpoint(client, after_closing, 0, figures)?;
     Ok(indexed && edited && closed)
 }
 
@@ -218,8 +274,14 @@ fn trace(client: &mut Client, message: &str) -> Result<()> {
     Ok(())
 }
 
-fn checkpoint(client: &mut Client, phase: &str, open_documents: usize) -> Result<bool> {
+fn checkpoint(
+    client: &mut Client,
+    phase: &str,
+    open_documents: usize,
+    figures: &mut Vec<Figure>,
+) -> Result<bool> {
     let memory = sample(client, phase, open_documents, REQUEST_TIMEOUT)?;
+    figures.extend(checkpoint_figures(phase, &memory));
     let (rendered, within_budget) = render_checkpoint(phase, &memory)?;
     print!("{rendered}");
     Ok(within_budget)
@@ -263,13 +325,42 @@ fn sample(
     }
 }
 
+/// One checkpoint's figures: the resident memory with its limit, then what
+/// explains it.
+fn checkpoint_figures(phase: &str, memory: &Memory) -> Vec<Figure> {
+    let phase_name = phase.to_lowercase();
+    let mut figures = vec![rss_figure(
+        server_rss(phase),
+        Some(memory.rss_bytes),
+        LSP_LIMIT,
+    )];
+    if let Some(peak) = memory.peak_rss_bytes {
+        figures.push(Figure::new(
+            format!("server peak RSS {phase_name}"),
+            Unit::Bytes,
+            vec![peak as f64],
+        ));
+    }
+    figures.push(Figure::new(
+        format!("query memos {phase_name}"),
+        Unit::Bytes,
+        vec![attributed_bytes(memory) as f64],
+    ));
+    figures
+}
+
+/// The bytes Salsa reports over every query family.
+fn attributed_bytes(memory: &Memory) -> u64 {
+    memory.queries.iter().map(|query| query.bytes as u64).sum()
+}
+
 fn render_checkpoint(phase: &str, report: &Memory) -> Result<(String, bool)> {
     let mut output = format!("\n### {phase}\n\n");
     let within_budget = budget(&mut output, "Server RSS", report.rss_bytes, LSP_LIMIT)?;
     if let Some(peak) = report.peak_rss_bytes {
         writeln!(output, "Server peak through this checkpoint: {peak} bytes.")?;
     }
-    let attributed = report.queries.iter().map(|query| query.bytes as u64).sum();
+    let attributed = attributed_bytes(report);
     let unattributed = report.rss_bytes.saturating_sub(attributed);
     writeln!(
         output,
@@ -289,7 +380,7 @@ fn render_checkpoint(phase: &str, report: &Memory) -> Result<(String, bool)> {
     Ok((output, within_budget))
 }
 
-fn batch(binary: &Path) -> Result<()> {
+fn batch(binary: &Path, figures: &mut Vec<Figure>) -> Result<()> {
     let workspace = tempfile::tempdir()?;
     generate(workspace.path()).context("generating the batch reference workspace")?;
     let cache = tempfile::tempdir()?;
@@ -299,7 +390,7 @@ fn batch(binary: &Path) -> Result<()> {
             "--all",
             "--no-sync",
             "--jobs",
-            ANALYSIS_JOBS,
+            &ANALYSIS_JOBS.to_string(),
             "--project",
         ])
         .arg(workspace.path())
@@ -322,6 +413,7 @@ fn batch(binary: &Path) -> Result<()> {
     );
     let peak =
         probe::parse_peak_rss(&stderr).context("missing batch peak RSS from external time")?;
+    figures.push(rss_figure(BATCH_PEAK.to_string(), Some(peak), BATCH_LIMIT));
     let mut output = format!("\n### Cold batch check ({ANALYSIS_JOBS} workers)\n\n");
     let within_budget = budget(&mut output, "Batch peak RSS", peak, BATCH_LIMIT)?;
     print!("{output}");
@@ -358,6 +450,74 @@ mod tests {
             assert!(!budget(output, "reference", limit + 1, limit).unwrap());
             assert!(!budget(output, "reference", 0, limit).unwrap());
         }
+    }
+
+    /// Every reading is in the saved record with its limit, one that never
+    /// came included, and a breach is a figure over its limit.
+    #[test]
+    fn the_record_keeps_every_reading_beside_its_limit() {
+        let memory = |rss_bytes| Memory {
+            rss_bytes,
+            peak_rss_bytes: Some(LSP_LIMIT + 1),
+            queries: vec![QueryMemory {
+                query: "item_tree".to_owned(),
+                memos: 2,
+                bytes: 70,
+            }],
+        };
+        let mut figures = checkpoint_figures(CHECKPOINTS[0], &memory(LSP_LIMIT - 1));
+        figures.extend(checkpoint_figures(CHECKPOINTS[1], &memory(LSP_LIMIT)));
+        figures.push(rss_figure(BATCH_PEAK.to_owned(), Some(0), BATCH_LIMIT));
+        let conditions = Conditions::current("release", Some(ANALYSIS_JOBS), true);
+        let measured = record("test", conditions, figures);
+
+        let root = tempfile::tempdir().unwrap();
+        let path = measured.save(root.path()).unwrap();
+        let loaded = Record::load(root.path(), path.to_str().unwrap()).unwrap();
+        assert_eq!(loaded, measured);
+        assert_eq!((loaded.kind.as_str(), loaded.gated), ("memory", true));
+        assert_eq!(loaded.conditions.jobs, "2");
+        assert_eq!(loaded.conditions.cache, "cold");
+
+        let rows: Vec<_> = loaded.projects[0]
+            .figures
+            .iter()
+            .map(|figure| {
+                let limit = figure.budget.map(|budget| {
+                    assert!(!budget.inclusive, "{}", figure.name);
+                    budget.limit
+                });
+                (figure.name.as_str(), figure.measured(), limit)
+            })
+            .collect();
+        let (server, batch) = (LSP_LIMIT as f64, BATCH_LIMIT as f64);
+        assert_eq!(
+            rows,
+            [
+                ("server RSS after indexing", Some(server - 1.0), Some(server)),
+                ("server peak RSS after indexing", Some(server + 1.0), None),
+                ("query memos after indexing", Some(70.0), None),
+                ("server RSS after 100 edits", Some(server), Some(server)),
+                ("server peak RSS after 100 edits", Some(server + 1.0), None),
+                ("query memos after 100 edits", Some(70.0), None),
+                ("batch peak RSS", None, Some(batch)),
+                ("server RSS after closing documents", None, Some(server)),
+            ]
+        );
+        let missed: Vec<_> = loaded.projects[0]
+            .figures
+            .iter()
+            .filter(|figure| !figure.meets_budget())
+            .map(|figure| figure.name.as_str())
+            .collect();
+        assert_eq!(
+            missed,
+            [
+                "server RSS after 100 edits",
+                "batch peak RSS",
+                "server RSS after closing documents"
+            ]
+        );
     }
 
     fn sample_with(

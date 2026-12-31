@@ -26,7 +26,7 @@ text-size = { workspace = true }
 salsa = "0.28"
 
 [dev-dependencies]
-expect-test = "1"
+vlie-test-support = { path = "../vlie-test-support" }
 
 [[test]]
 name = "it"

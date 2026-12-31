@@ -9,6 +9,8 @@
 //! Filter or regenerate a single layer dump with:
 //! `UPDATE_EXPECT=1 cargo test --workspace --test layers -- cst::`
 
+use vlie_test_support as _;
+
 mod semantic_dump;
 
 use libtest_mimic::Arguments;

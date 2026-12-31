@@ -2,7 +2,7 @@
 id: SPC-0750
 artifact: spec
 status: live
-revised: 2026-12-30
+revised: 2026-12-31
 states:
   [
     REQ-1985,
@@ -2214,7 +2214,7 @@ operating system. Each target builds `vlie` with the locked `dist`
 profile and builds `vlied` with the same profile plus PGO. The Linux
 engine builds, except x64 musl, also use BOLT (`REQ-7032`, `REQ-7427`,
 `REQ-8973`, `SPC-0830`). After signing where configured,
-`tools/verify-server-pair.sh` requires `vlie version` and
+`cargo xtask release verify-pair` requires `vlie version` and
 `vlie --version` to print `vlie <version>` and the nonempty build ID
 from `vlie version --json` to equal the one from `vlied --build-id`
 (`REQ-9962`, `REQ-6222`). The Linux `package` job builds each archive
@@ -2298,15 +2298,16 @@ before publication (REQ-9960, REQ-0964).
 
 #### Release signing and security
 
-- **macOS (`darwin-*`)** uses the Developer ID Application identity from
-  `APPLE_CERTIFICATE_P12` (`APPLE_CERTIFICATE_PASSWORD`,
-  `APPLE_TEAM_ID`) to sign both executables with
-  `--options runtime --timestamp` in an ephemeral keychain. It verifies
-  both signatures and submits the two executables together in one zip to
-  `xcrun notarytool submit --wait` (`APPLE_ID`, `APPLE_APP_PASSWORD`,
-  `REQ-9961`). The keychain is always deleted. Gatekeeper checks
-  notarization online because bare executables cannot hold stapled
-  tickets.
+- **macOS (`darwin-*`)** uploads the unsigned pairs from the native
+  build legs. The `sign-macos` job compiles nothing. It uses the
+  Developer ID Application identity from `APPLE_CERTIFICATE_P12`
+  (`APPLE_CERTIFICATE_PASSWORD`, `APPLE_TEAM_ID`) to sign both
+  executables with `--options runtime --timestamp` in an ephemeral
+  keychain. It verifies both signatures and submits the two executables
+  together in one zip to `xcrun notarytool submit --wait` (`APPLE_ID`,
+  `APPLE_APP_PASSWORD`, `REQ-9961`). The keychain is always deleted.
+  Gatekeeper checks notarization online because bare executables cannot
+  hold stapled tickets.
 - **macOS download verification** runs
   `tools/verify-macos-release.sh <dir> <version> <platform> [signing-status]`.
   It checks `SHA256SUMS`, exact root contents, and the architecture of
@@ -2352,8 +2353,8 @@ before publication (REQ-9960, REQ-0964).
 #### Verifying a downloaded macOS pair
 
 Download `vlie-<version>-<platform>.tar.gz` and `SHA256SUMS` from the
-release. On a Mac of the matching architecture with `jq` and a Rust
-toolchain (or a prebuilt `xtask` binary in `VLIE_XTASK`) available, run
+release. On a Mac of the matching architecture with a Rust toolchain (or
+a prebuilt `xtask` binary in `VLIE_XTASK`) available, run
 `tools/verify-macos-release.sh <dir> <version> <platform>` from a
 repository checkout. Use `unsigned` as the fourth argument when the
 release notes record that signing status.
