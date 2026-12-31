@@ -198,7 +198,7 @@ mod tests {
         let root = dir.path();
         fs::write(root.join("build.gradle"), "apply from: 'extra.txt'").unwrap();
         fs::write(root.join("extra.txt"), "// applied").unwrap();
-        let model = model_with(collect_build_file_hashes(root, None));
+        let model = model_with(&collect_build_file_hashes(root, None));
         assert_eq!(model_freshness(root, &model), Freshness::Current);
 
         fs::remove_file(root.join("extra.txt")).unwrap();
@@ -219,7 +219,7 @@ mod tests {
     }
 
     #[cfg(unix)]
-    fn model_with(build_files: BTreeMap<String, String>) -> ProjectConfig {
+    fn model_with(build_files: &BTreeMap<String, String>) -> ProjectConfig {
         serde_json::from_value(serde_json::json!({
             "version": 1,
             "model_features": crate::sync::config::MODEL_FEATURES,
@@ -244,7 +244,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path();
         fs::write(root.join("build.gradle"), "// root").unwrap();
-        let recorded = model_with(collect_build_file_hashes(root, None));
+        let recorded = model_with(&collect_build_file_hashes(root, None));
         assert_eq!(model_freshness(root, &recorded), Freshness::Current);
 
         // A link to itself was never recorded, and no user can open it.
@@ -274,7 +274,7 @@ mod tests {
         let script = root.join("build.gradle");
         fs::write(&script, "apply from: 'extra.txt'").unwrap();
         fs::write(root.join("extra.txt"), "// applied").unwrap();
-        let model = model_with(collect_build_file_hashes(root, None));
+        let model = model_with(&collect_build_file_hashes(root, None));
         fs::set_permissions(&script, fs::Permissions::from_mode(0o000)).unwrap();
         // The superuser reads it all the same.
         if fs::File::open(&script).is_ok() {
@@ -288,7 +288,7 @@ mod tests {
             stale(root, &["build.gradle", "extra.txt"])
         );
         assert_eq!(
-            model_freshness(root, &model_with(BTreeMap::new())),
+            model_freshness(root, &model_with(&BTreeMap::new())),
             stale(root, &["build.gradle"])
         );
         let referenced = referenced_build_inputs(root, [Path::new("build.gradle")]);
@@ -305,7 +305,7 @@ mod tests {
         let root = parent.join("project");
         fs::create_dir(&root).unwrap();
         fs::write(root.join("build.gradle"), "// root").unwrap();
-        let model = model_with(collect_build_file_hashes(&root, None));
+        let model = model_with(&collect_build_file_hashes(&root, None));
         let config = parent.join(".vlie.toml");
         let (freshness, inputs) = check_model(&root, Some(&model));
         assert_eq!(freshness, Freshness::Current);
@@ -328,7 +328,7 @@ mod tests {
         let root = dir.path();
         let config = root.join(".vlie.toml");
         fs::write(&config, "[sync]\noffline = true").unwrap();
-        let model = model_with(collect_build_file_hashes(root, None));
+        let model = model_with(&collect_build_file_hashes(root, None));
         assert_eq!(model_freshness(root, &model), Freshness::Current);
 
         fs::remove_file(&config).unwrap();
